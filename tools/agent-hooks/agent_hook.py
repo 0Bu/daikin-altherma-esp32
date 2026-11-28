@@ -2095,10 +2095,17 @@ def run_stop_logic_tests(_: argparse.Namespace) -> int:
     return 0
 
 
+def emit_pr_gate_deny(reason: str) -> None:
+    if _CURRENT_IS_ANTIGRAVITY:
+        print(json.dumps({"decision": "deny", "reason": reason}, separators=(",", ":")))
+    else:
+        sys.stderr.write(reason + "\n")
+
+
 def run_pr_gates(_: argparse.Namespace) -> int:
     payload, error = read_payload(fail_closed=True)
     if error:
-        emit_error(error)
+        emit_pr_gate_deny(error)
         return 2
     raw = json.dumps(payload)
     cmd = ["bash", str(HOOK_ROOT / "tools/agent-hooks/require-pr-gates.sh")]
@@ -2112,10 +2119,7 @@ def run_pr_gates(_: argparse.Namespace) -> int:
         or result.stdout.decode("utf-8", errors="replace").strip()
         or "PR review gates failed"
     )
-    if _CURRENT_IS_ANTIGRAVITY:
-        print(json.dumps({"decision": "deny", "reason": reason}, separators=(",", ":")))
-    else:
-        sys.stderr.write(reason + "\n")
+    emit_pr_gate_deny(reason)
     return result.returncode
 
 
