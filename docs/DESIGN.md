@@ -285,8 +285,8 @@ explanation, optional history, then owned supplementary values (if any). Assembl
 with no single measurement have no headline, numeric chart, or duplicated pill rows; they explain
 the part and its live state in prose. A target omits its own duplicated headline row and never
 duplicates readings owned by another schematic card; it keeps a current HomeHub twin of the same
-quantity with its comparison and any un-pilled sub-readings owned solely by that component (tank
-setpoint/disinfection, pump signal, BUH stage 2/capacity, operating-mode
+quantity with its comparison and any un-pilled sub-readings owned solely by that component (compressor
+running, tank setpoint/disinfection, pump signal, BUH stage 2/capacity, operating-mode
 thermostat/fault code, room setpoint, and electrical CT/inverter currents).
 
 **Flow rate** follows that order. Its trend comes after the explanation and Normal note. The
@@ -318,13 +318,10 @@ column to the left of the plot (multi-scale outdoor climate follows the first vi
 own colour, and water pressure suppresses ticks colliding with its severity thresholds); gaps break
 both curve and fill, and a lone sample is a dot. Paired X10A and Modbus series share one chart, axis
 and cursor, with blue/petrol source legends; paired Modbus starts active when available and toggles
-in the legend. Numeric X10A curves paired with a binary Modbus state witness (`comp_rps` with
-`compressor_state`, `pump_speed` with `pump_state`) paint full-height translucent petrol blocks
-behind the curve for active Modbus phases (plus a right-edge live block when currently active),
-expose a toggleable `Modbus · ON/OFF` legend button (active by default while `X10A` remains fixed
-for the numeric Y-axis), and include Modbus `ON`/`OFF` in the shared scrub tooltip while omitting
-gaps; when only Modbus is available, those inspectors fall back to their standalone categorical
-state timelines. Room-temperature readings from X10A and HomeHub retain their own values and
+in the legend. Compressor (`comp_rps`) and circulation pump (`pump_speed`) keep their live Modbus
+ON/OFF value rows below the X10A numeric chart when X10A is available and fall back to standalone
+`compressor_state` (`31`) and `pump_state` (`30`) timelines when X10A is unavailable. Room-temperature
+readings from X10A and HomeHub retain their own values and
 attribution across source replacement.
 
 Computed readings chart their own units and expressions, not an input relabelled as output.
@@ -337,8 +334,8 @@ independent 24-hour rings across its 35 buffered registers — including `modbus
 `compressor_state` (`31`, including contiguous active-phase count across the 24-hour five-minute
 raster), `modbus_defrost_state` (`35`), setpoints/offsets/power limits, and mode, abnormality and
 binary timelines ([MODBUS_PROTOCOL.md](MODBUS_PROTOCOL.md)) — without splicing into X10A series;
-`pump_state` (`30`) and `modbus_space_state` (`53`) pair onto the same state chart as X10A
-`x10a_pump_state` and `x10a_space_state` when offered. Because a five-minute
+`pump_state` (`30`) and `modbus_space_state` (`53`) serve as standalone Modbus fallback timelines
+for X10A `x10a_pump_state` and `x10a_space_state` when X10A is unavailable. Because a five-minute
 bucket can combine raw rings from different sweeps, X10A electrical input (`pel`) and heating/DHW
 COP (`cop`) are evaluated per sweep into dedicated firmware rings: partial CT sweeps leave a gap,
 all-zero CTs fall back to witnessed inverter current (held-over at `0 rps`), and `cop` is held-over
@@ -351,7 +348,8 @@ an error, with its source named if the other series can still draw. Chart titles
 concept.
 
 Categorical histories share one compact plot with distinct state colours, hatching only for missing
-samples, X10A active when available and paired Modbus active by default and toggleable in the legend; the bubble states
+samples, rendering only the X10A track while X10A is available (keeping any paired live Modbus ON/OFF
+value row below) and displaying the standalone Modbus state track only when X10A is unavailable; the bubble states
 the phase range and state while the selected instant appears on the lower time scale. In the
 Defrost inspector and Defrost diagnosis row, the selected interval and state appear below the time scale. Valve, Quiet,
 Thermostat, Pump, Space/DHW-operation, enable/reheat and multi-state operation-mode (`ou_op_mode`,
@@ -399,7 +397,7 @@ pinned bubble when they overlap. Both selected times share the single time axis 
 plot, gliding over domain bounds with a surface-matched backdrop so uncovered bounds stay visible
 and moving over the pinned time. Comparisons do not add height or move the plot or pinned time.
 Phase intervals remain in categorical readouts.
-Source legends toggle numeric or paired-state series by source and retain at least one visible series. Choices
+Source legends toggle numeric series by source and retain at least one visible series. Choices
 survive polling within the page and apply to both views of the same chart.
 Pointer-loss and a watchdog always release suspended rendering.
 

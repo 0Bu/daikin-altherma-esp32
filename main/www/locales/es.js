@@ -1,4 +1,4 @@
-// translation-source: f04b63fe42635aff6132bf4dfd878d80e78e7e222510041d856d0d95b08c11ef
+// translation-source: da0d7c31c5e770148ba72241460fb3c5f665af4b6cfbf4eb3e485d9fced69564
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([

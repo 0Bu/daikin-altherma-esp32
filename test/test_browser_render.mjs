@@ -4047,55 +4047,51 @@ async function assertHistoryReadouts(page, context) {
           const rings=JSON.stringify(Array.from(S.hist));
           const rect=el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,
             top:r.top+scrollY,bottom:r.bottom+scrollY,height:r.height,width:r.width};};
-          const button=source=>host.querySelector('[data-hist-series="' + source + '"]');
           const plot=host.querySelector("[data-hist]");
           scrubMove(plot,+plot.dataset.n - 1);
-          const pairedPlot=rect(plot),liveTip=rect(host.querySelector(".vhist-tip.vhist-live")),clip=rect(host);
+          const liveTipEl=host.querySelector(".vhist-tip.vhist-live"),singlePlot=rect(plot),liveTip=rect(liveTipEl),clip=rect(host);
           const axis=rect(host.querySelector(".vhist-axis")),pinTime=rect(host.querySelector(".vhist-time.vhist-pinned"));
           const labels=[...host.querySelectorAll(".vhist-tip.vhist-live .vhist-tip-label")].map(el=>el.textContent);
           const initial={
             axisClean:!host.querySelector(".vhist-axis .vhist-gap, .vhist-axis .vhist-idle"),
-            twoTracks:host.querySelectorAll(".vhist-state-track").length === 2 &&
-              !!host.querySelector(".vhist-state-track.x10a") && !!host.querySelector(".vhist-state-track.modbus"),
-            pairedHeight:Math.abs(pairedPlot.height - 33) < 2,
+            singleX10aTrack:host.querySelectorAll(".vhist-state-track").length === 1 &&
+              !!host.querySelector(".vhist-state-track.x10a") && !host.querySelector(".vhist-state-track.modbus") &&
+              !host.querySelector(".vhist-state-lane-label"),
+            compactHeight:Math.abs(singlePlot.height - 14) < 1.5,
             sharedScale:Math.abs(axis.top - pinTime.top) < 2,
-            x10aLocked:button("x10a").getAttribute("aria-pressed") === "true" && button("x10a").disabled,
-            modbusOn:button("modbus").getAttribute("aria-pressed") === "true" && !button("modbus").disabled,
-            dualTip:labels.length === 2 && labels[0] === "X10A" && labels[1] === "Modbus",
-            abovePlot:liveTip.bottom <= pairedPlot.top - 8,
+            noSourceToggles:host.querySelectorAll("[data-hist-series]").length === 0,
+            singleTip:labels.length === 0 && !liveTipEl.textContent.includes("X10A") && !liveTipEl.textContent.includes("Modbus"),
+            abovePlot:liveTip.bottom <= singlePlot.top - 8,
             inside:liveTip.left >= clip.left - 1 && liveTip.right <= clip.right + 1,
           };
-          button("x10a").click(); window.__browserHistoryRender();
-          const stillTwoTracks=host.querySelectorAll(".vhist-state-track").length === 2;
-          button("modbus").click(); window.__browserHistoryRender();
-          const collapsedPlot=rect(host.querySelector(".vhist-state-plot"));
-          const collapsed={
-            singleTrack:host.querySelectorAll(".vhist-state-track").length === 1 &&
-              !!host.querySelector(".vhist-state-track.x10a") && !host.querySelector(".vhist-state-lane-label"),
-            compactPlot:Math.abs(collapsedPlot.height - 14) < 1.5,
-            x10aStillLocked:button("x10a").getAttribute("aria-pressed") === "true" && button("x10a").disabled,
-            modbusOff:button("modbus").getAttribute("aria-pressed") === "false" && !button("modbus").disabled,
-          };
-          button("modbus").click(); window.__browserHistoryRender();
-          const restoredTwoTracks=host.querySelectorAll(".vhist-state-track").length === 2 &&
-            button("modbus").getAttribute("aria-pressed") === "true";
           const prevValues=S._values, prevModbus=S._modbus;
           S._values=[]; S._modbus=[]; window.__browserHistoryRender();
           const emptyPlot=host.querySelector("[data-hist]");
           scrubMove(emptyPlot,+emptyPlot.dataset.n - 1);
           const emptyCapHidesTip=host.querySelector(".vhist-tip.vhist-live").hidden &&
             !host.querySelector(".vhist-time.vhist-live").hidden;
-          S._values=prevValues; S._modbus=prevModbus; window.__browserHistoryRender();
-          return { ...initial, stillTwoTracks, ...collapsed,
-            restoredTwoTracks, emptyCapHidesTip,
+          S._values=prevValues; S._modbus=prevModbus;
+          const prevHp={...S.status.hp};
+          S.status.hp={...prevHp,connected:false};
+          window.__browserHistoryRender();
+          const mbPlot=host.querySelector("[data-hist]");
+          scrubMove(mbPlot,+mbPlot.dataset.n - 1);
+          const modbusFallback={
+            singleModbusTrack:host.querySelectorAll(".vhist-state-track").length === 1 &&
+              !!host.querySelector(".vhist-state-track.modbus") && !host.querySelector(".vhist-state-track.x10a"),
+            modbusBadge:!!host.querySelector(".vhist-source.mb") && host.querySelectorAll("[data-hist-series]").length === 0,
+            modbusTipVisible:!host.querySelector(".vhist-tip.vhist-live").hidden,
+          };
+          S.status.hp=prevHp;
+          window.__browserHistoryRender();
+          return { ...initial, emptyCapHidesTip, ...modbusFallback,
             ringsUnchanged:JSON.stringify(Array.from(S.hist)) === rings };
         })()`);
         assert.deepEqual(stateLegend,{
-          axisClean:true,twoTracks:true,pairedHeight:true,sharedScale:true,x10aLocked:true,modbusOn:true,
-          dualTip:true,abovePlot:true,inside:true,stillTwoTracks:true,
-          singleTrack:true,compactPlot:true,x10aStillLocked:true,modbusOff:true,
-          restoredTwoTracks:true,emptyCapHidesTip:true,ringsUnchanged:true,
-        },`${context}/${id}: state timeline keeps X10A active, starts Modbus active, toggles Modbus cleanly and shares the lower time scale`);
+          axisClean:true,singleX10aTrack:true,compactHeight:true,sharedScale:true,noSourceToggles:true,
+          singleTip:true,abovePlot:true,inside:true,emptyCapHidesTip:true,
+          singleModbusTrack:true,modbusBadge:true,modbusTipVisible:true,ringsUnchanged:true,
+        },`${context}/${id}: state timeline renders X10A alone while available, falls back to Modbus when X10A is down, and shares the lower time scale`);
       }
     }
     assert.deepEqual(page.diagnostics,[],`${context}: history interactions must emit no browser errors`);

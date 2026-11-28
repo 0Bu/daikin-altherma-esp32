@@ -1887,7 +1887,7 @@ assert.doesNotMatch(SOURCE, /chip\.demand_(?:on|off)|schem\.to_heat/);
   full.S.live = full.liveData();
 
   const noExtraRowsCards = [
-    "comp", "hp", "disch", "lp", "eev", "dt", "pth", "cop", "spaceh", "flow", "flow_switch", "wp",
+    "hp", "disch", "lp", "eev", "dt", "pth", "cop", "spaceh", "flow", "flow_switch", "wp",
     "ou", "phe", "heat", "rhot", "rcold", "wsup", "wtank", "wheat", "wret",
   ];
   for (const key of noExtraRowsCards) {
@@ -1928,7 +1928,7 @@ assert.doesNotMatch(SOURCE, /chip\.demand_(?:on|off)|schem\.to_heat/);
     "pump inspector keeps only Water pump signal");
 }
 
-// ── 24. Compressor & pump inspectors: Modbus state in chart overlay when X10A active, headline on X10A down ─
+// ── 24. Compressor & pump inspectors: Modbus ON/OFF rows in dual-stack, headline on X10A down, absent offline ─
 {
   const compVals = [X("INV frequency (rps)", "42", "comp_rps", { unit: "rps", reg: 0x30 })];
   const compMb = [M(31, "Compressor running", "1", null, { unit: "", binary: true })];
@@ -1937,8 +1937,18 @@ assert.doesNotMatch(SOURCE, /chip\.demand_(?:on|off)|schem\.to_heat/);
   dual.S.live = dual.liveData();
   const compHead = dual.inspCurRow(dual.INSPECT.comp);
   assert.equal(compHead?.label, "INV frequency (rps)");
-  assert.deepEqual(Array.from(dual.inspValues(dual.INSPECT.comp, compHead, null)), [],
-    "dual-stack comp inspector omits Modbus Input 31 bottom row (rendered as chart blocks)");
+  const dualRows = Array.from(dual.inspValues(dual.INSPECT.comp, compHead, null));
+  assert.equal(dualRows.length, 1, "dual-stack comp inspector adds Modbus Input 31 below chart");
+  assert.equal(dualRows[0].x10a, null);
+  assert.equal(dualRows[0].mb?.off, 31);
+  assert.equal(dualRows[0].compare, undefined, "binary Input 31 must not be delta-compared against rps");
+
+  dual.S.insp = "comp";
+  const sigOn = dual.inspectSig(dual.INSPECT.comp);
+  dual.S._modbus = [M(31, "Compressor running", "0", null, { unit: "", binary: true })];
+  const sigOff = dual.inspectSig(dual.INSPECT.comp);
+  assert.notEqual(sigOn, sigOff, "inspectSig must repaint when Modbus Input 31 flips ON/OFF");
+  dual.S.insp = null;
 
   const pumpVals = [
     X("Water pump operation", "1", "pump_running", { unit: "", binary: true, reg: 0x60 }),
@@ -1950,8 +1960,11 @@ assert.doesNotMatch(SOURCE, /chip\.demand_(?:on|off)|schem\.to_heat/);
   const pumpHead = dualPump.inspCurRow(dualPump.INSPECT.pump);
   assert.equal(pumpHead?.label, "Water pump operation");
   const dualPumpRows = Array.from(dualPump.inspValues(dualPump.INSPECT.pump, pumpHead, null));
-  assert.deepEqual(dualPumpRows.map((m) => m.x10a?.label), ["Water pump signal"],
-    "dual-stack pump inspector keeps only Water pump signal (Modbus Input 30 rendered as chart blocks)");
+  assert.equal(dualPumpRows.length, 2, "dual-stack pump inspector keeps Modbus Input 30 twin and Water pump signal");
+  assert.equal(dualPumpRows[0].x10a, null);
+  assert.equal(dualPumpRows[0].mb?.off, 30);
+  assert.equal(dualPumpRows[0].compare, pumpHead);
+  assert.equal(dualPumpRows[1].x10a?.label, "Water pump signal");
 
   for (const [key, vals, mbs, expectedOff] of [
     ["comp", compVals, compMb, 31],
@@ -1965,6 +1978,14 @@ assert.doesNotMatch(SOURCE, /chip\.demand_(?:on|off)|schem\.to_heat/);
     assert.deepEqual(Array.from(mbOnly.inspValues(mbOnly.INSPECT[key], null, fb)), [],
       `X10A down must not duplicate Input ${expectedOff} below the ${key} headline`);
     mbOnly.S.insp = null;
+  }
+
+  for (const state of [{ mbEnabled: false, mbConnected: false }, { mbEnabled: true, mbConnected: false }]) {
+    const noMb = ctx({ x10a: true, ...state, values: compVals, modbus: compMb });
+    noMb.S.live = noMb.liveData();
+    const head = noMb.inspCurRow(noMb.INSPECT.comp);
+    assert.deepEqual(Array.from(noMb.inspValues(noMb.INSPECT.comp, head, null)), [],
+      `comp inspector hides Input 31 when Modbus is ${state.mbEnabled ? "offline" : "disabled"}`);
   }
 }
 

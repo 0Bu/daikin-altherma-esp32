@@ -408,6 +408,7 @@ for (const failOld of [false, true]) {
   context.replaceHistoryHtml = (_el, html) => rendered.push(html);
   context.displayHomeHubLabel = (r) => r.label;
   context.inspFieldText = (_e, _f) => "Inspector";
+  context.inspTitleText = () => "Inspector";
   const mbOnly = fixture();
   mbOnly.hp.connected = false;
   mbOnly.history.rows = [{ id: "free_heap", label: "Free memory" }];
@@ -449,7 +450,8 @@ for (const failOld of [false, true]) {
   ui.S.insp = null;
 }
 
-// Dual-stack compressor & pump inspectors repaint #inspHist with numeric trends + live Modbus overlay flips.
+// Dual-stack compressor & pump inspectors keep plain X10A numeric trends without state-block overlays,
+// and categorical state inspectors show only X10A while available and fall back to Modbus when X10A is down.
 {
   await reset();
   const rendered = [];
@@ -458,6 +460,7 @@ for (const failOld of [false, true]) {
   context.displayHomeHubLabel = (r) => r.label;
   context.displayReadingLabel = (l) => l;
   context.inspFieldText = (_e, _f) => "Inspector";
+  context.inspTitleText = () => "Inspector";
   const dual = fixture();
   dual.hp.connected = true;
   dual.modbus.enabled = true;
@@ -465,42 +468,66 @@ for (const failOld of [false, true]) {
   dual.history.rows = [
     { id: "comp_rps", label: "INV frequency (rps)" },
     { id: "pump_signal", label: "Water pump signal" },
+    { id: "valve_dhw", label: "3way valve(On:DHW_Off:Space)" },
+    { id: "x10a_space_state", label: "Space heating Operation ON/OFF" },
   ];
   dual.history.modbus_rows = [
     { id: "compressor_state", label: "Compressor running" },
     { id: "pump_state", label: "Circulation pump running" },
+    { id: "valve_dhw", label: "3-way valve" },
+    { id: "modbus_space_state", label: "Space heating/cooling normal operation" },
   ];
   await status(dual);
+  ui.S._values = [
+    { label: "3way valve(On:DHW_Off:Space)", concept: "valve_dhw", value: "1", binary: true },
+    { label: "Space heating Operation ON/OFF", concept: "space_op", value: "1", binary: true },
+  ];
   ui.S._modbus = [
     { off: 31, history: "compressor_state", label: "Compressor running", value: "1", binary: true },
     { off: 30, history: "pump_state", label: "Circulation pump running", value: "0", binary: true },
+    { off: 37, history: "valve_dhw", concept: "valve_dhw", label: "3-way valve", value: 1, enum: "three_way_valve" },
+    { off: 53, history: "modbus_space_state", concept: "space_op", label: "Space heating/cooling normal operation", value: "1", binary: true },
   ];
   ui.S.hist.set("comp_rps", { at: Date.now(), gen: 1, dt: 300, unit: "rps", b0: 1, held: [], v: [0, 200, 300] });
   ui.S.hist.set("pump_speed", { at: Date.now(), gen: 1, dt: 300, unit: "%", b0: 1, held: [], v: [0, 500, 1000] });
   ui.S.hist.set(ui.histCacheKey("compressor_state", "modbus"), { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [0, 10, 0] });
   ui.S.hist.set(ui.histCacheKey("pump_state", "modbus"), { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [0, 10, 10] });
+  ui.S.hist.set("valve_dhw", { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [0, 10, 10] });
+  ui.S.hist.set(ui.histCacheKey("valve_dhw", "modbus"), { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [10, 0, 10] });
+  ui.S.hist.set("x10a_space_state", { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [0, 10, 0] });
+  ui.S.hist.set(ui.histCacheKey("modbus_space_state", "modbus"), { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [10, 10, 0] });
 
   ui.S.insp = "comp";
   ui.S.inspHistSig = "";
   ui.renderInspectHist({ trend: "comp_rps" }, { label: "INV frequency (rps)", unit: "rps" });
-  const compBefore = rendered.length;
   assert.match(rendered.at(-1), /data-hist="comp_rps"/);
-  assert.match(rendered.at(-1), /vhist-phase vhist-phase-state mb/);
-  assert.match(rendered.at(-1), /vhist-phase-live mb/);
-  assert.match(rendered.at(-1), /Modbus · state\.on/);
-
-  ui.S._modbus[0].value = "0";
-  ui.renderInspectHist({ trend: "comp_rps" }, { label: "INV frequency (rps)", unit: "rps" });
-  assert.equal(rendered.length, compBefore + 1, "live Modbus flip repaints comp inspector chart");
-  assert.match(rendered.at(-1), /Modbus · state\.off/);
-  assert.doesNotMatch(rendered.at(-1), /vhist-phase-live/);
+  assert.doesNotMatch(rendered.at(-1), /vhist-phase-state|vhist-overlay-source/);
 
   ui.S.insp = "pump";
   ui.S.inspHistSig = "";
   ui.renderInspectHist({ trend: "pump_speed" }, { label: "Water pump operation", unit: "" });
   assert.match(rendered.at(-1), /data-hist="pump_speed"/);
-  assert.match(rendered.at(-1), /vhist-phase vhist-phase-state mb/);
-  assert.match(rendered.at(-1), /Modbus · state\.off/);
+  assert.doesNotMatch(rendered.at(-1), /vhist-phase-state|vhist-overlay-source/);
+
+  for (const [insp, trendId] of [["valve", "valve_dhw"], ["spaceh", "x10a_space_state"]]) {
+    ui.S.insp = insp;
+    ui.S.inspHistSig = "";
+    ui.renderInspectHist({ trend: trendId }, null);
+    assert.match(rendered.at(-1), /vhist-state-track x10a/, `${insp} shows X10A track while X10A is available`);
+    assert.doesNotMatch(rendered.at(-1), /vhist-state-track modbus|data-hist-series=/,
+      `${insp} omits Modbus state track and source toggles while X10A is available`);
+  }
+
+  const downDual = structuredClone(dual);
+  downDual.hp.connected = false;
+  await status(downDual);
+  for (const [insp, trendId] of [["valve", "valve_dhw"], ["spaceh", "x10a_space_state"]]) {
+    ui.S.insp = insp;
+    ui.S.inspHistSig = "";
+    ui.renderInspectHist({ trend: trendId }, null);
+    assert.match(rendered.at(-1), /vhist-state-track modbus/, `${insp} falls back to Modbus track when X10A is down`);
+    assert.doesNotMatch(rendered.at(-1), /vhist-state-track x10a/);
+  }
   ui.S.insp = null;
 }
 console.log("snapshot identity admission and shared history awaits pass");

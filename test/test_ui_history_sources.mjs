@@ -1038,7 +1038,8 @@ S.histPin.delete("outdoor_air");
 }
 
 // Smart-Grid mode is a complete categorical state timeline, not a misleading numeric 0..3 line.
-// X10A and paired HomeHub/Modbus start active when available and can be toggled via the source legend.
+// Categorical state charts render only the X10A track while X10A is available (no Modbus track
+// or source toggle buttons), and fall back to standalone Modbus only when X10A is unavailable.
 // Exact phase ranges appear in the compact tooltip, with time on the lower scale.
 S.hist.set("smart_grid_mode", { at: 1, gen: 1, dt: 300, unit: "", t0: 1768720000, b0: 200,
   held: [], v: [0, 10, 20, 30, null, 20, 0] });
@@ -1046,8 +1047,11 @@ S.hist.set("modbus:smart_grid_mode", { at: 1, gen: 1, dt: 300, unit: "", t0: 176
   held: [], v: [0, 10, 20, 30, null, 20, 0] });
 const boostView = h.historyView("smart_grid_mode");
 const boostHtml = h.histHtml("smart_grid_mode", "", "Smart-Grid-Anforderung");
-assert.equal(boostView.series.length, 2);
-assert.match(boostHtml, /vhist-state-track/);
+assert.equal(boostView.series.length, 1);
+assert.equal(boostView.series[0].source, "x10a");
+assert.match(boostHtml, /vhist-state-track x10a/);
+assert.doesNotMatch(boostHtml, /vhist-state-track modbus|data-hist-series=/,
+  "when X10A is available, state timeline renders only the X10A track without source toggles");
 assert.doesNotMatch(boostHtml, /vhist-line/,
   "a categorical Smart-Grid mode must not be drawn as a numeric line");
 assert.match(boostHtml, /Boost aktiv · 10 min/,
@@ -1062,34 +1066,26 @@ assert.match(boostHtml, /Empfehlung ein/);
 assert.match(boostHtml, /Erzwungen ein/);
 assert.doesNotMatch(boostHtml, /vhist-state-runs|· Phasen|vhist-state-lane-label/,
   "phase details belong to the compact tooltip and source selection belongs to the legend");
-assert.equal((boostHtml.match(/vhist-state-track/g) || []).length, 2,
-  "both X10A and Modbus tracks are rendered together initially");
-assert.ok(boostHtml.indexOf("vhist-state-track x10a") <
-          boostHtml.indexOf("vhist-state-track modbus"),
-  "the X10A track precedes the Modbus track");
-assert.match(boostHtml, /data-hist-series="x10a" aria-pressed="true" disabled/,
-  "X10A remains active and locked even while Modbus is also shown");
-assert.match(boostHtml, /data-hist-series="modbus" aria-pressed="true"/,
-  "Modbus legend button is initially active alongside X10A");
+assert.equal((boostHtml.match(/vhist-state-track/g) || []).length, 1,
+  "only the single X10A state track renders while X10A is available");
 assert.match(boostHtml, />nicht gemessen</,
   "gaps in a visible source remain explained in the legend");
-h.histSeriesToggle("smart_grid_mode", "x10a");
-assert.equal(h.histVisibleSeries(h.historyView("smart_grid_mode")).length, 2,
-  "X10A cannot be deactivated on a state chart while X10A is available");
-assert.match(h.scrubText(boostView, 2),
-  /^X10A \d{2}:\d{2}–\d{2}:\d{2} · Empfehlung ein\nModbus \d{2}:\d{2}–\d{2}:\d{2} · Empfehlung ein$/);
-assert.match(h.histReadout(boostView, 2),
-  /<span class="vhist-tip-rows"><span class="vhist-tip-label">X10A<\/span><span class="vhist-tip-val">\d{2}:\d{2}–\d{2}:\d{2} · Empfehlung ein<\/span><span class="vhist-tip-label mb">Modbus<\/span>/);
-h.histSeriesToggle("smart_grid_mode", "modbus");
-const boostSingleHtml = h.histHtml("smart_grid_mode", "", "Smart-Grid-Anforderung");
-assert.equal((boostSingleHtml.match(/vhist-state-track/g) || []).length, 1,
-  "toggling Modbus off leaves only the X10A track");
-assert.match(boostSingleHtml, /data-hist-series="modbus" aria-pressed="false"/);
 for (const [i, label] of [[0, "Freier Betrieb"], [1, "Zwangsabschaltung"],
                            [2, "Empfehlung ein"], [3, "Erzwungen ein"]])
   assert.match(h.scrubText(boostView, i), new RegExp(`^\\d{2}:\\d{2}–\\d{2}:\\d{2} · ${label}$`),
     `single visible track shows compact phase range and ${label}`);
-S.histHidden.delete("smart_grid_mode");
+{
+  const prevHp = S.status.hp;
+  S.status.hp = { connected: false };
+  const mbFallbackView = h.historyView("smart_grid_mode");
+  const mbFallbackHtml = h.histHtml("smart_grid_mode", "", "Smart-Grid-Anforderung");
+  assert.equal(mbFallbackView.series.length, 1);
+  assert.equal(mbFallbackView.series[0].source, "modbus");
+  assert.match(mbFallbackHtml, /vhist-state-track modbus/);
+  assert.doesNotMatch(mbFallbackHtml, /vhist-state-track x10a|data-hist-series=/);
+  assert.match(mbFallbackHtml, /vhist-source mb[^>]*><i><\/i>Modbus/);
+  S.status.hp = prevHp;
+}
 
 // A caller can still request a deliberately Modbus-only Smart-Grid history. That filtered view
 // loses the X10A lane and tooltip block, while the schematic inspector above remains dual-source.
@@ -1181,12 +1177,14 @@ delete S.otaCached;
   assert.match(liveOnly, /Modbus · Verlauf nicht verfügbar/,
     "a current HomeHub observation does not hide a refusal of its recorded history");
   assert.doesNotMatch(liveOnly, /Boost aktiv · 0/);
-  S.hist.set("smart_grid_mode", { ...old, gen: 7, v: [0, 20] });
-  const currentPair = h.historyView("smart_grid_mode");
-  assert.equal(currentPair.series.find(s => s.source === "modbus").v.at(-1), 20,
-    "a healthy peer's history cannot suppress independently available current evidence");
+  S.hist.set("smart_grid_mode", { ...old, gen: 7, v: [], err: true });
+  const fallbackLivePair = h.historyView("smart_grid_mode");
+  assert.equal(fallbackLivePair.series.length, 1);
+  assert.equal(fallbackLivePair.series[0].source, "modbus");
+  assert.equal(fallbackLivePair.series[0].v.at(-1), 20,
+    "failed X10A state history falls back to independently available Modbus current evidence");
   assert.doesNotMatch(h.histHtml("smart_grid_mode", "", "Smart Grid"), /Boost aktiv · 0/,
-    "a current-only primary source cannot present a zero recorded duration");
+    "a current-only fallback source cannot present a zero recorded duration");
   S.histHidden.delete("smart_grid_mode");
   S.hist.delete("smart_grid_mode");
   S.hist.set(key, old);
@@ -1216,32 +1214,25 @@ assert.equal(h.histReadout(circulationView, 0), "",
 assert.match(h.scrubText(circulationView, 1), /^\d{2}:\d{2}–\d{2}:\d{2} · Steht$/);
 assert.match(h.scrubText(circulationView, 3), /^\d{2}:\d{2}–\d{2}:\d{2} · Läuft$/);
 
-// BSH is also categorical. X10A and Modbus start active and Modbus toggles off/on inside the same chart.
+// BSH is also categorical. Only the X10A track renders while X10A is available; Modbus is fallback-only.
 S.hist.set("bsh_state", { at: 1, gen: 1, dt: 300, unit: "", t0: 1768720000, b0: 200,
   held: [], v: [0, 10, 0, 10] });
 S.hist.set("modbus:bsh_state", { at: 1, gen: 1, dt: 300, unit: "", t0: 1768720000, b0: 200,
   held: [], v: [0, 10, 0, 10] });
 const bshView = h.historyView("bsh_state");
 const bshHtml = h.histHtml("bsh_state", "", "Heizstab");
-assert.match(bshHtml, /vhist-state-track/);
-assert.doesNotMatch(bshHtml, /vhist-line/);
+assert.match(bshHtml, /vhist-state-track x10a/);
+assert.doesNotMatch(bshHtml, /vhist-line|vhist-state-track modbus|data-hist-series=/);
 assert.match(bshHtml, /Heizstab aktiv erfasst · 10 min im 5-Minuten-Raster/);
 assert.match(bshHtml, /vhist-state-on state-off/);
 assert.match(bshHtml, /vhist-state-on heater-on/);
 assert.doesNotMatch(bshHtml, /vhist-state-runs|· Phasen|vhist-state-lane-label/);
-assert.equal((bshHtml.match(/vhist-state-track/g) || []).length, 2);
-assert.match(bshHtml, /data-hist-series="x10a" aria-pressed="true" disabled/);
-assert.match(bshHtml, /data-hist-series="modbus" aria-pressed="true"/);
-assert.match(h.scrubText(bshView, 0), /^X10A \d{2}:\d{2}–\d{2}:\d{2} · Aus\nModbus \d{2}:\d{2}–\d{2}:\d{2} · Aus$/);
-assert.match(h.scrubText(bshView, 1), /^X10A \d{2}:\d{2}–\d{2}:\d{2} · An\nModbus \d{2}:\d{2}–\d{2}:\d{2} · An$/);
-h.histSeriesToggle("bsh_state", "modbus");
-assert.equal((h.histHtml("bsh_state", "", "Heizstab").match(/vhist-state-track/g) || []).length, 1);
-assert.match(h.scrubText(h.historyView("bsh_state"), 0), /^\d{2}:\d{2}–\d{2}:\d{2} · Aus$/);
-assert.match(h.scrubText(h.historyView("bsh_state"), 1), /^\d{2}:\d{2}–\d{2}:\d{2} · An$/);
-S.histHidden.delete("bsh_state");
+assert.equal((bshHtml.match(/vhist-state-track/g) || []).length, 1);
+assert.match(h.scrubText(bshView, 0), /^\d{2}:\d{2}–\d{2}:\d{2} · Aus$/);
+assert.match(h.scrubText(bshView, 1), /^\d{2}:\d{2}–\d{2}:\d{2} · An$/);
 
-// The Heizstab schematic inspector keeps the categorical history but narrows it to the authoritative
-// X10A BSH state. The generic value-row chart above remains dual-source for diagnostics.
+// The Heizstab schematic inspector keeps the categorical history narrowed to X10A; the unscoped
+// value-row chart also shows X10A while X10A is available and falls back to Modbus when X10A is down.
 const bshX10aView = h.historyView("bsh_state", "x10a");
 const bshX10aHtml = h.histHtml("bsh_state", "", "Heizstab", "x10a");
 assert.equal(bshX10aView.series.length, 1);
@@ -1258,9 +1249,12 @@ assert.doesNotMatch(h.scrubText(bshX10aView, 1), /X10A|Modbus|Heizstab|ca\.|min/
   const retained = h.historyView("bsh_state", "x10a");
   assert.equal(h.scrubText(retained, 0), "Letzter empfangener Messwert · An",
     "one undated retained slot shows its last reading once");
-  assert.match(h.scrubText(h.historyView("bsh_state"), 0),
-    /^X10A Letzter empfangener Messwert · An\nModbus /,
-    "a fresh partner cannot change the retained lane's phase time");
+  assert.equal(h.scrubText(h.historyView("bsh_state"), 0), "Letzter empfangener Messwert · An",
+    "a retained X10A state track keeps its own phase time without pulling in Modbus");
+  S.hist.set("bsh_state", { ...old, v: [], err: true });
+  assert.equal(h.historyView("bsh_state").series[0].source, "modbus",
+    "an errored X10A state ring without live data falls back to Modbus");
+  assert.match(h.histHtml("bsh_state", "", "Heizstab"), /vhist-state-track modbus/);
   S.histHidden.delete("bsh_state");
   S.hist.set("bsh_state", old);
   S.hist.set("modbus:bsh_state", peer);
@@ -1328,27 +1322,29 @@ S.hist.set("modbus:quiet_state", { at: 1, gen: 1, dt: 300, unit: "", t0: 1768720
   held: [], v: [10, null, 0, 10] });
 const quietView = h.historyView("quiet_state");
 const quietHtml = h.histHtml("quiet_state", "", "Leise-Modus");
-assert.equal(quietView.series.length, 2);
-assert.match(quietHtml, /vhist-state-track/);
-assert.doesNotMatch(quietHtml, /vhist-line/);
+assert.equal(quietView.series.length, 1);
+assert.equal(quietView.series[0].source, "x10a");
+assert.match(quietHtml, /vhist-state-track x10a/);
+assert.doesNotMatch(quietHtml, /vhist-line|vhist-state-track modbus|data-hist-series=|vhist-state-gap/);
 assert.match(quietHtml, /Leise-Modus aktiv erfasst · 10 min im 5-Minuten-Raster/);
-assert.equal((quietHtml.match(/vhist-state-track/g) || []).length, 2);
+assert.equal((quietHtml.match(/vhist-state-track/g) || []).length, 1);
 assert.match(quietHtml, /vhist-state-on state-off/);
 assert.match(quietHtml, /vhist-state-on quiet-on/);
-assert.match(quietHtml, /vhist-state-gap/,
-  "a missing Modbus sample stays hatched in the visible Modbus lane by default");
 assert.doesNotMatch(quietHtml, /vhist-state-runs|· Phasen/);
-assert.match(h.scrubText(quietView, 0), /^X10A .* · An\nModbus .* · An$/);
-assert.match(h.scrubText(quietView, 1), /^X10A .* · An$/,
-  "a missing Modbus state sample is omitted from the dual-source tooltip");
-assert.doesNotMatch(h.scrubText(quietView, 1), /Modbus|nicht gemessen/);
-assert.match(h.scrubText(quietView, 3), /^X10A .* · Aus\nModbus .* · An$/);
-h.histSeriesToggle("quiet_state", "modbus");
-const quietSingleHtml = h.histHtml("quiet_state", "", "Leise-Modus");
-assert.equal((quietSingleHtml.match(/vhist-state-track/g) || []).length, 1);
-assert.doesNotMatch(quietSingleHtml, /vhist-state-gap/,
-  "toggling Modbus off hides the hatched Modbus lane");
-S.histHidden.delete("quiet_state");
+assert.match(h.scrubText(quietView, 0), /^\d{2}:\d{2}–\d{2}:\d{2} · An$/);
+assert.match(h.scrubText(quietView, 3), /^\d{2}:\d{2}–\d{2}:\d{2} · Aus$/);
+{
+  const prevHp = S.status.hp;
+  S.status.hp = { connected: false };
+  const mbQuietView = h.historyView("quiet_state");
+  const mbQuietHtml = h.histHtml("quiet_state", "", "Leise-Modus");
+  assert.equal(mbQuietView.series.length, 1);
+  assert.equal(mbQuietView.series[0].source, "modbus");
+  assert.match(mbQuietHtml, /vhist-state-track modbus/);
+  assert.match(mbQuietHtml, /vhist-state-gap/,
+    "when X10A is down, fallback Modbus lane renders its own gaps cleanly");
+  S.status.hp = prevHp;
+}
 
 // BUH is one component with two event-folded stage bits. The browser combines both aligned rings
 // into an off/step-1/step-2 timeline; it must not graph either raw bit as a numeric 0/1 curve.
@@ -1392,26 +1388,29 @@ for (const invalid of [-1, 101, 255, Infinity, -Infinity]) {
     `out-of-range pump_signal ${String(invalid)} stays a gap`);
 }
 
-// The diverter is categorical too. X10A and Modbus start active and Modbus toggles off/on inside the same chart.
+// The diverter is categorical too. X10A renders alone while available, falling back to Modbus when X10A is down.
 S.hist.set("valve_dhw", { at: 1, gen: 1, dt: 300, unit: "", t0: 1768720000, b0: 200,
   held: [], v: [0, 0, 10, 10, 0, 10] });
 S.hist.set("modbus:valve_dhw", { at: 1, gen: 1, dt: 300, unit: "", t0: 1768720000, b0: 200,
   held: [], v: [0, 0, 10, 10, 0, 10] });
 const valveView = h.historyView("valve_dhw");
 const valveHtml = h.histHtml("valve_dhw", "", "3-Wege-Ventil");
-assert.match(valveHtml, /vhist-state-track/);
-assert.doesNotMatch(valveHtml, /vhist-line/);
+assert.match(valveHtml, /vhist-state-track x10a/);
+assert.doesNotMatch(valveHtml, /vhist-line|vhist-state-track modbus|data-hist-series=/);
 assert.match(valveHtml, /Warmwasser · 15 min · Raumkreis · 15 min/);
 assert.match(valveHtml, /vhist-state-on valve-space/);
 assert.match(valveHtml, /vhist-state-on valve-dhw/);
-assert.equal((valveHtml.match(/vhist-state-track/g) || []).length, 2);
-assert.match(h.scrubText(valveView, 0), /^X10A .* · Raumkreis\nModbus .* · Raumkreis$/);
-assert.match(h.scrubText(valveView, 2), /^X10A .* · Warmwasser\nModbus .* · Warmwasser$/);
-h.histSeriesToggle("valve_dhw", "modbus");
-assert.equal((h.histHtml("valve_dhw", "", "3-Wege-Ventil").match(/vhist-state-track/g) || []).length, 1);
-assert.match(h.scrubText(h.historyView("valve_dhw"), 0), /^\d{2}:\d{2}–\d{2}:\d{2} · Raumkreis$/);
-assert.match(h.scrubText(h.historyView("valve_dhw"), 2), /^\d{2}:\d{2}–\d{2}:\d{2} · Warmwasser$/);
-S.histHidden.delete("valve_dhw");
+assert.equal((valveHtml.match(/vhist-state-track/g) || []).length, 1);
+assert.match(h.scrubText(valveView, 0), /^\d{2}:\d{2}–\d{2}:\d{2} · Raumkreis$/);
+assert.match(h.scrubText(valveView, 2), /^\d{2}:\d{2}–\d{2}:\d{2} · Warmwasser$/);
+{
+  const prevHp = S.status.hp;
+  S.status.hp = { connected: false };
+  const mbValveHtml = h.histHtml("valve_dhw", "", "3-Wege-Ventil");
+  assert.match(mbValveHtml, /vhist-state-track modbus/);
+  assert.doesNotMatch(mbValveHtml, /vhist-state-track x10a/);
+  S.status.hp = prevHp;
+}
 
 // The legacy history id `valve_heat` stores the optional 2-way/heating-cooling OUTPUT. It is not the
 // configured/current operating mode, so the timeline must retain ON/OFF and never turn idle periods
@@ -1460,7 +1459,7 @@ S.hist.set("water_flow_switch", { at: 1, gen: 1, dt: 300, unit: "", t0: 17687200
 const liveStateCases = [
   ["defrost_state", "x10a", 10],
   ["quiet_state", "x10a", 10],
-  ["smart_grid_mode", "modbus", 20],
+  ["smart_grid_mode", "x10a", 20],
   ["bsh_state", "x10a", 10],
   ["tank_preheat_state", "x10a", 10],
   ["disinfection_state", "modbus", 10],
@@ -2098,18 +2097,60 @@ try {
     assert.equal(h.historyView("dhw_powerful_state").series[0].v.at(-1), 0);
 
     const pairedPumpView = h.historyView("x10a_pump_state");
-    assert.deepEqual(Array.from(pairedPumpView.series, (s) => s.source), ["x10a", "modbus"]);
+    assert.deepEqual(Array.from(pairedPumpView.series, (s) => s.source), ["x10a"]);
     assert.equal(pairedPumpView.series[0].v.at(-1), 0);
-    assert.equal(pairedPumpView.series[1].v.at(-1), 10);
     const pairedPumpHtml = h.histHtml("x10a_pump_state", "", "Umwälzpumpe");
-    assert.equal((pairedPumpHtml.match(/vhist-state-track/g) || []).length, 2,
-      "paired x10a_pump_state shows both X10A and Modbus lanes active by default");
-    assert.match(pairedPumpHtml, /data-hist-series="modbus" aria-pressed="true"/);
+    assert.equal((pairedPumpHtml.match(/vhist-state-track/g) || []).length, 1,
+      "x10a_pump_state shows only the X10A track while X10A is available");
+    assert.match(pairedPumpHtml, /vhist-state-track x10a/);
+    assert.doesNotMatch(pairedPumpHtml, /vhist-state-track modbus|data-hist-series=/);
 
     const pairedSpaceView = h.historyView("x10a_space_state");
-    assert.deepEqual(Array.from(pairedSpaceView.series, (s) => s.source), ["x10a", "modbus"]);
+    assert.deepEqual(Array.from(pairedSpaceView.series, (s) => s.source), ["x10a"]);
     assert.equal(pairedSpaceView.series[0].v.at(-1), 10);
-    assert.equal(pairedSpaceView.series[1].v.at(-1), 0);
+
+    // When X10A is unavailable (down / not offered / empty without live sample), paired state timelines
+    // fall back to their standalone Modbus tracks.
+    S.status.hp = { connected: false };
+    const mbPumpFallback = h.historyView("x10a_pump_state");
+    assert.deepEqual(Array.from(mbPumpFallback.series, (s) => s.source), ["modbus"]);
+    assert.equal(mbPumpFallback.series[0].v.at(-1), 10);
+    assert.match(h.histHtml("x10a_pump_state", "", "Umwälzpumpe"), /vhist-state-track modbus/);
+    const mbSpaceFallback = h.historyView("x10a_space_state");
+    assert.deepEqual(Array.from(mbSpaceFallback.series, (s) => s.source), ["modbus"]);
+    assert.equal(mbSpaceFallback.series[0].v.at(-1), 0);
+    assert.match(h.histHtml("x10a_space_state", "", "Raumheiz-/kühlbetrieb"), /vhist-state-track modbus/);
+
+    // Connected X10A with an all-null ring and no live X10A sample also falls back to Modbus.
+    S.status.hp = { connected: true };
+    S._values = [];
+    S.hist.set("x10a_space_state", { at: Date.now(), gen: 2, dt: 300, unit: "", b0: 10, held: [], v: [null, null, null] });
+    const emptyX10aSpace = h.historyView("x10a_space_state");
+    assert.deepEqual(Array.from(emptyX10aSpace.series, (s) => s.source), ["modbus"]);
+    assert.match(h.histHtml("x10a_space_state", "", "Raumheiz-/kühlbetrieb"), /vhist-state-track modbus/);
+
+    // ensureHistPair fetches Modbus for STATE_HIST only when X10A is unavailable/failed/empty without live data.
+    S.hist.clear();
+    fetchedUrls = [];
+    const prevFetchState = context.fetch;
+    context.fetch = async (url) => {
+      fetchedUrls.push(url);
+      return historyReply(url, { dt: 300, unit: "", label: "State", b0: undefined, boot_b0: -1, v: [10] });
+    };
+    try {
+      await h.ensureHistPair("x10a_space_state", "open");
+      assert.equal(fetchedUrls.some((u) => u.includes("row=x10a_space_state")), true);
+      assert.equal(fetchedUrls.some((u) => u.includes("source=modbus")), false,
+        "ensureHistPair skips Modbus for STATE_HIST while X10A is available");
+
+      fetchedUrls = [];
+      S.hist.set("x10a_space_state", { at: Date.now(), gen: 1, dt: 300, unit: "", v: [], err: true });
+      await h.ensureHistPair("x10a_space_state", "open");
+      assert.equal(fetchedUrls.some((u) => u.includes("row=modbus_space_state&source=modbus")), true,
+        "ensureHistPair fetches Modbus fallback after X10A STATE_HIST failed without live data");
+    } finally {
+      context.fetch = prevFetchState;
+    }
 
     // 4. Unified flow 24h chart carries the unverified Modbus caveat only when Input 49 is unverified.
     S.status.history.rows = [];
@@ -2196,124 +2237,51 @@ try {
     S.hist.delete("leaving_water");
     S.hist.delete("water_pressure");
 
-    // Numeric X10A curves with paired Modbus binary states (`comp_rps` + `compressor_state`,
-    // `pump_speed` + `pump_state`) draw full-height transparent petrol blocks behind the curve,
-    // expose a toggleable `Modbus · An/Aus` legend, and surface Modbus state in the tooltip.
-    for (const ovCase of [
+    // Compressor (`comp_rps`) and pump (`pump_speed`) remain plain X10A numeric curves without
+    // transparent Modbus state blocks or overlay toggles; `ensureHistPair` fetches only X10A inputs.
+    for (const plainCase of [
       {
         id: "comp_rps", title: "Verdichter", unit: "rps", x10aRows: [{ id: "comp_rps", label: "INV frequency (rps)" }],
         mbId: "compressor_state", mbLabel: "Compressor running", mbOff: 31,
-        x10aVals: [0, 200, 350, null, 200], x10aTexts: ["0,0 rps", "20,0 rps", "35,0 rps", null, "20,0 rps"],
-        mbVals: [0, 10, 10, 0, null], mbLiveStart: "1",
+        x10aVals: [0, 200, 350, null, 200],
       },
       {
         id: "pump_speed", title: "Umwälzpumpe", unit: "%", x10aRows: [{ id: "pump_signal", label: "Water pump signal" }],
         mbId: "pump_state", mbLabel: "Circulation pump running", mbOff: 30,
-        x10aVals: [0, 450, 800, null, 450], x10aTexts: ["0,0 %", "45,0 %", "80,0 %", null, "45,0 %"],
-        mbVals: [0, 10, 10, 0, null], mbLiveStart: "1",
+        x10aVals: [0, 450, 800, null, 450],
       },
     ]) {
-      S.status.history.rows = ovCase.x10aRows;
-      S.status.history.modbus_rows = [{ id: ovCase.mbId, label: ovCase.mbLabel }];
+      S.status.history.rows = plainCase.x10aRows;
+      S.status.history.modbus_rows = [{ id: plainCase.mbId, label: plainCase.mbLabel }];
       S.status.hp = { connected: true };
       S.status.modbus = { enabled: true, connected: true, host: "192.0.2.30", port: 502, unit_id: 1 };
-      S._modbus = [{ off: ovCase.mbOff, history: ovCase.mbId, label: ovCase.mbLabel, value: ovCase.mbLiveStart, binary: true }];
-      S.hist.set(ovCase.id, { at: Date.now(), gen: 1, dt: 300, unit: ovCase.unit, t0: 1768720000, b0: 200,
-        held: [], v: ovCase.x10aVals });
-      S.hist.set(h.histCacheKey(ovCase.mbId, "modbus"), { at: Date.now(), gen: 1, dt: 300, unit: "", t0: 1768720000, b0: 200,
-        held: [], v: ovCase.mbVals });
-
-      const ovView = h.historyView(ovCase.id);
-      assert.equal(ovView.stateOverlays?.length, 1, `${ovCase.id} attaches its Modbus state overlay`);
-      const ovHtml = h.histHtml(ovCase.id, ovCase.unit, ovCase.title);
-      const ovSvg = ovHtml.slice(ovHtml.indexOf("<svg "), ovHtml.indexOf("</svg>"));
-      const blockAt = ovSvg.indexOf('<rect class="vhist-phase vhist-phase-state mb"');
-      const areaAt = ovSvg.indexOf('<path class="vhist-area"');
-      const lineAt = ovSvg.indexOf('<path class="vhist-line"');
-      assert.ok(blockAt >= 0 && areaAt > blockAt && lineAt > blockAt,
-        `${ovCase.id} renders transparent Modbus blocks behind numeric area and line`);
-      assert.equal((ovSvg.match(/class="vhist-phase vhist-phase-state mb"/g) || []).length, 1,
-        `${ovCase.id} paints blocks only for active ON phases, leaving OFF and gaps empty`);
-      assert.match(ovSvg, /vhist-phase vhist-phase-state vhist-phase-live mb/,
-        `${ovCase.id} adds a right-edge live block when Modbus is ON and the last bucket is not ON`);
-      assert.doesNotMatch(ovHtml, /data-hist="[^"]+" data-source="x10a"/,
-        `${ovCase.id} keeps data-source unset when overlays exist so scrubView retains Modbus overlays`);
-
-      assert.match(ovHtml, /<button type="button" class="vhist-source"[^>]*data-hist-series="x10a"[^>]*disabled><i><\/i>X10A<\/button>/,
-        `${ovCase.id} keeps X10A fixed in legend`);
-      assert.match(ovHtml, new RegExp(
-        `<button type="button" class="vhist-source vhist-overlay-source mb" data-hist-id="${ovCase.id}" data-hist-series="overlay:modbus:${ovCase.mbId}" aria-pressed="true"><i><\\/i>Modbus · An<\\/button>`),
-        `${ovCase.id} shows toggleable active Modbus · An legend`);
-
-      // Tooltip exposes both X10A numeric value and Modbus state, including gaps/contradictions.
-      assert.equal(h.scrubText(ovView, 0, false), `X10A ${ovCase.x10aTexts[0]}\nModbus Aus`);
-      assert.equal(h.scrubText(ovView, 1, false), `X10A ${ovCase.x10aTexts[1]}\nModbus An`);
-      assert.equal(h.scrubText(ovView, 3, false), "Modbus Aus",
-        `${ovCase.id} shows Modbus state even in an X10A gap`);
-      assert.equal(h.scrubText(ovView, 4, false), `X10A ${ovCase.x10aTexts[4]}`,
-        `${ovCase.id} omits Modbus in a Modbus gap`);
-      assert.match(h.histReadout(ovView, 1), /class="vhist-tip-label mb">Modbus<\/span><span class="vhist-tip-val">An<\/span>/);
-
-      // Live ON -> OFF flip removes live block and updates legend to Modbus · Aus.
-      S._modbus[0].value = "0";
-      const offHtml = h.histHtml(ovCase.id, ovCase.unit, ovCase.title);
-      assert.doesNotMatch(offHtml, /vhist-phase-live/);
-      assert.match(offHtml, /Modbus · Aus<\/button>/);
-
-      // When last recorded bucket is already ON and live is ON, no duplicate live-edge rect is emitted.
-      S._modbus[0].value = "1";
-      S.hist.set(h.histCacheKey(ovCase.mbId, "modbus"), { at: Date.now(), gen: 2, dt: 300, unit: "", t0: 1768720000, b0: 200,
+      S._modbus = [{ off: plainCase.mbOff, history: plainCase.mbId, label: plainCase.mbLabel, value: "1", binary: true }];
+      S.hist.set(plainCase.id, { at: Date.now(), gen: 1, dt: 300, unit: plainCase.unit, t0: 1768720000, b0: 200,
+        held: [], v: plainCase.x10aVals });
+      S.hist.set(h.histCacheKey(plainCase.mbId, "modbus"), { at: Date.now(), gen: 1, dt: 300, unit: "", t0: 1768720000, b0: 200,
         held: [], v: [0, 10, 10, 0, 10] });
-      assert.doesNotMatch(h.histHtml(ovCase.id, ovCase.unit, ovCase.title), /vhist-phase-live/);
 
-      // Pin stays intact while toggling overlay visibility off and back on.
-      h.histPinToggle(ovCase.id, 1);
-      assert.equal(h.histPinIndex(ovCase.id, h.historyView(ovCase.id)), 1);
-      h.histSeriesToggle(ovCase.id, `overlay:modbus:${ovCase.mbId}`);
-      const hiddenHtml = h.histHtml(ovCase.id, ovCase.unit, ovCase.title);
-      assert.doesNotMatch(hiddenHtml, /vhist-phase-state/);
-      assert.match(hiddenHtml, /aria-pressed="false"/);
-      assert.equal(h.histPinIndex(ovCase.id, h.historyView(ovCase.id)), 1,
-        "toggling Modbus overlay preserves an X10A pin");
-      assert.equal(h.scrubText(h.historyView(ovCase.id), 1, false), ovCase.x10aTexts[1],
-        "hiding Modbus overlay omits Modbus from tooltips");
-      h.histSeriesToggle(ovCase.id, `overlay:modbus:${ovCase.mbId}`);
-      assert.match(h.histHtml(ovCase.id, ovCase.unit, ovCase.title), /vhist-phase-state/);
-      S.histPin.delete(ovCase.id);
-      S.histHidden.delete(ovCase.id);
+      const plainView = h.historyView(plainCase.id);
+      assert.equal(plainView.stateOverlays, undefined, `${plainCase.id} has no stateOverlays`);
+      const plainHtml = h.histHtml(plainCase.id, plainCase.unit, plainCase.title);
+      assert.doesNotMatch(plainHtml, /vhist-phase-state|vhist-overlay-source|vhist-legend/,
+        `${plainCase.id} renders no transparent Modbus state blocks or overlay legend`);
+      assert.match(plainHtml, new RegExp(`data-hist="${plainCase.id}" data-source="x10a"`));
 
-      // Disconnected Modbus retains recorded blocks without live ON/OFF status.
-      S.status.modbus.connected = false;
-      const retainedHtml = h.histHtml(ovCase.id, ovCase.unit, ovCase.title);
-      assert.match(retainedHtml, /vhist-phase-state mb/);
-      assert.doesNotMatch(retainedHtml, /vhist-phase-live/);
-      assert.match(retainedHtml, /><i><\/i>Modbus<\/button>/);
-
-      // ensureHistPair fetches both X10A inputs and the Modbus state overlay ring.
-      S.status.modbus.connected = true;
-      h.syncHistSources();
       S.hist.clear();
       fetchedUrls = [];
       const prevFetch = context.fetch;
       context.fetch = async (url) => {
         fetchedUrls.push(url);
-        return historyReply(url, { dt: 300, unit: "", label: "State", b0: undefined, boot_b0: -1, v: [10] });
+        return historyReply(url, { dt: 300, unit: plainCase.unit, label: plainCase.title, b0: undefined, boot_b0: -1, v: [100] });
       };
       try {
-        await h.ensureHistPair(ovCase.id, "open");
+        await h.ensureHistPair(plainCase.id, "open");
       } finally {
         context.fetch = prevFetch;
       }
-      assert.equal(fetchedUrls.some((u) => u.includes(`row=${ovCase.mbId}&source=modbus`)), true,
-        `${ovCase.id} ensureHistPair fetches ${ovCase.mbId}`);
-
-      // Modbus disabled/absent removes overlay blocks and legend.
-      S.hist.set(ovCase.id, { at: Date.now(), gen: 1, dt: 300, unit: ovCase.unit, t0: 1768720000, b0: 200,
-        held: [], v: ovCase.x10aVals });
-      S.status.history.modbus_rows = [];
-      S._modbus = [];
-      const plainHtml = h.histHtml(ovCase.id, ovCase.unit, ovCase.title);
-      assert.doesNotMatch(plainHtml, /vhist-phase-state|vhist-overlay-source|vhist-legend/);
+      assert.equal(fetchedUrls.some((u) => u.includes(`row=${plainCase.mbId}&source=modbus`)), false,
+        `${plainCase.id} ensureHistPair does not fetch ${plainCase.mbId} as an overlay`);
       S.hist.clear();
     }
 
