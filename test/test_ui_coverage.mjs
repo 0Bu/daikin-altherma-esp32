@@ -267,6 +267,8 @@ try {
     { id: "pressure", verdict: "ok", current_bar: null, min_bar: NaN },
     { id: "flow", verdict: "ok", min_l_min: 14.5 },
     { id: "flow", verdict: "ok", min_l_min: 7.5, heating_minimum: { source: "x10a", reason: "observed", min_l_min: 7.5 } },
+    { id: "flow", verdict: "collecting", min_l_min: 5.9, heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } },
+    { id: "flow", verdict: "collecting", min_l_min: 5.9, hydronic: { confirmed: true, reason: "collecting", samples: 0, flow_l_min: null } },
     { id: "flow", verdict: "collecting", min_l_min: null },
     { id: "heater", verdict: "unavailable" },
     { id: "heater", verdict: "ok", buh_s: 120, bsh_s: 180 },

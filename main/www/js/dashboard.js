@@ -2883,6 +2883,8 @@ function checkupMetricValue(c, report = S.status?.health) {
     case "flow": {
       const flow = checkupFlowReport(c, report);
       if (flow?.minimum != null) return `${histFmt1(flow.minimum)} l/min`;
+      if (Object.prototype.hasOwnProperty.call(c, "heating_minimum") ||
+          Object.prototype.hasOwnProperty.call(c, "hydronic")) return "";
       return !Number.isFinite(c.min_l_min) ? "" : `${checkupFmt1(c.min_l_min)} l/min`;
     }
     case "heater": {

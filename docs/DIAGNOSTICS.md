@@ -14,9 +14,10 @@ and circulation recording and hides the Diagnostics card. The Model card becomes
 available. Existing data ages out as usual. Re-enabling resumes the same 24 h history and starts
 any new run or candidate after the pause.
 In **Modbus** mode, X10A-only checks (`defrost`, `pressure`, `retries`, and passive
-**Refrigerant (heating)**) are unavailable and omitted from the card, while **Performance factor**
-switches to the independent affirmatively confirmed HomeHub (`EKRHH`) Modbus window (or shows
-**Not supported** on `Altherma4`, `Probing`, or `Fallback` sweeps).
+**Refrigerant (heating)**) are unavailable and omitted from the card, and **Min. flow rate** is
+likewise omitted when unavailable (e.g., on unverified Modbus flow scaling), while **Performance
+factor** switches to the independent affirmatively confirmed HomeHub (`EKRHH`) Modbus window (or
+shows **Not supported** on `Altherma4`, `Probing`, or `Fallback` sweeps).
 
 Select **Diagnostics** below the schematic to show the **Plant diagnostics · 24 h** card.
 Every plant diagnosis row lives under **Plant diagnostics · 24 h**; open a row to see its
@@ -99,10 +100,10 @@ hour, and whether the internal heating pump stayed off (making active 3-way-valv
 or ran.
 
 **Meaning:** Tank cooling is an observation-only result: it produces no summary **NOTE**, **OK**,
-or **WARNING** judgement. When no completed one-hour window is
-available yet, a labelled header and concise status below the chart state whether the board is waiting
-for a qualifying one-hour window, saw no completed one-hour window in the last 24 hours, or lacks the
-required signals on the active profile. Concise notices also appear when older readings at the
+or **WARNING** judgement. When the board is waiting for a qualifying one-hour window (`collecting`), a labelled header and
+concise status below the chart explain the wait; when no completed one-hour window was observed
+(`blocked`) or the active profile lacks the required signals (`unavailable`), the row omits the
+chart and states that status directly. Concise notices also appear when older readings at the
 displayed rate have no matching chart window or when current tank-cooling inputs are missing or
 stale (leaving marked windows historical). The optional external circulation witness keeps its own
 separate row under **Settings → Firmware**.

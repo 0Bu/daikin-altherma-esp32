@@ -134,6 +134,8 @@ assert.match(style, /\.inspect-row\.mb-row span\s*\{[^}]*color:\s*var\(--src-mb\
              "Modbus inspector rows must keep petrol provenance ink");
 assert.match(style, /\.checkup-diagnosis-result\s*\{[^}]*color:\s*var\(--muted\)/s,
              "neutral diagnosis panel result rows must use muted ink");
+assert.match(style, /\.checkup-defrost-row span:last-child\s*\{[^}]*color:\s*var\(--muted\)/s,
+             "neutral defrost measurement rows must use muted ink");
 assert.match(style, /\.wf-fact-v\s*\{[^}]*color:\s*var\(--muted\)/s,
              "expanded working-figure fact values must use muted ink");
 assert.match(style, /\.vname\s*\{[^}]*color:\s*var\(--fg\)/s,
@@ -884,6 +886,14 @@ hasAssessment(detail, "en", "waiting");
 assert.doesNotMatch(detail, /transition 1|restart\/journal|start not witnessed|90% covered|≥10 min/);
 assert.equal(ui.metric({ id: "flow", verdict: "ok", min_l_min: 6.5 }), "6.5 l/min");
 assert.equal(ui.metric({ id: "flow", verdict: "ok", min_l_min: NaN }), "");
+assert.equal(ui.metric({ id: "flow", verdict: "collecting", min_l_min: 5.9,
+  heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } }), "");
+assert.equal(ui.value({ id: "flow", verdict: "collecting", min_l_min: 5.9,
+  heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } }), "CHECKING");
+assert.equal(ui.metric({ id: "flow", verdict: "collecting", min_l_min: 5.9,
+  heating_minimum: { source: "x10a", reason: "unsupported", min_l_min: null } }), "");
+assert.equal(ui.metric({ id: "flow", verdict: "collecting", min_l_min: 5.9,
+  hydronic: { confirmed: true, reason: "collecting", samples: 0, flow_l_min: null } }), "");
 
 // Core H1 hydronic spread/flow/command observation tests (X10A flow check): independent dated population,
 // strict gating, sub-second duration preservation, locale translation completeness, and target-delta absence.

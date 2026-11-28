@@ -459,7 +459,7 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 }
 .checkup-defrost-row:first-child { border-top: 0; }
 .checkup-defrost-row span:first-child { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-.checkup-defrost-row span:last-child { font-weight: 600; color: var(--fg); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.checkup-defrost-row span:last-child { font-weight: 600; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Models without a DHW tank / room sensor: hide those schematic parts instead of dangling "—".
    The derived PHE pills are different: every supported profile can compute them at a valid working

@@ -289,13 +289,8 @@ quantity with its comparison and any un-pilled sub-readings owned solely by that
 running, tank setpoint/disinfection, pump signal, BUH stage 2/capacity, operating-mode
 thermostat/fault code, room setpoint, and electrical CT/inverter currents).
 
-**Flow rate** follows that order. Its trend comes after the explanation and Normal note. The
-HomeHub comparison follows the trend when paired, and the heating observation comes last. Violet
-fill marks recorded five-minute windows wherever they overlap the visible, dated curve of the
-reporting source. Gaps stay clear. Select an area or open the legend to read its time and heating
-conditions directly below the plot. Adjacent five-minute windows share a readout.
-The legend closes the readout on the second activation and reopens it at the next recorded window,
-including windows inside curve gaps. The usual cursor reads the trend samples.
+**Flow rate** follows that order. Its trend comes after the explanation and Normal note, followed
+by the HomeHub comparison when paired. The usual cursor reads the trend samples.
 
 Explain what the quantity is, its bounded normal context, then current state or absence. Held data
 cannot reappear in a headline, members or state sentence. A fallback pressure row must own headline,
@@ -413,7 +408,7 @@ not establish identical readings. Translated Model rows have stable explanation 
 
 The optional 24-hour Plant diagnostics rows appear only after Firmware opt-in and while the active
 source (`X10A` or `Modbus`) is live or has retained/confirmed window state. Firmware supplies verdict, evidence class, coverage and limits; the browser adds no thresholds.
-Card rows cover all eight `/status.health` checks (`fault`, `dhw_loss`, `cycling`, `defrost`, `pressure`, `flow`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves without diagnosis summaries, alert triangles, or diagnostic overlays.
+Card rows cover all eight `/status.health` checks (`fault`, `dhw_loss`, `cycling`, `defrost`, `pressure`, `flow`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode, as well as `flow` when `unavailable`), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves without diagnosis summaries, alert triangles, or diagnostic overlays.
 
 Collapsed rows show the primary measured value when available, or a status such as checking,
 measured, tentative or N/A.
@@ -441,10 +436,14 @@ confirmed finding marker when identified, and pinned assessment criteria (`check
 followed by the confirmed finding summary and rules below the chart. The schematic **Water pressure**
 pill and inspector show only the live pressure reading, description, and normal 24-hour curve.
 
-The `flow` diagnosis row embeds the 24-hour `flow` chart with shaded heating-flow minimum windows and
-legend toggle (`Show a low point`), followed by the lowest qualified heating flow (`X10A` or `Modbus`
-fallback), pump-only water-temperature agreement (`R1T−R4T` / `R2T−R1T`) on `X10A`, flow explanation,
-and **Normal** context.
+The `flow` diagnosis row embeds the 24-hour `flow` chart with violet-shaded heating-flow minimum
+windows wherever they overlap the visible, dated curve of the reporting source (keeping gaps clear)
+and a **Show a low point** legend toggle, followed by the lowest qualified heating flow (`X10A` or
+`Modbus` fallback), pump-only water-temperature agreement (`R1T−R4T` / `R2T−R1T`) on `X10A`, flow
+explanation, and **Normal** context. Selecting an area or opening the legend shows its time and
+heating conditions directly below the plot (adjacent five-minute windows share a readout); the
+legend closes the readout on the second activation and reopens it at the next recorded window,
+including windows inside curve gaps.
 
 In the `dhw_loss` diagnosis row (when Plant diagnostics is enabled and the active diagnostics source
 `X10A` or `Modbus` matches the visible `dhw_tank` series), shaded areas under the embedded `dhw_tank`
