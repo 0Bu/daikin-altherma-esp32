@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 256054fe2e024ae854f5a5cd21e1001422148832eacf833273109782f59d0a4f
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -1287,7 +1287,7 @@ MODEL_DESCRIPTION_I18N.zh = modelDescriptionValues([
   ["TLS/OTA 需要足够大的连续内存块；总 RAM 稳定而最大连续块下降，可能表示内存碎片。"], // max_alloc
   ["识别页给出的室外机额定容量，不是当前热输出。"], // capacity
   ["室内机额定容量；不能当作室外机或整套系统容量。"], // capacity_iu
-  ["多个 Daikin 系列共用寄存器和容量，故无法仅凭总线区分确切型号；读数仍有效，型号以铭牌为准。"], // candidates
+  ["即使已上报额定容量，剩余候选型号对部分数值的解码仍可能不同；请将下方室外机 ID 与铭牌核对以确定确切型号。"], // candidates
   ["缺少室外机容量时，候选型号可能不同；固件采用最佳室内匹配但不保证准确，应核对铭牌。"], // candidates_nocap
   ["室外机识别字节没有公开型号名称映射；如有歧义，请与铭牌核对。"], // oueeprom
 ]);
@@ -1356,7 +1356,7 @@ FAULT_CODE_I18N.zh = faultCodeValues([
   "外部设备（LAN 适配器/室温控制器/USB）通信异常", // U8
   "室内机与室外机组合或兼容性异常", // UA
   "检测到管路接反或通信接线故障", // UF
-], "当前未传输故障代码。", "未保存此代码的简短说明。");
+], "当前未传输故障代码。", "未保存此代码的简短说明。", "当前无法获取故障代码读数。");
 
 MB_DELTA_I18N.zh = mbDeltaValues([
   "压缩机停机时，X10A 保留上次运行值；独立轮询的 HomeHub 寄存器可继续变化，但没有测量时间戳",

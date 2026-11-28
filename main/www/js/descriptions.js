@@ -1156,6 +1156,9 @@ const FAULT_CODE_NONE = Object.freeze({
 const FAULT_CODE_UNKNOWN = Object.freeze({
   en: "No short explanation is stored for this code.",
 });
+const FAULT_CODE_UNAVAILABLE = Object.freeze({
+  en: "The fault code reading is currently unavailable.",
+});
 function faultCodeMeaning(baseCode) {
   const code = String(baseCode == null ? "" : baseCode).trim().toUpperCase().split("-")[0];
   if (!/^[0-9A-Z]{2}$/.test(code)) return "";
@@ -1166,10 +1169,18 @@ function faultCodeMeaning(baseCode) {
                : (localePack?.unknown || FAULT_CODE_UNKNOWN[LANG] || FAULT_CODE_UNKNOWN.en);
 }
 function faultCodeDetailHtml(currentValue) {
-  const raw = String(currentValue == null ? "" : currentValue).trim();
-  const match = raw.match(/^([0-9A-Z]{2})(?=$|[:\s-])/i);
   const localePack = FAULT_CODE_I18N[LANG];
-  if (!match) return descParaHtml(esc(localePack?.none || FAULT_CODE_NONE[LANG] || FAULT_CODE_NONE.en));
+  if (currentValue == null) {
+    return descParaHtml(esc(localePack?.unavailable || FAULT_CODE_UNAVAILABLE[LANG] || FAULT_CODE_UNAVAILABLE.en));
+  }
+  const raw = String(currentValue).trim();
+  if (raw === "--" || raw === "—") {
+    return descParaHtml(esc(localePack?.unavailable || FAULT_CODE_UNAVAILABLE[LANG] || FAULT_CODE_UNAVAILABLE.en));
+  }
+  const match = raw.match(/^([0-9A-Z]{2})(?=$|[:\s-])/i);
+  if (!match || match[1] === "00") {
+    return descParaHtml(esc(localePack?.none || FAULT_CODE_NONE[LANG] || FAULT_CODE_NONE.en));
+  }
   const code = match[1].toUpperCase();
   const meaning = faultCodeMeaning(code);
   return `<div class="fault-code-current"><code>${esc(code)}</code><span>${esc(meaning)}</span></div>`;

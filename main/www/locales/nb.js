@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 256054fe2e024ae854f5a5cd21e1001422148832eacf833273109782f59d0a4f
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -1304,7 +1304,7 @@ MODEL_DESCRIPTION_I18N.nb = modelDescriptionValues([
   ["Største sammenhengende blokk som TLS/OTA trenger; fall med stabil total-RAM tyder på fragmentering."], // max_alloc
   ["Utedelens nominelle effekt, ikke aktuell produksjon."], // capacity
   ["INNEDELENS nominelle effekt; ikke utedel eller komplett anlegg."], // capacity_iu
-  ["Flere familier deler registre/effekt: målingene er gyldige, men nøyaktig modell krever ID mot merkeskilt."], // candidates
+  ["Selv om nominell effekt er oppgitt, kan gjenværende kandidater dekode enkelte verdier ulikt; sammenlign utedelens ID nedenfor med merkeskiltet for å fastslå nøyaktig modell."], // candidates
   ["Uten utekapasitet kan kandidatene avvike; beste innedelstreff brukes uten sikkerhet og må kontrolleres mot skiltet."], // candidates_nocap
   ["Ute-ID-byte uten offentlig navnekart; ved tvil, sammenlign med merkeskilt."], // oueeprom
 ]);
@@ -1373,7 +1373,7 @@ FAULT_CODE_I18N.nb = faultCodeValues([
   "Kommunikasjonsproblem med ekstern enhet (LAN-adapter, romtermostat eller USB)", // U8
   "Problem med kombinasjon eller kompatibilitet mellom inne- og utedel", // UA
   "Omvendt rørføring eller feil kommunikasjonskabling registrert", // UF
-], "Ingen feilkode overføres nå.", "Ingen kort forklaring er lagret for denne koden.");
+], "Ingen feilkode overføres nå.", "Ingen kort forklaring er lagret for denne koden.", "Avlesningen av feilkoden er for øyeblikket utilgjengelig.");
 
 MB_DELTA_I18N.nb = mbDeltaValues([
   "når kompressoren står, beholder X10A verdien fra siste kjøring. HomeHub-registeret leses uavhengig og kan endre seg, men har ikke måletidsstempel",

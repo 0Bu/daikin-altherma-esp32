@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 256054fe2e024ae854f5a5cd21e1001422148832eacf833273109782f59d0a4f
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -1145,7 +1145,7 @@ MODEL_DESCRIPTION_I18N.fi = modelDescriptionValues([
   ["Suurin yhtenäinen vapaa RAM-lohko. TLS/OTA tarvitsee suuren yksittäisen lohkon; lasku vakaan kokonaismuistin rinnalla voi tarkoittaa pirstoutumista ja varausvirheitä."], // max_alloc
   ["Ulkoyksikön ID-sivulta luettu nimellisteholuokka, ei nykyinen lämpöteho."], // capacity
   ["Sisäyksikön nimellisteho; sitä ei voi tulkita ulkoyksikön tai koko laitteiston tehoksi."], // capacity_iu
-  ["Jäljellä olevilla ehdokkailla on sama teholuokka ja rekisterirakenne; edustavan ehdokkaan valinta ei muuta purettuja arvoja."], // candidates
+  ["Vaikka nimellisteho on ilmoitettu, jäljellä olevat ehdokkaat voivat purkaa joitakin arvoja eri tavoin; tarkka malli selviää vertaamalla ulkoyksikön tunnusta tyyppikilpeen."], // candidates
   ["Ulkoteho puuttuu, joten ehdokkaiden teholuokat voivat erota. Purku käyttää sisäyksikköä parhaiten vastaavaa ehdokasta, mutta valinta ei ole varma ja tyyppikilpi on tarkistettava."], // candidates_nocap
   ["Ulkoyksikön huoltoliitännän raakatunnustavut. Julkista tuotenimitaulukkoa ei ole; epäselvä tunnus verrataan tyyppikilpeen merkki kerrallaan."], // oueeprom
 ]);
@@ -1214,7 +1214,7 @@ FAULT_CODE_I18N.fi = faultCodeValues([
   "Ulkoisen laitteen (LAN-sovitin, huonetermostaatti tai USB) tiedonsiirtovika", // U8
   "Sisä- ja ulkoyksikön yhdistelmä- tai yhteensopivuusvika", // UA
   "Putket kytketty ristiin tai tiedonsiirtojohdotus virheellinen", // UF
-], "Vikakoodia ei ole ilmoitettu.", "Tälle koodille ei ole tallennettu lyhyttä selitystä.");
+], "Vikakoodia ei ole ilmoitettu.", "Tälle koodille ei ole tallennettu lyhyttä selitystä.", "Vikakoodin lukema ei ole tällä hetkellä saatavilla.");
 
 MB_DELTA_I18N.fi = mbDeltaValues([
   "Kompressorin seistessä X10A säilyttää edellisen käynnin arvon. Erikseen luettu HomeHub-rekisteri voi muuttua, mutta mittauksen aikaleimaa ei ole.", // outdoor_air

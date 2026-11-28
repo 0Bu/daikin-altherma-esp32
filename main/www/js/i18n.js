@@ -92,12 +92,14 @@ function modelDescriptionValues(values) {
   MODEL_DESCRIPTION_LOCALE_KEYS.forEach((key, index) => { catalog[key] = values[index]; });
   return catalog;
 }
-function faultCodeValues(values, none, unknown) {
+function faultCodeValues(values, none, unknown, unavailable) {
   if (!Array.isArray(values) || values.length !== FAULT_CODE_LOCALE_COUNT ||
       values.some((value) => typeof value !== "string" || !value.trim()) ||
-      typeof none !== "string" || !none.trim() || typeof unknown !== "string" || !unknown.trim())
+      typeof none !== "string" || !none.trim() ||
+      typeof unknown !== "string" || !unknown.trim() ||
+      typeof unavailable !== "string" || !unavailable.trim())
     throw new Error("fault-code locale length");
-  return Object.freeze({ values, none, unknown });
+  return Object.freeze({ values, none, unknown, unavailable });
 }
 function mbDeltaValues(values) {
   if (!Array.isArray(values) || values.length !== MB_DELTA_LOCALE_KEYS.length ||

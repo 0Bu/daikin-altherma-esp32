@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 256054fe2e024ae854f5a5cd21e1001422148832eacf833273109782f59d0a4f
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -1258,7 +1258,7 @@ MODEL_DESCRIPTION_I18N.cs = modelDescriptionValues([
   ["Největší souvislý blok volné RAM. TLS a OTA potřebují jeden velký blok i při vyšším celkovém volnu. Je nejvýše roven volné RAM. Klesá-li při stabilní volné RAM, roste fragmentace haldy a velká alokace může selhat před vyčerpáním paměti."], // 9
   ["Jmenovitý výkon venkovní jednotky z její identifikace; třída hardwaru, ne aktuální výroba."], // 10
   ["Jmenovitý výkon VNITŘNÍ jednotky, zobrazený protože identifikace venkovní vlastní výkon nemá. Vnitřní a venkovní jednotka mohou mít různé třídy; nejde o výkon venkovní ani celého systému."], // 11
-  ["Stejná třída a registry: volba zástupce nemění dekódované hodnoty."], // 12
+  ["Hlášena stejná třída výkonu, ale zbývající kandidáti mohou dekódovat některé hodnoty odlišně; přesný model určete porovnáním ID venkovní jednotky se štítkem."], // 12
   ["Několik rodin Daikin má stejné servisní registry, takže obchodní název nelze rozlišit; nadpis zůstane „Daikin Altherma“. Venkovní jednotka výkon nehlásí, kandidáti tedy mohou mít různé třídy. Firmware volí variantu nejbližší vnitřní jednotce, ne však s plnou jistotou. Ověřte štítkem."], // 13
   ["Syrové ID bajty venkovní jednotky bez veřejné tabulky názvů; při nejasnosti je znak po znaku porovnejte se štítkem."], // 14
 ]);
@@ -1327,7 +1327,7 @@ FAULT_CODE_I18N.cs = faultCodeValues([
   "Problém komunikace s LAN adaptérem, pokojovým termostatem nebo USB", // U8
   "Nesprávná kombinace nebo kompatibilita jednotek", // UA
   "Detekováno prohozené potrubí nebo vadné komunikační vedení", // UF
-], "Není přenášen žádný chybový kód.", "Pro tento kód není uložen stručný popis.");
+], "Není přenášen žádný chybový kód.", "Pro tento kód není uložen stručný popis.", "Údaj chybového kódu není momentálně k dispozici.");
 
 MB_DELTA_I18N.cs = mbDeltaValues([
   "při stojícím kompresoru X10A drží hodnotu z posledního běhu; registr HomeHub se dál čte, ale nemá čas měření", // outdoor_air

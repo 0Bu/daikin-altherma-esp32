@@ -56,6 +56,9 @@ function render(lang, currentValue) {
   return tableContext.__ui.render(currentValue);
 }
 
+const EXPECTED_EN_NONE = "No fault code is currently being transmitted.";
+const EXPECTED_EN_UNAVAILABLE = "The fault code reading is currently unavailable.";
+
 for (const lang of languages) {
   const html = render(lang, "U4: current fault");
   assert.match(html, /class="fault-code-current"/,
@@ -65,11 +68,32 @@ for (const lang of languages) {
     `${lang}: current code meaning is shown`);
   assert.ok(!html.includes("<code>7H</code>") && !html.includes("<code>UF</code>"),
     `${lang}: unrelated codes must stay hidden`);
+
+  const pack = tableContext.__ui.packs[lang];
+  const expectedNone = pack ? pack.none : EXPECTED_EN_NONE;
+  const expectedUnavailable = pack ? pack.unavailable : EXPECTED_EN_UNAVAILABLE;
+  assert.notEqual(expectedUnavailable, expectedNone,
+    `${lang}: unavailable text must be distinct from transmitted no-fault text`);
+
+  for (const unavailableInput of [null, "--", "—"]) {
+    const out = render(lang, unavailableInput);
+    assert.ok(out.includes(tableContext.esc(expectedUnavailable)),
+      `${lang}: ${JSON.stringify(unavailableInput)} must render unavailable text`);
+    assert.ok(!out.includes(tableContext.esc(expectedNone)),
+      `${lang}: ${JSON.stringify(unavailableInput)} must not claim no fault is transmitted`);
+  }
+
+  for (const noneInput of ["", "00"]) {
+    const out = render(lang, noneInput);
+    assert.ok(out.includes(tableContext.esc(expectedNone)),
+      `${lang}: ${JSON.stringify(noneInput)} must render transmitted no-fault text`);
+    assert.ok(!out.includes(tableContext.esc(expectedUnavailable)),
+      `${lang}: ${JSON.stringify(noneInput)} must not render unavailable text`);
+    assert.ok(!out.includes("<code>"),
+      `${lang}: ${JSON.stringify(noneInput)} must not render a fault-code badge`);
+  }
 }
 
-assert.match(render("de", "--"), /Aktuell wird kein Fehlercode übertragen\./,
-  "an unavailable HomeHub value must not claim that the unit has no fault");
-assert.match(render("en", "--"), /No fault code is currently being transmitted\./);
 assert.match(render("de", "ZZ"), /<code>ZZ<\/code>[\s\S]*Keine Kurzbeschreibung/,
   "an unknown two-character code stays visible without an invented meaning");
 

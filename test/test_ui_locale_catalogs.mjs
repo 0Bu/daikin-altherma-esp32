@@ -545,6 +545,20 @@ for (const code of codes.slice(2)) {
       const u4 = api.DAIKIN_FAULT_CODES.findIndex((entry) => entry.code === "U4");
       assert.ok(api.faultCodeDetailHtml("U4").includes(api.esc(fault.values[u4])),
         `${code} fault-code renderer did not use its lazy native meaning`);
+      for (const unavailableInput of [null, "--", "—"]) {
+        const html = api.faultCodeDetailHtml(unavailableInput);
+        assert.ok(html.includes(api.esc(fault.unavailable)),
+          `${code} fault-code renderer did not use its native unavailable text for ${JSON.stringify(unavailableInput)}`);
+        assert.ok(!html.includes(api.esc(fault.none)),
+          `${code} fault-code renderer confused ${JSON.stringify(unavailableInput)} with transmitted no-fault`);
+      }
+      for (const noneInput of ["", "00"]) {
+        const html = api.faultCodeDetailHtml(noneInput);
+        assert.ok(html.includes(api.esc(fault.none)),
+          `${code} fault-code renderer did not use its native no-fault text for ${JSON.stringify(noneInput)}`);
+        assert.ok(!html.includes(api.esc(fault.unavailable)),
+          `${code} fault-code renderer confused ${JSON.stringify(noneInput)} with unavailable`);
+      }
     }
     if (lazyDomainCodes.includes(code)) {
       const reason = api.MB_DELTA_I18N[code].outdoor_air;

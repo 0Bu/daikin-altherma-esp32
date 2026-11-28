@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 256054fe2e024ae854f5a5cd21e1001422148832eacf833273109782f59d0a4f
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -1289,7 +1289,7 @@ MODEL_DESCRIPTION_I18N.fr = modelDescriptionValues([
   ["Plus grand bloc contigu requis par TLS/OTA ; sa baisse avec RAM totale stable indique une fragmentation."], // max_alloc
   ["Puissance nominale de l’unité extérieure, pas sa production actuelle."], // capacity
   ["Puissance nominale de l’UNITÉ INTÉRIEURE ; ne pas l’attribuer à l’extérieure ou au système complet."], // capacity_iu
-  ["Plusieurs familles partagent registres et puissance : les valeurs restent valides, mais le modèle exact exige de comparer l’ID à la plaque."], // candidates
+  ["Même si la puissance nominale est indiquée, les candidats restants peuvent décoder certaines valeurs différemment ; comparez l’ID extérieure à la plaque pour identifier le modèle exact."], // candidates
   ["Sans puissance extérieure les candidats peuvent différer ; la meilleure correspondance intérieure est utilisée sans certitude, à vérifier sur la plaque."], // candidates_nocap
   ["Octets d’identification extérieure sans table publique des noms ; en cas d’ambiguïté, les comparer à la plaque."], // oueeprom
 ]);
@@ -1358,7 +1358,7 @@ FAULT_CODE_I18N.fr = faultCodeValues([
   "Problème de communication avec adaptateur LAN, thermostat d’ambiance ou USB", // U8
   "Combinaison ou compatibilité incorrecte entre unités", // UA
   "Tuyauterie inversée ou câblage de communication défectueux", // UF
-], "Aucun code de défaut n’est transmis.", "Aucune description courte n’est enregistrée pour ce code.");
+], "Aucun code de défaut n’est transmis.", "Aucune description courte n’est enregistrée pour ce code.", "La lecture du code de défaut est actuellement indisponible.");
 
 MB_DELTA_I18N.fr = mbDeltaValues([
   "compresseur arrêté, X10A conserve la valeur du dernier cycle ; le registre HomeHub continue d’être lu, mais sans horodatage de mesure", // outdoor_air

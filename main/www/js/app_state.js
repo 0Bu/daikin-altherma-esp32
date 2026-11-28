@@ -1055,9 +1055,17 @@ function redactedPaths(statusText) {
   let doc;
   try { doc = JSON.parse(statusText); } catch { return null; }
   const found = [];
+  const seen = new Set();
   const walk = (node, path) => {
-    if (node === REDACTED_TOKEN) { found.push(path); return; }
-    if (!node || typeof node !== "object" || Array.isArray(node)) return;
+    if (node === REDACTED_TOKEN) {
+      if (!seen.has(path)) { seen.add(path); found.push(path); }
+      return;
+    }
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, path);
+      return;
+    }
     for (const k of Object.keys(node)) walk(node[k], path ? `${path}.${k}` : k);
   };
   walk(doc, "");

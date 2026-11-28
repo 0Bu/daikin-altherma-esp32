@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 256054fe2e024ae854f5a5cd21e1001422148832eacf833273109782f59d0a4f
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -1289,7 +1289,7 @@ MODEL_DESCRIPTION_I18N.it = modelDescriptionValues([
   ["Massimo blocco contiguo richiesto da TLS/OTA; se cala con RAM totale stabile indica frammentazione."], // max_alloc
   ["Capacità nominale dell’unità esterna dalla pagina identificativa, non potenza prodotta ora."], // capacity
   ["Capacità nominale dell’UNITÀ INTERNA; non va attribuita all’esterna o all’intero sistema."], // capacity_iu
-  ["Più famiglie Daikin condividono registri e capacità, quindi il nome esatto non è distinguibile; i valori restano validi e la targa identifica il modello."], // candidates
+  ["Anche con la capacità nominale dichiarata, i candidati rimasti possono decodificare alcuni valori in modo diverso; confronta l’ID esterna con la targa per il modello esatto."], // candidates
   ["Senza capacità esterna i candidati possono differire; il firmware usa la miglior corrispondenza interna senza certezza, da verificare sulla targa."], // candidates_nocap
   ["Byte identificativi dell’unità esterna senza mappa pubblica dei nomi; in caso ambiguo confrontarli con la targa."], // oueeprom
 ]);
@@ -1358,7 +1358,7 @@ FAULT_CODE_I18N.it = faultCodeValues([
   "Problema di comunicazione con adattatore LAN, termostato ambiente o USB", // U8
   "Combinazione o compatibilità errata tra unità", // UA
   "Tubazioni invertite o cablaggio di comunicazione difettoso", // UF
-], "Non viene trasmesso alcun codice di guasto.", "Non è disponibile una breve descrizione per questo codice.");
+], "Non viene trasmesso alcun codice di guasto.", "Non è disponibile una breve descrizione per questo codice.", "La lettura del codice di guasto non è al momento disponibile.");
 
 MB_DELTA_I18N.it = mbDeltaValues([
   "a compressore fermo X10A conserva il valore dell’ultimo ciclo; il registro HomeHub continua a essere letto, ma non ha un orario di misura", // outdoor_air
