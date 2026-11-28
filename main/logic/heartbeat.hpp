@@ -237,13 +237,14 @@ struct HeartbeatFields {
     bool        reset_fault       = false;
 
     bool        wifi_connected  = false;
-    int8_t      wifi_rssi       = 0;   // valid only if wifi_connected
+    bool        wifi_ap_valid   = false;
+    int8_t      wifi_rssi       = 0;   // valid only if wifi_connected && wifi_ap_valid
     uint32_t    wifi_reconnects = 0;   // cumulative since boot (wifi_reconnect_count())
     // Pre-rendered "AA:BB:CC:DD:EE:FF" MAC strings so this header stays IDF-free: wifi_mac is this
-    // STA's own MAC (always present); wifi_bssid is the associated AP's MAC
-    // ("" while offline -> JSON null, since there is no AP). Both let an HA/Telegraf consumer pin a
-    // heartbeat to a specific board and see which AP it roamed onto — the /status.wifi.mac/.bssid
-    // pair, now on the diagnostics stream too.
+    // STA's own MAC (always present); wifi_bssid is the associated AP's MAC ("" while offline or
+    // without an AP record -> JSON null, since no AP record is confirmed). Both let an HA/Telegraf
+    // consumer pin a heartbeat to a specific board and see which AP it roamed onto — the
+    // /status.wifi.mac/.bssid pair, now on the diagnostics stream too.
     std::string wifi_mac;
     std::string wifi_bssid;
 
@@ -458,18 +459,30 @@ inline std::string build_heartbeat_json(const HeartbeatFields& f, size_t extra_b
     // (The crash topic keeps its true/false + `| lower` template: it is an event payload, published
     // empty on a normal boot and deliberately not subscribed by the metrics pipeline, so it has no
     // consumer that a bool costs anything — and its binary_sensor already reads correctly in HA.)
-    // wifi_* — rssi null while offline (a stale reading must not leak); mac always present;
-    // bssid null while offline (no AP).
+
+    // wifi_* — rssi and bssid null while offline or when AP info could not be read (a stale or
+    // default reading must not leak); mac always present.
     j += ",\"wifi_connected\":";
     j += f.wifi_connected ? "1" : "0";
-    json_append_integer_field(j, ",\"wifi_rssi\":", f.wifi_rssi, f.wifi_connected);
+    json_append_integer_field(j, ",\"wifi_rssi\":", f.wifi_rssi,
+                              f.wifi_connected && f.wifi_ap_valid);
     json_append_integer_field(j, ",\"wifi_reconnects\":", f.wifi_reconnects);
     j += ",\"wifi_mac\":";
-    if (f.wifi_mac.empty()) j += "null";
-    else { j += "\""; j += f.wifi_mac; j += "\""; }
+    if (f.wifi_mac.empty())
+        j += "null";
+    else {
+        j += "\"";
+        j += f.wifi_mac;
+        j += "\"";
+    }
     j += ",\"wifi_bssid\":";
-    if (f.wifi_bssid.empty()) j += "null";
-    else { j += "\""; j += f.wifi_bssid; j += "\""; }
+    if (!f.wifi_connected || !f.wifi_ap_valid || f.wifi_bssid.empty())
+        j += "null";
+    else {
+        j += "\"";
+        j += f.wifi_bssid;
+        j += "\"";
+    }
     // net_* — the transport, as numbers (see the field comments).
     json_append_integer_field(j, ",\"net_link\":", static_cast<unsigned>(f.net_link));
     j += ",\"eth_present\":"; j += f.eth_present ? "1" : "0";
