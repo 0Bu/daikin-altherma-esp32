@@ -11,5 +11,5 @@
    corrections to generated rows in the adjudication layer (`main/logic/conv_override.hpp`,
    `main/logic/availability.hpp`, `main/logic/label_override.hpp`), while `main/def/overlay.hpp`
    only supplements omitted rows. The hand-written files in `main/def/` (`altherma3_r_erga.hpp`,
-   `altherma4.hpp`, `homehub.hpp`, `protocol_s.hpp`, `registry.hpp`, `signatures.hpp`,
-   `overlay.hpp`) are maintained in place.
+   `altherma4.hpp`, `homehub.hpp`, `profile_storage.hpp`, `protocol_s.hpp`, `registry.hpp`,
+   `signatures.hpp`, `overlay.hpp`) are maintained in place.

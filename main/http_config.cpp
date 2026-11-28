@@ -1286,9 +1286,9 @@ static esp_err_t set_lang(httpd_req_t* req) {
 
 // Re-run auto-detection now (without waiting for a reboot): drop back to the "auto" sentinel +
 // invalidate the fingerprint, so the next poll cycle sweeps protocol + re-fingerprints the unit
-// (hp_poll.cpp poll_detect). Detection state is session-only; history_reset() resets RAM
-// checkup/dwell/history lineage and resets flash-journal X10A restore state/adopt floor without
-// erasing flash sectors.
+// (hp_poll.cpp poll_detect). Detection state is session-only; checkup_reset(), dwell_reset(), and
+// history_reset() reset RAM checkup/dwell/history lineage, and history_reset() also resets
+// flash-journal X10A restore state/adopt floor without erasing flash sectors.
 static esp_err_t do_detect(httpd_req_t* req) {
     config_reset_detection();
     hp_poll_reconfigure();
