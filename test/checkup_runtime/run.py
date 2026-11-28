@@ -61,6 +61,7 @@ STORES = [
     ("stop", (ROOT / "main/stop_observation_store.cpp").resolve()),
     ("hydronic", (ROOT / "main/hydronic_observation_store.cpp").resolve()),
     ("heater", (ROOT / "main/heater_context_store.cpp").resolve()),
+    ("limit_deficit", (ROOT / "main/limit_deficit_store.cpp").resolve()),
 ]
 FIXTURE = (HERE / "fixture.cpp").resolve()
 if not SOURCE.is_file():

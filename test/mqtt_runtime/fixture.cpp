@@ -259,6 +259,8 @@ void heater_context_payload(logic::HeaterContextPayloadFields& out) {
     logic::heater_context_payload_project(out, adapter::heater_totals, adapter::heater_meta);
     adapter::heater_last_snapshot = out;
 }
+void checkup_limit_deficit_expire() {}
+void limit_deficit_payload(logic::LimitDeficitPayloadFields& out) { out = {}; }
 CheckupHydronicReport         checkup_hydronic_report() { return {}; }
 CrashInfo             diag_crash_info() { return adapter::boot; }
 CrashInfo             diag_crash_info_live() { return adapter::live_crash; }

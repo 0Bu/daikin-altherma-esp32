@@ -62,6 +62,14 @@ hourly buckets, not present plant states or metered energy. A received message d
 old sensor reading; consumers must age missing messages independently. Disabling diagnostics stops
 this non-retained publication.
 
+With diagnostics enabled, `<base>/retries/limits` likewise publishes a **non-retained, QoS 0**
+X10A limit-and-deficit snapshot on the ten-second heartbeat cadence using flat fields matching
+[`retries.limit_deficit`](API.md#history-and-24-hour-checks) (`confirmed`, `epoch`,
+`space_heating_s`, `settled_s`, `deficit_s`, `any_limiter_deficit_s`, `unthrottled_deficit_s`,
+`min_deviation_c`, `deficit_notice`, `limited_deficit_notice`, and flat `<channel>_*` metrics with
+numeric 0/1 booleans and preserved nulls). In Modbus-only configurations (`confirmed: 0`), metrics
+stay null. Disabling diagnostics stops publication.
+
 An initial transport-start rejection retains the initialized client and retries with bounded
 backoff. Failed event registration prevents transport start and reports an explicit error.
 

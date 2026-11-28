@@ -587,6 +587,13 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
     "X10A diagnostics card must include health_heater");
   assert.ok(x10aCard.includes("BUH 2 min") && x10aCard.includes("BSH 3 min"),
     "X10A heater row must report BUH and BSH runtimes separately");
+  const modbusRetries = { id: "retries", verdict: "unavailable", seen: null,
+    limit_deficit: { confirmed: true, dated: true, deficit_supported: true, space_heating_s: 1200,
+      channels: { silent_mode: { supported: true, active_s: 60 } } } };
+  const modbusRetriesDetail = ui.checkupDetailHtml(modbusRetries, false, modbusOnly.health);
+  assert.ok(!modbusRetriesDetail.includes("heater-context") &&
+      !modbusRetriesDetail.includes(ui.t("check.limit_deficit.title")),
+    "Modbus retries detail must omit X10A limit_deficit");
   checks++;
 }
 

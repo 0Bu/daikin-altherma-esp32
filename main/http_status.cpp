@@ -3,6 +3,7 @@
 #include "http_chunks.hpp"
 #include "checkup.hpp"
 #include "heater_context_store.hpp"
+#include "limit_deficit_store.hpp"
 #include "config.hpp"
 #include "env3.hpp"
 #include "logic/board_pins.hpp"
@@ -45,6 +46,7 @@
 #include "logic/heartbeat.hpp" // append_stack_bytes — ONE never-sampled rendering rule
 #include "logic/heater_context_payload.hpp"
 #include "logic/hydronic_payload.hpp"
+#include "logic/limit_deficit_payload.hpp"
 #include "logic/reset_reason.hpp"
 #include "logic/timestamp.hpp"
 #include "mqtt_ha.hpp"
@@ -577,6 +579,18 @@ template <typename JsonOut>
     }
     j += std::string_view(",\"context\":");
     append_heater_context_json(j, fields);
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_limit_deficit_status(JsonOut&          j,
+                                                          DiagnosticsSource diag_effective) {
+    logic::LimitDeficitPayloadFields fields{};
+    if (diag_effective != DiagnosticsSource::Modbus) {
+        checkup_limit_deficit_expire();
+        limit_deficit_payload(fields);
+    }
+    j += std::string_view(",\"limit_deficit\":");
+    append_limit_deficit_json(j, fields);
 }
 
 template <typename JsonOut>
@@ -1657,6 +1671,7 @@ static void append_status_json(JsonOut& j, bool redact) {
                     }
                 }
                 j += "]";
+                append_limit_deficit_status(j, diag_effective);
                 break;
             }
             j += "}";

@@ -177,8 +177,8 @@ The serializer captures `health.persist`, the judged window, Cycling hours and t
 snapshot under the same checkup lock.
 In `"modbus"` mode, `defrost`, `pressure`, `retries`, and (on Altherma 4, `Probing`, or `Fallback`
 sweeps where Input 49 scaling is unverified) `flow` report `unavailable` (`checkup_modbus_coverage`),
-and the X10A-only `cycling.stop_context` and `flow.hydronic` emit placeholder `confirmed:false`
-objects (`dated:false`, `reason_code:0`, null metrics). `flow.secondary_supply` and
+and the X10A-only `cycling.stop_context`, `flow.hydronic`, `heater.context`, and
+`retries.limit_deficit` emit placeholder `confirmed:false` objects (`dated:false`, null metrics) without leaking X10A evidence. `flow.secondary_supply` and
 `flow.water_agreement` stay null. The separate `flow.heating_minimum` can report either source.
 `health.persist:"flash_pending"` means flash recovery has yet to establish whether compatible
 hours exist. It can wait for clock or source confirmation. A replay read error is logged and
@@ -201,9 +201,9 @@ evidence is a measurement, not a good/bad assessment. The reading order and main
 | `pressure` | `min_bar`, `current_bar`, `min_unix_s`, `confirmed_low`, `confirmed_critical` |
 | `flow` | `min_l_min`, independent `hydronic` observations, nullable `minimum_windows`, `heating_minimum`, `water_agreement` and `secondary_supply` |
 | `heater` | `buh_min`, `bsh_min`, `buh_s`, `bsh_s`, `buh_observed_s`, `bsh_observed_s`, `context` |
-| `retries` | `seen`, `counters` |
+| `retries` | `seen`, `counters`, `limit_deficit` |
 
-For `retries`, `counters` lists the stable slugs (`discharge_temp`, `inv_current`, `high_pressure`, `low_pressure`, `fin_temp`) for any of the five protection counters that strictly increased in the 24-hour window (empty when none increased or unavailable).
+For `retries`, `counters` lists the stable slugs (`discharge_temp`, `inv_current`, `high_pressure`, `low_pressure`, `fin_temp`) for any of the five protection counters that strictly increased in the 24-hour window (empty when none increased or unavailable), and `limit_deficit` reports the independent X10A limiter-flag and settled pre-BUH space-heating target-deficit payload (or an unconfirmed placeholder in Modbus mode).
 
 For `dhw_loss`, `max_k_h` is the maximum completed one-hour **net sensor cooling**, not standing
 heat loss. `high_windows` counts rates ≥0.8 K/h and `quiet_high_windows` retains the count without
@@ -475,6 +475,20 @@ pause while preserving a start less than 24 hours old; this optional observation
 When a factory reset starts forgetting history, this field becomes null and collection stops
 until reboot, including when flash erasure fails.
 Heater coverage is reported separately for each supported signal; an unread signal has null runtime.
+
+`retries.limit_deficit` reports independent X10A 24-hour rolling observations of nine limiter flags
+(`drop_discharge`, `drop_inv_current`, `drop_hp`, `drop_lp`, `drop_fin`, `drop_other`, `silent_mode`,
+`low_noise`, `power_limit` aggregated from declared `power_limit_1..4` with 4-bit
+`power_limit_steps_mask`) and settled pre-BUH leaving-water target deficit (`space_heating_s`,
+`settled_s`, `deficit_s`, `max_consecutive_deficit_s`, `any_limiter_deficit_s`,
+`unthrottled_deficit_s`, `unknown_limiter_deficit_s`, `min_deviation_c`, `deficit_notice`,
+`limited_deficit_notice`, `limiter_observed_s`, `limiter_complete_s`, plus per-channel `supported`,
+`evaluable_s`, `active_s`, `active_samples`, `evaluable_deficit_s`, `overlap_deficit_s`,
+`overlap_deficit_samples`, `overlap_notice`). `retries_supported` and `deficit_supported` are
+independent: missing retry counters keep `retries.seen` as `null` without suppressing
+`limit_deficit`. Project constants `max_gap_s:15`, `settle_s:900`,
+`deficit_threshold_tenths_c:-20` (`−2.0 K`), and `notice_s:1800` are serialized verbatim. In
+Modbus mode, `limit_deficit` emits a `confirmed:false` placeholder with null metrics.
 
 `heater.context` is an independent rolling-hour observation of reported X10A heater flags. In
 Modbus diagnostics mode (`health.source: "modbus"`), `/status` leaves it as an unconfirmed

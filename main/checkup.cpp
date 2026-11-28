@@ -3,6 +3,7 @@
 // one mutex, and the fold from a poll cycle into the open hour.
 #include "checkup.hpp"
 #include "heater_context_store.hpp"
+#include "limit_deficit_store.hpp"
 #include "diag_log.hpp"
 #include "history.hpp" // startup journal availability, after history_start
 #include "logic/checkup.hpp"
@@ -258,6 +259,9 @@ constexpr logic::HydronicInputPlan kEmptyHydronicInputs{};
 logic::heater_context_input::Plan  s_heater_inputs;
 bool                               s_heater_allow_restore = true;
 int64_t                            s_heater_read_fence_us = -1;
+logic::limit_deficit_input::Plan   s_limit_deficit_inputs;
+bool                               s_limit_deficit_allow_restore = true;
+int64_t                            s_limit_deficit_read_fence_us = -1;
 
 __attribute__((noinline)) void clear_hydronic_runtime_locked() {
     s_hydronic.reset();
@@ -324,6 +328,26 @@ void bind_heater_locked(const logic::heater_context_input::Layout& layout,
     heater_context_bind(next.binding.source_fp, next.binding.model_fp, next.inputs.schema_fp,
                         next.binding.source_generation, next.capability_mask,
                         next.supported_heaters, allow_restore);
+}
+
+logic::limit_deficit_input::Binding limit_deficit_binding_locked(uint32_t source_generation) {
+    return {s_x10a.source_fp, s_x10a.model_fp, source_generation, s_diagnostics_generation,
+            s_diagnostics_epoch.load(std::memory_order_acquire)};
+}
+
+void bind_limit_deficit_locked(const logic::limit_deficit_input::Layout& layout,
+                               uint32_t source_generation, bool allow_restore,
+                               bool owner_retired = false) {
+    const auto next = logic::limit_deficit_input::bind_plan(
+        layout, limit_deficit_binding_locked(source_generation));
+    if (!owner_retired && s_limit_deficit_inputs.valid &&
+        !logic::limit_deficit_input::same_lifecycle(s_limit_deficit_inputs, next)) {
+        limit_deficit_reset();
+        allow_restore = false;
+    }
+    s_limit_deficit_inputs = next;
+    limit_deficit_bind(next.binding.source_fp, next.binding.model_fp, next.inputs.schema_fp,
+                       next.binding.source_generation, next.capability_mask, allow_restore);
 }
 
 void retire_cycling_locked(CheckupSlot& slot) {
@@ -972,6 +996,7 @@ void checkup_reboot_save() {
     }
     hydronic_observation_seal();
     heater_context_seal();
+    limit_deficit_seal();
     for (int si = 0; si < 2; ++si) {
         CheckupSlot* const slot = si ? &s_modbus : &s_x10a;
         seal_open_hour_locked(*slot);
@@ -1071,6 +1096,32 @@ __attribute__((noinline)) void record_hydronic_locked(const CachedValue* values,
         heater_context_record(sample_us, snapshot.sample);
     else
         heater_context_pause();
+}
+
+[[gnu::noinline]] void record_limit_deficit_locked(const CachedValue* values, size_t count,
+                                                   int64_t sample_us, uint32_t source_generation,
+                                                   bool completed_sweep) {
+    namespace input = logic::limit_deficit_input;
+    if (!s_x10a.source_confirmed || !completed_sweep || !count ||
+        sample_us <= s_limit_deficit_read_fence_us) {
+        limit_deficit_pause();
+        return;
+    }
+    if (source_generation != s_limit_deficit_inputs.binding.source_generation) {
+        s_limit_deficit_allow_restore = false;
+        bind_limit_deficit_locked(s_limit_deficit_inputs.inputs, source_generation, false);
+    }
+    const input::Sweep sweep{limit_deficit_binding_locked(source_generation), true,
+                             s_x10a.source_confirmed, completed_sweep};
+    const auto         snapshot = input::collect(s_limit_deficit_inputs, values, count, sweep);
+    const input::Sweep current{limit_deficit_binding_locked(source_generation),
+                               s_diagnostics_enabled.load(std::memory_order_acquire),
+                               s_x10a.source_confirmed, completed_sweep};
+    if (hp_poll_generation_matches(source_generation) &&
+        input::still_current(s_limit_deficit_inputs, snapshot, current))
+        limit_deficit_record(sample_us, snapshot.sample);
+    else
+        limit_deficit_pause();
 }
 
 void slot_start(CheckupSlot& slot, bool diagnostics_enabled, uint32_t diagnostics_generation,
@@ -1254,6 +1305,10 @@ void checkup_start(bool diagnostics_enabled, uint32_t diagnostics_generation) {
     s_heater_allow_restore = true;
     s_heater_read_fence_us = -1;
     heater_context_start(diagnostics_enabled, diagnostics_generation);
+    s_limit_deficit_inputs        = {};
+    s_limit_deficit_allow_restore = true;
+    s_limit_deficit_read_fence_us = -1;
+    limit_deficit_start(diagnostics_enabled, diagnostics_generation);
     const uint32_t dhw_fp = circulation_identity();
     s_requested_dhw_source_fp.store(dhw_fp);
     s_diagnostics_enabled.store(diagnostics_enabled, std::memory_order_release);
@@ -1311,17 +1366,26 @@ void checkup_set_diagnostics(bool enabled, uint32_t generation) {
         stop_observation_bind(s_x10a.source_fp, s_x10a.model_fp, s_stop_inputs.schema_fp,
                               s_stop_generation, !generation_changed && s_stop_allow_restore);
     set_hydronic_diagnostics_locked(enabled, generation, generation_changed);
-    s_heater_read_fence_us = esp_timer_get_time();
+    s_heater_read_fence_us        = esp_timer_get_time();
+    s_limit_deficit_read_fence_us = s_heater_read_fence_us;
     if (generation_changed) {
         s_modbus_heating.reset();
         s_heater_allow_restore = false;
         heater_context_set_diagnostics(enabled, generation);
         if (s_x10a.source_confirmed)
             bind_heater_locked(s_heater_inputs.inputs, hp_poll_generation(), false, true);
+        s_limit_deficit_allow_restore = false;
+        limit_deficit_set_diagnostics(enabled, generation);
+        if (s_x10a.source_confirmed)
+            bind_limit_deficit_locked(s_limit_deficit_inputs.inputs, hp_poll_generation(), false,
+                                      true);
     } else {
         s_modbus_heating.break_run();
         s_heater_inputs.binding.consent_epoch = s_diagnostics_epoch.load(std::memory_order_acquire);
         heater_context_set_enabled(enabled);
+        s_limit_deficit_inputs.binding.consent_epoch =
+            s_diagnostics_epoch.load(std::memory_order_acquire);
+        limit_deficit_set_enabled(enabled);
     }
     slot_set_diagnostics(s_x10a, enabled, generation_changed);
     slot_set_diagnostics(s_modbus, enabled, generation_changed);
@@ -1352,6 +1416,10 @@ void checkup_reset() {
     s_heater_allow_restore = false;
     s_heater_read_fence_us = esp_timer_get_time();
     heater_context_reset();
+    s_limit_deficit_inputs        = {};
+    s_limit_deficit_allow_restore = false;
+    s_limit_deficit_read_fence_us = s_heater_read_fence_us;
+    limit_deficit_reset();
     s_defrost_start = {};
     reset_run_ctx_locked();
     s_rwt_locator           = {};
@@ -1437,6 +1505,7 @@ void checkup_profile_layout(const char* profile_id, CheckupProfileLayout& out) {
     out.model_fp    = logic::checkup_model_fingerprint(profile_id, view);
     out.stop        = logic::stop_context_input_plan(profile_id, view);
     out.heater      = logic::heater_context_input::resolve_layout(profile_id, view);
+    logic::limit_deficit_input::fill_limit_deficit_layout(out.limit_deficit, profile_id, view);
     logic::fill_hydronic_input_plan(out.hydronic, profile_id, view);
     out.rwt_locator = resolve_rwt_locator(view);
     out.energy_cov  = energy_coverage_from_view(view);
@@ -1471,10 +1540,16 @@ void checkup_reset_on_detect(const CheckupProfileLayout& layout, uint32_t source
         s_heater_allow_restore = false;
         s_heater_read_fence_us = esp_timer_get_time();
         heater_context_reset();
+
+        s_limit_deficit_allow_restore = false;
+        s_limit_deficit_read_fence_us = s_heater_read_fence_us;
+        limit_deficit_reset();
     }
     stop_observation_bind(source_fp, fp, stop_inputs.schema_fp, s_stop_generation,
                           s_stop_allow_restore);
     bind_heater_locked(layout.heater, s_stop_generation, s_heater_allow_restore, !first);
+    bind_limit_deficit_locked(layout.limit_deficit, s_stop_generation,
+                              s_limit_deficit_allow_restore, !first);
     if (first) {
         // The stored startup scope was only an expectation. This call confirms the current source.
         if (s_x10a.source_confirmed && s_x10a.boot_handoff_valid &&
@@ -1912,6 +1987,7 @@ void checkup_record(const CachedValue* v, size_t n, bool rps_known, bool rps_run
     // side.
     if (apply_reset_locked(s_x10a)) return;
     record_heater_locked(v, n, now, source_generation, completed_sweep);
+    record_limit_deficit_locked(v, n, now, source_generation, completed_sweep);
     const bool s_source_confirmed = s_x10a.source_confirmed;
     if (!stop_context_suppressed_locked() && s_source_confirmed && s_stop_inputs.schema_fp) {
         const auto stop_sample =
@@ -2226,6 +2302,16 @@ void checkup_heater_context_expire() {
     // present its earlier timestamp as a clock regression or later admit an older snapshot.
     s_heater_read_fence_us = esp_timer_get_time();
     heater_context_expire();
+}
+
+void checkup_limit_deficit_expire() {
+    if (!s_mtx) return;
+    Lock lk(s_mtx);
+    if (!lk || !s_diagnostics_enabled.load(std::memory_order_acquire) ||
+        s_x10a.reset_requested.load() || s_x10a.seal_bucket != INT64_MIN)
+        return;
+    s_limit_deficit_read_fence_us = esp_timer_get_time();
+    limit_deficit_expire();
 }
 
 CheckupStopContextReport checkup_stop_context_report() {

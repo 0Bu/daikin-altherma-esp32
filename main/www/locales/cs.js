@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -288,6 +288,7 @@ I18N.cs = localeValues([
   /* check.cycling.cause_unavailable */ "Bez podrobností",
   /* check.cycling.cause_older_unavailable */ "Pro tyto starší cykly nejsou k dispozici uložené podrobnosti o spuštění a zastavení.",
   /* check.heater_context.categories */ "příznak nouzového provozu|chybový stav|odmrazování/zotavení|okruh teplé vody|příznak Silent Mode|venku ≤+2°C|venku >+2°C|kompresor hlášen jako zastavený|Silent Mode + vytápění za mírného počasí",
+  /* check.heater_context.states */ "Zdroj nepotvrzen|Pozorování bez data|Neúplných 24 h|Archiv dosud neověřen|Čeká se na uložení|Archiv nedostupný: poškozené nebo nepřečtené záznamy|Nejistý čas|Saturace: dolní meze|Nepodporováno",
   /* check.heater_context.notice */ "Alespoň 15 minut hlášeného ohřívače při Silent Mode, vytápění a mírné venkovní teplotě: předběžné upozornění projektu.",
   /* check.heater_insp.runtime */ "Hlášená doba zapnutí (24 h)",
   /* check.heater_insp.zero */ "Za posledních 24 h nebyla hlášena žádná doba zapnutí.",
@@ -302,6 +303,13 @@ I18N.cs = localeValues([
   /* check.heater_insp.limit */ "Doba příznaku není elektrická energie a neprokazuje příčinu ani nezbytnost; chybějící signály a stavy mezi vzorky zůstávají neznámé.",
   /* check.heater_insp.waiting */ "Čekání na 24h pozorování ohřívače.",
   /* check.heater_insp.unavailable */ "24h diagnostika ohřívače není pro tento zdroj dostupná.",
+  /* check.limit_deficit.title */ "Pozorované příznaky omezení a ustálený deficit cíle",
+  /* check.limit_deficit.columns */ "Ukazatel / omezovač|Aktivní / doba|Překryv s deficitem",
+  /* check.limit_deficit.channels */ "Omezení výtlaku|Omezení proudu měniče|Omezení vysokého tlaku|Omezení nízkého tlaku|Omezení teploty žebra|Jiné omezení|Silent Mode|Low noise|Omezení výkonu",
+  /* check.limit_deficit.totals */ "Vytápění|Ustáleno (≥900 s)|Ustálený deficit (≤−2.0 K)|Nejdelší souvislý deficit|Deficit s aktivním omezením|Deficit bez omezení|Neznámý stav omezení|Minimální odchylka|Doba čitelných omezení|Stupně omezení výkonu",
+  /* check.limit_deficit.notices */ "Předběžné upozornění: ≥30 min souvislého ustáleného deficitu.|Předběžné upozornění: ≥30 min ustáleného deficitu s aktivním omezením.",
+  /* check.limit_deficit.rule */ "Předběžná pozorování projektu: mezery ≤15 s; 900 s souvislého potvrzeného vytápění před BUH při stálém hlavním cíli; práh ≤−2.0 K; upozornění 1 800 s.",
+  /* check.limit_deficit.limits */ "Neprokazuje výkon, dimenzování ani příčinu. Chybějící nebo podržené stavy zůstávají neznámé. Omezení výkonu zahrnuje jen deklarované stupně.",
   /* check.min */ (m) => `${m} min`,
   /* check.hour.latest */ "Poslední interval",
   /* check.hour.earlier */ (h) => `o ${h} h dříve`,

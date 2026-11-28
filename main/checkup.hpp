@@ -28,6 +28,7 @@
 #include "logic/fault_trace.hpp"
 #include "logic/heater_context_input.hpp"
 #include "logic/hydronic_input.hpp"
+#include "logic/limit_deficit_input.hpp"
 #include "logic/stop_context_input.hpp"
 #include "logic/working_figure.hpp"
 #include "hydronic_observation_store.hpp"
@@ -151,6 +152,7 @@ struct CheckupProfileLayout {
     uint32_t                            model_fp = 0;
     logic::StopContextInputPlan         stop;
     logic::heater_context_input::Layout heater;
+    logic::limit_deficit_input::Layout  limit_deficit;
     logic::HydronicInputPlan            hydronic;
     logic::CheckupLocator               rwt_locator{};
     logic::EnergyCoverage               energy_cov{};
@@ -215,6 +217,7 @@ CheckupStopContextReport checkup_stop_context_report();
 // Before history takes its flash lock, age the independent heater owner and fence snapshots
 // sampled before that current-time observation. No HP/cache lock is acquired here.
 void checkup_heater_context_expire();
+void checkup_limit_deficit_expire();
 
 struct CheckupHydronicReport {
     struct SecondarySupply {

@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -288,6 +288,7 @@ I18N.es = localeValues([
   /* check.cycling.cause_unavailable */ "Sin detalles",
   /* check.cycling.cause_older_unavailable */ "No hay detalles guardados sobre el arranque y la parada de estos ciclos anteriores.",
   /* check.heater_context.categories */ "señal de emergencia|estado de error|desescarche/recuperación|circuito de agua caliente|señal Silent Mode|exterior ≤+2°C|exterior >+2°C|compresor notificado parado|Silent Mode + calefacción con exterior suave",
+  /* check.heater_context.states */ "Fuente sin confirmar|Observaciones sin fecha|24 h incompletas|Archivo aún sin validar|Almacenamiento pendiente|Archivo no disponible: registros dañados o no leídos|Hora incierta|Saturado: límites inferiores|No compatible",
   /* check.heater_context.notice */ "Al menos 15 minutos de señal de calentador con Silent Mode, calefacción y exterior suave: aviso provisional del proyecto.",
   /* check.heater_insp.runtime */ "Tiempo ON notificado (24 h)",
   /* check.heater_insp.zero */ "No se notificó tiempo ON en las últimas 24 h.",
@@ -302,6 +303,13 @@ I18N.es = localeValues([
   /* check.heater_insp.limit */ "La duración de la señal no es energía eléctrica y no demuestra causa ni necesidad; las señales faltantes o entre muestras siguen siendo desconocidas.",
   /* check.heater_insp.waiting */ "Esperando observaciones del calentador de 24 h.",
   /* check.heater_insp.unavailable */ "El diagnóstico del calentador de 24 h no está disponible para esta fuente.",
+  /* check.limit_deficit.title */ "Señales de limitación observadas y déficit estabilizado respecto al objetivo",
+  /* check.limit_deficit.columns */ "Métrica / limitador|Activo / duración|Solape con déficit",
+  /* check.limit_deficit.channels */ "Límite descarga|Límite corriente inv.|Límite alta presión|Límite baja presión|Límite aleta|Otro límite|Silent Mode|Low noise|Límite de potencia",
+  /* check.limit_deficit.totals */ "Calefacción|Estabilizado (≥900 s)|Déficit estabilizado (≤−2.0 K)|Racha máx. de déficit|Déficit con limitador|Déficit sin limitación|Estado de limitador desconocido|Desviación mínima|Tiempo legible de limitadores|Pasos de límite",
+  /* check.limit_deficit.notices */ "Aviso provisional: ≥30 min de déficit estabilizado continuo.|Aviso provisional: ≥30 min de déficit estabilizado con algún limitador activo.",
+  /* check.limit_deficit.rule */ "Observaciones provisionales del proyecto: huecos ≤15 s; 900 s continuos de calefacción pre-BUH confirmada con consigna principal estable; umbral ≤−2.0 K; avisos de 1800 s.",
+  /* check.limit_deficit.limits */ "No demuestra capacidad, dimensionamiento ni causalidad. Los extremos ausentes o retenidos siguen desconocidos. El límite de potencia solo cubre los pasos declarados.",
   /* check.min */ (m) => `${m} min`,
   /* check.hour.latest */ "Último intervalo",
   /* check.hour.earlier */ (h) => `${h} h antes`,

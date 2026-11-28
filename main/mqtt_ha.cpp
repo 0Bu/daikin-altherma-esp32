@@ -47,6 +47,7 @@
 #include "logic/task_failure.hpp"
 #include "checkup.hpp"
 #include "heater_context_store.hpp"
+#include "limit_deficit_store.hpp"
 #include "def/homehub.hpp"
 #include "def/overlay.hpp"
 #include "def/registry.hpp"
@@ -70,6 +71,7 @@
 #include "logic/heartbeat.hpp"
 #include "logic/heater_context_payload.hpp"
 #include "logic/hydronic_payload.hpp"
+#include "logic/limit_deficit_payload.hpp"
 #include "logic/mqtt_base.hpp"   // mqtt_base_effective — the installation's base topic, host-tested
 #include "logic/mqtt_cleanup.hpp"
 #include "logic/mqtt_discovery_owner.hpp"
@@ -230,7 +232,7 @@ static size_t                s_inbound_rx_received       = 0;
 // synchronising nothing, and taking a lock on the event task is what this hand-off exists to avoid.
 static std::atomic<uint32_t>       s_inbound_dropped{0};
 static uint32_t                    s_inbound_dropped_reported = 0;
-static std::array<std::string, 31> s_mqtt_strings;
+static std::array<std::string, 32> s_mqtt_strings;
 static CirculationSourceStatus  s_circulation_status;
 static CirculationPowerTracker s_circulation_tracker;
 static SourceTimestampHighWater s_circulation_source_time; // guarded by s_mtx
@@ -292,6 +294,7 @@ static std::string& s_heartbeat             = s_mqtt_strings[21];
 static std::string& s_crash                 = s_mqtt_strings[22];
 static std::string& s_heater_buh_topic      = s_mqtt_strings[29];
 static std::string& s_heater_bsh_topic      = s_mqtt_strings[30];
+static std::string& s_limit_deficit_topic   = s_mqtt_strings[31];
 static std::string& s_announced_profile =
     s_mqtt_strings[23]; // profile we last published discovery for (mqtt_task only)
 static std::string& s_discovered_profile =
@@ -1902,6 +1905,16 @@ static __attribute__((noinline)) void append_heartbeat_hydronic(std::string& js)
     }
 }
 
+[[gnu::noinline]] static void publish_limit_deficit() {
+    checkup_limit_deficit_expire();
+    logic::LimitDeficitPayloadFields fields{};
+    limit_deficit_payload(fields);
+    std::string payload;
+    payload.reserve(3584);
+    append_limit_deficit_json(payload, fields, true);
+    mqtt_publish(s_limit_deficit_topic, payload.c_str(), static_cast<int>(payload.size()), 0, 0);
+}
+
 static __attribute__((noinline)) void publish_heartbeat() {
     std::string js = build_heartbeat_payload();
     append_heartbeat_hydronic(js);
@@ -2933,6 +2946,7 @@ static void mqtt_task(void*) {
                 if (heartbeat_elapsed_s >= HEARTBEAT_INTERVAL_S) {
                     publish_heartbeat();
                     if (cycle_config.diagnostics_enabled) publish_heater_context();
+                    if (cycle_config.diagnostics_enabled) publish_limit_deficit();
                     // The crash topic is RETAINED but otherwise only published once per connect, so a
                     // dump pulled + cleared (POST /coredump/clear) mid-session would leave HA's "Crash
                     // Dump Waiting" ON until the next reconnect (and, for an orphan-dump-only boot,
@@ -3138,6 +3152,7 @@ void mqtt_ha_start() {
         {22, "/crash"},                      // s_crash
         {29, "/heater/buh"},                 // s_heater_buh_topic
         {30, "/heater/bsh"},                 // s_heater_bsh_topic
+        {31, "/retries/limits"},             // s_limit_deficit_topic
     };
     for (const auto& t : kBaseTopics) {
         std::string& dst = s_mqtt_strings[t.slot];

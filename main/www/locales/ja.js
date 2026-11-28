@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -288,6 +288,7 @@ I18N.ja = localeValues([
   /* check.cycling.cause_unavailable */ "詳細なし",
   /* check.cycling.cause_older_unavailable */ "これらの過去の運転については、保存された起動・停止の詳細がありません。",
   /* check.heater_context.categories */ "緊急運転フラグ|エラー状態|除霜/回復|給湯経路|Silent Mode フラグ|外気 ≤+2°C|外気 >+2°C|圧縮機が停止と報告|Silent Mode + 温暖時の暖房",
+  /* check.heater_context.states */ "発生源未確認|日時未確定の観測|24 時間未充足|アーカイブ未検証|保存待ち|アーカイブ利用不可：破損または未読の記録|時刻不確定|飽和：下限値|非対応",
   /* check.heater_context.notice */ "Silent Mode、暖房、温暖な外気条件で報告されたヒーター時間が 15 分以上：プロジェクトの暫定的な注記です。",
   /* check.heater_insp.runtime */ "報告された ON 時間 (24 時間)",
   /* check.heater_insp.zero */ "過去 24 時間に ON 時間は報告されていません。",
@@ -302,6 +303,13 @@ I18N.ja = localeValues([
   /* check.heater_insp.limit */ "フラグ時間は電力量ではなく、原因や必要性も確定しません。欠落信号およびサンプル間の状態は不明のままです。",
   /* check.heater_insp.waiting */ "24 時間のヒーター観測を待機しています。",
   /* check.heater_insp.unavailable */ "この発生源では 24 時間ヒーター診断を利用できません。",
+  /* check.limit_deficit.title */ "観測された制限フラグと整定後の目標不足",
+  /* check.limit_deficit.columns */ "指標 / 制限|有効 / 時間|不足との重複",
+  /* check.limit_deficit.channels */ "吐出温度低下保護|インバーター電流低下|高圧低下制限|低圧低下制限|フィン温度低下|その他制限|Silent Mode|Low noise|電力制限",
+  /* check.limit_deficit.totals */ "暖房運転|整定時間 (≥900 s)|整定後不足 (≤−2.0 K)|最長連続不足|制限あり不足|制限なし不足|制限状態不明|最小偏差|制限読取可能時間|電力制限段数",
+  /* check.limit_deficit.notices */ "暫定通知: 整定後の暖房不足が30分以上連続しています。|暫定通知: いずれかの制限が有効な状態で整定後不足が30分以上続きました。",
+  /* check.limit_deficit.rule */ "暫定プロジェクト観測規則: 間隔 ≤15 秒、主目標温度一定の連続確認済み補助ヒーター前暖房 900 秒で整定、閾値 ≤−2.0 K、通知 1,800 秒。",
+  /* check.limit_deficit.limits */ "能力、選定容量、因果関係は証明しません。欠損または保持値の両端は不明のままです。電力制限は宣言済み段数のみ対象です。",
   /* check.min */ (m) => `${m}分`,
   /* check.hour.latest */ "直近の区間",
   /* check.hour.earlier */ (h) => `${h} 時間前の区間`,

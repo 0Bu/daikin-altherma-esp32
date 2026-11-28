@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -288,6 +288,7 @@ I18N.fi = localeValues([
   /* check.cycling.cause_unavailable */ "Ei tarkempia tietoja",
   /* check.cycling.cause_older_unavailable */ "Näiden aiempien käyntijaksojen tallennettuja käynnistys- ja pysäytystietoja ei ole saatavilla.",
   /* check.heater_context.categories */ "hätäkäytön lippu|virhetila|sulatus/palautuminen|käyttövesireitti|Silent Mode -lippu|ulkoilma ≤+2°C|ulkoilma >+2°C|kompressori ilmoitettu pysähtyneeksi|Silent Mode + lämmitys leudolla säällä",
+  /* check.heater_context.states */ "Lähdettä ei vahvistettu|Päiväämättömät havainnot|Puutteelliset 24 h|Arkistoa ei vielä vahvistettu|Tallennus odottaa|Arkisto ei käytettävissä: vaurioituneita tai lukemattomia tietueita|Epävarma kellonaika|Kyllästyminen: alarajat|Ei tuettu",
   /* check.heater_context.notice */ "Vähintään 15 minuuttia ilmoitettua lämmitinaikaa Silent Mode -tilassa, lämmityksessä ja leudossa ulkoilmassa: alustava projektin huomio.",
   /* check.heater_insp.runtime */ "Ilmoitettu ON-aika (24 h)",
   /* check.heater_insp.zero */ "Viimeisen 24 h aikana ei ilmoitettu ON-aikaa.",
@@ -302,6 +303,13 @@ I18N.fi = localeValues([
   /* check.heater_insp.limit */ "Lipun kesto ei ole sähköenergiaa eikä osoita syytä tai tarpeellisuutta; puuttuvat signaalit ja näytteiden väliset tilat jäävät tuntemattomiksi.",
   /* check.heater_insp.waiting */ "Odotetaan 24 h lämmitinhavaintoja.",
   /* check.heater_insp.unavailable */ "24 h lämmitindiagnoosi ei ole käytettävissä tälle lähteelle.",
+  /* check.limit_deficit.title */ "Havaitut rajoitusliput ja vakiintunut tavoitevaje",
+  /* check.limit_deficit.columns */ "Suure / rajoitin|Aktiivinen / kesto|Vajeen päällekkäisyys",
+  /* check.limit_deficit.channels */ "Kuumakaasurajoitus|Invertterivirtarajoitus|Korkeapainerajoitus|Matalapainerajoitus|Jäähdytyselementtirajoitus|Muu rajoitus|Silent Mode|Low noise|Tehorajoitus",
+  /* check.limit_deficit.totals */ "Tilalämmitys|Vakiintunut (≥900 s)|Vakiintunut vaje (≤−2.0 K)|Pisin vajejakso|Vaje rajoittimen kanssa|Rajoittamaton vaje|Tuntematon rajoitintila|Pienin poikkeama|Luettava rajoitinaika|Tehorajoitusportaat",
+  /* check.limit_deficit.notices */ "Alustava projektihuomio: ≥30 min yhtäjaksoista vakiintunutta vajetta.|Alustava projektihuomio: ≥30 min vakiintunutta vajetta rajoittimen ollessa aktiivinen.",
+  /* check.limit_deficit.rule */ "Alustavat projektihavainnot: katkot ≤15 s; 900 s yhtäjaksoista varmistettua pre-BUH-tilalämmitystä vakaalla päätavoitteella; raja ≤−2.0 K; huomautukset 1 800 s.",
+  /* check.limit_deficit.limits */ "Ei osoita tehoa, mitoitusta eikä syysuhdetta. Puuttuvat tai jäädytetyt päät jäävät tuntemattomiksi. Tehorajoitus kattaa vain ilmoitetut portaat.",
   /* check.min */ (m) => `${m} min`,
   /* check.hour.latest */ "Viimeisin jakso",
   /* check.hour.earlier */ (h) => `${h} h aiemmin`,

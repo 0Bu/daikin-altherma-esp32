@@ -78,6 +78,7 @@ PACKED_ENTRY_SYMBOLS = frozenset({
     'daik::do_detect(httpd_req*)',
     'daik::http_send_values_json(httpd_req*, std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >)',
     'daik::dns_task(void*)',
+    'daik::dwell_forget()',
     'daik::mcp_post(httpd_req*)',
     'daik::reboot_soon()',
     'daik::request_periodic_discovery_retirement()',
@@ -1714,6 +1715,8 @@ def validate_task_stacks(budgets: dict[str, Any], sources: dict[str, str]) -> No
                 "ota_health_shutdown_checkup_fault_handoff",
                 "ota_health_shutdown_checkup_fault_handoff_clock",
                 "ota_health_shutdown_checkup_fault_handoff_crc",
+                "ota_health_limit_deficit_restart_build",
+                "ota_health_limit_deficit_restart_erase",
                 *(f"ota_health_shutdown_cycling_{'snapshot' if phase == 'checkpoint' else phase}"
                   for phase in (*CYCLING_WRITE_STACK, *CYCLING_RESTORE_STACK)),
                 *(f"ota_health_shutdown_fault_{phase}"
@@ -2148,6 +2151,8 @@ CONFIG_DOCUMENT_PATHS = frozenset({
     "httpd_i2c_read", "httpd_i2c_write", "httpd_i2c_receive",
     "httpd_board_i2c_read", "httpd_board_i2c_write", "httpd_board_i2c_receive",
     "httpd_checkup_schema",
+    "httpd_limit_deficit_layout", "httpd_limit_deficit_detect", "httpd_limit_deficit_consent_bind",
+    "httpd_limit_deficit_restart_build", "httpd_limit_deficit_restart_erase",
     *(f"httpd_shutdown_{name}_{phase}" for name in SHUTDOWN_HTTP_CALLERS
       for phase in ("journal", "checkup",
                     "checkup_fault_handoff", "checkup_fault_handoff_clock",
@@ -4118,6 +4123,9 @@ def self_test() -> None:
     })
     for rule in heater_stack.rules.SYMBOLS.values():
         extra_frames.setdefault(exact_symbol_name(rule["pattern"]), 32)
+    for key, rule in load_budgets(DEFAULT_BUDGETS)["symbols"].items():
+        if key.startswith("limit_deficit_"):
+            extra_frames.setdefault(exact_symbol_name(rule["pattern"]), rule["max_bytes"])
     for target, callers in heater_stack.rules.CALLBACK_REFERENCES.items():
         extra_frames.setdefault(target, 32)
         for caller in callers:

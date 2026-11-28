@@ -37,6 +37,7 @@ idf_component_register(
         "http_client_diag.cpp"
         "http_status.cpp"
         "heater_context_store.cpp"
+        "limit_deficit_store.cpp"
         "http_deadline.cpp"
         "http_ota.cpp"
         "mcp_server.cpp"
@@ -208,6 +209,7 @@ set_source_files_properties(
     http_ota.cpp
     http_server.cpp
     hydronic_observation_store.cpp
+    limit_deficit_store.cpp
     mqtt_retirement_store.cpp
     provisioning.cpp
     safe_mode.cpp

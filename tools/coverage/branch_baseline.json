@@ -2914,6 +2914,22 @@
         "outcomes": 35,
         "taken": 33
       },
+      "main/logic/limit_deficit.hpp": {
+        "outcomes": 136,
+        "taken": 103
+      },
+      "main/logic/limit_deficit_hourly.hpp": {
+        "outcomes": 482,
+        "taken": 262
+      },
+      "main/logic/limit_deficit_input.hpp": {
+        "outcomes": 208,
+        "taken": 142
+      },
+      "main/logic/limit_deficit_payload.hpp": {
+        "outcomes": 92,
+        "taken": 73
+      },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
         "taken": 13
@@ -3419,6 +3435,22 @@
       "main/logic/led_pattern.hpp": {
         "outcomes": 40,
         "taken": 38
+      },
+      "main/logic/limit_deficit.hpp": {
+        "outcomes": 144,
+        "taken": 107
+      },
+      "main/logic/limit_deficit_hourly.hpp": {
+        "outcomes": 530,
+        "taken": 282
+      },
+      "main/logic/limit_deficit_input.hpp": {
+        "outcomes": 264,
+        "taken": 173
+      },
+      "main/logic/limit_deficit_payload.hpp": {
+        "outcomes": 348,
+        "taken": 201
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
@@ -3926,6 +3958,22 @@
         "outcomes": 40,
         "taken": 38
       },
+      "main/logic/limit_deficit.hpp": {
+        "outcomes": 144,
+        "taken": 107
+      },
+      "main/logic/limit_deficit_hourly.hpp": {
+        "outcomes": 530,
+        "taken": 282
+      },
+      "main/logic/limit_deficit_input.hpp": {
+        "outcomes": 264,
+        "taken": 173
+      },
+      "main/logic/limit_deficit_payload.hpp": {
+        "outcomes": 348,
+        "taken": 201
+      },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
         "taken": 13
@@ -4431,6 +4479,22 @@
       "main/logic/led_pattern.hpp": {
         "outcomes": 40,
         "taken": 38
+      },
+      "main/logic/limit_deficit.hpp": {
+        "outcomes": 144,
+        "taken": 107
+      },
+      "main/logic/limit_deficit_hourly.hpp": {
+        "outcomes": 530,
+        "taken": 282
+      },
+      "main/logic/limit_deficit_input.hpp": {
+        "outcomes": 264,
+        "taken": 173
+      },
+      "main/logic/limit_deficit_payload.hpp": {
+        "outcomes": 348,
+        "taken": 201
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,

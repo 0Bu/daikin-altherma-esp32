@@ -182,6 +182,12 @@ void flash_progress_heater_context(){
  need(flash_depth==1&&history_depth==0,"heater restore service without sole flash owner");
  ++heater_services;
 }
+void checkup_limit_deficit_expire(){
+ need(flash_depth==0&&history_depth==0,"limit deficit expiry acquired under a journal/history owner");
+}
+void flash_progress_limit_deficit(){
+ need(flash_depth==1&&history_depth==0,"limit deficit restore service without sole flash owner");
+}
 void history_restore_cycling_flash(uint32_t wait){
  need(flash_depth==1&&history_depth==0&&wait==0,"cycling restore must use the nonblocking flash owner");
 }

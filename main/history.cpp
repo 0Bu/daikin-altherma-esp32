@@ -6,6 +6,7 @@
 #include "stop_observation_store.hpp" // independent logical hourly source, same physical envelope
 #include "hydronic_observation_store.hpp"
 #include "heater_context_store.hpp" // separate committed BUH/BSH cohorts, same physical slots
+#include "limit_deficit_store.hpp"  // independent 24h limiter & settled deficit store, same slots
 #include "logic/cycling_persist.hpp"
 #include "logic/cycling_run_persist.hpp"
 #include "logic/dhw_loss_persist.hpp"
@@ -509,9 +510,9 @@ inline void persist_wipe(uint32_t catalog_fp, uint32_t x10a_target_fp, uint32_t 
 }
 
 uint32_t current_mb_target_fp(const Config& c) {
-    return logic::history_homehub_target_fingerprint(
-        config_modbus_host(c).c_str(), static_cast<uint32_t>(c.mb_port),
-        static_cast<uint32_t>(c.mb_unit_id));
+    return logic::history_homehub_target_fingerprint(config_modbus_host(c).c_str(),
+                                                     static_cast<uint32_t>(c.mb_port),
+                                                     static_cast<uint32_t>(c.mb_unit_id));
 }
 
 // Book the stretch of time between the previous boot's last commit and this boot's first bucket as
@@ -638,8 +639,7 @@ struct BoardSample {
 inline BoardSample sample_board() {
     BoardSample b;
     b.free_heap = logic::history_bytes_tenths_kib(esp_get_free_heap_size());
-    b.max_alloc = logic::history_bytes_tenths_kib(
-        heap_largest_internal_block());
+    b.max_alloc = logic::history_bytes_tenths_kib(heap_largest_internal_block());
     return b;
 }
 
@@ -894,8 +894,8 @@ struct FlashJournalRecord {
     // CheckupJournalPayload, and the manifest flag changes the payload to uint32 ids. For ordinary
     // and checkup records value_count remains a count of 16-bit words, so old v1 trend records stay
     // byte-for-byte readable.
-    alignas(8) uint8_t payload[logic::HISTORY_JOURNAL_SLOT_BYTES -
-                               logic::HISTORY_JOURNAL_HEADER_BYTES];
+    alignas(
+        8) uint8_t payload[logic::HISTORY_JOURNAL_SLOT_BYTES - logic::HISTORY_JOURNAL_HEADER_BYTES];
 };
 static_assert(sizeof(FlashJournalRecord) == logic::HISTORY_JOURNAL_SLOT_BYTES,
               "one journal record is exactly one physical slot");
@@ -938,7 +938,8 @@ constexpr size_t kDhwTraceSource            = kJournalSources + 7;
 constexpr size_t kDhwModbusTraceSource      = kJournalSources + 8;
 constexpr size_t kCyclingRunSource          = kJournalSources + 9;
 constexpr size_t kHeaterContextSource       = kJournalSources + 10;
-constexpr size_t kJournalServiceSources     = kJournalSources + 11;
+constexpr size_t kLimitDeficitSource        = kJournalSources + 11;
+constexpr size_t kJournalServiceSources     = kJournalSources + 12;
 constexpr size_t kRestoreRingsPerTick       = 4;
 
 // Flash-owner only. Readers, indexers, builders and readback use it in disjoint transactions;
@@ -1124,9 +1125,11 @@ size_t                  s_flash_restore_ring   = 0;
 size_t                  s_flash_restored_rings = 0;
 size_t                  s_flash_service_source = 0;
 HeaterContextFlashPiece s_flash_heater_piece;
-bool                    s_flash_heater_pinned   = false;
-bool                    s_flash_retention_yield = false;
-bool                    s_flash_seq_rejected    = false;
+bool                    s_flash_heater_pinned = false;
+LimitDeficitFlashPiece  s_flash_limit_deficit_piece;
+bool                    s_flash_limit_deficit_pinned = false;
+bool                    s_flash_retention_yield      = false;
+bool                    s_flash_seq_rejected         = false;
 
 struct FlashManifestCache {
     bool     valid;
@@ -1729,11 +1732,11 @@ void history_record(const CachedValue* v, size_t n, uint32_t source_generation) 
         *supported = true;
         parse_bit_flag(v[i].value, *known, *on);
     }
-    const bool sg_supported = sg_c1_supported && sg_c2_supported;
-    const HistorySample sg_mode = logic::history_smart_grid_mode(
-        sg_c1_known, sg_c1_on, sg_c2_known, sg_c2_on);
+    const bool          sg_supported = sg_c1_supported && sg_c2_supported;
+    const HistorySample sg_mode =
+        logic::history_smart_grid_mode(sg_c1_known, sg_c1_on, sg_c2_known, sg_c2_on);
 
-    const int64_t now_us = esp_timer_get_time();
+    const int64_t  now_us = esp_timer_get_time();
     const uint32_t bucket = logic::history_bucket(now_us);
 
     const uint32_t              circulation_generation = circulation_source_generation();
@@ -2367,6 +2370,7 @@ bool flash_record_valid(const FlashJournalRecord& r) {
     if (logic::observation_header_matches(h) || logic::hydronic_header_matches(h) ||
         logic::heater_cohort::kind(h) != logic::heater_cohort::Kind::Unknown ||
         logic::heater_independent::kind(h) != logic::heater_cohort::Kind::Unknown ||
+        logic::limit_deficit_hourly::kind(h) != logic::limit_deficit_hourly::Kind::Unknown ||
         flash_cycling_owned(h) || flash_fault_owned(h) || flash_dhw_owned(h, false) ||
         flash_dhw_owned(h, true) || flash_modbus_checkup_owned(h))
         return false;
@@ -2641,10 +2645,12 @@ bool flash_journal_scan() {
     flash_manifest_cache_reset();
     stop_observation_flash_index_reset();
     hydronic_observation_flash_index_reset();
-    s_flash_heater_piece    = {};
-    s_flash_heater_pinned   = false;
-    s_flash_retention_yield = false;
-    s_flash_seq_rejected    = false;
+    s_flash_heater_piece         = {};
+    s_flash_heater_pinned        = false;
+    s_flash_limit_deficit_piece  = {};
+    s_flash_limit_deficit_pinned = false;
+    s_flash_retention_yield      = false;
+    s_flash_seq_rejected         = false;
     s_flash_cycling.reset_for_scan();
     s_flash_cycling_modbus.reset_for_scan();
     s_flash_cycling_runs.reset_for_scan();
@@ -2802,10 +2808,11 @@ bool flash_journal_scan() {
     s_flash_checkup_restore_done    = newest_sequence[checkup_src] == 0;
     s_flash_mb_checkup.restore_done = s_flash_mb_checkup.newest_sequence == 0;
     if (!highest_sequence) s_flash_restore_done = true;
-    diag_printf("history: journal ready (%u valid, %u torn/invalid, next slot %u, %u-byte records)\n",
-                static_cast<unsigned>(valid_records), static_cast<unsigned>(bad_records),
-                static_cast<unsigned>(s_flash_next_slot),
-                static_cast<unsigned>(logic::HISTORY_JOURNAL_SLOT_BYTES));
+    diag_printf(
+        "history: journal ready (%u valid, %u torn/invalid, next slot %u, %u-byte records)\n",
+        static_cast<unsigned>(valid_records), static_cast<unsigned>(bad_records),
+        static_cast<unsigned>(s_flash_next_slot),
+        static_cast<unsigned>(logic::HISTORY_JOURNAL_SLOT_BYTES));
     return true;
 }
 
@@ -2839,6 +2846,21 @@ void flash_progress_heater_context() {
     heater_context_flash_service(flash_read_heater_context, HEATER_CONTEXT_FLASH_MAX_READS);
 }
 
+bool flash_read_limit_deficit(uint16_t slot, logic::limit_deficit_hourly::View& view) {
+    auto& record = *new (s_flash_sector) FlashJournalRecord;
+    if (flash_read_record(slot, record) != ESP_OK) {
+        view = {};
+        return false;
+    }
+    view = {&record.header, record.payload, sizeof(record.payload),
+            flash_record_physically_valid(record)};
+    return true;
+}
+
+void flash_progress_limit_deficit() {
+    limit_deficit_flash_service(flash_read_limit_deficit, LIMIT_DEFICIT_FLASH_MAX_READS);
+}
+
 esp_err_t flash_prepare_next_slot(size_t& slot) {
     s_flash_retention_yield = false;
     slot                    = s_flash_next_slot;
@@ -2860,20 +2882,27 @@ esp_err_t flash_prepare_next_slot(size_t& slot) {
     if (erased) return ESP_OK;
     const auto permission = heater_context_flash_erase_permission(flash_read_heater_context,
                                                                   static_cast<uint16_t>(slot));
-    if (permission != HeaterContextErasePermission::Allowed) {
+    const auto ld_permission =
+        limit_deficit_flash_erase_permission(flash_read_limit_deficit, static_cast<uint16_t>(slot));
+    if (permission != HeaterContextErasePermission::Allowed ||
+        ld_permission != LimitDeficitErasePermission::Allowed) {
         // A pending bounded proof keeps the cursor; a proven protected sector is skipped once.
         // No program was attempted, and neither path spends the I/O-abandon failure budget.
-        if (permission == HeaterContextErasePermission::Protected)
+        if (permission == HeaterContextErasePermission::Protected ||
+            ld_permission == LimitDeficitErasePermission::Protected)
             s_flash_next_slot = logic::history_journal_next_sector_slot(slot);
         s_flash_retention_yield = true;
         return ESP_ERR_NOT_FINISHED;
     }
     e = esp_partition_erase_range(s_flash_part, sector_offset, logic::HISTORY_FLASH_ERASE_BYTES);
     // Retire only confirmed erased references; a partial failure still invalidates proof.
-    if (e == ESP_OK)
+    if (e == ESP_OK) {
         heater_context_flash_sector_erased(static_cast<uint16_t>(slot));
-    else
+        limit_deficit_flash_sector_erased(static_cast<uint16_t>(slot));
+    } else {
         heater_context_flash_index_invalidate();
+        limit_deficit_flash_index_invalidate();
+    }
     return e;
 }
 
@@ -3000,8 +3029,7 @@ bool flash_build_next_record(HistorySource src, FlashJournalRecord& out, TickTyp
         const HistorySample sample = ring_sample_age_at(src, i, age);
         std::memcpy(out.payload + i * sizeof(sample), &sample, sizeof(sample));
     }
-    h.crc = logic::history_journal_crc_bytes(
-        h, out.payload, value_count * sizeof(HistorySample));
+    h.crc = logic::history_journal_crc_bytes(h, out.payload, value_count * sizeof(HistorySample));
     return true;
 }
 
@@ -3026,8 +3054,7 @@ bool flash_build_manifest_record(HistorySource src, int64_t bucket, FlashJournal
                               bucket);
     logic::history_journal_set_schema_fingerprint(
         h, logic::history_series_list_fingerprint(source, ids, value_count));
-    h.crc = logic::history_journal_crc_bytes(
-        h, out.payload, value_count * sizeof(uint32_t));
+    h.crc = logic::history_journal_crc_bytes(h, out.payload, value_count * sizeof(uint32_t));
     return true;
 }
 
@@ -3079,8 +3106,7 @@ bool flash_build_next_checkup_record(FlashJournalRecord& out, TickType_t wait_ti
     if (logic::CHECKUP_JOURNAL_PAYLOAD_BYTES > sizeof(payload))
         std::memset(out.payload + sizeof(payload), 0,
                     logic::CHECKUP_JOURNAL_PAYLOAD_BYTES - sizeof(payload));
-    h.crc = logic::history_journal_crc_bytes(
-        h, out.payload, logic::CHECKUP_JOURNAL_PAYLOAD_BYTES);
+    h.crc = logic::history_journal_crc_bytes(h, out.payload, logic::CHECKUP_JOURNAL_PAYLOAD_BYTES);
     return true;
 }
 
@@ -3484,6 +3510,45 @@ void flash_hydronic_appended(const FlashJournalRecord& verify, uint16_t slot);
     return true;
 }
 
+[[gnu::noinline]] bool flash_build_next_limit_deficit(FlashJournalRecord& out) {
+    std::memset(&out, 0xff, sizeof(out));
+    if (!limit_deficit_flash_next(flash_read_limit_deficit, s_flash_next_sequence,
+                                  s_flash_limit_deficit_piece, out.payload, sizeof(out.payload))) {
+        s_flash_limit_deficit_pinned = limit_deficit_flash_claim_pending();
+        return false;
+    }
+    const auto&    piece      = s_flash_limit_deficit_piece;
+    const uint32_t catalog_fp = logic::limit_deficit_hourly::fingerprint(piece.kind);
+    if (!catalog_fp ||
+        !logic::history_journal_sequence_reservable(s_flash_next_sequence, piece.remaining) ||
+        piece.sequence != s_flash_next_sequence || !piece.bytes || piece.bytes % 2 ||
+        piece.bytes > sizeof(out.payload)) {
+        limit_deficit_flash_failed(piece);
+        s_flash_limit_deficit_pinned = false;
+        return false;
+    }
+    auto& h                      = out.header;
+    h.magic                      = logic::HISTORY_JOURNAL_MAGIC;
+    h.version                    = logic::HISTORY_JOURNAL_VERSION;
+    h.source                     = static_cast<uint8_t>(logic::HistoryJournalSource::Checkup);
+    h.flags                      = 0;
+    h.catalog_fp                 = catalog_fp;
+    h.crc                        = 0;
+    h.commit                     = logic::HISTORY_JOURNAL_ERASED;
+    h.value_count                = static_cast<uint16_t>(piece.bytes / 2);
+    h.slot_bytes                 = static_cast<uint16_t>(logic::HISTORY_JOURNAL_SLOT_BYTES);
+    h.sequence                   = piece.sequence;
+    h.bucket                     = piece.bucket;
+    h.dt_s                       = logic::CHECKUP_DT_S;
+    h.rings[0]                   = static_cast<uint16_t>(TREND_COUNT);
+    h.rings[1]                   = static_cast<uint16_t>(HOMEHUB_HISTORY_COUNT);
+    h.rings[2]                   = static_cast<uint16_t>(ENV3_HISTORY_COUNT);
+    h.reserved                   = 0xffff;
+    h.crc                        = logic::history_journal_crc_bytes(h, out.payload, piece.bytes);
+    s_flash_limit_deficit_pinned = piece.remaining > 1;
+    return true;
+}
+
 // One attempt to append `r`. After sequence admission, `slot` identifies the targeted slot even
 // on failure, so the caller can account for it. Invalid or exhausted sequences perform no I/O.
 esp_err_t flash_append_record_at(FlashJournalRecord& r, size_t& slot) {
@@ -3549,6 +3614,12 @@ esp_err_t flash_append_record_at(FlashJournalRecord& r, size_t& slot) {
         const logic::heater_cohort::View view{&verify.header, verify.payload,
                                               sizeof(verify.payload), true};
         heater_context_flash_appended(s_flash_heater_piece, static_cast<uint16_t>(slot), view);
+    } else if (logic::limit_deficit_hourly::kind(verify.header) !=
+               logic::limit_deficit_hourly::Kind::Unknown) {
+        const logic::limit_deficit_hourly::View view{&verify.header, verify.payload,
+                                                     sizeof(verify.payload), true};
+        limit_deficit_flash_appended(s_flash_limit_deficit_piece, static_cast<uint16_t>(slot),
+                                     view);
     } else if (flash_modbus_checkup_owned(verify.header)) {
         s_flash_mb_checkup.last_bucket   = r.header.bucket;
         s_flash_mb_checkup.newest_bucket = r.header.bucket;
@@ -3654,6 +3725,20 @@ void flash_note_append_success(size_t slot) {
     }
 }
 
+[[gnu::noinline]] bool flash_is_limit_deficit_owned(const logic::HistoryJournalHeader& h) noexcept {
+    return logic::limit_deficit_hourly::kind(h) != logic::limit_deficit_hourly::Kind::Unknown;
+}
+
+[[gnu::noinline]] void flash_limit_deficit_append_outcome(bool deferred) {
+    if (deferred) {
+        limit_deficit_flash_deferred(s_flash_limit_deficit_piece);
+        s_flash_limit_deficit_pinned = true;
+    } else {
+        limit_deficit_flash_failed(s_flash_limit_deficit_piece);
+        s_flash_limit_deficit_pinned = false;
+    }
+}
+
 esp_err_t flash_append_record(FlashJournalRecord& r) {
     size_t          slot = 0;
     const esp_err_t e    = flash_append_record_at(r, slot);
@@ -3661,8 +3746,10 @@ esp_err_t flash_append_record(FlashJournalRecord& r) {
     // it finishes keeps the flags out of caller-saved spills across the write/verify path.
     const bool stop_owned     = logic::observation_append_owned(r.header);
     const bool hydronic_owned = logic::hydronic_append_owned(r.header);
+    const bool ld_owned       = flash_is_limit_deficit_owned(r.header);
     if (s_flash_retention_yield) {
         if (flash_is_heater_owned(r.header)) flash_heater_append_outcome(true);
+        if (ld_owned) flash_limit_deficit_append_outcome(true);
         if (stop_owned) stop_observation_flash_failed();
         if (hydronic_owned) hydronic_observation_flash_failed();
         return e;
@@ -3672,7 +3759,7 @@ esp_err_t flash_append_record(FlashJournalRecord& r) {
         // The ONLY place an ahead-of-the-clock episode ends: the source appended data again. A
         // manifest says nothing about the cursor, and a "no longer ahead" observation must not
         // end it either (see s_flash_ahead_logged).
-        if (!flash_is_heater_owned(r.header)) {
+        if (!flash_is_heater_owned(r.header) && !ld_owned) {
             if (!flash_is_manifest(r.header) && !stop_owned && !hydronic_owned &&
                 !flash_cycling_owned(r.header)) {
                 if (!flash_fault_owned(r.header) && !flash_dhw_owned(r.header, false) &&
@@ -3686,6 +3773,7 @@ esp_err_t flash_append_record(FlashJournalRecord& r) {
         if (stop_owned) stop_observation_flash_failed();
         if (hydronic_owned) hydronic_observation_flash_failed();
         if (flash_is_heater_owned(r.header)) flash_heater_append_outcome(false);
+        if (ld_owned) flash_limit_deficit_append_outcome(false);
         if (!s_flash_seq_rejected) flash_note_append_failure(slot, e, r.header);
     }
     return e;
@@ -3745,6 +3833,7 @@ __attribute__((noinline)) void flash_hydronic_appended(const FlashJournalRecord&
     if (src_i == kStopObservationSource) return flash_build_next_stop_observation(r);
     if (src_i == kHydronicObservationSource) return flash_build_next_hydronic_observation(r);
     if (src_i == kHeaterContextSource) return flash_build_next_heater_context(r);
+    if (src_i == kLimitDeficitSource) return flash_build_next_limit_deficit(r);
     if (src_i == kCyclingRunSource) return flash_build_next_cycling_runs(r, wait_ticks, shutdown);
     if (src_i == kCyclingTraceSource || src_i == kCyclingModbusTraceSource)
         return flash_build_next_cycling(r, wait_ticks, shutdown,
@@ -4015,6 +4104,7 @@ void history_service_flash_restore() {
     checkup_stop_context_expire(esp_timer_get_time());
     checkup_hydronic_expire(esp_timer_get_time());
     checkup_heater_context_expire();
+    checkup_limit_deficit_expire();
     if (!s_flash_mtx || !time_synced()) return;
     // Resets and factory forget mutate the same endpoints/index. Keep their snapshot, record
     // selection and final splice in one nonblocking flash transaction (flash -> history).
@@ -4023,6 +4113,7 @@ void history_service_flash_restore() {
     stop_observation_flash_service(flash_read_stop_observation);
     hydronic_observation_flash_service(flash_read_hydronic_observation);
     flash_progress_heater_context();
+    flash_progress_limit_deficit();
     history_restore_checkup_flash();
     history_restore_cycling_flash(0);
     history_restore_cycling_runs_flash();
@@ -4116,8 +4207,10 @@ void history_service_flash_restore() {
     }
 
     if (newest != INT64_MIN) {
+        // clang-format off
         const size_t start = logic::history_flash_restore_start(
             s_flash_oldest_bucket[src_i], newest, HISTORY_SAMPLES);
+        // clang-format on
         for (size_t b = 0; b < batch; b++) {
             // A circulation column with no record of the current witness has nothing to restore;
             // splicing its all-gap block would only dress the ring up as a restored one.
@@ -4161,6 +4254,7 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         stop_observation_flash_service(flash_read_stop_observation);
         hydronic_observation_flash_service(flash_read_hydronic_observation);
         if (!s_flash_heater_pinned) heater_context_flash_service(flash_read_heater_context, 0);
+        if (!s_flash_limit_deficit_pinned) limit_deficit_flash_service(flash_read_limit_deficit, 0);
         if (shutdown) history_restore_cycling_flash(wait_ticks);
         if (shutdown) history_restore_fault_flash(wait_ticks);
         if (shutdown) history_restore_dhw_flash(wait_ticks);
@@ -4189,6 +4283,17 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         }
         if (written > 0 && !s_flash_heater_pinned)
             heater_context_flash_service(flash_read_heater_context, 0);
+        while (max_records > 0 && s_flash_limit_deficit_pinned) {
+            if (!flash_build_for_service(kLimitDeficitSource, r, wait_ticks)) {
+                if (s_flash_limit_deficit_pinned) return written;
+                break;
+            }
+            if (flash_append_record(r) != ESP_OK) return written;
+            ++written;
+            --max_records;
+        }
+        if (written > 0 && !s_flash_limit_deficit_pinned)
+            limit_deficit_flash_service(flash_read_limit_deficit, 0);
         // Finish any group already in flight, then offer a final checkpoint. Leave all of the
         // ordinary write budget available to trends and the other diagnosis records.
         if (s_flash_cycling.part == 0 && !s_flash_cycling.reset_token) {
@@ -4247,12 +4352,16 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         }
     }
     while (max_records) {
-        bool         appended = false;
-        const size_t attempts = s_flash_heater_pinned ? 1 : kJournalServiceSources;
+        bool         appended   = false;
+        const bool   any_pinned = s_flash_heater_pinned || s_flash_limit_deficit_pinned;
+        const size_t attempts   = any_pinned ? 1 : kJournalServiceSources;
         for (size_t try_src = 0; try_src < attempts; ++try_src) {
-            const size_t src_i = s_flash_heater_pinned
-                                     ? kHeaterContextSource
-                                     : (s_flash_service_source + try_src) % kJournalServiceSources;
+            const size_t src_i =
+                s_flash_heater_pinned
+                    ? kHeaterContextSource
+                    : (s_flash_limit_deficit_pinned
+                           ? kLimitDeficitSource
+                           : (s_flash_service_source + try_src) % kJournalServiceSources);
             if ((src_i == kCyclingTraceSource || src_i == kCyclingModbusTraceSource ||
                  src_i == kFaultTraceSource || src_i == kFaultModbusTraceSource ||
                  src_i == kDhwTraceSource || src_i == kDhwModbusTraceSource ||
@@ -4300,18 +4409,24 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
                 hydronic_observation_flash_service(flash_read_hydronic_observation);
             if (src_i == kHeaterContextSource && !s_flash_heater_pinned)
                 heater_context_flash_service(flash_read_heater_context, 0);
+            if (src_i == kLimitDeficitSource && !s_flash_limit_deficit_pinned)
+                limit_deficit_flash_service(flash_read_limit_deficit, 0);
             written++;
             appended = true;
             --max_records;
             s_flash_service_source =
-                s_flash_heater_pinned ? kHeaterContextSource : (src_i + 1) % kJournalServiceSources;
+                s_flash_heater_pinned
+                    ? kHeaterContextSource
+                    : (s_flash_limit_deficit_pinned ? kLimitDeficitSource
+                                                    : (src_i + 1) % kJournalServiceSources);
             break;
         }
         if (!appended) break;
     }
     // Runs use their own allowance after the timeline and all existing shutdown writes. A
     // failed detail append must not leave an older diagnosis or observation fence unwritten.
-    for (size_t run_pages = 0; flush_cycling_runs && !s_flash_heater_pinned && run_pages < 2;
+    for (size_t run_pages = 0; flush_cycling_runs && !s_flash_heater_pinned &&
+                               !s_flash_limit_deficit_pinned && run_pages < 2;
          ++run_pages) {
         if (!flash_build_for_service(kCyclingRunSource, r, wait_ticks, true)) break;
         if (flash_append_record(r) != ESP_OK) break;
@@ -4355,6 +4470,7 @@ bool history_flash_forget() {
     checkup_cycling_forget();
     checkup_dhw_trace_forget();
     heater_context_forget();
+    limit_deficit_forget();
     // Readers are suppressed immediately, even if the subsequent physical erase fails. Retire
     // browser leases at that privacy boundary rather than letting them display the forgotten data.
     bump_history_epoch();
@@ -4428,18 +4544,20 @@ bool history_flash_forget() {
     }
     if (e != ESP_OK) return false; // remain forgotten; never append on the way out
     const auto reset_heater_flash = []() __attribute__((noinline)) {
-        s_flash_heater_piece    = {};
-        s_flash_heater_pinned   = false;
-        s_flash_retention_yield = false;
-        s_flash_seq_rejected    = false;
+        s_flash_heater_piece         = {};
+        s_flash_heater_pinned        = false;
+        s_flash_limit_deficit_piece  = {};
+        s_flash_limit_deficit_pinned = false;
+        s_flash_retention_yield      = false;
+        s_flash_seq_rejected         = false;
     };
     reset_heater_flash();
     return wipe_ram_and_index();
 }
 
 static void history_flash_start() {
-    s_flash_part = esp_partition_find_first(
-        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "history");
+    s_flash_part =
+        esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "history");
     if (s_flash_part && (s_flash_part->address != logic::HISTORY_FLASH_PARTITION_OFFSET ||
                          s_flash_part->size != logic::HISTORY_FLASH_PARTITION_BYTES)) {
         diag_printf("history: wrong partition geometry at 0x%x (%u bytes) — ignored\n",

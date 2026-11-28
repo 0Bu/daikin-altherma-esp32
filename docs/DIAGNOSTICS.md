@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: a946de94c84271549440d21fea64d7c67bb58154d0f3f0733b880f223839432d -->
+<!-- user-docs-contract: e44db8c998995ea6e84fdb524cf3843d82adcb5bff173d364fe1045d3c0b89dd -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -297,11 +297,11 @@ and reset, clock, and incomplete-record safeguards are described in the evidence
 <!-- user-docs: health_retries -->
 ### Protection-limit counter changes
 
-**In plain language:** The board compares five internal Daikin protection counters (discharge temperature, compressor inverter current, high pressure, low pressure, and inverter heatsink; each with values 0–7) across consecutive readable endpoints with a known compressor state, including while stopped or at compressor-state boundaries. Only a comparable increase counts as an observed event. Expanding the row shows the comparable observation duration, the five monitored protection areas (highlighting any counter that increased in the 24-hour window, or noting when an older snapshot does not identify which counter changed), and the experimental boundary without a generic normal target.
+**In plain language:** The board compares five internal Daikin protection counters (discharge temperature, compressor inverter current, high pressure, low pressure, and inverter heatsink; each with values 0–7) across consecutive readable endpoints with a known compressor state, including while stopped or at compressor-state boundaries. Only a comparable increase counts as an observed event. Expanding the row shows the comparable observation duration, the five monitored protection areas (highlighting any counter that increased in the 24-hour window, or noting when an older snapshot does not identify which counter changed), and the experimental boundary without a generic normal target. When supported on X10A, the same row also inspects nine reported protection/mode limiter flags and how much settled pre-BUH space heating stayed at least `2.0 K` below the main leaving-water target.
 
-**Meaning:** A usable comparison without an increase shows **TENTATIVE** (*No increase*); a comparable increase shows **NOTE** (*Increase*). Both retain experimental evidence and appear without a full-day wait. A non-zero startup value is a baseline, and gaps or decreases (undocumented resets or wraps) are ignored.
+**Meaning:** A usable comparison without an increase shows **TENTATIVE** (*No increase*); a comparable increase shows **NOTE** (*Increase*). Both retain experimental evidence and appear without a full-day wait. A non-zero startup value is a baseline, and gaps or decreases (undocumented resets or wraps) are ignored. The expanded limit-and-deficit panel runs independently of retry-counter availability: profiles without retry counters still show `retries.seen` as missing while recording any supported limiters and settled pre-BUH target deficit (`−2.0 K` threshold after `900 s` continuous confirmed space heating at constant main setpoint, `≤15 s` sample gaps; `1,800 s` provisional notices separately for continuous deficit and limiter-accompanied deficit). In Modbus mode, this panel is hidden.
 
-**Important limit:** Daikin does not publicly document the thresholds or reset rules of these counters. No observed increase does not prove that protection limiting never occurred, and an increase does not establish a fault, exact timestamp, increment count, or cause.
+**Important limit:** Daikin does not publicly document the thresholds or reset rules of these counters. No observed increase does not prove that protection limiting never occurred, and an increase does not establish a fault, exact timestamp, increment count, or cause. Observed limit flags and settled target deficit likewise do not prove heat pump capacity, sizing, energy shortfall, or causation; unthrottled and limiter-active deficit durations are tracked separately (`1,799 s` unthrottled plus `1 s` limited deficit does not trigger a limiter-deficit notice). Missing or held signals remain unknown.
 
 **Evidence and limits:** [Protection-limit changes](DIAGNOSTIC_EVIDENCE.md#diagnosis-retries)
 

@@ -416,6 +416,7 @@ def validate_sources(budgets, sources, error):
                                              'checkup_cycling_forget();'
                                              'checkup_dhw_trace_forget();'
                                              'heater_context_forget();'
+                                             'limit_deficit_forget();'
                                              'bump_history_epoch();'
                                              'if(!s_flash_forget_ready.load(std::memory_order_acquire))returnfalse;')
             or 's_flash_scan_ok=flash_journal_scan();' not in flash_start

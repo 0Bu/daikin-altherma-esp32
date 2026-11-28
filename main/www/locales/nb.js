@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -288,6 +288,7 @@ I18N.nb = localeValues([
   /* check.cycling.cause_unavailable */ "Ingen detaljer",
   /* check.cycling.cause_older_unavailable */ "Lagrede start- og stoppdetaljer er ikke tilgjengelige for disse eldre syklusene.",
   /* check.heater_context.categories */ "nøddriftsflagg|feilstatus|avriming/gjenoppretting|varmtvannsvei|Silent Mode-flagg|uteluft ≤+2°C|uteluft >+2°C|kompressor rapportert stoppet|Silent Mode + oppvarming ved mildvær",
+  /* check.heater_context.states */ "Kilden er ubekreftet|Udaterte observasjoner|Ufullstendige 24 t|Arkivet er ikke validert ennå|Venter på lagring|Arkivet er utilgjengelig: skadde eller uleste poster|Usikkert klokkeslett|Metning: nedre grenser|Ikke støttet",
   /* check.heater_context.notice */ "Minst 15 minutter rapportert varmetid med Silent Mode, oppvarming og mild uteluft: foreløpig prosjektmerknad.",
   /* check.heater_insp.runtime */ "Rapportert ON-tid (24 t)",
   /* check.heater_insp.zero */ "Ingen ON-tid rapportert de siste 24 t.",
@@ -302,6 +303,13 @@ I18N.nb = localeValues([
   /* check.heater_insp.limit */ "Flaggvarighet er ikke elektrisk energi og fastslår verken årsak eller nødvendighet; manglende signaler eller tilstander mellom målepunkter forblir ukjente.",
   /* check.heater_insp.waiting */ "Venter på 24-timers observasjoner av varmeren.",
   /* check.heater_insp.unavailable */ "24-timers varmerdiagnose er utilgjengelig for denne kilden.",
+  /* check.limit_deficit.title */ "Observerte begrensningsflagg og stabilisert målunderskudd",
+  /* check.limit_deficit.columns */ "Måling / begrenser|Aktiv / varighet|Underskuddsoverlapp",
+  /* check.limit_deficit.channels */ "Utløpsgrense|Inverterstrømgrense|Høytrykksgrense|Lavtrykksgrense|Kjøleribbegrense|Annen grense|Silent Mode|Low noise|Effektgrense",
+  /* check.limit_deficit.totals */ "Romoppvarming|Stabilisert (≥900 s)|Stabilisert underskudd (≤−2.0 K)|Lengste underskudd|Underskudd med begrenser|Ubegrenset underskudd|Ukjent begrenserstatus|Minste avvik|Lesbar begrensertid|Effekttrinn",
+  /* check.limit_deficit.notices */ "Foreløpig merknad: ≥30 min sammenhengende stabilisert underskudd.|Foreløpig merknad: ≥30 min stabilisert underskudd mens minst én begrenser var aktiv.",
+  /* check.limit_deficit.rule */ "Foreløpige prosjektobservasjoner: luker ≤15 s; 900 s sammenhengende bekreftet oppvarming før BUH ved stabil hovedmålverdi; grense ≤−2.0 K; varsel ved 1 800 s.",
+  /* check.limit_deficit.limits */ "Beviser ikke kapasitet, dimensjonering eller årsak. Manglende eller frosne endepunkter forblir ukjente. Effektgrense dekker bare deklarerte trinn.",
   /* check.min */ (m) => `${m} min`,
   /* check.hour.latest */ "Siste intervall",
   /* check.hour.earlier */ (h) => `${h} t tidligere`,

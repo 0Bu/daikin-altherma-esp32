@@ -43,6 +43,7 @@ tasks and transport.
 | MQTT publishing and circulation input | `mqtt_ha.cpp` | `ha_device.hpp`, `discovery.hpp`, `x10a_snapshot.hpp`, `mqtt_group.hpp`, `circulation_source.hpp` |
 | Plant checkup | `checkup.cpp` | `checkup.hpp`, `instrument.hpp` |
 | Heater context | `heater_context_store.cpp` | `heater_context*.hpp`, `heater_independent_hour.hpp`, `heater_context_payload.hpp`, `json_output.hpp` |
+| Limit & deficit context | `limit_deficit_store.cpp` | `limit_deficit.hpp`, `limit_deficit_input.hpp`, `limit_deficit_hourly.hpp`, `limit_deficit_payload.hpp`, `json_output.hpp` |
 | History and duration evidence | `history.cpp`, `state_dwell.cpp` | `history.hpp`, `history_persist.hpp`, `state_dwell.hpp` |
 | HTTP and MCP | `http_common.cpp`, `http_status.cpp`, `http_config.cpp`, `http_ota.cpp`, `mcp_server.cpp` | `http_surface.hpp`, `http_request.hpp`, `mcp.hpp`, `redact.hpp` |
 | OTA and absolute download deadlines | `ota_update.cpp`, `http_deadline.cpp`, `http_client_diag.cpp` | `ota_manifest.hpp`, `ota_headroom.hpp`, `ota_quiesce.hpp`, `ota_transport.hpp`, `ota_upload.hpp`, `health_gate.hpp` |
@@ -427,6 +428,15 @@ sectors during rotation, and drains queued claims up to the bounded 12-record sh
 HTTP `/status` emits an unconfirmed placeholder (`confirmed: false`) in Modbus mode without
 reading X10A heater state, and MQTT `<base>/heater/{buh,bsh}` publishes one non-retained QoS 0
 snapshot per heater on the 10-second heartbeat cadence.
+
+Observed limit flags and settled LWT target deficit use their own independent X10A owner in
+`limit_deficit_store.cpp` (`kLimitDeficitSource`), separate from legacy retry counters (`retries.seen`)
+and never fed by HomeHub/Altherma 4 Modbus. It persists 174-byte single-stream UTC-hour records and
+32-byte retirement fences in the shared 256-byte Checkup journal envelope using compact 24-cell
+metadata, a 2-slot hot pool (`kHotCap = 2`), flash-backed `CleanTotals`, and `<= 2,800 B` static RAM
+with zero dynamic allocation. HTTP `/status` (`retries.limit_deficit`) emits `confirmed: false` with
+nulls in Modbus mode, and MQTT `<base>/retries/limits` publishes flat non-retained QoS 0 snapshots
+on the 10-second heartbeat cadence.
 
 The former small history partition is unsupported. OTA cannot install a partition table: an
 old-layout device needs an explicitly authorized signed USB/Web Serial update to the official

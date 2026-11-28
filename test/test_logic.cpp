@@ -62,6 +62,9 @@
 #include "logic/heater_context_input.hpp"
 #include "logic/heater_context_hourly.hpp"
 #include "logic/heater_context_payload.hpp"
+#include "logic/limit_deficit_input.hpp"
+#include "logic/limit_deficit_hourly.hpp"
+#include "logic/limit_deficit_payload.hpp"
 #include "logic/observation_hourly.hpp"
 #include "checkup_population_fixture.hpp"
 #include "logic/health_gate.hpp"
@@ -36826,6 +36829,7 @@ static void test_heater_context_hourly() {
 #include "heater_context_cohort_checks.inc"
 #include "heater_independent_hour_checks.inc"
 #include "heater_context_payload_checks.inc"
+#include "limit_deficit_checks.inc"
 
 int main() {
     test_heater_context_cohort();
@@ -36992,6 +36996,9 @@ int main() {
     test_checkup_scoped_flash_age();
     test_history_restore_guards();
     test_history_adoption_booking();
+    test_limit_deficit_core();
+    test_limit_deficit_inputs();
+    test_limit_deficit_hourly_and_payload();
     if (g_failures == 0) {
         std::printf("all logic tests passed\n");
         return 0;
