@@ -32,7 +32,8 @@ menu "Daikin Altherma Configuration"
         default "I"
         help
             "I" for modern Altherma units (default). "S" for older units (~2010 and earlier)
-            that reply 0x15 0xEA to protocol-I requests. Settable at runtime.
+            that reply 0x15 0xEA to protocol-I requests. Compile-time and legacy upgrade-fallback
+            only (not accepted by /set_hp; protocol is auto-detected at runtime).
 
     config DAIKIN_RX_PIN
         int "X10A RX GPIO (heat pump TX -> ESP RX)"
@@ -54,7 +55,8 @@ menu "Daikin Altherma Configuration"
         default ""
         help
             MQTT broker for the Home Assistant bridge, e.g. "mqtt://192.168.1.10:1883". A bare
-            "host:port" is also accepted. Empty = MQTT disabled. NVS "mqtt_uri" overrides this.
+            "host:port" is also accepted. Empty = MQTT disabled. Runtime settings persist in the
+            NVS "cfg" blob via the web UI (legacy NVS "mqtt_uri" is a read-only upgrade fallback).
 
     config DAIKIN_MQTT_USERNAME
         string "MQTT username (optional)"
@@ -165,7 +167,8 @@ menu "Daikin Altherma Configuration"
         help
             GPIO of a momentary button that FACTORY-RESETS the device when held for 5 seconds:
             stored config and WiFi credentials, trend/dwell history, the history journal and any
-            raw coredump are erased. The device reboots into the setup portal only after every
+            raw coredump are erased while keeping the board hardware selection. The device reboots
+            into the setup portal only after every
             privacy erase succeeds. It is the only config reset that does not need network access
             to the device — the cure for "it joined a network I can't reach".
 
@@ -191,21 +194,24 @@ menu "Daikin Altherma Configuration"
             TIMESTAMP field and /status.ntp a real UTC clock instead of only uptime-since-boot.
             pool.ntp.org suits every deployment this firmware targets (a home LAN with outbound
             internet) — override it here for an offline LAN's own NTP server, or at runtime in the
-            web UI (NVS "ntp_server" overrides this, same as WiFi/MQTT/syslog).
+            web UI (persisted in the NVS "cfg" blob; legacy NVS "ntp_server" is a read-only upgrade
+            fallback, same as WiFi/MQTT/syslog).
 
     # ── Syslog ────────────────────────────────────────────────────────────────
     config DAIKIN_SYSLOG_HOST
         string "Syslog server host/IP"
         default ""
         help
-            IP address or hostname of the Syslog server. Empty = Syslog disabled.
-            NVS "syslog_host" overrides this.
+            IP address or hostname of the Syslog server. Empty = Syslog disabled. Runtime settings
+            persist in the NVS "cfg" blob via the web UI (legacy NVS "syslog_host" is a read-only
+            upgrade fallback).
 
     config DAIKIN_SYSLOG_PORT
         int "Syslog server port"
         default 514
         help
-            Port of the Syslog server (usually 514). NVS "syslog_port" overrides this.
+            Port of the Syslog server (usually 514). Runtime settings persist in the NVS "cfg" blob
+            via the web UI (legacy NVS "syslog_port" is a read-only upgrade fallback).
 
     # ── Ethernet (W5500 over SPI) ─────────────────────────────────────────────
     # OPTIONAL SECOND TRANSPORT, detected at runtime — not a board variant. CI publishes ONE

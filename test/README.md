@@ -81,10 +81,10 @@ Coverage has two independent requirements:
   count** ratchet for the selected execution profile in
   [branch_baseline.json](../tools/coverage/branch_baseline.json).
 
-Local profiles bind compiler family and major: Apple Clang 17 on Darwin, GCC 13 on Ubuntu 24.04
-and GCC 15 on Ubuntu 26. Authoritative GitHub profiles additionally bind the
-hosted runner OS/image, because packaging can change instrumented outcome counts. Missing baselines,
-unknown runner images and malformed/empty reports fail closed. Equal edge counts do not identify
+Local profiles bind compiler family and major: Apple Clang 17 on Darwin, plus CPU architecture
+on Linux (`aarch64` vs `x86_64`) for GCC 13 on Ubuntu 24.04 and GCC 15 on Ubuntu 26. Authoritative GitHub profiles additionally bind the
+hosted runner OS/image, because packaging and architecture can change instrumented outcome counts. Missing baselines,
+unknown runner images, unreviewed local Linux architectures and malformed/empty reports fail closed. Equal edge counts do not identify
 which individual edges ran; the ratchet is count evidence, not branch-identity evidence. Raising
 coverage does not establish that a physical measurement or requirement is correct.
 The gate checks report inventory, the line floor and branch-count ratchets; it does not require

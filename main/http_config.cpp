@@ -1038,10 +1038,10 @@ static esp_err_t set_syslog(httpd_req_t* req) {
 
     Config c = config();
     // Unchanged settings short-circuit — no NVS write, no reboot — exactly like /set_mqtt and
-    // /set_ntp. A re-save of the same host/port would otherwise persist identical values and reboot,
-    // dropping the poll cycle, MQTT availability and any open WebSocket for nothing. The UI already
-    // handles {"reboot":false} (www/js/settings.js "No changes"). /set_wifi is deliberately NOT short-circuited:
-    // a re-save there re-arms the credential-rollback trial.
+    // /set_ntp. A re-save of the same host/port would otherwise persist identical values and
+    // reboot, dropping the poll cycle and MQTT availability for nothing. The UI already handles
+    // {"reboot":false} (www/js/settings.js "No changes"). /set_wifi is deliberately NOT
+    // short-circuited: a re-save there re-arms the credential-rollback trial.
     if (host == c.syslog_host && port == c.syslog_port)
         return http_send_json(req, "{\"ok\":true,\"reboot\":false}");
     c.syslog_host = std::move(host);
@@ -1286,7 +1286,9 @@ static esp_err_t set_lang(httpd_req_t* req) {
 
 // Re-run auto-detection now (without waiting for a reboot): drop back to the "auto" sentinel +
 // invalidate the fingerprint, so the next poll cycle sweeps protocol + re-fingerprints the unit
-// (hp_poll.cpp poll_detect). Detection state is session-only, so this is a RAM-only reset.
+// (hp_poll.cpp poll_detect). Detection state is session-only; history_reset() resets RAM
+// checkup/dwell/history lineage and resets flash-journal X10A restore state/adopt floor without
+// erasing flash sectors.
 static esp_err_t do_detect(httpd_req_t* req) {
     config_reset_detection();
     hp_poll_reconfigure();
