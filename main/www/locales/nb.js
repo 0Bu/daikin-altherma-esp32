@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -978,6 +978,21 @@ I18N.nb = localeValues([
   /* wf.src.x10a_inv */ "Inverter · kun kompressor",
   /* wf.foot.base */ "24 t oppvarming og varmtvann · rent vann · estimat.",
   /* wf.foot.gas */ "24 t oppvarming og varmtvann · rent vann · gasskjel 88 %, uten faste avgifter · estimat.",
+  /* wf.routes.title */ "Fordeling",
+  /* wf.route.space */ "Romoppvarming",
+  /* wf.route.dhw */ "Varmtvann",
+  /* wf.route.defrost */ "Avriming",
+  /* wf.route.idle */ "Stillstand",
+  /* wf.route.idle_unknown */ (d) => `${d} · ikke målt (inv.)`,
+  /* wf.route.idle_note */ "Invertersensoren måler ikke hvile-, pumpe- eller varmeelementeffekt når kompressoren står.",
+  /* wf.lift.title */ "Temperaturløft & Carnot",
+  /* wf.lift.air */ "Luft",
+  /* wf.lift.brine */ "Brine",
+  /* wf.lift.mean */ "Snittløft",
+  /* wf.lift.carnot_raw */ "Ideell Carnot (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `VV-Carnot (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Carnot-indeks er en fysisk referanse for temperaturløft, ikke en generell kvalitetsvurdering.",
   /* wf.gas.row */ "Gassammenligning",
   /* wf.gas.title */ "Gasstariffer",
   /* wf.not_configured */ "Ingen tariffer",

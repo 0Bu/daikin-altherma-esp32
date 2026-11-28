@@ -76,6 +76,7 @@ PACKED_ENTRY_SYMBOLS = frozenset({
     'void daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)',
     'daik::discovery_owner_block()',
     'daik::do_detect(httpd_req*)',
+    'daik::dwell_forget()',
     'daik::http_send_values_json(httpd_req*, std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >)',
     'daik::dns_task(void*)',
     'daik::mcp_post(httpd_req*)',

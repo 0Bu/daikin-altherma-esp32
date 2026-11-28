@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -983,6 +983,21 @@ I18N.pl = localeValues([
   /* wf.src.x10a_inv */ "Falownik · tylko sprężarka",
   /* wf.foot.base */ "24 h ogrzewanie i CWU · czysta woda · szacunek.",
   /* wf.foot.gas */ "24 h ogrzewanie i CWU · czysta woda · kocioł kondensacyjny 88 % bez opłat stałych · szacunek.",
+  /* wf.routes.title */ "Podział",
+  /* wf.route.space */ "Ogrzewanie",
+  /* wf.route.dhw */ "Ciepła woda",
+  /* wf.route.defrost */ "Odszranianie",
+  /* wf.route.idle */ "Postój",
+  /* wf.route.idle_unknown */ (d) => `${d} · niezmierzone (inw.)`,
+  /* wf.route.idle_note */ "Czujnik falownika nie mierzy poboru w spoczynku, pompy ani grzałki przy wyłączonej sprężarce.",
+  /* wf.lift.title */ "Różnica temp. i Carnot",
+  /* wf.lift.air */ "Powietrze",
+  /* wf.lift.brine */ "Solanka",
+  /* wf.lift.mean */ "Śr. różnica",
+  /* wf.lift.carnot_raw */ "Carnot idealny (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Carnot wym. (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Wskaźnik Carnota to fizyczne odniesienie do różnicy temperatur, nie uniwersalna ocena jakości.",
   /* wf.gas.row */ "Porównanie z gazem",
   /* wf.gas.title */ "Taryfy gazu",
   /* wf.not_configured */ "Brak taryf",

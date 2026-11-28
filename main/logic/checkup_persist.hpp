@@ -21,9 +21,9 @@
 #include "logic/availability.hpp"
 #include "logic/conv_override.hpp"
 #include "logic/convert.hpp"
-#include "logic/config_store.hpp"     // config_crc32_* — the firmware's ONE CRC implementation
-#include "logic/history_persist.hpp"  // history_reset_preserves_ram — ONE answer to "did DRAM survive?"
-#include "logic/working_figure.hpp"   // EnergyBucket / EnergyRing / WORKING_FIGURE_METHOD_VERSION
+#include "logic/config_store.hpp" // config_crc32_* — the firmware's ONE CRC implementation
+#include "logic/history_persist.hpp" // history_reset_preserves_ram — ONE answer to "did DRAM survive?"
+#include "logic/working_figure.hpp" // EnergyBucket / EnergyRing / WORKING_FIGURE_METHOD_VERSION
 
 #include <algorithm> // std::rotate in checkup_journal_rebuild
 #include <cstddef>
@@ -40,8 +40,9 @@ inline constexpr uint32_t CHECKUP_MODBUS_PERSIST_MAGIC = 0x4d4b4843u; // "CHKM" 
 // whether its newest hour was ever aged, so it is refused as a whole.
 // v4 binds the full X10A source; integrity permits only the separate scoped handoff.
 // v5 adds the 24 h working-figure energy buckets and electrical source identity to the journal.
+// v6 extends EnergyBucket to 64 bytes with route split, standstill honesty, and lift/Carnot fields.
 // Completed hours are reconstructed exclusively from absolute-age flash records.
-inline constexpr uint16_t CHECKUP_PERSIST_VERSION = 5;
+inline constexpr uint16_t CHECKUP_PERSIST_VERSION = 6;
 
 // ── The verdict ─────────────────────────────────────────────────────────────────────────────────
 // Internal integrity/refusal and public restoration vocabulary. Startup routes internal Accept
@@ -68,27 +69,37 @@ enum class CheckupRestore : uint8_t {
 
 inline constexpr const char* checkup_restore_slug(CheckupRestore r) {
     switch (r) {
-        case CheckupRestore::Accept:       return "accept";
-        case CheckupRestore::NoRecord:     return "no_record";
-        case CheckupRestore::PowerCycle:   return "power_cycle";
-        case CheckupRestore::WrongVersion: return "wrong_version";
-        case CheckupRestore::WrongLayout:  return "wrong_layout";
-        case CheckupRestore::BadCrc:       return "bad_crc";
-        case CheckupRestore::ModelChanged: return "model_changed";
-        case CheckupRestore::SafeMode:     return "safe_mode";
-        case CheckupRestore::DiagnosticsDisabled: return "diagnostics_disabled";
-        case CheckupRestore::DiagnosticsChanged:  return "diagnostics_changed";
-        case CheckupRestore::NotCommitted:
-            return "not_committed";
-        case CheckupRestore::FlashPending:
-            return "flash_pending";
-        case CheckupRestore::Fresh:
-            return "fresh";
-        case CheckupRestore::Flash:
-            return "flash";
-        default:
-            return "unknown";
-        }
+    case CheckupRestore::Accept:
+        return "accept";
+    case CheckupRestore::NoRecord:
+        return "no_record";
+    case CheckupRestore::PowerCycle:
+        return "power_cycle";
+    case CheckupRestore::WrongVersion:
+        return "wrong_version";
+    case CheckupRestore::WrongLayout:
+        return "wrong_layout";
+    case CheckupRestore::BadCrc:
+        return "bad_crc";
+    case CheckupRestore::ModelChanged:
+        return "model_changed";
+    case CheckupRestore::SafeMode:
+        return "safe_mode";
+    case CheckupRestore::DiagnosticsDisabled:
+        return "diagnostics_disabled";
+    case CheckupRestore::DiagnosticsChanged:
+        return "diagnostics_changed";
+    case CheckupRestore::NotCommitted:
+        return "not_committed";
+    case CheckupRestore::FlashPending:
+        return "flash_pending";
+    case CheckupRestore::Fresh:
+        return "fresh";
+    case CheckupRestore::Flash:
+        return "flash";
+    default:
+        return "unknown";
+    }
 }
 
 // Order is deliberate, and is why this is a function rather than a chain of ifs at the call site:
@@ -110,14 +121,14 @@ inline constexpr CheckupRestore checkup_restore_verdict(
     uint32_t want_layout_fp, uint32_t stored_crc, uint32_t actual_crc, bool safe_mode = false,
     bool diagnostics_enabled = true, uint32_t stored_generation = 0, uint32_t wanted_generation = 0,
     uint32_t boots_since_commit = 0, uint32_t expected_magic = CHECKUP_PERSIST_MAGIC) {
-    if (!diagnostics_enabled)                         return CheckupRestore::DiagnosticsDisabled;
-    if (safe_mode)                                  return CheckupRestore::SafeMode;
+    if (!diagnostics_enabled) return CheckupRestore::DiagnosticsDisabled;
+    if (safe_mode) return CheckupRestore::SafeMode;
     if (!history_reset_preserves_ram(reset_reason)) return CheckupRestore::PowerCycle;
     if (magic != expected_magic) return CheckupRestore::NoRecord;
-    if (version != CHECKUP_PERSIST_VERSION)         return CheckupRestore::WrongVersion;
-    if (layout_fp != want_layout_fp)                return CheckupRestore::WrongLayout;
-    if (stored_crc != actual_crc)                   return CheckupRestore::BadCrc;
-    if (stored_generation != wanted_generation)     return CheckupRestore::DiagnosticsChanged;
+    if (version != CHECKUP_PERSIST_VERSION) return CheckupRestore::WrongVersion;
+    if (layout_fp != want_layout_fp) return CheckupRestore::WrongLayout;
+    if (stored_crc != actual_crc) return CheckupRestore::BadCrc;
+    if (stored_generation != wanted_generation) return CheckupRestore::DiagnosticsChanged;
     if (boots_since_commit != 0) return CheckupRestore::NotCommitted;
     return CheckupRestore::Accept;
 }
@@ -173,12 +184,12 @@ inline uint32_t checkup_layout_fingerprint() {
     crc = checkup_fp_u32(crc, CHECKUP_CYCLING_CLASSIFIED_PCT);
     for (const CheckupLocator& l : CHECKUP_INPUT_LOCATORS) crc = checkup_fp_loc(crc, l);
     // The retry counters are addressed by a predicate rather than a table, so the fingerprint asks
-    // it the same question the recorder does, over the page it answers for. A moved or added counter
-    // changes the mapping and therefore the record.
+    // it the same question the recorder does, over the page it answers for. A moved or added
+    // counter changes the mapping and therefore the record.
     for (unsigned off = 0; off < 32; off++)
         for (int conv : {310, 311})
-            crc = checkup_fp_u32(crc, static_cast<uint32_t>(
-                      checkup_retry_index(0x10u, off, conv) + 1));
+            crc = checkup_fp_u32(crc,
+                                 static_cast<uint32_t>(checkup_retry_index(0x10u, off, conv) + 1));
     crc = checkup_fp_u32(crc, DHW_LOSS_WINDOW_S);
     crc = checkup_fp_u32(crc, DHW_LOSS_CLOSE_GRACE_S);
     crc = checkup_fp_u32(crc, DHW_LOSS_ENDPOINT_DELTA_TENTHS);
@@ -416,8 +427,8 @@ struct CheckupJournalPayload {
     uint32_t      pel_source_fp = 0; // independent electrical energy source identity
     EnergyBucket  energy;
 };
-static_assert(sizeof(CheckupJournalPayload) == 160,
-              "CheckupJournalPayload must remain 160 bytes with zero padding");
+static_assert(sizeof(CheckupJournalPayload) == 192,
+              "CheckupJournalPayload must remain 192 bytes with zero padding");
 static_assert(offsetof(CheckupJournalPayload, pel_source_fp) == 124,
               "pel_source_fp must occupy the 4-byte slot directly after dhw");
 static_assert(offsetof(CheckupJournalPayload, energy) == 128,
@@ -432,11 +443,10 @@ struct CheckupJournalRecord {
 
 inline constexpr size_t CHECKUP_JOURNAL_WORD_BYTES = sizeof(uint16_t);
 inline constexpr size_t CHECKUP_JOURNAL_WORDS =
-    (sizeof(CheckupJournalPayload) + CHECKUP_JOURNAL_WORD_BYTES - 1) /
-    CHECKUP_JOURNAL_WORD_BYTES;
+    (sizeof(CheckupJournalPayload) + CHECKUP_JOURNAL_WORD_BYTES - 1) / CHECKUP_JOURNAL_WORD_BYTES;
 inline constexpr size_t CHECKUP_JOURNAL_PAYLOAD_BYTES =
     CHECKUP_JOURNAL_WORDS * CHECKUP_JOURNAL_WORD_BYTES;
-static_assert(CHECKUP_JOURNAL_WORDS == 80, "CheckupJournalPayload must occupy 80 uint16 words");
+static_assert(CHECKUP_JOURNAL_WORDS == 96, "CheckupJournalPayload must occupy 96 uint16 words");
 
 // The common journal version cannot name a change inside this source: its first three source ids
 // must remain compatible with already-written trend records.  Fold the diagnostic wire shape into
@@ -446,7 +456,8 @@ static_assert(CHECKUP_JOURNAL_WORDS == 80, "CheckupJournalPayload must occupy 80
 // Layout 4 requires 60 s confirmation before low/critical water pressure enters min_bar.
 // Layout 5 embeds pel_source_fp and EnergyBucket (WORKING_FIGURE_METHOD_VERSION).
 // Layout 6 packs the 5-bit per-counter retry increase mask into CheckupBucket.
-inline constexpr uint32_t CHECKUP_JOURNAL_LAYOUT_VERSION = 6;
+// Layout 7 extends EnergyBucket to 64 B (WORKING_FIGURE_METHOD_VERSION = 2).
+inline constexpr uint32_t CHECKUP_JOURNAL_LAYOUT_VERSION = 7;
 
 inline uint32_t checkup_journal_fingerprint() {
     uint32_t crc = CONFIG_CRC32_INIT;
@@ -470,6 +481,20 @@ inline uint32_t checkup_journal_fingerprint() {
     crc =
         checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, pel_source_fp)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, energy)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, dhw_heat_ws)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, dhw_elec_ws)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, lift_tenths_s)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, dhw_s)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, idle_s)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, idle_unknown_s)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, lift_s)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, defrost_heat_kj)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, defrost_elec_kj)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, idle_elec_kj)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, carnot_heat_kj)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, carnot_raw_work_kj)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, carnot_hx_work_kj)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, lift_source_kind)));
     return config_crc32_final(crc);
 }
 
@@ -501,11 +526,11 @@ inline constexpr bool checkup_journal_in_window(int64_t end_unix_s, int64_t now_
 // instead of relabelling a restored predecessor as the missing hour.
 inline constexpr int64_t checkup_journal_next_live_bucket(int64_t after_bucket,
                                                           int64_t newest_live_bucket,
-                                                          size_t live_count) {
+                                                          size_t  live_count) {
     if (!live_count || newest_live_bucket == INT64_MIN || after_bucket >= newest_live_bucket)
         return INT64_MIN;
     const int64_t oldest_live = newest_live_bucket - static_cast<int64_t>(live_count - 1);
-    const int64_t target = after_bucket == INT64_MIN ? oldest_live : after_bucket + 1;
+    const int64_t target      = after_bucket == INT64_MIN ? oldest_live : after_bucket + 1;
     return target < oldest_live ? oldest_live : target;
 }
 
@@ -732,7 +757,7 @@ inline constexpr uint32_t CHECKUP_DHW_HANDOFF_MAGIC   = 0x57484443u; // "CDHW" l
 inline constexpr uint16_t CHECKUP_DHW_HANDOFF_VERSION = 3;
 
 struct DhwLossHandoffPayload {
-    uint32_t      source_fp = 0; // bound independently from profile and consent
+    uint32_t      source_fp     = 0; // bound independently from profile and consent
     uint32_t      dhw_source_fp = 0; // bound to the circulation configuration across the restart
     DhwLossCarry  candidate;
     DhwLossBucket pending; // reserved layout field; undated completed counters retire on restart
@@ -740,12 +765,12 @@ struct DhwLossHandoffPayload {
 
 inline uint32_t checkup_dhw_handoff_layout_fingerprint() {
     uint32_t crc = CONFIG_CRC32_INIT;
-    crc = checkup_fp_u32(crc, checkup_layout_fingerprint());
-    crc = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(DhwLossCarry)));
-    crc = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(DhwLossBucket)));
-    crc = checkup_fp_u32(crc, DHW_LOSS_REBOOT_BLIND_S);
-    crc = checkup_fp_u32(crc, DHW_LOSS_CARRY_SEGMENT);
-    crc = checkup_fp_u32(crc, DHW_LOSS_CARRY_DRAW);
+    crc          = checkup_fp_u32(crc, checkup_layout_fingerprint());
+    crc          = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(DhwLossCarry)));
+    crc          = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(DhwLossBucket)));
+    crc          = checkup_fp_u32(crc, DHW_LOSS_REBOOT_BLIND_S);
+    crc          = checkup_fp_u32(crc, DHW_LOSS_CARRY_SEGMENT);
+    crc          = checkup_fp_u32(crc, DHW_LOSS_CARRY_DRAW);
     crc          = checkup_fp_u32(crc, DHW_LOSS_CARRY_DRAW_LIKE);
     crc          = checkup_fp_u32(crc, DHW_LOSS_CARRY_PUMP_ON);
     return config_crc32_final(crc);
@@ -753,47 +778,45 @@ inline uint32_t checkup_dhw_handoff_layout_fingerprint() {
 
 // Field-wise rather than over raw structs: padding bytes are not evidence and must not decide
 // whether a valid handoff survives a compiler update.
-inline uint32_t checkup_dhw_handoff_crc(uint32_t model_fp,
-                                        const DhwLossHandoffPayload& p) {
-    uint32_t crc = CONFIG_CRC32_INIT;
-    crc = checkup_fp_u32(crc, model_fp);
+inline uint32_t checkup_dhw_handoff_crc(uint32_t model_fp, const DhwLossHandoffPayload& p) {
+    uint32_t crc          = CONFIG_CRC32_INIT;
+    crc                   = checkup_fp_u32(crc, model_fp);
     crc                   = checkup_fp_u32(crc, p.source_fp);
     crc                   = checkup_fp_u32(crc, p.dhw_source_fp);
     const DhwLossCarry& c = p.candidate;
-    crc = checkup_fp_u32(crc, c.segment_elapsed_s);
-    crc = checkup_fp_u32(crc, c.draw_anchor_age_s);
-    crc = checkup_fp_u32(crc, c.segment_circulation_known_s);
-    crc = checkup_fp_u32(crc, c.segment_circulation_on_s);
-    crc = checkup_fp_u32(crc, c.settle_remaining_s);
-    crc = checkup_fp_u32(crc, c.charge_run_s);
-    crc = checkup_fp_u32(crc, c.segment_blind_s);
-    crc = checkup_fp_u32(crc, c.blind_run_s);
-    crc = checkup_fp_u32(crc, static_cast<uint16_t>(c.segment_start_tenths));
-    crc = checkup_fp_u32(crc, static_cast<uint16_t>(c.draw_anchor_tenths));
-    crc = checkup_fp_u32(crc, c.flags);
+    crc                   = checkup_fp_u32(crc, c.segment_elapsed_s);
+    crc                   = checkup_fp_u32(crc, c.draw_anchor_age_s);
+    crc                   = checkup_fp_u32(crc, c.segment_circulation_known_s);
+    crc                   = checkup_fp_u32(crc, c.segment_circulation_on_s);
+    crc                   = checkup_fp_u32(crc, c.settle_remaining_s);
+    crc                   = checkup_fp_u32(crc, c.charge_run_s);
+    crc                   = checkup_fp_u32(crc, c.segment_blind_s);
+    crc                   = checkup_fp_u32(crc, c.blind_run_s);
+    crc                   = checkup_fp_u32(crc, static_cast<uint16_t>(c.segment_start_tenths));
+    crc                   = checkup_fp_u32(crc, static_cast<uint16_t>(c.draw_anchor_tenths));
+    crc                   = checkup_fp_u32(crc, c.flags);
 
     const DhwLossBucket& b = p.pending;
-    crc = checkup_fp_u32(crc, b.observed_s);
-    crc = checkup_fp_u32(crc, b.circulation_known_s);
-    crc = checkup_fp_u32(crc, b.circulation_on_s);
-    crc = checkup_fp_u32(crc, static_cast<uint16_t>(b.max_loss_tenths_k_h));
-    crc = checkup_fp_u32(crc, b.windows);
-    crc = checkup_fp_u32(crc, b.high_windows);
-    crc = checkup_fp_u32(crc, b.high_with_pump);
-    crc = checkup_fp_u32(crc, b.high_pump_off);
+    crc                    = checkup_fp_u32(crc, b.observed_s);
+    crc                    = checkup_fp_u32(crc, b.circulation_known_s);
+    crc                    = checkup_fp_u32(crc, b.circulation_on_s);
+    crc                    = checkup_fp_u32(crc, static_cast<uint16_t>(b.max_loss_tenths_k_h));
+    crc                    = checkup_fp_u32(crc, b.windows);
+    crc                    = checkup_fp_u32(crc, b.high_windows);
+    crc                    = checkup_fp_u32(crc, b.high_with_pump);
+    crc                    = checkup_fp_u32(crc, b.high_pump_off);
     crc                    = checkup_fp_u32(crc, b.draw_windows);
     crc                    = checkup_fp_u32(crc, b.pump_windows);
     crc                    = checkup_fp_u32(crc, b.quiet_high_windows);
-    crc = checkup_fp_u32(crc, b.best_aborted_s);
-    crc = checkup_fp_u32(crc, b.aborts);
-    crc = checkup_fp_u32(crc, b.abort_reasons);
+    crc                    = checkup_fp_u32(crc, b.best_aborted_s);
+    crc                    = checkup_fp_u32(crc, b.aborts);
+    crc                    = checkup_fp_u32(crc, b.abort_reasons);
     return config_crc32_final(crc);
 }
 
-inline bool checkup_dhw_handoff_valid(uint32_t magic, uint16_t version,
-                                      uint32_t layout_fp, uint32_t model_fp,
-                                      uint32_t expected_model_fp, uint32_t stored_crc,
-                                      const DhwLossHandoffPayload& payload) {
+inline bool checkup_dhw_handoff_valid(uint32_t magic, uint16_t version, uint32_t layout_fp,
+                                      uint32_t model_fp, uint32_t expected_model_fp,
+                                      uint32_t stored_crc, const DhwLossHandoffPayload& payload) {
     return magic == CHECKUP_DHW_HANDOFF_MAGIC && version == CHECKUP_DHW_HANDOFF_VERSION &&
            layout_fp == checkup_dhw_handoff_layout_fingerprint() && model_fp != 0 &&
            model_fp == expected_model_fp &&
@@ -979,39 +1002,102 @@ struct CheckupJournalSlotTimes {
 // wider-than-ring window leaves the rings empty and every deadline zero. A circulation or
 // electrical-source reconfiguration retires only its own bucket; `dhw_retired` (return value) and
 // `energy_retired` tell the caller to restart those independent scopes.
-inline bool
-checkup_journal_rebuild(CheckupRing& ring, DhwLossRing& dhw, CheckupJournalSlotTimes& times,
-                        const CheckupJournalLiveSpan& live, const CheckupJournalRecord* stored,
-                        size_t stored_count, int64_t earliest, int64_t latest, int64_t now_unix_s,
-                        int64_t now_us, bool confirmed, uint32_t model_fp, uint32_t source_fp,
-                        uint32_t generation, bool reset_requested, uint32_t dhw_source_fp,
-                        bool dhw_reset_requested, EnergyRing& energy, uint32_t pel_source_fp,
-                        bool energy_reset_requested, bool& energy_retired) {
+inline constexpr uint16_t CHECKUP_SEL_EMPTY = 0xFFFFu;
+inline constexpr uint16_t CHECKUP_SEL_LIVE  = 0xFFFEu;
+
+struct CheckupJournalPlanCtx {
+    const CheckupJournalLiveSpan* live;
+    const CheckupJournalRecord*   stored;
+    size_t                        stored_count;
+    int64_t                       earliest;
+    int64_t                       now_unix_s;
+    uint32_t                      model_fp;
+    uint32_t                      source_fp;
+    uint32_t                      generation;
+    bool                          confirmed;
+    bool                          reset_requested;
+};
+
+[[gnu::noinline]] inline size_t checkup_journal_plan(uint16_t* sel, size_t n,
+                                                     const CheckupJournalPlanCtx& ctx) {
     constexpr size_t kSlots = CHECKUP_COMPLETED_BUCKETS;
-    auto&            expiry_us           = times.expiry_us;
-    auto&            restored_end_unix_s = times.restored_end_unix_s;
-    const size_t     n      = latest >= earliest && latest - earliest < static_cast<int64_t>(kSlots)
-                                  ? static_cast<size_t>(latest - earliest) + 1
-                                  : 0;
     size_t           start  = 0;
     for (size_t j = 0; j < n; ++j) {
-        const size_t k =
-            checkup_journal_live_index(live, earliest + static_cast<int64_t>(j), now_unix_s,
-                                       confirmed, model_fp, source_fp, reset_requested);
+        const size_t k = checkup_journal_live_index(
+            *ctx.live, ctx.earliest + static_cast<int64_t>(j), ctx.now_unix_s, ctx.confirmed,
+            ctx.model_fp, ctx.source_fp, ctx.reset_requested);
         if (k == SIZE_MAX) continue;
-        start = (checkup_journal_live_slot(live, k) + kSlots - j) % kSlots;
+        start = (checkup_journal_live_slot(*ctx.live, k) + kSlots - j) % kSlots;
         break;
+    }
+    for (size_t j = 0; j < n; ++j) {
+        const CheckupJournalChoice ch =
+            checkup_journal_choose(ctx.earliest + static_cast<int64_t>(j), *ctx.live, ctx.stored,
+                                   ctx.stored_count, ctx.now_unix_s, ctx.confirmed, ctx.model_fp,
+                                   ctx.source_fp, ctx.generation, ctx.reset_requested);
+        if (ch.live != SIZE_MAX) {
+            sel[j] = CHECKUP_SEL_LIVE;
+        } else if (ch.stored) {
+            sel[j] = static_cast<uint16_t>(ch.stored - ctx.stored);
+        } else {
+            sel[j] = CHECKUP_SEL_EMPTY;
+        }
+    }
+    return start;
+}
+
+#if defined(__clang__)
+inline constexpr bool CHECKUP_REBUILD_NOEXCEPT = false;
+#else
+inline constexpr bool CHECKUP_REBUILD_NOEXCEPT = true;
+#endif
+
+[[gnu::noinline]] inline void
+checkup_reset_gap_slot(CheckupBucket& c, DhwLossBucket& d,
+                       EnergyBucket& e) noexcept(CHECKUP_REBUILD_NOEXCEPT) {
+    c = CheckupBucket{};
+    d = DhwLossBucket{};
+    e = EnergyBucket{};
+}
+
+#if defined(__GNUC__) && !defined(__clang__) && defined(__XTENSA__)
+[[gnu::optimize("no-tree-loop-im")]]
+#endif
+inline bool checkup_journal_rebuild(
+    CheckupRing& ring, DhwLossRing& dhw, CheckupJournalSlotTimes& times,
+    const CheckupJournalLiveSpan& live, const CheckupJournalRecord* stored, size_t stored_count,
+    int64_t earliest, int64_t latest, int64_t now_unix_s, int64_t now_us, bool confirmed,
+    uint32_t model_fp, uint32_t source_fp, uint32_t generation, bool reset_requested,
+    uint32_t dhw_source_fp, bool dhw_reset_requested, EnergyRing& energy, uint32_t pel_source_fp,
+    bool energy_reset_requested, bool& energy_retired) noexcept(CHECKUP_REBUILD_NOEXCEPT) {
+    constexpr size_t   kSlots              = CHECKUP_COMPLETED_BUCKETS;
+    constexpr uint16_t kSelEmpty           = CHECKUP_SEL_EMPTY;
+    constexpr uint16_t kSelLive            = CHECKUP_SEL_LIVE;
+    auto&              expiry_us           = times.expiry_us;
+    auto&              restored_end_unix_s = times.restored_end_unix_s;
+    const size_t       n = latest >= earliest && latest - earliest < static_cast<int64_t>(kSlots)
+                               ? static_cast<size_t>(latest - earliest) + 1
+                               : 0;
+    uint16_t           sel[kSlots];
+    size_t             start = 0;
+    {
+        const CheckupJournalPlanCtx ctx{&live,      stored,         stored_count, earliest,
+                                        now_unix_s, model_fp,       source_fp,    generation,
+                                        confirmed,  reset_requested};
+        start = checkup_journal_plan(sel, n, ctx);
     }
     bool dhw_retired = false;
     energy_retired   = false;
     for (size_t j = 0; j < kSlots; ++j) {
-        const size_t               p = (start + j) % kSlots;
-        restored_end_unix_s[p]       = 0;
-        const CheckupJournalChoice c =
-            j < n ? checkup_journal_choose(earliest + static_cast<int64_t>(j), live, stored,
-                                           stored_count, now_unix_s, confirmed, model_fp, source_fp,
-                                           generation, reset_requested)
-                  : CheckupJournalChoice{};
+        const size_t p         = (start + j) % kSlots;
+        restored_end_unix_s[p] = 0;
+        CheckupJournalChoice c;
+        if (j < n && sel[j] != kSelEmpty) {
+            if (sel[j] == kSelLive)
+                c.live = 0;
+            else
+                c.stored = &stored[sel[j]];
+        }
         if (c.live !=
             SIZE_MAX) { // already in slot p, under the current circulation/energy identity
             if (dhw_reset_requested || !dhw_source_fp) {
@@ -1041,10 +1127,8 @@ checkup_journal_rebuild(CheckupRing& ring, DhwLossRing& dhw, CheckupJournalSlotT
             restored_end_unix_s[p] =
                 end > 0 && end < UINT32_MAX ? static_cast<uint32_t>(end) : UINT32_MAX;
         } else {
-            ring.buf[p]   = CheckupBucket{};
-            dhw.buf[p]    = DhwLossBucket{};
-            energy.buf[p] = EnergyBucket{};
-            expiry_us[p]  = 0;
+            checkup_reset_gap_slot(ring.buf[p], dhw.buf[p], energy.buf[p]);
+            expiry_us[p] = 0;
         }
     }
     std::rotate(ring.buf, ring.buf + start, ring.buf + kSlots);

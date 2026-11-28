@@ -640,10 +640,12 @@ configured Modbus target (`modbus_diag_avail`); otherwise it is omitted. It is a
 ```text
 kind, supported, state, tariffs_configured, full_window, source_fresh, is_estimate,
 is_compressor_only, pel_source, span_s, observed_s, unpairable_s, defrost_s, buh_s,
-bsh_excluded_s, cooling_excluded_s, coverage_pct, neutral_band_pct, heat_kwh, elec_kwh, az,
-gas_efficiency_pct, currency, elec_price, gas_price, break_even_az, gas_equiv_kwh, cost_wp,
-cost_gas, cost_delta, cost_delta_pct, outdoor_mean_c, outdoor_min_c, limited_buh, unpaired_buh,
-ct_unwired
+bsh_excluded_s, cooling_excluded_s, idle_unknown_s, coverage_pct, neutral_band_pct, heat_kwh,
+elec_kwh, az, gas_efficiency_pct, currency, elec_price, gas_price, break_even_az, gas_equiv_kwh,
+cost_wp, cost_gas, cost_delta, cost_delta_pct, outdoor_mean_c, outdoor_min_c, limited_buh,
+unpaired_buh, ct_unwired, routes, lift_source, lift_observed_s, lift_coverage_pct, lift_mean_k,
+sink_hx_offset_k, source_hx_offset_k, carnot_cop_raw, carnot_cop_hx, carnot_ratio_raw_pct,
+carnot_ratio_hx_pct
 ```
 
 `state` is one of `unsupported`, `collecting`, `standby`, `partial`, `limited`, `cheaper`,
@@ -658,7 +660,24 @@ Tariff fields (`elec_price`, `gas_price`, `break_even_az`) are `null` unless `ta
 `cost_gas`, `cost_delta` (`cost_wp - cost_gas`, negative = heat pump cheaper), and
 `cost_delta_pct` are `null` unless `supported`, past `collecting`/`standby`, and
 `tariffs_configured`. `outdoor_mean_c` and `outdoor_min_c` are `null` when no running-compressor
-outdoor sample was recorded. See [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md#working-figure-observation)
+outdoor sample was recorded.
+
+`routes` splits admitted intervals into `space` (`s`, `heat_kwh`, `elec_kwh`, `az`), `dhw` (`s`,
+`heat_kwh`, `elec_kwh`, `az`), `defrost` (`s`, signed `heat_kwh`, `elec_kwh`), and `idle` (`s`,
+`unknown_s`, `elec_kwh`). When `pel_source` is `x10a_inv`, off-compressor intervals cannot measure
+standby/pump/heater electricity: they increment `idle_unknown_s` / `routes.idle.unknown_s` instead
+of `observed_s` or `elec_kwh`, and `routes.idle.elec_kwh` stays `null`. Whole-unit `x10a_ct` and
+`modbus` admit standstill draw into `routes.idle.s` and `routes.idle.elec_kwh` (with zero thermal
+production).
+
+`lift_source` is `"none"`, `"air"`, or `"brine"` (`"none"` when the profile's source sensor is
+missing, held, `held_unknown`, or conflicting). When `lift_source` is `"air"` or `"brine"` and
+coverage meets the minimum threshold (`lift_observed_s >= 7200`, `carnot_heat >= 1.0 kWh`, and `az`
+non-null), `lift_mean_k` reports the time-weighted mean temperature lift (`LWT - T_src`),
+`carnot_cop_raw` / `carnot_ratio_raw_pct` report ideal `0 K / 0 K` Carnot indices, and
+`carnot_cop_hx` / `carnot_ratio_hx_pct` report HX-adjusted Carnot indices with `sink_hx_offset_k`
+(`+2.0 K`) and `source_hx_offset_k` (`-5.0 K` air or `-3.0 K` brine); otherwise `lift_mean_k` and
+Carnot values are `null`. See [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md#working-figure-observation)
 for thresholds, source selection and exclusions.
 
 ## GET /values

@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -978,6 +978,21 @@ I18N.fi = localeValues([
   /* wf.src.x10a_inv */ "Invertteri · vain kompressori",
   /* wf.foot.base */ "24 h lämmitys ja lämmin vesi · puhdas vesi · arvio.",
   /* wf.foot.gas */ "24 h lämmitys ja lämmin vesi · puhdas vesi · kaasukondenssikattila 88 %, ei perusmaksuja · arvio.",
+  /* wf.routes.title */ "Erittely",
+  /* wf.route.space */ "Lämmitys",
+  /* wf.route.dhw */ "Lämmin vesi",
+  /* wf.route.defrost */ "Sulatus",
+  /* wf.route.idle */ "Lepo",
+  /* wf.route.idle_unknown */ (d) => `${d} · ei mitattu (inv.)`,
+  /* wf.route.idle_note */ "Invertterin virta-anturi ei mittaa lepo-, pumppu- tai vastustehoa kompressorin ollessa pois päältä.",
+  /* wf.lift.title */ "Lämpötilanosto & Carnot",
+  /* wf.lift.air */ "Ilma",
+  /* wf.lift.brine */ "Keruuliuos",
+  /* wf.lift.mean */ "Keskinosto",
+  /* wf.lift.carnot_raw */ "Ihanteellinen Carnot (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Lämmönvaihtimen Carnot (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Carnot-indeksi on lämpötilanoston fysikaalinen vertailuarvo, ei yleispätevä hyvyysluokitus.",
   /* wf.gas.row */ "Kaasuvertailu",
   /* wf.gas.title */ "Kaasuhinnat",
   /* wf.not_configured */ "Ei hintoja",

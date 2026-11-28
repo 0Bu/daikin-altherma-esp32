@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -978,6 +978,21 @@ I18N.ja = localeValues([
   /* wf.src.x10a_inv */ "インバーター・圧縮機のみ",
   /* wf.foot.base */ "24h 暖房・給湯 · 純水換算 · 推定値。",
   /* wf.foot.gas */ "24h 暖房・給湯 · 純水換算 · 高効率ガス給湯器 88% 基本料金除く · 推定値。",
+  /* wf.routes.title */ "内訳",
+  /* wf.route.space */ "暖房",
+  /* wf.route.dhw */ "給湯",
+  /* wf.route.defrost */ "除霜",
+  /* wf.route.idle */ "待機",
+  /* wf.route.idle_unknown */ (d) => `${d} · 未計測 (インバータ)`,
+  /* wf.route.idle_note */ "圧縮機停止中は、インバータ電流では待機・ポンプ・ヒーター電力を計測できません。",
+  /* wf.lift.title */ "温度差とカルノー",
+  /* wf.lift.air */ "外気",
+  /* wf.lift.brine */ "ブライン",
+  /* wf.lift.mean */ "平均温度差",
+  /* wf.lift.carnot_raw */ "理想カルノー (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `熱交カルノー (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "カルノー指数は温度差に基づく物理的参考値であり、一律の良否判定ではありません。",
   /* wf.gas.row */ "ガス比較",
   /* wf.gas.title */ "ガス比較料金",
   /* wf.not_configured */ "料金未設定",

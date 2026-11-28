@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -978,6 +978,21 @@ I18N.sv = localeValues([
   /* wf.src.x10a_inv */ "Inverter · endast kompr.",
   /* wf.foot.base */ "24 h värme & varmvatten · rent vatten · uppskattning.",
   /* wf.foot.gas */ "24 h värme & varmvatten · rent vatten · gaskondenserande 88 %, utan fasta avgifter · uppskattning.",
+  /* wf.routes.title */ "Fördelning",
+  /* wf.route.space */ "Uppvärmning",
+  /* wf.route.dhw */ "Varmvatten",
+  /* wf.route.defrost */ "Avfrostning",
+  /* wf.route.idle */ "Stillestånd",
+  /* wf.route.idle_unknown */ (d) => `${d} · omätt (inv.)`,
+  /* wf.route.idle_note */ "Invertersensorn mäter inte standby-, pump- eller värmareffekt när kompressorn är av.",
+  /* wf.lift.title */ "Temperaturlyft & Carnot",
+  /* wf.lift.air */ "Luft",
+  /* wf.lift.brine */ "Köldbärare",
+  /* wf.lift.mean */ "Medellyft",
+  /* wf.lift.carnot_raw */ "Idealt Carnot (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `VVX Carnot (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Carnotindex är en fysisk referens för temperaturlyft, inte ett allmänt betyg.",
   /* wf.gas.row */ "Gasjämförelse",
   /* wf.gas.title */ "Gastariffer",
   /* wf.not_configured */ "Inga tariffer",

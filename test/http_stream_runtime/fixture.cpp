@@ -1761,13 +1761,38 @@ int main(int argc, char** argv) {
         current.elec_price_tenth_mill   = 3000;
         current.gas_price_tenth_mill    = 1000;
         current.tariff_currency         = "CHF";
-        working_figure_modbus.supported = true;
-        working_figure_modbus.pel_kind  = daik::logic::EnergyPelKind::Modbus;
-        working_figure_modbus.state     = daik::logic::WorkingFigureState::Limited;
-        working_figure_modbus.flags     = daik::logic::ENERGY_F_LIMITED_BUH;
-        working_figure_modbus.heat_kwh  = 12.0;
-        working_figure_modbus.elec_kwh  = 3.0;
-        working_figure_modbus.az        = 4.0;
+        working_figure_modbus.supported            = true;
+        working_figure_modbus.pel_kind             = daik::logic::EnergyPelKind::Modbus;
+        working_figure_modbus.state                = daik::logic::WorkingFigureState::Limited;
+        working_figure_modbus.flags                = daik::logic::ENERGY_F_LIMITED_BUH;
+        working_figure_modbus.heat_kwh             = 12.0;
+        working_figure_modbus.elec_kwh             = 3.0;
+        working_figure_modbus.az                   = 4.0;
+        working_figure_modbus.space_s              = 12000;
+        working_figure_modbus.space_heat_kwh       = 10.0;
+        working_figure_modbus.space_elec_kwh       = 2.4;
+        working_figure_modbus.has_space_az         = true;
+        working_figure_modbus.space_az             = 4.167;
+        working_figure_modbus.dhw_s                = 1800;
+        working_figure_modbus.dhw_heat_kwh         = 2.0;
+        working_figure_modbus.dhw_elec_kwh         = 0.6;
+        working_figure_modbus.has_dhw_az           = true;
+        working_figure_modbus.dhw_az               = 3.333;
+        working_figure_modbus.idle_s               = 3600;
+        working_figure_modbus.idle_elec_known      = true;
+        working_figure_modbus.idle_elec_kwh        = 0.12;
+        working_figure_modbus.lift_source          = daik::logic::LiftSourceKind::Air;
+        working_figure_modbus.lift_observed_s      = 13800;
+        working_figure_modbus.lift_coverage_pct    = 100;
+        working_figure_modbus.has_lift_mean        = true;
+        working_figure_modbus.lift_mean_k          = 34.5;
+        working_figure_modbus.sink_hx_offset_k     = 2.0;
+        working_figure_modbus.source_hx_offset_k   = -5.0;
+        working_figure_modbus.has_carnot           = true;
+        working_figure_modbus.carnot_cop_raw       = 8.95;
+        working_figure_modbus.carnot_cop_hx        = 7.42;
+        working_figure_modbus.carnot_ratio_raw_pct = 44.7;
+        working_figure_modbus.carnot_ratio_hx_pct  = 53.9;
         working_figure_x10a.supported   = true;
         working_figure_x10a.pel_kind    = daik::logic::EnergyPelKind::X10aCt;
         working_figure_x10a.state       = daik::logic::WorkingFigureState::Measured;
@@ -1850,7 +1875,10 @@ int main(int argc, char** argv) {
                 req.response.find("\"working_figure\":{\"kind\":\"observation\",\"supported\":true,"
                                   "\"state\":\"limited\"") != std::string::npos &&
                 req.response.find("\"pel_source\":\"modbus\"") != std::string::npos &&
-                req.response.find("\"limited_buh\":true") != std::string::npos,
+                req.response.find("\"limited_buh\":true") != std::string::npos &&
+                req.response.find("\"routes\":{\"space\":{\"s\":12000") != std::string::npos &&
+                req.response.find("\"lift_source\":\"air\"") != std::string::npos &&
+                req.response.find("\"carnot_cop_raw\":8.95") != std::string::npos,
             "status payload missing modbus working_figure or gas_comparison");
     });
     run("heating_minimum_status", [] {

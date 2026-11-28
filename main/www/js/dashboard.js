@@ -3331,8 +3331,62 @@ function workingFigureRowHtml() {
     facts.push(fact(t("wf.ctx.cooling"), t("wf.ctx.excluded", checkupDuration(wf.cooling_excluded_s)), true));
   if (facts.length) body += `<div class="wf-facts">${facts.join("")}</div>`;
 
+  const routes = wf.supported === true && wf.routes && typeof wf.routes === "object" ? wf.routes : null;
+  let hasInvIdleNote = false;
+  if (routes) {
+    const rRows = [];
+    const fmtRoute = (rt) => {
+      const s = wfNum(rt?.s) ? Math.max(0, rt.s) : 0;
+      const h = wfNum(rt?.heat_kwh) ? wfFmt(rt.heat_kwh, 1) : "—";
+      const e = wfNum(rt?.elec_kwh) ? `${prefix}${wfFmt(rt.elec_kwh, 1)}` : "—";
+      const az = wfNum(rt?.az) && rt.az > 0 ? ` · ${prefix}${wfFmt(rt.az, 2)}` : "";
+      return `${checkupDuration(s)} · ${h} / ${e} kWh${az}`;
+    };
+    const spS = wfNum(routes.space?.s) ? routes.space.s : 0;
+    const dhwS = wfNum(routes.dhw?.s) ? routes.dhw.s : 0;
+    const defS = wfNum(routes.defrost?.s) ? routes.defrost.s : 0;
+    const idlS = wfNum(routes.idle?.s) ? routes.idle.s : 0;
+    const idlUnkS = wfNum(routes.idle?.unknown_s) ? routes.idle.unknown_s : 0;
+    if (spS > 0 || dhwS > 0 || defS > 0 || idlS > 0 || idlUnkS > 0) {
+      if (spS > 0 || haveMetrics) rRows.push(fact(t("wf.route.space"), fmtRoute(routes.space), true));
+      if (dhwS > 0) rRows.push(fact(t("wf.route.dhw"), fmtRoute(routes.dhw), true));
+      if (defS > 0) rRows.push(fact(t("wf.route.defrost"), fmtRoute(routes.defrost), true));
+      if (wf.is_compressor_only === true || wf.pel_source === "x10a_inv" || idlUnkS > 0 || routes.idle?.elec_kwh == null) {
+        if (idlUnkS > 0 || wf.is_compressor_only === true || wf.pel_source === "x10a_inv") {
+          rRows.push(fact(t("wf.route.idle"), t("wf.route.idle_unknown", checkupDuration(idlUnkS)), true));
+          hasInvIdleNote = true;
+        }
+      } else if (idlS > 0 && wfNum(routes.idle?.elec_kwh)) {
+        rRows.push(fact(t("wf.route.idle"), `${checkupDuration(idlS)} · ${prefix}${wfFmt(routes.idle.elec_kwh, 2)} kWh`, true));
+      }
+      if (rRows.length) {
+        body += `<div class="wf-facts"><div class="wf-subhead">${esc(t("wf.routes.title"))}</div>${rRows.join("")}</div>`;
+      }
+    }
+  }
+  if (hasInvIdleNote) body += `<div class="wf-foot">${esc(t("wf.route.idle_note"))}</div>`;
+
+  let hasCarnotBlock = false;
+  if (haveMetrics && (wf.lift_source === "air" || wf.lift_source === "brine") &&
+      wfNum(wf.carnot_cop_raw) && wf.carnot_cop_raw > 0 && wfNum(wf.carnot_cop_hx) && wf.carnot_cop_hx > 0) {
+    hasCarnotBlock = true;
+    const srcLabel = t(wf.lift_source === "brine" ? "wf.lift.brine" : "wf.lift.air");
+    const covSuffix = wfNum(wf.lift_coverage_pct) && wf.lift_coverage_pct < 100
+      ? ` · ${Math.round(wf.lift_coverage_pct)}%` : "";
+    const sinkOff = wfNum(wf.sink_hx_offset_k) ? wf.sink_hx_offset_k : 2;
+    const srcOff = wfNum(wf.source_hx_offset_k) ? wf.source_hx_offset_k : (wf.lift_source === "brine" ? -3 : -5);
+    const fmtOff = (k) => `${k >= 0 ? "+" : "−"}${wfFmt(Math.abs(k), 0)} K`;
+    const lRows = [
+      fact(t("wf.lift.mean"), wfNum(wf.lift_mean_k) ? `${wfFmt(wf.lift_mean_k, 1)} K` : "—", true),
+      fact(t("wf.lift.carnot_raw"), t("wf.lift.ratio", wfFmt(wf.carnot_cop_raw, 2), Math.round(wf.carnot_ratio_raw_pct || 0)), true),
+      fact(t("wf.lift.carnot_hx", fmtOff(sinkOff), fmtOff(srcOff)), t("wf.lift.ratio", wfFmt(wf.carnot_cop_hx, 2), Math.round(wf.carnot_ratio_hx_pct || 0)), true),
+    ];
+    body += `<div class="wf-facts"><div class="wf-subhead">${esc(`${t("wf.lift.title")} · ${srcLabel}${covSuffix}`)}</div>${lRows.join("")}</div>`;
+  }
+
   const footKey = (haveMetrics && wf.tariffs_configured === true) ? "wf.foot.gas" : "wf.foot.base";
   body += `<div class="wf-foot">${esc(t(footKey))}</div>`;
+  if (hasCarnotBlock) body += `<div class="wf-foot">${esc(t("wf.foot.carnot"))}</div>`;
   body += `</div>`;
 
   return descAccordion("observation:working_figure", t("wf.label"), esc(rightText), cls, body,

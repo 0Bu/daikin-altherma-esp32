@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -978,6 +978,21 @@ I18N.it = localeValues([
   /* wf.src.x10a_inv */ "Inverter · solo comp.",
   /* wf.foot.base */ "24 h riscaldamento e ACS · acqua pura · stima.",
   /* wf.foot.gas */ "24 h riscaldamento e ACS · acqua pura · caldaia condensazione 88%, quote fisse escluse · stima.",
+  /* wf.routes.title */ "Ripartizione",
+  /* wf.route.space */ "Riscaldamento",
+  /* wf.route.dhw */ "Acqua calda",
+  /* wf.route.defrost */ "Sbrinamento",
+  /* wf.route.idle */ "Fermo",
+  /* wf.route.idle_unknown */ (d) => `${d} · non misurato (inv.)`,
+  /* wf.route.idle_note */ "Il sensore inverter non misura standby, pompa o resistenze a compressore fermo.",
+  /* wf.lift.title */ "Salto termico & Carnot",
+  /* wf.lift.air */ "Aria",
+  /* wf.lift.brine */ "Salamoia",
+  /* wf.lift.mean */ "Salto medio",
+  /* wf.lift.carnot_raw */ "Carnot ideale (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Carnot Scamb. (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "L’indice di Carnot è un riferimento fisico del salto termico, non un giudizio universale.",
   /* wf.gas.row */ "Confronto gas",
   /* wf.gas.title */ "Tariffe gas",
   /* wf.not_configured */ "Nessuna tariffa",
