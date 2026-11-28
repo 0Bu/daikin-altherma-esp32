@@ -1,4 +1,4 @@
-// translation-source: 77ca4babacf8c4b7e16312750ff7ba40e6540a6266219ad6f8cd115855c0a897
+// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -178,7 +178,6 @@ I18N.de = localeValues([
   /* check.flow.runup */ "Messwerte zählen erst nach mindestens zehn Minuten durchgehender Raumheizung.",
   /* check.flow.assessment */ "Den passenden Mindestdurchfluss findest du in der Installationsanleitung deines Modells. Er hängt von der Betriebsart ab. Zu wenig Durchfluss kann die Störung 7H auslösen.",
   /* check.flow.explain */ "Der Durchfluss zeigt, wie viele Liter Wasser pro Minute durch die Wärmepumpe fließen.",
-  /* check.flow.live */ "Jetzt",
   /* check.flow.show */ "Tiefstwert im Verlauf zeigen",
   /* check.flow.readout */ (value) => `In diesem Abschnitt wurden mindestens einmal ${value} gemessen. Die Raumheizung lief da schon seit mindestens zehn Minuten.`,
   /* check.flow.locations_missing */ "Für ältere Messungen mit diesem Wert wurde der Zeitpunkt nicht gespeichert.",
@@ -1003,7 +1002,7 @@ I18N.de = localeValues([
 // Unchanged German specialist copy, loaded with the existing German locale asset.
 MODEL_DESCRIPTION_I18N.de = modelDescriptionValues([
   /* health_fault */ ["Zeigt Fehler- und Warncodes der Wärmepumpe; Kurzbeschreibungen sind allgemeine Daikin-Hinweise, und ein verschwundener Code belegt nicht die Behebung der Ursache."],
-  /* health_dhw_loss */ ["Größter angenommener stündlicher Temperaturabfall am Speicherfühler R5T in der Speicheransicht.", "Fenster ≥0,8 K/h werden im Speicherverlauf hervorgehoben. R5T misst einen Punkt im geschichteten Speicher, keine gespeicherte Energie. Interne Pumpe und zapfähnliche Merkmale deuten mögliche Ursachen an, ohne eine davon zu beweisen oder andere Verluste auszuschließen."],
+  /* health_dhw_loss */ ["Größter angenommener stündlicher Temperaturabfall am Speicherfühler R5T.", "Fenster ≥0,8 K/h werden im Speicherverlauf hervorgehoben. R5T misst einen Punkt im geschichteten Speicher, keine gespeicherte Energie. Interne Pumpe und zapfähnliche Merkmale deuten mögliche Ursachen an, ohne eine davon zu beweisen oder andere Verluste auszuschließen."],
   /* health_cycling */ ["Bei Messlücken können Starts fehlen.", "Eine feste normale Startzahl gibt es nicht. Bei genügend Messdaten gelten Heizläufe hier als unauffällig, wenn die abgeschlossenen Läufe im Schnitt mindestens 10 Minuten dauern."],
   /* health_defrost */ ["Beim Abtauen entfernt die Anlage Reif von der Außeneinheit.","Die Projektprüfung meldet einen Anteil über 15 %, wenn der Verdichterstatus bei mindestens drei Starts lesbar war."],
   /* health_pressure */ ["24-Stunden-Wasserdruckverlauf im geschlossenen Hydraulikkreis (X10A, 5-Minuten-Minima).","Orientierung im Verlauf: >1,0 bar Normal, ≤1,0 bar Niedrig, ≤0,5 bar Kritisch (Diagnosebefund ab 60 s durchgehend). Zulässiger Füll- und Betriebsdruck richtet sich nach dem genauen Gerätehandbuch und der Anlagenhöhe; der Messwert allein belegt weder Leckage noch Defekt."],

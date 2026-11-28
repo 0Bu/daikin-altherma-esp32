@@ -9,8 +9,7 @@ const appStateSource = readAppFragments(["app_state.js"]);
 const schematicSource = readAppFragments(["schematic.js"]);
 
 const pickValueSource = appStateSource.match(/function pickValue\(re\) \{[\s\S]*?\n\}/)[0];
-const flowReportSource = readAppFragments(["dashboard.js"])
-  .match(/function checkupFlowReport\(\) \{[\s\S]*?\n\}/)[0];
+const flowReportSource = "";
 
 function renderer(lang, removeNativePrecedence = false) {
   let source = readAppFragments(["i18n.js"]) +
@@ -394,6 +393,30 @@ en.state._values = [];
     "offered X10A pump trend attaches x10a_pump_state even when HomeHub pump_state is also present");
   assert.match(en.vDescRow(spaceRow), /data-trend="x10a_space_state"/,
     "offered X10A space-op trend attaches x10a_space_state even when HomeHub modbus_space_state is also present");
+  {
+    const prevValues = en.state._values;
+    const prevHist = new Map(en.state.hist);
+    en.state._values = [pumpRow, spaceRow];
+    en.state._modbus = [
+      { off: 30, label: "Circulation pump running", value: "1", unit: "", binary: true,
+        concept: "pump_running", history: "pump_state" },
+      { off: 53, label: "Space heating/cooling normal operation", value: "1", unit: "", binary: true,
+        concept: "space_op", history: "modbus_space_state" },
+    ];
+    en.state.hist.set("x10a_space_state", { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 10, held: [], v: [0, 10] });
+    en.state.hist.set("modbus:modbus_space_state", { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 10, held: [], v: [10, 0] });
+    en.state.descOpen.add(spaceRow.label);
+    const openSpaceHtml = en.vDescRow(spaceRow);
+    assert.match(openSpaceHtml, /vhist-state-track x10a/,
+      "open space-op row renders X10A state track while X10A is available");
+    assert.doesNotMatch(openSpaceHtml, /vhist-state-track modbus|data-hist-series=/,
+      "open space-op row omits Modbus state track and source toggles while X10A is available");
+    assert.match(openSpaceHtml, /Space heating\/cooling normal operation <span class="mb-tag">modbus<\/span><\/span><span>ON<\/span>/,
+      "open space-op row keeps Modbus live ON/OFF value row");
+    en.state.descOpen.delete(spaceRow.label);
+    en.state._values = prevValues;
+    en.state.hist = prevHist;
+  }
   assert.match(en.vDescRow({ label: "Thermostat ON/OFF", value: "1", reg: 0x60, binary: true,
     x10a_group: "hydronic", concept: "thermostat_state" }), /data-trend="thermostat_state"/,
     "hydronic Thermostat ON/OFF attaches thermostat_state");

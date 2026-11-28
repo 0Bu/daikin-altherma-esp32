@@ -1,4 +1,4 @@
-// translation-source: 77ca4babacf8c4b7e16312750ff7ba40e6540a6266219ad6f8cd115855c0a897
+// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -178,7 +178,6 @@ I18N.fi = localeValues([
   /* check.flow.runup */ "Mittaukset otetaan huomioon, kun tilojen lämmitys on jatkunut yhtäjaksoisesti vähintään kymmenen minuuttia.",
   /* check.flow.assessment */ "Asennusoppaassa on kunkin mallin ja käyttötilan vähimmäisvirtaama. Liian pieni virtaama voi aiheuttaa 7H-virheen.",
   /* check.flow.explain */ "Virtaama kertoo, kuinka monta litraa vettä kulkee lämpöpumpun läpi minuutissa.",
-  /* check.flow.live */ "Nyt",
   /* check.flow.show */ "Näytä alin kohta kuvaajassa",
   /* check.flow.readout */ (value) => `Tällä aikavälillä mitattiin vähintään kerran ${value}. Tilojen lämmitys oli silloin jatkunut vähintään kymmenen minuuttia.`,
   /* check.flow.locations_missing */ "Tämän arvon aiempien mittausten ajankohtaa ei tallennettu.",
@@ -1135,7 +1134,7 @@ DESCRIPTION_I18N.fi = descriptionValues([
 
 MODEL_DESCRIPTION_I18N.fi = modelDescriptionValues([
   ["Näyttää lämpöpumpun ilmoittamat vika- ja varoituskoodit; lyhyet kuvaukset ovat yleisiä Daikin-vihjeitä eikä kuittaantunut koodi todista syyn poistuneen."], // health_fault
-  ["Suurin hyväksytty tunnin lämpötilan lasku varaajan anturilla R5T varaajanäkymässä.", "Vähintään 0,8 K/h jaksot korostetaan varaajan kuvaajassa. R5T on yksi piste kerrostuneessa varaajassa, ei mitattu varaajan energia. Sisäisen pumpun ja vedenoton kaltaiset merkit viittaavat mahdollisiin syihin todistamatta yhtäkään tai sulkematta pois muita häviöitä."], // health_dhw_loss
+  ["Suurin hyväksytty tunnin lämpötilan lasku varaajan anturilla R5T.", "Vähintään 0,8 K/h jaksot korostetaan varaajan kuvaajassa. R5T on yksi piste kerrostuneessa varaajassa, ei mitattu varaajan energia. Sisäisen pumpun ja vedenoton kaltaiset merkit viittaavat mahdollisiin syihin todistamatta yhtäkään tai sulkematta pois muita häviöitä."], // health_dhw_loss
   ["Mittauskatkojen vuoksi osa käynnistyksistä voi jäädä laskematta.", "Käynnistysten määrälle ei ole kiinteää normaaliarvoa. Kun tietoja on riittävästi, tämä tarkistus pitää päättyneiden lämmitysjaksojen vähintään 10 minuutin keskiarvoa riittävänä."], // health_cycling
   ["Sulatus", "≥3 yhdistettyä, >15% kompressorin käyntiajasta, kun sekä kompressorin että sulatuksen tila on luettavissa. Sisäinen sääntö, ei Daikin; kosteus ja koko kennon lämpötila puuttuvat."], // health_defrost
   ["24 tunnin vedenpainekäyrä suljetussa vesipiirissä (X10A, 5 minuutin minimit).", "Käyrän ohje: >1,0 bar normaali, ≤1,0 bar matala, ≤0,5 bar kriittinen (diagnoosi ≥60 s yhtäjaksoisesti). Sallittu täyttö- ja käyttöpaine riippuu mallin ohjeesta ja järjestelmän korkeudesta; lukema yksin ei todista vuotoa tai vikaa."], // health_pressure

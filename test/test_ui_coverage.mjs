@@ -167,7 +167,7 @@ try {
       setCheckupHook: (fn) => { checkupCardHtml = fn; },
       applyStaticI18n, labelSchematicHits, wire,
       renderApp, renderCards, renderHeaderMeta,
-      checkupDefrostCheck, checkupFreshDefrostCheck, checkupDefrostInspectorRows,
+      checkupDefrostCheck,
       checkupMetricValue, checkupValue,
       checkupCardHtml, refrigerantServiceRowHtml, checkupDetailHtml,
       checkupDhwReport, checkupDhwBriefHtml, checkupDhwCoolingExplanation,
@@ -183,7 +183,7 @@ try {
   ui.labelSchematicHits();
   ui.wire();
 
-  // Defrost is selected from the X10A report, with measurements and notes limited to fresh input.
+  // Defrost is selected from the X10A report.
   const observedDefrost = { id: "defrost", verdict: "info", count: 3, defrost_s: 151, run_s: 1000 };
   const defrostStatus = (c = observedDefrost, health = {}, diagnostics = {}) => ({
     diagnostics: { enabled: true, ...diagnostics },
@@ -201,8 +201,6 @@ try {
     defrostStatus(observedDefrost, { checks: [{ id: "flow" }] }),
   ]) {
     assert.ok(!ui.checkupDefrostCheck(status));
-    assert.equal(ui.checkupFreshDefrostCheck(status), null);
-    assert.equal(ui.checkupDefrostInspectorRows(status), "");
   }
   for (const status of [
     defrostStatus(),
@@ -210,22 +208,17 @@ try {
     defrostStatus(observedDefrost, { source: undefined }, { effective_source: "x10a" }),
   ]) {
     assert.equal(ui.checkupDefrostCheck(status), observedDefrost);
-    assert.equal(ui.checkupFreshDefrostCheck(status), observedDefrost);
   }
-  for (const [status, statusStale] of [
-    [defrostStatus(), true],
-    [defrostStatus(observedDefrost, { source_fresh: false }), false],
-    [defrostStatus({ ...observedDefrost, reason: "source_stale" }), false],
+  for (const status of [
+    defrostStatus(observedDefrost, { source_fresh: false }),
+    defrostStatus({ ...observedDefrost, reason: "source_stale" }),
   ]) {
     assert.ok(ui.checkupDefrostCheck(status), "stale X10A can still identify its historical source");
-    assert.equal(ui.checkupFreshDefrostCheck(status, statusStale), null);
-    assert.equal(ui.checkupDefrostInspectorRows(status, statusStale), "");
   }
-  const valueRow = (label, value) => `<div class="inspect-row"><span>${label}</span><span>${value}</span></div>`;
   for (const [fields, expectedCount, expectedShare] of [
     [{}, "3", "15.1 %"],
     [{ count: 0, defrost_s: 0 }, "0", "0 %"],
-    [{ defrost_s: 1 }, "3", "&lt;1 %"],
+    [{ defrost_s: 1 }, "3", "<1 %"],
     [{ defrost_s: 3, run_s: 20 }, "3", "15 %"],
     [{ defrost_s: 12959, run_s: 86393 }, "3", "15.00005 %"],
     [{ count: null }, "—", "15.1 %"],
@@ -236,20 +229,31 @@ try {
     [{ run_s: 0 }, "3", "—"],
     [{ run_s: 1, share_pct: 15 }, "3", "15 %"],
   ]) {
-    const html = ui.checkupDefrostInspectorRows(defrostStatus({ ...observedDefrost, ...fields }));
-    assert.equal(html, valueRow("Observed defrost starts", expectedCount) + valueRow("Defrost share", expectedShare));
+    const html = ui.checkupDetailHtml({ ...observedDefrost, ...fields }, true, { source: "x10a", source_fresh: true });
+    assert.ok(html.includes(expectedCount) && html.includes(expectedShare.replace("<", "&lt;")));
   }
-  assert.equal(ui.checkupDefrostInspectorRows(defrostStatus({ id: "defrost", verdict: "collecting" })), "");
-  assert.equal(ui.checkupDefrostInspectorRows(defrostStatus({ ...observedDefrost, verdict: "unavailable" })), "");
+  ui.checkupDetailHtml({ id: "defrost", verdict: "collecting" }, true, { source: "x10a", source_fresh: true });
+  ui.checkupDetailHtml({ ...observedDefrost, verdict: "unavailable" }, true, { source: "x10a", source_fresh: true });
 
   // Exercise checkupMetricValue & checkupValue across every switch branch and fallback.
   ui.checkupValue(null);
+  ui.checkupMetricValue({ id: "heater", verdict: "ok", buh_s: 60, bsh_s: 60 }, {});
+  ui.S.status = { diagnostics: { enabled: false }, health: null };
+  ui.checkupMetricValue({ id: "heater", verdict: "ok", buh_s: 60, bsh_s: 60 }, {});
+  ui.S.status = {
+    diagnostics: { enabled: true, source: "x10a", effective_source: "x10a" },
+    health: { source: "x10a", source_fresh: true, checks: [] },
+  };
   for (const c of [
     { id: "cycling", verdict: "unavailable", starts: 1 },
     { id: "cycling", verdict: "collecting", starts: null },
     { id: "cycling", verdict: "ok", starts: 0 },
     { id: "cycling", verdict: "warn", starts: 12 },
     { id: "cycling", verdict: "ok", starts: -1 },
+    { id: "defrost", verdict: "collecting", count: 0 },
+    { id: "defrost", verdict: "ok", defrost_s: 10, run_s: 100 },
+    { id: "defrost", verdict: "ok", count: 2 },
+    { id: "defrost", verdict: "ok", count: -1 },
     { id: "dhw_loss", verdict: "collecting", blocked: true, aborts: 1, abort_reasons: ["blind"], best_aborted_s: 300, required_s: 3600 },
     { id: "dhw_loss", verdict: "collecting", blocked: false, windows: 0, required_s: 3600 },
     { id: "dhw_loss", verdict: "collecting", blocked: false, windows: 2, required_s: 3600 },
@@ -262,7 +266,13 @@ try {
     { id: "pressure", verdict: "ok", current_bar: null, min_bar: 1.4 },
     { id: "pressure", verdict: "ok", current_bar: null, min_bar: NaN },
     { id: "flow", verdict: "ok", min_l_min: 14.5 },
+    { id: "flow", verdict: "ok", min_l_min: 7.5, heating_minimum: { source: "x10a", reason: "observed", min_l_min: 7.5 } },
+    { id: "flow", verdict: "collecting", min_l_min: 5.9, heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } },
+    { id: "flow", verdict: "collecting", min_l_min: 5.9, hydronic: { confirmed: true, reason: "collecting", samples: 0, flow_l_min: null } },
     { id: "flow", verdict: "collecting", min_l_min: null },
+    { id: "heater", verdict: "unavailable" },
+    { id: "heater", verdict: "ok", buh_s: 120, bsh_s: 180 },
+    { id: "heater", verdict: "collecting", buh_s: null, bsh_s: null },
     { id: "retries", verdict: "info", seen: true },
     { id: "retries", verdict: "ok", seen: false },
     { id: "retries", verdict: "collecting", seen: null },
@@ -392,12 +402,13 @@ try {
   ui.S._values = [{ label: "Leaving water temperature before BUH", value: "35.0", unit: "°C" }];
   ui.renderApp();
   const freshDiagnosis = ui.checkupCardHtml();
-  assert.match(freshDiagnosis, /data-defrost-inspect/);
-  assert.doesNotMatch(freshDiagnosis, /section-badge/);
-  assert.doesNotMatch(freshDiagnosis, /model:health_defrost/);
+  assert.match(freshDiagnosis, /model:health_defrost/);
+  assert.doesNotMatch(freshDiagnosis, /data-defrost-inspect|section-badge/);
   ui.S.status.health.source_fresh = false;
-  assert.doesNotMatch(ui.checkupCardHtml(), /data-defrost-inspect|section-badge/,
-    "a retained X10A report does not expose a current defrost shortcut");
+  const staleDiagnosis = ui.checkupCardHtml();
+  assert.match(staleDiagnosis, /model:health_defrost/);
+  assert.doesNotMatch(staleDiagnosis, /checkup-defrost-row|section-badge/,
+    "a retained X10A report omits current defrost rows");
   ui.S.status.health.source_fresh = true;
   // Focus inside refrigerant item while live, then mark transportUnavailable so focus hops to active tab.
   const refBtn = appDoc.getElementById("valueGroups").querySelector('[data-desc="service:refrigerant"]');
@@ -620,8 +631,6 @@ try {
   const targets = [
     ["checkupDefrostShare", appCov, appAst, rawAppSource],
     ["checkupDefrostCheck", appCov, appAst, rawAppSource],
-    ["checkupFreshDefrostCheck", appCov, appAst, rawAppSource],
-    ["checkupDefrostInspectorRows", appCov, appAst, rawAppSource],
     ["checkupMetricValue", appCov, appAst, rawAppSource],
     ["checkupValue", appCov, appAst, rawAppSource],
     ["refrigerantServiceRowHtml", appCov, appAst, rawAppSource],

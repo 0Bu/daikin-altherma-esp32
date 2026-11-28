@@ -1,4 +1,4 @@
-// translation-source: 77ca4babacf8c4b7e16312750ff7ba40e6540a6266219ad6f8cd115855c0a897
+// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -178,7 +178,6 @@ I18N.it = localeValues([
   /* check.flow.runup */ "Le misure contano dopo almeno dieci minuti di riscaldamento continuo degli ambienti.",
   /* check.flow.assessment */ "Il manuale di installazione indica la portata minima per ogni modello e modalità di funzionamento. Una portata troppo bassa può causare l’errore 7H.",
   /* check.flow.explain */ "La portata indica quanti litri d’acqua attraversano la pompa di calore ogni minuto.",
-  /* check.flow.live */ "Ora",
   /* check.flow.show */ "Mostra un minimo nel grafico",
   /* check.flow.readout */ (value) => `In questo intervallo è stato misurato almeno un valore di ${value}. Il riscaldamento degli ambienti era attivo da almeno dieci minuti.`,
   /* check.flow.locations_missing */ "L’orario delle misure precedenti con questo valore non è stato salvato.",
@@ -1279,7 +1278,7 @@ DESCRIPTION_I18N.it = descriptionValues([
 
 MODEL_DESCRIPTION_I18N.it = modelDescriptionValues([
   ["Mostra i codici di errore e avviso segnalati dalla pompa di calore; le brevi descrizioni sono indicazioni generali Daikin e la scomparsa di un codice non dimostra la risoluzione della causa."], // health_fault
-  ["Massimo calo orario accettato al sensore del serbatoio R5T nella vista dettagliata del serbatoio.", "Le finestre ≥0,8 K/h sono evidenziate nel grafico del serbatoio. R5T è un punto in un serbatoio stratificato, non l’energia misurata del serbatoio. I segnali di pompa interna e calo da prelievo suggeriscono cause possibili senza provarne una né escludere altre perdite."], // health_dhw_loss
+  ["Massimo calo orario accettato al sensore del serbatoio R5T.", "Le finestre ≥0,8 K/h sono evidenziate nel grafico del serbatoio. R5T è un punto in un serbatoio stratificato, non l’energia misurata del serbatoio. I segnali di pompa interna e calo da prelievo suggeriscono cause possibili senza provarne una né escludere altre perdite."], // health_dhw_loss
   ["Se mancano misurazioni, alcuni avvii possono sfuggire al conteggio.", "Non esiste un numero fisso di avvii considerato normale. Con dati sufficienti, questo controllo considera adeguata una durata media di almeno 10 minuti per i cicli di riscaldamento conclusi."], // health_cycling
   ["Sbrinamento", "≥3 associati, >15% del tempo di marcia del compressore con stati compressore e sbrinamento leggibili. Regola interna, non Daikin; mancano umidità e temperatura dell’intera batteria."], // health_defrost
   ["Andamento 24 h della pressione dell’acqua nel circuito idraulico chiuso (X10A, minimi su 5 min).", "Guida al grafico: >1,0 bar normale, ≤1,0 bar bassa, ≤0,5 bar critica (diagnosi da 60 s continui). La pressione di riempimento ed esercizio ammessa dipende dal manuale esatto del modello e dall’altezza dell’impianto; il valore da solo non prova perdite o guasti."], // health_pressure

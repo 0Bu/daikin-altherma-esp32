@@ -209,20 +209,10 @@ export function renderWireSnapshots(wires) {
 
     if (sc.name === "status-x10a-defrost-outdoor") {
       const html = doc.getElementById("inspRows").innerHTML;
-      const rows = Array.from(html.matchAll(/<div class="inspect-row"><span>([^<]+)<\/span><span>([^<]+)<\/span><\/div>/g),
-        ([, name, reading]) => [name, reading]);
-      assert.deepEqual(rows, [
-        [ui.t("check.defrost.starts_label"), "3"],
-        [ui.t("check.defrost.share"), "15.1 %"],
-      ], `${sc.name}: the defrost inspector must render only the observed starts and exact runtime share`);
-      assert.match(checkupHtml, /data-defrost-inspect/, `${sc.name}: real X10A NOTE must link to the inspector`);
-      assert.doesNotMatch(checkupHtml, /model:health_defrost/, `${sc.name}: no duplicate diagnosis disclosure`);
-      ui.S.status.health.source_fresh = false;
-      ui.renderInspect();
-      assert.equal(doc.getElementById("inspRows").innerHTML, "",
-        `${sc.name}: a retained X10A report must not render current defrost values`);
-      assert.doesNotMatch(ui.checkupCardHtml(true), /data-defrost-inspect/,
-        `${sc.name}: a retained X10A report must not link from an active note`);
+      assert.equal(html, "", `${sc.name}: the defrost inspector must stay clean without diagnosis rows`);
+      assert.match(checkupHtml, /model:health_defrost/, `${sc.name}: defrost diagnosis must live in the diagnosis card`);
+      assert.doesNotMatch(checkupHtml, /data-defrost-inspect/, `${sc.name}: no inspector jump link`);
+      assert.match(checkupHtml, /15\.1 %/, `${sc.name}: diagnosis card must show defrost share`);
     }
     if (sc.name === "checkup-persist-unknown") {
       assert.ok(checkupHtml.includes(ui.t("sys.nodata")),
@@ -233,12 +223,12 @@ export function renderWireSnapshots(wires) {
         `${sc.name}: Modbus checkupCardHtml must name Modbus source`);
     }
     if (sc.name === "dhw-x10a") {
-      assert.equal(checkupHtml.includes("model:health_dhw_loss"), false,
-        `${sc.name}: checkupCardHtml must omit health_dhw_loss`);
-      assert.equal(doc.getElementById("inspFlowDiagnosis").hidden, false,
-        `${sc.name}: tank inspector must reveal #inspFlowDiagnosis for dhw-x10a`);
-      assert.ok(doc.getElementById("inspFlowDiagnosis").innerHTML.includes(ui.t("check.dhw.maximum")),
-        `${sc.name}: tank inspector must render strongest tank cooling`);
+      assert.equal(checkupHtml.includes("model:health_dhw_loss"), true,
+        `${sc.name}: checkupCardHtml must include health_dhw_loss`);
+      assert.ok(checkupHtml.includes(ui.t("check.dhw.maximum")),
+        `${sc.name}: diagnosis card must render strongest tank cooling`);
+      assert.equal(doc.getElementById("inspFlowDiagnosis"), null,
+        `${sc.name}: #inspFlowDiagnosis must not exist in schematic inspector`);
     }
   }
 

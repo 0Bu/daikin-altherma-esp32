@@ -915,20 +915,20 @@ async function assertSgTransition(page, server, fixture, context) {
   const previousValues = fixture.values, requests = server.historyRequests.length;
   fixture.values = tick => {
     const frame = previousValues(tick);
-    frame.modbus = frame.modbus.map(row => row.off === 56 ? { ...row, value: 3 } : row);
+    frame.values = frame.values.map(row => row.binary_semantic === "smart_grid_contact_2" ? { ...row, value: "1" } : row);
     return frame;
   };
   // Only change the fixture's API frame. The next natural production poll owns the live-cap and
   // revision change; no direct render, history-cache edit or shorter timer can manufacture it.
-  await page.waitFor("!_pollBusy && S._modbus.some(row => row.off === 56 && row.value === 3)");
+  await page.waitFor("!_pollBusy && S._values.some(row => row.binary_semantic === 'smart_grid_contact_2' && row.value === '1')");
   const changed = await evaluate(page, () => {
     const plot = document.querySelector("#inspHist .vhist-plot");
-    const source = historyView("smart_grid_mode").series.find(series => series.source === "modbus");
+    const source = historyView("smart_grid_mode").series.find(series => series.source === "x10a");
     return { replaced: plot !== window.__motionSg.plot,
       revision: historyView("smart_grid_mode").gen !== window.__motionSg.gen,
       cap: source.v.at(-1), focused: document.activeElement === plot };
   });
-  assert.equal(changed.cap, 30, context + ": actual Modbus live-cap must change from 2 to 3");
+  assert.equal(changed.cap, 30, context + ": actual X10A Smart-Grid live-cap must change from 2 to 3");
   assert.equal(changed.revision && changed.replaced, true,
     context + ": changed categorical live-cap must replace its revision and plot");
   assert.equal(changed.focused, true, context + ": categorical repaint must restore keyboard focus on the new plot");
@@ -1291,8 +1291,9 @@ export async function assertHistoryMotion(page, server, context) {
           label + ": first native open must make one real GET for its inherited flow cache");
       }
       if (key === "tank" && page.assertFlowPaint) await page.assertFlowPaint(label);
+      const isStateChart = await page.evaluate(`typeof STATE_HIST !== "undefined" && !!STATE_HIST[${JSON.stringify(id)}]`);
       const expected = key === "env3" ? ["env3_temperature", "env3_humidity", "env3_pressure"]
-        : [ "x10a", ...(key !== "bsh" && (MODBUS_HISTORY_ROWS.some(row => row.id === id) || id === "x10a_space_state" || id === "pel" || id === "dt" || id === "pth") ? ["modbus"] : []) ];
+        : [ "x10a", ...(!isStateChart && (MODBUS_HISTORY_ROWS.some(row => row.id === id) || id === "pel" || id === "dt" || id === "pth") ? ["modbus"] : []) ];
       assert.deepEqual(chart.sources, expected, label + ": preserve independent history sources");
       if (key === "flow") await assertFlowTtlTransition(page, server, label);
       await observe(page, server, label, ["#inspHist .vhist-plot"], { inspector: true });

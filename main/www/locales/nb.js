@@ -1,4 +1,4 @@
-// translation-source: 77ca4babacf8c4b7e16312750ff7ba40e6540a6266219ad6f8cd115855c0a897
+// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -178,7 +178,6 @@ I18N.nb = localeValues([
   /* check.flow.runup */ "Målingene teller etter minst ti minutter med sammenhengende romoppvarming.",
   /* check.flow.assessment */ "I installasjonsveiledningen finner du den minste vannmengden for din modell og driftsmodus. For liten vannmengde kan utløse feil 7H.",
   /* check.flow.explain */ "Vannmengden viser hvor mange liter vann som passerer gjennom varmepumpen hvert minutt.",
-  /* check.flow.live */ "Nå",
   /* check.flow.show */ "Vis et lavpunkt i grafen",
   /* check.flow.readout */ (value) => `I dette tidsrommet ble ${value} målt minst én gang. Romoppvarmingen hadde da vært i gang i minst ti minutter.`,
   /* check.flow.locations_missing */ "Tidspunktet for eldre målinger med denne verdien ble ikke lagret.",
@@ -1294,7 +1293,7 @@ DESCRIPTION_I18N.nb = descriptionValues([
 
 MODEL_DESCRIPTION_I18N.nb = modelDescriptionValues([
   ["Viser feil- og advarselskoder rapportert av varmepumpen; korte beskrivelser er generelle Daikin-hint, og en slettet kode beviser ikke at årsaken er utbedret."], // health_fault
-  ["Største godkjente temperaturfall per time ved tankføler R5T i tankvisningen.", "Vinduer ≥0,8 K/h fremheves i tankdiagrammet. R5T er ett punkt i en sjiktet tank, ikke målt tankenergi. Markører for intern pumpe og tappeliknende fall antyder mulige årsaker uten å bevise én eller utelukke andre tap."], // health_dhw_loss
+  ["Største godkjente temperaturfall per time ved tankføler R5T.", "Vinduer ≥0,8 K/h fremheves i tankdiagrammet. R5T er ett punkt i en sjiktet tank, ikke målt tankenergi. Markører for intern pumpe og tappeliknende fall antyder mulige årsaker uten å bevise én eller utelukke andre tap."], // health_dhw_loss
   ["Ved hull i målingene kan enkelte starter mangle i tellingen.", "Det finnes ikke et fast normalt antall starter. Med nok data regner denne kontrollen fullførte varmekjøringer med et snitt på minst 10 minutter som lange nok."], // health_cycling
   ["Avriming", "≥3 parede, >15% av kompressorens driftstid der både kompressor- og avrimingsstatus er lesbar. Intern regel, ikke Daikin; fuktighet og hele varmevekslerens temperatur mangler."], // health_defrost
   ["24-timers vanntrykkurve i lukket hydraulikkrets (X10A, 5-minutters minimumsverdier).", "Kurveveiledning: >1,0 bar normalt, ≤1,0 bar lavt, ≤0,5 bar kritisk (diagnose ved ≥60 s kontinuerlig). Tillatt fylle- og driftstrykk avhenger av nøyaktig modellmanual og anleggshøyde; verdien alene beviser verken lekkasje eller feil."], // health_pressure

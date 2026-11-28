@@ -248,8 +248,7 @@
                 </g>
                 <g id="gDefrostState" class="sc-snow sc-hit" data-insp="defrost" role="button" tabindex="0">
                   <rect class="sc-pill sc-ou-mode-pill" x="62" y="351" width="104" height="22" rx="11"/>
-                  <!-- A hidden twin balances the warning's width, keeping the translated label centred. -->
-                  <text class="sc-val" x="114" y="366" text-anchor="middle"><tspan class="sc-defrost-warning-spacer" aria-hidden="true">⚠︎ </tspan><tspan data-i18n="schem.defrost_pill">defrost</tspan><tspan class="sc-defrost-warning" aria-hidden="true"> ⚠︎</tspan></text>
+                  <text class="sc-val" x="114" y="366" text-anchor="middle" data-i18n="schem.defrost_pill">defrost</text>
                 </g>
                 <!-- Low-noise mode: a state OF the outdoor unit (fan/compressor capped), so it sits
                      on the outdoor unit like the defrost pill. Both remain visible while inactive. -->
@@ -751,9 +750,8 @@
                      commentary that was taken out of the drawing earlier. -->
                 <g id="gWaterPressure" class="sc-hit" data-insp="wp" role="button" tabindex="0">
                   <rect class="sc-pill" x="383" y="386" width="66" height="22" rx="11"/>
-                  <circle id="svWpSignal" class="sc-pressure-dot" cx="446" cy="390" r="4" aria-hidden="true"/>
                   <text class="sc-val" x="416" y="401" text-anchor="middle"><tspan id="svWp">—</tspan> bar</text>
-                  <text class="sc-sub" x="416" y="380" text-anchor="middle" style="font-size:8.5px"><tspan data-i18n="schem.water_press">water pressure</tspan><tspan class="sc-pressure-warning" aria-hidden="true">&#8239;⚠︎</tspan></text>
+                  <text class="sc-sub" x="416" y="380" text-anchor="middle" style="font-size:8.5px" data-i18n="schem.water_press">water pressure</text>
                   <path class="sc-tie" d="M416 408 V 416"/>
                 </g>
                 <!-- Room reading: BARE text inside the heating box, like the tank's value in its
@@ -808,10 +806,6 @@
                   <div class="inspect-body" id="inspBody"></div>
                   <div class="inspect-hist" id="inspHist" hidden></div>
                   <div class="inspect-rows" id="inspRows"></div>
-                  <div class="inspect-flow-diagnosis" id="inspFlowDiagnosis" hidden></div>
-                  <div id="inspPressure" hidden>
-                    <div class="vdesc-p checkup-pressure-finding" id="inspPressureFinding"></div>
-                  </div>
                 </div>
               </div>
             </div>

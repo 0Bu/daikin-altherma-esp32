@@ -177,80 +177,38 @@ function histX10aAvailable(h) {
 
 const histX10aDown = () => typeof x10aDown === "function" ? x10aDown() : S.status?.hp?.connected === false;
 
-// Declarative state-block overlays painted behind numeric X10A curves when a paired binary state
-// witness (such as Modbus compressor/pump running) is available alongside an active numeric ring.
-const NUMERIC_STATE_OVERLAYS = Object.freeze({
-  comp_rps: Object.freeze([
-    { id: "compressor_state", source: "modbus", active: 10, cls: "mb" },
-  ]),
-  pump_speed: Object.freeze([
-    { id: "pump_state", source: "modbus", active: 10, cls: "mb" },
-  ]),
-});
-const numericStateOverlaySpecs = (id, scope = "") =>
-  (NUMERIC_STATE_OVERLAYS[id] || []).filter((ov) => !scope || ov.source === scope);
-const numericStateOverlayOffered = (ov) => ov.source === "modbus" ? hasModbusHist(ov.id)
-  : ov.source === "env3" ? hasEnv3Hist(ov.id) : hasHist(ov.id);
-const numericStateOverlayKey = (ov) => `overlay:${ov.source}:${ov.id}`;
-const numericStateOverlaySourceName = (source) =>
-  source === "modbus" ? "Modbus" : source === "env3" ? "ENV III" : "X10A";
-const numericStateOverlayHidden = (id, ov) =>
-  !!S.histHidden?.get(id)?.has(numericStateOverlayKey(ov));
-const numericStateOverlayStateText = (ov, value) =>
-  value === ov.active ? t("state.on") : value === 0 ? t("state.off") : "";
-function numericStateOverlayRevision(id, scope = "") {
-  const specs = numericStateOverlaySpecs(id, scope);
-  if (!specs.length) return "";
-  return specs.map((ov) => {
-    const offered = numericStateOverlayOffered(ov);
-    const ring = offered ? S.hist.get(histCacheKey(ov.id, ov.source)) : null;
-    const live = typeof stateHistoryCurrent === "function" ? stateHistoryCurrent(ov.id, ov.source) : null;
-    return [
-      ov.source, ov.id, offered ? 1 : 0,
-      historyRingRevision(ring),
-      live?.present ? (live.value ?? "gap") : "absent",
-      numericStateOverlayHidden(id, ov) ? "hidden" : "shown",
-    ].join(":");
-  }).join(",");
+function stateHistX10aStatus(id) {
+  const down = histX10aDown();
+  const offered = hasHist(id);
+  const raw = offered ? expireHistSamples(S.hist.get(id)) : null;
+  const hasRecorded = !!raw && !raw.err && Array.isArray(raw.v) && raw.v.some((v) => v != null);
+  const live = !down && offered && typeof stateHistoryCurrent === "function"
+    ? stateHistoryCurrent(id, "x10a") : { present: false, value: null };
+  const hasLive = !!(live.present && live.value != null);
+  const awaiting = !down && offered && !raw;
+  return {
+    down,
+    offered,
+    hasRecorded,
+    hasLive,
+    awaiting,
+    // X10A is available (or still awaiting its initial load) when the link is up, the row is
+    // offered, and X10A has not failed or returned an empty ring without a live observation.
+    available: !down && offered && (hasRecorded || hasLive || awaiting),
+  };
 }
-function numericStateOverlaysForView(view, scope = "") {
-  const specs = numericStateOverlaySpecs(view.id, scope);
-  if (!specs.length) return [];
-  const out = [];
-  for (const spec of specs) {
-    const offered = numericStateOverlayOffered(spec);
-    const raw = offered ? expireHistSamples(S.hist.get(histCacheKey(spec.id, spec.source))) : null;
-    const live = typeof stateHistoryCurrent === "function"
-      ? stateHistoryCurrent(spec.id, spec.source) : { present: false, value: null };
-    const hasRecorded = !!raw && !raw.err && Array.isArray(raw.v) && raw.v.some((v) => v != null);
-    const hasLive = !!(live.present && live.value != null);
-    if (!(offered && (hasRecorded || hasLive)) && !hasLive) continue;
-    const samples = view.v.map((_, j) => hasRecorded ? alignAuxSample(view, raw, j) : null);
-    out.push({
-      spec,
-      id: spec.id,
-      source: spec.source,
-      cls: spec.cls ? " " + spec.cls : histSourceClass(spec.source),
-      key: numericStateOverlayKey(spec),
-      name: numericStateOverlaySourceName(spec.source),
-      raw,
-      samples,
-      activeFlags: samples.map((v) => v === spec.active),
-      live,
-      hidden: numericStateOverlayHidden(view.id, spec),
-    });
-  }
-  return out;
+
+function stateHistModbusAvailable(id) {
+  if (!hasModbusHist(id)) return false;
+  const raw = expireHistSamples(S.hist.get(histCacheKey(id, "modbus")));
+  const hasRecorded = !!raw && !raw.err && Array.isArray(raw.v) && raw.v.some((v) => v != null);
+  const live = typeof stateHistoryCurrent === "function"
+    ? stateHistoryCurrent(id, "modbus") : { present: false, value: null };
+  return hasRecorded || !!(live.present && live.value != null);
 }
 
 function histHiddenSet(h) {
-  if (S.histHidden?.has(h.id)) {
-    const saved = S.histHidden.get(h.id);
-    if (!STATE_HIST[h.id] || !histX10aAvailable(h) || !saved.has("x10a")) return saved;
-    const copy = new Set(saved);
-    copy.delete("x10a");
-    return copy;
-  }
+  if (S.histHidden?.has(h.id)) return S.histHidden.get(h.id);
   if (!h.series || h.series.length <= 1 || !h.series.some((s) => s.source === "modbus")) {
     return new Set();
   }
@@ -273,7 +231,6 @@ function histVisibleSeries(h) {
 // Include the lifetime and time anchor even when a new flat ring draws identical SVG geometry.
 const histViewRevision = view =>
   [S.histEpoch, view.gen, view.t0, view.refreshFailed || view.aged, tankAuxRevision(view.tankAux),
-    numericStateOverlayRevision(view.id, view.scope),
     histVisibleSeries(view).map(series => `${series.source}:${histRetained(series.raw) ? "retained" : "fresh"}`).join(",")].join("/");
 function histRevision(view) {
   return ` data-rev="${esc(histViewRevision(view))}"`;
@@ -289,7 +246,6 @@ function histLegendHtml(h, s, cls) {
 }
 
 function histLegendLast(h, visible, s) {
-  if (STATE_HIST[h.id] && s.source === "x10a" && histX10aAvailable(h)) return true;
   const withSamples = visible.filter(q => q.v.some(v => v != null));
   if (withSamples.length === 0) return visible.length <= 1;
   return withSamples.length === 1 && withSamples[0] === s;
@@ -314,17 +270,6 @@ function histRetainedMarker(series, fraction, cls = "", top = 50) {
 
 function histSeriesToggle(id, source) {
   const h = historyView(id);
-  const overlay = h?.stateOverlays?.find((ov) => ov.key === source);
-  if (overlay) {
-    const hidden = new Set(histHiddenSet(h));
-    if (overlay.hidden) hidden.delete(source); else hidden.add(source);
-    cancelHistoryGesture();
-    S.histHidden.set(id, hidden);
-    S.clickHold = false;
-    S.inspHistSig = null;
-    renderTrendHosts();
-    return;
-  }
   const s = h?.series?.find((q) => q.source === source);
   if (!s) return;
   const visible = histVisibleSeries(h);
@@ -598,17 +543,15 @@ function ensureHistPair(id, mode = "open") {
     const started = ensureHist(row, source, mode);
     if (started) requests.push(started);
   };
+  const stateX10a = STATE_HIST[id] ? stateHistX10aStatus(id) : null;
   request(id, "x10a", hasHist(id));
-  request(id, "modbus", hasModbusHist(id));
+  request(id, "modbus", hasModbusHist(id) && (!stateX10a || !stateX10a.available));
   request(id, "env3", hasEnv3Hist(id));
   if (id === "dhw_tank") {
     for (const row of ["smart_grid_mode", "bsh_state"]) {
       request(row, "x10a", hasHist(row));
       request(row, "modbus", hasModbusHist(row));
     }
-  }
-  for (const ov of numericStateOverlaySpecs(id)) {
-    request(ov.id, ov.source, numericStateOverlayOffered(ov));
   }
   if (requests.length) return Promise.all(requests);
 }
@@ -1022,18 +965,26 @@ function historyView(id, source = "") {
     return alignedHistoryView(id, offered);
   }
   const x10aName = id === "circulation_state" ? "MQTT" : "X10A";
-  const offered = [
+  let offered = [
     { source: "x10a", name: x10aName, h: hasHist(id) ? S.hist.get(id) : null },
     { source: "modbus", name: "Modbus", h: hasModbusHist(id) ? S.hist.get(histCacheKey(id, "modbus")) : null },
     { source: "env3", name: "ENV III", h: hasEnv3Hist(id) ? S.hist.get(histCacheKey(id, "env3")) : null },
   ].filter((s) => !source || s.source === source);
+  // Categorical state timelines render only the X10A track while X10A is available; a paired
+  // Modbus state track appears only as a fallback when X10A is unavailable (preserving any
+  // retained X10A ring if Modbus has no timeline).
+  if (STATE_HIST[id] && !source) {
+    const x10a = stateHistX10aStatus(id);
+    if (x10a.available) {
+      offered = offered.filter((s) => s.source !== "modbus");
+    } else if (stateHistModbusAvailable(id)) {
+      offered = offered.filter((s) => s.source !== "x10a");
+    }
+  }
   let view = alignedHistoryView(id, offered);
   if (view) view.scope = source;
   if (view && id === "dhw_tank") view.tankAux = tankAuxHistories();
-  if (!STATE_HIST[id]) {
-    if (view) view.stateOverlays = numericStateOverlaysForView(view, source);
-    return view;
-  }
+  if (!STATE_HIST[id]) return view;
   if (!view?.v.some(v => v != null)) {
     const live = offered.filter(s => (s.source === "x10a" ? hasHist(id) : hasModbusHist(id)) &&
       stateHistoryCurrent(id, s.source).value != null);
@@ -1394,7 +1345,7 @@ function stateHistHtml(id, name, view, wrap, cfg) {
   const pct = (i) => ((i / n) * 100).toFixed(3);
   const current = view.liveIndex == null ? ""
     : `<span class="vhist-state-current" style="left:${pct(view.liveIndex)}%;width:${pct(1)}%"></span>`;
-  // X10A and paired HomeHub/Modbus start active when available and can be toggled via the source legend.
+  // Single track: X10A while available, or standalone Modbus when X10A is unavailable.
   const tracks = visible.map((s) => {
     const levels = cfg.levels || [{ match: cfg.classify, cls: "" }];
     const on = levels.flatMap((level) => stateRuns(s, true, level.match).map(([from, count]) =>
@@ -1830,9 +1781,7 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
   const hasExplanation = pressureDiagnosis && findingExplanation && visible.some(s => s.source === "x10a");
   const showExplanation = hasExplanation && pi >= 0 && S.histPin.get(id)?.pressureInspector;
   const pressureAttr = hasExplanation ? " data-pressure-assessment" : "";
-  const overlays = view.stateOverlays || [];
-  const shownOverlays = overlays.filter((ov) => !ov.hidden);
-  const sourceAttr = view.series.length === 1 && !overlays.length ? ` data-source="${esc(view.series[0].source)}"` : "";
+  const sourceAttr = view.series.length === 1 ? ` data-source="${esc(view.series[0].source)}"` : "";
   let pinCross = "", pinMarks = "";
   if (pi >= 0) {
     const frac = scrubFrac(pi, n);
@@ -1863,35 +1812,9 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
   }
   const grid = histYGridHtml(scale, shownUnit, { avoidY });
   const legendItems = (identifySource || view.series.length > 1 ||
-    view.series[0].source === "modbus" || overlays.length > 0)
+    view.series[0].source === "modbus")
     ? view.series.map((s) => histLegendHtml(view, s, histSourceClass(s.source)))
     : [];
-  let overlayBands = "";
-  if (shownOverlays.length) {
-    const step = n > 1 ? HIST_W / (n - 1) : HIST_W;
-    for (const ov of shownOverlays) {
-      for (const [from, count] of boolRuns(ov.activeFlags)) {
-        const x0 = n > 1 ? Math.max(0, X(from) - step / 2) : 0;
-        const x1 = n > 1 ? Math.min(HIST_W, X(from + count - 1) + step / 2) : HIST_W;
-        const x = Math.round(x0 * 10);
-        const w = (Math.round(x1 * 10) - x) / 10;
-        overlayBands += `<rect class="vhist-phase vhist-phase-state${ov.cls}" x="${(x / 10).toFixed(1)}" y="0" width="${w.toFixed(1)}" height="${HIST_H}"/>`;
-      }
-      if (ov.live?.value === ov.spec.active && !ov.activeFlags[n - 1]) {
-        const lw = Math.max(3, Math.min(step / 2, 6));
-        overlayBands += `<rect class="vhist-phase vhist-phase-state vhist-phase-live${ov.cls}" x="${(HIST_W - lw).toFixed(1)}" y="0" width="${lw.toFixed(1)}" height="${HIST_H}"/>`;
-      }
-    }
-  }
-  for (const ov of overlays) {
-    const liveState = numericStateOverlayStateText(ov.spec, ov.live?.value);
-    const label = liveState ? `${ov.name} · ${liveState}` : ov.name;
-    legendItems.push(
-      `<button type="button" class="vhist-source vhist-overlay-source${ov.cls}" ` +
-      `data-hist-id="${esc(view.id)}" data-hist-series="${esc(ov.key)}" aria-pressed="${!ov.hidden}">` +
-      `<i></i>${esc(label)}</button>`
-    );
-  }
   let flowSvg = "", flowAttr = "", flowReadout = "";
   if (flowBands.length) {
     const minimum = flow.minimum;
@@ -1987,14 +1910,14 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
       histTipsHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0, aux) +
       `<div class="vhist-plot" data-hist="${esc(id)}"${sourceAttr}${pressureAttr}${histRevision(view)}${flowAttr}${dhwAttr} data-n="${n}" tabindex="0" role="img"` +
         ` aria-label="${esc(t(pi >= 0 ? "hist.aria_pinned" : "hist.aria", chartName || id, pi >= 0 ? scrubText(view, pi, true, aux) : ""))}"` +
-        `${showExplanation ? ' aria-describedby="inspPressureExplanation"' : ""}>` +
-        `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${threshBands}${grid.svg}${threshLines}${overlayBands}${phaseBands}${area}${flowSvg}${dhwSvg}${line}${dots}</svg>` +
+        `${showExplanation ? ' aria-describedby="checkupPressureExplanation"' : ""}>` +
+        `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${threshBands}${grid.svg}${threshLines}${phaseBands}${area}${flowSvg}${dhwSvg}${line}${dots}</svg>` +
         threshHtml + nowDots + findingMark + pinCross + pinMarks +
         `<span class="vhist-cross vhist-live" hidden></span>` +
         view.series.map((s) => `<span class="vhist-mark vhist-live${histSourceClass(s.source)}" data-source="${s.source}" hidden></span>`).join("") +
       `</div>` + axis + histTimesHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0) +
     `</div>` + flowReadout + dhwReadout +
-    (showExplanation ? `<div class="vhist-note vhist-pressure-explanation" id="inspPressureExplanation">${findingExplanation}</div>` : "") +
+    (showExplanation ? `<div class="vhist-note vhist-pressure-explanation" id="checkupPressureExplanation">${findingExplanation}</div>` : "") +
     histUnavailableHtml(view) +
     (modbusFlowUnverified(view) ? `<div class="vhist-note">${esc(t("hist.modbus_flow_unverified"))}</div>` : ""),
     view.series.length > 1 ? "vhist-multi" : ""
@@ -2320,11 +2243,6 @@ function numericTipEntries(h, i, aux) {
     }
     rows.push({ source: s.source, label: s.source === "modbus" ? "Modbus" : s.name, text });
   }
-  const shownOverlays = (h.stateOverlays || []).filter((ov) => !ov.hidden);
-  for (const ov of shownOverlays) {
-    const stateText = numericStateOverlayStateText(ov.spec, ov.samples[i]);
-    if (stateText) rows.push({ source: ov.source, label: ov.name, text: stateText });
-  }
   const active = h.tankAux
     ? (aux ? aux.filter((phase) => phase.flags[i]) : DHW_PHASE_SERIES.filter((phase, j) =>
         dhwPhaseVisible(h, phase.source) &&
@@ -2339,7 +2257,7 @@ function numericTipEntries(h, i, aux) {
       else if (pv <= PRESSURE_LOW_BAR * 10) pressureNote = t("check.detail.pressure.info");
     }
   }
-  return { multi: visible.length > 1 || shownOverlays.length > 0, rows, note: pressureNote || active.join(" + ") };
+  return { multi: visible.length > 1, rows, note: pressureNote || active.join(" + ") };
 }
 
 // Accessibility keeps time and readings together. Visible numeric bubbles omit the selected time;
@@ -2979,7 +2897,7 @@ const MODEL_DESCRIPTIONS = {
   health_fault: {
     what: "Shows error and warning codes reported by the heat pump; short descriptions are general Daikin hints, and a cleared code does not prove the cause was fixed." },
   health_dhw_loss: {
-    what: "Largest accepted hourly temperature drop at tank sensor R5T in the tank inspector.",
+    what: "Largest accepted hourly temperature drop at tank sensor R5T.",
     normal: "Windows ≥0.8 K/h are highlighted on the tank chart. R5T is one point in a stratified tank, not measured tank energy. Internal pump and draw-like markers suggest possible causes without proving one or ruling out other losses." },
   health_cycling: {
     what: "Gaps in the readings can leave some starts uncounted.",
@@ -3061,6 +2979,8 @@ function toggleDesc(btn) {
   else {
     S.descOpen.delete(key);
     S.histPin.delete(trend);
+    if (key === "model:health_flow") S.flowMinSelection = null;
+    if (key === "model:health_dhw_loss") S.dhwCoolSelection = null;
     if (key === "model:health_fault") {
       S.faultCodes.clear();
       S.faultSnapKeys = null;
@@ -3081,7 +3001,10 @@ function toggleDesc(btn) {
   // including a cache hit (ensureHistPair then returns without triggering a repaint).
   if (open && trend && !item.querySelector(".vhist")) {
     const body = item.querySelector("[data-chart]") || item.querySelector(".vdesc-body");
-    const chart = histHtml(trend, btn.dataset.unit || "", btn.querySelector(".vrow-label").textContent);
+    const label = btn.querySelector(".vrow-label").textContent;
+    const chart = key.startsWith("model:health_") && typeof checkupRowHistoryHtml === "function"
+      ? checkupRowHistoryHtml(key, trend, btn.dataset.unit || "", label)
+      : histHtml(trend, btn.dataset.unit || "", label);
     replaceHistoryHtml(body, body.innerHTML + chart);
   }
   // Fetch the trend only once the panel is actually opened — a device that buffers eleven series

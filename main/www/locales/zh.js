@@ -1,4 +1,4 @@
-// translation-source: 77ca4babacf8c4b7e16312750ff7ba40e6540a6266219ad6f8cd115855c0a897
+// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -178,7 +178,6 @@ I18N.zh = localeValues([
   /* check.flow.runup */ "室内连续供暖至少 10 分钟后，测量值才计入统计。",
   /* check.flow.assessment */ "不同机型和运行模式所需的最低流量可查阅安装手册。流量过低可能触发 7H 故障。",
   /* check.flow.explain */ "流量表示每分钟流过热泵的水有多少升。",
-  /* check.flow.live */ "当前",
   /* check.flow.show */ "在曲线上显示一个最低点",
   /* check.flow.readout */ (value) => `这一时间段内，至少有一次测得 ${value}。测量时，室内供暖已连续运行至少 10 分钟。`,
   /* check.flow.locations_missing */ "未保存此前测得该数值的具体时间。",
@@ -1277,7 +1276,7 @@ DESCRIPTION_I18N.zh = descriptionValues([
 
 MODEL_DESCRIPTION_I18N.zh = modelDescriptionValues([
   ["显示热泵报告的故障和警告代码；简短说明为大金通用提示，代码清除并不证明原因已排除。"], // health_fault
-  ["水箱详情视图中水箱传感器 R5T 采纳的最大每小时温度下降。", "≥0.8 K/h 的时段会在水箱图表中高亮显示。R5T 只是分层水箱中的一个测点，并非实测水箱能量。内部水泵及类似取水标记可提示可能的原因，但既不能证明其中之一，也不能排除其他热损失。"], // health_dhw_loss
+  ["水箱传感器 R5T 采纳的最大每小时温度下降。", "≥0.8 K/h 的时段会在水箱图表中高亮显示。R5T 只是分层水箱中的一个测点，并非实测水箱能量。内部水泵及类似取水标记可提示可能的原因，但既不能证明其中之一，也不能排除其他热损失。"], // health_dhw_loss
   ["测量有缺口时，部分启动可能漏计。", "启动次数没有固定的正常值。数据充足时，本项检查将已完成的供暖运行平均达到 10 分钟视为时长足够。"], // health_cycling
   ["除霜", "≥3次配对、>15%压缩机运行时间，仅计压缩机及除霜状态均可读时段。项目规则非Daikin限值；缺少湿度及整个盘管温度。"], // health_defrost
   ["封闭水路24小时水压曲线（X10A，5分钟最小值）。", "曲线说明：>1.0 bar正常，≤1.0 bar偏低，≤0.5 bar危急（连续60秒触发诊断）。允许充注与运行压力取决于具体机型手册及系统高度；单凭读数不能证明漏水或故障。"], // health_pressure
