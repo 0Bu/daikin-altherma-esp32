@@ -1,4 +1,4 @@
-// translation-source: 77ca4babacf8c4b7e16312750ff7ba40e6540a6266219ad6f8cd115855c0a897
+// translation-source: f04b63fe42635aff6132bf4dfd878d80e78e7e222510041d856d0d95b08c11ef
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -178,7 +178,6 @@ I18N.fr = localeValues([
   /* check.flow.runup */ "Les mesures sont prises en compte après au moins dix minutes de chauffage des pièces sans interruption.",
   /* check.flow.assessment */ "La notice d’installation indique le débit minimal pour chaque modèle et mode de fonctionnement. Un débit trop faible peut déclencher l’erreur 7H.",
   /* check.flow.explain */ "Le débit indique combien de litres d’eau traversent la pompe à chaleur chaque minute.",
-  /* check.flow.live */ "Maintenant",
   /* check.flow.show */ "Afficher un minimum sur le graphique",
   /* check.flow.readout */ (value) => `Dans cet intervalle, au moins une mesure a donné ${value}. Le chauffage des pièces fonctionnait déjà depuis au moins dix minutes.`,
   /* check.flow.locations_missing */ "L’heure des anciennes mesures à cette valeur n’a pas été enregistrée.",
@@ -1279,7 +1278,7 @@ DESCRIPTION_I18N.fr = descriptionValues([
 
 MODEL_DESCRIPTION_I18N.fr = modelDescriptionValues([
   ["Affiche les codes d'erreur et d'avertissement signalés par la pompe à chaleur ; les descriptions courtes sont des indications générales Daikin et la disparition d'un code ne prouve pas que la cause soit corrigée."], // health_fault
-  ["Plus forte baisse horaire retenue à la sonde du ballon R5T dans la vue détaillée du ballon.", "Les fenêtres ≥0,8 K/h sont mises en évidence sur le graphique du ballon. R5T est un point dans un ballon stratifié, pas l’énergie mesurée du ballon. Les indices de pompe interne et de puisage suggèrent des causes possibles sans en prouver une ni exclure d’autres pertes."], // health_dhw_loss
+  ["Plus forte baisse horaire retenue à la sonde du ballon R5T.", "Les fenêtres ≥0,8 K/h sont mises en évidence sur le graphique du ballon. R5T est un point dans un ballon stratifié, pas l’énergie mesurée du ballon. Les indices de pompe interne et de puisage suggèrent des causes possibles sans en prouver une ni exclure d’autres pertes."], // health_dhw_loss
   ["Des mesures manquantes peuvent laisser certains démarrages non comptés.", "Il n’existe pas de nombre normal fixe de démarrages. Avec suffisamment de données, ce contrôle considère qu’une durée moyenne d’au moins 10 minutes est suffisante pour les cycles de chauffage terminés."], // health_cycling
   ["Dégivrage ", "≥3 associés, >15% du temps de marche du compresseur si états compresseur et dégivrage lisibles. Règle interne, pas Daikin; humidité et température de toute la batterie absentes."], // health_defrost
   ["Courbe 24 h de la pression d’eau du circuit hydraulique fermé (X10A, minimums sur 5 min).", "Repères sur la courbe : >1,0 bar normale, ≤1,0 bar basse, ≤0,5 bar critique (diagnostic dès 60 s continues). La pression de remplissage et de service admissible dépend du manuel exact de l’appareil et de la hauteur du réseau ; la mesure seule ne prouve ni fuite ni panne."], // health_pressure

@@ -300,8 +300,7 @@ including windows inside curve gaps. The usual cursor reads the trend samples.
 Explain what the quantity is, its bounded normal context, then current state or absence. Held data
 cannot reappear in a headline, members or state sentence. A fallback pressure row must own headline,
 source line and history together. Only rerender changed content so polling does not destroy a text
-selection. Inspectors generally share descriptions with the value table. Flow rate has its own short
-help. Native Altherma 4
+selection. Inspectors generally share descriptions with the value table. Native Altherma 4
 flow/pressure and any Modbus Input 49 row marked `flow_scale_unverified` (`Probing`, `Fallback`, or
 `Altherma4` sweeps) have unverified conversion limits: unverified flow displays provisionally on
 the pill and unified 24-hour chart with its caveat without driving `waterMoving`, ΔT, thermal power,
@@ -354,7 +353,7 @@ concept.
 Categorical histories share one compact plot with distinct state colours, hatching only for missing
 samples, X10A active when available and paired Modbus active by default and toggleable in the legend; the bubble states
 the phase range and state while the selected instant appears on the lower time scale. In the
-Defrost inspector, the selected interval and state appear below the time scale. Valve, Quiet,
+Defrost inspector and Defrost diagnosis row, the selected interval and state appear below the time scale. Valve, Quiet,
 Thermostat, Pump, Space/DHW-operation, enable/reheat and multi-state operation-mode (`ou_op_mode`,
 `iu_op_mode`, `modbus_current_op_mode`, `modbus_op_mode`) timelines use latest sampled state, hiding
 unused optional enum levels; BSH, BUH stages, Defrost, Hot-start, DHW powerful/booster and
@@ -416,16 +415,7 @@ not establish identical readings. Translated Model rows have stable explanation 
 
 The optional 24-hour Plant diagnostics rows appear only after Firmware opt-in and while the active
 source (`X10A` or `Modbus`) is live or has retained/confirmed window state. Firmware supplies verdict, evidence class, coverage and limits; the browser adds no thresholds.
-Card rows cover `fault`, `cycling` (starts) and `retries` (plus an X10A `defrost` notice link when
-active, and the separate `refrigerant` and `working_figure` observations where applicable). Like
-`flow`, `pressure` and the observation-only `dhw_loss` result, `heater` is excluded from the Plant
-diagnostics card rows and presented in the schematic instead; `dhw_loss` is pure observation and
-excluded from diagnosis assessments. The
-[water pressure finding](DIAGNOSTICS.md#water-pressure) follows any second-source pressure reading in
-its inspector. With the X10A assessment available and its trend visible, selecting a chart position
-opens the explanation below the time axis. A red triangle after the pressure label marks a confirmed
-critical finding. The amber signal for an unconfirmed critical reading follows the settings button's
-upper-right placement.
+Card rows cover all eight `/status.health` checks (`fault`, `dhw_loss`, `cycling`, `defrost`, `pressure`, `flow`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves without diagnosis summaries, alert triangles, or diagnostic overlays.
 
 Collapsed rows show the primary measured value when available, or a status such as checking,
 measured, tentative or N/A.
@@ -443,45 +433,51 @@ starts are observed). Keep the observed start count available when classificatio
 unsupported. Distinguish unsupported inputs from temporarily insufficient readings. Label elapsed
 time as the observation window and reserve event timestamps for recorded events.
 
-The outdoor unit's **Defrost** inspector shows the current X10A state when readable,
-a description, **Normal** context and the 24-hour trend. The **Normal** text explains the runtime
-share. Current X10A diagnostics add two rows below the chart for observed starts and runtime
-share when either value is available. A retained X10A report can keep its available trend
-during a signal loss. The Modbus fallback uses its separate combined **Defrost / Restart**
-trend when X10A history is unavailable. A current X10A **NOTE** counts in the Plant diagnostics
-summary. Its entry opens the same inspector. An amber warning triangle appears directly after
-the centred **Defrost** label. The pill's active colour follows the current defrost state.
+The `defrost` diagnosis row embeds the 24-hour `defrost_state` timeline above observed starts, runtime
+share, status interpretation, and **Normal** context. The outdoor unit's **Defrost** inspector keeps
+only the current X10A state when readable, a description, **Normal** context, and the 24-hour trend
+(falling back to the combined **Defrost / Restart** Modbus trend when X10A history is unavailable).
 
-In the **DHW tank / thermal store** inspector (when Plant diagnostics is enabled and the active
-diagnostics source `X10A` or `Modbus` matches the visible `dhw_tank` series), shaded areas under
-the `dhw_tank` curve mark completed 1-hour windows with `rate_k_h >= 0.8` K/h, visually
-distinguishing the strongest window(s) and the active selection. The **DHW tank cooling** legend button
-toggles shaded-band visibility (`aria-pressed="false"` crosses out the legend label, closes any open
-readout, and lets chart taps pin timestamps normally). Tapping a shaded area on the chart toggles its
-selection (a second tap on the selected band or a tap outside dismisses it) to show the window's time
-range, rate in °C/h, and 2–3 plain-language, evidence-bounded sentences covering drop shape
-(`draw_marker`), external circulation overlap (`circulation`), and internal-pump exclusion (`pump_marker`),
-without elaborate breakdowns or energy calculation examples. Preserve selection during same-scope polling
-and clear it when no qualifying windows remain. Below the chart, a labelled summary shows the
-strongest recorded hourly rate (`°C/h`) plus 24-hour phase count and external-circulation correlation when
-configured—or a labelled header with the waiting, no-completed-window, or N/A status when no rate is
-available—plus concise notices when no chart window matches older readings at that rate or current
-tank-cooling inputs are stale or missing. See the [API contract](API.md#dhw-cooling-timeline) for
-retention and scope and [tank-cooling guidance](DIAGNOSTICS.md#domestic-hot-water-tank-cooling) for
+The `pressure` diagnosis row embeds the 24-hour X10A `water_pressure` chart with threshold bands, a
+confirmed finding marker when identified, and pinned assessment criteria (`checkupPressureExplanation`),
+followed by the confirmed finding summary and rules below the chart. The schematic **Water pressure**
+pill and inspector show only the live pressure reading, description, and normal 24-hour curve.
+
+The `flow` diagnosis row embeds the 24-hour `flow` chart with shaded heating-flow minimum windows and
+legend toggle (`Show a low point`), followed by the lowest qualified heating flow (`X10A` or `Modbus`
+fallback), pump-only water-temperature agreement (`R1T−R4T` / `R2T−R1T`) on `X10A`, flow explanation,
+and **Normal** context.
+
+In the `dhw_loss` diagnosis row (when Plant diagnostics is enabled and the active diagnostics source
+`X10A` or `Modbus` matches the visible `dhw_tank` series), shaded areas under the embedded `dhw_tank`
+curve mark completed 1-hour windows with `rate_k_h >= 0.8` K/h, visually distinguishing the strongest
+window(s) and the active selection. The **DHW tank cooling** legend button toggles shaded-band visibility
+(`aria-pressed="false"` crosses out the legend label, closes any open readout, and lets chart taps pin
+timestamps normally). Tapping a shaded area on the chart toggles its selection (a second tap on the
+selected band or a tap outside dismisses it) to show the window's time range, rate in °C/h, and 2–3
+plain-language, evidence-bounded sentences covering drop shape (`draw_marker`), external circulation
+overlap (`circulation`), and internal-pump exclusion (`pump_marker`), without elaborate breakdowns or
+energy calculation examples. Preserve selection during same-scope polling and clear it when no
+qualifying windows remain. Below the chart, a labelled summary shows the strongest recorded hourly
+rate (`°C/h`) plus 24-hour phase count and external-circulation correlation when configured—or a
+labelled header with the waiting, no-completed-window, or N/A status when no rate is available—plus
+concise notices when no chart window matches older readings at that rate or current tank-cooling
+inputs are stale or missing, followed by the **Normal** note. See the [API contract](API.md#dhw-cooling-timeline)
+for retention and scope and [tank-cooling guidance](DIAGNOSTICS.md#domestic-hot-water-tank-cooling) for
 interpretation.
 
-In the **Backup heater (BUH)** and **Electric tank heater** (`BSH`) schematic inspectors (when Plant
-diagnostics is enabled and the active source `X10A` or `Modbus` reports `heater` state), a compact
-brief appears below the live chart showing each heater's separate 24-hour reported ON time (never
-merged between BUH and BSH), an observation/coverage/co-occurrence summary—listing up to the top
-three active context categories prioritized by high-signal flags (`emergency`, `error`,
-`quiet_mild_heating`) then positive duration, an optional `≥ 15 min` Silent Mode + mild heating
-notice when triggered, and incomplete context archive or stale/missing current-reading notices when
-applicable—and a single-sentence evidence limit. In `Modbus` diagnostics mode, **Electric tank
-heater** (`BSH`) shows its 24-hour `Modbus` runtime brief while keeping its live headline and
-timeline `X10A`-only, and **Backup heater (BUH)** shows unavailable. Full per-category durations and
-audit counters (`union_s`, `overlap_s`, `positive_samples`, etc.) remain in `/status`, MQTT, and
-device reports rather than rendering a table in the UI.
+The `heater` diagnosis row shows a compact summary of reported 24-hour BUH/BSH runtime on its collapsed
+row and expands (without an embedded chart; live charts remain in the **BUH** and **BSH** schematic
+inspectors) into two separate sections for **Backup heater (BUH)** and **Electric tank heater** (`BSH`).
+Each section shows that heater's separate 24-hour reported ON time (never merged between BUH and BSH),
+an observation/coverage/co-occurrence summary—listing up to the top three active context categories
+prioritized by high-signal flags (`emergency`, `error`, `quiet_mild_heating`) then positive duration,
+an optional `≥ 15 min` Silent Mode + mild heating notice when triggered, and incomplete context archive
+or stale/missing current-reading notices when applicable—and a single-sentence evidence limit, followed
+by the **Normal** note. In `Modbus` diagnostics mode, **Electric tank heater** (`BSH`) shows its
+24-hour `Modbus` runtime brief while **Backup heater (BUH)** shows unavailable. Full per-category
+durations and audit counters (`union_s`, `overlap_s`, `positive_samples`, etc.) remain in `/status`,
+MQTT, and device reports rather than rendering a table in the UI.
 
 Observation-only/experimental results cannot become OK or manufacture a health certificate.
 `available`, `assessable` and `evaluated` count different facts; only completed bounded judgments

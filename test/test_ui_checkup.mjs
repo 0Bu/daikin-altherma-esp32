@@ -132,8 +132,8 @@ assert.match(style, /\.inspect-row span:last-child\s*\{[^}]*color:\s*var\(--mute
              "neutral schematic inspector row values must use muted ink");
 assert.match(style, /\.inspect-row\.mb-row span\s*\{[^}]*color:\s*var\(--src-mb\)/s,
              "Modbus inspector rows must keep petrol provenance ink");
-assert.match(style, /\.inspect-diagnosis-result\s*\{[^}]*color:\s*var\(--muted\)/s,
-             "neutral diagnosis inspector result rows must use muted ink");
+assert.match(style, /\.checkup-diagnosis-result\s*\{[^}]*color:\s*var\(--muted\)/s,
+             "neutral diagnosis panel result rows must use muted ink");
 assert.match(style, /\.wf-fact-v\s*\{[^}]*color:\s*var\(--muted\)/s,
              "expanded working-figure fact values must use muted ink");
 assert.match(style, /\.vname\s*\{[^}]*color:\s*var\(--fg\)/s,
@@ -195,10 +195,6 @@ vm.runInContext(
      heaterBrief: checkupHeaterBriefHtml,
      flowReport: checkupFlowReport,
      flowBrief: checkupFlowBriefHtml,
-     defrostInspector: (c, health = {}, statusStale = false) => checkupDefrostInspectorRows({
-       diagnostics: { enabled: true },
-       health: { source: "x10a", span_s: 86400, full_span: true, source_fresh: true, ...health, checks: [c] },
-     }, statusStale),
      dhwReport: checkupDhwReport,
      dhwBrief: checkupDhwBriefHtml,
      dhwExplain: checkupDhwCoolingExplanation,
@@ -337,11 +333,11 @@ assert.ok(ui.dhwBrief(withDhwStatus({
 }), true).includes(ui.text("en", "check.dhw.stale")));
 
 assert.equal(ui.dhwBrief(withDhwStatus({ verdict: "unavailable", blocked: true, max_k_h: null, windows: 0 }), false),
-  `<div class="inspect-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">—</strong></div><p>${ui.text("en", "check.dhw.no_window")}</p>`);
+  `<div class="checkup-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">—</strong></div><p>${ui.text("en", "check.dhw.no_window")}</p>`);
 assert.equal(ui.dhwBrief(withDhwStatus({ verdict: "unavailable", blocked: false, max_k_h: null, windows: 0 }), false),
-  `<div class="inspect-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.text("en", "check.status.unavailable")}</strong></div>`);
+  `<div class="checkup-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.text("en", "check.status.unavailable")}</strong></div>`);
 assert.equal(ui.dhwBrief(withDhwStatus({ verdict: "collecting", blocked: false, max_k_h: null, windows: 0 }), false),
-  `<div class="inspect-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.text("en", "check.status.collecting")}</strong></div><p>${ui.text("en", "check.dhw.waiting")}</p>`);
+  `<div class="checkup-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.text("en", "check.status.collecting")}</strong></div><p>${ui.text("en", "check.dhw.waiting")}</p>`);
 assert.equal(ui.dhwBrief(null, false), "");
 
 for (const lang of locales) {
@@ -1025,13 +1021,14 @@ assert.match(pressureInspector, /vhist-thresh low/);
 assert.match(pressureInspector, /vhist-thresh crit/);
 assert.match(pressureInspector, /vhist-line warn/);
 assert.match(pressureInspector, /vhist-line err/);
-const lowResult = /<div class="inspect-diagnosis-result"><span>Confirmed finding · X10A<\/span><strong class="num">0\.8\u00a0bar<\/strong><\/div>/;
+const lowResult = /<div class="checkup-diagnosis-result"><span>Confirmed finding · X10A<\/span><strong class="num">0\.8\u00a0bar<\/strong><\/div>/;
 assert.match(pressureText(), lowResult);
 const lowFindingTime = new Date(pressure.min_unix_s * 1000).toLocaleString("en", { dateStyle: "short", timeStyle: "short" });
 assert.ok(pressureText().endsWith("<p>Low · " + escapeText(lowFindingTime) + "</p>"));
 assert.doesNotMatch(pressureText(), /60 consecutive seconds/);
 assert.match(pressureExplanation(), /^<div class="vdesc-n">X10A · How is pressure assessed\?<\/div><p>At or below 1\.0\u00a0bar for at least 60 consecutive seconds\.<\/p>$/);
-assert.doesNotMatch(ui.card(true), /model:health_pressure|1 note/);
+assert.match(ui.card(true), /model:health_pressure/);
+assert.doesNotMatch(ui.card(true), /1 note/);
 // A chart minimum elsewhere, a boundary, an unfinished bucket and an undated finding cannot get
 // a marker. The qualified finding stays visible below the related readings.
 for (const time of [1791887670, 1791888000, 1791888301, 1791886499, null]) {
@@ -1102,32 +1099,30 @@ assert.match(detail, /current fault state is unreadable/);
 assert.match(detail, /No fresh X10A sample/);
 assert.doesNotMatch(detail, /right now.*error|No message is active now/);
 
-// The inspector shows two plain readings. Missing input stays unknown and cannot produce zero.
+// The defrost diagnosis row shows observed starts and defrost share; missing input stays unknown and cannot produce zero.
 const defrost = { id: "defrost", verdict: "info", evidence: "heuristic", count: 3,
   paired_count: 3, defrost_s: 200, run_s: 1000 };
 const defrostRow = (label, value) =>
-  `<div class="inspect-row"><span>${label}</span><span>${value}</span></div>`;
-assert.equal(ui.defrostInspector(defrost),
-  defrostRow("Observed defrost starts", "3") + defrostRow("Defrost share", "20 %"));
-assert.match(ui.defrostInspector({ ...defrost, defrost_s: 1 }), /&lt;1 %/);
-assert.match(ui.defrostInspector({ ...defrost, defrost_s: 3, run_s: 20 }), /15 %/);
-assert.match(ui.defrostInspector({ ...defrost, defrost_s: 12959, run_s: 86393 }), /15\.00005 %/);
-assert.equal(ui.defrostInspector({ ...defrost, count: 0, defrost_s: 0 }),
-  defrostRow("Observed defrost starts", "0") + defrostRow("Defrost share", "0 %"));
-assert.equal(ui.defrostInspector({ ...defrost, defrost_s: null }),
-  defrostRow("Observed defrost starts", "3") + defrostRow("Defrost share", "—"));
-assert.equal(ui.defrostInspector({ ...defrost, count: null }),
-  defrostRow("Observed defrost starts", "—") + defrostRow("Defrost share", "20 %"));
-assert.equal(ui.defrostInspector({ id: "defrost", verdict: "collecting" }), "");
-assert.equal(ui.defrostInspector({ ...defrost, verdict: "unavailable" }), "");
-assert.equal(ui.defrostInspector({ ...defrost, reason: "source_stale" }), "");
-assert.equal(ui.defrostInspector(defrost, { source_fresh: false }), "");
-assert.equal(ui.defrostInspector(defrost, {}, true), "");
-assert.equal(ui.defrostInspector(defrost, { source: "modbus" }), "");
-assert.equal(ui.defrostInspector(defrost, { persist: "unknown" }), "");
+  `<div class="checkup-defrost-row"><span>${label}</span><span>${value}</span></div>`;
+const defrostDetail = (c, health = {}) => ui.detail(c, true, { source: "x10a", source_fresh: true, ...health });
+assert.ok(defrostDetail(defrost).includes(
+  defrostRow("Observed defrost starts", "3") + defrostRow("Defrost share", "20 %")));
+assert.match(defrostDetail({ ...defrost, defrost_s: 1 }), /&lt;1 %/);
+assert.match(defrostDetail({ ...defrost, defrost_s: 3, run_s: 20 }), /15 %/);
+assert.match(defrostDetail({ ...defrost, defrost_s: 12959, run_s: 86393 }), /15\.00005 %/);
+assert.ok(defrostDetail({ ...defrost, count: 0, defrost_s: 0 }).includes(
+  defrostRow("Observed defrost starts", "0") + defrostRow("Defrost share", "0 %")));
+assert.ok(defrostDetail({ ...defrost, defrost_s: null }).includes(
+  defrostRow("Observed defrost starts", "3") + defrostRow("Defrost share", "—")));
+assert.ok(defrostDetail({ ...defrost, count: null }).includes(
+  defrostRow("Observed defrost starts", "—") + defrostRow("Defrost share", "20 %")));
+assert.ok(!defrostDetail({ id: "defrost", verdict: "collecting" }).includes("checkup-defrost-row"));
+assert.ok(!defrostDetail({ ...defrost, verdict: "unavailable" }).includes("checkup-defrost-row"));
+assert.ok(!defrostDetail({ ...defrost, reason: "source_stale" }).includes("checkup-defrost-row"));
+assert.ok(!defrostDetail(defrost, { source_fresh: false }).includes("checkup-defrost-row"));
 ui.setLang("de");
-assert.equal(ui.defrostInspector({ ...defrost, count: 6, defrost_s: 20, run_s: 980 }),
-  defrostRow("Erfasste Abtaustarts", "6") + defrostRow("Abtauanteil", "2,04 %"));
+assert.ok(defrostDetail({ ...defrost, count: 6, defrost_s: 20, run_s: 980 }).includes(
+  defrostRow("Erfasste Abtaustarts", "6") + defrostRow("Abtauanteil", "2,04 %")));
 ui.setLang("en");
 assert.equal(ui.value({ id: "retries", verdict: "ok", evidence: "experimental", seen: 0 }), "No increase");
 assert.equal(ui.value({ id: "retries", verdict: "info", evidence: "experimental", seen: 1 }), "Increase");
@@ -1150,17 +1145,18 @@ context.S.status = { health: {
 } };
 let card = ui.card();
 assert.doesNotMatch(card, /section-badge/);
-assert.doesNotMatch(card, /model:health_pressure|model:health_dhw_loss/);
+assert.match(card, /model:health_pressure/);
+assert.match(card, /model:health_dhw_loss/);
 assert.doesNotMatch(card, /2\/4 checks|checks assessed/);
 assert.match(card, /class="vrow-val checkup-val warn"/);
 assert.doesNotMatch(card, /All clear|healthy|8 values|health score/);
 context.S.status.health = { assessable: 0, evaluated: 0,
   checks: [{ id: "flow", verdict: "ok", evidence: "observation", min_l_min: 8.4 }] };
 card = ui.card();
-assert.equal(card, "", "a flow-only report belongs in the inspector and cannot create a second card");
+assert.match(card, /model:health_flow/, "flow check belongs in the Diagnosis card");
 context.S.status.health = { assessable: 0, evaluated: 0,
   checks: [{ id: "dhw_loss", verdict: "ok", evidence: "observation", max_k_h: 2.1, windows: 2 }] };
-assert.equal(ui.card(), "", "a dhw_loss-only report belongs in the tank inspector and cannot create a Diagnosis card");
+assert.match(ui.card(), /model:health_dhw_loss/, "dhw_loss check belongs in the Diagnosis card");
 context.S.status.health = { persist: "unknown",
   checks: [{ id: "cycling", verdict: "unavailable" }] };
 for (const lang of locales) {
@@ -1298,7 +1294,7 @@ for (const lang of locales) {
     assert.ok(briefHtml.includes(escapeText(ui.text(lang, key))), `${lang}: DHW brief missing ${key}`);
   }
   assert.doesNotMatch(briefHtml, /check\.dhw\.|undefined|NaN|Infinity/);
-  const localizedDefrost = ui.defrostInspector(defrost, partialReport);
+  const localizedDefrost = ui.detail(defrost, true, partialReport);
   assert.doesNotMatch(localizedDefrost,
     /check\.defrost\.|undefined|NaN|Infinity/, `missing or misleading ${lang} defrost copy`);
   for (const c of [pressure, cycling, defrost, partialModeCycling,
@@ -1349,7 +1345,8 @@ for (const id of ["fault", "dhw_loss", "cycling", "defrost", "pressure", "flow",
   }
 }
 const model = descriptionContext.model;
-assert.match(model.health_dhw_loss.what, /tank inspector/);
+assert.doesNotMatch(model.health_dhw_loss.what, /tank inspector/);
+assert.match(model.health_dhw_loss.what, /tank sensor R5T/);
 assert.match(model.health_dhw_loss.normal, /Windows ≥0\.8 K\/h are highlighted on the tank chart/);
 assert.match(model.health_dhw_loss.normal, /one point in a stratified tank, not measured tank energy/);
 assert.match(model.health_dhw_loss.normal, /suggest possible causes without proving one or ruling out other losses/);
@@ -1371,7 +1368,8 @@ assert.doesNotMatch(JSON.stringify(model.health_retries), /with the compressor r
 // Execute the real card/body builders. Generic diagnoses retain three ordered blocks in each
 // locale. Cycling adds completed runs and its lazy 24-hour chart around the same explanation.
 const renderedContext = vm.createContext({
-  S: { descOpen: new Set(), faultCodes: new Set(), faultSnapKeys: null, faultHoverIdx: null }, document: { getElementById: () => null },
+  S: { descOpen: new Set(), faultCodes: new Set(), faultSnapKeys: null, faultHoverIdx: null, hist: new Map() },
+  document: { getElementById: () => null },
   localStorage: { getItem: () => "en", setItem: () => {} }, navigator: { language: "en" },
 });
 vm.runInContext(`${i18nSource}${dashboardSource}${explanationSource}
@@ -1383,7 +1381,7 @@ vm.runInContext(`${i18nSource}${dashboardSource}${explanationSource}
   };`, renderedContext);
 for (const lang of locales) {
   renderedContext.rendered.lang(lang);
-  for (const id of Object.keys(model).filter(id => id.startsWith("health_") && id !== "health_defrost")) {
+  for (const id of Object.keys(model).filter(id => id.startsWith("health_"))) {
     for (const verdict of ["ok", "info", "warn", "collecting", "unavailable"]) {
       const c = { ...pressure, id: id.slice(7), verdict };
       const body = renderedContext.rendered.detail(c, false, partialReport);
@@ -1411,11 +1409,14 @@ for (const lang of locales) {
         assert.ok(body.startsWith('<div class="vdesc-p checkup-cycling-total"><span class="vdesc-n">'));
         assert.ok(body.indexOf("checkup-cycling-assessment") < body.indexOf("data-checkup-hours"));
         assert.doesNotMatch(diagnosis, /checkup-stop-box|checkup-cycling-chart/);
-      } else {
+      } else if (id === "health_retries") {
         assert.equal((diagnosis.match(/class="vdesc-p"/g) || []).length, 3, `${lang}/${id}/${verdict}`);
         assert.ok(body.startsWith('<div class="vdesc-p"><span class="vdesc-n">'), `${lang}/${id}: value first`);
         assert.ok(body.includes(`<span class="vdesc-n">${ui.text(lang, "normal.label")}</span>`),
                   `${lang}/${id}: Normal block`);
+      } else {
+        assert.ok(body.includes("checkup-diagnosis-brief") || body.includes(`<span class="vdesc-n">${ui.text(lang, "normal.label")}</span>`),
+          `${lang}/${id}/${verdict}: structured diagnosis detail`);
       }
       assert.doesNotMatch(body, /undefined|NaN|check\.detail\.|check\.fault_/);
     }
@@ -1445,13 +1446,12 @@ context.S.status = {
 };
 let cardHtml = ui.card(true);
 assert.match(cardHtml, /Plant diagnostics · 24 h · Modbus</);
-for (const shown of ["health_fault", "health_cycling"])
+for (const shown of ["health_fault", "health_dhw_loss", "health_cycling", "health_flow", "health_heater"])
   assert.ok(cardHtml.includes(shown), `Modbus card must render ${shown}`);
-for (const hidden of ["health_defrost", "health_flow", "health_dhw_loss", "health_pressure", "health_heater", "Electric heaters", "health_retries", "refrigerant_service"])
+for (const hidden of ["health_defrost", "health_pressure", "health_retries", "refrigerant_service"])
   assert.ok(!cardHtml.includes(hidden), `Modbus card must hide ${hidden}`);
 
-// Diagnosis card badge must ignore dhw_loss and flow verdicts and treat h.status === "info" as ok
-// when no visible check has info or warn.
+// Diagnosis card includes all eight checks on X10A without rendering a header summary badge.
 context.S.status = {
   diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] },
   health: {
@@ -1469,10 +1469,10 @@ context.S.status = {
   },
 };
 cardHtml = ui.card(true);
-assert.ok(!cardHtml.includes("health_dhw_loss") && !cardHtml.includes("DHW tank cooling"),
-  "X10A Diagnosis card must omit dhw_loss");
-assert.ok(!cardHtml.includes("health_heater") && !cardHtml.includes("Electric heaters"),
-  "X10A Diagnosis card must omit heater");
+for (const shown of ["health_fault", "health_dhw_loss", "health_cycling", "health_defrost", "health_pressure", "health_flow", "health_heater", "health_retries"])
+  assert.ok(cardHtml.includes(shown), `X10A Diagnosis card must include ${shown}`);
+assert.ok(cardHtml.includes("DHW tank cooling") && cardHtml.includes("Electric heaters"),
+  "X10A Diagnosis card must label dhw_loss and heater rows");
 assert.doesNotMatch(cardHtml, /section-badge/,
   "Diagnosis card renders no header summary badge");
 
@@ -1488,6 +1488,8 @@ assert.doesNotMatch(cardHtml, /section-badge/);
 assert.match(cardHtml, /class="vrow-val checkup-val dim">CHECKING</,
   "collecting checks carry their own dimmed row state without a card badge");
 
+context.S.status.diagnostics = { enabled: true, source: "modbus", effective_source: "modbus", available_sources: ["modbus"] };
+context.S.status.health.source = "modbus";
 context.S.status.health.checks = modbusChecks.map((c) =>
   c.id === "flow" ? { id: "flow", verdict: "unavailable", observed_s: 0, hydronic: hydronicFlow.hydronic } : c);
 cardHtml = ui.card(true);
@@ -1867,13 +1869,13 @@ assert.equal(ui.ready({
     setHeaterStatus({}, { source: "env3" }, { effective_source: "env3" });
     assert.equal(ui.heaterReport("buh"), null, "unsupported source must return null");
 
-    // Card omission in both X10A and Modbus modes.
-    for (const src of ["x10a", "modbus"]) {
-      setHeaterStatus({ buh_s: 120, bsh_s: 60 }, { source: src }, { source: src, effective_source: src });
-      const cHtml = ui.card(true);
-      assert.equal(cHtml, "", `${src}: heater-only report must not create a Diagnostics card`);
-      assert.ok(!cHtml.includes("health_heater") && !cHtml.includes("Electric heaters"));
-    }
+    // Card inclusion in both X10A and Modbus modes.
+    setHeaterStatus({ buh_s: 120, bsh_s: 60 }, { source: "x10a" }, { source: "x10a", effective_source: "x10a" });
+    const x10aHeaterCard = ui.card(true);
+    assert.ok(x10aHeaterCard.includes("health_heater") && x10aHeaterCard.includes("BUH 2 min") && x10aHeaterCard.includes("BSH 1 min"));
+    setHeaterStatus({ buh_s: 120, bsh_s: 60 }, { source: "modbus" }, { source: "modbus", effective_source: "modbus" });
+    const modbusHeaterCard = ui.card(true);
+    assert.ok(modbusHeaterCard.includes("health_heater") && !modbusHeaterCard.includes("BUH 2 min") && modbusHeaterCard.includes("BSH 1 min"));
 
     // Waiting state (null runtime, no context) + archive_incomplete & source_stale notes.
     setHeaterStatus({
@@ -1888,7 +1890,7 @@ assert.equal(ui.ready({
     assert.ok(waitingBrief.includes(ui.text("en", "check.heater_insp.waiting")));
     assert.ok(waitingBrief.includes(ui.text("en", "check.heater_insp.archive_incomplete")));
     assert.ok(waitingBrief.includes(ui.text("en", "check.heater_insp.stale")));
-    assert.doesNotMatch(waitingBrief, /inspect-diagnosis-result/);
+    assert.doesNotMatch(waitingBrief, /checkup-diagnosis-result/);
 
     // Zero runtime with observed_s coverage, dropped > 0, and reason=source_stale.
     setHeaterStatus({
@@ -1974,7 +1976,7 @@ assert.equal(ui.ready({
     assert.equal(legNullRep.runtimeText, null);
     assert.equal(legNullRep.activeContexts.length, 1);
     const legNullBrief = ui.heaterBrief(legNullRep);
-    assert.doesNotMatch(legNullBrief, /inspect-diagnosis-result/);
+    assert.doesNotMatch(legNullBrief, /checkup-diagnosis-result/);
     assert.ok(legNullBrief.includes("Co-occurred with: emergency flag (&lt;1 min)."));
     setHeaterStatus({
       verdict: "collecting", buh_s: null, bsh_s: null,
@@ -2029,7 +2031,7 @@ assert.equal(ui.ready({
     for (const lang of locales) {
       ui.setLang(lang);
       const brief = ui.heaterBrief(ui.heaterReport("buh"));
-      assert.match(brief, /inspect-diagnosis-result/);
+      assert.match(brief, /checkup-diagnosis-result/);
       assert.doesNotMatch(brief, /check\.heater_insp\.|check\.heater_context\.|undefined|NaN|Infinity|\bOK\b|\bWARNING\b|kWh/);
     }
     ui.setLang("en");

@@ -1,4 +1,4 @@
-// translation-source: 77ca4babacf8c4b7e16312750ff7ba40e6540a6266219ad6f8cd115855c0a897
+// translation-source: f04b63fe42635aff6132bf4dfd878d80e78e7e222510041d856d0d95b08c11ef
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -183,7 +183,6 @@ I18N.pl = localeValues([
   /* check.flow.runup */ "Pomiary są uwzględniane po co najmniej dziesięciu minutach ciągłego ogrzewania pomieszczeń.",
   /* check.flow.assessment */ "Instrukcja montażu podaje minimalny przepływ dla każdego modelu i trybu pracy. Zbyt mały przepływ może wywołać błąd 7H.",
   /* check.flow.explain */ "Przepływ pokazuje, ile litrów wody przepływa przez pompę ciepła w ciągu minuty.",
-  /* check.flow.live */ "Teraz",
   /* check.flow.show */ "Pokaż minimum na wykresie",
   /* check.flow.readout */ (value) => `W tym przedziale co najmniej raz zmierzono ${value}. Ogrzewanie pomieszczeń trwało już od co najmniej dziesięciu minut.`,
   /* check.flow.locations_missing */ "Nie zapisano czasu starszych pomiarów o tej wartości.",
@@ -1287,7 +1286,7 @@ DESCRIPTION_I18N.pl = descriptionValues([
 
 MODEL_DESCRIPTION_I18N.pl = modelDescriptionValues([
   ["Pokazuje kody błędów i ostrzeżeń zgłaszane przez pompę ciepła; krótkie opisy to ogólne wskazówki Daikin, a zniknięcie kodu nie dowodzi usunięcia przyczyny."], // health_fault
-  ["Największy przyjęty godzinowy spadek temperatury na czujniku zasobnika R5T w podglądzie zasobnika.", "Okna ≥0,8 K/h są wyróżniane na wykresie zasobnika. R5T to jeden punkt w warstwowym zasobniku, a nie zmierzona energia zasobnika. Znaczniki pompy wewnętrznej i spadku podobnego do poboru wskazują możliwe przyczyny, nie dowodząc żadnej i nie wykluczając innych strat."], // health_dhw_loss
+  ["Największy przyjęty godzinowy spadek temperatury na czujniku zasobnika R5T.", "Okna ≥0,8 K/h są wyróżniane na wykresie zasobnika. R5T to jeden punkt w warstwowym zasobniku, nie zmierzona energia zasobnika. Znaczniki pompy wewnętrznej i spadku podobnego do poboru wskazują możliwe przyczyny, nie dowodząc żadnej i nie wykluczając innych strat."], // health_dhw_loss
   ["Przy brakujących pomiarach część uruchomień może nie zostać zliczona.", "Nie ma stałej liczby uruchomień uznawanej za normalną. Przy wystarczających danych ta kontrola uznaje średni czas zakończonych cykli ogrzewania wynoszący co najmniej 10 minut za wystarczający."], // health_cycling
   ["Odszranianie", "≥3 powiązane, >15% czasu pracy sprężarki przy czytelnych stanach sprężarki i odszraniania. Reguła projektu, nie Daikin; brak wilgotności i temperatury całego wymiennika."], // health_defrost
   ["24-godzinny wykres ciśnienia wody w zamkniętym obiegu hydraulicznym (X10A, minima 5-minutowe).", "Orientacja na wykresie: >1,0 bar w normie, ≤1,0 bar niskie, ≤0,5 bar krytyczne (diagnoza od 60 s ciągle). Dopuszczalne ciśnienie napełniania i pracy określa instrukcja dokładnego modelu oraz wysokość instalacji; sam odczyt nie dowodzi wycieku ani usterki."], // health_pressure

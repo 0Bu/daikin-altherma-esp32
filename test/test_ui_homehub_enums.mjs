@@ -9,8 +9,7 @@ const appStateSource = readAppFragments(["app_state.js"]);
 const schematicSource = readAppFragments(["schematic.js"]);
 
 const pickValueSource = appStateSource.match(/function pickValue\(re\) \{[\s\S]*?\n\}/)[0];
-const flowReportSource = readAppFragments(["dashboard.js"])
-  .match(/function checkupFlowReport\(\) \{[\s\S]*?\n\}/)[0];
+const flowReportSource = "";
 
 function renderer(lang, removeNativePrecedence = false) {
   let source = readAppFragments(["i18n.js"]) +

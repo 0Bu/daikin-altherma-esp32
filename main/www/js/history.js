@@ -1987,14 +1987,14 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
       histTipsHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0, aux) +
       `<div class="vhist-plot" data-hist="${esc(id)}"${sourceAttr}${pressureAttr}${histRevision(view)}${flowAttr}${dhwAttr} data-n="${n}" tabindex="0" role="img"` +
         ` aria-label="${esc(t(pi >= 0 ? "hist.aria_pinned" : "hist.aria", chartName || id, pi >= 0 ? scrubText(view, pi, true, aux) : ""))}"` +
-        `${showExplanation ? ' aria-describedby="inspPressureExplanation"' : ""}>` +
+        `${showExplanation ? ' aria-describedby="checkupPressureExplanation"' : ""}>` +
         `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${threshBands}${grid.svg}${threshLines}${overlayBands}${phaseBands}${area}${flowSvg}${dhwSvg}${line}${dots}</svg>` +
         threshHtml + nowDots + findingMark + pinCross + pinMarks +
         `<span class="vhist-cross vhist-live" hidden></span>` +
         view.series.map((s) => `<span class="vhist-mark vhist-live${histSourceClass(s.source)}" data-source="${s.source}" hidden></span>`).join("") +
       `</div>` + axis + histTimesHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0) +
     `</div>` + flowReadout + dhwReadout +
-    (showExplanation ? `<div class="vhist-note vhist-pressure-explanation" id="inspPressureExplanation">${findingExplanation}</div>` : "") +
+    (showExplanation ? `<div class="vhist-note vhist-pressure-explanation" id="checkupPressureExplanation">${findingExplanation}</div>` : "") +
     histUnavailableHtml(view) +
     (modbusFlowUnverified(view) ? `<div class="vhist-note">${esc(t("hist.modbus_flow_unverified"))}</div>` : ""),
     view.series.length > 1 ? "vhist-multi" : ""
@@ -2979,7 +2979,7 @@ const MODEL_DESCRIPTIONS = {
   health_fault: {
     what: "Shows error and warning codes reported by the heat pump; short descriptions are general Daikin hints, and a cleared code does not prove the cause was fixed." },
   health_dhw_loss: {
-    what: "Largest accepted hourly temperature drop at tank sensor R5T in the tank inspector.",
+    what: "Largest accepted hourly temperature drop at tank sensor R5T.",
     normal: "Windows ≥0.8 K/h are highlighted on the tank chart. R5T is one point in a stratified tank, not measured tank energy. Internal pump and draw-like markers suggest possible causes without proving one or ruling out other losses." },
   health_cycling: {
     what: "Gaps in the readings can leave some starts uncounted.",
@@ -3061,6 +3061,8 @@ function toggleDesc(btn) {
   else {
     S.descOpen.delete(key);
     S.histPin.delete(trend);
+    if (key === "model:health_flow") S.flowMinSelection = null;
+    if (key === "model:health_dhw_loss") S.dhwCoolSelection = null;
     if (key === "model:health_fault") {
       S.faultCodes.clear();
       S.faultSnapKeys = null;
@@ -3081,7 +3083,10 @@ function toggleDesc(btn) {
   // including a cache hit (ensureHistPair then returns without triggering a repaint).
   if (open && trend && !item.querySelector(".vhist")) {
     const body = item.querySelector("[data-chart]") || item.querySelector(".vdesc-body");
-    const chart = histHtml(trend, btn.dataset.unit || "", btn.querySelector(".vrow-label").textContent);
+    const label = btn.querySelector(".vrow-label").textContent;
+    const chart = key.startsWith("model:health_") && typeof checkupRowHistoryHtml === "function"
+      ? checkupRowHistoryHtml(key, trend, btn.dataset.unit || "", label)
+      : histHtml(trend, btn.dataset.unit || "", label);
     replaceHistoryHtml(body, body.innerHTML + chart);
   }
   // Fetch the trend only once the panel is actually opened — a device that buffers eleven series

@@ -1,4 +1,4 @@
-// translation-source: 77ca4babacf8c4b7e16312750ff7ba40e6540a6266219ad6f8cd115855c0a897
+// translation-source: f04b63fe42635aff6132bf4dfd878d80e78e7e222510041d856d0d95b08c11ef
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -178,7 +178,6 @@ I18N.cs = localeValues([
   /* check.flow.runup */ "Měření se započítávají po nejméně deseti minutách nepřetržitého vytápění místností.",
   /* check.flow.assessment */ "V instalační příručce najdete minimální průtok pro svůj model a provozní režim. Příliš malý průtok může vyvolat chybu 7H.",
   /* check.flow.explain */ "Průtok udává, kolik litrů vody projde tepelným čerpadlem za minutu.",
-  /* check.flow.live */ "Nyní",
   /* check.flow.show */ "Zobrazit nejnižší hodnotu v grafu",
   /* check.flow.readout */ (value) => `V tomto úseku byla alespoň jednou naměřena hodnota ${value}. Vytápění místností už běželo nejméně deset minut.`,
   /* check.flow.locations_missing */ "Čas starších měření této hodnoty nebyl uložen.",
@@ -1248,7 +1247,7 @@ DESCRIPTION_I18N.cs = descriptionValues([
 
 MODEL_DESCRIPTION_I18N.cs = modelDescriptionValues([
   ["Zobrazuje chybové a výstražné kódy hlášené tepelným čerpadlem; krátké popisy jsou obecné pokyny Daikin a zmizení kódu neprokazuje odstranění příčiny."], // health_fault
-  ["Největší přijatý hodinový pokles teploty na čidle zásobníku R5T v detailu zásobníku.", "Okna ≥0,8 K/h jsou v grafu zásobníku zvýrazněna. R5T je jeden bod ve vrstveném zásobníku, nikoli změřená energie zásobníku. Značky vnitřního čerpadla a poklesu podobného odběru naznačují možné příčiny, aniž by některou prokázaly nebo vyloučily jiné ztráty."], // health_dhw_loss
+  ["Největší přijatý hodinový pokles teploty na čidle zásobníku R5T.", "Okna ≥0,8 K/h jsou v grafu zásobníku zvýrazněna. R5T je jeden bod ve vrstveném zásobníku, nikoli změřená energie zásobníku. Značky vnitřního čerpadla a poklesu podobného odběru naznačují možné příčiny, aniž by některou prokázaly nebo vyloučily jiné ztráty."], // health_dhw_loss
   ["Při výpadcích měření mohou některé starty chybět.", "Pevný běžný počet startů neexistuje. Při dostatku dat tato kontrola považuje průměrnou délku dokončených cyklů vytápění alespoň 10 minut za dostatečnou."], // health_cycling
   ["Odmrazení", "≥3 spárovaná, >15% doby chodu kompresoru při čitelném stavu kompresoru i odmrazení. Interní pravidlo, ne Daikin; chybí vlhkost a teplota celého výměníku."], // health_defrost
   ["24h průběh tlaku vody v uzavřeném hydraulickém okruhu (X10A, 5min minima).", "Průběh: >1,0 bar normální, ≤1,0 bar nízký, ≤0,5 bar kritický (diagnóza od 60 s souvisle). Přípustný plnicí a provozní tlak určuje přesný návod modelu a výška soustavy; samotný údaj neprokazuje únik ani závadu."], // health_pressure

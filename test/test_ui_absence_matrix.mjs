@@ -539,7 +539,7 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
   assert.equal(modbusFlowReport?.agreement, null,
     "Modbus flow report must omit X10A water agreement");
   assert.ok(!ui.checkupFlowBriefHtml(modbusFlowReport).includes(agreeLabel),
-    "Modbus flow inspector must omit X10A water agreement rows");
+    "Modbus flow brief must omit X10A water agreement rows");
   const modbusHeater = { id: "heater", verdict: "ok", evidence: "observation", buh_s: 120, bsh_s: 180,
     context: { confirmed: true, dated: true, archive_incomplete: true,
       buh: { supported: true, on_s: 120, quiet_mild_notice: true,
@@ -547,14 +547,17 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
       bsh: { supported: true, on_s: 180, quiet_mild_notice: true,
         categories: { emergency: { supported: true, positive_s: 60, positive_samples: 2 } } } } };
   modbusOnly.health.checks = [modbusOkFlow, modbusHeater];
-  assert.ok(!ui.checkupCardHtml(true).includes("health_heater"),
-    "Modbus diagnostics card must omit health_heater");
+  const modbusCard = ui.checkupCardHtml(true);
+  assert.ok(modbusCard.includes("health_heater"),
+    "Modbus diagnostics card must include health_heater");
+  assert.ok(modbusCard.includes("BSH 3 min") && !modbusCard.includes("BUH 2 min"),
+    "Modbus heater row must report BSH runtime without BUH");
   const modbusBuhReport = ui.checkupHeaterReport("buh");
   assert.equal(modbusBuhReport?.unsupported, true,
     "Modbus heater report must mark BUH unavailable");
   assert.equal(ui.checkupHeaterBriefHtml(modbusBuhReport),
     `<p>${ui.t("check.heater_insp.unavailable")}</p>`,
-    "Modbus BUH inspector must render unavailable message");
+    "Modbus BUH section must render unavailable message");
   const modbusBshReport = ui.checkupHeaterReport("bsh");
   assert.deepEqual(Array.from(modbusBshReport?.activeContexts || []), [],
     "Modbus BSH report must omit X10A heater contexts");
@@ -563,24 +566,27 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
   assert.equal(modbusBshReport?.hasOnNoCategory, false);
   const modbusBshBrief = ui.checkupHeaterBriefHtml(modbusBshReport);
   assert.ok(modbusBshBrief.includes("Modbus") && modbusBshBrief.includes("3 min"),
-    "Modbus BSH inspector must render Modbus ON duration");
+    "Modbus BSH section must render Modbus ON duration");
   const escapeHtml = s => String(s).replace(/[&<>"]/g,
     c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   for (const label of ui.t("check.heater_context.categories").split("|")) {
     assert.ok(!modbusBshBrief.includes(escapeHtml(label)),
-      `Modbus BSH inspector must not leak X10A context category ${label}`);
+      `Modbus BSH section must not leak X10A context category ${label}`);
   }
   assert.ok(!modbusBshBrief.includes(escapeHtml(ui.t("check.heater_context.notice"))),
-    "Modbus BSH inspector must not leak X10A quiet-mild notice");
+    "Modbus BSH section must not leak X10A quiet-mild notice");
   assert.ok(!modbusBshBrief.includes(escapeHtml(ui.t("check.heater_insp.archive_incomplete"))),
-    "Modbus BSH inspector must not leak X10A archive state");
+    "Modbus BSH section must not leak X10A archive state");
   const x10aHealthy = HEALTHY();
   x10aHealthy.diagnostics = { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] };
   x10aHealthy.health = { source: "x10a", status: "ok", persist: "fresh", source_fresh: true,
     checks: [{ id: "fault", verdict: "ok", active: 0 }, modbusHeater] };
   ui.S.status = x10aHealthy;
-  assert.ok(!ui.checkupCardHtml(true).includes("health_heater"),
-    "X10A diagnostics card must omit health_heater");
+  const x10aCard = ui.checkupCardHtml(true);
+  assert.ok(x10aCard.includes("health_heater"),
+    "X10A diagnostics card must include health_heater");
+  assert.ok(x10aCard.includes("BUH 2 min") && x10aCard.includes("BSH 3 min"),
+    "X10A heater row must report BUH and BSH runtimes separately");
   checks++;
 }
 

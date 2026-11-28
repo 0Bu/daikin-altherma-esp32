@@ -1,8 +1,8 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 1d9a85b70fa880c47f8bebdab502a5b1f1c0ce5ad72ec93cb5fa770f5c1285b0 -->
+<!-- diagnostic-evidence-contract: e8b2dea01a6dbf43d4141ba66a123f0f7bb7e9632afbe8f28b1e104a622149fc -->
 
-For each plant diagnosis, including the measurement in the **Flow rate** inspector, this page
+For each plant diagnosis, this page
 answers four questions.
 
 1. Which fact is supported by external evidence?
@@ -347,8 +347,7 @@ with `observation_only = true`: once at least one completed window exists it emi
 `CheckupVerdict::Collecting` (`NoEligibleWindows`) or, after a full DHW scope day with no
 completed window (`blocked = true`, `NoEligibleWindows`), `CheckupVerdict::Unavailable` (or
 `Unavailable` when required signals are unsupported). It never produces `CheckupVerdict::Info` /
-`NOTE`, and it is excluded from `assessable`/`evaluated` counts and from
-Plant diagnostics card rows.
+`NOTE`, and it is excluded from `assessable`/`evaluated` counts.
 
 The aggregate report retains `max_k_h`, `windows`, `high_windows`, `quiet_high_windows`,
 `draw_windows`, `pump_windows`, `high_with_pump`, `high_pump_off`, `circulation_on_s`,
@@ -357,7 +356,7 @@ across a restart whose exact original start was unavailable for plotting. Each t
 `timeline.windows` pairs an accepted window's `start_s`/`end_s`, `rate_k_h`, `observed_s`,
 `pump_marker`, `draw_marker`, and per-window `circulation` state (`unknown`, `on`, `off`, or
 `off_settled`, packed into two bits of each 6-byte persisted window slot in schema `DXT2`/`DMT2`
-without increasing RAM or flash size). In the **DHW tank / thermal store** inspector, completed
+without increasing RAM or flash size). In the **DHW tank cooling** row under **Plant diagnostics · 24 h**, completed
 windows with `rate_k_h >= 0.8` K/h are shaded under the active source's `dhw_tank` curve (visually
 distinguishing peak window(s) and selection), and the **DHW tank cooling** legend button toggles band
 visibility (`aria-pressed`). Tapping a shaded window toggles its selection (a second tap on the
@@ -668,7 +667,7 @@ Modbus mode leaves `flow.hydronic` unpopulated (`confirmed:false`, `dated:false`
 null metrics). See CHECKUP_FLOW_RUNUP_S and the Flow branch in [checkup.hpp](../main/logic/checkup.hpp).
 
 The 60-second `min_l_min` remains in `/status.health` independently of the heating minimum
-shown in the **Flow rate** inspector.
+shown in the **Min. flow rate** diagnosis row.
 
 The independent X10A hydronic population uses the same completed X10A sweep for measured pre-heater
 leaving water, return water, flow and the required operating witnesses. Readable endpoints count
@@ -707,7 +706,7 @@ corrections add up to the deviation. Previously qualified hours can still report
 after a link interruption. Reboot, a target or profile change, or a new diagnostics generation
 clears the Modbus window.
 
-The inspector prefers a qualified X10A minimum and uses the qualified HomeHub Modbus minimum when
+The **Min. flow rate** diagnosis row prefers a qualified X10A minimum and uses the qualified HomeHub Modbus minimum when
 X10A has none. The two sources contribute separately, and the recorded windows can shade only the
 corresponding curve.
 

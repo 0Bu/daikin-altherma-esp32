@@ -68,7 +68,7 @@ vm.runInContext(
     dhwCoolingBands, dhwCoolingTime, selectDhwCooling,
     clearDhwCoolingSelection, toggleDhwCoolingOverlay,
     historyView, histHtml, histCacheKey, replaceHistoryHtml,
-    renderInspect, syncHistSources, liveData,
+    checkupCardHtml, renderInspect, syncHistSources, liveData,
   };`,
   context,
   { filename: "main/www/app.sources" },
@@ -181,15 +181,15 @@ assert.deepEqual(
   { maxRate: null, unsupported: true },
 );
 assert.equal(ui.checkupDhwBriefHtml(ui.checkupDhwReport(), false),
-  `<div class="inspect-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.t("check.status.unavailable")}</strong></div>`);
+  `<div class="checkup-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.t("check.status.unavailable")}</strong></div>`);
 
 setStatus({ verdict: "unavailable", blocked: true, max_k_h: null, windows: 0 });
 assert.equal(ui.checkupDhwBriefHtml(ui.checkupDhwReport(), false),
-  `<div class="inspect-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">—</strong></div><p>${ui.t("check.dhw.no_window")}</p>`);
+  `<div class="checkup-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">—</strong></div><p>${ui.t("check.dhw.no_window")}</p>`);
 
 setStatus({ verdict: "collecting", blocked: false, max_k_h: null, windows: 0 });
 assert.equal(ui.checkupDhwBriefHtml(ui.checkupDhwReport(), false),
-  `<div class="inspect-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.t("check.status.collecting")}</strong></div><p>${ui.t("check.dhw.waiting")}</p>`);
+  `<div class="checkup-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.t("check.status.collecting")}</strong></div><p>${ui.t("check.dhw.waiting")}</p>`);
 
 // 24-h external circulation correlation in brief summary (running vs settled off vs uncovered strong phases).
 setStatus(
@@ -379,12 +379,17 @@ S.status.history = { epoch: 2, rows: [], modbus_rows: [{ id: "dhw_tank", label: 
 S._values = [];
 S._modbus = [{ off: 43, label: "Domestic Hot Water temperature", value: 46.2, unit: "°C", concept: "dhw_tank", history: "dhw_tank" }];
 S.live = ui.liveData();
+S.descOpen.add("model:health_dhw_loss");
+let cardHtml = ui.checkupCardHtml(true);
+assert.match(cardHtml, /model:health_dhw_loss/);
+assert.match(cardHtml, /DHW tank cooling · Modbus/);
+assert.ok(cardHtml.includes(ui.t("check.dhw.waiting")));
+
+// Tank inspector renders a clean chart without cooling bands.
 S.insp = "tank";
 S.inspSig = ""; S.inspHistSig = "";
 ui.renderInspect();
-assert.equal(doc.getElementById("inspFlowDiagnosis").hidden, false);
-assert.match(doc.getElementById("inspFlowDiagnosis").innerHTML, /DHW tank cooling · Modbus/);
-assert.ok(doc.getElementById("inspFlowDiagnosis").innerHTML.includes(ui.t("check.dhw.waiting")));
+assert.doesNotMatch(doc.getElementById("inspHist").innerHTML, /vhist-dhw-band|data-dhw-source/);
 
 setStatus(
   { verdict: "ok", blocked: false, max_k_h: 2.7, windows: 4, high_windows: 3, timeline: structuredClone(circTrace) },
@@ -394,11 +399,11 @@ setStatus(
 S.status.hp = { connected: false, values: 0 };
 S.status.modbus = { enabled: true, connected: true, profile: "homehub", profile_basis: "affirmative" };
 S.status.history = { epoch: 2, rows: [], modbus_rows: [{ id: "dhw_tank", label: "Domestic Hot Water temperature" }] };
-S.inspSig = ""; S.inspHistSig = "";
-ui.renderInspect();
-assert.match(doc.getElementById("inspFlowDiagnosis").innerHTML, /Strongest tank cooling · Modbus.*2\.7 °C\/h/);
-assert.match(doc.getElementById("inspHist").innerHTML, /data-dhw-source="modbus"/);
-assert.equal((doc.getElementById("inspHist").innerHTML.match(/class="vhist-dhw-band/g) || []).length, 3);
+cardHtml = ui.checkupCardHtml(true);
+assert.match(cardHtml, /Strongest tank cooling · Modbus.*2\.7 °C\/h/);
+assert.match(cardHtml, /data-dhw-source="modbus"/);
+assert.equal((cardHtml.match(/class="vhist-dhw-band/g) || []).length, 3);
+S.descOpen.delete("model:health_dhw_loss");
 S.insp = null; S.inspSig = ""; S.inspHistSig = "";
 
 // Single-point / all-null curves have no area under curve and omit cooling bands.

@@ -63,7 +63,7 @@ Optional outdoor min/mean belongs only to each accepted population and changes n
 Tank cooling retains completed/high-rate window counts and the greatest one-hour net R5T drop as an
 observation only, without raising a project note or severity verdict; pump-active and draw-like
 windows retain separate context counts, and completed windows with rates ≥ 0.8 K/h are shown on
-the tank chart in the DHW tank inspector. Exclusions explain missing evidence, not a defect. A fresh
+the tank chart inside the **DHW tank cooling** diagnosis row. Exclusions explain missing evidence, not a defect. A fresh
 filter waits 45 minutes; software restarts carry the remaining settle. Unseen charging can still
 affect a later window.
 

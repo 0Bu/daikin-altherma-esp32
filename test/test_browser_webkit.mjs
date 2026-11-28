@@ -26,7 +26,6 @@ async function assertWebKitDashboardDiagnosis(page, server, context) {
     card: S.dashboardCard,
     open: [...S.descOpen],
     insp: S.insp,
-    inspFromDefrostNotice: S.inspFromDefrostNotice,
     hist: new Map(S.hist), pins: new Map(S.histPin), hidden: new Map(S.histHidden),
     histIdentity: S.histIdentity, histUptime: S.histUptime, histEpoch: S.histEpoch,
   }; true`);
@@ -78,15 +77,15 @@ async function assertWebKitDashboardDiagnosis(page, server, context) {
       navCount: document.querySelectorAll("#cardNav [data-card]").length,
       valueRows: document.querySelectorAll("#valueGroups .vrow, #valueGroups .vdesc").length,
       note: !!document.querySelector('button[data-defrost-inspect]'),
-      duplicate: !!document.querySelector('[data-desc="model:health_defrost"]'),
+      defrostRow: !!document.querySelector('button[data-desc="model:health_defrost"]'),
       alert: document.getElementById("gDefrostState").classList.contains("sc-defrost-alert"),
       service: document.querySelector('[data-desc="service:refrigerant"]')?.closest(".vitem")?.textContent || "",
     }))()`);
     assert.equal(observed.browserHidden, false, `${context}: #cardBrowser must be visible`);
     assert.ok(observed.navCount >= 2, `${context}: #cardNav must be populated`);
     assert.ok(observed.valueRows > 0, `${context}: #valueGroups must render diagnosis and value rows`);
-    assert.ok(observed.note && observed.alert && !observed.duplicate,
-      `${context}: WebKit presents the fresh defrost note without the old disclosure`);
+    assert.ok(observed.defrostRow && !observed.note && !observed.alert,
+      `${context}: WebKit renders the defrost diagnosis row inside Diagnosis without SVG alert styling or jump button`);
     assert.ok(observed.service.includes(await page.evaluate("t('service.help.limited')")),
       `${context}: the refrigerant service disclosure still renders its reported state`);
 
@@ -103,18 +102,21 @@ async function assertWebKitDashboardDiagnosis(page, server, context) {
       await page.nativeClick(point.x, point.y);
       await page.frame();
     };
-    await tap("button[data-defrost-inspect]");
-    await page.waitFor(`S.insp === 'defrost' && S.hist.has('defrost_state') && !S.histBusy.has('defrost_state') &&
-      !!document.querySelector("#inspHist [data-hist='defrost_state'] .defrost-on") && !S.clickHold`);
-    const { state, expectedState, rows, expectedRows } = await page.evaluate(`(() => ({
-      state: document.getElementById("inspNow").innerText,
-      expectedState: t("state.off"),
-      rows: Array.from(document.querySelectorAll("#inspRows .inspect-row"), row => row.lastElementChild.innerText),
+    const defrostBtn = 'button[data-desc="model:health_defrost"]';
+    const defrostItem = '#valueGroups .vitem:has(> button[data-desc="model:health_defrost"])';
+    const plot = `${defrostItem} [data-hist='defrost_state']`;
+    await tap(defrostBtn);
+    await page.waitFor(`S.descOpen.has('model:health_defrost') && S.hist.has('defrost_state') &&
+      !S.histBusy.has('defrost_state') && !S.clickHold`);
+    await page.evaluate("pollSchedule = window.__browserPollSchedule; pollNow(); true");
+    await page.waitFor(`!_pollBusy && !!document.querySelector(${JSON.stringify(plot + " .defrost-on")})`);
+    await page.evaluate("pollStop(); pollSchedule = () => {}; true");
+    const { rows, expectedRows } = await page.evaluate(`(() => ({
+      rows: Array.from(document.querySelectorAll(${JSON.stringify(defrostItem + " .checkup-defrost-row")}),
+        row => row.lastElementChild.innerText),
       expectedRows: [(3).toLocaleString(LANG), (15.1).toLocaleString(LANG) + " %"],
     }))()`);
-    assert.equal(state, expectedState, `${context}: the shortcut opens the current OFF state`);
-    assert.deepEqual(rows, expectedRows, `${context}: the inspector shows the two X10A measurements`);
-    const plot = "#inspHist [data-hist='defrost_state']";
+    assert.deepEqual(rows, expectedRows, `${context}: the defrost disclosure shows the two X10A measurements`);
     await tap(plot, 0.4);
     await page.waitFor("S.histPin.has('defrost_state') && !S.scrub");
     assert.ok(await page.evaluate(`(() => {
@@ -127,8 +129,8 @@ async function assertWebKitDashboardDiagnosis(page, server, context) {
         getComputedStyle(time).display === "none" && tip.getBoundingClientRect().height > 0 &&
         tip.getBoundingClientRect().top >= axis.getBoundingClientRect().bottom - 1;
     })()`), `${context}: native touch pins the active defrost readout below the scale`);
-    await tap("#inspClose");
-    await page.waitFor("!S.insp && !S.clickHold");
+    await tap(defrostBtn);
+    await page.waitFor("!S.descOpen.has('model:health_defrost') && !S.clickHold");
     assert.deepEqual(page.diagnostics, [], `${context}: WebKit full dashboard diagnosis must emit no errors`);
   } finally {
     await page.evaluate("pollStop(); pollSchedule = () => {}; true");
@@ -143,7 +145,6 @@ async function assertWebKitDashboardDiagnosis(page, server, context) {
         S.dashboardCard = saved.card;
         S.descOpen = new Set(saved.open);
         S.insp = saved.insp;
-        S.inspFromDefrostNotice = saved.inspFromDefrostNotice;
         S.hist = saved.hist;
         S.histPin = saved.pins;
         S.histHidden = saved.hidden;

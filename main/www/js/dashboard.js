@@ -173,10 +173,8 @@ function renderCards(hold = true) {
   // Rows catch up when scrubEnd resumes rendering.
   if (S.scrub || (hold && S.clickHold)) return;
   // The opt-in controls the entire diagnosis card and its navigation entry. Its 24-hour rows
-  // follow the active diagnostics source (X10A or Modbus). Flow observations live in the Flow
-  // inspector, DHW tank cooling lives in the Tank inspector, and electric heater observations live
-  // in the BUH and BSH inspectors. Passive refrigerant observations can remain visible independently
-  // of the summary.
+  // follow the active diagnostics source (X10A or Modbus). Passive refrigerant observations and
+  // performance factor remain visible inside the same card.
   const checkupSourceReady = checkupSourceReadyFor();
   let checkup = "";
   if (S.status?.diagnostics?.enabled === true) {
@@ -200,9 +198,7 @@ function recoverOpenHistory() {
   if (S.scrub || S.clickHold || S.histBusy.size) return;
   const dashboard = S.stage === "dashboard";
   const inspector = dashboard && S.insp && INSPECT[S.insp];
-  if (inspector && renderInspectHist(inspector, S.live ? inspCurRow(inspector) : null, "refresh",
-    S.insp === "flow" ? checkupFlowReport() : null,
-    S.insp === "tank" ? checkupDhwReport() : null))
+  if (inspector && renderInspectHist(inspector, S.live ? inspCurRow(inspector) : null, "refresh"))
     return;
   const host = globalThis.document?.getElementById(dashboard ? "valueGroups" : "settingsCards");
   const rows = dashboard ? ".vgroup:not([hidden]) .vitem.open [data-trend]" : ".vitem.open [data-trend]";
@@ -1023,7 +1019,7 @@ function statusCardsHtml() {
 // of the same judgement, which is precisely how lwt_select's rule came to be re-opened by a looser
 // copy of itself. The browser's job is words and colour.
 //
-// Inventory of visible diagnoses in firmware order. Pressure is presented in its schematic inspector.
+// Inventory of visible diagnoses in firmware order.
 const CHECKUP_ROW = {
   fault:    "check.fault",
   dhw_loss: "check.dhw_loss",
@@ -2139,15 +2135,17 @@ function checkupHydronicKnown(h) {
     h.last_evidence_unix_s <= 8640000000000;
 }
 
-function checkupFlowReport() {
-  if (S.status?.diagnostics?.enabled !== true || S.otaCached || S.transportUnavailable === "status")
-    return null;
-  const health = S.status.health;
-  if (health?.persist === "unknown" || !Array.isArray(health?.checks)) return null;
-  const reported = health.checks.find(c => c?.id === "flow");
+function checkupFlowReport(checkOverride = null, reportOverride = null) {
+  if (!checkOverride) {
+    if (S.status?.diagnostics?.enabled !== true || S.otaCached || S.transportUnavailable === "status")
+      return null;
+  }
+  const health = reportOverride || S.status?.health;
+  if (health?.persist === "unknown" || (!checkOverride && !Array.isArray(health?.checks))) return null;
+  const reported = checkOverride || health.checks.find(c => c?.id === "flow");
   if (!reported) return null;
   // The selected minimum has its own source. The older fields belong to the active checkup.
-  const activeSource = health.source || S.status.diagnostics.effective_source || "x10a";
+  const activeSource = health?.source || S.status?.diagnostics?.effective_source || "x10a";
   const heating = reported.hydronic;
   const selected = reported.heating_minimum;
   const hasSelected = Object.prototype.hasOwnProperty.call(reported, "heating_minimum");
@@ -2234,8 +2232,8 @@ function checkupWaterAgreementHtml(agreement) {
     `<p>${esc(ameta[2])}</p>`;
 }
 
-function inspectDiagnosisResultHtml(label, value) {
-  return `<div class="inspect-diagnosis-result"><span>${esc(label)}</span>` +
+function checkupDiagnosisResultHtml(label, value) {
+  return `<div class="checkup-diagnosis-result"><span>${esc(label)}</span>` +
     `<strong class="num">${esc(value)}</strong></div>`;
 }
 
@@ -2243,7 +2241,7 @@ function checkupFlowBriefHtml({ source, minimum, locationsMissing, unsupported, 
   const name = source === "modbus" ? "Modbus" : "X10A";
   const head = minimum === null
     ? `<p>${esc(t(unsupported ? "check.flow.unavailable" : "check.flow.waiting"))}</p>`
-    : inspectDiagnosisResultHtml(`${t("check.flow.lowest")} · ${name}`, `${histFmt1(minimum)} l/min`) +
+    : checkupDiagnosisResultHtml(`${t("check.flow.lowest")} · ${name}`, `${histFmt1(minimum)} l/min`) +
       `<p>${esc(t("check.flow.runup"))}</p>` +
       (locationsMissing ? `<p>${esc(t("check.flow.locations_missing"))}</p>` : "");
   return head + checkupWaterAgreementHtml(agreement);
@@ -2258,14 +2256,16 @@ const HEATER_CONTEXT_CATEGORIES = [
   "cold_outdoor", "mild_outdoor", "compressor_off", "quiet_mild_heating",
 ];
 
-function checkupHeaterReport(which) {
+function checkupHeaterReport(which, checkOverride = null, reportOverride = null) {
   if (which !== "buh" && which !== "bsh") return null;
-  if (S.status?.diagnostics?.enabled !== true || S.otaCached || S.transportUnavailable === "status")
-    return null;
-  const health = S.status.health;
-  if (health?.persist === "unknown" || !Array.isArray(health?.checks)) return null;
-  const c = health.checks.find(x => x?.id === "heater");
-  const source = health.source || S.status.diagnostics.effective_source || "x10a";
+  if (!checkOverride) {
+    if (S.status?.diagnostics?.enabled !== true || S.otaCached || S.transportUnavailable === "status")
+      return null;
+  }
+  const health = reportOverride || S.status?.health;
+  if (health?.persist === "unknown" || (!checkOverride && !Array.isArray(health?.checks))) return null;
+  const c = checkOverride || health.checks.find(x => x?.id === "heater");
+  const source = health?.source || S.status?.diagnostics?.effective_source || "x10a";
   if (!c || (source !== "x10a" && source !== "modbus")) return null;
 
   const seconds = c[`${which}_s`];
@@ -2347,7 +2347,7 @@ function checkupHeaterBriefHtml(heater) {
       (notes.length ? `<p>${esc(notes.join(" "))}</p>` : "");
   }
   const head = heater.runtimeText !== null
-    ? inspectDiagnosisResultHtml(`${t("check.heater_insp.runtime")} · ${sourceLabel}`, heater.runtimeText)
+    ? checkupDiagnosisResultHtml(`${t("check.heater_insp.runtime")} · ${sourceLabel}`, heater.runtimeText)
     : "";
   const catLabels = t("check.heater_context.categories").split("|");
   const activeListText = heater.activeContexts.map(item => {
@@ -2427,22 +2427,24 @@ function checkupDhwTimeline(c) {
   return trace;
 }
 
-function checkupDhwReport() {
-  if (S.status?.diagnostics?.enabled !== true || S.otaCached || S.transportUnavailable === "status")
-    return null;
-  const health = S.status.health;
-  if (health?.persist === "unknown" || !Array.isArray(health?.checks)) return null;
-  const c = health.checks.find(c => c?.id === "dhw_loss");
-  const source = health.source || S.status.diagnostics.effective_source || "x10a";
+function checkupDhwReport(checkOverride = null, reportOverride = null) {
+  if (!checkOverride) {
+    if (S.status?.diagnostics?.enabled !== true || S.otaCached || S.transportUnavailable === "status")
+      return null;
+  }
+  const health = reportOverride || S.status?.health;
+  if (health?.persist === "unknown" || (!checkOverride && !Array.isArray(health?.checks))) return null;
+  const c = checkOverride || health.checks.find(c => c?.id === "dhw_loss");
+  const source = health?.source || S.status?.diagnostics?.effective_source || "x10a";
   if (!c || (source !== "x10a" && source !== "modbus")) return null;
   const hasRate = checkupDhwHasRate(c);
   const maxRate = hasRate ? c.max_k_h : null;
   const timeline = checkupDhwTimeline(c);
   const blocked = c.blocked === true;
   const unsupported = c.verdict === "unavailable";
-  const stale = health.source_fresh === false || c.reason === "source_stale" ||
+  const stale = health?.source_fresh === false || c.reason === "source_stale" ||
     (timeline ? !timeline.live : false);
-  const circ = S.status.circulation_source;
+  const circ = S.status?.circulation_source;
   const nonNegInt = n => Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
   return {
     source, maxRate, timeline, blocked, unsupported, stale,
@@ -2483,20 +2485,72 @@ function checkupDhwBriefHtml(dhw, hasVisibleBands) {
       }
       summary = `<p>${esc(line)}</p>`;
     }
-    return inspectDiagnosisResultHtml(`${t("check.dhw.maximum")} · ${sourceLabel}`, `${checkupFmt1(dhw.maxRate)} °C/h`) +
+    return checkupDiagnosisResultHtml(`${t("check.dhw.maximum")} · ${sourceLabel}`, `${checkupFmt1(dhw.maxRate)} °C/h`) +
       summary +
       (dhw.maxRate >= 0.8 && !hasVisibleBands ? `<p>${esc(t("check.dhw.locations_missing"))}</p>` : "") +
       (dhw.stale ? `<p>${esc(t("check.dhw.stale"))}</p>` : "");
   }
   if (dhw.blocked) {
-    return inspectDiagnosisResultHtml(`${t("check.dhw_loss")} · ${sourceLabel}`, "—") +
+    return checkupDiagnosisResultHtml(`${t("check.dhw_loss")} · ${sourceLabel}`, "—") +
       `<p>${esc(t("check.dhw.no_window"))}</p>`;
   }
   if (dhw.unsupported) {
-    return inspectDiagnosisResultHtml(`${t("check.dhw_loss")} · ${sourceLabel}`, t("check.status.unavailable"));
+    return checkupDiagnosisResultHtml(`${t("check.dhw_loss")} · ${sourceLabel}`, t("check.status.unavailable"));
   }
-  return inspectDiagnosisResultHtml(`${t("check.dhw_loss")} · ${sourceLabel}`, t("check.status.collecting")) +
+  return checkupDiagnosisResultHtml(`${t("check.dhw_loss")} · ${sourceLabel}`, t("check.status.collecting")) +
     `<p>${esc(t("check.dhw.waiting"))}</p>`;
+}
+
+function pressureDiagnosis(d = S.live, checkOverride = null, reportOverride = null) {
+  const settings = S.status?.diagnostics;
+  const report = reportOverride || S.status?.health;
+  const source = report?.source || settings?.effective_source || settings?.source || "x10a";
+  if (!checkOverride) {
+    if (S.otaCached || S.transportUnavailable === "status" || settings?.enabled !== true ||
+        settings.effective_source === "modbus" || source !== "x10a" ||
+        report?.persist === "unknown" || !Array.isArray(report?.checks)) return null;
+  } else {
+    if (settings?.effective_source === "modbus" || source !== "x10a" || report?.persist === "unknown")
+      return null;
+  }
+  const check = checkOverride || report.checks.find(c => c.id === "pressure");
+  if (!check || !["ok", "collecting", "info", "warn"].includes(check.verdict)) return null;
+
+  const fresh = report?.source_fresh !== false && check.reason !== "source_stale";
+  const current = fresh && Number.isFinite(check.current_bar) && Number.isFinite(d?.wp) &&
+    !d.mbFields?.has("wp") && !histX10aDown() ? d.wp : null;
+  const bar = check.min_bar;
+  const critical = check.verdict === "warn" && check.confirmed_critical === true && bar <= PRESSURE_CRIT_BAR;
+  const low = check.verdict === "info" && check.confirmed_low === true &&
+    bar > PRESSURE_CRIT_BAR && bar <= PRESSURE_LOW_BAR;
+  const at = check.min_unix_s;
+  const time = Number.isSafeInteger(at) && at > 0 && at <= 0xffffffff ? at : null;
+  const finding = Number.isFinite(bar) && bar >= 0 && (critical || low) ? { bar, at: time, critical } : null;
+  return { finding, current, pending: !finding?.critical && current !== null && current <= PRESSURE_CRIT_BAR,
+           assessed: fresh && check.verdict === "ok" };
+}
+
+function pressureFindingHtml(pressure) {
+  const finding = pressure?.finding;
+  if (!finding) {
+    const state = !pressure ? "check.pressure.unavailable" : pressure.pending ? "check.pressure.pending"
+      : pressure.assessed ? "check.pressure.clear" : "check.detail.collecting_unknown";
+    return `<p>${esc(t(state))}</p>`;
+  }
+  const band = t(finding.critical ? "check.detail.pressure.warn" : "check.detail.pressure.info");
+  const time = finding.at === null ? "" :
+    new Date(finding.at * 1000).toLocaleString(LANG, { dateStyle: "short", timeStyle: "short" });
+  return checkupDiagnosisResultHtml(`${t("check.pressure.finding")} · X10A`, `${histFmt1(finding.bar)}\u00a0bar`) +
+    `<p>${esc([band, time].filter(Boolean).join(" · "))}</p>`;
+}
+
+function pressureExplanationHtml(pressure) {
+  if (!pressure) return "";
+  const finding = pressure.finding;
+  const threshold = finding?.critical ? PRESSURE_CRIT_BAR : PRESSURE_LOW_BAR;
+  const rules = finding ? t("check.pressure.sustained", `${histFmt1(threshold)}\u00a0bar`)
+    : modelDescriptionCopy("health_pressure")?.[1] || MODEL_DESCRIPTIONS.health_pressure.normal;
+  return `<div class="vdesc-n">${esc(`X10A · ${t("check.pressure.rules")}`)}</div><p>${esc(rules)}</p>`;
 }
 
 // Fault copy follows the unit’s reported class. A remembered message does not establish
@@ -2573,11 +2627,133 @@ function checkupRetriesDetailHtml(c, report = {}) {
     `<p class="vdesc-p checkup-retries-boundary">${esc(what)}</p></div>`;
 }
 
+function checkupPeriodStaleHtml(c, report) {
+  const isModbus = report?.source === "modbus";
+  const statusKey = checkupStatusKey(c);
+  const notes = [];
+  if (Number.isFinite(report?.span_s))
+    notes.push(`${t("check.detail.period_label")} ${checkupDuration(report.span_s)}`);
+  if (statusKey === "collecting" && !(c.required_s > 0))
+    notes.push(t("check.detail.collecting_unknown"));
+  if (c.reason === "source_stale")
+    notes.push(t(isModbus ? "check.detail.source_stale_modbus" : "check.detail.source_stale"));
+  if ((report?.source_fresh === false || c.reason === "source_stale") && Number.isFinite(report?.source_age_s))
+    notes.push(`${t("check.detail.age_label")} ${dwellDuration(report.source_age_s)}.`);
+  if (report?.source_fresh === false && c.reason !== "source_stale")
+    notes.push(t(isModbus ? "check.detail.source_stale_modbus" : "check.detail.source_stale"));
+  return notes.length ? descParaHtml(esc(notes.join(" · "))) : "";
+}
+
+function checkupDhwDetailHtml(c, fullSpan, report) {
+  const dhw = checkupDhwReport(c, report);
+  const dhwView = dhw && S.hist ? historyView("dhw_tank", dhw.source) : null;
+  const hasDhwBands = dhw && dhwView ? dhwCoolingBands(dhwView, dhw).length > 0 : false;
+  if (!dhw || !dhw.timeline?.windows?.some(w => w.rate_k_h >= 0.8) ||
+      (S.dhwCoolSelection && (S.dhwCoolSelection.source !== dhw.source ||
+                              S.dhwCoolSelection.epoch !== dhw.timeline.epoch)))
+    S.dhwCoolSelection = null;
+  const description = MODEL_DESCRIPTIONS.health_dhw_loss;
+  const copy = modelDescriptionCopy("health_dhw_loss");
+  const base = LANG === "de" && description.de ? description.de : description;
+  const normal = copy ? copy[1] : base.normal;
+  const brief = dhw ? `<div class="checkup-diagnosis-brief">${checkupDhwBriefHtml(dhw, hasDhwBands)}</div>` : "";
+  return brief + checkupPeriodStaleHtml(c, report) + descNoteHtml(t("normal.label"), normal);
+}
+
+function checkupFlowDetailHtml(c, fullSpan, report) {
+  const flow = checkupFlowReport(c, report);
+  if (!flow || flow.minimum === null || (S.flowMinSelection &&
+      (S.flowMinSelection.source !== flow.source || S.flowMinSelection.minimum !== flow.minimum)))
+    S.flowMinSelection = null;
+  return (flow ? `<div class="checkup-diagnosis-brief">${checkupFlowBriefHtml(flow)}</div>` : "") +
+    checkupPeriodStaleHtml(c, report) +
+    descParaHtml(esc(t("check.flow.explain"))) +
+    descNoteHtml(t("normal.label"), t("check.flow.assessment"));
+}
+
+function checkupPressureDetailHtml(c, fullSpan, report) {
+  const pressure = pressureDiagnosis(S.live, c, report);
+  const description = MODEL_DESCRIPTIONS.health_pressure;
+  const copy = modelDescriptionCopy("health_pressure");
+  const base = LANG === "de" && description.de ? description.de : description;
+  const normal = copy ? copy[1] : base.normal;
+  const stale = (report?.source_fresh === false || c.reason === "source_stale")
+    ? descParaHtml(esc(t("check.detail.source_stale") +
+        (Number.isFinite(report?.source_age_s) ? ` ${t("check.detail.age_label")} ${dwellDuration(report.source_age_s)}.` : "")))
+    : "";
+  const explanation = pressure ? `<div class="checkup-diagnosis-brief">${pressureExplanationHtml(pressure)}</div>`
+    : descNoteHtml(t("normal.label"), normal);
+  return `<div class="checkup-diagnosis-brief">${pressureFindingHtml(pressure)}</div>` + stale + explanation;
+}
+
+function checkupHeaterDetailHtml(c, fullSpan, report) {
+  const buh = checkupHeaterReport("buh", c, report);
+  const bsh = checkupHeaterReport("bsh", c, report);
+  const hasInspect = typeof inspTitleText === "function" && typeof INSPECT !== "undefined";
+  const buhTitle = hasInspect ? inspTitleText(INSPECT.buh, null) : "BUH";
+  const bshTitle = hasInspect ? inspTitleText(INSPECT.bsh, null) : "BSH";
+  const blocks = [
+    [buhTitle, checkupHeaterBriefHtml(buh)],
+    [bshTitle, checkupHeaterBriefHtml(bsh)],
+  ].filter(([, html]) => html)
+   .map(([title, html]) =>
+     `<section class="checkup-heater-block"><div class="checkup-heater-title">${esc(title)}</div>${html}</section>`)
+   .join("");
+  const description = MODEL_DESCRIPTIONS.health_heater;
+  const copy = modelDescriptionCopy("health_heater");
+  const base = LANG === "de" && description.de ? description.de : description;
+  const normal = copy ? copy[1] : base.normal;
+  return (blocks ? `<div class="checkup-diagnosis-brief">${blocks}</div>` : "") +
+    descNoteHtml(t("normal.label"), normal);
+}
+
+function checkupDefrostDetailHtml(c, fullSpan, report) {
+  const fresh = report?.source_fresh !== false && c.reason !== "source_stale";
+  let rows = "";
+  if (c.verdict !== "unavailable" && fresh) {
+    const count = Number.isInteger(c.count) && c.count >= 0 ? c.count.toLocaleString(LANG) : "";
+    const share = checkupDefrostShare(c);
+    if (count || share) {
+      rows = `<div class="checkup-diagnosis-brief">` +
+        [["check.defrost.starts_label", count], ["check.defrost.share", share]]
+          .map(([key, value]) => `<div class="checkup-defrost-row"><span>${esc(t(key))}</span><span>${esc(value || "—")}</span></div>`)
+          .join("") + `</div>`;
+    }
+  }
+  const statusKey = checkupStatusKey(c);
+  const notice = statusKey === "info" ? `${t("check.defrost.notice")}. ` : "";
+  let detail;
+  if (statusKey === "collecting") {
+    detail = c.required_s > 0
+      ? t("check.detail.collecting", checkupDuration(c.observed_s), checkupDuration(c.required_s))
+      : t("check.detail.collecting_unknown");
+  } else {
+    detail = notice + t(checkupDetailKey(c, statusKey));
+  }
+  if (c.reason === "source_stale") detail += ` ${t("check.detail.source_stale")}`;
+  if ((report?.source_fresh === false || c.reason === "source_stale") && Number.isFinite(report?.source_age_s))
+    detail += ` ${t("check.detail.age_label")} ${dwellDuration(report.source_age_s)}.`;
+  if (report?.source_fresh === false && c.reason !== "source_stale")
+    detail += ` ${t("check.detail.source_stale")}`;
+  if (statusKey === "collecting" && Number(c.required_s) > Number(c.observed_s))
+    detail += ` ${t("check.detail.coverage_missing", Math.ceil(c.required_s - c.observed_s).toLocaleString(LANG))}`;
+  const period = Number.isFinite(report?.span_s)
+    ? descParaHtml(`<span class="vdesc-n">${esc(checkupMetricValue(c) || checkupStatusText(c))}</span> · ` +
+      `${esc(`${t("check.detail.period_label")} ${checkupDuration(report.span_s)}`)}`)
+    : "";
+  return rows + period + descParaHtml(esc(detail)) + descNoteHtml(t("normal.label"), t("check.defrost.normal"));
+}
+
 const checkupFmt1 = (n) => n.toLocaleString(LANG, { maximumFractionDigits: 1 });
 function checkupDetailHtml(c, fullSpan = c.full_span === true, report = {}) {
   if (c.id === "fault") return checkupFaultDetailHtml(c, report);
   if (c.id === "cycling") return checkupCyclingDetailHtml(c, report);
   if (c.id === "retries") return checkupRetriesDetailHtml(c, report);
+  if (c.id === "dhw_loss") return checkupDhwDetailHtml(c, fullSpan, report);
+  if (c.id === "flow") return checkupFlowDetailHtml(c, fullSpan, report);
+  if (c.id === "pressure") return checkupPressureDetailHtml(c, fullSpan, report);
+  if (c.id === "heater") return checkupHeaterDetailHtml(c, fullSpan, report);
+  if (c.id === "defrost") return checkupDefrostDetailHtml(c, fullSpan, report);
   return checkupGenericDetailHtml(c, fullSpan, report);
 }
 function checkupGenericDetailHtml(c, fullSpan, report) {
@@ -2642,23 +2818,6 @@ function checkupDefrostCheck(status) {
   return Array.isArray(report?.checks) ? report.checks.find(check => check.id === "defrost") : null;
 }
 
-function checkupFreshDefrostCheck(status, statusStale = false) {
-  const c = checkupDefrostCheck(status);
-  return c && !statusStale && status.health.source_fresh !== false && c.reason !== "source_stale" ? c : null;
-}
-
-function checkupDefrostInspectorRows(status, statusStale = false) {
-  const c = checkupFreshDefrostCheck(status, statusStale);
-  if (!c || c.verdict === "unavailable") return "";
-
-  const count = Number.isInteger(c.count) && c.count >= 0 ? c.count.toLocaleString(LANG) : "";
-  const share = checkupDefrostShare(c);
-  if (!count && !share) return "";
-  return [["check.defrost.starts_label", count], ["check.defrost.share", share]]
-    .map(([key, value]) => `<div class="inspect-row"><span>${esc(t(key))}</span><span>${esc(value || "—")}</span></div>`)
-    .join("");
-}
-
 function checkupHeaterRuntime(seconds, minutes) {
   if (seconds != null) {
     return Number.isFinite(seconds) && seconds >= 0 ? checkupDuration(seconds) : "";
@@ -2669,6 +2828,18 @@ function checkupHeaterRuntime(seconds, minutes) {
   return "";
 }
 
+function checkupHeaterValue(c, source = S.status?.health?.source || S.status?.diagnostics?.effective_source || "x10a") {
+  if (!c || c.verdict === "unavailable") return "";
+  const parts = [];
+  if (source !== "modbus") {
+    const buh = checkupHeaterRuntime(c.buh_s, c.buh_min);
+    if (buh) parts.push(`BUH ${buh}`);
+  }
+  const bsh = checkupHeaterRuntime(c.bsh_s, c.bsh_min);
+  if (bsh) parts.push(`BSH ${bsh}`);
+  return parts.join(" · ");
+}
+
 function checkupCyclingCountPrefix(n) {
   return n > 0 ? "≥" : "";
 }
@@ -2676,7 +2847,7 @@ function checkupCyclingCountPrefix(n) {
 // One row's value text. Every branch that has no number says so with a dash — a check that could not
 // be evaluated must never print a plausible zero (DESIGN.md's "an idle plant with no readings, not a
 // stale one", applied to a count).
-function checkupMetricValue(c) {
+function checkupMetricValue(c, report = S.status?.health) {
   const v = c.verdict;
   if (v === "unavailable") return "";
   switch (c.id) {
@@ -2689,11 +2860,35 @@ function checkupMetricValue(c) {
       }
       if (c.active == null) return t("check.fault_unknown");
       return t("check.fault_none");
+    case "dhw_loss":
+      if (c.blocked === true) return "";
+      return checkupDhwHasRate(c) ? `${checkupFmt1(c.max_k_h)} °C/h` : "";
     case "cycling":
       return Number.isInteger(c.starts) && c.starts >= 0
         ? checkupCyclingCountPrefix(c.starts) + t("check.starts", c.starts) : "";
-    case "flow":
+    case "defrost": {
+      if (v === "collecting") return "";
+      const share = checkupDefrostShare(c);
+      if (share) return share;
+      return Number.isInteger(c.count) && c.count >= 0 ? c.count.toLocaleString(LANG) : "";
+    }
+    case "pressure": {
+      if (v === "warn" && Number.isFinite(c.min_bar))
+        return `${t("check.detail.pressure.warn")} · ${checkupFmt1(c.min_bar)} bar`;
+      if (v === "info" && Number.isFinite(c.min_bar))
+        return `${t("check.detail.pressure.info")} · ${checkupFmt1(c.min_bar)} bar`;
+      const shown = Number.isFinite(c.current_bar) ? c.current_bar : c.min_bar;
+      return v === "ok" && Number.isFinite(shown) ? `${checkupFmt1(shown)} bar` : "";
+    }
+    case "flow": {
+      const flow = checkupFlowReport(c, report);
+      if (flow?.minimum != null) return `${histFmt1(flow.minimum)} l/min`;
       return !Number.isFinite(c.min_l_min) ? "" : `${checkupFmt1(c.min_l_min)} l/min`;
+    }
+    case "heater": {
+      const source = report?.source || S.status?.diagnostics?.effective_source || "x10a";
+      return checkupHeaterValue(c, source);
+    }
     case "retries":  return c.seen == null ? "" : c.seen ? t("check.retry_seen") : t("check.retry_none");
   }
   return "";
@@ -2715,17 +2910,39 @@ function checkupFaultRow(c) {
   return { text: checkupMetricValue(c) || checkupStatusText(c), aria: "" };
 }
 
-function checkupValue(c) {
+function checkupValue(c, report = S.status?.health) {
   const st = checkupStatusText(c);
   if (c?.id === "fault") return checkupFaultRow(c).text;
   if (!c || c.verdict === "unavailable") return st;
+  if (c.id === "dhw_loss" && c.blocked === true) return "—";
   if (c.id === "cycling")
     return Number.isFinite(c.starts) && c.starts >= 0
       ? checkupCyclingCountPrefix(c.starts) + c.starts.toLocaleString(LANG) : st;
-  return checkupMetricValue(c) || st;
+  return checkupMetricValue(c, report) || st;
 }
 
-const MODBUS_HIDDEN_CHECKS = new Set(["defrost", "retries"]);
+function checkupRowHistoryHtml(descKey, id, unit, label) {
+  if (descKey === "model:health_dhw_loss") {
+    const dhw = checkupDhwReport();
+    return histHtml("dhw_tank", "°C", label, "", false, null, { dhw });
+  }
+  if (descKey === "model:health_defrost") {
+    return checkupDefrostCheck(S.status) ? histHtml("defrost_state", "", label, "x10a") : "";
+  }
+  if (descKey === "model:health_pressure") {
+    const pressure = pressureDiagnosis();
+    return histHtml("water_pressure", "bar", label, "x10a", true, null,
+      { pressureDiagnosis: true, finding: pressure?.finding,
+        findingExplanation: pressureExplanationHtml(pressure) });
+  }
+  if (descKey === "model:health_flow") {
+    const flow = checkupFlowReport();
+    return histHtml("flow", "l/min", label, "", false, flow);
+  }
+  return histHtml(id, unit, label);
+}
+
+const MODBUS_HIDDEN_CHECKS = new Set(["defrost", "pressure", "retries"]);
 function checkupCardHtml(includeHealth = true) {
   const h = S.status?.health;
   const source = h?.source || S.status?.diagnostics?.effective_source || "x10a";
@@ -2737,34 +2954,43 @@ function checkupCardHtml(includeHealth = true) {
                   : t("card.checkup");
   let healthRows = "";
   const unreadable = includeHealth && h?.persist === "unknown";
-  const defrost = includeHealth && checkupFreshDefrostCheck(S.status,
-    S.otaCached || S.transportUnavailable === "status");
   const visibleChecks = includeHealth && Array.isArray(h?.checks)
-    ? h.checks.filter(c => Object.hasOwn(CHECKUP_ROW, c.id) && c.id !== "flow" && c.id !== "pressure" &&
-                          c.id !== "dhw_loss" && c.id !== "heater" &&
-                          (c.id !== "defrost" || c === defrost) &&
-                          !(isModbus && MODBUS_HIDDEN_CHECKS.has(c.id)))
+    ? h.checks.filter(c => Object.hasOwn(CHECKUP_ROW, c.id) &&
+                          !(isModbus && (MODBUS_HIDDEN_CHECKS.has(c.id) ||
+                                         (c.id === "flow" && c.verdict === "unavailable"))))
     : [];
   if (unreadable) healthRows = `<span class="empty">${esc(t("sys.nodata"))}</span>`;
   if (!unreadable && visibleChecks.length) {
     for (const c of visibleChecks) {
       const key = CHECKUP_ROW[c.id];
-      if (c.id === "defrost") {
-        if (c.verdict === "info") {
-          healthRows += `<button type="button" class="vrow vrow-btn" data-defrost-inspect aria-controls="inspect">` +
-            `<span class="vrow-label">${esc(t(key))}</span>` +
-            `<span class="vrow-end"><span class="vrow-val warn">${esc(checkupStatusText(c))}</span>` +
-            `<span class="vrow-chev" aria-hidden="true">›</span></span></button>`;
-        }
-        continue;
-      }
       const tone = CHECKUP_TONE[checkupStatusKey(c)] || "";
-      const rowVal = c.id === "fault" ? checkupFaultRow(c) : { text: checkupValue(c), aria: "" };
+      const rowVal = c.id === "fault" ? checkupFaultRow(c) : { text: checkupValue(c, h), aria: "" };
       const detail = checkupDetailHtml(c, h.full_span === true, h);
+      let trendId = "", histUnit = "";
+      if (c.verdict !== "unavailable") {
+        if (c.id === "dhw_loss" && (hasHist("dhw_tank") || hasModbusHist("dhw_tank"))) {
+          trendId = "dhw_tank"; histUnit = "°C";
+        } else if (c.id === "defrost" && hasHist("defrost_state") && checkupDefrostCheck(S.status)) {
+          trendId = "defrost_state";
+        } else if (c.id === "pressure" && hasHist("water_pressure")) {
+          trendId = "water_pressure"; histUnit = "bar";
+        } else if (c.id === "flow" && (hasHist("flow") || hasModbusHist("flow")) &&
+                   !checkupFlowReport(c, h)?.unsupported) {
+          trendId = "flow"; histUnit = "l/min";
+        }
+      }
+      const descKey = `model:health_${c.id}`;
       healthRows += modelDescRow(`health_${c.id}`, t(key), rowVal.text,
                                  { cls: `checkup-val${tone ? ` ${tone}` : ""}`,
                                    ariaValue: rowVal.aria,
-                                   bodyHtml: detail });
+                                   bodyHtml: detail,
+                                   trendId,
+                                   histUnit,
+                                   paused: trendId ? ("diagnosis" !== S.dashboardCard) : undefined,
+                                   renderHistory: trendId
+                                     ? (id, u, lbl) => checkupRowHistoryHtml(descKey, id, u, lbl)
+                                     : undefined,
+                                   chartFirst: !!trendId });
     }
   }
   // These rows remain independent of /status.health.

@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-// Exercise the firmware's assembled/minified page in the Tank inspector (#schem [data-insp="tank"]).
+// Exercise the firmware's assembled/minified page in the Diagnosis card's DHW cooling row
+// (`model:health_dhw_loss`), and verify the Tank schematic inspector (`#schem [data-insp="tank"]`) stays clean.
 // Fixtures enter through real /status, /values, and /history requests; no chart HTML is injected.
 const TANK_HIT = '#schem [data-insp="tank"]';
-const DIAG_BRIEF = "#inspFlowDiagnosis";
-const HIST_HOST = "#inspHist";
+const DHW_BTN = '#valueGroups button[data-desc="model:health_dhw_loss"]';
+const DHW_ROW = '#valueGroups .vitem:has(> button[data-desc="model:health_dhw_loss"])';
+const DHW_BODY = `${DHW_ROW} .vdesc-body`;
+const DIAG_BRIEF = `${DHW_ROW} .checkup-diagnosis-brief`;
+const HIST_HOST = `${DHW_ROW} [data-chart]`;
 const PLOT = `${HIST_HOST} [data-hist=dhw_tank]`;
 const BANDS = `${HIST_HOST} .vhist-dhw-band`;
 const LEGEND_SHOW = `${HIST_HOST} button[data-dhw-cool-show]`;
@@ -21,6 +25,8 @@ const evaluate = (page, fn, arg) => page.evaluate(`(${fn})(${JSON.stringify(arg)
 async function settle(page) {
   await page.waitFor(`!S.clickHold && !_pollBusy && !S.histBusy.size &&
     document.getElementById("inspect").getAnimations({subtree: true})
+      .every(a => !(a instanceof CSSTransition) || a.playState !== "running") &&
+    document.getElementById("valueGroups").getAnimations({subtree: true})
       .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
   await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
 }
@@ -85,13 +91,19 @@ function makeHistories(bootId, epoch, t0, offset = 0) {
 }
 
 async function assertLayout(page, context) {
-  const result = await evaluate(page, () => {
-    const card = document.getElementById("inspCard"), outside = [], clipped = [], unnamed = [];
+  const result = await evaluate(page, (sel) => {
+    const card = document.querySelector(sel), outside = [], clipped = [], unnamed = [];
     const shown = node => {
       if (node.closest("[hidden]")) return false;
       const r = node.getBoundingClientRect(), s = getComputedStyle(node);
       return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility === "visible";
     };
+    if (!card || !shown(card)) {
+      return {
+        present: false, outside, clipped, unnamed,
+        lang: document.documentElement.lang, overflow: 0, fits: false, text: "",
+      };
+    }
     for (const node of [card, ...card.querySelectorAll("*")]) {
       if (!shown(node)) continue;
       const r = node.getBoundingClientRect(), s = getComputedStyle(node);
@@ -105,14 +117,16 @@ async function assertLayout(page, context) {
       }
     }
     return {
+      present: true,
       outside, clipped, unnamed,
       lang: document.documentElement.lang,
       overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth,
       fits: card.scrollWidth <= card.clientWidth + 1,
       text: card.textContent,
     };
-  });
-  assert.ok(result.overflow <= 1 && result.fits, `${context}: tank inspector must fit without horizontal overflow`);
+  }, DHW_BODY);
+  assert.ok(result.present, `${context}: DHW diagnosis body must be visible`);
+  assert.ok(result.overflow <= 1 && result.fits, `${context}: DHW diagnosis panel must fit without horizontal overflow`);
   assert.deepEqual(result.outside, [], `${context}: no offscreen controls or copy`);
   assert.deepEqual(result.clipped, [], `${context}: no clipped controls or copy`);
   assert.deepEqual(result.unnamed, [], `${context}: controls must have accessible names`);
@@ -125,20 +139,20 @@ async function capture(page, context) {
   const directory = process.env.DAIKIN_BROWSER_EVIDENCE_DIR;
   if (!directory) return;
   assert.ok(path.isAbsolute(directory), "DHW evidence directory must be absolute");
-  const original = await evaluate(page, () => ({
+  const original = await evaluate(page, (sel) => ({
     width: innerWidth, height: innerHeight,
-    cardHeight: document.getElementById("inspCard").getBoundingClientRect().height,
-  }));
+    cardHeight: document.querySelector(sel)?.getBoundingClientRect().height || 0,
+  }), DHW_ROW);
   const expanded = typeof page.viewport === "function" && original.cardHeight + 240 > original.height;
   try {
     if (expanded) await page.viewport(original.width, Math.ceil(original.cardHeight + 240));
-    const { clip, scroll } = await evaluate(page, async () => {
-      const node = document.getElementById("inspCard");
+    const { clip, scroll } = await evaluate(page, async (sel) => {
+      const node = document.querySelector(sel);
       node.scrollIntoView({ block: "center", behavior: "instant" });
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const r = node.getBoundingClientRect();
       return { clip: { x: r.left, y: r.top, width: r.width, height: r.height }, scroll: { x: scrollX, y: scrollY } };
-    });
+    }, DHW_ROW);
     const image = page.screenshotClip ? await page.screenshotClip(clip) : Buffer.from((await page.send(
       "Page.captureScreenshot", { format: "png", captureBeyondViewport: true,
         clip: { ...clip, x: clip.x + scroll.x, y: clip.y + scroll.y, scale: 1 } })).data, "base64");
@@ -239,20 +253,31 @@ export async function assertDhwTimeline(page, server, context, { locales = false
     })()`);
     await publish();
 
-    // 1. Verify model:health_dhw_loss is NOT rendered in the Diagnosis card (#valueGroups).
-    assert.equal(await page.evaluate('Boolean(document.querySelector(\'#valueGroups button[data-desc="model:health_dhw_loss"]\'))'), false,
-      `${context}: Diagnosis card must not render button[data-desc="model:health_dhw_loss"]`);
-
-    // 2. Open the DHW tank / thermal store schematic target.
+    // 1. Verify model:health_dhw_loss IS rendered in the Diagnosis card (#valueGroups) and Tank inspector stays clean.
+    assert.equal(await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(DHW_BTN)}))`), true,
+      `${context}: Diagnosis card must render button[data-desc="model:health_dhw_loss"]`);
     await tap(page, TANK_HIT);
-    await page.waitFor(`S.insp === "tank" && Boolean(document.querySelector(${JSON.stringify(PLOT)}))`);
+    await page.waitFor(`S.insp === "tank" && Boolean(document.querySelector("#inspHist [data-hist=dhw_tank]"))`);
+    await settle(page);
+    assert.deepEqual(await page.evaluate(`({
+      hasBands: document.querySelectorAll("#inspHist .vhist-dhw-band").length,
+      hasLegacyBox: Boolean(document.getElementById("inspFlowDiagnosis")),
+      plotPresent: Boolean(document.querySelector("#inspHist [data-hist=dhw_tank] .vhist-line")),
+    })`), { hasBands: 0, hasLegacyBox: false, plotPresent: true },
+    `${context}: Tank schematic inspector renders a clean 24 h curve without diagnosis overlay`);
+    await tap(page, "#inspClose");
+    await page.waitFor("!S.insp && !S.clickHold");
+
+    // 2. Expand model:health_dhw_loss inside the Diagnosis card.
+    await tap(page, DHW_BTN);
+    await page.waitFor(`S.descOpen.has("model:health_dhw_loss") && Boolean(document.querySelector(${JSON.stringify(PLOT)}))`);
     await settle(page);
     await assertLayout(page, `${context}/initial`);
     await capture(page, `${context}/initial`);
 
     // 3. Verify shaded bands under #dhwCoolingClip: only >= 0.8 windows shaded, peak marked, gaps unshaded, --dhw-cooling colour.
     const expectedShaded = timeline.windows.filter(w => w.rate_k_h >= 0.8); // 4 windows: quiet, draw, peak(both), pump
-    const rendered = await evaluate(page, ({ plotSel, bandsSel, legendSel, gapAtS, chartStartUnix }) => {
+    const rendered = await evaluate(page, ({ plotSel, bandsSel, legendSel, briefSel, gapAtS, chartStartUnix }) => {
       const plot = document.querySelector(plotSel);
       const bands = [...document.querySelectorAll(bandsSel)];
       const legend = document.querySelector(legendSel);
@@ -280,9 +305,10 @@ export async function assertDhwTimeline(page, server, context, { locales = false
         belowFilled: filled(HIST_W * 0.9, HIST_H - 1),
         pinkTone: r > g && b > g && Number(style.fillOpacity) > 0 && Number(style.fillOpacity) < 1 && getComputedStyle(legend).color === style.fill,
         legendText: legend.textContent,
-        briefText: document.getElementById("inspFlowDiagnosis").innerText,
+        briefText: document.querySelector(briefSel).innerText,
       };
-    }, { plotSel: PLOT, bandsSel: BANDS, legendSel: LEGEND_SHOW, gapAtS: UNIX - (NOW - (CHART_START_S + 113 * 300)), chartStartUnix: histT0 });
+    }, { plotSel: PLOT, bandsSel: BANDS, legendSel: LEGEND_SHOW, briefSel: DIAG_BRIEF,
+         gapAtS: UNIX - (NOW - (CHART_START_S + 113 * 300)), chartStartUnix: histT0 });
 
     assert.equal(rendered.sourceAttr, "x10a", `${context}: plot binds to X10A source`);
     assert.deepEqual(rendered.bands.map(b => b.end), expectedShaded.map(w => w.end_s),
@@ -295,9 +321,9 @@ export async function assertDhwTimeline(page, server, context, { locales = false
       [true, true, true, true, true], `${context}: cooling bands clip strictly to the X10A curve and leave gaps unshaded`);
     assert.equal(rendered.legendText, await page.evaluate('t("check.dhw_loss")'));
     assert.ok(rendered.briefText.includes("X10A") && rendered.briefText.includes("2.7 °C/h"),
-      `${context}: #inspFlowDiagnosis shows strongest cooling rate`);
+      `${context}: DHW diagnosis brief shows strongest cooling rate`);
     assert.ok(rendered.briefText.includes("4 strong cooling phase(s)") && rendered.briefText.includes("DHW circulation pump"),
-      `${context}: #inspFlowDiagnosis shows 24-h external circulation correlation`);
+      `${context}: DHW diagnosis brief shows 24-h external circulation correlation`);
 
     // 4. Native tap selection + tap-again toggle + tap-outside dismiss + legend visibility toggle.
     const expectedExplanation = async (win) => page.evaluate(`(() => {
@@ -305,7 +331,7 @@ export async function assertDhwTimeline(page, server, context, { locales = false
       return checkupDhwCoolingExplanation(w);
     })()`);
     const assertSelected = async (win, ctx) => {
-      const state = await evaluate(page, ({ bandsSel, readoutSel }) => {
+      const state = await evaluate(page, ({ bandsSel, readoutSel, hostSel }) => {
         const bands = [...document.querySelectorAll(bandsSel)];
         const selected = bands.filter(b => b.classList.contains("selected"));
         const readout = document.querySelector(readoutSel);
@@ -316,10 +342,10 @@ export async function assertDhwTimeline(page, server, context, { locales = false
           hidden: readout?.hidden,
           strong, span,
           sentences: span.split(/[.!?。！？]+/).filter(s => s.trim()).length,
-          belowChart: document.querySelector("#inspHist .vhist-plot").getBoundingClientRect().bottom <= readout.getBoundingClientRect().top,
+          belowChart: document.querySelector(`${hostSel} .vhist-plot`).getBoundingClientRect().bottom <= readout.getBoundingClientRect().top,
           pinned: S.histPin.has("dhw_tank"),
         };
-      }, { bandsSel: BANDS, readoutSel: READOUT });
+      }, { bandsSel: BANDS, readoutSel: READOUT, hostSel: HIST_HOST });
       assert.deepEqual(state.selectedEnds, [win.end_s], `${ctx}: selected band must match ${win.end_s}`);
       assert.equal(state.hidden, false, `${ctx}: .vhist-dhw-readout must be visible`);
       assert.equal(state.belowChart, true, `${ctx}: readout must appear below the chart`);
@@ -366,7 +392,8 @@ export async function assertDhwTimeline(page, server, context, { locales = false
     await assertDeselected(`${context}/tap-unshaded-clears-selection`);
     assert.equal(await page.evaluate('S.histPin.has("dhw_tank")'), true,
       `${context}: tapping outside cooling bands still pins timestamps`);
-    await page.evaluate('S.histPin.delete("dhw_tank"); renderInspect(); true');
+    await page.waitFor("!S.clickHold && !S.scrub");
+    await page.evaluate('S.histPin.delete("dhw_tank"); renderApp(); true');
 
     // Legend button [data-dhw-cool-show] toggles cooling bands visibility & strikethrough without selecting bands.
     await tap(page, `${BANDS}[data-dhw-band="${wPeak.end_s}"]`, { yFraction: 0.85, isPlotBand: true });
@@ -387,7 +414,7 @@ export async function assertDhwTimeline(page, server, context, { locales = false
     assert.equal(hiddenState.bands, 0);
     assert.equal(hiddenState.readoutExists, false);
     assert.equal(hiddenState.hiddenFlag, true);
-    assert.ok(!(await page.evaluate('document.getElementById("inspFlowDiagnosis").innerText')).includes(await page.evaluate('t("check.dhw.locations_missing")')),
+    assert.ok(!(await page.evaluate(`document.querySelector(${JSON.stringify(DIAG_BRIEF)}).innerText`)).includes(await page.evaluate('t("check.dhw.locations_missing")')),
       `${context}: hiding bands in legend must not trigger locations_missing`);
     await capture(page, `${context}/legend-hidden`);
 
@@ -409,20 +436,20 @@ export async function assertDhwTimeline(page, server, context, { locales = false
     assert.equal(await evaluate(page, sel => !document.querySelector(sel).querySelector(".vhist-mark.vhist-live[data-source=x10a]").hidden, PLOT), true,
       `${context}: keyboard scrub still updates live marker on numeric curve`);
 
-    // 6. Toggle X10A series visibility: hiding removes bands while keeping #inspTankDiagnosis; showing restores them.
+    // 6. Toggle X10A series visibility: hiding removes bands while keeping diagnosis brief; showing restores them.
     await tap(page, `${HIST_HOST} [data-hist-series="x10a"]`);
     assert.equal(await evaluate(page, sel => document.querySelectorAll(sel).length, BANDS), 0,
       `${context}: hiding X10A series removes its cooling bands`);
-    assert.ok((await page.evaluate(`document.getElementById("inspFlowDiagnosis").innerText`)).includes("2.7 °C/h"),
-      `${context}: hiding series preserves #inspFlowDiagnosis`);
+    assert.ok((await page.evaluate(`document.querySelector(${JSON.stringify(DIAG_BRIEF)}).innerText`)).includes("2.7 °C/h"),
+      `${context}: hiding series preserves DHW diagnosis brief`);
     await tap(page, `${HIST_HOST} [data-hist-series="x10a"]`);
     assert.equal(await evaluate(page, sel => document.querySelectorAll(sel).length, BANDS), 4,
       `${context}: restoring X10A series restores cooling bands`);
 
-    // 7. Modbus source switching: bands move onto Modbus curve and #inspFlowDiagnosis labels Modbus.
+    // 7. Modbus source switching: bands move onto Modbus curve and diagnosis brief labels Modbus.
     status.health.source = status.diagnostics.source = status.diagnostics.effective_source = "modbus";
     await publish();
-    assert.deepEqual(await evaluate(page, ({ plotSel, bandsSel }) => {
+    assert.deepEqual(await evaluate(page, ({ plotSel, bandsSel, briefSel }) => {
       const plot = document.querySelector(plotSel);
       const clip = [...plot.querySelectorAll("#dhwCoolingClip path")].map(p => p.getAttribute("d")).join();
       const mb = [...plot.querySelectorAll("svg > .vhist-area.mb")].map(p => p.getAttribute("d")).join();
@@ -430,9 +457,9 @@ export async function assertDhwTimeline(page, server, context, { locales = false
         source: plot.dataset.dhwSource,
         bands: document.querySelectorAll(bandsSel).length,
         clipMatchesModbus: clip.length > 0 && clip === mb,
-        brief: document.getElementById("inspFlowDiagnosis").innerText.includes("Modbus"),
+        brief: document.querySelector(briefSel).innerText.includes("Modbus"),
       };
-    }, { plotSel: PLOT, bandsSel: BANDS }), { source: "modbus", bands: 4, clipMatchesModbus: true, brief: true },
+    }, { plotSel: PLOT, bandsSel: BANDS, briefSel: DIAG_BRIEF }), { source: "modbus", bands: 4, clipMatchesModbus: true, brief: true },
     `${context}: Modbus diagnosis binds cooling bands strictly to the Modbus curve`);
 
     // 7b. Pure Modbus-only board without X10A (hp.connected: false, values: [], only modbus_rows).
@@ -451,7 +478,7 @@ export async function assertDhwTimeline(page, server, context, { locales = false
     await page.waitFor(`S.status?.history?.epoch === ${status.history.epoch} && !_pollBusy`, { timeoutMs: 12000 });
     await page.evaluate("pollStop(); pollSchedule = () => {}; true");
     await settle(page);
-    assert.ok((await page.evaluate('document.getElementById("inspFlowDiagnosis").innerText')).includes("DHW tank cooling · Modbus"),
+    assert.ok((await page.evaluate(`document.querySelector(${JSON.stringify(DIAG_BRIEF)}).innerText`)).includes("DHW tank cooling · Modbus"),
       `${context}: Modbus-only waiting state shows labelled DHW header`);
     // Active windows on pure Modbus-only (with no X10A history rows) render bands clipped strictly to Modbus curve.
     Object.assign(check, {
@@ -492,8 +519,8 @@ export async function assertDhwTimeline(page, server, context, { locales = false
     status.history.epoch += 1;
     histT0 = savedT0;
 
-    // 9. #inspFlowDiagnosis states: locations_missing, stale, blocked (no_window), waiting, unavailable, disabled.
-    const diagText = () => page.evaluate('document.getElementById("inspFlowDiagnosis").innerText');
+    // 9. DHW diagnosis brief states: locations_missing, stale, blocked (no_window), waiting, unavailable, disabled.
+    const diagText = () => page.evaluate(`document.querySelector(${JSON.stringify(DIAG_BRIEF)}).innerText`);
 
     // locations_missing when max_k_h >= 0.8 and no visible bands
     timeline.windows = [wLow]; // only 0.4 < 0.8 -> 0 visible bands while max_k_h is 2.7
@@ -534,22 +561,33 @@ export async function assertDhwTimeline(page, server, context, { locales = false
     assert.ok((await diagText()).includes(await page.evaluate('t("check.status.unavailable")')),
       `${context}: unavailable shows N/A`);
 
-    // diagnostics.enabled = false -> #inspTankDiagnosis hidden, bands = 0, ordinary dhw_tank graph remains
+    // diagnostics.enabled = false -> Diagnosis card & model:health_dhw_loss disappear, while Tank inspector keeps clean curve
     Object.assign(check, { verdict: "ok", blocked: false, max_k_h: 2.7, windows: 5, timeline });
     status.diagnostics.enabled = false;
     await publish();
-    assert.deepEqual(await evaluate(page, ({ briefSel, bandsSel, plotSel }) => ({
-      briefHidden: document.querySelector(briefSel).hidden,
-      bands: document.querySelectorAll(bandsSel).length,
-      plotPresent: Boolean(document.querySelector(plotSel + " .vhist-line")),
+    assert.equal(await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(DHW_BTN)}))`), false,
+      `${context}: disabling diagnostics hides the Diagnosis card and DHW row`);
+    await tap(page, TANK_HIT);
+    await page.waitFor('S.insp === "tank" && Boolean(document.querySelector("#inspHist [data-hist=dhw_tank]"))');
+    await settle(page);
+    assert.deepEqual(await page.evaluate(`({
+      bands: document.querySelectorAll("#inspHist .vhist-dhw-band").length,
+      plotPresent: Boolean(document.querySelector("#inspHist [data-hist=dhw_tank] .vhist-line")),
       rowsVisible: document.getElementById("inspRows").getBoundingClientRect().height > 0,
-    }), { briefSel: DIAG_BRIEF, bandsSel: BANDS, plotSel: PLOT }),
-    { briefHidden: true, bands: 0, plotPresent: true, rowsVisible: true },
-    `${context}: disabling diagnostics hides tank cooling diagnosis while keeping the tank trend`);
+    })`), { bands: 0, plotPresent: true, rowsVisible: true },
+    `${context}: disabling diagnostics keeps the ordinary Tank inspector curve and rows`);
+    await tap(page, "#inspClose");
+    await page.waitFor("!S.insp && !S.clickHold");
 
     // 10. Optional full-locale matrix check on narrow viewport.
     status.diagnostics.enabled = true;
     await publish();
+    await page.evaluate("S.dashboardCard = 'diagnosis'; S.descOpen.delete('model:health_dhw_loss'); renderApp(); true");
+    await tap(page, DHW_BTN);
+    await page.waitFor("S.descOpen.has('model:health_dhw_loss') && !S.histBusy.size && !S.clickHold");
+    await publish();
+    await page.waitFor(`S.descOpen.has('model:health_dhw_loss') && Boolean(document.querySelector(${JSON.stringify(PLOT)}))`);
+    await settle(page);
     const languages = locales ? await page.evaluate("Array.from(UI_LANGS)") : ["en"];
     for (const language of languages) {
       await evaluate(page, async l => { await setLang(l); renderApp(); }, language);

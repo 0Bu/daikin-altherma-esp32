@@ -1,4 +1,4 @@
-// translation-source: 77ca4babacf8c4b7e16312750ff7ba40e6540a6266219ad6f8cd115855c0a897
+// translation-source: f04b63fe42635aff6132bf4dfd878d80e78e7e222510041d856d0d95b08c11ef
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -178,7 +178,6 @@ I18N.es = localeValues([
   /* check.flow.runup */ "Las mediciones cuentan tras al menos diez minutos seguidos de calefacción.",
   /* check.flow.assessment */ "La guía de instalación indica el caudal mínimo para cada modelo y modo de funcionamiento. Un caudal demasiado bajo puede provocar el error 7H.",
   /* check.flow.explain */ "El caudal indica cuántos litros de agua pasan por la bomba de calor cada minuto.",
-  /* check.flow.live */ "Ahora",
   /* check.flow.show */ "Mostrar un mínimo en el gráfico",
   /* check.flow.readout */ (value) => `En este tramo se midió ${value} al menos una vez. La calefacción llevaba en marcha al menos diez minutos.`,
   /* check.flow.locations_missing */ "No se guardó la hora de las mediciones anteriores con este valor.",
@@ -1295,7 +1294,7 @@ DESCRIPTION_I18N.es = descriptionValues([
 
 MODEL_DESCRIPTION_I18N.es = modelDescriptionValues([
   ["Muestra los códigos de error y aviso comunicados por la bomba de calor; las descripciones breves son indicaciones generales de Daikin y que desaparezca un código no demuestra que se haya corregido la causa."], // health_fault
-  ["Mayor descenso horario aceptado en la sonda R5T del depósito en el detalle del depósito.", "Las ventanas ≥0,8 K/h se resaltan en el gráfico del depósito. R5T es un punto en un depósito estratificado, no energía medida del depósito. Los indicios de bomba interna y de caída similar al consumo sugieren posibles causas sin probar ninguna ni descartar otras pérdidas."], // health_dhw_loss
+  ["Mayor descenso horario aceptado en la sonda R5T del depósito.", "Las ventanas ≥0,8 K/h se resaltan en el gráfico del depósito. R5T es un punto en un depósito estratificado, no energía medida del depósito. Los indicios de bomba interna y de caída similar al consumo sugieren posibles causas sin probar ninguna ni descartar otras pérdidas."], // health_dhw_loss
   ["Si faltan mediciones, algunos arranques pueden quedar sin contar.", "No hay un número fijo de arranques normal. Con datos suficientes, esta comprobación considera adecuada una duración media de al menos 10 minutos en los ciclos de calefacción terminados."], // health_cycling
   ["Desescarche", "≥3 asociados, >15% del tiempo de marcha del compresor con estados de compresor y desescarche legibles. Regla interna, no Daikin; faltan humedad y temperatura de toda la batería."], // health_defrost
   ["Presión de agua (24 h) en el circuito hidráulico cerrado (X10A, mínimos de 5 min).", "Guía de la curva: >1,0 bar normal, ≤1,0 bar baja, ≤0,5 bar crítica (diagnóstico desde 60 s continuos). La presión de llenado y trabajo admisible depende del manual exacto del equipo y la altura del sistema; la lectura por sí sola no prueba fugas ni avería."], // health_pressure

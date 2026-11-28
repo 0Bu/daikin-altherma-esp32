@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 6c8faa7dcaff850ad136be46b334d06a04e3062f75723832544960a8eb0eb12e -->
+<!-- user-docs-contract: a946de94c84271549440d21fea64d7c67bb58154d0f3f0733b880f223839432d -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -19,11 +19,9 @@ switches to the independent affirmatively confirmed HomeHub (`EKRHH`) Modbus win
 **Not supported** on `Altherma4`, `Probing`, or `Fallback` sweeps).
 
 Select **Diagnostics** below the schematic to show the **Plant diagnostics · 24 h** card.
-Open a row to see what was measured and what the result means. The lowest water flow appears
-in the schematic's **Flow rate** inspector, domestic-hot-water (DHW) tank cooling appears in
-the **DHW tank / thermal store** inspector, and electric backup and booster heater runtime
-observations appear separately in the **Backup heater (BUH)** and **Electric tank heater** (**BSH**)
-inspectors rather than as a card row. Observation windows can include gaps.
+Every plant diagnosis row lives under **Plant diagnostics · 24 h**; open a row to see its
+measurement, embedded 24-hour chart where applicable, and what the result means. Schematic inspectors
+show only live readings and normal 24-hour sensor curves. Observation windows can include gaps.
 Each row reports its own status directly; there is no aggregate card-header badge or health score
 for the installation.
 
@@ -90,15 +88,15 @@ fixed. No generic normal target is shown for faults.
 <!-- user-docs: health_dhw_loss -->
 ### Domestic-hot-water tank cooling
 
-**In plain language:** Open **DHW tank / thermal store** in the schematic for the tank sensor
-(R5T) temperature trend and, when Plant diagnostics is enabled, a labelled summary with the strongest
-recorded hourly cooling rate in **°C per hour** (equivalent to **K/h**), the 24-hour count of strong
-cooling phases (**≥ 0.8 K/h**) paired with external circulation pump overlap when configured, and
-highlighted cooling windows under the curve. Use the **DHW tank cooling** legend button to show or
-hide the shaded bands. Tapping a shaded area toggles a short explanation (two to three sentences) below
-the chart describing whether the drop was sudden or steady, whether the optional external circulation
-pump ran or was off during that hour, and whether the internal heating pump stayed off (making active
-3-way-valve heat draw unlikely) or ran.
+**In plain language:** Open **DHW tank cooling** in **Plant diagnostics · 24 h** to see the tank sensor
+(R5T) 24-hour temperature trend, a labelled summary with the strongest recorded hourly cooling rate in
+**°C per hour** (equivalent to **K/h**), the 24-hour count of strong cooling phases (**≥ 0.8 K/h**)
+paired with external circulation pump overlap when configured, and highlighted cooling windows under
+the curve. Use the **DHW tank cooling** legend button to show or hide the shaded bands. Tapping a
+shaded area toggles a short explanation (two to three sentences) below the chart describing whether the
+drop was sudden or steady, whether the optional external circulation pump ran or was off during that
+hour, and whether the internal heating pump stayed off (making active 3-way-valve heat draw unlikely)
+or ran.
 
 **Meaning:** Tank cooling is an observation-only result: it produces no summary **NOTE**, **OK**,
 or **WARNING** judgement. When no completed one-hour window is
@@ -173,13 +171,11 @@ has no count label.
 <!-- user-docs: health_defrost -->
 ### Defrost events
 
-**In plain language:** Open **Defrost** on the outdoor unit to see its current state and trend. Tap
-the trend to read the selected interval and state below the chart. The chart shows observed
-activity in five-minute blocks. With current X10A diagnostics, the two rows below it show observed
-starts and the percentage of compressor running time spent defrosting while both states were
-readable. **Normal** explains the percentage in the card. A dash marks a missing value when the
-other is available. A current **NOTE** adds an amber warning triangle after the **Defrost** label.
-Its entry in Plant diagnostics opens the same card.
+**In plain language:** Open **Defrost** in **Plant diagnostics · 24 h** to see its 24-hour trend and
+assessment. Tap the trend to read the selected interval and state below the chart. The chart shows
+observed activity in five-minute blocks. Below the chart, rows show observed starts and the percentage
+of compressor running time spent defrosting while both states were readable, followed by status
+interpretation and **Normal** context. A dash marks a missing value when the other is available.
 
 The API can report the last start observed this boot,
 including the heating or hot-water route and outdoor air temperature when qualified. This detail
@@ -192,7 +188,7 @@ when the compressor state is readable immediately before and at the start. The p
 produces **NOTE** at **three or more qualifying starts** and more than **15%** defrost share.
 With a readable defrost-state interval, fewer qualifying starts or no eligible runtime gives
 **MEASURED**. Supported profiles start in **CHECKING** while a readable interval is missing.
-A reassuring assessment requires a full day and 90% paired signal coverage. The inspector shows
+A reassuring assessment requires a full day and 90% paired signal coverage. The row shows
 measurements as they become available. Profiles without an X10A defrost signal have no assessment.
 
 **Important limit:** Temperature, humidity and coil icing affect normal defrost needs. This assessment
@@ -208,14 +204,11 @@ water flow and tank charging require separate evidence.
 <!-- user-docs: health_pressure -->
 ### Water pressure
 
-**In plain language:** Open Water pressure on the schematic to see the current reading and the
-24-hour chart of 5-minute minimums. The X10A finding follows any second-source pressure reading.
-A confirmed Low or Critical finding includes its lowest reading and the observation time, when known.
-A marker highlights the matching X10A sample when it can be identified in the chart. When the X10A
-history and assessment are available, select a position in the chart to show the assessment criteria
-directly below it. A red warning triangle after the Water pressure label signals a confirmed Critical
-finding in the 24-hour window. An amber dot signals a current critical reading with the duration
-still open.
+**In plain language:** Open **Water pressure** in **Plant diagnostics · 24 h** to see the 24-hour
+X10A chart of 5-minute minimums, any confirmed Low or Critical finding with its lowest reading and
+observation time when known, and the assessment rules. A marker highlights the matching X10A sample
+when it can be identified in the chart, and selecting a position in the chart shows the assessment
+criteria below it.
 
 **Meaning:** Readings above **1.0 bar** are shown as normal. At least **60 continuously observed
 seconds** at or below **1.0 bar** (`0.6–1.0 bar`) produce **NOTE** (*Low*), and at least
@@ -234,19 +227,19 @@ within the 24-hour window.
 <!-- user-docs: health_flow -->
 ### Lowest water flow
 
-**In plain language:** Open **Flow rate** in the schematic for its current reading and 24-hour
-trend. The card can also show the lowest reading recorded after at least ten minutes of continuous
-space heating. It uses X10A when an eligible minimum is available and otherwise uses a supported
-HomeHub Modbus result. The label names the source of the reported minimum.
+**In plain language:** Open **Min. flow rate** in **Plant diagnostics · 24 h** for the 24-hour flow
+trend and the lowest reading recorded after at least ten minutes of continuous space heating. It uses
+X10A when an eligible minimum is available and otherwise uses a supported HomeHub Modbus result. The
+label names the source of the reported minimum.
 
 **Meaning:** Shading under the matching source's curve marks covered parts of recorded five-minute
 windows containing the minimum. Select a shaded area or the legend to see the window below the chart.
 Select the legend again to close the explanation. Reopening it shows the next window. The legend also
 reaches windows inside gaps when the source has a visible reading elsewhere on the chart.
-The summary at the bottom of the card can show the minimum even
+The summary below the chart can show the minimum even
 if older X10A records lack a time. Modbus observations accumulate again after a restart.
 
-With X10A active for Plant diagnostics, the inspector also shows water-temperature agreement
+With X10A active for Plant diagnostics, the row also shows water-temperature agreement
 during settled pump-only circulation. It reports 24-hour ranges, qualified duration, episode
 windows and reading counts for the difference between leaving water before the backup heater and
 return water (`R1T−R4T`), and between water after and before the heater (`R2T−R1T`) when both
@@ -268,23 +261,26 @@ flow.
 ### Electric backup and booster heaters
 
 **In plain language:** The board separately counts observed active seconds for the water-circuit
-electric backup heater (**BUH**) and the tank electric booster heater (**BSH**). Open **Backup heater
-(BUH)** or **Electric tank heater** (**BSH**) in the schematic rather than looking for a row on the
-**Plant diagnostics** card; the two heaters are shown separately and are never merged.
+electric backup heater (**BUH**) and the tank electric booster heater (**BSH**). In **Plant
+diagnostics · 24 h**, the **Electric heaters** row summarizes both runtimes on the collapsed header
+and expands (without a duplicate chart; live charts stay in the schematic's BUH and BSH inspectors)
+into two separate sections for **Backup heater (BUH)** and **Electric tank heater** (**BSH**) that
+are never merged.
 
-**Meaning:** Below the live chart, each inspector shows that heater's reported 24-hour ON time
+**Meaning:** Each section shows that heater's reported 24-hour ON time
 (**MEASURED** in firmware as soon as there is readable runtime evidence, without waiting for a full
 day). A reported zero applies only to the observed intervals, and a missing heater signal remains
 absent rather than being counted as off.
 
-On **X10A**, the inspector brief also lists up to three active accompanying operating contexts
+On **X10A**, each section also lists up to three active accompanying operating contexts
 observed with the heater (for example, emergency flag, error status, Silent Mode + mild heating,
 defrost/recovery, hot-water route, outdoor temperature band, or compressor stopped) and displays a
 provisional notice when Silent Mode + mild heating reaches at least 15 minutes (`900 s`) of
 qualified accumulated flag time, not necessarily in one continuous run. Unknown input stays unknown,
 and incomplete 24-hour context archives or missing/stale current readings are flagged. On **Modbus**,
-**Electric tank heater** (**BSH**) shows its 24-hour Modbus runtime brief (while its live headline
-and timeline remain **X10A**-only), and **Backup heater (BUH)** shows unavailable.
+the **Electric tank heater** (`BSH`) section shows its 24-hour Modbus runtime brief and **Backup
+heater (BUH)** shows unavailable (while the schematic's **BSH** inspector keeps its live headline
+and timeline **X10A**-only).
 
 **Important limit:** Runtime and flag duration do not establish electricity consumed, controller
 reason, necessity, bivalence, or a defect; controller settings, weather, and operating schedules

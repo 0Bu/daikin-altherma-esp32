@@ -116,10 +116,6 @@ main { flex: 1; }
   position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: 50%;
   background: var(--err); border: 2px solid var(--bg);
 }
-.sc-pressure-dot { display: none; fill: var(--warn); stroke: var(--bg); stroke-width: 2px; pointer-events: none; }
-.sc-pressure-dot.on { display: inline; }
-.sc-pressure-warning { display: none; fill: var(--err); font-size: 10px; }
-.sc-pressure-critical .sc-pressure-warning { display: inline; }
 
 /* Header brand icon: source-faithful three-blade fan mark, shown at 48 px so its full silhouette
    holds its own beside the device name. The image itself already carries the blue ground. */
@@ -326,12 +322,6 @@ svg .sc-snow .sc-val, svg .sc-quiet .sc-val {
   fill: var(--brand); fill-opacity: .11; stroke: var(--brand);
 }
 .defrost-on .sc-snow .sc-val, .quiet-on .sc-quiet .sc-val { fill: var(--brand); }
-svg :is(.sc-defrost-warning, .sc-defrost-warning-spacer) {
-  display: none; font-size: 12px; font-weight: 400; pointer-events: none;
-}
-svg .sc-defrost-alert :is(.sc-defrost-warning, .sc-defrost-warning-spacer) { display: inline; }
-svg .sc-defrost-warning { fill: var(--warn); }
-svg .sc-defrost-warning-spacer { visibility: hidden; }
 /* Daikin's normal space heating/cooling operation state on the space riser. It is not a thermostat
    demand; --ok means the documented operation state is ON, while the text carries the exact fact. */
 #gSpaceH.on .sc-pill { stroke: var(--ok); }
@@ -452,14 +442,24 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 /* A source comparison belongs to the Modbus value immediately above it, not to the description.
    It therefore gets no divider of its own; the next reading supplies the next list line. */
 .inspect-rows > .mb-delta { margin: -1px 0 0; padding: 0 0 5px; }
-.inspect-flow-diagnosis, #inspPressure { margin-top: 10px; }
-.inspect-diagnosis-result {
+.checkup-diagnosis-brief { margin-top: 10px; }
+.checkup-diagnosis-brief:first-child { margin-top: 0; }
+.checkup-diagnosis-result {
   display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px;
   color: var(--muted);
 }
-.inspect-diagnosis-result span { min-width: 0; overflow-wrap: anywhere; }
-.inspect-diagnosis-result strong { white-space: nowrap; }
-.inspect-flow-diagnosis p, #inspPressure p, .vhist-pressure-explanation p { margin: 3px 0 0; }
+.checkup-diagnosis-result span { min-width: 0; overflow-wrap: anywhere; }
+.checkup-diagnosis-result strong { white-space: nowrap; }
+.checkup-diagnosis-brief p, .vhist-pressure-explanation p { margin: 3px 0 0; }
+.checkup-heater-block + .checkup-heater-block { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.checkup-heater-title { font-weight: 600; color: var(--fg); margin-bottom: 3px; }
+.checkup-defrost-row {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  padding: 5px 0; border-top: 1px solid var(--line); font-size: 12.5px;
+}
+.checkup-defrost-row:first-child { border-top: 0; }
+.checkup-defrost-row span:first-child { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.checkup-defrost-row span:last-child { font-weight: 600; color: var(--fg); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Models without a DHW tank / room sensor: hide those schematic parts instead of dangling "—".
    The derived PHE pills are different: every supported profile can compute them at a valid working
@@ -968,7 +968,7 @@ button.checkup-chart-col:focus-visible { outline: 2px solid var(--brand-strong);
    colour — a trend is not a state. */
 .vhist { --vhist-surface: var(--card); margin-top: 11px; padding-top: 11px; border-top: 1px solid var(--line); }
 .vdesc-body .vhist, .inspect-card .vhist { --vhist-surface: var(--brand-tint); }
-.inspect-card .vhist.vhist-pressure-diagnosis { padding-top: 0; border-top: 0; }
+.vdesc-body > [data-chart]:first-child > .vhist { margin-top: 0; padding-top: 0; border-top: 0; }
 .vhist.vhist-flat { display: flex; align-items: center; min-height: 20px; }
 .vhist-note { color: var(--muted); font-size: 12.5px; }
 .vhist-pressure-explanation { margin-top: 7px; }
@@ -1272,11 +1272,11 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-time.vhist-live { z-index: 4; background: var(--vhist-surface);
   box-shadow: 0 0 3px 1px var(--vhist-surface); }
 /* Keep the selected defrost state below its timeline. */
-.inspect-defrost .vhist-state-graph .vhist-time { display: none; }
-.inspect-defrost .vhist-state-graph .vhist-tips {
+:is(.inspect-defrost, .vitem:has(> [data-desc="model:health_defrost"])) .vhist-state-graph .vhist-time { display: none; }
+:is(.inspect-defrost, .vitem:has(> [data-desc="model:health_defrost"])) .vhist-state-graph .vhist-tips {
   grid-row: 3; position: relative; inset: auto;
 }
-.inspect-defrost .vhist-state-graph .vhist-tips:has(.vhist-tip:not([hidden])) { margin-top: 5px; }
+:is(.inspect-defrost, .vitem:has(> [data-desc="model:health_defrost"])) .vhist-state-graph .vhist-tips:has(.vhist-tip:not([hidden])) { margin-top: 5px; }
 /* The global reduced-motion rule (line ~127) kills `animation` only — these shared tongue and
    chevron movements are transitions, so they need their own explicit opt-out (DESIGN.md §9). */
 @media (prefers-reduced-motion: reduce) {
