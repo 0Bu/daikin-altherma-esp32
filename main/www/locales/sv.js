@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 0ece85e2d96a1c776c291690d38fdc906897d3a10d441a280a36f852f5e4575e
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -358,6 +358,12 @@ I18N.sv = localeValues([
   /* service.metric.eev */ "Expansionsventilkommando",
   /* service.metric.hp */ "Högtryck",
   /* service.metric.lp */ "Lågtryck",
+  /* service.diffs.title */ "Temperaturskillnader (uppskattade)",
+  /* service.diffs.note */ "Tryck-mättnadsskillnader från katalogpar i samma avläsning. Givarplaceringar är inte enskilt verifierade; negativa värden visas fortfarande. Inget normalintervall eller köldmediebedömning.",
+  /* service.metric.sat_water */ "Mättn. − framledning (uppsk.)",
+  /* service.metric.sat_liq */ "Mättn. − vätska inne (R3T)",
+  /* service.metric.suc_low_sat */ "Sug − lågtrycksmättn. (uppsk.)",
+  /* service.metric.disch_high_sat */ "Hetgas − högtrycksmättn.",
   /* check.hydronic.agree_labels */ "Endast pump R1T−R4T|Endast pump R2T−R1T|Överensstämmelse|Begränsningar",
   /* check.hydronic.agree_reasons */ "Flöde under 5,0 l/min|Kompressor igång|Värmare aktiv eller oklar|3-vägsventil ändrad|Temperaturer ej stabila",
   /* check.hydronic.agree_limits */ "R2T ej tillgänglig|VV-väg inkluderad",

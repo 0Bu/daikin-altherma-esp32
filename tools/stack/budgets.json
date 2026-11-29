@@ -3047,12 +3047,48 @@
       "pattern": "^void daik::append_status_outdoor_context<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >\\(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::logic::CheckupOutdoorReport const&\\)$",
       "max_bytes": 96
     },
+    "status_refrigerant_service": {
+      "pattern": "^void daik::append_status_refrigerant_service<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >\\(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::Config const&\\)$",
+      "max_bytes": 368
+    },
     "status_service_metric": {
       "pattern": "^void daik::append_status_service_metric<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >\\(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const\\*, daik::logic::RefrigerantServiceMetricSnapshot const&\\)$",
       "max_bytes": 64
     },
     "status_service_meta": {
       "pattern": "^void daik::append_status_service_meta<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >\\(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const\\*, daik::logic::RefrigerantServiceMetricSnapshot const&, daik::logic::RefrigerantServiceSource const&\\)$",
+      "max_bytes": 64
+    },
+    "status_service_pair_meta": {
+      "pattern": "^void daik::append_status_service_pair_meta<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >\\(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const\\*, daik::logic::RefrigerantServiceMetricSnapshot const&, daik::logic::RefrigerantServicePairSource const&\\)$",
+      "max_bytes": 64
+    },
+    "refrigerant_service_status": {
+      "pattern": "^daik::refrigerant_service_status\\(\\)$",
+      "max_bytes": 64
+    },
+    "refrigerant_service_sources": {
+      "pattern": "^daik::logic::refrigerant_service_sources\\(daik::logic::RefrigerantServiceCoverage const&\\)$",
+      "max_bytes": 96
+    },
+    "refrigerant_service_make_pair": {
+      "pattern": "^daik::logic::refrigerant_service_make_pair\\(bool, daik::logic::RefrigerantServiceSource, daik::logic::RefrigerantServiceSource\\)$",
+      "max_bytes": 80
+    },
+    "refrigerant_service_metric_snapshot": {
+      "pattern": "^daik::logic::refrigerant_service_metric_snapshot\\(daik::logic::RefrigerantServiceMetric const&\\)$",
+      "max_bytes": 48
+    },
+    "refrigerant_service_high_pressure_row": {
+      "pattern": "^(?:daik::logic::refrigerant_service_high_pressure_row\\(daik::logic::RefrigerantServiceCoverage const&\\)|_ZN4daik5logic37refrigerant_service_high_pressure_rowERKNS0_26RefrigerantServiceCoverageE\\$isra\\$0)$",
+      "max_bytes": 64
+    },
+    "refrigerant_service_high_sat_row": {
+      "pattern": "^daik::logic::refrigerant_service_high_sat_row\\(daik::logic::RefrigerantServiceCoverage const&\\)$",
+      "max_bytes": 64
+    },
+    "refrigerant_service_low_sat_row": {
+      "pattern": "^daik::logic::refrigerant_service_low_sat_row\\(daik::logic::RefrigerantServiceCoverage const&\\)$",
       "max_bytes": 64
     },
     "defrost_start_copy": {
@@ -15374,10 +15410,64 @@
       "base_bytes": 1536,
       "max_bytes": 8192
     },
+    "httpd_direct_status_refrigerant_service": {
+      "symbols": [
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "status_opt_quoted",
+        "status_quoted_string",
+        "status_escaped_string",
+        "status_utf8_sequence_length"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_direct_status_refrigerant_service_sources": {
+      "symbols": [
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "refrigerant_service_status",
+        "refrigerant_service_sources",
+        "refrigerant_service_make_pair"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_direct_status_refrigerant_service_lock": {
+      "symbols": [
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "refrigerant_service_status",
+        "mqtt_input_lock",
+        "sdk_queue_sem_take",
+        "sdk_queue_critical"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_direct_status_refrigerant_service_metric_snapshot": {
+      "symbols": [
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "refrigerant_service_status",
+        "refrigerant_service_metric_snapshot"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
     "httpd_direct_status_service_metric": {
       "symbols": [
         "http_send_status_json",
         "status_serializer",
+        "status_refrigerant_service",
         "status_service_metric",
         "status_tenths_value",
         "status_unsigned_number"
@@ -15390,7 +15480,20 @@
       "symbols": [
         "http_send_status_json",
         "status_serializer",
+        "status_refrigerant_service",
         "status_service_meta",
+        "status_unsigned_number"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_direct_status_service_pair_meta": {
+      "symbols": [
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "status_service_pair_meta",
         "status_unsigned_number"
       ],
       "multipliers": {},
@@ -15440,11 +15543,69 @@
       "base_bytes": 1536,
       "max_bytes": 8192
     },
+    "httpd_mcp_status_refrigerant_service": {
+      "symbols": [
+        "mcp_post",
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "status_opt_quoted",
+        "status_quoted_string",
+        "status_escaped_string",
+        "status_utf8_sequence_length"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_mcp_status_refrigerant_service_sources": {
+      "symbols": [
+        "mcp_post",
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "refrigerant_service_status",
+        "refrigerant_service_sources",
+        "refrigerant_service_make_pair"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_mcp_status_refrigerant_service_lock": {
+      "symbols": [
+        "mcp_post",
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "refrigerant_service_status",
+        "mqtt_input_lock",
+        "sdk_queue_sem_take",
+        "sdk_queue_critical"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_mcp_status_refrigerant_service_metric_snapshot": {
+      "symbols": [
+        "mcp_post",
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "refrigerant_service_status",
+        "refrigerant_service_metric_snapshot"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
     "httpd_mcp_status_service_metric": {
       "symbols": [
         "mcp_post",
         "http_send_status_json",
         "status_serializer",
+        "status_refrigerant_service",
         "status_service_metric",
         "status_tenths_value",
         "status_unsigned_number"
@@ -15458,7 +15619,21 @@
         "mcp_post",
         "http_send_status_json",
         "status_serializer",
+        "status_refrigerant_service",
         "status_service_meta",
+        "status_unsigned_number"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_mcp_status_service_pair_meta": {
+      "symbols": [
+        "mcp_post",
+        "http_send_status_json",
+        "status_serializer",
+        "status_refrigerant_service",
+        "status_service_pair_meta",
         "status_unsigned_number"
       ],
       "multipliers": {},
@@ -20809,13 +20984,23 @@
         "httpd_direct_status_redacted",
         "httpd_direct_status_opt_quoted",
         "httpd_direct_status_outdoor_context",
+        "httpd_direct_status_refrigerant_service",
+        "httpd_direct_status_refrigerant_service_sources",
+        "httpd_direct_status_refrigerant_service_lock",
+        "httpd_direct_status_refrigerant_service_metric_snapshot",
         "httpd_direct_status_service_metric",
         "httpd_direct_status_service_meta",
+        "httpd_direct_status_service_pair_meta",
         "httpd_mcp_status_redacted",
         "httpd_mcp_status_opt_quoted",
         "httpd_mcp_status_outdoor_context",
+        "httpd_mcp_status_refrigerant_service",
+        "httpd_mcp_status_refrigerant_service_sources",
+        "httpd_mcp_status_refrigerant_service_lock",
+        "httpd_mcp_status_refrigerant_service_metric_snapshot",
         "httpd_mcp_status_service_metric",
         "httpd_mcp_status_service_meta",
+        "httpd_mcp_status_service_pair_meta",
         "httpd_direct_defrost_start_fence",
         "httpd_mcp_defrost_start_fence",
         "httpd_direct_defrost_start_generation",
