@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 0ece85e2d96a1c776c291690d38fdc906897d3a10d441a280a36f852f5e4575e
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -358,6 +358,12 @@ I18N.nb = localeValues([
   /* service.metric.eev */ "Ekspansjonsventilkommando",
   /* service.metric.hp */ "Høytrykk",
   /* service.metric.lp */ "Lavtrykk",
+  /* service.diffs.title */ "Temperaturforskjeller (estimert)",
+  /* service.diffs.note */ "Trykk-metningsforskjeller fra katalogpar i samme avlesning. Sensorplasseringer er ikke kontrollert hver for seg; negative verdier vises fortsatt. Ingen normalgrense eller fyllingsvurdering.",
+  /* service.metric.sat_water */ "Metn. − turvann (est.)",
+  /* service.metric.sat_liq */ "Metn. − væske inne (R3T)",
+  /* service.metric.suc_low_sat */ "Sug − lavtrykk-metn. (est.)",
+  /* service.metric.disch_high_sat */ "Utløp − høytrykk-metn.",
   /* check.hydronic.agree_labels */ "Kun pumpe R1T−R4T|Kun pumpe R2T−R1T|Samsvarstatus|Samsvarsbegrensning",
   /* check.hydronic.agree_reasons */ "Strømning under 5,0 l/min|Kompressor i gang|Varmer aktiv eller uklar|3-veisventil endret|Temperaturer ikke stasjonære",
   /* check.hydronic.agree_limits */ "R2T utilgjengelig|Varmtvannsrute inkludert",

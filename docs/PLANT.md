@@ -176,10 +176,12 @@ even when the device later restores compatible saved trends.
 <a id="refrigerant-service-observation"></a>
 ## Refrigerant (heating)
 
-The passive refrigerant observation collects independently of the Plant diagnostics setting.
-Enable **Plant diagnostics** (`X10A`) to see the row in the Diagnostics card (hidden when displaying
-`Modbus`). The [row guide](DIAGNOSTICS.md#refrigerant-service-observation) explains when a window
-qualifies, what its readings mean and what remains unknown.
+The passive refrigerant observation collects independently of the Plant diagnostics setting, exposing
+five base metrics and up to four model-qualified saturation temperature differences with zero
+per-model user configuration. Enable **Plant diagnostics** (`X10A`) to see the row in the
+Diagnostics card (hidden when displaying `Modbus`). The
+[row guide](DIAGNOSTICS.md#refrigerant-service-observation) explains when a window qualifies, what
+its readings mean and what remains unknown.
 
 ## Optional ENV III climate input
 

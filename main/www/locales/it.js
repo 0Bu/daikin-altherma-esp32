@@ -1,4 +1,4 @@
-// translation-source: 07bdef75cc81e66b53e75f091d5b505c1e8cfb00d9bde4e1d5db23c79e9aa11f
+// translation-source: 0ece85e2d96a1c776c291690d38fdc906897d3a10d441a280a36f852f5e4575e
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -358,6 +358,12 @@ I18N.it = localeValues([
   /* service.metric.eev */ "Comando valvola di espansione",
   /* service.metric.hp */ "Alta pressione",
   /* service.metric.lp */ "Bassa pressione",
+  /* service.diffs.title */ "Differenze di temperatura (stimate)",
+  /* service.diffs.note */ "Differenze pressione-saturazione nella stessa scansione da coppie di catalogo. Le posizioni dei sensori non sono verificate singolarmente; i valori negativi restano visibili. Nessun intervallo normale né diagnosi di carica.",
+  /* service.metric.sat_water */ "Sat. − mandata acqua (stima)",
+  /* service.metric.sat_liq */ "Sat. − liquido interno (R3T)",
+  /* service.metric.suc_low_sat */ "Aspirazione − sat. bassa press. (stima)",
+  /* service.metric.disch_high_sat */ "Mandata gas − sat. alta press.",
   /* check.hydronic.agree_labels */ "Solo pompa R1T−R4T|Solo pompa R2T−R1T|Stato concordanza|Limiti concordanza",
   /* check.hydronic.agree_reasons */ "Portata sotto 5,0 l/min|Compressore attivo|Riscaldatore attivo o ambiguo|Valvola 3 vie cambiata|Temperature non stazionarie",
   /* check.hydronic.agree_limits */ "R2T non disponibile|Percorso ACS incluso",

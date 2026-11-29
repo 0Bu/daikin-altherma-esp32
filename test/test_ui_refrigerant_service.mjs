@@ -21,7 +21,10 @@ for (const key of [
   "refrigerant_service", "kind", "state", "continuous_s", "samples", "mode", "blocker",
   "special_phases_known", "load_proven", "eev_feedback", "limitations", "metrics",
   "source_generation", "metric_meta", "source", "reg", "offset", "conv",
+  "x10a_pair",
   "compressor_rps", "discharge_c", "eev_command_pls", "high_pressure_bar", "low_pressure_bar",
+  "sat_to_water_gap_k", "sat_minus_liquid_k", "suction_minus_low_sat_k",
+  "discharge_minus_high_sat_k",
 ]) assert.match(normalizedStatus, new RegExp(`"${key}"`), `missing service status key ${key}`);
 assert.match(normalizedStatus, /"load_proven":false,"eev_feedback":false/,
              "the payload must state both unavailable proof boundaries explicitly");
@@ -290,5 +293,75 @@ for (const [locale, warning] of [["en", /\bwarning\b/], ["de", /\bWarnung\b/]]) 
   html = ui.card();
   assert.match(html, />(?:WAITING|WARTET)</, `${locale} unit_fault waiting state`);
   assert.match(html, warning, `${locale} unit_fault reason must mention the warning case`);
+}
+
+// M2+: 4 model-qualified derived temperature differences, negative values preserved, partial
+// availability / source:null distinction, zero extra DOM when omitted, and all 13 locales.
+ui.lang("en");
+assert.doesNotMatch(
+  (() => { ui.set(observed); return ui.card(); })(),
+  /class="ref-diffs/,
+  "existing minimal fixtures without derived keys must produce zero extra .ref-diffs DOM",
+);
+const withDiffs = {
+  ...counted,
+  state: "observing",
+  limitations: [],
+  metrics: {
+    ...counted.metrics,
+    sat_to_water_gap_k: { min: -3.5, mean: -1.2, max: 1.5 },
+    sat_minus_liquid_k: { min: -2.0, mean: 0.5, max: 3.0 },
+    suction_minus_low_sat_k: null,
+    discharge_minus_high_sat_k: { min: 15.0, mean: 21.4, max: 28.1 },
+  },
+  metric_meta: {
+    ...counted.metric_meta,
+    high_pressure_bar: { ...counted.metric_meta.high_pressure_bar, samples: 4 },
+    sat_to_water_gap_k: {
+      samples: 4,
+      source: { kind: "x10a_pair", a: { reg: 0x62, offset: 15, conv: 405 }, b: { reg: 0x61, offset: 2, conv: 105 } },
+    },
+    sat_minus_liquid_k: {
+      samples: 3,
+      source: { kind: "x10a_pair", a: { reg: 0x62, offset: 15, conv: 405 }, b: { reg: 0x61, offset: 6, conv: 105 } },
+    },
+    suction_minus_low_sat_k: { samples: 0, source: null },
+    discharge_minus_high_sat_k: {
+      samples: 4,
+      source: { kind: "x10a_pair", a: { reg: 0x20, offset: 4, conv: 105 }, b: { reg: 0x62, offset: 15, conv: 405 } },
+    },
+  },
+};
+ui.set(withDiffs);
+html = ui.card();
+assert.equal((html.match(/class="ref-stage(?:"| dim")/g) || []).length, 4,
+             "stage count must remain 4 when .ref-diffs is present");
+assert.match(html, /class="ref-stages">[\s\S]*<\/div><div class="ref-diffs">/);
+assert.match(html, /class="ref-diffs-grid"/);
+assert.match(html, /class="ref-diffs-note"/);
+assert.match(html, /Temperature differences \(estimated\)/);
+assert.match(html, /Sat\. − leaving water \(est\.\)[\s\S]*mean -1\.2 K[\s\S]*min -3\.5 · max 1\.5 K/);
+assert.match(html, /Sat\. − indoor liquid \(R3T\)[\s\S]*mean 0\.5 K[\s\S]*min -2 · max 3 K[\s\S]*3 accepted readings/);
+assert.match(html, /Suction − low-side sat\. \(est\.\)[\s\S]*—[\s\S]*No data[\s\S]*0 accepted readings[\s\S]*No selected input/);
+assert.match(html, /Discharge − high-side sat\.[\s\S]*mean 21\.4 K[\s\S]*min 15 · max 28\.1 K/);
+assert.match(html, /Suction − low-side sat\. \(est\.\): 0 accepted readings · No selected input/);
+assert.match(html, /No normal band or charge verdict\./);
+assert.doesNotMatch(html, /superheat ok|subcooling ok|normal range:|0x61/i);
+
+for (const locale of localeNames) {
+  ui.lang(locale);
+  ui.set(withDiffs);
+  const locHtml = ui.card();
+  assert.equal((locHtml.match(/class="ref-stage(?:"| dim")/g) || []).length, 4, `${locale}: 4 stages with diffs`);
+  assert.match(locHtml, /class="ref-diffs"/, `${locale}: renders .ref-diffs`);
+  assert.ok(locHtml.includes("K"), `${locale}: derived diff unit K`);
+  assert.doesNotMatch(locHtml, /service\.(?:diffs|metric)\.|undefined|NaN/, `${locale}: no raw i18n keys`);
+  if (locale !== "en") {
+    assert.doesNotMatch(
+      locHtml,
+      /Temperature differences \(estimated\)|No normal band or charge verdict|Discharge − high-side sat\./,
+      `${locale}: derived diffs copy must be localized`,
+    );
+  }
 }
 console.log("refrigerant observation UI contract: actual ranges, named limits and single-run scope verified");
