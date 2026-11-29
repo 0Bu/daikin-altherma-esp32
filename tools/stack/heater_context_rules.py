@@ -2,9 +2,9 @@
 """
 FINALIZED = True
 
-FINAL_ELF_SHA256 = '8bd4b121dcf58a753349894947c32ef1e9ea5e9d70dd6ed288bdb5fd47fa9254'
+FINAL_ELF_SHA256 = '3a432794c164911f55c21afab3633ab355b933e56082d4f0857d90697ea3dc48'
 
-FINAL_MAP_SHA256 = '9a2329bc69ff4db418081a827d4449b7037481f241a5954b3f1270d6b5247817'
+FINAL_MAP_SHA256 = '1a98725e97a775daeae87bfed74368ea002b50a3062aa5122717d6e6ef69a466'
 
 SCHEMA_CHAIN = ('heater_profile_layout',)
 
@@ -34,6 +34,7 @@ EXTRA_SOURCES = ('main/heater_context_store.cpp',
  'main/logic/heater_context_cohort.hpp',
  'main/logic/heater_context_payload.hpp',
  'main/logic/heater_independent_hour.hpp',
+ 'main/logic/working_figure_payload.hpp',
  'main/checkup.cpp',
  'main/checkup.hpp',
  'main/history.cpp',
@@ -55897,6 +55898,7 @@ SOURCE_DIGESTS = {'main/checkup.cpp': 'ade5c885ddd3bde1e615b6afc44599fc2eceb8c29
  'main/logic/history_persist.hpp': 'bdb6b8030ce143faafc940638b8dd3a293a22c4026e3cca942334848e3760999',
  'main/logic/json_integer.hpp': '3d4a90cc5be1c04650f8aa1202a58e3cc41903c779a371bccdc8a55c7acd218a',
  'main/logic/json_output.hpp': '731118084215007efa34a97490df6dededb21817b93234276165a0a01589cf84',
+ 'main/logic/working_figure_payload.hpp': '03a296247d280331e055bebbddc68c9e1916ce45278831d4a2304d1b8b79f150',
  'main/mqtt_ha.cpp': '77e17dc7f21e42c9e6961970a7a3a9d30345a5a7a4c5f9df4ae976976953d2ee',
  'main/net.cpp': 'dc2d9f88bb80e1c64dff55ac401c5342e209ce14f7b67aa86e73ded11c76ddd2',
  'main/rtos_guard.hpp': '53a064d451e42c43f2b883e113db9cc7877b1f1f4814a4431af8b102ee63d5d7'}
