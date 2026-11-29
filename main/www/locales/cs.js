@@ -1,4 +1,4 @@
-// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -358,6 +358,12 @@ I18N.cs = localeValues([
   /* service.metric.eev */ "Povel expanzního ventilu",
   /* service.metric.hp */ "Vysoký tlak",
   /* service.metric.lp */ "Nízký tlak",
+  /* service.diffs.title */ "Teplotní rozdíly (odhad)",
+  /* service.diffs.note */ "Rozdíly tlak-nasycení z jednoho čtecího cyklu podle katalogových dvojic. Umístění čidel není jednotlivě ověřeno; záporné hodnoty zůstávají viditelné. Bez běžného rozmezí a hodnocení náplně.",
+  /* service.metric.sat_water */ "Nas. − výstupní voda (odhad)",
+  /* service.metric.sat_liq */ "Nas. − vnitřní kapalina (R3T)",
+  /* service.metric.suc_low_sat */ "Sání − nas. nízkého tlaku (odhad)",
+  /* service.metric.disch_high_sat */ "Výtlak − nas. vysokého tlaku",
   /* check.hydronic.agree_labels */ "Jen čerpadlo R1T−R4T|Jen čerpadlo R2T−R1T|Stav shody|Omezení shody",
   /* check.hydronic.agree_reasons */ "Průtok pod 5,0 l/min|Kompresor běží|Ohřívač aktivní nebo nejasný|3cestný ventil přepnut|Teploty nejsou ustálené",
   /* check.hydronic.agree_limits */ "R2T nedostupné|Včetně okruhu TUV",

@@ -64,6 +64,8 @@ _RAW_NAMES.update({
         '_ZN4daikL22append_status_opt_uintINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcby',
     'daik::h_active_model_values(httpd_req*)':
         '_ZN4daikL21h_active_model_valuesEP9httpd_req',
+    'daik::do_detect(httpd_req*)':
+        '_ZN4daikL9do_detectEP9httpd_req',
 })
 CONFIG_PACKED_SYMBOLS = frozenset(_RAW_NAMES)
 _FUNCTION = re.compile(r"^\s*([0-9a-fA-F]+)\s+<(.+)>:\s*$")
@@ -165,6 +167,10 @@ def restore_packed_config(disassembly: str, data: bytes, elf: Path, objdump: str
         blocks.append((start, end, name, int(header.group(1), 16)))
     if not blocks:
         return disassembly
+    targets: dict[int, set[str]] = {}
+    for line in lines:
+        if (target := _FUNCTION.match(line)):
+            targets.setdefault(int(target.group(1), 16), set()).add(target.group(2))
     if not objdump.endswith("objdump"):
         raise error("packed config: cannot bind nm to the supplied objdump tool")
     nm = objdump[:-len("objdump")] + "nm"
@@ -207,6 +213,19 @@ def restore_packed_config(disassembly: str, data: bytes, elf: Path, objdump: str
                 if any(_MOVSP.match((instruction.group(3) or "").strip())
                        for line in body.splitlines() if (instruction := _INSTRUCTION.match(line))):
                     raise error("unreviewed dynamic stack adjustment (movsp a1)")
+
+                if name == "daik::do_detect(httpd_req*)":
+                    def resolve(match: re.Match[str]) -> str:
+                        target = int(match.group(2), 16)
+                        if address <= target < address + len(code):
+                            return match.group(0)
+                        names = targets.get(target, set())
+                        if len(names) != 1:
+                            return match.group(0)
+                        return match.group(1) + f"{target:x}" + " <" + next(iter(names)) + ">"
+
+                    body = re.sub(
+                        r"((?:call[0-9]+|j)\s+)((?:0x)?[0-9a-f]+)(?:\s+<[^\n]*>)?", resolve, body)
                 replacements.append((start, end, f"{address:08x} <{name}>:\n" + body))
             except error as exc:
                 raise error(f"packed config {name}: {exc}") from exc

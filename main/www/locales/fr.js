@@ -1,4 +1,4 @@
-// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -358,6 +358,12 @@ I18N.fr = localeValues([
   /* service.metric.eev */ "Commande de vanne de détente",
   /* service.metric.hp */ "Haute pression",
   /* service.metric.lp */ "Basse pression",
+  /* service.diffs.title */ "Écarts de température (estimés)",
+  /* service.diffs.note */ "Écarts pression-saturation d’un même balayage issus des paires du catalogue. L’emplacement des sondes n’est pas vérifié individuellement ; les valeurs négatives restent visibles. Aucune plage normale ni diagnostic de charge.",
+  /* service.metric.sat_water */ "Sat. − départ eau (est.)",
+  /* service.metric.sat_liq */ "Sat. − liquide intérieur (R3T)",
+  /* service.metric.suc_low_sat */ "Aspiration − sat. basse pression (est.)",
+  /* service.metric.disch_high_sat */ "Refoulement − sat. haute pression",
   /* check.hydronic.agree_labels */ "Pompe seule R1T−R4T|Pompe seule R2T−R1T|État de concordance|Limites de concordance",
   /* check.hydronic.agree_reasons */ "Débit sous 5,0 l/min|Compresseur en marche|Appoint actif ou ambigu|Vanne 3 voies changée|Températures non stationnaires",
   /* check.hydronic.agree_limits */ "R2T indisponible|Voie ECS incluse",

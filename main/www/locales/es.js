@@ -1,4 +1,4 @@
-// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -358,6 +358,12 @@ I18N.es = localeValues([
   /* service.metric.eev */ "Orden de válvula de expansión",
   /* service.metric.hp */ "Alta presión",
   /* service.metric.lp */ "Baja presión",
+  /* service.diffs.title */ "Diferencias de temperatura (estimadas)",
+  /* service.diffs.note */ "Diferencias presión-saturación de un mismo barrido según pares del catálogo. La ubicación de los sensores no se verifica individualmente; los valores negativos permanecen visibles. Sin banda normal ni diagnóstico de carga.",
+  /* service.metric.sat_water */ "Sat. − agua de impulsión (est.)",
+  /* service.metric.sat_liq */ "Sat. − líquido interior (R3T)",
+  /* service.metric.suc_low_sat */ "Aspiración − sat. baja presión (est.)",
+  /* service.metric.disch_high_sat */ "Descarga − sat. alta presión",
   /* check.hydronic.agree_labels */ "Solo bomba R1T−R4T|Solo bomba R2T−R1T|Estado de concordancia|Límites de concordancia",
   /* check.hydronic.agree_reasons */ "Caudal menor de 5,0 l/min|Compresor en marcha|Calentador activo o ambiguo|Válvula de 3 vías cambiada|Temperaturas no estacionarias",
   /* check.hydronic.agree_limits */ "R2T no disponible|Ruta ACS incluida",

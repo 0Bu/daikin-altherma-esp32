@@ -1,4 +1,4 @@
-// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -358,6 +358,12 @@ I18N.zh = localeValues([
   /* service.metric.eev */ "膨胀阀指令",
   /* service.metric.hp */ "高压",
   /* service.metric.lp */ "低压",
+  /* service.diffs.title */ "温差（估算）",
+  /* service.diffs.note */ "来自目录配对的同一轮询周期压力-饱和温度差。传感器位置未逐一核实；负值保持可见。无正常范围或冷媒充注量结论。",
+  /* service.metric.sat_water */ "饱和 − 出水温度（估算）",
+  /* service.metric.sat_liq */ "饱和 − 室内液管 (R3T)",
+  /* service.metric.suc_low_sat */ "吸气 − 低压饱和（估算）",
+  /* service.metric.disch_high_sat */ "排气 − 高压饱和",
   /* check.hydronic.agree_labels */ "仅水泵 R1T−R4T|仅水泵 R2T−R1T|一致状态|一致限制",
   /* check.hydronic.agree_reasons */ "流量低于 5.0 l/min|压缩机运行中|电辅热启用或不明|三通阀已切换|温度未稳态",
   /* check.hydronic.agree_limits */ "R2T 不可用|含生活热水路径",

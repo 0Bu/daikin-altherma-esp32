@@ -1,4 +1,4 @@
-// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -363,6 +363,12 @@ I18N.pl = localeValues([
   /* service.metric.eev */ "Polecenie zaworu rozprężnego",
   /* service.metric.hp */ "Wysokie ciśnienie",
   /* service.metric.lp */ "Niskie ciśnienie",
+  /* service.diffs.title */ "Różnice temperatur (szacunkowe)",
+  /* service.diffs.note */ "Różnice ciśnienie-nasycenie z jednego cyklu odczytu na podstawie par katalogowych. Położenie czujników nie jest osobno potwierdzone; wartości ujemne pozostają widoczne. Bez zakresu normalnego i oceny ilości czynnika.",
+  /* service.metric.sat_water */ "Nas. − zasilanie wody (szac.)",
+  /* service.metric.sat_liq */ "Nas. − ciecz wewn. (R3T)",
+  /* service.metric.suc_low_sat */ "Ssanie − nas. niskiego ciśn. (szac.)",
+  /* service.metric.disch_high_sat */ "Tłoczenie − nas. wysokiego ciśn.",
   /* check.hydronic.agree_labels */ "Tylko pompa R1T−R4T|Tylko pompa R2T−R1T|Stan zgodności|Ograniczenia zgodności",
   /* check.hydronic.agree_reasons */ "Przepływ poniżej 5,0 l/min|Sprężarka pracuje|Grzałka aktywna lub niejasna|Zmiana zaworu 3-drożnego|Temperatury niestacjonarne",
   /* check.hydronic.agree_limits */ "R2T niedostępny|Uwzględniono obieg CWU",

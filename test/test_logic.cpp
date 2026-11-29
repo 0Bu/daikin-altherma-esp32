@@ -22253,6 +22253,301 @@ static void test_refrigerant_service() {
     refrigerant_service_record(lt, limited, s, 203999999, 10, service_gap_us);
     CHECK(lt.state == RefrigerantServiceState::Interrupted);
     CHECK(lt.blocker == RefrigerantServiceBlocker::PollGap);
+
+    // M2+: refrigerant curve qualification, fixed-coordinate saturation selectors, ambiguity
+    // counts, non-substitution, signed differences (never clamped to 0), and reset behavior.
+    CHECK(sizeof(RefrigerantServiceTracker) <= 288);
+    CHECK(sizeof(RefrigerantServiceSnapshot) <= 360);
+
+    // Refrigerant curve qualification: 801/802/803 supported; 804/805/0/unknown fail closed.
+    for (int rt_id : {801, 802, 803}) {
+        RefrigerantServiceCoverage rc = c;
+        refrigerant_service_cover_row(rc, 0x62, 15, 405, "", false);
+        refrigerant_service_cover_row(rc, 0x20, 14, 405, "", false);
+        refrigerant_service_cover_row(rc, 0x61, 2, 105, "", false);
+        refrigerant_service_cover_row(rc, 0x61, 6, 105, "", false);
+        refrigerant_service_cover_refrigerant(rc, rt_id);
+        CHECK(rc.sat_curve_supported);
+        const auto hsat = refrigerant_service_high_sat_row(rc);
+        const auto lsat = refrigerant_service_low_sat_row(rc);
+        CHECK(hsat.available && hsat.reg == 0x62 && hsat.off == 15);
+        CHECK(lsat.available && lsat.reg == 0x20 && lsat.off == 14);
+        const auto srcs = refrigerant_service_sources(rc);
+        CHECK(srcs.sat_to_water_gap.selected && srcs.sat_to_water_gap.a.reg == 0x62 &&
+              srcs.sat_to_water_gap.a.off == 15 && srcs.sat_to_water_gap.a.conv == 405 &&
+              srcs.sat_to_water_gap.b.reg == 0x61 && srcs.sat_to_water_gap.b.off == 2 &&
+              srcs.sat_to_water_gap.b.conv == 105);
+        CHECK(srcs.sat_minus_liquid.selected && srcs.sat_minus_liquid.b.reg == 0x61 &&
+              srcs.sat_minus_liquid.b.off == 6 && srcs.sat_minus_liquid.b.conv == 105);
+        CHECK(srcs.suction_minus_low_sat.selected && srcs.suction_minus_low_sat.a.reg == 0x20 &&
+              srcs.suction_minus_low_sat.a.off == 6 && srcs.suction_minus_low_sat.b.reg == 0x20 &&
+              srcs.suction_minus_low_sat.b.off == 14 && srcs.suction_minus_low_sat.b.conv == 405);
+        CHECK(srcs.discharge_minus_high_sat.selected &&
+              srcs.discharge_minus_high_sat.a.reg == 0x20 &&
+              srcs.discharge_minus_high_sat.a.off == 4 &&
+              srcs.discharge_minus_high_sat.b.reg == 0x62 &&
+              srcs.discharge_minus_high_sat.b.off == 15 &&
+              srcs.discharge_minus_high_sat.b.conv == 405);
+    }
+    for (int rt_id : {0, 804, 805, -1}) {
+        RefrigerantServiceCoverage rc = c;
+        refrigerant_service_cover_row(rc, 0x62, 15, 405, "", false);
+        refrigerant_service_cover_row(rc, 0x20, 14, 405, "", false);
+        refrigerant_service_cover_row(rc, 0x61, 2, 105, "", false);
+        refrigerant_service_cover_row(rc, 0x61, 6, 105, "", false);
+        refrigerant_service_cover_refrigerant(rc, rt_id);
+        CHECK(!rc.sat_curve_supported);
+        CHECK(!refrigerant_service_high_sat_row(rc).available);
+        CHECK(!refrigerant_service_low_sat_row(rc).available);
+        const auto srcs = refrigerant_service_sources(rc);
+        CHECK(!srcs.sat_to_water_gap.selected && !srcs.sat_minus_liquid.selected &&
+              !srcs.suction_minus_low_sat.selected && !srcs.discharge_minus_high_sat.selected);
+    }
+
+    // conv-405 saturation bounds and fail-closed on bar pressure or unsupported curve.
+    {
+        const ValueDef sat_def{0x62, 15, 405, 2, 1, "Pressure sensor(T)"};
+        const uint8_t  zero_raw[2] = {0x00, 0x00};
+        const uint8_t  neg_raw[2]  = {0xF6, 0xFF}; // -1.0 kgf/cm2G
+        const uint8_t  ok_raw[2]   = {0x96, 0x00}; // 15.0 kgf/cm2G
+        const uint8_t  hi_raw[2]   = {0xF4, 0x01}; // 50.0 kgf/cm2G (above R410A/R32/R22 ceiling)
+        CHECK(!convert(sat_def, zero_raw, 802).ok);
+        CHECK(!convert(sat_def, neg_raw, 802).ok);
+        CHECK(!convert(sat_def, hi_raw, 801).ok);
+        CHECK(!convert(sat_def, hi_raw, 802).ok);
+        CHECK(!convert(sat_def, hi_raw, 803).ok);
+        CHECK(!convert(sat_def, ok_raw, 804).ok);
+        CHECK(!convert(sat_def, ok_raw, 805).ok);
+        CHECK(!convert(sat_def, ok_raw, 0).ok);
+        for (int rt_id : {801, 802, 803}) {
+            const Reading r = convert(sat_def, ok_raw, rt_id);
+            CHECK(r.ok && r.value > 20.0 && r.value < 50.0);
+        }
+    }
+
+    // Fixed-coordinate selection: hydronic_pressure never falls back to 0x20/12 even when
+    // hydronic_sat_rows != 1, and outdoor 0x20/12 is used only when hydronic_pressure is false.
+    {
+        RefrigerantServiceCoverage no_fallback = c;
+        refrigerant_service_cover_refrigerant(no_fallback, 802);
+        refrigerant_service_cover_row(no_fallback, 0x20, 12, 405, "", false);
+        refrigerant_service_cover_row(no_fallback, 0x20, 12, 105, "", true);
+        const auto h1 = refrigerant_service_high_sat_row(no_fallback);
+        CHECK(!h1.available && h1.reg == 0x62 && h1.off == 15);
+
+        RefrigerantServiceCoverage ambig_hydro = no_fallback;
+        refrigerant_service_cover_row(ambig_hydro, 0x62, 15, 405, "", false);
+        refrigerant_service_cover_row(ambig_hydro, 0x62, 15, 405, "", false);
+        CHECK(ambig_hydro.hydronic_sat_rows == 2);
+        const auto h2 = refrigerant_service_high_sat_row(ambig_hydro);
+        CHECK(!h2.available && h2.reg == 0x62 && h2.off == 15);
+
+        RefrigerantServiceCoverage outdoor_sat;
+        refrigerant_service_cover_refrigerant(outdoor_sat, 801);
+        refrigerant_service_cover_row(outdoor_sat, 0x20, 12, 105, "", true);
+        refrigerant_service_cover_row(outdoor_sat, 0x20, 12, 405, "", false);
+        const auto h3 = refrigerant_service_high_sat_row(outdoor_sat);
+        CHECK(h3.available && h3.reg == 0x20 && h3.off == 12);
+        refrigerant_service_cover_row(outdoor_sat, 0x20, 12, 405, "", false);
+        CHECK(outdoor_sat.outdoor_high_sat_rows == 2);
+        CHECK(!refrigerant_service_high_sat_row(outdoor_sat).available);
+    }
+
+    // Non-substitution of 0x61/4 (post-BUH) and 0x20/10 (outdoor liquid/brine), plus ambiguity
+    // rejection on every derived coordinate and uint8_t saturation at 255.
+    {
+        RefrigerantServiceCoverage non_sub = c;
+        refrigerant_service_cover_refrigerant(non_sub, 802);
+        refrigerant_service_cover_row(non_sub, 0x62, 15, 405, "", false);
+        refrigerant_service_cover_row(non_sub, 0x20, 14, 405, "", false);
+        refrigerant_service_cover_row(non_sub, 0x61, 4, 105, "Leaving water post BUH (R2T)", false);
+        // 0x20/10 was already covered in `c` above; 0x61/2 and 0x61/6 were NOT.
+        CHECK(non_sub.water_lwt_rows == 0 && non_sub.liquid_indoor_rows == 0);
+        const auto nsrcs = refrigerant_service_sources(non_sub);
+        CHECK(!nsrcs.sat_to_water_gap.selected && !nsrcs.sat_minus_liquid.selected);
+        CHECK(nsrcs.suction_minus_low_sat.selected && nsrcs.discharge_minus_high_sat.selected);
+
+        // Saturate at UINT8_MAX (255) instead of wrapping back to 1.
+        RefrigerantServiceCoverage sat_cov;
+        for (int i = 0; i < 260; i++)
+            refrigerant_service_cover_row(sat_cov, 0x61, 2, 105, "", false);
+        CHECK(sat_cov.water_lwt_rows == UINT8_MAX);
+
+        // Duplicate rows (count == 2) reject all 4 derived pairs even if sample operands are ok.
+        RefrigerantServiceCoverage dup = non_sub;
+        refrigerant_service_cover_row(dup, 0x61, 2, 105, "", false);
+        refrigerant_service_cover_row(dup, 0x61, 2, 105, "", false);
+        refrigerant_service_cover_row(dup, 0x61, 6, 105, "", false);
+        refrigerant_service_cover_row(dup, 0x61, 6, 105, "", false);
+        refrigerant_service_cover_row(dup, 0x20, 6, 105, "", false);
+        refrigerant_service_cover_row(dup, 0x20, 4, 105, "", false);
+        refrigerant_service_cover_row(dup, 0x20, 14, 405, "", false);
+        const auto dsrcs = refrigerant_service_sources(dup);
+        CHECK(!dsrcs.sat_to_water_gap.selected && !dsrcs.sat_minus_liquid.selected &&
+              !dsrcs.suction_minus_low_sat.selected && !dsrcs.discharge_minus_high_sat.selected);
+        CHECK(!refrigerant_service_low_sat_row(dup).available);
+    }
+
+    // Signed negative differences are NEVER clamped to 0, missing operands leave only that pair
+    // empty without blocking eligibility, and generation / poll_gap / stale reset all 4 diffs.
+    {
+        RefrigerantServiceCoverage full = c;
+        refrigerant_service_cover_refrigerant(full, 802);
+        refrigerant_service_cover_row(full, 0x62, 15, 405, "", false);
+        refrigerant_service_cover_row(full, 0x20, 14, 405, "", false);
+        refrigerant_service_cover_row(full, 0x61, 2, 105, "", false);
+        refrigerant_service_cover_row(full, 0x61, 6, 105, "", false);
+
+        RefrigerantServiceSample ds = s;
+        ds.restart_known = ds.startup_known = ds.oil_return_known = ds.pressure_equalizing_known =
+            true;
+        ds.high_sat_ok          = true;
+        ds.high_sat_tenths      = 280; // 28.0 °C
+        ds.low_sat_ok           = true;
+        ds.low_sat_tenths       = -20; // -2.0 °C
+        ds.water_lwt_ok         = true;
+        ds.water_lwt_tenths     = 315; // 31.5 °C -> gap = -35 (-3.5 K)
+        ds.liquid_indoor_ok     = true;
+        ds.liquid_indoor_tenths = 300; // 30.0 °C -> sat_minus_liquid = -20 (-2.0 K)
+        ds.suction_ok           = true;
+        ds.suction_tenths       = -50; // -5.0 °C -> suction_minus_low_sat = -30 (-3.0 K)
+        ds.discharge_ok         = true;
+        ds.discharge_tenths     = 250; // 25.0 °C -> discharge_minus_high_sat = -30 (-3.0 K)
+
+        RefrigerantServiceTracker dt;
+        refrigerant_service_record(dt, full, ds, 500000000, 21, service_gap_us);
+        CHECK(dt.state == RefrigerantServiceState::Observing && dt.samples == 1);
+        CHECK(dt.sat_to_water_gap.samples == 1 && dt.sat_to_water_gap.min_tenths == -35 &&
+              dt.sat_to_water_gap.max_tenths == -35 && dt.sat_to_water_gap.mean_tenths() == -35);
+        CHECK(dt.sat_minus_liquid.samples == 1 && dt.sat_minus_liquid.min_tenths == -20);
+        CHECK(dt.suction_minus_low_sat.samples == 1 && dt.suction_minus_low_sat.min_tenths == -30);
+        CHECK(dt.discharge_minus_high_sat.samples == 1 &&
+              dt.discharge_minus_high_sat.min_tenths == -30);
+
+        // Second sweep: positive diffs + missing water/liquid/low_sat operands.
+        RefrigerantServiceSample ds2 = ds;
+        ds2.high_sat_tenths          = 350;
+        ds2.discharge_tenths         = 550; // +200 (+20.0 K)
+        ds2.water_lwt_ok             = false;
+        ds2.liquid_indoor_ok         = false;
+        ds2.low_sat_ok               = false;
+        refrigerant_service_record(dt, full, ds2, 501000000, 21, service_gap_us);
+        CHECK(dt.samples == 2 && dt.state == RefrigerantServiceState::Observing);
+        const auto dsnap = refrigerant_service_snapshot(dt, 502000000, full);
+        CHECK(dsnap.sat_to_water_gap.available && dsnap.sat_to_water_gap.samples == 1 &&
+              dsnap.sat_to_water_gap.mean_tenths == -35);
+        CHECK(dsnap.sat_minus_liquid.samples == 1 && dsnap.sat_minus_liquid.mean_tenths == -20);
+        CHECK(dsnap.suction_minus_low_sat.samples == 1 &&
+              dsnap.suction_minus_low_sat.mean_tenths == -30);
+        CHECK(dsnap.discharge_minus_high_sat.samples == 2 &&
+              dsnap.discharge_minus_high_sat.min_tenths == -30 &&
+              dsnap.discharge_minus_high_sat.max_tenths == 200 &&
+              dsnap.discharge_minus_high_sat.mean_tenths == 85);
+
+        // Missing high_sat_ok leaves high-sat-dependent pairs unfolded without hurting eligibility.
+        RefrigerantServiceSample ds3 = ds;
+        ds3.high_sat_ok              = false;
+        refrigerant_service_record(dt, full, ds3, 502000000, 21, service_gap_us);
+        CHECK(dt.samples == 3 && dt.discharge_minus_high_sat.samples == 2 &&
+              dt.suction_minus_low_sat.samples == 2);
+
+        // Missing suction_ok leaves suction_minus_low_sat unfolded without hurting eligibility.
+        RefrigerantServiceSample ds4 = ds;
+        ds4.suction_ok               = false;
+        refrigerant_service_record(dt, full, ds4, 502500000, 21, service_gap_us);
+        CHECK(dt.samples == 4 && dt.suction_minus_low_sat.samples == 2 &&
+              dt.discharge_minus_high_sat.samples == 3);
+
+        // Duplicate coverage counts reject derived folding in refrigerant_service_record too.
+        RefrigerantServiceCoverage dup_rec = full;
+        refrigerant_service_cover_row(dup_rec, 0x61, 2, 105, "", false);
+        refrigerant_service_cover_row(dup_rec, 0x61, 6, 105, "", false);
+        refrigerant_service_cover_row(dup_rec, 0x20, 6, 105, "", false);
+        refrigerant_service_cover_row(dup_rec, 0x20, 4, 105, "", false);
+        RefrigerantServiceTracker dt_dup;
+        refrigerant_service_record(dt_dup, dup_rec, ds, 500000000, 31, service_gap_us);
+        CHECK(dt_dup.samples == 1 && dt_dup.sat_to_water_gap.samples == 0 &&
+              dt_dup.sat_minus_liquid.samples == 0 && dt_dup.suction_minus_low_sat.samples == 0 &&
+              dt_dup.discharge_minus_high_sat.samples == 0);
+
+        // Stale snapshot clears all 4 derived metrics too.
+        const auto dstale = refrigerant_service_snapshot(dt, 507500001, full);
+        CHECK(!dstale.sat_to_water_gap.available && dstale.sat_to_water_gap.samples == 0);
+        CHECK(!dstale.sat_minus_liquid.available && dstale.sat_minus_liquid.samples == 0);
+        CHECK(!dstale.suction_minus_low_sat.available && dstale.suction_minus_low_sat.samples == 0);
+        CHECK(!dstale.discharge_minus_high_sat.available &&
+              dstale.discharge_minus_high_sat.samples == 0);
+
+        // Generation change resets derived metrics.
+        RefrigerantServiceTracker dt_gen = dt;
+        refrigerant_service_record(dt_gen, full, ds2, 503000000, 22, service_gap_us);
+        CHECK(dt_gen.samples == 1 && dt_gen.sat_to_water_gap.samples == 0 &&
+              dt_gen.discharge_minus_high_sat.samples == 1);
+
+        // Explicit poll_gap resets derived metrics.
+        refrigerant_service_record_poll_gap(dt, 503000000, 21);
+        CHECK(dt.sat_to_water_gap.samples == 0 && dt.sat_minus_liquid.samples == 0 &&
+              dt.suction_minus_low_sat.samples == 0 && dt.discharge_minus_high_sat.samples == 0);
+    }
+
+    // Catalog sweep across all generated profiles: check refrigerant curve + unique coordinates.
+    {
+        int sat_supported_profiles = 0, sat_water_profiles = 0, sat_liq_profiles = 0;
+        int suc_low_profiles = 0, dis_high_profiles = 0;
+        for (const auto& p : def::profiles) {
+            const auto                 v = def::resolved(p);
+            RefrigerantServiceCoverage pc;
+            for (size_t i = 0; i < v.count(); i++) {
+                if (!row_publishable(v[i])) continue;
+                const ValueDef d = adjudicated(v, i);
+                refrigerant_service_cover_row(pc, d.reg, d.offset, d.conv, d.label,
+                                              fg_is_refrigerant_pressure(v, i));
+            }
+            const int rtype = profile_refrigerant(p.values, p.count);
+            refrigerant_service_cover_refrigerant(pc, rtype);
+            CHECK(pc.sat_curve_supported == (press2temp_max_kgf_cm2g(rtype) > 0.0));
+            const auto hsat = refrigerant_service_high_sat_row(pc);
+            const auto lsat = refrigerant_service_low_sat_row(pc);
+            const auto srcs = refrigerant_service_sources(pc);
+            if (pc.sat_curve_supported) sat_supported_profiles++;
+            if (hsat.available) {
+                CHECK(pc.sat_curve_supported);
+                if (pc.hydronic_pressure)
+                    CHECK(hsat.reg == 0x62 && hsat.off == 15);
+                else
+                    CHECK(pc.outdoor_high_pressure && hsat.reg == 0x20 && hsat.off == 12);
+                int matches = 0;
+                for (size_t i = 0; i < v.count(); i++) {
+                    if (!row_publishable(v[i])) continue;
+                    const ValueDef d = adjudicated(v, i);
+                    if (d.reg == hsat.reg && d.offset == hsat.off && d.conv == 405) matches++;
+                }
+                CHECK(matches == 1);
+            }
+            if (lsat.available) {
+                CHECK(pc.sat_curve_supported && pc.low_pressure && lsat.reg == 0x20 &&
+                      lsat.off == 14);
+                int matches = 0;
+                for (size_t i = 0; i < v.count(); i++) {
+                    if (!row_publishable(v[i])) continue;
+                    const ValueDef d = adjudicated(v, i);
+                    if (d.reg == 0x20 && d.offset == 14 && d.conv == 405) matches++;
+                }
+                CHECK(matches == 1);
+            }
+            if (srcs.sat_to_water_gap.selected) sat_water_profiles++;
+            if (srcs.sat_minus_liquid.selected) sat_liq_profiles++;
+            if (srcs.suction_minus_low_sat.selected) suc_low_profiles++;
+            if (srcs.discharge_minus_high_sat.selected) dis_high_profiles++;
+            CHECK(srcs.sat_to_water_gap.selected == (hsat.available && pc.water_lwt_rows == 1));
+            CHECK(srcs.sat_minus_liquid.selected == (hsat.available && pc.liquid_indoor_rows == 1));
+            CHECK(srcs.suction_minus_low_sat.selected == (pc.suction_rows == 1 && lsat.available));
+            CHECK(srcs.discharge_minus_high_sat.selected ==
+                  (pc.discharge_rows == 1 && hsat.available));
+        }
+        CHECK(sat_supported_profiles > 0 && sat_water_profiles > 0 && sat_liq_profiles > 0 &&
+              suc_low_profiles > 0 && dis_high_profiles > 0);
+    }
 }
 
 // ── logic/instrument.hpp ────────────────────────────────────────────────────────────────────────

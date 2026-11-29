@@ -371,23 +371,35 @@ void configure_refrigerant() {
     refrigerant_report.discharge            = {true, 7, 601, 652, 703};
     refrigerant_report.eev_command          = {true, 7, 1000, 1200, 1400};
     // Three paired sweeps, three high-only sweeps and one low-only sweep.
-    refrigerant_report.high_pressure = {true, 6, 121, 142, 163};
-    refrigerant_report.low_pressure  = {true, 4, 11, 22, 33};
-    refrigerant_report.sources       = {{true, 0x30, 0, 152},
-                                        {true, 0x20, 4, 105},
-                                        {true, 0x30, 3, 151},
-                                        {true, 0x62, 15, 105},
-                                        {true, 0x20, 14, 105}};
+    refrigerant_report.high_pressure            = {true, 6, 121, 142, 163};
+    refrigerant_report.low_pressure             = {true, 4, 11, 22, 33};
+    refrigerant_report.sat_to_water_gap         = {true, 3, -34, 12, 45};
+    refrigerant_report.discharge_minus_high_sat = {true, 6, 180, 215, 250};
+    refrigerant_report.sources                  = {
+        {true, 0x30, 0, 152},
+        {true, 0x20, 4, 105},
+        {true, 0x30, 3, 151},
+        {true, 0x62, 15, 105},
+        {true, 0x20, 14, 105},
+        {true, {true, 0x62, 15, 405}, {true, 0x61, 2, 105}},
+        {true, {true, 0x62, 15, 405}, {true, 0x61, 6, 105}},
+        {},
+        {true, {true, 0x20, 4, 105}, {true, 0x62, 15, 405}},
+    };
 }
 void clear_refrigerant_metrics() {
-    refrigerant_report.samples         = 0;
-    refrigerant_report.continuous_s    = 0;
-    refrigerant_report.rps             = {};
-    refrigerant_report.discharge       = {};
-    refrigerant_report.eev_command     = {};
-    refrigerant_report.high_pressure   = {};
-    refrigerant_report.low_pressure    = {};
-    refrigerant_report.limitation_mask = daik::logic::RefrigerantServiceNoLimitation;
+    refrigerant_report.samples                  = 0;
+    refrigerant_report.continuous_s             = 0;
+    refrigerant_report.rps                      = {};
+    refrigerant_report.discharge                = {};
+    refrigerant_report.eev_command              = {};
+    refrigerant_report.high_pressure            = {};
+    refrigerant_report.low_pressure             = {};
+    refrigerant_report.sat_to_water_gap         = {};
+    refrigerant_report.sat_minus_liquid         = {};
+    refrigerant_report.suction_minus_low_sat    = {};
+    refrigerant_report.discharge_minus_high_sat = {};
+    refrigerant_report.limitation_mask          = daik::logic::RefrigerantServiceNoLimitation;
 }
 void allocation_sweep(const char* uri, esp_err_t (*handler)(httpd_req_t*)) {
     auto baseline = request();
@@ -1371,8 +1383,10 @@ int main(int argc, char** argv) {
     });
     run("refrigerant_selected_unread", [] {
         configure_refrigerant();
-        refrigerant_report.high_pressure        = {};
-        refrigerant_report.low_pressure.samples = refrigerant_report.samples;
+        refrigerant_report.high_pressure            = {};
+        refrigerant_report.sat_to_water_gap         = {};
+        refrigerant_report.discharge_minus_high_sat = {};
+        refrigerant_report.low_pressure.samples     = refrigerant_report.samples;
         for (const bool redact : {false, true}) {
             auto req = request();
             check(invoke(req, redact ? "/status?redact=1" : "/status", daik::h_status) == ESP_OK,
@@ -1427,9 +1441,12 @@ int main(int argc, char** argv) {
         emit(req, "refrigerant-gap");
         refrigerant_report.state   = daik::logic::RefrigerantServiceState::Waiting;
         refrigerant_report.blocker = daik::logic::RefrigerantServiceBlocker::MissingFreshData;
-        refrigerant_report.source_generation     = 32;
-        refrigerant_report.sources.high_pressure = {true, 0x20, 12, 105};
-        req                                      = request();
+        refrigerant_report.source_generation                  = 32;
+        refrigerant_report.sources.high_pressure              = {true, 0x20, 12, 105};
+        refrigerant_report.sources.sat_to_water_gap.a         = {true, 0x20, 12, 405};
+        refrigerant_report.sources.sat_minus_liquid.a         = {true, 0x20, 12, 405};
+        refrigerant_report.sources.discharge_minus_high_sat.b = {true, 0x20, 12, 405};
+        req                                                   = request();
         check(invoke(req, "/status", daik::h_status) == ESP_OK,
               "new-source refrigerant status failed");
         successful(req);

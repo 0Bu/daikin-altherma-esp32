@@ -1,4 +1,4 @@
-// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -358,6 +358,12 @@ I18N.fi = localeValues([
   /* service.metric.eev */ "Paisuntaventtiilin ohjaus",
   /* service.metric.hp */ "Korkeapaine",
   /* service.metric.lp */ "Matalapaine",
+  /* service.diffs.title */ "Lämpötilaerot (arvio)",
+  /* service.diffs.note */ "Luettelopareihin perustuvat saman kierroksen paine-kyllästyslämpötilaerot. Anturien sijainteja ei ole erikseen varmennettu; negatiiviset arvot pysyvät näkyvissä. Ei normaalialuetta eikä täyttömääräarviota.",
+  /* service.metric.sat_water */ "Kyll. − menovesi (arvio)",
+  /* service.metric.sat_liq */ "Kyll. − sisäneste (R3T)",
+  /* service.metric.suc_low_sat */ "Imu − matalapainekyll. (arvio)",
+  /* service.metric.disch_high_sat */ "Purkaus − korkeapainekyll.",
   /* check.hydronic.agree_labels */ "Vain pumppu R1T−R4T|Vain pumppu R2T−R1T|Vastaavuustila|Vastaavuusrajoitteet",
   /* check.hydronic.agree_reasons */ "Virtaus alle 5,0 l/min|Kompressori käy|Lämmitin päällä tai epäselvä|3-tieventtiili vaihtui|Lämpötilat eivät vakaat",
   /* check.hydronic.agree_limits */ "R2T ei saatavilla|Käyttövesireitti mukana",

@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: e597358e92b48306807c10ea7c57239236f07a302620cce7632ebe99734c1df1 -->
+<!-- diagnostic-evidence-contract: 1f57144b2d8a790af3c0ca3aa0c2559bbe9e7ea904aec01ffeecced8e2405458 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -116,24 +116,40 @@ window `limited`. The liquid input needs a liquid label at 0x20/10: the geotherm
 temp.(R6T) row there is a brine-loop temperature, not refrigerant, so a qualifying window on those
 profiles is `limited` for temperatures.
 
-The existing five metrics publish accepted-reading counts separately from their unchanged
-min/mean/max objects. These are per-input samples in the exposed uninterrupted window, not
-elapsed-time coverage or independent calibration. The API's selected-source metadata is drawn
-from the same committed profile coverage as the tracker, under the poll mutex; it is not a fresh
-cache read. A declared input can remain selected with zero accepted readings. An unreadable
-pressure row contributes no reading for that side and does not trigger a switch of transducer.
+The five base metrics and four model-qualified temperature differences publish accepted-reading
+counts separately from their min/mean/max objects. These are per-input or same-sweep pair samples
+in the exposed uninterrupted window, not elapsed-time coverage or independent calibration. The API's
+selected-source metadata is drawn from the same committed profile coverage as the tracker, under the
+poll mutex; it is not a fresh cache read. A declared input or pair can remain selected with zero
+accepted readings. An unreadable or held row contributes no reading and does not trigger a switch of
+transducer or temperature coordinate.
 
-| Existing metric | Profile-selected X10A input | Selection boundary |
+Derived temperature differences (`K`, signed tenths, never clamped to `0`) require: (1) a supported
+`conv 405` refrigerant correlation (`801`=R410A, `802`=R32, `803`=R22; `804`=R407C, `805`=R134a and
+unknown profiles fail closed with `sat_curve_supported = false`), (2) exact unique (`== 1`)
+publishable row counts at both fixed coordinates, and (3) fresh, non-held, non-`held_unknown`
+operands decoded in the same poll sweep (`conv 405` saturation values are used directly and never
+recomputed from bar). Derived pairs never gate `state` or `blocker`.
+
+| Metric | Profile-selected X10A input / pair | Selection & qualification boundary |
 |---|---|---|
 | Compressor speed | `0x30/0`, converter 152 | Requires the profile's publishable speed row. |
 | Discharge temperature | `0x20/4`, converter 105 | Requires the profile's publishable temperature row. |
 | Expansion-valve command | `0x30/3`, converter 151 | Command only; no position feedback. |
 | High pressure | `0x62/15`, converter 105; otherwise `0x20/12`, converter 105 | Select the first structurally identified refrigerant-pressure row in this priority order for the resolved profile. |
 | Low pressure | `0x20/14`, converter 105 | Select only when both `0x20/14` and `0x20/12` are structurally identified refrigerant-pressure rows in the resolved profile. |
+| Sat. − leaving water (`sat_to_water_gap_k`) | `high_sat` (`0x62/15` or `0x20/12`, conv 405) − `0x61/2` (conv 105) | Requires supported `conv 405` curve, unique high-side saturation twin (never falls back from `0x62/15` to `0x20/12`), and unique pre-BUH R1T (`0x61/2`; never `0x61/4`). |
+| Sat. − indoor liquid (`sat_minus_liquid_k`) | `high_sat` (`0x62/15` or `0x20/12`, conv 405) − `0x61/6` (conv 105) | Requires supported `conv 405` curve, unique high-side saturation twin, and unique indoor R3T (`0x61/6`; never outdoor `0x20/10`). |
+| Suction − low-side sat. (`suction_minus_low_sat_k`) | `0x20/6` (conv 105) − `0x20/14` (conv 405) | Requires supported `conv 405` curve, paired structural `low_pressure`, unique `0x20/6` and unique `0x20/14` conv-405 twin. |
+| Discharge − high-side sat. (`discharge_minus_high_sat_k`) | `0x20/4` (conv 105) − `high_sat` (`0x62/15` or `0x20/12`, conv 405) | Requires supported `conv 405` curve, unique `0x20/4`, and unique high-side saturation twin. |
 
-The table describes catalog inputs. Saturation-to-water, saturation-minus-liquid,
-suction-superheat and discharge-minus-saturation metrics require separate physical validation of
-the temperature and pressure measurement points and remain unavailable.
+The polynomial `conv 405` saturation curves in [`convert.hpp`](../main/logic/convert.hpp) and the
+monobloc S1NPH piping diagram are external project/manual inputs; the coordinate pairings above are
+project catalog rules derived from the generated register tables, not independently field-verified
+thermodynamic calibration on every model variant. Whether a unit's actual sensor placement matches
+its catalog label (for example indoor R3T vs. plate heat exchanger geometry, or pressure drop across
+piping and valves) is unverified, so negative differences remain visible and no superheat,
+subcooling, approach, or charge band is claimed.
 
 The observation assigns neither side to an unpaired 0x20/14 row. A profile without another
 selected pressure input reports `unsupported_profile`. `/values`, MQTT and Home Assistant publish

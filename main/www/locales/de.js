@@ -1,4 +1,4 @@
-// translation-source: edbd3989f71d7c1668d9ebb53365603895179a496858cc30aa5de6b0f976fc53
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -358,6 +358,12 @@ I18N.de = localeValues([
   /* service.metric.eev */ "Expansionsventil-Befehl",
   /* service.metric.hp */ "Hochdruck",
   /* service.metric.lp */ "Niederdruck",
+  /* service.diffs.title */ "Temperaturdifferenzen (Schätzung)",
+  /* service.diffs.note */ "Druck-Sättigungs-Differenzen aus Katalogpaaren innerhalb eines Abfragezyklus. Fühlerpositionen sind nicht einzeln bestätigt; negative Werte bleiben sichtbar. Kein Normalbereich und keine Kältemittelmengen-Diagnose.",
+  /* service.metric.sat_water */ "Sätt. − Wasservorlauf (Schätzung)",
+  /* service.metric.sat_liq */ "Sätt. − Flüssigkeit innen (R3T)",
+  /* service.metric.suc_low_sat */ "Sauggas − Niederdruck-Sätt. (Schätzung)",
+  /* service.metric.disch_high_sat */ "Heißgas − Hochdruck-Sätt.",
   /* check.hydronic.agree_labels */ "Nur Pumpe R1T−R4T|Nur Pumpe R2T−R1T|Abgleichstatus|Abgleichgrenzen",
   /* check.hydronic.agree_reasons */ "Durchfluss unter 5,0 l/min|Verdichter läuft|Heizer aktiv oder unklar|3-Wege-Ventil gewechselt|Temperaturen nicht stationär",
   /* check.hydronic.agree_limits */ "R2T nicht verfügbar|Warmwasserpfad enthalten",
