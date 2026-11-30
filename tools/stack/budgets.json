@@ -3091,6 +3091,126 @@
       "pattern": "^daik::logic::refrigerant_service_low_sat_row\\(daik::logic::RefrigerantServiceCoverage const&\\)$",
       "max_bytes": 64
     },
+    "refrigerant_service_cover_row": {
+      "pattern": "^daik::logic::refrigerant_service_cover_row\\(daik::logic::RefrigerantServiceCoverage&, unsigned int, unsigned int, int, char const\\*, bool\\)$",
+      "max_bytes": 80
+    },
+    "refrigerant_service_inc": {
+      "pattern": "^daik::logic::refrigerant_service_inc\\(unsigned char&\\)$",
+      "max_bytes": 48
+    },
+    "refrigerant_service_special_phases_known": {
+      "pattern": "^(?:daik::logic::refrigerant_service_special_phases_known\\(daik::logic::RefrigerantServiceCoverage const&\\)|_ZN4daik5logic40refrigerant_service_special_phases_knownERKNS0_26RefrigerantServiceCoverageE\\$isra\\$0)$",
+      "max_bytes": 48
+    },
+    "refrigerant_service_mode_from_text": {
+      "pattern": "^daik::logic::refrigerant_service_mode_from_text\\(char const\\*\\)$",
+      "max_bytes": 48
+    },
+    "refrigerant_service_text_equal": {
+      "pattern": "^daik::logic::refrigerant_service_text_equal\\(char const\\*, char const\\*\\)$",
+      "max_bytes": 48
+    },
+    "refrigerant_service_flag": {
+      "pattern": "^daik::refrigerant_service_flag\\(daik::CachedValue const\\*, unsigned int, unsigned char, unsigned char, int, bool&, bool&\\)$",
+      "max_bytes": 64
+    },
+    "refrigerant_service_reading": {
+      "pattern": "^daik::refrigerant_service_reading\\(daik::CachedValue const\\*, unsigned int, unsigned char, unsigned char, int, int&\\)$",
+      "max_bytes": 48
+    },
+    "refrigerant_service_unique_reading": {
+      "pattern": "^daik::refrigerant_service_unique_reading\\(daik::CachedValue const\\*, unsigned int, unsigned char, unsigned char, int, int&\\)$",
+      "max_bytes": 48
+    },
+    "refrigerant_service_record": {
+      "pattern": "^daik::logic::refrigerant_service_record\\(daik::logic::RefrigerantServiceTracker&, daik::logic::RefrigerantServiceCoverage const&, daik::logic::RefrigerantServiceSample const&, long long, unsigned long, long long\\)$",
+      "max_bytes": 80
+    },
+    "refrigerant_service_decide": {
+      "pattern": "^daik::logic::refrigerant_service_decide\\(daik::logic::RefrigerantServiceCoverage const&, daik::logic::RefrigerantServiceSample const&\\)$",
+      "max_bytes": 64
+    },
+    "refrigerant_service_poll_gap": {
+      "pattern": "^daik::refrigerant_service_record_poll_gap\\(unsigned long\\)$",
+      "max_bytes": 64
+    },
+    "refrigerant_service_record_poll_gap": {
+      "pattern": "^daik::logic::refrigerant_service_record_poll_gap\\(daik::logic::RefrigerantServiceTracker&, long long, unsigned long\\)$",
+      "max_bytes": 48
+    },
+    "mqtt_working_figure": {
+      "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?publish_working_figure\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?22publish_working_figure[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
+      "max_bytes": 464
+    },
+    "checkup_working_figure_status": {
+      "pattern": "^daik::checkup_working_figure_status\\(daik::Config const&, daik::DiagnosticsSource\\)$",
+      "max_bytes": 112
+    },
+    "working_figure_evaluate": {
+      "pattern": "^daik::logic::working_figure_evaluate\\(daik::logic::EnergyRing const&, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const\\*, long long\\)$",
+      "max_bytes": 320
+    },
+    "working_figure_evaluate_fold": {
+      "pattern": "^daik::logic::working_figure_evaluate\\(daik::logic::EnergyRing const&, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const\\*, long long\\)::\\{lambda\\(daik::logic::EnergyBucket const&, bool\\)[#]1\\}::operator\\(\\)\\(daik::logic::EnergyBucket const&, bool\\) const$",
+      "max_bytes": 80
+    },
+    "working_figure_lift_source": {
+      "pattern": "^daik::logic::energy_lift_source\\(daik::logic::EnergyCoverage const&\\)$",
+      "max_bytes": 48
+    },
+    "working_figure_tariff_valid": {
+      "pattern": "^daik::tariff_currency_valid\\(std::basic_string_view<char, std::char_traits<char> >, char const\\*\\*\\)$",
+      "max_bytes": 64
+    },
+    "working_figure_mqtt_json": {
+      "pattern": "^daik::logic::append_working_figure_mqtt_json\\(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&\\)$",
+      "max_bytes": 96
+    },
+    "working_figure_object_fields": {
+      "pattern": "^void daik::logic::append_working_figure_object_fields<daik::detail::JsonOutput, daik::logic::append_working_figure_mqtt_json\\(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&\\)::\\{lambda\\(daik::detail::JsonOutput&, char const\\*, bool, double\\)[#]1\\}, daik::logic::append_working_figure_mqtt_json\\(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&\\)::\\{lambda\\(daik::detail::JsonOutput&, char const\\*, unsigned long long\\)[#]2\\}, daik::logic::append_working_figure_mqtt_json\\(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&\\)::\\{lambda\\(daik::detail::JsonOutput&, char const\\*, bool\\)[#]3\\}, daik::logic::append_working_figure_mqtt_json\\(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&\\)::\\{lambda\\(daik::detail::JsonOutput&, char const\\*, std::basic_string_view<char, std::char_traits<char> >\\)[#]4\\}>\\(daik::detail::JsonOutput&, daik::logic::WorkingFigureReport const&, daik::logic::append_working_figure_mqtt_json\\(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&\\)::\\{lambda\\(daik::detail::JsonOutput&, char const\\*, bool, double\\)[#]1\\}&&, daik::logic::append_working_figure_mqtt_json\\(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&\\)::\\{lambda\\(daik::detail::JsonOutput&, char const\\*, unsigned long long\\)[#]2\\}&&, daik::logic::append_working_figure_mqtt_json\\(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&\\)::\\{lambda\\(daik::detail::JsonOutput&, char const\\*, bool\\)[#]3\\}&&, daik::logic::append_working_figure_mqtt_json\\(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&\\)::\\{lambda\\(daik::detail::JsonOutput&, char const\\*, std::basic_string_view<char, std::char_traits<char> >\\)[#]4\\}&&\\)$",
+      "max_bytes": 96
+    },
+    "wf_emit_g6": {
+      "pattern": "^daik::logic::detail::wf_emit_g6\\(daik::detail::JsonOutput&, char const\\*, bool, double\\)$",
+      "max_bytes": 128
+    },
+    "wf_emit_u64": {
+      "pattern": "^daik::logic::detail::wf_emit_u64\\(daik::detail::JsonOutput&, char const\\*, unsigned long long\\)$",
+      "max_bytes": 96
+    },
+    "wf_emit_quoted": {
+      "pattern": "^daik::logic::detail::wf_emit_quoted\\(daik::detail::JsonOutput&, char const\\*, std::basic_string_view<char, std::char_traits<char> >\\)$",
+      "max_bytes": 80
+    },
+    "wf_emit_bool": {
+      "pattern": "^daik::logic::detail::wf_emit_bool\\(daik::detail::JsonOutput&, char const\\*, bool\\)$",
+      "max_bytes": 64
+    },
+    "checkup_fold_energy_locked": {
+      "pattern": "^daik::\\(anonymous namespace\\)::fold_energy_locked\\(daik::\\(anonymous namespace\\)::CheckupSlot&, daik::logic::EnergyStepInput const&, unsigned long, bool\\)$",
+      "max_bytes": 64
+    },
+    "working_figure_step": {
+      "pattern": "^daik::logic::working_figure_step\\(daik::logic::EnergyAccumulator&, daik::logic::EnergyCoverage const&, daik::logic::EnergyStepInput const&, daik::logic::EnergyRing\\*\\)$",
+      "max_bytes": 128
+    },
+    "working_figure_step_fold": {
+      "pattern": "^(?:daik::logic::working_figure_step\\([^\\n]*\\)::\\{lambda\\([^\\n]*\\)[#]1\\}::operator\\(\\)\\([^\\n]*\\) const|_ZZN4daik5logic19working_figure_stepERNS0_17EnergyAccumulatorERKNS0_14EnergyCoverageERKNS0_15EnergyStepInputEPNS0_10EnergyRingEENKUlRyyxxE_clESB_yxx\\$isra\\$0)$",
+      "max_bytes": 80
+    },
+    "working_figure_energy_commit": {
+      "pattern": "^daik::logic::EnergyRing::commit\\(daik::logic::EnergyBucket const&, unsigned long\\)$",
+      "max_bytes": 48
+    },
+    "working_figure_energy_reset_pending": {
+      "pattern": "^daik::logic::EnergyAccumulator::reset_pending\\(unsigned long, long long\\)$",
+      "max_bytes": 48
+    },
+    "modbus_fold_energy_locked": {
+      "pattern": "^daik::modbus_fold_energy_locked\\(daik::CachedValue const\\*, unsigned int, daik::ModbusProfile, daik::logic::CheckupSample const&, long long, unsigned long, bool\\)$",
+      "max_bytes": 160
+    },
     "defrost_start_copy": {
       "pattern": "^daik::copy_defrost_start_locked\\(daik::logic::DefrostStartReport&, long long\\)$",
       "max_bytes": 80
@@ -4154,6 +4274,122 @@
       "base_bytes": 1536,
       "max_bytes": 8192
     },
+    "httpd_mcp_status_working_figure_eval": {
+      "symbols": [
+        "mcp_post",
+        "http_send_status_json",
+        "status_serializer",
+        "checkup_working_figure_status",
+        "working_figure_evaluate",
+        "working_figure_evaluate_fold",
+        "working_figure_lift_source",
+        "working_figure_tariff_valid"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_direct_status_working_figure_eval": {
+      "symbols": [
+        "http_send_status_json",
+        "status_serializer",
+        "checkup_working_figure_status",
+        "working_figure_evaluate",
+        "working_figure_evaluate_fold",
+        "working_figure_lift_source",
+        "working_figure_tariff_valid"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_mcp_status_working_figure_lock": {
+      "symbols": [
+        "mcp_post",
+        "http_send_status_json",
+        "status_serializer",
+        "checkup_working_figure_status",
+        "mqtt_input_lock",
+        "sdk_queue_sem_take",
+        "sdk_queue_critical"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_direct_status_working_figure_lock": {
+      "symbols": [
+        "http_send_status_json",
+        "status_serializer",
+        "checkup_working_figure_status",
+        "mqtt_input_lock",
+        "sdk_queue_sem_take",
+        "sdk_queue_critical"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_mcp_status_working_figure_expire": {
+      "symbols": [
+        "mcp_post",
+        "http_send_status_json",
+        "status_serializer",
+        "checkup_working_figure_status",
+        "cycling_expire",
+        "cycling_seal",
+        "cycling_crc",
+        "history_config_crc"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_direct_status_working_figure_expire": {
+      "symbols": [
+        "http_send_status_json",
+        "status_serializer",
+        "checkup_working_figure_status",
+        "cycling_expire",
+        "cycling_seal",
+        "cycling_crc",
+        "history_config_crc"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_mcp_status_working_figure_expire_fingerprint": {
+      "symbols": [
+        "mcp_post",
+        "http_send_status_json",
+        "status_serializer",
+        "checkup_working_figure_status",
+        "cycling_expire",
+        "cycling_seal",
+        "cycling_layout_fingerprint",
+        "checkup_schema_crc",
+        "history_config_crc"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
+    "httpd_direct_status_working_figure_expire_fingerprint": {
+      "symbols": [
+        "http_send_status_json",
+        "status_serializer",
+        "checkup_working_figure_status",
+        "cycling_expire",
+        "cycling_seal",
+        "cycling_layout_fingerprint",
+        "checkup_schema_crc",
+        "history_config_crc"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 8192
+    },
     "httpd_mcp_checkup": {
       "symbols": [
         "mcp_post",
@@ -4812,6 +5048,38 @@
         "checkup_fold_locked",
         "checkup_step",
         "dhw_loss_step"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "modbus_working_figure_step": {
+      "symbols": [
+        "modbus_task",
+        "modbus_poll",
+        "modbus_checkup_record",
+        "modbus_fold_energy_locked",
+        "checkup_fold_energy_locked",
+        "working_figure_step",
+        "working_figure_step_fold",
+        "working_figure_energy_commit",
+        "working_figure_energy_reset_pending",
+        "working_figure_lift_source"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "modbus_working_figure_seal": {
+      "symbols": [
+        "modbus_task",
+        "modbus_poll",
+        "modbus_checkup_record",
+        "modbus_fold_energy_locked",
+        "checkup_fold_energy_locked",
+        "cycling_seal",
+        "cycling_crc",
+        "history_config_crc"
       ],
       "multipliers": {},
       "base_bytes": 1536,
@@ -5492,6 +5760,129 @@
       "multipliers": {},
       "base_bytes": 4608,
       "max_bytes": 6144
+    },
+    "mqtt_working_figure_tls": {
+      "symbols": [
+        "mqtt_task",
+        "mqtt_working_figure",
+        "mqtt_emit"
+      ],
+      "multipliers": {},
+      "base_bytes": 4608,
+      "max_bytes": 6144
+    },
+    "mqtt_working_figure_eval": {
+      "symbols": [
+        "mqtt_task",
+        "mqtt_working_figure",
+        "checkup_working_figure_status",
+        "working_figure_evaluate",
+        "working_figure_evaluate_fold",
+        "working_figure_lift_source",
+        "working_figure_tariff_valid"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "mqtt_working_figure_lock": {
+      "symbols": [
+        "mqtt_task",
+        "mqtt_working_figure",
+        "checkup_working_figure_status",
+        "mqtt_input_lock",
+        "sdk_queue_sem_take",
+        "sdk_queue_critical"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "mqtt_working_figure_expire": {
+      "symbols": [
+        "mqtt_task",
+        "mqtt_working_figure",
+        "checkup_working_figure_status",
+        "cycling_expire",
+        "cycling_seal",
+        "cycling_crc",
+        "history_config_crc"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "mqtt_working_figure_expire_fingerprint": {
+      "symbols": [
+        "mqtt_task",
+        "mqtt_working_figure",
+        "checkup_working_figure_status",
+        "cycling_expire",
+        "cycling_seal",
+        "cycling_layout_fingerprint",
+        "checkup_schema_crc",
+        "history_config_crc"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "mqtt_working_figure_json_g6": {
+      "symbols": [
+        "mqtt_task",
+        "mqtt_working_figure",
+        "working_figure_mqtt_json",
+        "working_figure_object_fields",
+        "wf_emit_g6",
+        "status_json_output_write",
+        "sdk_snprintf",
+        "sdk_vfprintf",
+        "sdk_dtoa",
+        "sdk_dtoa_mul_shift",
+        "sdk_dtoa_mul"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "mqtt_working_figure_json_u64": {
+      "symbols": [
+        "mqtt_task",
+        "mqtt_working_figure",
+        "working_figure_mqtt_json",
+        "working_figure_object_fields",
+        "wf_emit_u64",
+        "status_json_output_write"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "mqtt_working_figure_json_quoted": {
+      "symbols": [
+        "mqtt_task",
+        "mqtt_working_figure",
+        "working_figure_mqtt_json",
+        "working_figure_object_fields",
+        "wf_emit_quoted",
+        "status_json_output_write"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "mqtt_working_figure_json_bool": {
+      "symbols": [
+        "mqtt_task",
+        "mqtt_working_figure",
+        "working_figure_mqtt_json",
+        "working_figure_object_fields",
+        "wf_emit_bool",
+        "status_json_output_write"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
     },
     "mqtt_crash_tls": {
       "symbols": [
@@ -15703,6 +16094,102 @@
       "base_bytes": 1536,
       "max_bytes": 7168
     },
+    "poll_working_figure_step": {
+      "symbols": [
+        "poll_task",
+        "cycling_run_checkup_record",
+        "checkup_fold_energy_locked",
+        "working_figure_step",
+        "working_figure_step_fold",
+        "working_figure_energy_commit",
+        "working_figure_energy_reset_pending",
+        "working_figure_lift_source"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 7168
+    },
+    "poll_working_figure_seal": {
+      "symbols": [
+        "poll_task",
+        "cycling_run_checkup_record",
+        "checkup_fold_energy_locked",
+        "cycling_seal",
+        "cycling_crc",
+        "history_config_crc"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 7168
+    },
+    "poll_working_figure_seal_fingerprint": {
+      "symbols": [
+        "poll_task",
+        "cycling_run_checkup_record",
+        "checkup_fold_energy_locked",
+        "cycling_seal",
+        "cycling_layout_fingerprint",
+        "checkup_schema_crc",
+        "history_config_crc"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 7168
+    },
+    "poll_refrigerant_service_coverage": {
+      "symbols": [
+        "poll_task",
+        "refrigerant_service_cover_row",
+        "refrigerant_service_inc",
+        "refrigerant_service_special_phases_known"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 7168
+    },
+    "poll_refrigerant_service_sample": {
+      "symbols": [
+        "poll_task",
+        "refrigerant_service_mode_from_text",
+        "refrigerant_service_text_equal",
+        "refrigerant_service_flag",
+        "refrigerant_service_reading",
+        "refrigerant_service_high_pressure_row",
+        "refrigerant_service_high_sat_row",
+        "refrigerant_service_low_sat_row",
+        "refrigerant_service_unique_reading"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 7168
+    },
+    "poll_refrigerant_service_record": {
+      "symbols": [
+        "poll_task",
+        "refrigerant_service_record",
+        "refrigerant_service_decide",
+        "refrigerant_service_special_phases_known",
+        "mqtt_input_lock",
+        "sdk_queue_sem_take",
+        "sdk_queue_critical"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 7168
+    },
+    "poll_refrigerant_service_gap": {
+      "symbols": [
+        "poll_task",
+        "refrigerant_service_poll_gap",
+        "refrigerant_service_record_poll_gap",
+        "mqtt_input_lock",
+        "sdk_queue_sem_take",
+        "sdk_queue_critical"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 7168
+    },
     "httpd_defrost_air_schema": {
       "symbols": [
         "config_hp",
@@ -20687,6 +21174,14 @@
         "httpd_mcp_status_hydronic_store_lock",
         "httpd_mcp_status_working_figure",
         "httpd_direct_status_working_figure",
+        "httpd_mcp_status_working_figure_eval",
+        "httpd_direct_status_working_figure_eval",
+        "httpd_mcp_status_working_figure_lock",
+        "httpd_direct_status_working_figure_lock",
+        "httpd_mcp_status_working_figure_expire",
+        "httpd_direct_status_working_figure_expire",
+        "httpd_mcp_status_working_figure_expire_fingerprint",
+        "httpd_direct_status_working_figure_expire_fingerprint",
         "httpd_mcp_checkup",
         "httpd_direct_checkup",
         "httpd_mcp_checkup_expire_fingerprint",
@@ -21235,6 +21730,15 @@
         "mqtt_cleanup_probe_tls",
         "mqtt_discovery_tls",
         "mqtt_x10a_state_tls",
+        "mqtt_working_figure_tls",
+        "mqtt_working_figure_eval",
+        "mqtt_working_figure_lock",
+        "mqtt_working_figure_expire",
+        "mqtt_working_figure_expire_fingerprint",
+        "mqtt_working_figure_json_g6",
+        "mqtt_working_figure_json_u64",
+        "mqtt_working_figure_json_quoted",
+        "mqtt_working_figure_json_bool",
         "mqtt_crash_tls",
         "mqtt_heartbeat_discovery_tls",
         "mqtt_cleanup_tls",
@@ -21535,7 +22039,14 @@
         "poll_cycling_run_adopt",
         "poll_cycling_run_adopt_clock",
         "poll_cycling_run_finalize",
-        "poll_cycling_gap_finalize"
+        "poll_cycling_gap_finalize",
+        "poll_working_figure_step",
+        "poll_working_figure_seal",
+        "poll_working_figure_seal_fingerprint",
+        "poll_refrigerant_service_coverage",
+        "poll_refrigerant_service_sample",
+        "poll_refrigerant_service_record",
+        "poll_refrigerant_service_gap"
       ]
     },
     "modbus": {
@@ -21552,6 +22063,8 @@
         "modbus_history",
         "modbus_checkup_confirm",
         "modbus_checkup_record",
+        "modbus_working_figure_step",
+        "modbus_working_figure_seal",
         "modbus_heating_poll_clock",
         "modbus_heating_poll_break",
         "modbus_poll_split",

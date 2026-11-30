@@ -62,6 +62,13 @@ hourly buckets, not present plant states or metered energy. A received message d
 old sensor reading; consumers must age missing messages independently. Disabling diagnostics stops
 this non-retained publication.
 
+With diagnostics enabled, `<base>/working_figure` (X10A, when `fp_valid`) and
+`<base>/modbus/working_figure` (HomeHub Modbus, when a Modbus host is configured) publish separate
+**non-retained, QoS 0** JSON snapshots on the ten-second heartbeat cadence using the same field set
+as [`working_figure`](API.md#performance-factor-observation) (`routes`, `idle_unknown_s`,
+temperature lift, and dual Carnot indices). Each source is published independently and never
+cross-substitutes; disabling diagnostics stops both topics.
+
 An initial transport-start rejection retains the initialized client and retries with bounded
 backoff. Failed event registration prevents transport start and reports an explicit error.
 

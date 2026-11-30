@@ -1,4 +1,4 @@
-// translation-source: fd5e17fb6855fa39ba6b38d8afe7fc929e167c7aa28c668b946cdf31f3f34b71
+// translation-source: 039f8534fd6ee0e07c5648fa297fc17914d4215ac6698f18d913facb36b5a0f4
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -988,6 +988,21 @@ I18N.uk = localeValues([
   /* wf.src.x10a_inv */ "Інвертор · лише компр.",
   /* wf.foot.base */ "24 г опалення й ГВП · чиста вода · оцінка.",
   /* wf.foot.gas */ "24 г опалення й ГВП · чиста вода · конденсаційний котел 88 %, без абонплати · оцінка.",
+  /* wf.routes.title */ "Розподіл",
+  /* wf.route.space */ "Опалення",
+  /* wf.route.dhw */ "Гаряча вода",
+  /* wf.route.defrost */ "Розморожування",
+  /* wf.route.idle */ "Простій",
+  /* wf.route.idle_unknown */ (d) => `${d} · не виміряно (інв.)`,
+  /* wf.route.idle_note */ "Датчик інвертора не вимірює очікування, насос або ТЕН, коли компресор зупинений.",
+  /* wf.lift.title */ "Температурний підйом і Карно",
+  /* wf.lift.air */ "Повітря",
+  /* wf.lift.brine */ "Розсіл",
+  /* wf.lift.mean */ "Середній підйом",
+  /* wf.lift.carnot_raw */ "Ідеальний Карно (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Карно ТО (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Індекс Карно — фізичний орієнтир температурного підйому, не універсальна оцінка.",
   /* wf.gas.row */ "Порівняння з газом",
   /* wf.gas.title */ "Тарифи на газ",
   /* wf.not_configured */ "Немає тарифів",

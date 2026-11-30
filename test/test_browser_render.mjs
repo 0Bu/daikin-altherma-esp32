@@ -2991,7 +2991,16 @@ async function assertWorkingFigure(page, context) {
       heat_kwh: 34.5, elec_kwh: 10.0, gas_equiv_kwh: 39.2, cost_wp: 3.00, cost_gas: 3.92,
       cost_delta: -0.92, cost_delta_pct: -23.5, full_window: true, coverage_pct: 99,
       observed_s: 85500, outdoor_mean_c: 4.5, outdoor_min_c: 1.2, defrost_s: 0, buh_s: 0,
-      bsh_excluded_s: 0, limited_buh: false, unpaired_buh: false, ct_unwired: false,
+      bsh_excluded_s: 0, idle_unknown_s: 0, limited_buh: false, unpaired_buh: false, ct_unwired: false,
+      routes: {
+        space: { s: 43200, heat_kwh: 28.0, elec_kwh: 7.8, az: 3.59 },
+        dhw: { s: 7200, heat_kwh: 6.5, elec_kwh: 2.1, az: 3.10 },
+        defrost: { s: 0, heat_kwh: 0.0, elec_kwh: 0.0 },
+        idle: { s: 3600, unknown_s: 0, elec_kwh: 0.1 },
+      },
+      lift_source: "air", lift_observed_s: 50400, lift_coverage_pct: 100, lift_mean_k: 34.2,
+      sink_hx_offset_k: 2.0, source_hx_offset_k: -5.0,
+      carnot_cop_raw: 9.0, carnot_cop_hx: 7.4, carnot_ratio_raw_pct: 38.3, carnot_ratio_hx_pct: 46.6,
     };
     renderApp();
     return true;
@@ -3008,12 +3017,14 @@ async function assertWorkingFigure(page, context) {
       const badge = document.querySelector("[data-dashboard-card='diagnosis'] .section-badge");
       return {
         kpis: body ? body.querySelectorAll(".wf-kpis-4 .wf-kpi").length : 0,
+        subheads: body ? body.querySelectorAll(".wf-subhead").length : 0,
         hasScale: !!body?.querySelector(".wf-scale"),
         hasTariffCta: !!body?.querySelector(".wf-actions, [data-act='gas-comparison']"),
         badge,
       };
     })()`);
     assert.equal(cheaperState.kpis, 4, `${context}: tariffs-configured working figure renders 4 KPI tiles`);
+    assert.equal(cheaperState.subheads, 2, `${context}: Stage A route & Stage B Carnot subheads render`);
     assert.equal(cheaperState.hasScale, true, `${context}: Break-Even scale bar renders when tariffs configured`);
     assert.equal(cheaperState.hasTariffCta, false, `${context}: configured working figure must omit inline tariff CTA`);
     assert.equal(cheaperState.badge, null,
@@ -3052,7 +3063,7 @@ async function assertWorkingFigure(page, context) {
     await page.evaluate(`(() => {
       S.status.working_figure = {
         ...S.status.working_figure,
-        state: "limited", pel_source: "x10a_ct", is_estimate: true,
+        state: "limited", pel_source: "x10a_ct", is_estimate: true, is_compressor_only: false,
         limited_buh: true, buh_s: 3600,
       };
       renderApp();
@@ -3076,7 +3087,8 @@ async function assertWorkingFigure(page, context) {
       S.status.health = { ...S.status.health, source: "modbus" };
       S.status.working_figure = {
         ...S.status.working_figure,
-        pel_source: "modbus", is_estimate: true, neutral_band_pct: 20, limited_buh: false, buh_s: 0,
+        pel_source: "modbus", is_estimate: true, is_compressor_only: false,
+        neutral_band_pct: 20, limited_buh: false, buh_s: 0,
       };
       renderApp();
       return true;

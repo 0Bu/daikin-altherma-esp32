@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: e0efd2381719262dd74ef1e5ca54fbf39ec9ddadaa2b8e7fb2759a53b9338640 -->
+<!-- diagnostic-evidence-contract: ce815c4642c4e624a14f6b43cd0a01bea61b885e115c83b8963006ac0d1fe332 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -198,10 +198,12 @@ density (`1 kg/L`); it is not calibrated calorimetry and overestimates water–g
   (`rwt_select.hpp`), pre-BUH `R1T` (`lwt_select.hpp`), post-BUH `R2T` (`cop_is_post_buh`),
   `IU_MODE` (`0x60/2`, conv `315`), 3-way valve (`0x60/12`, conv `306`), `BUH Step1`/`Step2`
   (`0x60/12`, conv `304`/`303`), `BSH` (`0x60/12`, conv `305`), `Defrost Operation` (`0x10/1`,
-  conv `304`), CT phase currents (`0x63/14–16`, conv `161`, `0.5 A` steps), and inverter primary
-  current (`0x21/0`, unit `A`). Onboard X10A electrical estimates convert current to watts at assumed
+  conv `304`), CT phase currents (`0x63/14–16`, conv `161`, `0.5 A` steps), inverter primary
+  current (`0x21/0`, unit `A`), outdoor air `R1T` (`0x20/0`, conv `105`), and geothermal brine
+  sensors (`0x20/10` `"Leaving brine temp.(R6T)"` / `0x21/6` `"Brine inlet temp."` on confirmed
+  brine models only). Onboard X10A electrical estimates convert current to watts at assumed
   `230 V` (`tenths * 23 W`, unity power factor), ignoring voltage drift, `cos φ`, phase imbalances
-  and, for `0x21/0`, indoor pump/PCB/heater power.
+  and, for `0x21/0`, indoor pump/PCB/heater/standby power.
 - **HomeHub (`EKRHH`) Modbus signals (`homehub.hpp`, guide `4P744838-1E §9.2`):** Input `49` (`Flow
   rate`, `L/min`, `Int16 / 100`), Input `40` (`Leaving water temperature PHE`, `°C`, `Temp16`),
   Input `41` (`Leaving water temperature BUH`, `°C`, `Temp16`), Input `42` (`Return water
@@ -213,19 +215,38 @@ density (`1 kg/L`); it is not calibrated calorimetry and overestimates water–g
   auxiliaries are always included is unverified), and Altherma 4 Modbus Input `49` flow scaling
   remains unverified, so Altherma 4 is explicitly `unsupported`.
 
+**External thermodynamic & monitoring basis:**
+- **Mathematical ideal Carnot equation:** For a reversible heat pump delivering thermal increment
+  `dQ > 0` between absolute source temperature `T_src_K` and absolute sink temperature `T_lwt_K`
+  (`T_lwt_K > T_src_K`), minimum thermodynamic work is `dW_raw = dQ * (T_lwt_K - T_src_K) / T_lwt_K`,
+  and period ideal raw (`0 K / 0 K`) Carnot COP is `sum(Q) / sum(W_raw)`.
+- **OpenEnergyMonitor heat-pump Carnot monitoring convention ([Heat Pump Monitoring][oem-monitor],
+  [Carnot Efficiency][oem-carnot]):** Applies documented effective heat-exchanger approach offsets
+  of `+2.0 K` on the sink (`LWT`) and `-5.0 K` on an air-source evaporator (or `-3.0 K` on a
+  brine/ground-source evaporator) to approximate refrigerant-side temperatures
+  (`dW_hx = dQ * ((T_lwt_K + sink_off) - (T_src_K + src_off)) / (T_lwt_K + sink_off)`),
+  yielding period `carnot_cop_hx = sum(Q) / sum(W_hx)`. Neither OpenEnergyMonitor nor Daikin specifies a
+  universal "good"/"poor" Carnot threshold or universal "% per K" degradation rule across all
+  Daikin models and emitter systems.
+- **Daikin operating-envelope context ([4PEN629085-1E §6.5.1–6.5.4][stop-guide-en]):** Defines
+  model-specific ambient and leaving-water operation ranges for air-to-water systems; lift proxy
+  values near low ambient / high LWT reflect the thermodynamic effect of temperature lift rather
+  than proving a compressor or refrigerant fault on their own.
+
 No Daikin specification validates X10A current estimates or HomeHub Input `51` as a billing meter,
 or sets universal gas tariffs or boiler efficiency assumptions (the firmware applies a fixed `88%`
 gross calorific value $H_s$ modern condensing gas boiler baseline alongside pure water
 `4.186 kJ/(L·K)`). Every supported electrical source carries `is_estimate: true` and a `±20%`
 neutral comparison band (`neutral_band_pct = 20`).
 
-**Firmware rule:** [`working_figure.hpp`](../main/logic/working_figure.hpp) integrates continuous
-second-level intervals (`dt <= CHECKUP_MAX_GAP_S = 15 s`) across monotonic sweeps; longer gaps,
-non-monotonic timestamps, missing source sweeps, or source/consent transitions break continuity
-without bridging. X10A (`s_x10a`) and Modbus (`s_modbus`) maintain separate accumulators, 23-slot
-`EnergyRing` buffers (`EnergyBucket`, `32 bytes`, zero padding), open live-hour counters, and v6
-`CheckupJournalPayload` flash journals (`160 bytes`, `pel_source_fp` at offset `124` CRC-derived
-from domain tag `"x10a-pel-v1"` on X10A and `"modbus-pel-v1"` on Modbus). On flash restore,
+**Firmware rule:** [`working_figure.hpp`](../main/logic/working_figure.hpp) (`WORKING_FIGURE_METHOD_VERSION = 2`)
+integrates continuous second-level intervals (`dt <= CHECKUP_MAX_GAP_S = 15 s`) across monotonic
+sweeps; longer gaps, non-monotonic timestamps, missing source sweeps, or source/consent transitions
+break continuity without bridging. X10A (`s_x10a`) and Modbus (`s_modbus`) maintain separate
+accumulators, 23-slot `EnergyRing` buffers (`EnergyBucket`, `64 bytes`, zero padding), open live-hour
+counters, and v7 `CheckupJournalPayload` flash journals (`CHECKUP_PERSIST_VERSION = 6`,
+`CHECKUP_JOURNAL_LAYOUT_VERSION = 7`, `192 bytes`, `pel_source_fp` CRC-derived from domain tag
+`"x10a-pel-v1"` on X10A and `"modbus-pel-v1"` on Modbus). On flash restore,
 `checkup_journal_rebuild()` retains checkup/DHW buckets independently while retiring only energy
 buckets whose `pel_source_fp` differs from the active electrical source identity
 (`checkup_journal_pel_identity_matches`) or after an unwired-CT switch
@@ -234,10 +255,10 @@ buckets whose `pel_source_fp` differs from the active electrical source identity
 Mode and boundary pairing exclude `Cooling` (`cooling_excluded_s`), admit `Cooling + DHW` only when
 `valve_dhw == 1` (excluding `!valve_dhw` as `cooling_excluded_s` and unknown valve as `unpairable_s`),
 and admit `Heating`, `DHW`, `Heating + DHW`, and `Stop` (on Modbus mapped from Input `38` `1` ->
-Heating/DHW/Stop, `2` -> Cooling + DHW, other -> Unknown) so summer DHW and standby draw stay in
-the denominator. Unknown mode when mode coverage exists records `unpairable_s`. Both whole-unit X10A
-(`x10a_ct`) and HomeHub Modbus (`modbus`) require `BSH` known off (active or unknown `BSH` on a
-BSH-capable profile books `bsh_excluded_s`). On X10A, `x10a_ct` pairs with post-BUH `R2T`
+Heating/DHW/Stop, `2` -> Cooling + DHW, other -> Unknown) so summer DHW and whole-unit standby draw
+stay in the denominator. Unknown mode when mode coverage exists records `unpairable_s`. Both
+whole-unit X10A (`x10a_ct`) and HomeHub Modbus (`modbus`) require `BSH` known off (active or unknown
+`BSH` on a BSH-capable profile books `bsh_excluded_s`). On X10A, `x10a_ct` pairs with post-BUH `R2T`
 (`cop_is_post_buh`), falling back to `R1T` only while `BUH` is known off (otherwise setting
 `ENERGY_F_UNPAIRED_BUH` and `unpairable_s`), while compressor-only `x10a_inv` pairs with `R1T` and
 latches `ENERGY_F_LIMITED_BUH` whenever `BUH` or `BSH` is observed on. On HomeHub Modbus, thermal ΔT
@@ -253,9 +274,24 @@ zero, overflow-guarded and clamped to `int32_t` bounds on `heat_ws`) only when `
 RPS-capable X10A profiles, whole-unit X10A `buh_on`, or `pel_w >= 150 W` when an X10A profile lacks
 an `rps` witness so pump-only standby draw ~10–80 W cannot integrate residual pipe temperature
 differences). Signed `ΔT` stays signed during active operation to capture defrost heat withdrawal
-and 3-way valve transients. Missing required flow/temperature inputs book `unpairable_s`; fresh
-running-compressor outdoor air populates `outdoor_mean_c` and `outdoor_min_c` without changing
-energy rules.
+and 3-way valve transients. Admitted intervals are routed cleanly into **Space Heating** (`space`),
+**DHW** (`dhw` when `valve_dhw` is active and defrost is inactive), **Defrost** (`defrost`, explicit
+signed `heat_ws` and `elec_ws` branch whenever `defrost_on` is active), and **Standstill** (`idle`
+when `!compressor_running && !buh_active && !heat_active`). Missing required flow/temperature inputs
+book `unpairable_s`; fresh running-compressor outdoor air populates `outdoor_mean_c` and
+`outdoor_min_c` without changing energy rules.
+
+On Stage B lift & Carnot evaluation, source temperature resolves strictly by model family (`energy_lift_source()`):
+air-source profiles (and HomeHub Modbus Input `44`) resolve `LiftSourceKind::Air` from outdoor air
+(`0x20/0/105`); geothermal/brine profiles resolve `LiftSourceKind::Brine` solely from an exact brine
+sensor (`0x20/10` `"Leaving brine temp.(R6T)"` or `0x21/6` `"Brine inlet temp."` on confirmed non-air
+profiles) and never substitute outdoor air or `R3T` liquid pipe temperature. Missing, held,
+held_unknown, or duplicate-conflicting source readings produce `lift_source = "none"` and `null` lift
+fields. On admitted heating/DHW intervals with `dQ = heat_ws > 0` and fresh valid `LWT` / `T_src`
+(`T_lwt_K > 200`, `T_src_K > 200`, `T_lwt_K > T_src_K`, `T_lwt_K + sink_off > T_src_K + src_off`), the
+exact same interval integrates time-weighted `lift_tenths_s = (LWT - T_src) * dt` and energy-weighted
+`dW_raw` and `dW_hx` so `carnot_cop_raw` and `carnot_cop_hx` are exact energy-weighted quotients over
+admitted production rather than biased unweighted temperature means.
 
 Electrical sources select strictly from the active diagnostic bus (`diagnostics.effective_source`):
 1. **HomeHub (`EKRHH`) Modbus (`modbus`):** uses Input `51` (`kw * 1000.0` W). Non-finite,
@@ -263,15 +299,19 @@ Electrical sources select strictly from the active diagnostic bus (`diagnostics.
    `energy_modbus_coverage(profile, basis)` requires `ModbusProfile::HomeHub` with
    `ModbusProfileBasis::Affirmative` (returning `unsupported` for `Altherma4`, `Probing`, and
    `Fallback` sweeps), and `checkup_record_modbus` refuses Input `49` when
-   `modbus_flow_scale_unverified` is set.
+   `modbus_flow_scale_unverified` is set. Standstill intervals admit Input `51` into `idle_s` and
+   `idle_elec_kj` (and `observed_s` / `elec_ws`).
 2. **X10A CT clamps (`x10a_ct`, `0x63/14–16`, conv `161`):** partial phase reads book `unpairable_s`.
    If all valid CT phases read `0 A` continuously for `>= 30 s` with `rps > 10.0 rps`, `ct_state`
    latches `Unwired` (`ENERGY_F_CT_UNWIRED`), clears only `X10aCt` ring buckets via
    `acknowledge_ct_unwired_switch()` (preserving restored `X10aInv` hours), and falls back to
-   `x10a_inv` if supported.
+   `x10a_inv` if supported. Whole-unit CT standstill admits measured power into `idle_s` / `idle_elec_kj`.
 3. **X10A INV primary current (`x10a_inv`, `0x21/0`, unit `A`):** gated by `rps` freshness
-   (`ou_stale.hpp`); unknown `rps` books `unpairable_s`, `rps_running == false` integrates `0 W`,
-   and `rps_running == true` integrates fresh non-negative `inv_tenths * 23 W`.
+   (`ou_stale.hpp`); unknown `rps` books `unpairable_s`, `rps_running == true` integrates fresh
+   non-negative `inv_tenths * 23 W`, and `!rps_running` during standstill **never credits `0 W`** into
+   `observed_s`, `elec_ws`, or `idle_s`: instead it increments `idle_unknown_s`, leaving standstill
+   electrical energy honestly `null` (`unknown`) because inverter current cannot observe pumps,
+   PCBs, or crankcase heaters.
 
 Across the `46` X10A catalog profiles (`def::profiles`), `27` meet `EnergyCoverage::supported()`
 (`22` carry `0x63/14–16` CT clamps), while `17` carry `0x21/0` without `rps` or CT clamps and the
@@ -289,7 +329,8 @@ energy history.
 
 **Project boundary:** Minimum `7200 s` observed time (`collecting`), `1.0 kWh` net heat and
 `0.2 kWh` electrical minimums (`standby`), `86400 s` span with `77760 s` (`90%`) coverage
-(`partial`), `0.5 L/min` flow gate, `150 W` no-RPS standby threshold, `30 s` / `> 10.0 rps` CT
+(`partial`), Carnot lift display thresholds matching `lift_observed_s >= 7200 s`, `carnot_heat >= 1.0 kWh`,
+and valid non-null `az`, `0.5 L/min` flow gate, `150 W` no-RPS standby threshold, `30 s` / `> 10.0 rps` CT
 unwired latch, `50000 W` Modbus power ceiling, `1.5 K` Modbus post-BUH rise threshold, the fixed
 `88%` ($H_s$) modern condensing gas boiler baseline (`GAS_EFFICIENCY_PCT = 88`) and curated
 12-currency allowlist, and the uniform `±20%` neutral comparison band (`neutral_band_pct = 20`) are
@@ -298,11 +339,13 @@ project rules, not Daikin or statutory limits. State precedence is `unsupported`
 `ENERGY_F_UNPAIRED_BUH`), `measured`, then `cheaper` / `similar` / `more_expensive`.
 
 **Not established:** This observation does not establish seasonal JAZ/SCOP, calibrated heat-meter
-accuracy, or billing-grade electrical consumption. Uncalibrated flow/temperature bias at low ΔT,
-water–glycol heat capacity differences, `0.5 A` CT quantization, assumed `230 V` and unity power
-factor on X10A current estimates, unspecified electrical scope of HomeHub Input `51`, unmonitored
-`BUH`/`BSH`/pump electricity in `compressor_only` scopes, and excluded fixed utility fees (annual
-chimney sweep, meter, standing base charges) remain outside what 24-hour telemetry proves.
+accuracy, or billing-grade electrical consumption, or a universal Carnot efficiency pass/fail verdict.
+Uncalibrated flow/temperature bias at low ΔT, water–glycol heat capacity differences, `0.5 A` CT
+quantization, assumed `230 V` and unity power factor on X10A current estimates, unspecified electrical
+scope of HomeHub Input `51`, unmonitored `BUH`/`BSH`/pump/standstill electricity in
+`compressor_only` (`x10a_inv`) scopes (`idle_unknown_s`), unmeasured refrigerant temperatures vs. the
+documented OpenEnergyMonitor HX approach-offset proxy, and excluded fixed utility fees (annual chimney
+sweep, meter, standing base charges) remain outside what 24-hour telemetry proves.
 
 ## Evidence matrix for all eight diagnoses
 
@@ -908,6 +951,12 @@ operating causes, and limiting intensity cannot be reconstructed from it.
   Underlying source: M. W. Chase Jr., *NIST-JANAF Thermochemical Tables*, fourth edition,
   1998. The equation gives approximately 4.18 kJ/(kg K) at 298.15–333.15 K; checked 25 October 2026.
 
+- **OpenEnergyMonitor**, *Heat Pump Monitoring* & *Carnot Efficiency* documentation:
+  [Heat Pump Monitoring][oem-monitor] and [Carnot Efficiency][oem-carnot]. Documents comparing
+  measured heat-pump COP against ideal Carnot (`T_sink / (T_sink - T_src)`) and the empirical
+  heat-exchanger approach offsets (`+2 K` sink, `-5 K` air-source, `-3 K` brine/ground-source);
+  does **not** establish a universal Daikin fault threshold or `% per K` efficiency rule.
+
 <a id="source-r1"></a>
 
 - **[R1]** Robert Green / EA Technology for DECC, *The Effects of Cycling on Heat Pump Performance*,
@@ -962,6 +1011,8 @@ prove that a source is technically applicable; that remains the human part of th
 [monobloc-ca-pdf]: https://www.daikin.at/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/EBLQ05-07CV3-EDLQ04-07CV3_4PDE405544-1E_Installer%20Reference%20Guide_German.pdf
 [E1-web]: https://eur-lex.europa.eu/eli/reg/2013/814/oj/eng
 [E2-web]: https://webbook.nist.gov/cgi/cbook.cgi?ID=C7732185&Units=SI&Mask=2#Thermo-Condensed
+[oem-monitor]: https://docs.openenergymonitor.org/heatpumps/index.html
+[oem-carnot]: https://learn.openenergymonitor.org/sustainable-energy/energy/carnot-efficiency
 [R1-web]: https://www.gov.uk/government/publications/heat-pump-performance-effects-of-cycling
 [R1-pdf]: https://assets.publishing.service.gov.uk/media/5a78e0d9e5274a2acd18a7c6/7389-effects-cycling-heat-pump-performance.pdf
 [R2-doi]: https://doi.org/10.1016/j.applthermaleng.2009.01.003

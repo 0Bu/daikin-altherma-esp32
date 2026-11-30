@@ -836,6 +836,12 @@ try {
       assert.equal(doc.working_figure.pel_source,"modbus");
       assert.equal(doc.working_figure.state,"limited");
       assert.equal(doc.working_figure.limited_buh,true);
+      assert.equal(doc.working_figure.routes.space.s,12000);
+      assert.equal(doc.working_figure.routes.dhw.s,1800);
+      assert.equal(doc.working_figure.routes.idle.s,3600);
+      assert.equal(doc.working_figure.lift_source,"air");
+      assert.equal(doc.working_figure.carnot_cop_raw,8.95);
+      assert.equal(doc.working_figure.carnot_cop_hx,7.42);
     }
     wires.push({name,type,hex});
   }
