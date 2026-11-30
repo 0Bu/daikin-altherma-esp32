@@ -113,7 +113,7 @@ skill/reviewer asserts:
 - **`$deploy-prod`** — canonical production delivery lifecycle. Verify against `scripts/production-ota-gate.py`,
   bench staging with `--confirm-bench bench --install-bench`, and production promotion with
   `--confirm-production production --execute`. Verify required deterministic pre-merge gates, exact 40-hex
-  commit SHAs, 64-hex ELF SHAs, and rollback/probation checks. Its merge, CI, gate and signing commands
+  commit SHAs, 64-hex app SHAs, and rollback/probation checks. Its merge, CI, gate and signing commands
   must keep the hook-accepted literal one-line forms. Its production failure path must stay a
   roll-forward, because the hook blocks direct `/ota/update` writes, including the `downgrade=1`
   switch in `main/logic/version_cmp.hpp`. The gate binds only the current official dev manifest or

@@ -28,14 +28,14 @@ in the next sector. Both revisions and the byte-identical prior Core record rema
 must reconstruct the same two acknowledged samples and eight qualified seconds. The sequence-reuse
 mutation must allow its seed to pass, then lose the correction at the exact fresh-restore oracle.
 
-All original 24 process cases and nine compiling controls remain. Four additional cases verify
-Stop data/fence commit failures through the actual public poll retry, independent Stop/HYDR
-successes preserving a real Core future cursor/ahead episode, and zero/stale/consumed request
-rejection before all flash I/O. Three additional compiling controls remove Stop failure cleanup,
-classify an ERASED Stop fence request with the committed reader, or clear Core ahead after HYDR
-success. The sequence-reuse control also fails the exact before-transport request oracle.
-Totals are 28 normal process cases and 12 compiling controls. Retained output binds source hashes, compiler, each translation
-unit's MMD inputs, commands, binaries, synthetic NOR bytes and results. Git is not invoked.
-This proves modeled
+A full run executes 24 standalone cases and 4 paired seed/restore processes (32 case runs total)
+plus 1 unknown-case guard, covering Stop data/fence commit failures through the public poll retry,
+independent Stop/HYDR successes preserving a real Core future cursor/ahead episode, and
+zero/stale/consumed request rejection before flash I/O. Thirteen compiling controls (14 oracle
+checks, including Stop failure cleanup, classifying an ERASED Stop fence request with the
+committed reader, clearing Core ahead after HYDR success, and `reuse_sequence_until_verified_success`
+failing both the late-delta restore and pre-transport request oracles) must fail their named
+assertion. Retained output binds source hashes, compiler, each translation unit's MMD inputs,
+commands, binaries, synthetic NOR bytes and results. Git is not invoked. This proves modeled
 component integration, not ESP-IDF flash-driver behavior, FreeRTOS scheduling, physical measurements,
 real reboot/power-loss persistence or hardware acceptance.

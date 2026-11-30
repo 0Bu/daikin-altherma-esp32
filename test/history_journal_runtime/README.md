@@ -59,19 +59,25 @@ The baseline process cases cover:
   healthy scan reports pending, a contended flash mutex makes the query return immediately, and
   real restore clears pending. A Forget interleaved before the query acquires the mutex suppresses
   pending even when all erase attempts fail and both scan flags still describe pending recovery.
-- A fresh process restores every record of a complete Cycling checkpoint and the newest trace
-  from a shutdown drain. Torn and corrupt page groups leave the previous checkpoint available.
-  A committed reset barrier or a newer checkpoint for a different source keeps old data hidden.
+- Fresh-process paired/journal runs cover Cycling checkpoints (`seed`/`restore_cycling` across 8
+  phases), detailed Cycling runs (`seed`/`restore_cycling_runs` across 7 phases), combined
+  diagnostic journals (`seed`/`restore_combined_diagnostic_journal` across 4 phases), Modbus checkup
+  (`seed`/`restore`/`verify_modbus_barrier_journal`), fault trace (`seed`/`restore`/`verify_fault_barrier_journal`
+  plus `seed`/`restore_fault_future_fallback`), Modbus heating flow (`seed`/`restore`/`verify_modbus_heating_barrier_journal`),
+  defrost start (`seed`/`restore`/`verify_defrost_start_barrier_journal`), and tank-cooling DHW recovery
+  (`6` `dhw_cases` covering incompatible/barrier/damaged-barrier recovery plus `dhw-future-fallback`
+  and `dhw-v1` upgrade/barrier migration): torn and corrupt page groups leave prior checkpoints available,
+  while committed reset barriers or newer checkpoints for a different source hide older data. A full
+  run executes 107 case invocations.
 
-The append mutations remove the failure callback, restore the erroneous
-read-header classifier, clear the Core ahead episode after Stop success, or trust a commit error
-over valid readback. Another restores success-only sequence consumption: data/barrier/Core
-reservation oracles must fail, and a passing paired seed followed by a fresh process must lose the
-acknowledged late correction at its precise oracle. The Forget mutations restore null-partition
-success, publish readiness before the scan or without the History mutex, and report success
-without erasing. The pending-query mutations restore the unlocked flags read or drop either
-Forget check. The twelve independently compiled mutations must fail 23 named semantic oracles.
-Five unknown-case probes must fail explicitly. Compilation errors never count as negative proof.
+The append, Forget, pending-query, Cycling, DHW, and raster-anchor mutations remove failure callbacks,
+restore erroneous read-header or damaged-barrier classifiers, clear the Core ahead episode after Stop
+success, trust write errors over valid readback, steal shutdown budget, skip reset/DHW shutdown rules,
+restore null-partition Forget success or unlocked pending reads, and drop Forget readiness/mutex/erase
+checks. Another (`reuse_sequence_until_verified_success`) restores success-only sequence consumption so
+data/barrier/Core reservation oracles fail and the paired late-correction process loses its
+acknowledged update. Twenty-three independently compiled mutants must fail 34 named semantic oracle
+checks, and 27 unknown-case probes must fail explicitly. Compilation errors never count as negative proof.
 
 This is deterministic host evidence for the History/Stop append and Forget contracts. The lookup
 and scan ports exercise specific interleavings in one thread. The Core producer and hardware flash

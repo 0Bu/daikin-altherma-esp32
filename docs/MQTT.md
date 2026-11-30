@@ -14,11 +14,13 @@ under the base with no node segment. `<node>` is the installation identity descr
 | `<base>/status` | Yes | `online` / `offline`, broker transport availability and last will. |
 | `<base>/x10a/status` | Yes | `online` / `offline`, X10A source availability. |
 | `<base>/x10a` | Yes | Grouped JSON from readable publishable X10A rows, updated by the publisher's nominal one-second loop. |
-| `<base>/modbus` | Yes | Flat HomeHub register JSON while enabled; disconnected source yields `{}`. No HA value discovery. |
+| `<base>/modbus` | Yes | Flat Modbus TCP register JSON (`HomeHub` / `Altherma 4`) while enabled; disconnected source yields `{}`. No HA value discovery. |
 | `<base>/env3` | Yes | Flat optional accessory readings/counters; each fresh sample, normally every 10 s. |
-| `<base>/heartbeat` | No | Flat board/link diagnostics and rolling cycling evidence, every 10 s while connected. |
+| `<base>/heartbeat` | No | Flat board/link diagnostics and rolling cycling/hydronic evidence, every 10 s while connected. |
+| `<base>/heater/buh` | No | Flat X10A BUH heater-context snapshot (`heater: 0`), every 10 s while diagnostics is enabled (QoS 0). |
+| `<base>/heater/bsh` | No | Flat X10A BSH heater-context snapshot (`heater: 1`), every 10 s while diagnostics is enabled (QoS 0). |
 | `<base>/crash` | Yes | Pending fault/dump summary; only while a notable record exists. |
-| `<prefix>/<component>/<node>/<group>_<object_id>/config` | Yes | X10A discovery config; `binary_sensor` for converter 300–307 bit flags, `sensor` otherwise. |
+| `<prefix>/<component>/<node>/[<group>_]<object_id>/config` | Yes | Discovery config; `<group>_` applies to X10A (`binary_sensor` for converter 300–307, `sensor` otherwise) and is omitted for board, ENV III, heartbeat, and crash configs. |
 
 The publisher's nominal cadence includes time spent polling and deliberate TLS pauses; it is not a
 promise of one new physical measurement each second. Retained data can be replayed after its
@@ -50,17 +52,14 @@ values remain null. Range fields include `hydronic_spread_mean_k`, `hydronic_flo
 `hydronic_pump_command_mean_pct`. MQTT uses the numeric qualification reason. No HA discovery
 entities subscribe to these fields.
 
-With diagnostics enabled, `<base>/heater/buh` and `<base>/heater/bsh` publish separate
-**non-retained, QoS 0** X10A heater-context snapshots on the ten-second heartbeat cadence. The
-technical heartbeat is unchanged. Both messages use one atomic two-heater snapshot; `heater` is 0
-for BUH and 1 for BSH. Their common metadata and heater fields follow
-[`heater.context`](API.md#history-and-24-hour-checks), with numeric 0/1 booleans. Category leaves
-are flat, for example `emergency_positive_s`, `emergency_evaluable_on_s`,
-`emergency_positive_samples` and `emergency_supported`. Each message carries one heater's
-population, not the sum of both heaters. Nulls remain null. These observations cover retained
-hourly buckets, not present plant states or metered energy. A received message does not renew an
-old sensor reading; consumers must age missing messages independently. Disabling diagnostics stops
-this non-retained publication.
+With diagnostics enabled, `<base>/heater/buh` (`heater: 0`) and `<base>/heater/bsh` (`heater: 1`)
+publish separate **non-retained, QoS 0** X10A heater-context snapshots every 10 s from one atomic
+two-heater snapshot. Common metadata and heater fields follow
+[`heater.context`](API.md#history-and-24-hour-checks) with numeric `0`/`1` booleans, flat category
+leaves (e.g. `emergency_positive_s`, `emergency_evaluable_on_s`, `emergency_positive_samples`,
+`emergency_supported`), and `null` where unestablished. Each message covers one heater's retained
+hourly buckets (not present plant states or metered energy) and does not renew an old reading;
+disabling diagnostics stops only this publication, leaving `<base>/heartbeat` intact.
 
 With diagnostics enabled, `<base>/working_figure` (X10A, when `fp_valid`) and
 `<base>/modbus/working_figure` (HomeHub Modbus, when a Modbus host is configured) publish separate
@@ -222,8 +221,8 @@ with a boot unless stated otherwise.
 | Transport | `net_link` (0 none, 1 WiFi, 2 Ethernet), `eth_present`, `eth_link`. |
 | MQTT / skipped work | `mqtt_connected`, `mqtt_count`, `mqtt_fails`, `mqtt_reconnects`, `mqtt_skipped`, `mqtt_quiesced`, `poll_skipped`. |
 | X10A | `bus_connected`, text `bus_proto`, `bus_registers`, `bus_values`, `bus_last_ok_s`, `bus_rx_received`, `bus_rx_fails`, `bus_crc_err`, `bus_timeout_err`, `bus_tx_reads`, `bus_ou_held_over`. |
-| HomeHub | `modbus_enabled`, `modbus_connected`, `modbus_rx`, `modbus_fails`. |
-| Plant diagnostics | `cycling_*`, `stop_context_*`, `modbus_cycling_*` (omitted while diagnostics is off). |
+| Modbus (`HomeHub` / `Altherma 4`) | `modbus_enabled`, `modbus_connected`, `modbus_rx`, `modbus_fails`. |
+| Plant diagnostics | `cycling_*`, `stop_context_*`, `modbus_cycling_*`, `hydronic_*` (always present; unestablished/disabled observation fields are `null`). |
 
 Stack minima are null until sampled; WiFi RSSI/BSSID are null when offline. `max_alloc` is contiguous
 heap headroom. `heap_restarts` counts watchdog resets inherited by this boot, returns to zero on a
@@ -275,46 +274,36 @@ latest reset remain unknown. Preserve private memory evidence before dismissal; 
 | Last-run outdoor values after a lost speed reply at rest | No longer published within the source age; the rule is under [X10A state](#x10a-state-and-missing-values). |
 | Old Target Evap. Temp. samples | Corrected converter keeps its id; pre-correction history remains wrong and must be excluded from comparisons. |
 
-The preserved default/bench discovery nodes can also contain a historical custom base that once
-slugged to the same identifier. Before discovery changes, firmware inspects both the node and its
-retired `_modbus` namespace. Foreign or unproven ownership leaves discovery intact and requires
-the targeted owner migration below; ordinary MQTT telemetry continues. Every custom base now uses
-a separate raw-byte namespace, including bases that previously consisted only of lowercase words
-and hyphens.
+The preserved default/bench nodes can collide with a historical custom base that once slugged to the
+same identifier, so firmware inspects both the node and its retired `_modbus` namespace before
+changing discovery. Unproven ownership skips discovery cleanup and requires owner migration below;
+telemetry continues. Every custom base now uses its own raw-byte hex namespace.
 
-The namespace check uses a bounded retained subscription window after both subscription ACKs;
-it cannot prove absolute absence or perform an atomic compare-and-delete. Commission exactly one
-publisher for each discovery namespace, and reconcile historical aliases before sharing a broker.
-Late conflicting evidence revokes discovery admission until a clean reconnect after migration.
+The namespace check uses a bounded retained subscription window after both subscription ACKs; it
+cannot prove absolute absence or perform an atomic compare-and-delete. Commission one publisher per
+discovery namespace and reconcile historical aliases before sharing a broker; late conflicting
+evidence revokes discovery admission until reconnect after migration.
 
-Retired state-topic probes delete only an actually returned old retained payload. Permanent
-HomeHub/weather discovery ledgers remain frozen independently of the current catalog. Cleanup
-advances only after the matching client-epoch PUBACK, retries refused sends, and keeps at most one
-cleanup message in flight across source and discovery jobs. Replacement discovery waits for those
-deletions; current telemetry remains live. Discovery delegated to owner migration is explicitly
-reported as skipped, without claiming a tombstone or PUBACK.
+Retired state-topic probes delete only returned retained payloads; permanent HomeHub/weather
+ledgers stay frozen independently of the catalog. Cleanup advances one message at a time on
+client-epoch PUBACK, retries refused sends, and keeps replacement discovery waiting until deletions
+finish while telemetry stays live. Skipped owner-migration items never claim a tombstone or PUBACK.
 
-The dedicated NVS retirement record stores only the last possibly announced base, full board ID
-and profile, never credentials or active configuration. A known predecessor is retired before its
-replacement is saved, and the replacement is saved before discovery. Reload after a real reboot
-therefore resumes known-profile cleanup. A missing first-upgrade record cannot recover an unknown
-older profile; a corrupt/incompatible record blocks new X10A discovery rather than guessing.
-A completed [recovery-button factory reset](BOARDS.md#recovery-button) erases this record.
-A profile announced before that reset needs the owner migration below.
-An abandoned broker/base or replacement board is an owner migration boundary: the new connection
-does not authenticate to the old broker or blindly delete another installation's topics.
+The dedicated NVS retirement record stores only the last possibly announced base, board ID, and
+profile — never credentials or active config. A known predecessor retires before its replacement is
+saved, and replacement saves before discovery, so reboot resumes known-profile cleanup. Missing
+first-upgrade records cannot recover unknown older profiles; corrupt records block new X10A
+discovery rather than guessing. A [recovery-button factory reset](BOARDS.md#recovery-button) erases
+this record; profiles announced earlier, or abandoned brokers/bases and swapped boards, require
+manual cleanup below.
 
-For a retired board or an intentionally abandoned base, first list and inspect the retained topics.
-Delete **only confirmed old topics**, for example:
+List retained topics and delete **only confirmed old topics** (adding broker auth/TLS options):
 
 ```bash
 mosquitto_pub -h <broker> -r -n -t '<exact-old-topic>'
 ```
 
-The relevant old namespaces are `<old-base>/#`, `homeassistant/+/<old_node>/#`, the legacy
-`homeassistant/+/<old_node>_modbus/#`, or the retired board's `homeassistant/+/daikin_<mac3>/#`;
-add your broker's authentication/TLS options. Do not delete a tree
-still used by another board. For a group-id migration, old and new configs share the current node,
-so a broad sweep would delete current entities. If HA missed those deletions and now has duplicates,
-use its MQTT device **Delete** action and reboot the board to republish, then reconcile entity ids
-and statistics. A stale swapped-out board cannot clean its own retained configs.
+Relevant old namespaces: `<old-base>/#`, `homeassistant/+/<old_node>/#`,
+`homeassistant/+/<old_node>_modbus/#`, or `homeassistant/+/daikin_<mac3>/#`. Never wipe a tree
+shared by another board or during a group-id migration on the same node; if HA retained duplicates,
+use HA's MQTT device **Delete** action and reboot the board to republish.

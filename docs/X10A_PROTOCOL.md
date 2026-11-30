@@ -5,9 +5,9 @@ transport the firmware speaks in [`hp_comm.cpp`](../main/hp_comm.cpp)
 and frames in [`logic/crc.hpp`](../main/logic/crc.hpp); the register payloads it carries are
 documented in [`REGISTERS.md`](REGISTERS.md).
 
-Everything here is derived from protocol analysis and cross-checked against live bus captures and
-two independent implementations — the numbers are validated, not assumed (see
-[§8 Worked example](#8-worked-example)).
+Protocol `I` framing and the worked-example numbers come from protocol analysis, live bus captures,
+and two independent implementations ([§8 Worked example](#8-worked-example)). Protocol `S` is
+reconstructed from reference definitions and remains unverified on physical hardware.
 
 ---
 
@@ -21,16 +21,13 @@ two independent implementations — the numbers are validated, not assumed (see
 | Direction | Half-duplex request/response; the host is always the master, the unit only answers |
 | Timing | Unit replies within a few ms; a full poll of one register is request + reply |
 
-The link is a single point-to-point serial connection. There is exactly one master (the ESP) and
-one bus; only one transaction is in flight at a time. See [WIRING.md](WIRING.md) for
-the electrical/wiring details and the 3.3 V ↔ 5 V level-shifter note.
+The link is point-to-point with one master (the ESP) and one in-flight transaction at a time. See
+[WIRING.md](WIRING.md) for electrical and 3.3 V ↔ 5 V level-shifting details.
 
-> **Poll only — the unit never pushes.** The host is always the master and the unit answers *only*
-> a query; there is no opcode, register or frame for the unit to send values unsolicited. So the
-> firmware **must poll** each register on an interval — a "the pump pushes readings to us" (push
-> instead of poll) mode does not exist on X10A. The only push in the product is firmware → MQTT
-> (the [HA bridge](ARCHITECTURE.md#home-assistant-mqtt-bridge-mqtt_hacpp) publishes on its own
-> cadence), which is a separate hop and unrelated to how values leave the heat pump.
+> **Poll only — the unit never pushes.** The unit answers *only* a host query; X10A has no
+> unsolicited-push frame, so the firmware polls each register periodically. The only push in the
+> product is the separate firmware → MQTT hop
+> ([HA bridge](ARCHITECTURE.md#home-assistant-mqtt-bridge-mqtt_hacpp)).
 
 ---
 
@@ -130,12 +127,21 @@ is the single validity test for a received frame. Implemented as `daik::crc()` i
 
 ### Frame receiver, TX echo suppression & resynchronization (`HpFrameReceiver`)
 
-Bidirectional level-shifter transceivers (or incorrect wiring) can reflect transmitted request bytes back onto the RX line. Note: TXS0108E automatic bi-directional level shifters are strongly discouraged for X10A due to unreliable edge acceleration and false triggering; a simple passive resistor divider (e.g. 10 kΩ / 20 kΩ) on **HP-TX → ESP-RX** is the recommended safe option (see [`README.md`](README.md)). Additionally, line noise or framing slips can inject leading garbage bytes.
+Bidirectional auto-direction transceivers (e.g. TXS0108E) or wiring faults can reflect transmitted
+request bytes onto RX and cause false triggering; a passive resistor divider (e.g. 10 kΩ / 20 kΩ)
+on **HP-TX → ESP-RX** is recommended instead (see [WIRING.md](WIRING.md#voltage-and-wiring)). Line
+noise or framing slips can also inject leading bytes.
 
-The pure, host-tested `HpFrameReceiver` state machine ([`logic/crc.hpp`](../main/logic/crc.hpp)) handles stream parsing:
-1. **TX-echo suppression**: If the RX stream mirrors the transmitted request frame, `HpFrameReceiver` recognizes the echo pattern byte-by-byte and drops it without interpreting it as an invalid reply. This suppression applies to both Protocol `I` and Protocol `S`.
-2. **Preamble resynchronization**: For Protocol `I`, when arbitrary bytes precede a frame or a truncated echo occurs, the receiver scans forward for valid preamble signatures (`0x40` or `0x15`) instead of aborting the cycle with `invalid_length`. Protocol `S` uses fixed-length frames and does not perform preamble resynchronization.
-3. **NAK handling**: `15 EA` error replies are recognized promptly on both protocols, terminating reception without waiting for a full-frame timeout.
+`HpFrameReceiver` ([`logic/crc.hpp`](../main/logic/crc.hpp)) parses the byte stream:
+1. **TX-echo suppression**: On both `I` and `S`, incoming bytes matching the transmitted request
+   prefix are dropped byte-by-byte rather than treated as an invalid reply.
+2. **Preamble resynchronization (Protocol `I` only)**: While the buffer is empty (`len == 0`), bytes
+   other than `0x40` or `0x15` are dropped. Once 3 bytes are buffered, an out-of-range dynamic
+   length (`< 4` or `> buflen`) matching `40 <req_reg> <!= 0x40>` sets `invalid_length`; other bad
+   3-byte prefixes call `hp_resync_buffer` to advance to the next `0x40`/`0x15` preamble. Protocol
+   `S` uses fixed-length frames without preamble resynchronization.
+3. **NAK handling**: `15 EA` error replies terminate reception immediately on both protocols without
+   waiting for a full-frame timeout.
 
 ---
 
@@ -214,13 +220,12 @@ first (address 0) block is the one to read; the enable flag tells you whether th
 
 ## 7. Unit detection
 
-At start-up the type is unknown. The broader Daikin protocol family defines several request framings
-— outdoor multi-unit (`@`), multi-split (`M`), indoor (`I`), short (`S`) — but on the X10A service
-port an Altherma answers only `I` (modern units) or `S` (older units / Rotex). **The firmware
-therefore sweeps just `I` and `S`** (`enum Protocol { I, S }` in `logic/crc.hpp`, swept in
-`hp_detect.cpp`), keeping the framing that answers instead of `15 EA`; `@`/`M` are not implemented.
-For Altherma the winning
-framing is `I`, confirmed by a valid `0x00`/`0x10` reply.
+At start-up the framing is unknown. On X10A, Altherma units answer only `I` (modern units) or `S`
+(older units / Rotex); `@`/`M` are unimplemented. `hp_detect_run()` (`hp_detect.cpp`) sweeps up to
+four safe `(rx, tx)` pairs (saved, swapped saved, Kconfig default, swapped Kconfig default) and
+tests cached framing before the alternative (`enum Protocol { I, S }` in `logic/crc.hpp`), probing
+`0x00` for `I` and `0x50` for `S` (300 ms query timeout). For Altherma the winning framing is `I`,
+confirmed by a valid `0x00` reply.
 
 A representative probe/response pair (Protocol `I`, reading identity page `0x00`):
 
@@ -236,14 +241,12 @@ a larger unit returns a longer reply that does. So the O/U capacity is not alway
 
 ### Model fingerprint
 
-Once the protocol is known, the firmware fingerprints the **model** the same way: it probes each
-register page and notes which answer (valid reply vs `15 EA`), reads the O/U capacity from page
-`0x00` offset 12 and the O/U EEPROM identification digits from page `0x11`. The set of answering
-pages plus the capacity narrows the embedded value profiles to the ones consistent with the unit
-(`main/logic/detect.hpp`). This is a **coarse** signal — many variants share the same pages and
-capacity, so it usually yields a small candidate set rather than a single model; the EEPROM digits
-are surfaced to the user but not decoded to a model name (no digit→name table exists). See
-[`ARCHITECTURE.md`](ARCHITECTURE.md) "Auto-detection".
+Once the protocol is known, the firmware probes all protocol pages (up to `DETECT_PAGE_TRIES = 3`
+attempts per page on timeouts, stopping immediately on `15 EA`), reads the O/U capacity from page
+`0x00` offset 12, and reads the O/U EEPROM digits from page `0x11`. Answering pages plus capacity
+narrow the embedded profiles (`main/logic/detect.hpp`) — a coarse signal that usually yields a small
+candidate set rather than a single model; EEPROM digits are displayed raw (no digit→name table
+exists). See [Detection](ARCHITECTURE.md#detection).
 
 ---
 

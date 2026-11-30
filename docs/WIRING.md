@@ -42,9 +42,8 @@ Daikin X10A                     Grove breakout           AtomS3 Lite
 4  NC                           disconnected
 ```
 
-Grove colours follow the standard cable; verify a non-standard adapter by connector position.
-Without Grove, use two offered side-header GPIOs, for example RX5 / TX6. The available pads and
-accessory conflicts are listed once in [BOARDS.md](BOARDS.md).
+Grove colours follow the standard cable; verify non-standard adapters by pin position. Without Grove,
+use two offered side-header GPIOs (e.g. RX5 / TX6); see [BOARDS.md](BOARDS.md) for pin limits.
 
 ### The cable chain, connector by connector
 
@@ -56,10 +55,10 @@ either cable:
 X10A → JST-EH pigtail → individual female/male jumper joints → Grove breakout → board
 ```
 
-Make the joints **wire by wire**. X10A order is `5V, HP-TX, HP-RX, NC, GND`; Grove order is
-`GND, 5V, G2, G1`. Joining multi-way housings straight across gives the wrong mapping. Purchased
-pigtail colours are arbitrary: identify pin 1, verify continuity with a multimeter while unpowered,
-then insulate the unused 5 V and NC ends. Include the input divider in the HP-TX/RX path.
+Make the joints **wire by wire**: X10A order is `5V, HP-TX, HP-RX, NC, GND`, whereas Grove order is
+`GND, 5V, G2, G1` (straight-across multi-way housings swap pins). Pigtail colours vary by vendor, so
+verify pin 1 and continuity unpowered with a multimeter, insulate unused 5 V and NC ends, and place
+the input divider in the **HP-TX → ESP32-RX** path.
 
 ### Same wiring on a Seeed XIAO ESP32-S3
 
@@ -78,11 +77,10 @@ With an EKMIK/EKMIKC Bi-Zone or secondary mixing PCB, an internal harness may al
 main PCB's X10A port. Community installations have instead used **X12A on the Bi-Zone PCB**, with
 a JST-EH 2.5 mm 5-pin connector and the same serial framing/polling.
 
-The reported pinout mirrors X10A: **1 +5 V, 2 HP-TX, 3 HP-RX, 4 NC, 5 GND**. This is community
-evidence, **not an official pinout confirmed across PCB revisions**. Before connecting an ESP32,
-verify connector orientation, voltages and polarity with a digital multimeter, especially pin 1
-(+5 V) and pin 5 (GND). Apply the same input protection and USB-power wiring above. Do not proceed
-from connector shape or cable colours alone; a power/signal mix-up can damage the board.
+The reported pinout mirrors X10A (**1 +5 V, 2 HP-TX, 3 HP-RX, 4 NC, 5 GND**), but this is community
+evidence **not confirmed across all PCB revisions**. Verify pinout, orientation, voltages, and
+polarity with a multimeter (especially +5 V and GND) before connecting, and apply the same input
+divider and USB-power rules—do not rely on connector shape or wire colours alone.
 
 ## Picking pins on a different board
 
@@ -97,23 +95,24 @@ GPIO1/2/4–18/35–38/43/44/47/48, subject to the actual flash/PSRAM build and 
 GPIO0/3/45/46 are straps, 19/20 are the USB console, 39–42 are dedicated JTAG, and the default
 indicator uses GPIO21.
 
-Detection tries the saved pair, the default pair and both exchanged orders. **It never scans all
-GPIOs.** Swapping the two signal wires is recoverable through detection; mixing a signal with 5 V
-or ground is unsafe. GPIO16/17 from classic ESP32 examples are not broken out on the two presets.
+Detection tries the saved pair, the default pair, and both swapped orders—**it never scans all
+GPIOs**. Swapped signal wires recover automatically; mixing a signal with 5 V or GND is unsafe.
+GPIO16/17 from classic ESP32 guides are absent on the two presets.
 
 ## Check the link
 
-Restore power after checking the wiring. An online link and readable values establish communication;
-they do not independently prove that every decoded measurement is physically correct.
+Restore power after checking the wiring. An online link proves communication, not that every decoded
+measurement is physically true.
 
-If it remains offline, verify the selected GPIOs, pin numbering, common ground and continuity with
-power removed. `Timeout` and `Wrong CRC` suggest a link-quality problem without identifying its
-cause. A reply `0x15 0xEA` rejects that request; the firmware also tries the older `S` protocol.
-For persistent problems, collect the [device report](REPORTING.md) and include the actual wiring.
+If it stays offline, verify the selected GPIOs, pin numbering, common ground, and continuity with
+power off. Timeouts and CRC errors (`HP no reply` / `HP wrong CRC` in `/diag`) suggest a
+link-quality problem without pinpointing one cause. A `0x15 0xEA` reply rejects that request; the
+firmware also tries the older `S` protocol. For persistent failures, collect a
+[device report](REPORTING.md) with your wiring details.
 
 ## Status LED and recovery button
 
-Configure these under **Settings → ESP32 → Hardware**, following the single
-[board inventory](BOARDS.md). The local-peripheral picker also allows dedicated-JTAG pins because
-AtomS3 Lite's button uses GPIO41. Leave absent hardware on **None**. A configured recovery button
-can erase settings and evidence; read [the reset contract](BOARDS.md#recovery-button) before using it.
+Configure these under **Settings → ESP32 → Hardware** per [BOARDS.md](BOARDS.md) (the
+local-peripheral picker allows dedicated-JTAG pins because AtomS3 Lite's button uses GPIO41). Leave
+absent hardware on **None**, and read [the reset contract](BOARDS.md#recovery-button) before wiring
+a recovery button.

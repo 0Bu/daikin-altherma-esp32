@@ -25,10 +25,14 @@ Privacy cases call the real `forget` before startup, during mutex creation/publi
 failed creation, while the Store lock is busy, and during staged flash reads and claims. They
 verify an allocation-free per-boot atomic latch, safe nullable handle publication, immediate
 report withdrawal, ignored late receipts and refusal to re-enable through Start/bind/config.
-Three source mutations must compile and then fail their exact semantic oracle: removing the
-forget latch, publishing the mutex before initialization, and omitting canonical live defaults
-before startup publication. Their generated source, compiler
-logs and results are retained separately in `negative-controls.json`.
+A full run executes 53 cases and 17 compiling controls (21 semantic oracle checks) across
+`main/hydronic_observation_store.cpp` and `main/logic/hydronic_hourly.hpp`. Controls remove the
+forget latch, publish the mutex before initialization, omit canonical live defaults, report live
+archive overlap or retry permanent overlap, halt drain after a rejected head, retry invalid merge
+bases, withhold disjoint earlier live evidence, extend before saturated sample admission, widen
+archive span checks, drop archive clock rollback or rolled-back edges, skip future bucket/archive
+wake boundaries, and break shared-duration or sample-only contact in `hydronic_evidence_before()`.
+Their generated sources, compiler logs and results are retained separately in `negative-controls.json`.
 
 Index-storage cases invoke reset, valid-record, incomplete-record, service and next hooks
 before Store startup. They check the exact shared index defaults, repeated placement resets,

@@ -49,67 +49,62 @@ UI evidence remain distinct.
 ### CI checkout and publication cost
 
 For ordinary merges, the signed dev build starts after the local check receipt matches the squash
-tree and first parent. See the [Renovate runner-pin exception](#local-release-checks). The signing
-job builds the exact main commit. CI/release contracts own the
-provenance, signing, stack-budget, reproducibility, readback and OTA selftests; the build-contract step adds only its
-distinct configuration-default and size-report tests. Actual ELF and signed-artifact checks still
-run against each build. The publisher verifies signatures, then its candidate gate validates the
-source-bound manifest, complete binary inventory, installer plan and changelog once before mutation.
+tree and first parent; see the
+[Renovate runner-pin exception](AGENT_MIGRATION.md#operating-rules). The signing job builds the
+exact `main` commit. CI/release contracts own provenance, signing, stack-budget, reproducibility,
+readback and OTA selftests; the build-contract step adds only its distinct configuration-default and
+size-report tests. Actual ELF and signed-artifact checks still run against each build. The publisher
+verifies signatures, then its candidate gate validates the source-bound manifest, complete binary
+inventory, installer plan and changelog once before mutation.
 
-All four source checkouts retain complete commit history and tags. Only `trusted_build` and
-`publish` filter historical blobs with `blob:none`; the current source tree remains complete.
-The local release suite hydrates the candidate and its first-parent tree, then uses
-`prepare-ci-history.py` to load the historical HTTP deadline regression source before
-taking the offline snapshot. Missing source or a changed fixture read blocks the local checks.
-PR and mechanical checkouts remain unfiltered and remove persisted credentials.
-The publisher's `gh-pages` fetch filters blobs too. Version admission and changelog generation
-establish path presence from the tree and block when a listed feed blob cannot be read. Exact tree
-and public-byte verification still materialize every needed current file.
+All four source checkouts retain complete commit history and tags; only `trusted_build` and
+`publish` filter historical blobs (`blob:none`) while keeping the current source tree complete. The
+local release suite hydrates the candidate and its first-parent tree, then uses
+`prepare-ci-history.py` to load the historical HTTP deadline regression source before taking the
+offline snapshot; missing source or a changed fixture read blocks local checks. PR and mechanical
+checkouts remain unfiltered and remove persisted credentials. The publisher's `gh-pages` fetch
+filters blobs too: version admission and changelog generation check path presence from the tree,
+block if any listed feed blob is unreadable, and materialize every needed current file for exact
+tree and public-byte verification.
 
-Both feed publishers maintain one empty regular `.nojekyll` at branch root to bypass Jekyll
-regeneration. An unsafe root marker or a local `dev/.nojekyll` blocks the affected publish before
-the API call. GitHub Pages has started branch deployments after the signed GraphQL commits from
-this workflow. Dev readback requires the exact manifest before downloading all feed files and
-checking their bytes and signature. Attempts, delays and timeouts are unchanged. Pages deployment
-and CDN propagation overlap this wait; do not add Pages job durations to the main critical path.
-Measure checkout, queue/startup, downloads, compilation, tests, signing, deployment and public
-readback separately. Claim CI acceleration only after a comparable run of the published change.
+Both feed publishers maintain one empty regular `.nojekyll` at branch root; an unsafe root marker
+or local `dev/.nojekyll` blocks publication before the API call. GitHub Pages starts branch
+deployments after the signed GraphQL commits. Dev readback waits for the exact manifest before
+downloading all feed files and verifying their bytes and signature. Pages deployment and CDN
+propagation overlap this wait; do not add Pages job durations to the main critical path. Measure
+checkout, queue/startup, downloads, compilation, tests, signing, deployment and public readback
+separately, and claim CI acceleration only after a comparable run of the published change.
 
 ### Local release checks
 
 The native `pre-push` hook runs the repository's full mechanical suite and unsigned ESP32-S3
-compile for maintainer pushes. It refreshes `origin/main` and checks the prospective merge tree
-in private snapshots with main as the first parent. Native runtime tests, host audits and release
+compile for maintainer pushes. It refreshes `origin/main` and checks the prospective merge tree in
+private snapshots with `main` as first parent. Native runtime tests, host audits and release
 contracts, and the ESP32-S3 build with Docker host checks run in three parallel groups on separate
-checkouts. The compiler and Docker host checks run in sequence within their group to limit
-container contention. Coverage includes the native test and the Ubuntu GCC 15 x86-64 branch
-profile. For UI-relevant changes, headless Linux Chromium and WebKit start after all three groups
-finish so their work cannot affect the UI timing measurements.
-Set `DAIKIN_RELEASE_BROWSER_DOCKER_CONTEXT` to a context on a separate, trusted Linux Docker
-engine when other workloads share the default engine. Only the browser phase uses that engine.
-See [host tooling and checks](../test/README.md).
+checkouts (compiler and Docker host checks run sequentially within their group to limit contention).
+Coverage includes the native test and the Ubuntu GCC 15 x86-64 branch profile. For UI-relevant
+changes, headless Linux Chromium and WebKit start after all three groups finish so their work does
+not skew UI timing measurements. Set `DAIKIN_RELEASE_BROWSER_DOCKER_CONTEXT` to a context on a
+separate trusted Linux Docker engine when other workloads share the default engine; only the
+browser phase uses it. See [host tooling and checks](../test/README.md).
 
 To run the gate manually, use
 `scripts/agent-python.sh tools/release/push_checks.py "$(git rev-parse HEAD)"` in a clean checkout.
-Review fork code first and run it in a disposable environment without maintainer credentials.
-The scripts run with the current user's permissions. Keep `origin` on the canonical repository
-and fetch a fork head separately.
-Post the emitted `daikin-local-release-checks` line as a new PR comment from the maintainer
-account. It is a maintainer assertion of a completed local run. It has a 24-hour window through
-merge. Keep the original comment because signed publication verifies it against the merge time.
-Editing the PR description refreshes `gates`, which validates the comment author, head, current
-main, merge tree and completed review records. The bootstrap PR runs the legacy build and PR
-prose audit. Its local merge command and signed publication verify the receipt while the old
-protected `gates` job still checks review records alone.
+Review fork code first and run it in a disposable environment without maintainer credentials: the
+scripts run with the current user's permissions, so keep `origin` on the canonical repository and
+fetch fork heads separately. Post the emitted `daikin-local-release-checks` line as a new PR comment
+from the maintainer account as an assertion of a completed local run (24-hour window through merge).
+Keep the original comment because signed publication verifies it against merge time.
 
-After cutover both required check names remain and use brief admission jobs. Refresh evidence
-for existing open PRs before merging. Use the canonical synchronous merge command, which
-rechecks the receipt immediately before merging. A green GitHub check can outlive the receipt
-window. Signed publication, including manual stable publication, requires a receipt valid at
-the actual merge time. The protected policy's existing
-[Renovate runner-pin exception](AGENT_MIGRATION.md#operating-rules) does not need a local
-receipt to merge. The pin is outside the firmware inputs. When publishing from such a main tip,
-the signer re-attests each intervening pin-only change and verifies the preceding source receipt.
+Editing the PR description refreshes `gates` in `pr-policy.yml`, which validates the comment author,
+head, current `main`, merge tree, 24-hour window and completed review records, while `build` in
+`build.yml` reports the admission verdict. Use the canonical synchronous merge command, which
+rechecks the receipt immediately before merging (a green GitHub check can outlive the receipt
+window, and signed publication—including manual stable publication—requires a receipt valid at
+merge time). The protected policy's
+[Renovate runner-pin exception](AGENT_MIGRATION.md#operating-rules) needs no local receipt because
+the pin sits outside firmware inputs; when publishing from such a `main` tip, the signer re-attests
+each intervening pin-only change and verifies the preceding source receipt.
 
 ### First Pages publication
 
@@ -267,37 +262,35 @@ This mode returns before constructing a production target or excursion leg. Befo
 POST it requires the inventory MAC/current-version lease, current ELF, connected non-rollback WiFi,
 unchanged saved channel, MQTT, no safe mode/fault/allocation skips and safe internal heap.
 
-Acceptance must return the immediate successor operation generation. Observe completed validation,
-positive operation-local free/largest-block minima and at least 1 KiB OTA-stack reserve **before
-reboot**. The returned target version/ELF/MAC and software-reset reason must match. Immediately before
-pressure, the exact image must still show `pending_verify` with rollback armed. Start three-minute
-status/values/diag plus real manifest-TLS pressure within 120 seconds of boot; require stable
-counters, recovered heap and MQTT. Afterwards allow at most 150 seconds to confirm the same identity,
-monotonic stressed uptime and `valid`/rollback-disarmed state. Confirmation permits at most three
-expected unwired X10A timeouts. The bench does not require physical X10A or a configured forecast on
-legacy firmware.
+Acceptance requires the immediate successor operation generation, completed validation, positive
+operation-local free/largest-block minima and at least 1 KiB OTA-stack reserve **before reboot**,
+plus matching target version/ELF/MAC and software-reset reason. Immediately before pressure, the
+exact image must still report `pending_verify` with rollback armed. Start three-minute
+status/values/diag plus real manifest-TLS pressure within 120 seconds of boot (requiring stable
+counters, recovered heap and MQTT), then confirm the same identity, monotonic stressed uptime and
+`valid`/rollback-disarmed state within 150 seconds. Confirmation permits at most three expected
+unwired X10A timeouts; the bench requires neither physical X10A nor a configured forecast on legacy
+firmware.
 
-Raw board probes wait for peer close within the original request deadline before completing.
-The exact end sample is journaled before the final pressure, counter and heap checks, so a failed
-heap check retains its measured values. Peer close does not prove TCP memory reclamation.
-Every pressure window (bench delivery, promotion round trip, production and lab-HIL) requires
-busy-503s during the gate's own manifest TLS (`tls_busy_503`). Legacy Weather evidence is required
-when the transaction pins its configuration, exercises a refresh or attributes a refusal to it.
-For legacy firmware only, a `/values` 503 outside the gate's TLS window counts as expected when its
-body is exactly `network operation in progress` and a `/status` sample from one second before the
-request to one second after its refusal shows the board's own Weather client fetching. The bounds
-are `MAX_WEATHER_REFUSALS_PER_EPISODE` per continuous fetch and `MAX_WEATHER_REFUSALS_PER_WINDOW`
-per window. The receipt counts these as `firmware_weather_busy_503`. Every other refusal blocks.
-`status_schema_version:2` requires the retired Weather object to be absent and the gate issues no
-Weather refresh. HTTP, MQTT, X10A, heap, stack and probation requirements continue to apply.
-Each blocking error names any response text, its time in the window and the last sampled uptime.
-A rejected `/values` refusal also names why it was refused.
+Raw board probes wait for peer close within the original request deadline before completing and
+journal the exact end sample before final pressure/counter/heap checks (peer close alone does not
+prove TCP memory reclamation). Every pressure window (bench delivery, promotion round trip,
+production and lab-HIL) requires busy-503s during the gate's own manifest TLS (`tls_busy_503`).
+Legacy Weather evidence is required when the transaction pins its configuration, exercises a refresh
+or attributes a refusal to it: for legacy firmware only, a `/values` 503 outside the gate's TLS
+window counts as expected (`firmware_weather_busy_503`) only when its body is exactly
+`network operation in progress` and a `/status` sample within ±1 second shows the board's own
+Weather client fetching, bounded by `MAX_WEATHER_REFUSALS_PER_EPISODE` per fetch and
+`MAX_WEATHER_REFUSALS_PER_WINDOW` per window. Any other refusal blocks. `status_schema_version:2`
+requires the retired Weather object to be absent and issues no Weather refresh; HTTP, MQTT, X10A,
+heap, stack and probation rules still apply. Each blocking error names any response text, window
+time and last sampled uptime; rejected `/values` refusals also name why they were refused.
 
 The sole old-writer exception is the gate's exact historical `1.0.2` version/ELF identity with an
-absent OTA-stack field. Numeric below-limit stack, missing validation/heap evidence or another
-writer is refused. The returned current target still passes full health/pressure gates. That
-exception does not apply to lab-HIL. The 105-second dwell and next accepted OTA start remain
-compatibility evidence only for older stable release staging, not current bench acceptance.
+absent OTA-stack field (numeric below-limit stack, missing validation/heap evidence or another
+writer is refused, and the returned target still passes full health/pressure gates). That exception
+does not apply to lab-HIL; the 105-second dwell and next accepted OTA start remain compatibility
+evidence only for older stable release staging, not current bench acceptance.
 
 ### Production promotion
 
@@ -307,148 +300,130 @@ After the same artifact is healthy on the bench, separately authorized productio
 scripts/production-ota-gate.py --manifest-url https://0bu.github.io/daikin-altherma-esp32/dev/manifest.json --expected-source-sha <40-lowercase-hex-main-sha> --expected-version <dev-version> --expected-app-sha256 <64-lowercase-hex-app-sha256> --expected-current-version <production-current-version> --confirm-production production --execute
 ```
 
-The transaction has two distinct stages:
+The transaction has two stages:
 
 1. **Bench full-download round trip.** A dev target takes a pinned official stable excursion and
-   returns to dev; a stable target takes a pinned official dev excursion and returns to Release.
-   For stable promotion, that dev artifact must have the target's source and numeric version core:
-   wait for the exact main dev build before publishing its stable Release, then freeze both feeds.
-   Verify both signed binaries and their source/version/application SHA. Require the stable
-   source/version tag, except the gate's exact signed historical stable excursion tuple. The
-   historical restore writer needs the raw dev manifest's 1024-byte ASCII/no-escape frame;
-   inventory belongs in sibling `artifacts.json`. Raw target manifests remain bounded to 1024 bytes.
-   Rebind the raw target and excursion manifests before their corresponding writes. Preserve the
-   saved channel and bind each check to its exact official feed. Download and validate the complete
-   excursion under HTTP pressure, survive probation, restore the exact target, witness pending
-   rollback, run three-minute pressure immediately and confirm the valid/disarmed image afterward.
-   Wait past pending-image probation before each replacement. The legacy return offer must remain
-   continuously idle for three seconds before its one restore write.
+   returns to dev; a stable target takes a pinned official dev excursion and returns to Release
+   (for stable promotion, wait for the exact `main` dev build with the same source and numeric
+   version core before publishing Release, then freeze both feeds). Both signed binaries, their
+   source/version/application SHAs and the stable tag (except the gate's exact signed historical
+   stable excursion tuple) are verified; raw manifests remain bounded to 1024 bytes (matching the
+   historical restore writer's ASCII/no-escape frame, with inventory in sibling `artifacts.json`).
+   Rebind raw manifests before each write, preserve the saved channel and bind each check to its
+   exact official feed. Download and validate the complete excursion under HTTP pressure, survive
+   probation (waiting past pending-image probation before each replacement; the legacy return offer
+   must remain continuously idle for three seconds before its restore write), restore the exact
+   target, witness pending rollback, run three-minute pressure immediately and confirm the
+   valid/disarmed image afterward.
 2. **Production canary.** Before the sole production POST, observe two consecutive MQTT-connected
-   samples within 15 seconds while old identity, uptime and live X10A remain stable. On legacy
-   firmware, the Weather client must also be idle.
-   Heap-restart, MQTT-skip, poll-skip and CRC counters must not change; X10A timeout delta stays within
-   three. Bind the completed target check generation/feed/version/SHA, require successor generation,
-   capture validation/heap/stack evidence, then run three minutes of pressure on the target (longer
-   after a clock wait, below). The subsequent read-only confirmation requires an explicit
-   valid/disarmed image with stable identity, uptime and counters and verifies retained X10A MQTT.
+   samples within 15 seconds with stable old identity, uptime and live X10A (and idle Weather on
+   legacy firmware), unchanged heap-restart, MQTT-skip, poll-skip and CRC counters, and X10A timeout
+   delta within three. Bind the completed target check generation/feed/version/SHA, require
+   successor generation, capture validation/heap/stack evidence, run three minutes of pressure
+   (extended by any clock wait), then confirm an explicit valid/disarmed image with stable identity,
+   uptime, counters and retained X10A MQTT.
 
-**Do not publish either participating feed during this transaction.** The old release cannot retain
-transient feed headers; its return reads the mutable official dev path. Manifest drift, failed return,
-pending image or bad bench pressure stops before production contact. Pressure readiness has a bounded
-MQTT reconnect window and requires at least 24 KiB free heap and a 16 KiB largest block in that same
-window. Pressure must still start within 120 seconds of boot with unchanged uptime/counter guards;
-a paused or unsafe-heap baseline is not accepted as a healthy start.
+**Do not publish either participating feed during this transaction:** the old release cannot retain
+transient feed headers and its return reads the mutable dev path. Manifest drift, failed return,
+pending image or bad bench pressure aborts before contacting production. Pressure readiness allows a
+bounded MQTT reconnect window with at least 24 KiB free heap and a 16 KiB largest block, and must
+start within 120 seconds of boot with unchanged uptime/counter guards.
 
-The production pressure run exercises manifest TLS through `/ota/check` alongside HTTP, MQTT and
-X10A. A configured legacy target also receives a transient `POST /set_weather` to refresh Weather.
-These requests preserve the saved configuration. Before the sole firmware update POST, the gate
-checks the running status schema and pins the Weather `configured` boolean on legacy
-firmware. After the target reboots and transfer evidence has been checked, the gate reads the returned
-status schema. A return from schema 2 to the legacy schema fails acceptance at this point. The target
-schema stays fixed through pressure and probation. The Weather configuration must agree across
-legacy boots, and a schema 2 target follows the regular canary and probation checks without Weather.
+Production pressure exercises manifest TLS via `/ota/check` alongside HTTP, MQTT and X10A; a
+configured legacy target also receives a transient `POST /set_weather` refresh (preserving saved
+configuration). Before the sole update POST, the gate pins the running status schema and legacy
+Weather `configured` boolean; after reboot and transfer checks, any downgrade from schema 2 to the
+legacy schema fails acceptance, the target schema stays fixed through pressure/probation, legacy
+Weather configuration must match across boots, and schema 2 targets omit Weather checks.
 
-For a legacy target with Weather configured, the gate needs an exact non-zero requested, started,
-completed and successful refresh token and a success-counter advance. OTA serialization may defer
-the same outstanding attempt. Only a completed `waiting/heap_headroom` refusal may wait until all
-pressure workers stop, then passively await two stable 48/20-KiB samples for at most 420 seconds and
-issue one different token under a 120-second bound. That retry must
-succeed with MQTT/X10A recovered and invariant uptime/counters/heap. A second refusal or another
-failure blocks. Successful idle fetch afterward must not be described as Weather TLS success under
-load. Cross-subsystem streamed snapshots require later owner evidence, never assumed simultaneity.
+Legacy targets with Weather configured require an exact non-zero requested, started, completed and
+successful refresh token plus a success-counter advance (OTA serialization may defer the same
+attempt). Only a completed `waiting/heap_headroom` refusal may wait until all pressure workers stop,
+passively await two stable 48/20-KiB samples for at most 420 seconds, and issue one distinct retry
+within 120 seconds with MQTT/X10A recovered and invariant uptime/counters/heap; a second refusal or
+other failure blocks. A later idle fetch is never Weather TLS success under load, and streamed
+snapshots require owner evidence rather than assumed simultaneity.
 
-Legacy firmware waits for SNTP before starting a Weather fetch. A pressure run that requires
-Weather therefore waits with probes running before the gate's own refresh and manifest TLS,
-while the board reports `ntp.synced: false` and until its Weather client is idle, at most
-`CLOCK_SYNC_WAIT_MAX_S`. The three-minute pressure window is
-extended by that wait, and the sample minima scale with it; absolute allowances such as the three
-X10A timeouts do not. The stress receipt records the wait as `clock_wait_s`. Refusals and MQTT gaps
-during the wait are judged as outside that window, and a reboot or allocation failure ends it at
-once. A clock still unsynchronized at the bound blocks with its own message. Without the board's
-report the gate does not wait for the clock. A clock wait can move the gate's TLS past the
-firmware's probation commit (a healthy image commits after `kHealthBaseWindowS`,
-`main/ota_update.cpp`); the production canary claims no probation coverage.
+Because legacy firmware waits for SNTP before starting a Weather fetch, a pressure run requiring
+Weather first probes while `ntp.synced: false` until the Weather client is idle (at most
+`CLOCK_SYNC_WAIT_MAX_S`). The three-minute pressure window and sample minima scale with that wait
+(recorded as `clock_wait_s`), while absolute bounds such as the three X10A timeouts do not; refusals
+and MQTT gaps during the wait are judged outside that window, and a reboot, allocation failure or
+unsynchronized timeout blocks. Without the board's report, the gate does not wait for the clock. A
+clock wait can push TLS past probation commit (`kHealthBaseWindowS`, `main/ota_update.cpp`), in which
+case the production canary claims no probation coverage.
 
-The gate observes transfer status at a bounded 2 Hz with fixed-size reads and a one-second request
-budget. Only read-only GETs interrupted by reboot are sampled again; malformed complete replies
-fail. Version/ELF identity does not prove cryptographic readback of all running flash bytes.
+The gate polls transfer status at a bounded 2 Hz with fixed-size reads and a one-second request
+budget; only read-only GETs interrupted by reboot are retried, while malformed complete replies fail.
+Version/ELF identity does not prove cryptographic readback of all running flash bytes.
 
 ### Abort and evidence
 
 Do not wrap, chain, shorten or retry the gate command or its update POST; the admitted command is
-one line with no backslash continuations. No compensating write
-follows failed acceptance. A staging command without `--execute` still writes the bench and is not
-an admitted read-only preflight. Preserve failure evidence; a later healthy sample does not turn
-that transaction into a pass.
+one line with no backslash continuations, no compensating write follows failed acceptance, and a
+staging command without `--execute` still writes the bench rather than acting as a read-only
+preflight. Preserve failure evidence; later healthy samples never convert a failed transaction.
 
-Leave every board the gate contacts alone while it runs. A competing UI or API update check,
-settings save or legacy Weather refresh can resemble a fault. A manifest check pauses X10A
-polling for its whole run, including heap waits of up to `kTransferHeadroomMaxAttempts` ×
-`kHeadroomRetryDelay` each (`main/ota_update.cpp`). Once `last_ok_s` reaches
-`MQTT_X10A_OFFLINE_GRACE_S` (`main/logic/mqtt_publish_gate.hpp`), `/status` reports X10A as lost
-([API](API.md)) until the next answering sweep. Every X10A liveness or timeout-delta block names
-`connected`, `values`, `last_ok_s` and the timeout delta against the gate's baseline. A silent bus
-raises the delta. Paused polling leaves the delta unchanged and only ages `last_ok_s`.
+Leave contacted boards alone while the gate runs (competing UI/API checks, settings saves or legacy
+Weather refreshes can resemble faults). A manifest check pauses X10A polling for its whole run,
+including heap waits up to `kTransferHeadroomMaxAttempts` × `kHeadroomRetryDelay`
+(`main/ota_update.cpp`). Once `last_ok_s` reaches `MQTT_X10A_OFFLINE_GRACE_S`
+(`main/logic/mqtt_publish_gate.hpp`), `/status` reports X10A as lost ([API](API.md)) until the next
+answering sweep; every X10A liveness or timeout-delta failure names `connected`, `values`,
+`last_ok_s` and the timeout delta against baseline (silent buses raise the delta; paused polling
+ages `last_ok_s` only).
 
-Firmware predating production's busy/generation/artifact handshake fails before its POST. Its
-one-time migration is separately authorized signed, NVS-preserving USB application bootstrap;
-there is no timing-based legacy production fallback. This gate creates no release.
-Report host/CI checks, signed artifact identity, each injection, pre-reboot verifier/heap/stack,
-probation, API/source liveness, retained MQTT and rendered UI evidence separately.
-The private atomic receipt journal checkpoints before the sole POST and preserves completed
-artifact/bench/production stages and elapsed times. The official gate reuses host and contract
-results from the pre-push run for 24 hours on the same machine and account, if the published
-commit has the identical tree and first parent. The cache lives under
-`~/.cache/daikin-altherma-esp32/release-checks/`. With missing or incompatible local evidence,
-the gate reruns the two checks before contacting hardware. An ambiguous response leaves
-execution unknown; journal failure
-before a write blocks it. Public output includes only typed delivery evidence, excluding device
-identifiers, complete status, topics, coordinates and raw errors. Failure handling neither queries
-the device nor retries and exits with status 2.
+Firmware predating production's busy/generation/artifact handshake fails before its POST and requires
+separately authorized signed, NVS-preserving USB bootstrap (no timing-based fallback exists). This
+gate creates no release. Report host/CI checks, signed artifact identity, each injection, pre-reboot
+verifier/heap/stack, probation, API/source liveness, retained MQTT and rendered UI separately. The
+private atomic receipt journal checkpoints before the sole POST and preserves completed stages and
+elapsed times. The official gate reuses local host/contract results under
+`~/.cache/daikin-altherma-esp32/release-checks/` for 24 hours on the same machine and account if
+the published commit has the identical tree and first parent, otherwise rerunning both checks before
+contacting hardware. Ambiguous responses leave execution unknown, pre-write journal failures block,
+public output excludes device identifiers, complete status, topics, coordinates and raw errors, and
+failure handling exits 2 without querying the device or retrying.
 
 ## Standalone lab-HIL
 
 The destructive lab harness is independently authorized test work, never part of release, PR or
-ordinary dev publication and not an ordinary admitted agent command. Schema-3 root-owned policy
-plus protected runner inventory pins a non-production board, distinct bootstrap identity/feed,
-leased candidate HTTPS URLs and feed/power controllers; production identities are denied.
-The harness has no signing key. Candidate and bootstrap bytes, hashes, signatures and Range
-behavior are checked before contact. Controller URLs are canonical HTTPS without redirects,
-credentials or ambiguous/query paths.
+ordinary dev publication or an admitted agent command. Schema-3 root-owned policy plus protected
+runner inventory pins a non-production board, distinct bootstrap identity/feed, leased candidate
+HTTPS URLs and feed/power controllers (denying production identities). The harness has no signing key;
+bytes, hashes, signatures and Range behavior are checked before contact, and controller URLs must be
+canonical HTTPS without redirects, credentials or query/ambiguous paths.
 
-A controller-owned non-renewable 80-second watchdog surrounds rollback-armed installs. First prove
-pending state and forced return to bootstrap with unchanged pins/profile/MQTT/channel. On the second
-install, require exact candidate identity, completed validation, positive heap evidence and at least
-1 KiB OTA-stack reserve by 45 seconds before releasing that watchdog; observe 105-second health,
-explicit valid/non-pending state and a cold power cycle with retained configuration/history.
-Before any feed lease or OTA write, require a synchronized clock and two informative, dated X10A
-trend canaries with older completed non-null cells. Capture them again on the valid candidate before
-the cold cycle; after restart, compare the same absolute five-minute buckets, units, values and
-explicit gaps under stable boot/epoch, profile and link identities. Both acquisition and restore
-wait at most 180 seconds. Empty, missing, changed or shifted history cannot pass merely because
-`history.persist` reports `power_cycle`. Positive old-cell restoration proves those cells were
-durable; the API does not expose a pre-write flash-commit counter.
+A controller-owned non-renewable 80-second watchdog wraps rollback-armed installs: first prove
+pending state and forced return to bootstrap with unchanged pins/profile/MQTT/channel; on the second
+install, require exact candidate identity, completed validation, positive heap and at least 1 KiB
+OTA-stack reserve within 45 seconds before releasing the watchdog, then observe 105-second health,
+explicit valid/non-pending state and a cold power cycle with retained configuration/history. Before
+any feed lease or OTA write, require a synchronized clock and two informative, dated X10A trend
+canaries with older completed non-null cells; recapture them on the valid candidate before the cold
+cycle and verify the same absolute five-minute buckets, units, values and explicit gaps under stable
+boot/epoch, profile and link identities (180-second max wait each for acquisition and restore). Empty,
+missing, changed or shifted history fails even if `history.persist` reports `power_cycle`; positive
+restoration proves those cells were durable, since the API exposes no pre-write flash-commit counter.
 
-The API rounds sample age differently from the journal at subsecond boundaries. An anchor within
-six seconds (`HTTP_TIMEOUT_S + 1`) of either bucket edge is unavailable evidence; the controller
-never shifts data to obtain a match. Between bootstrap, candidate and cold snapshots, device wall
-time must follow elapsed host monotonic time within 12 seconds (twice that exclusion). A witnessed
-clock discontinuity fails immediately; retries cannot replace its evidence. Persistent ambiguity
-also fails, even if the restore was intact. Each canary needs variation or an existing gap. The
-receipt records the clock tolerance, exclusion and counts for the two inspected trends, without raw
-timestamps or measurements. It does not prove all trends, completed diagnostic hours or physical sensor
-truth. Executed host fixtures prove controller behavior, not a physical cold cycle.
+Because the API rounds sample age differently from the journal at subsecond boundaries, an anchor
+within six seconds (`HTTP_TIMEOUT_S + 1`) of either bucket edge is unavailable evidence (the
+controller never shifts data to obtain a match). Device wall time across bootstrap, candidate and
+cold snapshots must track elapsed host monotonic time within 12 seconds; clock discontinuities or
+persistent ambiguity fail immediately without retry, and each canary requires variation or an existing
+gap. The receipt records clock tolerance, exclusion and counts for the two trends without raw
+timestamps or measurements; it proves neither all trends, completed diagnostic hours, physical sensor
+truth nor (in host fixtures) a physical cold cycle.
 
-Then exercise the candidate's own writer through a verified bootstrap downgrade under another
-watchdog; capture pre-reboot evidence, prove pending bootstrap, force rollback to the valid candidate,
-and run combined HTTP/MQTT/X10A pressure with sampled stack limits and a fresh accepted offer.
-The harness pins the bootstrap status schema at preflight and checks it on both returns to that image.
-The candidate may advance the schema and must report the same schema on subsequent candidate boots.
-Schema-3 inventory keeps its legacy Weather requirements for older artifacts. A schema-2 candidate
-omits only the retired Weather settings and task from its persistence and stack comparisons.
-Runner failure after explicit candidate approval still fails the test without promising automatic
-rollback of an already approved image. One lab profile proves neither a production plant nor all
-physical behavior.
+Next, exercise the candidate's own writer through a verified bootstrap downgrade under another
+watchdog, capture pre-reboot evidence, prove pending bootstrap, force rollback to the valid candidate,
+and run combined HTTP/MQTT/X10A pressure with sampled stack limits and a fresh accepted offer. The
+harness pins the bootstrap status schema at preflight and on both returns; the candidate may advance
+the schema and must keep it across subsequent candidate boots (schema-3 inventory retains legacy
+Weather requirements for older artifacts, while a schema-2 candidate omits only the retired Weather
+settings and task from persistence and stack comparisons). Runner failure after candidate approval
+still fails the test without promising automatic rollback, and one lab profile proves neither a
+production plant nor all physical behavior.
 
 ## Crash evidence
 

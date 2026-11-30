@@ -36,8 +36,8 @@ W5500 Ethernet is optional. [WIRING.md](WIRING.md) owns X10A voltages and connec
 | GPIO4 IR LED | Unused. |
 
 The preset key is `m5stack_atoms3_lite`. Its indicator reports setup (blue), connecting (yellow),
-X10A and any configured MQTT up (green), X10A down or recovery mode (red double-flash) or MQTT
-down (orange). Reset arming strobes red; erasure is solid white.
+off (no network), X10A and any configured MQTT up (green), X10A down or recovery mode (red
+double-flash), or MQTT down (orange). Reset arming strobes red; erasure is solid white.
 
 GPIO39 is physically exposed as “CLK_OUT3” but is dedicated JTAG and unavailable for X10A or ENV III.
 GPIO41 is also a JTAG pad, allowed for the board's own button; using it conflicts with an external
@@ -73,23 +73,21 @@ AtomS3 Lite → Outdoor sensor → ENV III** in the Hardware dialog.
 | X10A on Grove | Two free header pins, e.g. GPIO5 / GPIO6 | Use a Grove breakout for ENV III. |
 | Header adapter | Two offered pins, e.g. GPIO7 / GPIO8 | Keep both clear of other configured functions. |
 
-The physical I²C inventory is **1, 2, 5, 6, 7, 8, 38**, minus occupied pins. GPIO39 is excluded
-because reliable sensor communication there was not established. The section is hidden for Seeed
-and Custom, and the API/driver also reject enabling it there. An M5Stack vendor identity alone is
-insufficient without explicit connector-pin metadata.
+The physical I²C inventory is **1, 2, 5, 6, 7, 8, 38**, minus occupied pins (GPIO39 is excluded for
+unreliable sensor communication). Seeed and Custom hide the option and API/driver calls reject it; an
+M5Stack vendor identity requires explicit connector-pin metadata.
 
-Save proves both components before persisting: a CRC-valid SHT30 sample and QMP6988 chip id `0x5c`.
-It tries only the selected pair, then that pair with SDA/SCL exchanged; a successful exchange is
-saved. Failed probing leaves every proposed hardware change unsaved. An unchanged active pair
-requires a fresh runtime sample. **To move an active sensor: disable → restart → rewire → enable**.
-Selecting **No sensor** needs no successful probe and remains the recovery path.
+Save proves both chips before persisting: a CRC-valid SHT30 sample and QMP6988 chip id `0x5c`. It
+tries only the selected pair and then SDA/SCL exchanged (persisting a successful swap). Failed
+probes leave all hardware changes unsaved; unchanged active pairs still require a fresh sample. **To
+move an active sensor: disable → restart → rewire → enable.** Selecting **No sensor** skips probing
+and acts as the recovery path.
 
-Grove colours are red **5 V**, black **GND**, yellow **SDA**, white **SCL**. M5Stack lists a
-−40–120 °C measurement range; ±0.2 °C accuracy and the operating range apply to **0–60 °C**.
-No IP weather rating is stated. Use a ventilated sheltered enclosure for outdoor placement, away
-from rain, condensation and direct sun. Placement determines whether these are outdoor or indoor
-readings; they never replace Daikin's sensor. See [PLANT.md](PLANT.md#optional-env-iii-climate-input)
-for their lifecycle and [MQTT.md](MQTT.md#env-iii) for publication.
+Grove colours are red **5 V**, black **GND**, yellow **SDA**, white **SCL**. Measurement spans
+−40–120 °C, with ±0.2 °C accuracy and rated operation over **0–60 °C** and no IP rating: use a
+ventilated sheltered enclosure outdoors. Placement determines indoor vs. outdoor readings; ENV III
+never replaces Daikin's sensor. See [PLANT.md](PLANT.md#optional-env-iii-climate-input) and
+[MQTT.md](MQTT.md#env-iii) for lifecycle and publication.
 
 ## Wired networking (M5Stack ATOMIC PoE Base, W5500)
 
@@ -99,47 +97,45 @@ for their lifecycle and [MQTT.md](MQTT.md#env-iii) for publication.
 | Detection | One boot-time `VERSIONR` probe; no network setting required. |
 | Power | PoE or the base's own supply powers the board. |
 
-If detected and DHCP succeeds, Ethernet takes priority and the WiFi radio/setup portal stay off.
-If absent, the probe releases SPI and normal WiFi setup proceeds. The Connections tile shows
-Ethernet speed, no cable, or cable connected without an address; `/status.net` exposes the same
-facts. WiFi correctly reports offline on a wired boot.
+If detected and DHCP succeeds, Ethernet takes priority and WiFi/setup stay off; if absent, SPI is
+released for WiFi. The Connections tile and `/status.net` report Ethernet speed, no cable, or link
+without an address; WiFi reports offline on wired boots.
 
-On AtomS3 Lite the base covers the entire side header. X10A must use Grove **RX1/TX2**, leaving
-**no usable pair for ENV III**. A passive Grove hub cannot share the UART pair with an I²C sensor.
-Detected SPI pins are removed from all selectors and rejected by configuration saves. A hand-wired
-W5500 can also use the XIAO's exposed GPIO5–8, with X10A on 44/43; ENV III remains unsupported there.
+On AtomS3 Lite the base covers the side header, so X10A must use Grove **RX1/TX2** and **no pair
+remains for ENV III** (a passive Grove hub cannot share UART with I²C). Detected SPI pins are
+excluded from selectors and saves. A hand-wired W5500 works on XIAO GPIO5–8 with X10A on 44/43;
+ENV III stays unsupported.
 
-After cable loss for about 30 seconds, a wired boot with saved WiFi credentials reboots once and
-tries WiFi. Without credentials it waits for Ethernet instead. Compatible saved trends survive the
-reset; they do not prove that measurements were collected during the gap.
+After ~30 s of cable loss, a wired boot with saved WiFi credentials reboots once to try WiFi;
+without credentials it waits for Ethernet. Compatible saved trends survive the reset without proving
+measurements during the gap.
 
 ## Other ESP32-S3 boards
 
-Use **Custom** only after checking the board's schematic against the offered chip-safe pins.
-Meeting the chip/flash requirements does not establish physical board compatibility. See
+Use **Custom** only after checking the board schematic against chip-safe pins; meeting chip/flash
+requirements does not prove PCB compatibility. See
 [WIRING.md](WIRING.md#picking-pins-on-a-different-board) for a DevKit example.
 
-The shipped indicator default drives GPIO21 even before a custom board is described. Set the actual
-LED pin/type/polarity or **None**. Leave the recovery button on **None** unless a real button is
-wired; a floating input can trigger an unintended reset.
+The default indicator drives GPIO21 until changed; set the actual LED pin/type/polarity or **None**.
+Leave the recovery button on **None** unless physically wired, as a floating pin can trigger a reset.
 
 ## Recovery button
 
-Holding a configured button for five seconds starts a reset if History is ready. The reset erases
-serialized settings, legacy and WiFi-driver credentials, history/trend/state-age data (RAM and
-flash journal), the raw coredump and the MQTT retirement record. The board tries to keep its stated
-hardware (preset, indicator, button) so the button still works afterwards.
-A hold counts only after three consecutive pressed samples, and a button held at boot stays
-inactive until it reads released three times. Read reset messages in `/diag` on the LAN during the
-current boot, or on the serial console if the LAN is unavailable. If the reset did not start because
-History is not ready, that attempt erased nothing. Let startup finish before releasing and holding again.
-If it still cannot start, check the History startup messages and the
+Holding a configured button for **5 s** starts a factory reset if History is ready (arming warning
+strobes after **1.5 s**; releasing before **5 s** aborts without erasing). The reset clears
+serialized settings, legacy/WiFi credentials, RAM and flash history/trend/state-age data, the raw
+coredump, and the MQTT retirement record while attempting to keep the stated hardware (preset,
+indicator, button) so the button keeps working.
+
+Holds require three consecutive pressed samples, and a button held at boot stays inactive until
+released three times. Read reset logs in `/diag` (or serial console without LAN). If History is not
+ready, nothing is erased—let startup finish, release, and hold again, or check History logs and the
 [supported journal layout](ARCHITECTURE.md#history-and-diagnosis-persistence).
-An erase failure after reset starts can leave a partial wipe. The board stays on the current boot,
-reports the incomplete step in `/diag`, and returns the indicator to normal. It restarts only
-after every required erase succeeds. A successful reset can reconnect over Ethernet without opening
-the setup portal. Release while arming to abort. Preserve needed configuration and crash evidence
-before using it.
+
+An erase failure mid-reset leaves a partial wipe, keeps the current boot running, logs the failed
+step in `/diag`, and restores the indicator; reboot happens only after every erase succeeds. A reset
+board can reconnect over Ethernet without opening the setup portal. Preserve configuration and crash
+evidence first.
 
 ## Feature availability by board
 

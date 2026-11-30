@@ -66,59 +66,45 @@ what the value *should* read, and what this row makes of it.
 | `SPEC-CONV` | The spec names this value; this row decodes it differently. |
 | `SPEC-LAYOUT` | On a shared outdoor page, the spec says a different field lives at this offset. |
 | `CONSENSUS` | The rest of the catalog decodes this same value differently. |
-| `LABEL-UNIT` | One wire field, two different physical units in its label across the catalog — the label is the HA entity id and the VictoriaMetrics series suffix, so a false unit word publishes a false quantity (legacy-230). Judged on the **published** (adjudicated) label, so a `logic/label_override.hpp` correction clears it — legacy-230 A's fan step is fixed there and no longer fires. Compared on the UNIT alone: per-family *naming* differences are expected and never reported. |
+| `LABEL-UNIT` | One wire field has different physical units across the catalog (entity ID / metric suffix mismatch); evaluated on the adjudicated label (`main/logic/label_override.hpp` clears overrides) and on unit only, not per-family naming. |
 | `SEMANTICS` | A non-temperature (valve position, step, pulse count) is typed °C — HA gets a phantom temperature entity. |
 | `OVERLAP` | Two rows straddle each other's bytes: one value is fabricated, the other lost. |
 
-**Exit 2 is not a pass.** It means the spec could not be parsed — the audit checked nothing.
+**Exit 2 is not a pass** (spec parse failure—audit checked nothing).
 
-A finding is a **question, not a verdict**: [the register catalog](../../../docs/REGISTERS.md#5-register-catalog-per-model) is explicit that the §5
-table is one representative model and that families differ. Resolve each against the spec and, where
-it matters, a real unit. Genuinely-correct deviations go in `tools/domain/audit_exceptions.txt` with
-evidence and stay visible in the "suppressed" list. What must never happen is adding an entry to
-make a *new* finding quiet — that is how `-971.5 °C` shipped. If a finding is wrong because the
-**check** is wrong, fix `tools/domain/catalog_audit.cpp` and re-run `tools/domain/selftest.sh`.
+A finding is a **question, not a verdict**: [the register catalog](../../../docs/REGISTERS.md#5-register-catalog-per-model)
+notes that §5 uses one representative model and families differ. Resolve each against the spec and
+a real unit; place proven deviations in `tools/domain/audit_exceptions.txt` with evidence (never
+add entries merely to silence a new finding). If the check itself is wrong, fix
+`tools/domain/catalog_audit.cpp` and re-run `tools/domain/selftest.sh`.
 
 ## 2. Judge what the audit cannot (the half that needs a brain)
 
-Check each of these five boundaries:
+Review the five audit blind spots detailed in [domain review background](references/review-background.md#why-the-audit-needs-a-separate-source-review):
+1. **Authenticity:** every added/changed row needs provenance from `gen_profiles.py` or a live capture; never hand-edit generated `main/def/` rows.
+2. **Converter oracle:** compare `main/logic/convert.hpp` changes directly against `docs/REGISTERS.md` §3 with byte-level `CHECK`s in `test/test_logic.cpp`.
+3. **Editable spec:** verify primary evidence behind any changed §3/§5 spec row.
+4. **Meaning:** confirm quantity, label, unit, enum order (`OP_MODE`/`IU_MODE`/`ERR_TYPE`), and physically present sensors.
+5. **Detection:** trace `main/logic/detect.hpp` and `main/def/signatures.hpp`; detection must rerun every boot without persisting model identity.
 
-1. **Authenticity.** Every added/changed row needs provenance from the offline value-catalog
-   generator (`gen_profiles.py`, maintained outside this repo) or a real capture. Generated
-   `main/def/` rows must not be hand-edited; plausible bytes and labels do not establish a source.
-2. **Converter oracle.** The catalog audit uses `convert()`, so compare converter changes against
-   `docs/REGISTERS.md` §3 and require a byte-level `CHECK` in `test/test_logic.cpp` pinning width,
-   signedness, scale, endianness and sentinels. A catalog agreeing with changed math is insufficient.
-3. **Editable spec.** Review evidence behind every changed §3/§5 spec claim. Updating the spec to
-   match an implementation does not prove either is correct.
-4. **Meaning.** Verify quantity, labels, units, enum ordering (`OP_MODE`/`IU_MODE`/`ERR_TYPE`) and
-   physically present model sensors; a correct numeric range alone cannot establish them.
-5. **Detection.** Trace `main/logic/detect.hpp` and `main/def/signatures.hpp` candidate selection.
-   A wrong profile can produce plausible readings from another model. Detection must rerun each
-   boot and must not persist a model identity.
-
-For Modbus changes, also trace the curated HomeHub/native Altherma 4 definitions and snapshot
-identity against [the Modbus contract](../../../docs/MODBUS_PROTOCOL.md). Require wire examples,
-independent manufacturer/capture evidence and explicit native scaling limits. X10A and HomeHub
-remain independent instruments; a correct transport response does not prove physical meaning.
+For Modbus changes, trace curated HomeHub/native Altherma 4 definitions and snapshot identity against
+[the Modbus contract](../../../docs/MODBUS_PROTOCOL.md) with wire examples, manufacturer/capture
+evidence, and native scaling limits (X10A and HomeHub stay independent instruments).
 
 ## 3. Sanity, physically
 
-For any value the diff adds or changes, ask what a **real heat pump** does: a water temperature that
-can only read 0.0–25.5 °C and never negative (a size-1 conv-105 field) is not a temperature sensor,
-it is a bug that happens to look plausible. Pressure, flow, valve steps and capacity codes have
-ranges too. The audit's envelopes catch the impossible; you catch the *implausible*.
+Verify physical plausibility on a real heat pump: e.g., a size-1 `conv-105` field (0.0–25.5 °C,
+non-negative) cannot represent a real water temperature, and pressure, flow, valve steps, and
+capacity codes must match real operating envelopes.
 
 ## 4. Verify, don't assert
 
-`scripts/run-mock-tests.sh` must pass, and new decode/format logic needs a `CHECK` in
-`test/test_logic.cpp` — catalog-wide guards where a whole class can regress (the pattern issue legacy-39
-established, e.g. [`test_convert()`'s `wp_checked` catalog guard](../../../test/test_logic.cpp)). If the audit itself
-changed, `tools/domain/selftest.sh` must still catch all four historical bugs.
+`scripts/run-mock-tests.sh` must pass, with a `CHECK` in `test/test_logic.cpp` for new decode/format
+logic (plus catalog-wide guards such as [`test_convert()`'s `wp_checked` guard](../../../test/test_logic.cpp)).
+If the audit itself changed, `tools/domain/selftest.sh` must still catch all four historical bugs.
 
-Report findings grouped by section above. **Block the merge** on: any live audit finding, an
-invented/unsourced value, a converter or spec change without evidence, or a new exceptions entry
-that lacks one.
+Report findings by section. **Block merge** on any live audit finding, unsourced value,
+unbacked converter/spec edit, or unsourced exception entry.
 
 ## 4b. Self-analysis and review audit
 

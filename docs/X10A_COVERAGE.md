@@ -1,46 +1,43 @@
 # X10A coverage of the active profile
 
-As of 2026-08-16, this inventory compares the complete representative field list in
-[`REGISTERS.md`](REGISTERS.md) with the actually published view of the currently selected
-`altherma_ebla_edla_d_series_4_8kw_monobloc` profile, including both hand-written overlay blocks.
-It applies the exact `row_publishable()` decision used by the poller, MQTT/HA and the web UI.
+This inventory compares the representative field list in [`REGISTERS.md`](REGISTERS.md) with the
+published view of the active reference profile `altherma_ebla_edla_d_series_4_8kw_monobloc`
+(runtime default/auto-detected target), including both hand-written overlay blocks. It applies the
+exact `row_publishable()` decision used by the poller, MQTT/HA, and the web UI.
 
-The result is profile-specific; it does not claim that this plant physically supports every field
-listed below. In particular, `0x64` contains hybrid/boiler fields and `0x65` hydrosplit/bizone
-accessory fields. Resolve a different profile and this comparison must be run again.
+The result is profile-specific and does not claim the plant supports every listed field (`0x64`
+carries hybrid/boiler fields; `0x65` carries hydrosplit/bizone accessory fields). A different
+resolved profile requires re-running this comparison.
 
 ## Summary
 
-- **129 fields** are decoded, cached and displayed.
-- **66 additional fields** live on a page that is already queried. Their bytes are therefore read
-  from the bus, but they are not decoded, stored or displayed as individual fields.
-- **26 fields** live on pages that are not currently polled cyclically: `0x11` (6), `0x64` (15) and
-  `0x65` (5). Page `0x64` remains in this profile solely as a `no_publish` detection signature; the
-  poller intentionally skips a page whose rows are all unpublishable.
-- In total, **92 fields described by the reference table are not queried and displayed as
-  measurements**.
+- **129 fields** are decoded, cached, and displayed (`128` rows from `REGISTERS.md` §5, leaving
+  `128 + 92 = 220` Protocol-I §5 rows, plus `0x62/15` `conv 405` `Pressure sensor(T)` in this profile).
+- **66 additional fields** lie on already-queried pages: their bytes are read from the bus but not
+  decoded, stored, or displayed as individual fields.
+- **26 fields** lie on pages not polled cyclically: `0x11` (6), `0x64` (15), and `0x65` (5). Page
+  `0x64` remains solely as a `no_publish` detection signature; the poller skips pages whose rows
+  are all unpublishable.
+- Total: **92 reference-table fields are not queried and displayed as measurements**.
 
-“Not displayed” and “not read” are deliberately separate: X10A always reads a complete page. An
-additional row on an already active page causes no extra bus query, but it does expand the cache,
-MQTT, HA and UI contracts.
+X10A reads complete pages, so adding a row on an already-active page adds no bus query, though it
+expands cache, MQTT, HA, and UI contracts.
 
 ## Diagnostic observability supplement
 
-The active profile (and the row-identical ERGA E 04–08 kW id) now publishes 27 additional rows from
-pages it already queried. They are split
-by evidence strength, not by whether they are visible:
+The active profile (and the row-identical ERGA E 04–08 kW profile) publishes 27 additional rows from
+already-queried pages, grouped by evidence strength:
 
 | Class | Rows | Firmware state age | Long-term use |
 |---|---|---|---|
 | P1 control/safety | System OFF; Main/Add. RT Heat/Cool; power-limit bits 1–4; BUH Q1L protector and output capacity; detailed error code; Startup, Restart standby, Oil Return and Pressure equalising; 4-way valve; crankcase heater; PHE heater | compact Dwell for the 17 binary rows; numeric rows have no state age | MQTT → VictoriaMetrics/Grafana |
 | P2 observational | Outdoor thermostat, Demand Signal, Low noise; Hot-gas/LP-bypass/Y3S; Solar input; floor-loop shut-off | neutral raw-bit Dwell for all eight; duration does not establish polarity/meaning | MQTT → VictoriaMetrics/Grafana, neutral ON/OFF only |
 
-No 24-hour history rings are allocated for these supplement rows: the 41-ring X10A ceiling is
-reserved for core measurements, modes and states, and diagnostic supplement series belong in
-VictoriaMetrics. `HP Forced FG` is deliberately still absent. It aliases bit 7 of the
-existing one-byte CT-L3 current field at `0x63/16`; the intrinsic full-byte converter would add a
-fictitious 64 A. The availability ledger now withholds CT-L3 while bit 7 is asserted. The flag and a
-simultaneous current remain unavailable until raw-data or documented mask evidence exists.
+These 27 supplement rows carry no 24-hour history rings: the 41-ring X10A ceiling is reserved for
+core measurements, modes, and states, and supplement series belong in VictoriaMetrics. `HP Forced FG`
+is withheld because it aliases bit 7 of the 1-byte CT-L3 current field (`0x63/16`), where the
+full-byte converter would add a fictitious 64 A; the availability ledger withholds CT-L3 while bit 7
+is asserted until raw-data or documented mask evidence exists.
 
 ## Complete list
 
@@ -207,7 +204,7 @@ active profile.
 | 9 | 1 | 303 | MT setting |
 | 9 | 1 | 302 | GSHP setting |
 | 9 | 1 | 301 | Hydro split setting |
-| 9 | 1 | 300 | Alterma LT setting |
+| 9 | 1 | 300 | Altherma LT setting |
 
 ## Disinfection-related signals
 
@@ -217,5 +214,4 @@ active profile.
 | X10A | Page `0x62`, offset `8`, converter `303` | **Tank preheat ON/OFF** only; not direct evidence of disinfection | independent event-preserving 24-hour timeline |
 
 Neither the X10A catalog nor the curated HomeHub map exposes the configured disinfection weekday,
-start time or temperature. These two runtime signals therefore cannot establish that disinfection
-is scheduled.
+start time, or temperature, so these signals cannot establish that disinfection is scheduled.

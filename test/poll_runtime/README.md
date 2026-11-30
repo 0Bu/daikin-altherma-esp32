@@ -1,15 +1,18 @@
 # Production poll runtime fixture
 
-`run.py` compiles the complete selected `main/hp_poll.cpp`, `hp_convert.cpp`, generated profile
-tables and production logic headers. Cases run as separate processes, so static caches, detection
-tallies, saturation carry, tickets and the boot capture budget do not leak between cases.
+`run.py` compiles the complete selected `main/hp_poll.cpp`, `main/hp_convert.cpp`, generated profile
+tables and production logic headers, executing 51 cases and 66 compiling mutations. Cases run as
+separate processes, so static caches, detection tallies, saturation carry, tickets and the boot
+capture budget do not leak between cases.
 
 - `outdoor_hx_scale` runs signed Q8.8 samples through the complete poll/formatter/cache path,
   the known detector representative and an excluded profile, plus invalid/absent-unit controls.
   Its mutation removes the profile context and must reproduce the old scale failure.
-
 - `oom_raii` keeps the original seven task iterations, real reserve/copy allocation failures,
   cache aging, quiescence, recovery and mutex-unwind checks and their semantic controls.
+- `heater_auto_gap` verifies an auto-detection sweep cannot promote to a completed heater sweep.
+- `mqtt_scalar_source` verifies allocation-free scalar MQTT sampling and empty-sweep/exact-expiry
+  grace rules.
 - Detection cases feed the real `poll_detect()` with independent adapter sweeps: adjacent agreeing
   incomplete results, silence, no-match, changed representatives and an in-flight generation change.
   A real allocator failpoint after an allocation-free result return targets the production profile
