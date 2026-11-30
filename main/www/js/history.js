@@ -3114,8 +3114,8 @@ function modbusOnlyGroupHtml(all) {
         `<span class="vrow-val src-val-mb">${val}</span></div>`;
     }
     return descAccordion(label, shown, val, "src-val-mb",
-                         d ? descBodyHtml(d, m.value, descriptionCopy(d)) : "", hid, unit,
-                         S.dashboardCard !== "modbus", modbusHistoryHtml);
+                         d ? descBodyHtml(d, m.value, descriptionCopy(d), "normal.label", modbusRegisterPrefix(m)) : "",
+                         hid, unit, S.dashboardCard !== "modbus", modbusHistoryHtml);
   }).join("");
   // The heading has to match what is IN the card: "Modbus only" is true of the unpaired handful and
   // false the moment `all` folds the paired rows in beside them.
