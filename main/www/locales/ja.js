@@ -1,4 +1,4 @@
-// translation-source: 256054fe2e024ae854f5a5cd21e1001422148832eacf833273109782f59d0a4f
+// translation-source: fd5e17fb6855fa39ba6b38d8afe7fc929e167c7aa28c668b946cdf31f3f34b71
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -358,6 +358,12 @@ I18N.ja = localeValues([
   /* service.metric.eev */ "膨張弁指令",
   /* service.metric.hp */ "高圧",
   /* service.metric.lp */ "低圧",
+  /* service.diffs.title */ "温度差（推定）",
+  /* service.diffs.note */ "カタログ組に基づく同一スキャン内の圧力-飽和温度差。センサー位置は個別検証されておらず、負の値もそのまま表示されます。正常範囲や冷媒量の判定はありません。",
+  /* service.metric.sat_water */ "飽和 − 往き水温（推定）",
+  /* service.metric.sat_liq */ "飽和 − 室内液管 (R3T)",
+  /* service.metric.suc_low_sat */ "吸入 − 低圧飽和（推定）",
+  /* service.metric.disch_high_sat */ "吐出 − 高圧飽和",
   /* check.hydronic.agree_labels */ "ポンプのみ R1T−R4T|ポンプのみ R2T−R1T|一致状態|一致制限",
   /* check.hydronic.agree_reasons */ "流量 5.0 l/min 未満|圧縮機運転中|ヒーター作動または不明|三方弁切替|温度非定常",
   /* check.hydronic.agree_limits */ "R2T利用不可|給湯経路含む",

@@ -201,6 +201,21 @@ static bool refrigerant_service_reading(const CachedValue* values, size_t count,
     return v && !v->held && logic::history_parse_tenths(v->value.c_str(), tenths);
 }
 
+static bool refrigerant_service_unique_reading(const CachedValue* values, size_t count, uint8_t reg,
+                                               uint8_t off, int conv, int& tenths) {
+    if (!values) return false;
+    const CachedValue* match   = nullptr;
+    int                matches = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (values[i].reg == reg && values[i].off == off && values[i].conv == conv) {
+            match = &values[i];
+            matches++;
+        }
+    }
+    return matches == 1 && match && !match->held && !match->held_unknown &&
+           logic::history_parse_tenths(match->value.c_str(), tenths);
+}
+
 static void refrigerant_service_flag(const CachedValue* values, size_t count,
                                      uint8_t reg, uint8_t off, int conv,
                                      bool& known, bool& on) {
@@ -262,6 +277,19 @@ static void refrigerant_service_sample(
                                                     s.outdoor_air_tenths);
     s.outdoor_hx_ok = refrigerant_service_reading(values, count, 0x20, 2, 105,
                                                    s.outdoor_hx_tenths);
+    const auto high_sat = logic::refrigerant_service_high_sat_row(coverage);
+    s.high_sat_ok       = high_sat.available &&
+                    refrigerant_service_unique_reading(values, count, high_sat.reg, high_sat.off,
+                                                       405, s.high_sat_tenths);
+    const auto low_sat = logic::refrigerant_service_low_sat_row(coverage);
+    s.low_sat_ok = low_sat.available && refrigerant_service_unique_reading(values, count, 0x20, 14,
+                                                                           405, s.low_sat_tenths);
+    s.water_lwt_ok =
+        coverage.water_lwt_rows == 1 &&
+        refrigerant_service_unique_reading(values, count, 0x61, 2, 105, s.water_lwt_tenths);
+    s.liquid_indoor_ok =
+        coverage.liquid_indoor_rows == 1 &&
+        refrigerant_service_unique_reading(values, count, 0x61, 6, 105, s.liquid_indoor_tenths);
 }
 
 static void refrigerant_service_record_poll_gap(uint32_t generation) {
@@ -300,6 +328,11 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
     // iterates the VIEW; `prof` survives only for the two calls that need a flat contiguous array
     // (see the profile_refrigerant comment below).
     const auto    view = def::resolved(prof);
+    // The BASE table, not the view: this scans for the profile's refrigerant row to pick the
+    // conv-405 saturation curve, and the overlay blocks carry no pressure or conv-405 row —
+    // static_asserts in def/overlay.hpp pin that, so this stays correct rather than merely true
+    // today. Same reasoning for the table handed to hp_format() below.
+    const int              rtype = profile_refrigerant(prof.values, prof.count);
     logic::CheckupCoverage checkup_coverage;
     auto&                  service_coverage = s_refrigerant_service_cycle_coverage;
     auto&                  history_coverage = s_history_cycle_coverage;
@@ -321,6 +354,7 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
         logic::history_cover_derived_row(history_coverage, row.label, unit_for_row(row), row.reg,
                                          row.offset, row.conv);
     }
+    logic::refrigerant_service_cover_refrigerant(service_coverage, rtype);
     history_set_derived_coverage(history_coverage);
     // A healthy gap is the fixed sleep plus at most one transport timeout per queried page.  A
     // second poll interval is deliberate scheduling margin; unlike the former universal 3 s rule,
@@ -366,11 +400,6 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
     bool      any_ok = false;
     int       regs   = 0;
     uint8_t   seen[256] = {0};
-    // The BASE table, not the view: this scans for the profile's refrigerant row to pick the conv-405
-    // saturation curve, and the overlay blocks carry no pressure or conv-405 row — static_asserts in
-    // def/overlay.hpp pin that, so this stays correct rather than merely true today. Same reasoning
-    // for the table handed to hp_format() below.
-    const int rtype  = profile_refrigerant(prof.values, prof.count);   // conv-405 curve selector
 
     // Stat deltas are staged in locals and folded into s_stats under s_mtx at the end of the cycle.
     // NOTHING in the sweep may touch s_stats directly: hp_stats() readers (MQTT heartbeat, /status,

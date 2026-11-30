@@ -345,8 +345,18 @@ try {
   ui.setStatus({
     refrigerant_service: {
       state: "observing", continuous_s: 60, samples: 4,
-      metrics: { compressor_rps: { min: 20, mean: 30, max: 40 } },
-      metric_meta: { compressor_rps: { samples: 4, source: "selected" } },
+      metrics: {
+        compressor_rps: { min: 20, mean: 30, max: 40 },
+        sat_to_water_gap_k: { min: -1.5, mean: 0.5, max: 2.0 },
+      },
+      metric_meta: {
+        compressor_rps: { samples: 4, source: "selected" },
+        sat_to_water_gap_k: {
+          samples: 4,
+          source: { kind: "x10a_pair", a: { reg: 98, offset: 15, conv: 405 }, b: { reg: 97, offset: 2, conv: 105 } },
+        },
+        sat_minus_liquid_k: { samples: 0, source: null },
+      },
     },
     diagnostics: { enabled: true }, hp: { connected: true },
   });

@@ -2,9 +2,9 @@
 """
 FINALIZED = True
 
-FINAL_ELF_SHA256 = 'ddb4a846f9377bdcf3de30edb25feb1a8c00c7892ba92aaf428ea7563aff2bcc'
+FINAL_ELF_SHA256 = '1615399401bee888898d2e08c3ca4cc502d7f8f882634c89dc91182d62c3de35'
 
-FINAL_MAP_SHA256 = '334f13d2d2aa5ca834415fb82da566cf478257a127cf9a4c729e93e118dad9f4'
+FINAL_MAP_SHA256 = '4ded6bd7bfd9946ff49b87dda23f0031eaf3ae88e60027da0dd87f7ff85d41b5'
 
 SCHEMA_CHAIN = ('heater_profile_layout',)
 
@@ -55874,10 +55874,10 @@ SOURCE_DIGESTS = {'main/checkup.cpp': 'e3b3b0c6a96fb6c4a6ab2231702ea21d842d3aef3
  'main/heater_context_store.hpp': '7dec3f17fadc3aca2964bff60d201fc9e14412e0b5be34e92f7c67da3b9d62fb',
  'main/history.cpp': 'b7f2519db49bb419c8479858333f619bffa7fabb7737551e83a7b2012bdf3116',
  'main/history.hpp': 'a6c05a8b70ee1321ea20eff0cfd6b9ce634b8545cd794a2fc5a56286f518c181',
- 'main/hp_poll.cpp': '06151f2006bfb87818e6051dff5ee8126f526ba3b9e9caaa6b5bccde7a742b7d',
+ 'main/hp_poll.cpp': '808d21daf039bb55554955d45377e5a0be7509a3a0b08335002e07329103a633',
  'main/http_chunks.hpp': 'a9f2edd8067bf3764eabf6a92558fcdf8114f1d57de79d53b239f88d0eaf3b35',
  'main/http_config.cpp': 'c1c53984eb146ef5c1923c07d53a36da63c96f3bf215d2917972d3f82ebd3514',
- 'main/http_status.cpp': 'f2e7bbaa2a9955f72f4d8ac4b45e682f6f3c061af777c25a2c4d1f01ca5b7034',
+ 'main/http_status.cpp': 'd341628597ceab3d4236cfe931925b333356a22d649201596c865deec5a65b13',
  'main/logic/chunk_sink.hpp': 'd6a9ad61d443ddd95c948177c7a0fd7522f463dd09876e0bc28b4d960e90568f',
  'main/logic/heartbeat.hpp': '61e15320f2a2a041bbcd0833ea84b84724b594b23b7bfe98ecd7136c3759135b',
  'main/logic/heater_context.hpp': '7291eb5ac0cbb2235260b497a0c4574938691da1e17e24c7067d24387b6e1646',
@@ -55941,7 +55941,7 @@ BODIES = {'main/checkup.cpp': {'bind_heater_locked': '55105a0ce8bb6072b46dc02435
                       'flash_read_heater_context': 'd29421bcb9801c2af557f20c8c7750698cdc6d1d8d9df757a0dcb607cc1b2350',
                       'history_flash_save': '9d875a548cc355fd0d1a3972c556a5a549327aa28966b2491b08b0fb0b0e304b'},
  'main/http_status.cpp': {'append_heater_context_status': 'e49ff0c153f32005a0cb245969acd1eb87d443da69cb7ef3f2df6e2485c7bbde',
-                          'append_status_json': 'ebc557a897bb3622fa5f2692e5c2fac1e07422a682f07816ae51eb931b6e9a1f'},
+                          'append_status_json': 'ff5fa2b4bf8b873c49004ad6c92fe44ee505748d84299db1fea3823d76dcb9d1'},
  'main/logic/heater_context_payload.hpp': {'append_heater_context_json': '41e8e8401f4333a219a777e4bd704e6cc63b04c144179f7e55089693094f848a'},
  'main/logic/json_output.hpp': {'json_output': '5790dc7aa7b68e0992a6689638a0d4b2288fedd0f3e9c9c421dfd5c5f2529f42'},
  'main/mqtt_ha.cpp': {'publish_heater_context': 'a726d5faae9ead0554fb2e99933cd7b332fc414f11d712cec436f09a2d38cef2'}}

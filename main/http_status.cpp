@@ -620,6 +620,35 @@ append_status_service_meta(JsonOut& j, const char* prefix,
     j += "}";
 }
 
+template <typename JsonOut>
+[[gnu::noinline]] static void
+append_status_service_pair_meta(JsonOut& j, const char* prefix,
+                                const logic::RefrigerantServiceMetricSnapshot& metric,
+                                const logic::RefrigerantServicePairSource&     source) {
+    j += prefix;
+    j += "{\"samples\":";
+    append_json_uint(j, metric.samples);
+    j += ",\"source\":";
+    if (source.selected) {
+        j += "{\"kind\":\"x10a_pair\",\"a\":{\"reg\":";
+        append_json_uint(j, source.a.reg);
+        j += ",\"offset\":";
+        append_json_uint(j, source.a.off);
+        j += ",\"conv\":";
+        append_json_uint(j, source.a.conv);
+        j += "},\"b\":{\"reg\":";
+        append_json_uint(j, source.b.reg);
+        j += ",\"offset\":";
+        append_json_uint(j, source.b.off);
+        j += ",\"conv\":";
+        append_json_uint(j, source.b.conv);
+        j += "}}";
+    } else {
+        j += "null";
+    }
+    j += "}";
+}
+
 template <typename JsonOut> [[gnu::noinline]] static void append_ota_brief_json(JsonOut& j) {
     const OtaStatusBrief ota = ota_status_brief();
     j += ",\"busy\":";
@@ -911,6 +940,95 @@ template <typename JsonOut>
         j += "}";
     }
     j += "]";
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_refrigerant_service(JsonOut& j, const Config& c) {
+    const logic::RefrigerantServiceSnapshot refrigerant_service = refrigerant_service_status();
+    if (c.fp_valid && refrigerant_service.coverage_evaluated) {
+        j += "\"refrigerant_service\":{\"kind\":\"observation\",\"state\":";
+        json_append_quoted(j, logic::refrigerant_service_state_name(refrigerant_service.state));
+        append_status_ufield(j, ",\"continuous_s\":", refrigerant_service.continuous_s);
+        append_status_ufield(j, ",\"samples\":", refrigerant_service.samples);
+        append_status_ufield(j, ",\"source_generation\":", refrigerant_service.source_generation);
+        append_status_qfield(
+            j, ",\"mode\":", logic::refrigerant_service_mode_name(refrigerant_service.mode));
+        const bool has_blocker =
+            refrigerant_service.blocker != logic::RefrigerantServiceBlocker::None;
+        append_status_opt_quoted(
+            j, ",\"blocker\":", has_blocker,
+            has_blocker ? logic::refrigerant_service_blocker_name(refrigerant_service.blocker)
+                        : "");
+        append_status_bfield(
+            j, ",\"special_phases_known\":", refrigerant_service.special_phases_known);
+        // These false fields are part of the truth contract, not future promises: the bridge
+        // observes ordinary traffic and an EEV command.  It neither establishes a
+        // settled/full-load condition nor receives independent mechanical valve feedback.
+        j += ",\"load_proven\":false,\"eev_feedback\":false,\"limitations\":[";
+        static constexpr struct {
+            uint8_t     mask;
+            const char* item;
+        } kServiceLimits[] = {
+            {logic::RefrigerantServiceSpecialPhases, "\"special_phases_unavailable\""},
+            {logic::RefrigerantServiceTemperatures, "\"temperature_context_incomplete\""},
+            {logic::RefrigerantServicePressureSides, "\"pressure_sides_incomplete\""},
+            {logic::RefrigerantServiceOutdoorContext, "\"outdoor_context_incomplete\""},
+        };
+        bool service_limitation_separator = false;
+        for (const auto& lim : kServiceLimits) {
+            if (!(refrigerant_service.limitation_mask & lim.mask)) continue;
+            if (service_limitation_separator) j += ",";
+            j += lim.item;
+            service_limitation_separator = true;
+        }
+        struct ServiceMetricField {
+            const char*                             prefix;
+            logic::RefrigerantServiceMetricSnapshot logic::RefrigerantServiceSnapshot::*metric;
+            logic::RefrigerantServiceSource logic::RefrigerantServiceSources::*source;
+        };
+        static constexpr ServiceMetricField kServiceMetricFields[] = {
+            {"\"compressor_rps\":", &logic::RefrigerantServiceSnapshot::rps,
+             &logic::RefrigerantServiceSources::rps},
+            {",\"discharge_c\":", &logic::RefrigerantServiceSnapshot::discharge,
+             &logic::RefrigerantServiceSources::discharge},
+            {",\"eev_command_pls\":", &logic::RefrigerantServiceSnapshot::eev_command,
+             &logic::RefrigerantServiceSources::eev_command},
+            {",\"high_pressure_bar\":", &logic::RefrigerantServiceSnapshot::high_pressure,
+             &logic::RefrigerantServiceSources::high_pressure},
+            {",\"low_pressure_bar\":", &logic::RefrigerantServiceSnapshot::low_pressure,
+             &logic::RefrigerantServiceSources::low_pressure},
+        };
+        struct ServicePairField {
+            const char*                             prefix;
+            logic::RefrigerantServiceMetricSnapshot logic::RefrigerantServiceSnapshot::*metric;
+            logic::RefrigerantServicePairSource logic::RefrigerantServiceSources::*source;
+        };
+        static constexpr ServicePairField kServicePairFields[] = {
+            {",\"sat_to_water_gap_k\":", &logic::RefrigerantServiceSnapshot::sat_to_water_gap,
+             &logic::RefrigerantServiceSources::sat_to_water_gap},
+            {",\"sat_minus_liquid_k\":", &logic::RefrigerantServiceSnapshot::sat_minus_liquid,
+             &logic::RefrigerantServiceSources::sat_minus_liquid},
+            {",\"suction_minus_low_sat_k\":",
+             &logic::RefrigerantServiceSnapshot::suction_minus_low_sat,
+             &logic::RefrigerantServiceSources::suction_minus_low_sat},
+            {",\"discharge_minus_high_sat_k\":",
+             &logic::RefrigerantServiceSnapshot::discharge_minus_high_sat,
+             &logic::RefrigerantServiceSources::discharge_minus_high_sat},
+        };
+        j += "],\"metrics\":{";
+        for (const auto& field : kServiceMetricFields)
+            append_status_service_metric(j, field.prefix, refrigerant_service.*(field.metric));
+        for (const auto& field : kServicePairFields)
+            append_status_service_metric(j, field.prefix, refrigerant_service.*(field.metric));
+        j += "},\"metric_meta\":{";
+        for (const auto& field : kServiceMetricFields)
+            append_status_service_meta(j, field.prefix, refrigerant_service.*(field.metric),
+                                       refrigerant_service.sources.*(field.source));
+        for (const auto& field : kServicePairFields)
+            append_status_service_pair_meta(j, field.prefix, refrigerant_service.*(field.metric),
+                                            refrigerant_service.sources.*(field.source));
+        j += "}},";
+    }
 }
 
 template <typename JsonOut>
@@ -1672,69 +1790,7 @@ static void append_status_json(JsonOut& j, bool redact) {
     // tracker's default unsupported_profile state. Every number below is from one uninterrupted
     // series of fresh same-sweep X10A values. There is no settling limit, completed-test state or
     // refrigerant-charge judgement in this contract.
-    {
-        const logic::RefrigerantServiceSnapshot refrigerant_service = refrigerant_service_status();
-        if (c.fp_valid && refrigerant_service.coverage_evaluated) {
-            j += "\"refrigerant_service\":{\"kind\":\"observation\",\"state\":";
-            json_append_quoted(j, logic::refrigerant_service_state_name(refrigerant_service.state));
-            ufield(",\"continuous_s\":", refrigerant_service.continuous_s);
-            ufield(",\"samples\":", refrigerant_service.samples);
-            ufield(",\"source_generation\":", refrigerant_service.source_generation);
-            qfield(",\"mode\":", logic::refrigerant_service_mode_name(refrigerant_service.mode));
-            const bool has_blocker =
-                refrigerant_service.blocker != logic::RefrigerantServiceBlocker::None;
-            append_status_opt_quoted(
-                j, ",\"blocker\":", has_blocker,
-                has_blocker ? logic::refrigerant_service_blocker_name(refrigerant_service.blocker)
-                            : "");
-            bfield(",\"special_phases_known\":", refrigerant_service.special_phases_known);
-            // These false fields are part of the truth contract, not future promises: the bridge
-            // observes ordinary traffic and an EEV command.  It neither establishes a
-            // settled/full-load condition nor receives independent mechanical valve feedback.
-            j += ",\"load_proven\":false,\"eev_feedback\":false,\"limitations\":[";
-            static constexpr struct {
-                uint8_t     mask;
-                const char* item;
-            } kServiceLimits[] = {
-                {logic::RefrigerantServiceSpecialPhases, "\"special_phases_unavailable\""},
-                {logic::RefrigerantServiceTemperatures, "\"temperature_context_incomplete\""},
-                {logic::RefrigerantServicePressureSides, "\"pressure_sides_incomplete\""},
-                {logic::RefrigerantServiceOutdoorContext, "\"outdoor_context_incomplete\""},
-            };
-            bool service_limitation_separator = false;
-            for (const auto& lim : kServiceLimits) {
-                if (!(refrigerant_service.limitation_mask & lim.mask)) continue;
-                if (service_limitation_separator) j += ",";
-                j += lim.item;
-                service_limitation_separator = true;
-            }
-            struct ServiceMetricField {
-                const char*                             prefix;
-                logic::RefrigerantServiceMetricSnapshot logic::RefrigerantServiceSnapshot::*metric;
-                logic::RefrigerantServiceSource logic::RefrigerantServiceSources::*source;
-            };
-            static constexpr ServiceMetricField kServiceMetricFields[] = {
-                {"\"compressor_rps\":", &logic::RefrigerantServiceSnapshot::rps,
-                 &logic::RefrigerantServiceSources::rps},
-                {",\"discharge_c\":", &logic::RefrigerantServiceSnapshot::discharge,
-                 &logic::RefrigerantServiceSources::discharge},
-                {",\"eev_command_pls\":", &logic::RefrigerantServiceSnapshot::eev_command,
-                 &logic::RefrigerantServiceSources::eev_command},
-                {",\"high_pressure_bar\":", &logic::RefrigerantServiceSnapshot::high_pressure,
-                 &logic::RefrigerantServiceSources::high_pressure},
-                {",\"low_pressure_bar\":", &logic::RefrigerantServiceSnapshot::low_pressure,
-                 &logic::RefrigerantServiceSources::low_pressure},
-            };
-            j += "],\"metrics\":{";
-            for (const auto& field : kServiceMetricFields)
-                append_status_service_metric(j, field.prefix, refrigerant_service.*(field.metric));
-            j += "},\"metric_meta\":{";
-            for (const auto& field : kServiceMetricFields)
-                append_status_service_meta(j, field.prefix, refrigerant_service.*(field.metric),
-                                           refrigerant_service.sources.*(field.source));
-            j += "}},";
-        }
-    }
+    append_status_refrigerant_service(j, c);
     if (c.diagnostics_enabled &&
         ((diag_effective == DiagnosticsSource::X10a && c.fp_valid) ||
          (diag_effective == DiagnosticsSource::Modbus && modbus_diag_avail))) {

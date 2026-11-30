@@ -3044,12 +3044,18 @@ function refrigerantServiceRowHtml() {
     ["high_pressure_bar", "hp", "bar"],
     ["low_pressure_bar", "lp", "bar"],
   ];
+  const diffList = [
+    ["sat_to_water_gap_k", "sat_water", "K"],
+    ["sat_minus_liquid_k", "sat_liq", "K"],
+    ["suction_minus_low_sat_k", "suc_low_sat", "K"],
+    ["discharge_minus_high_sat_k", "disch_high_sat", "K"],
+  ];
   const positiveSamples = Number.isInteger(samples) && samples > 0;
   const number = n => n.toLocaleString(LANG, { maximumFractionDigits: 1 });
   const byKey = {};
   const countLines = [];
   let hasReadable = false, hasCounted = false;
-  for (const [key, inspectorKey, unit] of metricList) {
+  const parseMetric = ([key, inspectorKey, unit]) => {
     const metric = service.metrics?.[key];
     const readable = !!(metric && [metric.min, metric.mean, metric.max].every(Number.isFinite));
     const meta = service.metric_meta?.[key];
@@ -3063,8 +3069,10 @@ function refrigerantServiceRowHtml() {
       if (meta.source === null) line += ` · ${t("service.metric.input_none")}`;
       countLines.push(line);
     }
-    byKey[key] = { inspectorKey, unit, metric, readable, meta, counted };
-  }
+    return { key, inspectorKey, unit, metric, readable, meta, counted, visible };
+  };
+  for (const spec of metricList) byKey[spec[0]] = parseMetric(spec);
+  const visibleDiffs = diffList.map(parseMetric).filter(entry => entry.visible);
   const hasChain = hasReadable || hasCounted;
 
   const limitations = Array.isArray(service.limitations) ? service.limitations : [];
@@ -3139,6 +3147,13 @@ function refrigerantServiceRowHtml() {
       stage("service.stage.valve", renderMetric(byKey.eev_command_pls, true, t("service.eev.note"))) +
       stage("service.stage.low", renderMetric(byKey.low_pressure_bar, true), lpDim) +
       `</div>`;
+    if (visibleDiffs.length) {
+      body += `<div class="ref-diffs">` +
+        `<div class="ref-stage-head"><span class="ref-stage-title">${esc(t("service.diffs.title"))}</span></div>` +
+        `<div class="ref-diffs-grid">${visibleDiffs.map(entry => renderMetric(entry, true)).join("")}</div>` +
+        `<div class="ref-diffs-note">${esc(t("service.diffs.note"))}</div>` +
+        `</div>`;
+    }
   }
 
   if (missing.length) {

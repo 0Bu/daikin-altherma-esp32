@@ -134,9 +134,25 @@ struct RefrigerantServiceCoverage {
     bool hydronic_pressure = false;
     // The outdoor page's two pressure coordinates as structural refrigerant pressures. 0x20/14 is
     // the low side only while 0x20/12 is itself one (refrigerant_service_cover_row).
-    bool outdoor_high_pressure   = false;
-    bool outdoor_second_pressure = false;
+    bool    outdoor_high_pressure   = false;
+    bool    outdoor_second_pressure = false;
+    bool    sat_curve_supported     = false;
+    uint8_t hydronic_sat_rows       = 0;
+    uint8_t outdoor_high_sat_rows   = 0;
+    uint8_t outdoor_low_sat_rows    = 0;
+    uint8_t water_lwt_rows          = 0;
+    uint8_t liquid_indoor_rows      = 0;
+    uint8_t discharge_rows          = 0;
+    uint8_t suction_rows            = 0;
 };
+
+inline void refrigerant_service_inc(uint8_t& count) {
+    if (count < UINT8_MAX) count++;
+}
+
+inline void refrigerant_service_cover_refrigerant(RefrigerantServiceCoverage& c, int rtype) {
+    c.sat_curve_supported = (rtype == 801 || rtype == 802 || rtype == 803);
+}
 
 inline void refrigerant_service_cover_row(RefrigerantServiceCoverage& c, unsigned reg, unsigned off,
                                           int conv, const char* label, bool refrigerant_pressure) {
@@ -146,16 +162,27 @@ inline void refrigerant_service_cover_row(RefrigerantServiceCoverage& c, unsigne
     if (reg == 0x10 && off == 1 && conv == 304) c.defrost = true;
     if (conv == 203) {
         c.fault = true;
-        if (c.fault_rows < UINT8_MAX) c.fault_rows++;
+        refrigerant_service_inc(c.fault_rows);
     }
-    if (reg == 0x20 && off == 4 && conv == 105) c.discharge = true;
-    if (reg == 0x20 && off == 6 && conv == 105) c.suction = true;
+    if (reg == 0x20 && off == 4 && conv == 105) {
+        c.discharge = true;
+        refrigerant_service_inc(c.discharge_rows);
+    }
+    if (reg == 0x20 && off == 6 && conv == 105) {
+        c.suction = true;
+        refrigerant_service_inc(c.suction_rows);
+    }
     // Four geothermal profiles carry Leaving brine temp.(R6T) at this coordinate: a brine-loop
     // reading must not complete the refrigerant temperature context. A substring is enough here
     // because the catalog test pins every spelling at this coordinate in both directions.
     if (reg == 0x20 && off == 10 && conv == 105 && lwt_ci_contains(label, "liquid"))
         c.liquid = true;
     if (reg == 0x30 && off == 3 && conv == 151) c.eev_command = true;
+    if (reg == 0x62 && off == 15 && conv == 405) refrigerant_service_inc(c.hydronic_sat_rows);
+    if (reg == 0x20 && off == 12 && conv == 405) refrigerant_service_inc(c.outdoor_high_sat_rows);
+    if (reg == 0x20 && off == 14 && conv == 405) refrigerant_service_inc(c.outdoor_low_sat_rows);
+    if (reg == 0x61 && off == 2 && conv == 105) refrigerant_service_inc(c.water_lwt_rows);
+    if (reg == 0x61 && off == 6 && conv == 105) refrigerant_service_inc(c.liquid_indoor_rows);
     if (refrigerant_pressure) {
         if (reg == 0x20 && off == 14)
             c.outdoor_second_pressure = true;
@@ -194,6 +221,20 @@ refrigerant_service_high_pressure_row(const RefrigerantServiceCoverage& c) {
     return {false, 0, 0};
 }
 
+// Fixed-coordinate conv-405 saturation selectors. Never substitute across transducers.
+inline RefrigerantServiceRow refrigerant_service_high_sat_row(const RefrigerantServiceCoverage& c) {
+    if (!c.sat_curve_supported) return {false, 0, 0};
+    if (c.hydronic_pressure) return {c.hydronic_sat_rows == 1, 0x62, 15};
+    if (c.outdoor_high_pressure) return {c.outdoor_high_sat_rows == 1, 0x20, 12};
+    return {false, 0, 0};
+}
+
+inline RefrigerantServiceRow refrigerant_service_low_sat_row(const RefrigerantServiceCoverage& c) {
+    if (c.sat_curve_supported && c.low_pressure && c.outdoor_low_sat_rows == 1)
+        return {true, 0x20, 14};
+    return {false, 0, 0};
+}
+
 inline bool refrigerant_service_supported(const RefrigerantServiceCoverage& c) {
     return c.rps && c.mode && c.valve_dhw && c.defrost && c.fault &&
            c.discharge && c.eev_command &&
@@ -224,6 +265,14 @@ struct RefrigerantServiceSample {
     bool low_pressure_ok = false; int low_pressure_tenths = 0;
     bool outdoor_air_ok = false; int outdoor_air_tenths = 0;
     bool outdoor_hx_ok = false; int outdoor_hx_tenths = 0;
+    bool                            high_sat_ok          = false;
+    int                             high_sat_tenths      = 0;
+    bool                            low_sat_ok           = false;
+    int                             low_sat_tenths       = 0;
+    bool                            water_lwt_ok         = false;
+    int                             water_lwt_tenths     = 0;
+    bool                            liquid_indoor_ok     = false;
+    int                             liquid_indoor_tenths = 0;
 };
 
 struct RefrigerantServiceMetric {
@@ -266,6 +315,10 @@ struct RefrigerantServiceTracker {
     RefrigerantServiceMetric eev_command;
     RefrigerantServiceMetric high_pressure;
     RefrigerantServiceMetric low_pressure;
+    RefrigerantServiceMetric  sat_to_water_gap;
+    RefrigerantServiceMetric  sat_minus_liquid;
+    RefrigerantServiceMetric  suction_minus_low_sat;
+    RefrigerantServiceMetric  discharge_minus_high_sat;
 
     void clear_window() {
         continuous_us = 0;
@@ -274,6 +327,10 @@ struct RefrigerantServiceTracker {
         limitation_mask = RefrigerantServiceNoLimitation;
         rps.reset(); discharge.reset(); eev_command.reset();
         high_pressure.reset(); low_pressure.reset();
+        sat_to_water_gap.reset();
+        sat_minus_liquid.reset();
+        suction_minus_low_sat.reset();
+        discharge_minus_high_sat.reset();
     }
 };
 
@@ -294,21 +351,50 @@ struct RefrigerantServiceSource {
     uint16_t conv     = 0;
 };
 
-struct RefrigerantServiceSources {
-    RefrigerantServiceSource rps;
-    RefrigerantServiceSource discharge;
-    RefrigerantServiceSource eev_command;
-    RefrigerantServiceSource high_pressure;
-    RefrigerantServiceSource low_pressure;
+struct RefrigerantServicePairSource {
+    bool                     selected = false;
+    RefrigerantServiceSource a;
+    RefrigerantServiceSource b;
 };
 
+struct RefrigerantServiceSources {
+    RefrigerantServiceSource     rps;
+    RefrigerantServiceSource     discharge;
+    RefrigerantServiceSource     eev_command;
+    RefrigerantServiceSource     high_pressure;
+    RefrigerantServiceSource     low_pressure;
+    RefrigerantServicePairSource sat_to_water_gap;
+    RefrigerantServicePairSource sat_minus_liquid;
+    RefrigerantServicePairSource suction_minus_low_sat;
+    RefrigerantServicePairSource discharge_minus_high_sat;
+};
+
+inline RefrigerantServicePairSource refrigerant_service_make_pair(bool                     selected,
+                                                                  RefrigerantServiceSource a,
+                                                                  RefrigerantServiceSource b) {
+    if (!selected) return {};
+    return {true, a, b};
+}
+
 inline RefrigerantServiceSources refrigerant_service_sources(const RefrigerantServiceCoverage& c) {
-    const auto high = refrigerant_service_high_pressure_row(c);
+    const auto                     high     = refrigerant_service_high_pressure_row(c);
+    const auto                     high_sat = refrigerant_service_high_sat_row(c);
+    const auto                     low_sat  = refrigerant_service_low_sat_row(c);
+    const RefrigerantServiceSource high_sat_src{true, high_sat.reg, high_sat.off, 405};
+    const RefrigerantServiceSource low_sat_src{true, 0x20, 14, 405};
     return {{c.rps, 0x30, 0, 152},
             {c.discharge, 0x20, 4, 105},
             {c.eev_command, 0x30, 3, 151},
             {high.available, high.reg, high.off, 105},
-            {c.low_pressure, 0x20, 14, 105}};
+            {c.low_pressure, 0x20, 14, 105},
+            refrigerant_service_make_pair(high_sat.available && c.water_lwt_rows == 1, high_sat_src,
+                                          {true, 0x61, 2, 105}),
+            refrigerant_service_make_pair(high_sat.available && c.liquid_indoor_rows == 1,
+                                          high_sat_src, {true, 0x61, 6, 105}),
+            refrigerant_service_make_pair(c.suction_rows == 1 && low_sat.available,
+                                          {true, 0x20, 6, 105}, low_sat_src),
+            refrigerant_service_make_pair(c.discharge_rows == 1 && high_sat.available,
+                                          {true, 0x20, 4, 105}, high_sat_src)};
 }
 
 struct RefrigerantServiceSnapshot {
@@ -326,6 +412,10 @@ struct RefrigerantServiceSnapshot {
     RefrigerantServiceMetricSnapshot eev_command;
     RefrigerantServiceMetricSnapshot high_pressure;
     RefrigerantServiceMetricSnapshot low_pressure;
+    RefrigerantServiceMetricSnapshot sat_to_water_gap;
+    RefrigerantServiceMetricSnapshot sat_minus_liquid;
+    RefrigerantServiceMetricSnapshot suction_minus_low_sat;
+    RefrigerantServiceMetricSnapshot discharge_minus_high_sat;
     RefrigerantServiceSources        sources;
 };
 
@@ -365,6 +455,10 @@ refrigerant_service_snapshot(const RefrigerantServiceTracker& t, int64_t now_us,
     out.eev_command   = refrigerant_service_metric_snapshot(t.eev_command);
     out.high_pressure = refrigerant_service_metric_snapshot(t.high_pressure);
     out.low_pressure  = refrigerant_service_metric_snapshot(t.low_pressure);
+    out.sat_to_water_gap         = refrigerant_service_metric_snapshot(t.sat_to_water_gap);
+    out.sat_minus_liquid         = refrigerant_service_metric_snapshot(t.sat_minus_liquid);
+    out.suction_minus_low_sat    = refrigerant_service_metric_snapshot(t.suction_minus_low_sat);
+    out.discharge_minus_high_sat = refrigerant_service_metric_snapshot(t.discharge_minus_high_sat);
     return out;
 }
 
@@ -495,6 +589,17 @@ inline void refrigerant_service_record(RefrigerantServiceTracker& t,
     t.eev_command.fold(s.eev_tenths);
     if (s.high_pressure_ok) t.high_pressure.fold(s.high_pressure_tenths);
     if (s.low_pressure_ok) t.low_pressure.fold(s.low_pressure_tenths);
+    const auto high_sat = refrigerant_service_high_sat_row(c);
+    const auto low_sat  = refrigerant_service_low_sat_row(c);
+    if (high_sat.available && c.water_lwt_rows == 1 && s.high_sat_ok && s.water_lwt_ok)
+        t.sat_to_water_gap.fold(s.high_sat_tenths - s.water_lwt_tenths);
+    if (high_sat.available && c.liquid_indoor_rows == 1 && s.high_sat_ok && s.liquid_indoor_ok)
+        t.sat_minus_liquid.fold(s.high_sat_tenths - s.liquid_indoor_tenths);
+    if (c.suction_rows == 1 && low_sat.available && s.suction_ok && s.low_sat_ok)
+        t.suction_minus_low_sat.fold(s.suction_tenths - s.low_sat_tenths);
+    if (c.discharge_rows == 1 && high_sat.available &&
+        s.high_sat_ok) // d.eligible guarantees s.discharge_ok
+        t.discharge_minus_high_sat.fold(s.discharge_tenths - s.high_sat_tenths);
 }
 
 // Record a cycle which deliberately did not sample X10A (network quiescence) or whose poll body

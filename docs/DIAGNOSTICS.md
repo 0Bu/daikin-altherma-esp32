@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 73bcb23d6dc141fa590ea6129bc57e07a34888154e8e52dff488da5bb08c4631 -->
+<!-- user-docs-contract: f3b816b2904aeca0de530315cb93a6f84974378b6d8681484455fb9ff4f8f26d -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -333,20 +333,26 @@ Duration and min/mean/max describe **one uninterrupted window**. The permitted p
 profile pages and transport timeout; there is no universal three-second/twenty-minute service rule.
 Source-generation changes also reset continuity.
 
-When window data exists, the expanded panel groups the five metrics along the four physical
+When window data exists, the expanded panel groups the five base metrics along the four physical
 circuit stages (**1. Compressor**, **2. High-pressure side**, **3. Expansion valve**, and
-**4. Low-pressure side**) with each stage's mean and min/max range. A pressure input that was
-unreadable during part of the window can have fewer readings than the total number of sweeps;
-inline badges call out differing or zero counts, unselected profile inputs stay labelled **No
-selected input**, and the full per-metric counts sit inside the collapsible **Reading counts &
-limits** section. These counts describe the sample population, not time coverage, and the range
-stays unavailable when zero readings qualified. The X10A input shown in the API is the profile's
-selected source, which can be unreadable and needs independent physical validation.
+**4. Low-pressure side**) with each stage's mean and min/max range. When the detected profile
+qualifies at least one derived pair (supported refrigerant correlation plus unique catalog
+coordinates for both operands), an additional **Temperature differences (estimated)** section lists
+the available signed `K` differences (`Sat. − leaving water (est.)`, `Sat. − indoor liquid (R3T)`,
+`Suction − low-side sat. (est.)`, `Discharge − high-side sat.`). Negative differences remain
+visible and are never clamped to zero; missing derived pairs never block recording. A pressure or
+temperature input that was unreadable during part of the window can have fewer readings than the
+total number of sweeps; inline badges call out differing or zero counts, unselected profile inputs
+stay labelled **No selected input**, and the full per-metric counts sit inside the collapsible
+**Reading counts & limits** section. These counts describe the sample population, not time coverage,
+and the range stays unavailable when zero readings qualified. The X10A input shown in the API is
+the profile's selected source, which can be unreadable and needs independent physical validation.
 
-**Important limit:** It assigns no normal range, refrigerant-charge verdict, full-load state or
-settling claim. EEV pulses are a controller command, not proof of mechanical valve movement.
-A controlled refrigerant test still requires the exact model's service procedure and suitable
-instruments.
+**Important limit:** It assigns no normal range, superheat/subcooling target, refrigerant-charge
+verdict, full-load state or settling claim. Saturation temperatures use the profile's `conv 405`
+correlation and sensor locations on individual units are not separately verified. EEV pulses are a
+controller command, not proof of mechanical valve movement. A controlled refrigerant test still
+requires the exact model's service procedure and suitable instruments.
 
 **Evidence and limits:** [Refrigerant circuit observation](DIAGNOSTIC_EVIDENCE.md#refrigerant-service-observation)
 

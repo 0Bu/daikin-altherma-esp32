@@ -616,13 +616,21 @@ States: `unsupported`, `waiting`, `observing`, `limited`, `interrupted`; modes: 
 `missing_fresh_signal`, `poll_gap`, or null. Limitation ids are `special_phases_unavailable`,
 `temperature_context_incomplete`, `pressure_sides_incomplete`, `outdoor_context_incomplete`.
 Metrics `compressor_rps`, `discharge_c`, `eev_command_pls`, `high_pressure_bar`, `low_pressure_bar`
-are null or `{min,mean,max}` in their named units; these existing metric objects are unchanged.
-`metric_meta` uses those same five keys, each with `{samples,source}`. `samples` counts accepted
+and the four model-qualified temperature differences `sat_to_water_gap_k`, `sat_minus_liquid_k`,
+`suction_minus_low_sat_k`, `discharge_minus_high_sat_k` are null or `{min,mean,max}` in their named
+units (`K` for the differences, signed tenths and never clamped to `0`). These existing base metric
+objects are unchanged, and missing derived pairs never gate `state` or `blocker`.
+`metric_meta` uses those same nine keys, each with `{samples,source}`. `samples` counts accepted
 readings for that particular metric in the exposed window, capped at 4294967295; it can be lower
-than the overall window count when an optional pressure input is unreadable. Zero means no
+than the overall window count when an optional pressure or temperature input is unreadable (or when
+the derived pair's operands were not both fresh and unique in the same sweep). Zero means no
 accepted reading, not a measured zero. `source` is null when no input is selected, otherwise
-`{kind:"x10a",reg,offset,conv}` describes the profile-selected input. Selection is independent of
-reading availability; it supplies neither a source timestamp nor proof of a current reading.
+`{kind:"x10a",reg,offset,conv}` describes a scalar profile-selected input and
+`{kind:"x10a_pair",a:{reg,offset,conv},b:{reg,offset,conv}}` describes a derived pair (`a - b`).
+Derived pair selection requires a supported `conv 405` refrigerant correlation (`801`/`802`/`803`),
+unique (`== 1`) register coordinates, and no cross-transducer substitution (`0x61/2` pre-BUH R1T
+only, `0x61/6` indoor R3T only). Selection is independent of reading availability; it supplies
+neither a source timestamp nor proof of a current reading.
 `source_generation` identifies the boot-local poll scope and can be shared by multiple windows.
 Source changes and interruptions clear the exposed counts alongside the existing window. The
 [source table](DIAGNOSTIC_EVIDENCE.md#refrigerant-service-observation) states the fixed pressure
