@@ -985,15 +985,16 @@ function statusCardsHtml() {
     model += modelDescRow("capacity", t("card.capacity"), String(d.capacity_kw), { unit: "kW" });
   else if (hp.connected && d.capacity_kw_iu != null)
     model += modelDescRow("capacity_iu", t("card.capacity_iu"), String(d.capacity_kw_iu), { unit: "kW" });
-  // Why the heading says only "Daikin Altherma": several register-identical profiles from DIFFERENT
-  // marketing families fit this unit equally well, so no single name can honestly be asserted
-  // (hpModelName). Naming the families that remain turns a card reading like a FAILED detection into
-  // what it actually is — one that succeeded as far as the bus permits. Shown only while the name is
-  // withheld; a unique identification needs no list of what it isn't.
+  // Why the heading says only "Daikin Altherma": several bus-matching profiles from DIFFERENT
+  // marketing families fit this unit's signature equally well, so no single name can honestly be
+  // asserted (hpModelName). Naming the families that remain turns a card reading like a FAILED
+  // detection into what it actually is — one that succeeded as far as the bus permits. Shown only
+  // while the name is withheld; a unique identification needs no list of what it isn't.
   const fams = d.families || [];
-  // Which explainer is TRUE here depends on capacity_kw: it is null exactly when the outdoor unit's
-  // 0x00 descriptor carried no capacity (http_status kw_field), which is exactly the case in which
-  // logic/detect.hpp says the candidate set spans kW classes and the pick DOES affect the values.
+  // Which explainer fits here depends on capacity_kw: when null, the outdoor unit's 0x00 descriptor
+  // carried no capacity (http_status kw_field), so candidates can also span different kW classes.
+  // Even when capacity_kw is present, logic/detect.hpp notes tied profiles are not guaranteed to be
+  // register-equivalent and the representative pick can still decode some values differently.
   if (hp.connected && d.valid && fams.length > 1)
     model += modelDescRow(d.capacity_kw != null ? "candidates" : "candidates_nocap",
                           t("card.candidates"), fams.map(shortFamily).join(" · "));

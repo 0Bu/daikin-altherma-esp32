@@ -1195,9 +1195,10 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
     }
     {
         const WifiInfo wi            = wifi_info();
+        const bool     ap_ok         = wi.connected && wi.ap_valid;
         char           bssid_str[18] = {0};
         char           mac_str[18]   = {0};
-        if (wi.connected) {
+        if (ap_ok) {
             snprintf(bssid_str, sizeof(bssid_str), "%02X:%02X:%02X:%02X:%02X:%02X", wi.bssid[0],
                      wi.bssid[1], wi.bssid[2], wi.bssid[3], wi.bssid[4], wi.bssid[5]);
         }
@@ -1205,11 +1206,11 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
                  wi.mac[2], wi.mac[3], wi.mac[4], wi.mac[5]);
         append_status_redacted(j, "]},\"wifi\":{\"ssid\":", jstr_r(c.wifi_ssid, redact));
         append_status_redacted(j, ",\"ip\":", jstr_r(wi.ip, redact));
-        append_status_opt_int(j, ",\"rssi\":", wi.connected, wi.rssi);
+        append_status_opt_int(j, ",\"rssi\":", ap_ok, wi.rssi);
         bfield(",\"connected\":", wi.connected);
-        append_status_redacted(j, ",\"bssid\":", jstr_r(bssid_str, redact), wi.connected);
+        append_status_redacted(j, ",\"bssid\":", jstr_r(bssid_str, redact), ap_ok);
         append_status_redacted(j, ",\"mac\":", jstr_r(mac_str, redact));
-        append_status_opt_quoted(j, ",\"std\":", wi.connected, wi.std);
+        append_status_opt_quoted(j, ",\"std\":", ap_ok, wi.std);
         // The last credential change was undone (wifi.cpp restored the previous network).
         // Sticky until the next POST /set_wifi, because a rollback leaves no other trace: the
         // reboot it takes wipes the diag ring and the card just shows the old SSID again. The
@@ -2255,6 +2256,12 @@ static void append_modbus_values_array(JsonOut& j, const std::vector<CachedValue
             j += "null"; // fail closed: never repair a broken numeric contract by quoting it
         append_status_opt_quoted(j, ",\"unit\":", true, v[i].unit);
         append_status_opt_uint(j, ",\"off\":", true, v[i].off);
+        if (reg) {
+            const char* space = reg->space == MbFunc::ReadHolding ? "holding"
+                                : reg->space == MbFunc::ReadInput ? "input"
+                                                                  : nullptr;
+            if (space) append_status_opt_quoted(j, ",\"space\":", true, space);
+        }
         if (reg && def::homehub_is_binary(*reg)) j += ",\"binary\":true";
         if (reg && def::homehub_definition_is_altherma4(v[i].modbus_definition))
             j += ",\"profile\":\"altherma4\"";

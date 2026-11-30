@@ -5107,8 +5107,35 @@ static void test_mqtt_uri() {
     CHECK(parse_mqtt_uri("mqtt://h:1883/", host, port, tls) && host == "h" && port == 1883 && !tls);
     // Path but no host -> still rejected.
     CHECK(!parse_mqtt_uri("ws:///mqtt", host, port, tls));
-    // The failure reason is distinct so /set_mqtt can tell a bad port from a bad URI.
+    // Uppercase or unsupported schemes -> fail closed (locked esp-mqtt matches exact lowercase
+    // transport names "mqtt", "mqtts", "ws", "wss").
     const char* why = nullptr;
+    CHECK(!parse_mqtt_uri("MQTTS://broker", host, port, tls, &why) &&
+          std::string(why) ==
+              "Unsupported broker URI scheme (use lowercase mqtt://, mqtts://, ws://, or wss://)");
+    CHECK(!parse_mqtt_uri("WSS://broker", host, port, tls, &why) &&
+          std::string(why) ==
+              "Unsupported broker URI scheme (use lowercase mqtt://, mqtts://, ws://, or wss://)");
+    CHECK(!parse_mqtt_uri("ftp://broker", host, port, tls, &why) &&
+          std::string(why) ==
+              "Unsupported broker URI scheme (use lowercase mqtt://, mqtts://, ws://, or wss://)");
+    // Embedded userinfo (user:pw@) -> fail closed so credentials never persist in mqtt_uri and
+    // preflight never resolves user:pw@broker as a hostname.
+    CHECK(!parse_mqtt_uri("mqtts://user:pw@broker:8883", host, port, tls, &why) &&
+          std::string(why) ==
+              "Use username and password fields instead of credentials in the broker URI");
+    CHECK(!parse_mqtt_uri("mqtt://user@broker", host, port, tls, &why) &&
+          std::string(why) ==
+              "Use username and password fields instead of credentials in the broker URI");
+    CHECK(!parse_mqtt_uri("user:pw@broker:1883", host, port, tls, &why) &&
+          std::string(why) ==
+              "Use username and password fields instead of credentials in the broker URI");
+    // '@' inside a WebSocket path stays allowed because the path is stripped before authority
+    // check.
+    CHECK(parse_mqtt_uri("wss://broker:8084/user@path", host, port, tls) && host == "broker" &&
+          port == 8084 && tls);
+    // The failure reason is distinct so /set_mqtt can tell a bad port from a bad URI.
+    why = nullptr;
     CHECK(!parse_mqtt_uri("h:99999", host, port, tls, &why) && std::string(why) == "Invalid port");
     why = nullptr;
     CHECK(!parse_mqtt_uri("mqtts://", host, port, tls, &why) &&
@@ -5523,6 +5550,7 @@ static void test_heartbeat() {
     f.reset_reason_code = 4; // CrashReason::PANIC — the numeric twin a metrics store can keep
     f.reset_fault       = true;
     f.wifi_connected    = true;
+    f.wifi_ap_valid     = true;
     f.wifi_rssi         = -76;
     f.wifi_reconnects   = 3;
     f.wifi_mac          = "02:00:00:00:00:01";
@@ -5875,6 +5903,25 @@ static void test_heartbeat() {
     CHECK(dj.find("\"wifi_rssi\":null") != std::string::npos);
     CHECK(dj.find("\"wifi_mac\":\"02:00:00:00:00:01\"") != std::string::npos);
     CHECK(dj.find("\"wifi_bssid\":null") != std::string::npos); // no AP while offline
+    // WiFi connected without a confirmed AP record (esp_wifi_sta_get_ap_info failed) ->
+    // wifi_connected is 1, while wifi_rssi and wifi_bssid stay null rather than leaking defaults.
+    HeartbeatFields no_ap = down;
+    no_ap.wifi_connected  = true;
+    no_ap.wifi_ap_valid   = false;
+    no_ap.wifi_bssid      = "02:00:00:00:00:02";
+    const std::string naj = build_heartbeat_json(no_ap);
+    CHECK(naj.find("\"wifi_connected\":1,") != std::string::npos);
+    CHECK(naj.find("\"wifi_rssi\":null,") != std::string::npos);
+    CHECK(naj.find("\"wifi_bssid\":null,") != std::string::npos);
+    // ap_valid alone without wifi_connected also keeps rssi and bssid null.
+    HeartbeatFields stale_ap = down;
+    stale_ap.wifi_connected  = false;
+    stale_ap.wifi_ap_valid   = true;
+    stale_ap.wifi_bssid      = "02:00:00:00:00:02";
+    const std::string saj    = build_heartbeat_json(stale_ap);
+    CHECK(saj.find("\"wifi_connected\":0,") != std::string::npos);
+    CHECK(saj.find("\"wifi_rssi\":null,") != std::string::npos);
+    CHECK(saj.find("\"wifi_bssid\":null,") != std::string::npos);
     // The connectivity flags are 1/0 NUMBERS in both directions — never JSON bools, which a metrics
     // consumer drops exactly like it drops a string (these three were the only heartbeat fields
     // missing from VictoriaMetrics before this).

@@ -1,4 +1,4 @@
-// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
+// translation-source: c4f08253e6ac7d7949f55c8c6fec5e6a5335af6c3d0b6c3a2249f61f4963e91b
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -1042,7 +1042,7 @@ MODEL_DESCRIPTION_I18N.de = modelDescriptionValues([
   /* max_alloc */ ["Der größte zusammenhängende freie RAM-Block. Manche Vorgänge, darunter TLS-Aufbau und OTA-Arbeiten, benötigen einen ausreichend großen Block, auch wenn insgesamt noch mehr RAM frei ist.","der Wert liegt nie über dem gesamten freien RAM. Bleibt der freie RAM stabil, während dieser Wert dauerhaft sinkt, wird der Speicher fragmentiert; dann kann eine große Reservierung scheitern, obwohl noch RAM frei ist."],
   /* capacity */ ["Die Nennleistung der Außeneinheit, aus ihrer eigenen Kennungsseite gelesen. Eine Größenklasse der Hardware — wofür das Gerät gebaut ist, nicht was es gerade liefert."],
   /* capacity_iu */ ["Die Nennleistung der INNENEINHEIT. Sie wird angezeigt, weil die Kennungsseite dieser Außeneinheit keine eigene Leistung enthält. Die Firmware benennt damit ausdrücklich die Einheit, aus der der Wert stammt.","Innen- und Außeneinheit können unterschiedliche Leistungsklassen haben. Deshalb darf dieser Wert nicht als Nennleistung der Außeneinheit oder des Gesamtsystems gelesen werden."],
-  /* candidates */ ["Mehrere Daikin-Modellfamilien liefern auf der Serviceschnittstelle dieselben Register und Werte. Deshalb lässt sich der genaue Handelsname dort nicht unterscheiden. Die Überschrift bleibt bewusst „Daikin Altherma“, statt ein Modell zu raten.","die Messwerte sind davon nicht betroffen: Die Außeneinheit hat ihre Nennleistung gemeldet, und alle verbliebenen Kandidaten verwenden dieselbe Leistungsklasse und Registerauslegung. Für den genauen Modellnamen vergleiche die Außengeräte-Kennung unten mit dem Typenschild."],
+  /* candidates */ ["Mehrere Daikin-Modellfamilien passen auf der Serviceschnittstelle zur selben Gerätekennung. Deshalb lässt sich der genaue Handelsname dort nicht unterscheiden. Die Überschrift bleibt bewusst „Daikin Altherma“, statt ein Modell zu raten.","die Außeneinheit hat ihre Nennleistung gemeldet, sodass die verbliebenen Kandidaten zu derselben Leistungsklasse passen; einzelne Register und dekodierte Werte können sich zwischen ihnen dennoch unterscheiden. Für den genauen Modellnamen vergleiche die Außengeräte-Kennung unten mit dem Typenschild."],
   /* candidates_nocap */ ["Mehrere Daikin-Modellfamilien liefern auf der Serviceschnittstelle dieselben Register. Deshalb lässt sich der genaue Handelsname dort nicht unterscheiden. Die Überschrift bleibt bewusst „Daikin Altherma“, statt ein Modell zu raten.","diese Außeneinheit meldet ihre eigene Nennleistung nicht; die Kandidaten können deshalb verschiedenen Leistungsklassen angehören. Die Firmware dekodiert die Werte mit der anhand der Inneneinheit am besten passenden Variante, aber nicht mit voller Gewissheit. Vergleiche die Außengeräte-Kennung unten mit dem Typenschild."],
   /* oueeprom */ ["Die Kennungsbytes der Außeneinheit, unverändert von der Serviceschnittstelle angezeigt. Da keine öffentliche Zuordnung zu Handelsnamen bekannt ist, zeigt die Firmware die Kennung, statt daraus einen Modellnamen zu raten.","bei einer mehrdeutigen Erkennung Zeichen für Zeichen mit dem Typenschild der Außeneinheit vergleichen."],
 ]);
@@ -1111,4 +1111,4 @@ FAULT_CODE_I18N.de = faultCodeValues([
   "Kommunikationsproblem mit LAN-Adapter, Raumthermostat oder USB-Gerät", // U8
   "Innen- und Außeneinheit sind falsch kombiniert oder nicht kompatibel", // UA
   "Vertauschte Rohrleitungen oder fehlerhafte Kommunikationsverdrahtung erkannt", // UF
-], "Aktuell wird kein Fehlercode übertragen.", "Keine Kurzbeschreibung für diesen Code hinterlegt.");
+], "Aktuell wird kein Fehlercode übertragen.", "Keine Kurzbeschreibung für diesen Code hinterlegt.", "Der Fehlercode-Messwert ist derzeit nicht verfügbar.");

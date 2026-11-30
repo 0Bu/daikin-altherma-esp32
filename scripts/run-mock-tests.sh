@@ -102,8 +102,13 @@ if [ "$COVERAGE" = true ]; then
             fi
         fi
     fi
+    ARCH_VAL="$(uname -m 2>/dev/null || true)"
+    if [ "${GITHUB_ACTIONS:-false}" != true ] && [ "$RUNNER_OS_VAL" = "Linux" ] && [ -z "$ARCH_VAL" ]; then
+        echo "run-mock-tests: cannot identify local Linux CPU architecture" >&2
+        exit 1
+    fi
     if ! BRANCH_PROFILE="$(coverage_branch_profile "$BRANCH_FAMILY" "$COMPILER_MAJOR" \
-        "${GITHUB_ACTIONS:-false}" "$RUNNER_OS_VAL" "$IMAGE_OS_VAL")"; then
+        "${GITHUB_ACTIONS:-false}" "$RUNNER_OS_VAL" "$IMAGE_OS_VAL" "$ARCH_VAL")"; then
         echo "run-mock-tests: cannot identify the coverage execution profile" >&2
         exit 1
     fi
@@ -131,8 +136,13 @@ if [ "$COVERAGE" = true ]; then
     # value_def.hpp declares the row struct and has no executable line. Every other logic header
     # must appear in gcov's inventory; otherwise a new, wholly untested header could be invisible
     # while the aggregate percentage stayed green.
+    rc=0
     printf '%s\n' "$GCOV_REPORT" |
-        python3 tools/coverage/check_gcov_report.py "${COVERAGE_CHECK_ARGS[@]}"
+        python3 tools/coverage/check_gcov_report.py "${COVERAGE_CHECK_ARGS[@]}" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "run-mock-tests: coverage check failed closed for profile '$BRANCH_PROFILE'" >&2
+        exit "$rc"
+    fi
 elif command -v cmake >/dev/null 2>&1; then
     cmake -S test -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Debug >/dev/null
     cmake --build "$BUILD_DIR" --parallel

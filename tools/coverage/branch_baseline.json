@@ -2687,9 +2687,28 @@
       },
       "test_source_sha256": "2398f4c8e498ddcd302977e298ad9b4216ea5cf82b100b7fcee72079cf6bf02a",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 carries the identical measured GCC 13 aarch64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "WiFi AP-validity and MQTT URI preflight hardening: wifi_ap_valid gating in heartbeat.hpp (231/374->236/380 Clang, 316/498->323/506 GCC 13 aarch64, 258/418->267/428 GCC 15 x86-64) and allocation-free lowercase-scheme/no-userinfo checks in mqtt_uri.hpp (42/54->36/36 Clang, 55/66->47/52 GCC 13/15); all other logic headers unchanged.",
+      "sources": {
+        "main/logic/heartbeat.hpp": "719b990b080761804ecd8f5973a302136165746c16ee583035e9e044d0ccce14",
+        "main/logic/mqtt_uri.hpp": "2bbdba0b36b116b2986074014ffb42d1206ca706d3108efd3bd2ed9d4e057f05"
+      },
+      "test_source_sha256": "5c312a26536580a7e267b58697fa847c34a632d8a006442e436bc3cb86170083",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
-  "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version and platform; hosted profiles additionally bind the runner image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
+  "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
   "profiles": {
     "clang-17-darwin": {
       "main/logic/availability.hpp": {
@@ -2861,8 +2880,8 @@
         "taken": 22
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 374,
-        "taken": 231
+        "outcomes": 380,
+        "taken": 236
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 174,
@@ -3065,8 +3084,8 @@
         "taken": 110
       },
       "main/logic/mqtt_uri.hpp": {
-        "outcomes": 54,
-        "taken": 42
+        "outcomes": 36,
+        "taken": 36
       },
       "main/logic/mqtt_weather_retirement.hpp": {
         "outcomes": 12,
@@ -3217,7 +3236,7 @@
         "taken": 52
       }
     },
-    "gcc-13-linux-ubuntu24": {
+    "gcc-13-linux-ubuntu24-aarch64": {
       "main/logic/availability.hpp": {
         "outcomes": 93,
         "taken": 91
@@ -3387,8 +3406,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 498,
-        "taken": 316
+        "outcomes": 506,
+        "taken": 323
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 194,
@@ -3591,8 +3610,8 @@
         "taken": 131
       },
       "main/logic/mqtt_uri.hpp": {
-        "outcomes": 66,
-        "taken": 55
+        "outcomes": 52,
+        "taken": 47
       },
       "main/logic/mqtt_weather_retirement.hpp": {
         "outcomes": 14,
@@ -3913,8 +3932,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 418,
-        "taken": 258
+        "outcomes": 428,
+        "taken": 267
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 194,
@@ -4117,8 +4136,8 @@
         "taken": 131
       },
       "main/logic/mqtt_uri.hpp": {
-        "outcomes": 66,
-        "taken": 55
+        "outcomes": 52,
+        "taken": 47
       },
       "main/logic/mqtt_weather_retirement.hpp": {
         "outcomes": 14,
@@ -4269,7 +4288,7 @@
         "taken": 54
       }
     },
-    "gcc-15-linux-ubuntu26": {
+    "gcc-15-linux-ubuntu26-aarch64": {
       "main/logic/availability.hpp": {
         "outcomes": 93,
         "taken": 91
@@ -4439,8 +4458,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 498,
-        "taken": 316
+        "outcomes": 506,
+        "taken": 323
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 194,
@@ -4643,8 +4662,8 @@
         "taken": 131
       },
       "main/logic/mqtt_uri.hpp": {
-        "outcomes": 66,
-        "taken": 55
+        "outcomes": 52,
+        "taken": 47
       },
       "main/logic/mqtt_weather_retirement.hpp": {
         "outcomes": 14,

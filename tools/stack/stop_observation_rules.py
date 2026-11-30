@@ -759,7 +759,7 @@ BODIES = {'main/hp_modbus.cpp': {'mb_record_poll_gap': 'a5e1a5d49eafe388351690d4
  'main/recovery_button.cpp': {'factory_reset': '2576aecad49c3d9a4515e6e0d8fef1697aebc5675c57a60b9ca4389936072d32',
                               'button_task': 'cbf986209f566a3f6eae80b8be629ef18911f8fa319084dd7959a4e76a7cf460'},
  'main/mqtt_ha.cpp': {'publish_heartbeat': '193884b38de1045f3380f313d487224c6ed28df9095cd516faff71db1c88f920',
-                      'build_heartbeat_payload': '3b1574375112803c9a72443ba5a900cc4244a55efafd1cbb083ed0d062b81617',
+                      'build_heartbeat_payload': 'b82b68b34824b24fb59a5726c36493ef48a78e0df7bbc832f8821e3281066135',
                       'mqtt_task': 'fa6d8afdf50da7cb09c86ef26dff8283f83f14984ef45dcee6a5e16d6dc2469c'},
  'main/hp_poll.cpp': {'checkup_record_poll_gap': '593589633dc62701eedfa43cdd3451f59d7746f58ace155463247212333e041d',
                       'poll_task': 'e4b394c895743b42e63d911cbad3fc3275ba5d4d4561c177cd412e22d0b503e6',
@@ -774,7 +774,7 @@ BODIES = {'main/hp_modbus.cpp': {'mb_record_poll_gap': 'a5e1a5d49eafe388351690d4
                           'set_diagnostics': 'd6030c7cec511154c4571f7d18e9e27111052f08aeb415898e5eeac36c58f1a0',
                           'do_detect': '22fd9b4a0da0665105a0dad61692cd77c29d2de6e42df36869d0c4e20ebe6b9c'},
  'main/http_status.cpp': {'http_boot_id': '36ff733fcbab1b90e741d95d0cd9fc8018ab407e48b4c0fe0a9f05f36f9d7ae1',
-                          'append_status_json': '3b71eacdad9946a80497476c4c39c0dc30b8e85ff344829545a7bd12a825c8bb',
+                          'append_status_json': '94e1070fd36a489b20bf72c41ce78371ed7bb3880800fce178b93d8e8395a279',
                           'h_status': 'd06d3dc6e1be37c7bfa372a10f9e01f6b592ebe2fab4d0b9b74894d5c15c51b3',
                           'http_send_status_json': 'bd305a86cfd4ac55f17680e2c8e2c1fd0138ea46c58d726cc5a9815fe8d68b5c'},
  'main/main.cpp': {'boot_sequence': '627eb963ab21c43efcd009b3003ce64a55516d80b614087791a02559ac4365aa'},
@@ -782,7 +782,7 @@ BODIES = {'main/hp_modbus.cpp': {'mb_record_poll_gap': 'a5e1a5d49eafe388351690d4
  'main/logic/stop_context.hpp': {'stop_context_seal': '9a48078c736ae0ae40ffba75e832a62bb86fa7831b6bbff802145d35adef4cc2',
                                  'stop_context_expire': '0c9ac2546bedbcfbb950421742594ac5b6d4813a27fc6a234fc7c5a547f0312a',
                                  'stop_context_step': '1dcf7320eabb145af25dc8b04e307351d45f9ecfc161fda808227fc1e4a3c044'},
- 'main/logic/heartbeat.hpp': {'build_heartbeat_json': '58b4c388dab1d3f1eb6e75dd066540b2db9c96e8feb26cbc30742eab7b7b8f02'},
+ 'main/logic/heartbeat.hpp': {'build_heartbeat_json': 'b6678bb440cf8dbeb60a18f002734df8200edbad834fe7de2db550394f94403d'},
  'main/logic/observation_hourly.hpp': {'observation_index_fence_sequence': '4f73df97dcbbf2ebd978f7fae4d0f173298154c82f0e764a03490a9d4a7eab7c',
                                        'observation_index_add': '1e13972f684d10f4b101d7b9feccd0e2cc845dad4123c0aa7ad0b36322257b0f'}}
 
@@ -793,7 +793,7 @@ HEADERS = {'main/logic/dhw_loss_persist.hpp': 'c1f8a312ead78cf461f90418946716977
  'main/logic/stop_context.hpp': '67728d0cea632b4bbccec96db83af51b5d5079d19391c4144c5cf4cdb1856b5a',
  'main/logic/stop_context_input.hpp': '94b80bcd12a9d290ac4cf4da3515ed39932d721d05c9c47e44508871032ce407',
  'main/logic/observation_hourly.hpp': 'ce0b877a970eb17f1bc71f555de52010e34d1748402c7a093cb9a9b0fd0f100f',
- 'main/logic/heartbeat.hpp': '97754bc8a363a9002fd3995ab4ba5cb3eff8ddce15392e94ac9f62a9e74403d4',
+ 'main/logic/heartbeat.hpp': '61e15320f2a2a041bbcd0833ea84b84724b594b23b7bfe98ecd7136c3759135b',
  'main/logic/instrument.hpp': '88f6033a073102cc29094fd46767bff74ee1c5289bf20695af34e7c6687ad7b8',
  'main/stop_observation_store.hpp': 'fbf3232aa5aa6e219464d0cbb0c7d4fba6a9246fcecf79e924298733c3f46af0',
  'main/logic/history_persist.hpp': 'bdb6b8030ce143faafc940638b8dd3a293a22c4026e3cca942334848e3760999'}

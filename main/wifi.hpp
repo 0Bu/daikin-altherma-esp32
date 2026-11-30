@@ -30,13 +30,15 @@ struct WifiScanEntry { char ssid[33]; int8_t rssi; };
 int  wifi_scan(WifiScanEntry* out, int max);   // returns count
 
 // Live station link info for the dashboard: current IP + signal. `connected` is true once the
-// STA has a DHCP lease; `rssi` is valid only then (0 otherwise). SSID lives in Config.
+// STA has a DHCP lease; `ap_valid` is true only when `esp_wifi_sta_get_ap_info()` also succeeded
+// for that lease (`rssi`, `bssid`, `std` are valid only then). SSID lives in Config.
 struct WifiInfo {
-    char ip[16];
-    int8_t rssi;
-    bool connected;
+    char    ip[16];
+    int8_t  rssi;
+    bool    connected;
+    bool    ap_valid = false;
     uint8_t bssid[6];
-    char std[16];
+    char    std[16];
     uint8_t mac[6];
 };
 WifiInfo wifi_info();

@@ -472,6 +472,7 @@ WifiInfo wifi_info() {
     WifiInfo info{};
     std::strcpy(info.ip, "192.0.2.10");
     info.connected = true;
+    info.ap_valid  = true;
     info.rssi      = -42;
     return info;
 }

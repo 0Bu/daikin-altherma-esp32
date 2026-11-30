@@ -810,6 +810,7 @@ try {
     if(name==="modbus-values") {
       assert.equal(doc.values.length,129);assert.deepEqual(doc.modbus.map(row=>row.value),["U4",12.3,1,null]);
       assert.equal(doc.modbus[2].binary,true);assert.deepEqual(doc.modbus.map(row=>row.off),[22,40,4,40]);
+      assert.deepEqual(doc.modbus.map(row=>row.space),["input","input","holding","input"]);
     }
     if(name==="framed-values") {assert.equal(doc.result.values.length,129);assert.equal(doc.result.values[0].dwell_s,5);}
     if(name==="framed-status-redacted") {

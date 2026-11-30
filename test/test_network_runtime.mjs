@@ -180,7 +180,220 @@ try {
   for (const [key, source] of Object.entries(sources)) {
     console.log(`network runtime ${key} sha256=${createHash("sha256").update(source).digest("hex")}`);
   }
-  console.log(`production network runtime: 19 cases, ${mutations.length} negative controls`);
+
+  // Exercise esp_event_handler_instance_register failure and esp_wifi_sta_get_ap_info failure
+  // directly against main/wifi.cpp without modifying the shared fixture.
+  const extraDriver = path.join(dir, "extra_wifi_driver.cpp");
+  fs.writeFileSync(extraDriver, String.raw`
+#include "sdk.hpp"
+#include <cstdarg>
+#include <cstring>
+#include <iostream>
+#include <stdexcept>
+namespace hook {
+inline int fail_register_call = 0;
+inline int reg_calls = 0;
+inline int deinit_calls = 0;
+inline int destroy_netif_calls = 0;
+inline int event_delete_calls = 0;
+inline esp_err_t ap_info_result = ESP_OK;
+} // namespace hook
+inline esp_err_t hook_register(esp_event_base_t b, int id,
+                               void (*fn)(void*, esp_event_base_t, int32_t, void*),
+                               void* arg, esp_event_handler_instance_t* out) {
+    ++hook::reg_calls;
+    if (hook::reg_calls == hook::fail_register_call) return ESP_FAIL;
+    return esp_event_handler_instance_register(b, id, fn, arg, out);
+}
+inline esp_err_t hook_deinit() { ++hook::deinit_calls; return esp_wifi_deinit(); }
+inline void hook_destroy_netif(esp_netif_t* p) {
+    ++hook::destroy_netif_calls;
+    esp_netif_destroy_default_wifi(p);
+}
+inline void hook_delete_events(EventGroupHandle_t p) {
+    ++hook::event_delete_calls;
+    vEventGroupDelete(p);
+}
+inline esp_err_t hook_get_ap_info(wifi_ap_record_t* p) {
+    if (hook::ap_info_result != ESP_OK) {
+        std::memset(p, 0, sizeof(*p));
+        p->rssi = -55;
+        std::memset(p->bssid, 0xAA, 6);
+        p->phy_11ax = true;
+        return hook::ap_info_result;
+    }
+    return esp_wifi_sta_get_ap_info(p);
+}
+#define esp_event_handler_instance_register hook_register
+#define esp_wifi_deinit hook_deinit
+#define esp_netif_destroy_default_wifi hook_destroy_netif
+#define vEventGroupDelete hook_delete_events
+#define esp_wifi_sta_get_ap_info hook_get_ap_info
+#include WIFI_PRODUCTION_SOURCE
+#undef esp_event_handler_instance_register
+#undef esp_wifi_deinit
+#undef esp_netif_destroy_default_wifi
+#undef vEventGroupDelete
+#undef esp_wifi_sta_get_ap_info
+
+namespace adapter {
+daik::Config cfg;
+int saves = 0;
+std::vector<std::string> logs;
+} // namespace adapter
+namespace daik {
+void stack_watch_sample(StackWatch) noexcept {}
+Config config() { return adapter::cfg; }
+bool config_save(const Config& c) { ++adapter::saves; adapter::cfg = c; return true; }
+bool config_wifi_configured() { return !adapter::cfg.wifi_ssid.empty(); }
+bool config_stored_blob_unreadable() { return false; }
+namespace detail {
+void config_lock() {}
+void config_unlock() {}
+const Config& config_ref_locked() { return adapter::cfg; }
+} // namespace detail
+bool nvs_storage_available() { return true; }
+bool nvs_restart_held_by_factory_reset(const char*) { return false; }
+void net_mdns_start() { ++sdk::mdns_starts; }
+bool net_is_up() { return wifi_link_up(); }
+void diag_printf(const char* format, ...) {
+    char text[512];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    adapter::logs.emplace_back(text);
+}
+} // namespace daik
+
+#define CHECK_EX(c) do { if (!(c)) { std::cerr << "FAIL " << __func__ << ": " #c << '\n'; return 1; } } while (0)
+
+static void reset_extra() {
+    hook::fail_register_call = 0;
+    hook::reg_calls = hook::deinit_calls = hook::destroy_netif_calls = hook::event_delete_calls = 0;
+    hook::ap_info_result = ESP_OK;
+    sdk::on_start = {};
+    for (auto p : sdk::handlers) delete p;
+    for (auto p : sdk::events) delete p;
+    for (auto p : sdk::netifs) delete p;
+    sdk::handlers.clear(); sdk::events.clear(); sdk::netifs.clear();
+    sdk::restarts = sdk::mdns_starts = sdk::connects = 0;
+    daik::s_events = nullptr; daik::s_sta_netif = nullptr;
+    daik::s_h_wifi = daik::s_h_ip = nullptr;
+    daik::s_retry_num = 0;
+    daik::s_wifi_connected = daik::s_wifi_ever_connected = daik::s_rollback_pending = daik::s_sta_running = false;
+    daik::s_reconnects = 0; daik::s_last_disco_reason = 0;
+    adapter::cfg = daik::Config{};
+    adapter::cfg.wifi_ssid = "test-wifi";
+    adapter::cfg.wifi_pass = "password";
+    adapter::saves = 0;
+    adapter::logs.clear();
+}
+
+static int test_register_failure_no_rollback() {
+    for (int fail_idx : {1, 2}) {
+        reset_extra();
+        adapter::cfg.wifi_rollback_active = true;
+        adapter::cfg.wifi_ssid_backup = "fallback";
+        adapter::cfg.wifi_pass_backup = "old-password";
+        hook::fail_register_call = fail_idx;
+        bool started = false;
+        try {
+            started = daik::wifi_start_sta();
+        } catch (const RestartRequest&) {
+            started = false;
+        }
+        CHECK_EX(!started);
+        CHECK_EX(adapter::saves == 0);
+        CHECK_EX(sdk::restarts == 0);
+        CHECK_EX(adapter::cfg.wifi_rollback_active);
+        CHECK_EX(!adapter::cfg.wifi_rolled_back);
+        CHECK_EX(adapter::cfg.wifi_ssid == "test-wifi");
+        CHECK_EX(sdk::handlers.empty());
+        CHECK_EX(hook::deinit_calls == 1);
+        CHECK_EX(hook::destroy_netif_calls == 1);
+        CHECK_EX(hook::event_delete_calls == 1);
+        CHECK_EX(daik::s_sta_netif == nullptr);
+        CHECK_EX(daik::s_events == nullptr);
+        CHECK_EX(!daik::wifi_running() && !daik::wifi_link_up());
+        CHECK_EX(!daik::s_rollback_pending);
+    }
+    return 0;
+}
+
+static int test_ap_info_failure_clears_ap_valid() {
+    reset_extra();
+    sdk::on_start = [] {
+        daik::s_sta_netif->ip.ip.addr = inet_addr("192.0.2.8");
+        daik::s_sta_netif->ip.gw.addr = inet_addr("192.0.2.1");
+        ip_event_got_ip_t event{daik::s_sta_netif, daik::s_sta_netif->ip};
+        sdk::emit(IP_EVENT, IP_EVENT_STA_GOT_IP, &event);
+    };
+    CHECK_EX(daik::wifi_start_sta());
+    hook::ap_info_result = ESP_FAIL;
+    const daik::WifiInfo no_ap = daik::wifi_info();
+    CHECK_EX(no_ap.connected && !no_ap.ap_valid);
+    CHECK_EX(std::string(no_ap.ip) == "192.0.2.8");
+    CHECK_EX(no_ap.rssi == 0 && no_ap.std[0] == '\0');
+    for (uint8_t b : no_ap.bssid) CHECK_EX(b == 0);
+    hook::ap_info_result = ESP_OK;
+    const daik::WifiInfo with_ap = daik::wifi_info();
+    CHECK_EX(with_ap.connected && with_ap.ap_valid);
+    CHECK_EX(with_ap.rssi == -45 && std::string(with_ap.std) == "Wi-Fi 4");
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "register_failure")
+        return test_register_failure_no_rollback();
+    if (argc == 2 && std::string(argv[1]) == "ap_info_failure")
+        return test_ap_info_failure_clears_ap_valid();
+    if (test_register_failure_no_rollback() != 0) return 1;
+    if (test_ap_info_failure_clears_ap_valid() != 0) return 1;
+    std::cout << "PASS extra_wifi total=2\n";
+    return 0;
+}
+`);
+  function compileExtra(name, wifiPath) {
+    const bin = path.join(dir, name);
+    const res = execute(process.env.CXX || "c++", [
+      "-std=c++17", "-Wall", "-Wextra", "-Werror",
+      `-DWIFI_PRODUCTION_SOURCE=${JSON.stringify(wifiPath)}`,
+      `-I${path.join(root, "test/network_runtime/stubs")}`,
+      `-I${path.join(root, "main")}`, extraDriver, "-o", bin,
+    ]);
+    assert.equal(res.status, 0, `${name}: extra WiFi harness must compile\n${res.stdout}${res.stderr}`);
+    return bin;
+  }
+  const extraBin = compileExtra("extra-wifi", files.wifi);
+  const extraRes = execute(extraBin, []);
+  assert.equal(extraRes.status, 0, `${extraRes.stdout}${extraRes.stderr}`);
+  assert.match(extraRes.stdout, /PASS extra_wifi total=2\b/);
+  console.log(extraRes.stdout.trim());
+
+  const extraMutations = [
+    {
+      name: "ignore-ip-event-register-error",
+      scenario: "register_failure",
+      before: "if (ip_reg_err != ESP_OK) {",
+      after: "if (false && ip_reg_err != ESP_OK) {",
+    },
+    {
+      name: "always-mark-ap-valid",
+      scenario: "ap_info_failure",
+      before: "info.connected = true;",
+      after: "info.connected = true; info.ap_valid = true;",
+    },
+  ];
+  for (const m of extraMutations) {
+    assert.equal(sources.wifi.split(m.before).length - 1, 1, `${m.name}: unique anchor required`);
+    const mutatedWifi = path.join(dir, `${m.name}-wifi.cpp`);
+    fs.writeFileSync(mutatedWifi, sources.wifi.replace(m.before, m.after));
+    const negRes = execute(compileExtra(m.name, mutatedWifi), [m.scenario]);
+    assert.equal(negRes.status, 1, `${m.name}: oracle must reject mutation\n${negRes.stdout}${negRes.stderr}`);
+    console.log(`negative control ${m.name}: rejected by ${m.scenario}`);
+  }
+  console.log(`production network runtime: 19 cases, ${mutations.length} negative controls (+2 extra WiFi cases, ${extraMutations.length} negative controls)`);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

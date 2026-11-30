@@ -221,28 +221,9 @@ This attribution request does not add conditions to the MIT License.
 
 ## Build and deterministic gates
 
-Use the repository entry points rather than ad hoc substitutes:
-
-```bash
-scripts/run-mock-tests.sh --coverage
-scripts/run-sanitizer-fuzz-tests.sh
-scripts/run-runtime-integration-tests.sh
-scripts/run-format-check.sh
-scripts/run-contract-tests.sh
-scripts/run-domain-audit.sh
-scripts/run-description-audit.sh
-scripts/run-user-docs-audit.sh
-scripts/run-schematic-audit.sh
-scripts/run-ui-localization-audit.sh
-scripts/run-ui-use-case-tests.sh
-scripts/run-browser-render-tests.sh
-scripts/run-redaction-audit.sh
-scripts/run-pr-hygiene-audit.sh
-scripts/run-skill-audit.sh
-scripts/run-ui-gif-audit.sh
-scripts/run-doc-entity-audit.sh
-scripts/idf-docker.sh idf.py build
-```
+Use the repository entry points rather than ad hoc substitutes: run the complete local gate set
+in [test/README.md](test/README.md#run) (starting with `scripts/run-mock-tests.sh --coverage`)
+and build the target firmware with `scripts/idf-docker.sh idf.py build`.
 
 - Choose checks from the affected surface, then run the complete required gate set before merge.
 - A passing test is not proof that a well-formed value is physically true. Pair deterministic gates

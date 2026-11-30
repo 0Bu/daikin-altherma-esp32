@@ -1,4 +1,4 @@
-// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
+// translation-source: c4f08253e6ac7d7949f55c8c6fec5e6a5335af6c3d0b6c3a2249f61f4963e91b
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -1326,7 +1326,7 @@ MODEL_DESCRIPTION_I18N.pl = modelDescriptionValues([
   ["Największy ciągły blok wolnej pamięci RAM. TLS i OTA potrzebują jednego dość dużego bloku, nawet gdy łącznie wolnej pamięci jest więcej. Zawsze nie większy niż cała wolna RAM. Jeśli wolna RAM jest stabilna, a ten blok maleje, rośnie fragmentacja sterty i duża alokacja może zawieść przed wyczerpaniem pamięci."], // 9
   ["Nominalna moc jednostki zewnętrznej z jej strony identyfikacyjnej. To klasa sprzętu, nie aktualna produkcja."], // 10
   ["Nominalna moc JEDNOSTKI WEWNĘTRZNEJ. Jest pokazana, gdy strona identyfikacji zewnętrznej nie ma własnej mocy; etykieta wskazuje źródło. Jednostki mogą mieć różne klasy. Nie odczytuj tego jako mocy zewnętrznej ani całego systemu."], // 11
-  ["Ta sama klasa i rejestry: wybór reprezentanta nie zmienia dekodowanych wartości."], // 12
+  ["Mimo zgłoszonej mocy znamionowej pozostali kandydaci mogą dekodować część wartości inaczej; dokładny model ustalisz, porównując poniższe ID jednostki zewnętrznej z tabliczką znamionową."], // 12
   ["Kilka rodzin Daikin udostępnia te same rejestry, więc interfejs nie rozróżnia nazwy handlowej. Nagłówek pozostaje „Daikin Altherma”, bez zgadywania. Jednostka zewnętrzna nie podaje mocy, więc kandydaci mogą mieć różne klasy. Firmware dekoduje wariant najlepiej pasujący do wewnętrznej, ale bez pełnej pewności. Porównaj identyfikator z tabliczką."], // 13
   ["Surowe bajty ID bez publicznej tabeli nazw; przy niejasności porównaj je znak po znaku z tabliczką."], // 14
 ]);
@@ -1395,7 +1395,7 @@ FAULT_CODE_I18N.pl = faultCodeValues([
   "Problem komunikacji z adapterem LAN, termostatem pokojowym lub USB", // U8
   "Nieprawidłowe połączenie lub zgodność jednostek", // UA
   "Wykryto zamienione rury lub błędne okablowanie komunikacji", // UF
-], "Nie jest przesyłany żaden kod błędu.", "Brak krótkiego opisu tego kodu.");
+], "Nie jest przesyłany żaden kod błędu.", "Brak krótkiego opisu tego kodu.", "Odczyt kodu błędu jest obecnie niedostępny.");
 
 MB_DELTA_I18N.pl = mbDeltaValues([
   "przy zatrzymanej sprężarce X10A zachowuje wartość z ostatniej pracy; rejestr HomeHub jest nadal odczytywany, ale nie ma czasu pomiaru", // outdoor_air

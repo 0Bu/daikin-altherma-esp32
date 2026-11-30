@@ -128,25 +128,31 @@ const oracles = {
     assert.equal(rows.length, 6);
     assert.equal(rows[0].enum, "current_operation_mode");
     assert.equal(rows[0].history, "modbus_current_op_mode");
+    assert.equal(rows[0].space, "input");
     assert.equal(rows[0].value, 1);
     absent(rows[0], "profile", "binary");
     assert.equal(rows[1].enum, "altherma4_current_operation_mode");
     assert.equal(rows[1].history, "modbus_current_op_mode");
+    assert.equal(rows[1].space, "input");
     assert.equal(rows[1].value, 0);
     assert.equal(rows[1].profile, "altherma4");
     absent(rows[1], "binary");
     assert.equal(rows[2].binary, true);
     assert.equal(rows[2].concept, "quiet_state");
     assert.equal(rows[2].history, "quiet_state");
+    assert.equal(rows[2].space, "holding");
     absent(rows[2], "enum", "profile");
     assert.equal(rows[3].enum, "altherma4_quiet_selection");
     assert.equal(rows[3].profile, "altherma4");
+    assert.equal(rows[3].space, "holding");
     assert.equal(rows[3].value, 1);
     absent(rows[3], "binary", "concept", "history");
     assert.equal(rows[4].label, "General power limit");
     assert.equal(rows[4].history, "modbus_general_power_limit");
+    assert.equal(rows[4].space, "holding");
     assert.equal(rows[5].label, "Imposed power limit");
     assert.equal(rows[5].history, "modbus_general_power_limit");
+    assert.equal(rows[5].space, "holding");
     assert.equal(rows[4].value, 2.5);
     assert.equal(rows[5].value, 2.5);
     assert.equal(rows[5].profile, "altherma4");
@@ -155,6 +161,9 @@ const oracles = {
     assert.deepEqual(rows.slice(0, 4).map((row) => row.history), [
       "modbus_op_mode", "modbus_space_enable_state", "modbus_dhw_reheat_state",
       "modbus_abnormality_state",
+    ]);
+    assert.deepEqual(rows.map((row) => row.space), [
+      "holding", "holding", "holding", "input", "input", "input",
     ]);
     absent(rows[4], "history", "concept");
     absent(rows[5], "history", "concept");
@@ -177,7 +186,7 @@ const oracles = {
     assert.equal(rows.length, 3);
     for (const row of rows) {
       assert.equal(row.value, null);
-      absent(row, "binary", "enum", "profile", "concept", "history");
+      absent(row, "space", "binary", "enum", "profile", "concept", "history");
     }
   },
   "http-owned-snapshot": (rows) => {

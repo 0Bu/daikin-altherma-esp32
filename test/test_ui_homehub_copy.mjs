@@ -45,7 +45,7 @@ function labels(lang) {
     MODEL_DESCRIPTION_I18N: Object.create(null),
     FAULT_CODE_I18N: Object.create(null),
     MB_DELTA_I18N: Object.create(null),
-    faultCodeValues: (values, none, unknown) => ({ values, none, unknown }),
+    faultCodeValues: (values, none, unknown, unavailable) => ({ values, none, unknown, unavailable }),
     mbDeltaValues: (values) => ({ outdoor_air: values[0], room_temp: values[1] }),
   };
   vm.createContext(context);

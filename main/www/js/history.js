@@ -2930,16 +2930,16 @@ const MODEL_DESCRIPTIONS = {
   capacity_iu: {
     what: "The INDOOR unit's rated capacity. It is shown because the outdoor unit's identification page contains no separate capacity. The label states exactly which unit supplied the value.",
     normal: "indoor and outdoor units can have different capacity classes. Do not read this as the outdoor unit's or the complete system's rated capacity." },
-  // TWO variants, and which one is true depends on whether the outdoor unit reported its capacity.
-  // logic/detect.hpp is explicit: candidates that share a page mask AND a kW class are
-  // register-identical, so the pick cannot change a reading — but when the O/U capacity is unknown
-  // "the candidate set spans DIFFERENT kW classes, so it is NOT register-identical and the
-  // representative choice does affect the values". Asserting the reassuring version in both states
-  // would put a false claim on screen in exactly the state that produces this row most often (a
-  // short 0x00 descriptor), which is the legacy-35–legacy-39 shape in copy rather than in a converter.
+  // TWO variants, depending on whether the outdoor unit reported its rated capacity.
+  // logic/detect.hpp is explicit: ties are on page count and class span, not full register
+  // equivalence (of 152 measured ties, 98 are between profiles that are NOT register-equivalent),
+  // so the representative pick can change decoded values even when capacity_kw is known. When O/U
+  // capacity is unknown (a short 0x00 descriptor), class-less profiles also remain candidates and
+  // candidates can span different kW classes, with detect_best falling back to the indoor unit's
+  // capacity. Neither state guarantees identical readings across candidates.
   candidates: {
-    what: "Several Daikin model families expose the same registers and values on the service interface, so the exact marketing name cannot be distinguished there. The heading deliberately stays \"Daikin Altherma\" instead of guessing a model.",
-    normal: "the readings are unaffected: the outdoor unit reported its rated capacity, and all remaining candidates use the same capacity class and register layout. To identify the exact model, compare the outdoor-unit ID below with the nameplate." },
+    what: "Several Daikin model families match the same identification signature on the service interface, so the exact marketing name cannot be distinguished there. The heading deliberately stays \"Daikin Altherma\" instead of guessing a model.",
+    normal: "the outdoor unit reported its rated capacity, so the candidates share that capacity class, though some remaining candidates can still differ in individual registers and decode some values differently. Compare the outdoor-unit ID below with the nameplate to identify the exact model." },
   candidates_nocap: {
     what: "Several Daikin model families expose the same registers on the service interface, so the exact marketing name cannot be distinguished there. The heading deliberately stays \"Daikin Altherma\" instead of guessing a model.",
     normal: "this outdoor unit does not report its own rated capacity, so the candidates can belong to different capacity classes. The firmware decodes the values with the variant that best matches the indoor unit, but not with full certainty. Compare the outdoor-unit ID below with the nameplate." },
@@ -3114,8 +3114,8 @@ function modbusOnlyGroupHtml(all) {
         `<span class="vrow-val src-val-mb">${val}</span></div>`;
     }
     return descAccordion(label, shown, val, "src-val-mb",
-                         d ? descBodyHtml(d, m.value, descriptionCopy(d)) : "", hid, unit,
-                         S.dashboardCard !== "modbus", modbusHistoryHtml);
+                         d ? descBodyHtml(d, m.value, descriptionCopy(d), "normal.label", modbusRegisterPrefix(m)) : "",
+                         hid, unit, S.dashboardCard !== "modbus", modbusHistoryHtml);
   }).join("");
   // The heading has to match what is IN the card: "Modbus only" is true of the unpaired handful and
   // false the moment `all` folds the paired rows in beside them.

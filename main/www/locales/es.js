@@ -1,4 +1,4 @@
-// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
+// translation-source: c4f08253e6ac7d7949f55c8c6fec5e6a5335af6c3d0b6c3a2249f61f4963e91b
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -1334,7 +1334,7 @@ MODEL_DESCRIPTION_I18N.es = modelDescriptionValues([
   ["Mayor bloque contiguo necesario para TLS/OTA; si cae con RAM total estable, indica fragmentación."], // max_alloc
   ["Capacidad nominal de la unidad exterior, no su producción actual."], // capacity
   ["Capacidad nominal de la UNIDAD INTERIOR; no corresponde a la exterior ni al sistema completo."], // capacity_iu
-  ["Varias familias comparten registros y capacidad: las lecturas son válidas, pero el modelo exacto requiere comparar la ID con la placa."], // candidates
+  ["Aunque la unidad exterior informó su capacidad, los candidatos restantes pueden decodificar algunos valores de forma distinta; compara la ID exterior con la placa para saber el modelo exacto."], // candidates
   ["Sin capacidad exterior los candidatos pueden diferir; se usa la mejor coincidencia interior sin certeza, a verificar en la placa."], // candidates_nocap
   ["Bytes de identificación exterior sin mapa público de nombres; si hay ambigüedad, compáralos con la placa."], // oueeprom
 ]);
@@ -1403,7 +1403,7 @@ FAULT_CODE_I18N.es = faultCodeValues([
   "Problema de comunicación con adaptador LAN, termostato ambiente o USB", // U8
   "Combinación o compatibilidad incorrecta entre unidades", // UA
   "Tuberías invertidas o cableado de comunicación defectuoso", // UF
-], "No se transmite ningún código de fallo.", "No hay una descripción breve para este código.");
+], "No se transmite ningún código de fallo.", "No hay una descripción breve para este código.", "La lectura del código de fallo no está disponible en este momento.");
 
 MB_DELTA_I18N.es = mbDeltaValues([
   "con el compresor parado, X10A conserva el valor del último ciclo; el registro HomeHub se sigue consultando, pero no incluye la hora de medición", // outdoor_air
