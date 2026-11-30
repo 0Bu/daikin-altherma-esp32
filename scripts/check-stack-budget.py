@@ -76,6 +76,7 @@ PACKED_ENTRY_SYMBOLS = frozenset({
     'void daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)',
     'daik::discovery_owner_block()',
     'daik::do_detect(httpd_req*)',
+    'daik::dwell_forget()',
     'daik::http_send_values_json(httpd_req*, std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >)',
     'daik::dns_task(void*)',
     'daik::dwell_forget()',
@@ -967,11 +968,55 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
         ],
         "httpd_mcp_status_working_figure": [
             "mcp_post", "http_send_status_json", "status_serializer",
-            "status_working_figure_json", "status_g6", *status_decimal_tail,
+            "status_working_figure_json", "working_figure_object_fields",
+            "wf_emit_route", "wf_emit_g6", "status_json_output_write",
+            "status_json_chunk_callback", "status_chunk_append",
+            "sdk_http_chunk", *status_decimal[3:],
         ],
         "httpd_direct_status_working_figure": [
             "http_send_status_json", "status_serializer",
-            "status_working_figure_json", "status_g6", *status_decimal_tail,
+            "status_working_figure_json", "working_figure_object_fields",
+            "wf_emit_route", "wf_emit_g6", "status_json_output_write",
+            "status_json_chunk_callback", "status_chunk_append",
+            "sdk_http_chunk", *status_decimal[3:],
+        ],
+        "httpd_mcp_status_working_figure_eval": [
+            "mcp_post", "http_send_status_json", "status_serializer",
+            "checkup_working_figure_status", "working_figure_evaluate",
+            "working_figure_evaluate_fold", "working_figure_lift_source",
+            "working_figure_tariff_valid",
+        ],
+        "httpd_direct_status_working_figure_eval": [
+            "http_send_status_json", "status_serializer",
+            "checkup_working_figure_status", "working_figure_evaluate",
+            "working_figure_evaluate_fold", "working_figure_lift_source",
+            "working_figure_tariff_valid",
+        ],
+        "httpd_mcp_status_working_figure_lock": [
+            "mcp_post", "http_send_status_json", "status_serializer",
+            "checkup_working_figure_status", "mqtt_input_lock",
+            "sdk_queue_sem_take", "sdk_queue_critical",
+        ],
+        "httpd_direct_status_working_figure_lock": [
+            "http_send_status_json", "status_serializer",
+            "checkup_working_figure_status", "mqtt_input_lock",
+            "sdk_queue_sem_take", "sdk_queue_critical",
+        ],
+        "httpd_mcp_status_working_figure_expire": [
+            "mcp_post", "http_send_status_json", "status_serializer",
+            "checkup_working_figure_status", *expire_crc,
+        ],
+        "httpd_direct_status_working_figure_expire": [
+            "http_send_status_json", "status_serializer",
+            "checkup_working_figure_status", *expire_crc,
+        ],
+        "httpd_mcp_status_working_figure_expire_fingerprint": [
+            "mcp_post", "http_send_status_json", "status_serializer",
+            "checkup_working_figure_status", *expire_fingerprint,
+        ],
+        "httpd_direct_status_working_figure_expire_fingerprint": [
+            "http_send_status_json", "status_serializer",
+            "checkup_working_figure_status", *expire_fingerprint,
         ],
         **report_paths,
         "httpd_mcp_health_number": ["mcp_post", "http_send_status_json", "status_serializer",
@@ -1020,16 +1065,60 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
                                                 "status_outdoor_context", "status_signed_tenths",
                                                 "status_tenths_field", "status_tenths_value",
                                                 "status_unsigned_number"],
+        "httpd_mcp_status_refrigerant_service": ["mcp_post", "http_send_status_json", "status_serializer",
+                                                 "status_refrigerant_service", "status_opt_quoted",
+                                                 "status_quoted_string", "status_escaped_string",
+                                                 "status_utf8_sequence_length"],
+        "httpd_direct_status_refrigerant_service": ["http_send_status_json", "status_serializer",
+                                                    "status_refrigerant_service", "status_opt_quoted",
+                                                    "status_quoted_string", "status_escaped_string",
+                                                    "status_utf8_sequence_length"],
+        "httpd_mcp_status_refrigerant_service_sources": ["mcp_post", "http_send_status_json",
+                                                         "status_serializer", "status_refrigerant_service",
+                                                         "refrigerant_service_status",
+                                                         "refrigerant_service_sources",
+                                                         "refrigerant_service_make_pair"],
+        "httpd_direct_status_refrigerant_service_sources": ["http_send_status_json", "status_serializer",
+                                                            "status_refrigerant_service",
+                                                            "refrigerant_service_status",
+                                                            "refrigerant_service_sources",
+                                                            "refrigerant_service_make_pair"],
+        "httpd_mcp_status_refrigerant_service_lock": ["mcp_post", "http_send_status_json",
+                                                      "status_serializer", "status_refrigerant_service",
+                                                      "refrigerant_service_status", "mqtt_input_lock",
+                                                      "sdk_queue_sem_take", "sdk_queue_critical"],
+        "httpd_direct_status_refrigerant_service_lock": ["http_send_status_json", "status_serializer",
+                                                         "status_refrigerant_service",
+                                                         "refrigerant_service_status", "mqtt_input_lock",
+                                                         "sdk_queue_sem_take", "sdk_queue_critical"],
+        "httpd_mcp_status_refrigerant_service_metric_snapshot": [
+            "mcp_post", "http_send_status_json", "status_serializer",
+            "status_refrigerant_service", "refrigerant_service_status",
+            "refrigerant_service_metric_snapshot",
+        ],
+        "httpd_direct_status_refrigerant_service_metric_snapshot": [
+            "http_send_status_json", "status_serializer",
+            "status_refrigerant_service", "refrigerant_service_status",
+            "refrigerant_service_metric_snapshot",
+        ],
         "httpd_mcp_status_service_metric": ["mcp_post", "http_send_status_json", "status_serializer",
-                                            "status_service_metric", "status_tenths_value",
-                                            "status_unsigned_number"],
+                                            "status_refrigerant_service", "status_service_metric",
+                                            "status_tenths_value", "status_unsigned_number"],
         "httpd_direct_status_service_metric": ["http_send_status_json", "status_serializer",
-                                               "status_service_metric", "status_tenths_value",
-                                               "status_unsigned_number"],
+                                               "status_refrigerant_service", "status_service_metric",
+                                               "status_tenths_value", "status_unsigned_number"],
         "httpd_mcp_status_service_meta": ["mcp_post", "http_send_status_json", "status_serializer",
-                                          "status_service_meta", "status_unsigned_number"],
+                                          "status_refrigerant_service", "status_service_meta",
+                                          "status_unsigned_number"],
         "httpd_direct_status_service_meta": ["http_send_status_json", "status_serializer",
-                                             "status_service_meta", "status_unsigned_number"],
+                                             "status_refrigerant_service", "status_service_meta",
+                                             "status_unsigned_number"],
+        "httpd_mcp_status_service_pair_meta": ["mcp_post", "http_send_status_json", "status_serializer",
+                                               "status_refrigerant_service", "status_service_pair_meta",
+                                               "status_unsigned_number"],
+        "httpd_direct_status_service_pair_meta": ["http_send_status_json", "status_serializer",
+                                                  "status_refrigerant_service", "status_service_pair_meta",
+                                                  "status_unsigned_number"],
         "httpd_mcp_fault_timeline": ["mcp_post", "http_send_status_json", "status_serializer",
                                      "fault_status_json", "fault_timeline_snapshot",
                                      "fault_snapshot_locked", "fault_walk_pair", "fault_walk_feed",
@@ -1226,7 +1315,7 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
             or not re.search(r"if \(v < 0\)\s*\{[^{}]*return;\s*\}\s*"
                              r"append_json_uint\(j, static_cast<unsigned>\(v\)\);", status)
             or not re.search(r"static void append_json_uint\(JsonOut& out, uint64_t value\)\s*\{\s*"
-                             r"char digits\[20\];", status)
+                             r"char\s+digits\[20\];", status)
             or not re.search(r"value % 10\)\);\s*value /= 10;", status)):
         raise BudgetError("diagnosis numeric source: nullable int/fixed uint64 decimal contract changed")
 
@@ -2290,6 +2379,155 @@ def validate_checkup_schema_paths(budgets: dict[str, Any], sources: dict[str, st
             raise BudgetError(f"checkup schema caller inventory changed ({callee})")
 
 
+def validate_working_figure_and_service_paths(budgets: dict[str, Any], sources: dict[str, str]) -> None:
+    """Keep working-figure MQTT/poll/Modbus paths and refrigerant-service poll paths bound."""
+    expected = {
+        "mqtt": {
+            "mqtt_working_figure_tls": (
+                ["mqtt_task", "mqtt_working_figure", "mqtt_emit"],
+                SDK_TLS_LIMIT, 6144,
+            ),
+            "mqtt_working_figure_eval": (
+                ["mqtt_task", "mqtt_working_figure", "checkup_working_figure_status",
+                 "working_figure_evaluate", "working_figure_evaluate_fold",
+                 "working_figure_lift_source", "working_figure_tariff_valid"],
+                1536, 5120,
+            ),
+            "mqtt_working_figure_lock": (
+                ["mqtt_task", "mqtt_working_figure", "checkup_working_figure_status",
+                 "mqtt_input_lock", "sdk_queue_sem_take", "sdk_queue_critical"],
+                1536, 5120,
+            ),
+            "mqtt_working_figure_expire": (
+                ["mqtt_task", "mqtt_working_figure", "checkup_working_figure_status",
+                 "cycling_expire", "cycling_seal", "cycling_crc", "history_config_crc"],
+                1536, 5120,
+            ),
+            "mqtt_working_figure_expire_fingerprint": (
+                ["mqtt_task", "mqtt_working_figure", "checkup_working_figure_status",
+                 "cycling_expire", "cycling_seal", "cycling_layout_fingerprint",
+                 "checkup_schema_crc", "history_config_crc"],
+                1536, 5120,
+            ),
+            "mqtt_working_figure_json_g6": (
+                ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
+                 "working_figure_object_fields", "wf_emit_route", "wf_emit_g6",
+                 "status_json_output_write",
+                 "sdk_snprintf", "sdk_vfprintf", "sdk_dtoa", "sdk_dtoa_mul_shift", "sdk_dtoa_mul"],
+                1536, 5120,
+            ),
+            "mqtt_working_figure_json_u64": (
+                ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
+                 "working_figure_object_fields", "wf_emit_route", "wf_emit_u64",
+                 "status_json_output_write"],
+                1536, 5120,
+            ),
+            "mqtt_working_figure_json_quoted": (
+                ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
+                 "working_figure_object_fields", "wf_emit_quoted", "status_json_output_write"],
+                1536, 5120,
+            ),
+            "mqtt_working_figure_json_bool": (
+                ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
+                 "working_figure_object_fields", "wf_emit_route", "wf_emit_bool",
+                 "status_json_output_write"],
+                1536, 5120,
+            ),
+        },
+        "poll": {
+            "poll_working_figure_step": (
+                ["poll_task", "cycling_run_checkup_record", "checkup_fold_energy_locked",
+                 "working_figure_step", "working_figure_step_fold",
+                 "working_figure_energy_commit", "working_figure_energy_reset_pending",
+                 "working_figure_lift_source"],
+                1536, 7168,
+            ),
+            "poll_working_figure_seal": (
+                ["poll_task", "cycling_run_checkup_record", "checkup_fold_energy_locked",
+                 "cycling_seal", "cycling_crc", "history_config_crc"],
+                1536, 7168,
+            ),
+            "poll_working_figure_seal_fingerprint": (
+                ["poll_task", "cycling_run_checkup_record", "checkup_fold_energy_locked",
+                 "cycling_seal", "cycling_layout_fingerprint",
+                 "checkup_schema_crc", "history_config_crc"],
+                1536, 7168,
+            ),
+            "poll_refrigerant_service_coverage": (
+                ["poll_task", "refrigerant_service_cover_row", "refrigerant_service_inc",
+                 "refrigerant_service_special_phases_known"],
+                1536, 7168,
+            ),
+            "poll_refrigerant_service_sample": (
+                ["poll_task", "refrigerant_service_mode_from_text",
+                 "refrigerant_service_text_equal", "refrigerant_service_flag",
+                 "refrigerant_service_reading", "refrigerant_service_high_pressure_row",
+                 "refrigerant_service_high_sat_row", "refrigerant_service_low_sat_row",
+                 "refrigerant_service_unique_reading"],
+                1536, 7168,
+            ),
+            "poll_refrigerant_service_record": (
+                ["poll_task", "refrigerant_service_record", "refrigerant_service_decide",
+                 "refrigerant_service_special_phases_known",
+                 "mqtt_input_lock", "sdk_queue_sem_take", "sdk_queue_critical"],
+                1536, 7168,
+            ),
+            "poll_refrigerant_service_gap": (
+                ["poll_task", "refrigerant_service_poll_gap",
+                 "refrigerant_service_record_poll_gap",
+                 "mqtt_input_lock", "sdk_queue_sem_take", "sdk_queue_critical"],
+                1536, 7168,
+            ),
+        },
+        "modbus": {
+            "modbus_working_figure_step": (
+                ["modbus_task", "modbus_poll", "modbus_checkup_record",
+                 "modbus_fold_energy_locked", "checkup_fold_energy_locked",
+                 "working_figure_step", "working_figure_step_fold",
+                 "working_figure_energy_commit", "working_figure_energy_reset_pending",
+                 "working_figure_lift_source"],
+                1536, 5120,
+            ),
+            "modbus_working_figure_seal": (
+                ["modbus_task", "modbus_poll", "modbus_checkup_record",
+                 "modbus_fold_energy_locked", "checkup_fold_energy_locked",
+                 "cycling_seal", "cycling_crc", "history_config_crc"],
+                1536, 5120,
+            ),
+        },
+    }
+    for owner, paths in expected.items():
+        owned = set(budgets["tasks"][owner]["paths"])
+        for name, (members, base, maximum) in paths.items():
+            rule = {"symbols": members, "multipliers": {}, "base_bytes": base, "max_bytes": maximum}
+            if name not in owned or budgets["paths"].get(name) != rule:
+                raise BudgetError(f"working-figure/service path {name}: reviewed stack accounting changed")
+    mqtt = stack_source_code(sources["main/mqtt_ha.cpp"])
+    status = stack_source_code(sources["main/http_status.cpp"])
+    checkup = stack_source_code(sources["main/checkup.cpp"])
+    poll = stack_source_code(sources["main/hp_poll.cpp"])
+    for caller, callee, want in (
+        (stack_function_body(mqtt, "mqtt_task"), "publish_working_figure", 1),
+        (stack_function_body(mqtt, "publish_working_figure"), "checkup_working_figure_status", 2),
+        (stack_function_body(mqtt, "publish_working_figure"), "append_working_figure_mqtt_json", 2),
+        (stack_function_body(mqtt, "publish_working_figure"), "mqtt_publish", 2),
+        (stack_function_body(status, "append_status_json"), "checkup_working_figure_status", 1),
+        (stack_function_body(status, "append_status_json"), "append_status_working_figure_json", 1),
+        (stack_function_body(checkup, "checkup_working_figure_status"), "expire_restored_locked", 1),
+        (stack_function_body(checkup, "checkup_working_figure_status"), "working_figure_evaluate", 1),
+        (stack_function_body(checkup, "fold_energy_locked"), "working_figure_step", 1),
+        (stack_function_body(checkup, "fold_energy_locked"), "checkup_persist_seal", 1),
+        (stack_function_body(checkup, "checkup_record_modbus"), "modbus_fold_energy_locked", 1),
+        (stack_function_body(checkup, "modbus_fold_energy_locked"), "fold_energy_locked", 1),
+        (stack_function_body(poll, "refrigerant_service_sample"), "refrigerant_service_high_pressure_row", 1),
+        (stack_function_body(poll, "refrigerant_service_sample"), "refrigerant_service_high_sat_row", 1),
+        (stack_function_body(poll, "refrigerant_service_sample"), "refrigerant_service_low_sat_row", 1),
+        (stack_function_body(poll, "refrigerant_service_sample"), "refrigerant_service_unique_reading", 4),
+    ):
+        if len(re.findall(r"\b" + re.escape(callee) + r"\s*\(", caller)) != want:
+            raise BudgetError(f"working-figure/service source: {callee} stack path changed")
+
+
 def validate_source_contract(budgets: dict[str, Any]) -> None:
     sources = {path: (REPO / path).read_text(encoding="utf-8")
                for path, _ in TASK_ALLOCATIONS.values()}
@@ -2313,6 +2551,7 @@ def validate_source_contract(budgets: dict[str, Any]) -> None:
         (REPO / "main/logic/ota_manifest.hpp").read_text(encoding="utf-8"))
     validate_http_stack(budgets, (REPO / "main/http_server.cpp").read_text(encoding="utf-8"))
     validate_status_diagnosis_paths(budgets, sources)
+    validate_working_figure_and_service_paths(budgets, sources)
     validate_checkup_schema_paths(budgets, sources)
     validate_staged_stack_paths(budgets, sources,
                                 (REPO / "main/logic/mqtt_group.hpp").read_text(encoding="utf-8"))
@@ -2692,7 +2931,8 @@ def raw_detect_code(data: bytes, nm_text: str, expected_address: int) -> tuple[i
     return address, code
 
 
-def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment: bool = False) -> str:
+def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment: bool = False,
+                    allow_retw_alignment: bool = False) -> str:
     """Require byte-for-byte, gap-free decoding of the entire body, including movsp."""
     cursor = address
     headers = 0
@@ -2712,7 +2952,7 @@ def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment:
                 raise BudgetError("raw hp_detect_run: wrong or duplicate raw function entry")
         elif instruction := INSTRUCTION_RE.match(line):
             raw, mnemonic = instruction.group(2), (instruction.group(3) or "").strip()
-            alignment = allow_alignment and raw == "000000" and mnemonic == "ill"
+            alignment = (allow_alignment or allow_retw_alignment) and raw == "000000" and mnemonic == "ill"
             if (headers != 1 or int(instruction.group(1), 16) != cursor
                     or len(raw) not in (4, 6, 8, 16) or not mnemonic
                     or not re.fullmatch(r"[a-z][a-z0-9_.]*(?:\s+.*)?", mnemonic)
@@ -2724,9 +2964,16 @@ def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment:
                 raise BudgetError("raw hp_detect_run: decoded instruction bytes disagree with ELF")
             if alignment:
                 # The fault-unit serializer has one in-body zero word after an unconditional
-                # jump. It counts towards byte coverage and must have no incoming control flow.
+                # jump, and stop_observation_reset can have one after retw.n.
+                # It counts towards byte coverage and must have no incoming control flow.
+                if allow_retw_alignment and not allow_alignment:
+                    allowed_prev = r"retw(?:\.n)?$"
+                elif allow_alignment and not allow_retw_alignment:
+                    allowed_prev = r"j\s"
+                else:
+                    allowed_prev = r"(?:j\s|retw(?:\.n)?$)"
                 if padding is not None or not decoded_instructions or not re.match(
-                        r"j\s", next(reversed(decoded_instructions.values()))):
+                        allowed_prev, next(reversed(decoded_instructions.values()))):
                     raise BudgetError("raw body: zero alignment must follow an unconditional jump")
                 padding = cursor
             else:
@@ -3027,6 +3274,8 @@ def disassemble(elf: Path, objdump: str) -> str:
         text = resync_zero_alignment_padding(text, elf, objdump)
         text = restore_raw_detect(text, data, elf, objdump)
         text = restore_packed_config(text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
+        text = stop_stack.restore_packed_stop_observation(
+            text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
         heater_stack.validate_storage(data, BudgetError)
         return heater_stack.restore_packed_output(text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
     finally:
@@ -3122,6 +3371,7 @@ def raw_detect_self_test(fixture: str, budgets: dict[str, Any]) -> int:
             with (
                 patch.object(subprocess, "run", tool),
                 patch.dict(globals(), restore_packed_config=lambda text, *_args: text),
+                patch.object(stop_stack, "restore_packed_stop_observation", lambda text, *_args: text),
                 patch.object(heater_stack, "validate_storage", lambda *_args: None),
                 patch.object(heater_stack, "restore_packed_output", lambda text, *_args: text),
             ):
@@ -3436,8 +3686,51 @@ def self_test() -> None:
         'void daik::append_status_tenths_field<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, int)': 32,
         'void daik::append_status_signed_tenths<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, int)': 32,
         'void daik::append_status_outdoor_context<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::logic::CheckupOutdoorReport const&)': 64,
+        'void daik::append_status_refrigerant_service<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::Config const&)': 336,
         'void daik::append_status_service_metric<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, daik::logic::RefrigerantServiceMetricSnapshot const&)': 32,
         'void daik::append_status_service_meta<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, daik::logic::RefrigerantServiceMetricSnapshot const&, daik::logic::RefrigerantServiceSource const&)': 32,
+        'void daik::append_status_service_pair_meta<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, daik::logic::RefrigerantServiceMetricSnapshot const&, daik::logic::RefrigerantServicePairSource const&)': 32,
+        'daik::refrigerant_service_status()': 48,
+        'daik::logic::refrigerant_service_sources(daik::logic::RefrigerantServiceCoverage const&)': 80,
+        'daik::logic::refrigerant_service_make_pair(bool, daik::logic::RefrigerantServiceSource, daik::logic::RefrigerantServiceSource)': 64,
+        'daik::logic::refrigerant_service_metric_snapshot(daik::logic::RefrigerantServiceMetric const&)': 32,
+        '_ZN4daik5logic37refrigerant_service_high_pressure_rowERKNS0_26RefrigerantServiceCoverageE$isra$0': 48,
+        'daik::logic::refrigerant_service_high_sat_row(daik::logic::RefrigerantServiceCoverage const&)': 48,
+        'daik::logic::refrigerant_service_low_sat_row(daik::logic::RefrigerantServiceCoverage const&)': 48,
+        'daik::logic::refrigerant_service_cover_row(daik::logic::RefrigerantServiceCoverage&, unsigned int, unsigned int, int, char const*, bool)': 64,
+        'daik::logic::refrigerant_service_inc(unsigned char&)': 32,
+        '_ZN4daik5logic40refrigerant_service_special_phases_knownERKNS0_26RefrigerantServiceCoverageE$isra$0': 32,
+        'daik::logic::refrigerant_service_mode_from_text(char const*)': 32,
+        'daik::logic::refrigerant_service_text_equal(char const*, char const*)': 32,
+        'daik::refrigerant_service_flag(daik::CachedValue const*, unsigned int, unsigned char, unsigned char, int, bool&, bool&)': 48,
+        'daik::refrigerant_service_reading(daik::CachedValue const*, unsigned int, unsigned char, unsigned char, int, int&)': 32,
+        'daik::refrigerant_service_unique_reading(daik::CachedValue const*, unsigned int, unsigned char, unsigned char, int, int&)': 32,
+        'daik::logic::refrigerant_service_record(daik::logic::RefrigerantServiceTracker&, daik::logic::RefrigerantServiceCoverage const&, daik::logic::RefrigerantServiceSample const&, long long, unsigned long, long long)': 64,
+        'daik::logic::refrigerant_service_decide(daik::logic::RefrigerantServiceCoverage const&, daik::logic::RefrigerantServiceSample const&)': 48,
+        'daik::refrigerant_service_record_poll_gap(unsigned long)': 48,
+        'daik::logic::refrigerant_service_record_poll_gap(daik::logic::RefrigerantServiceTracker&, long long, unsigned long)': 32,
+        'daik::publish_working_figure(daik::Config const&)': 64,
+        'daik::checkup_working_figure_status(daik::Config const&, daik::DiagnosticsSource)': 96,
+        'daik::logic::working_figure_evaluate(daik::logic::EnergyRing const*, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const*, long long)': 272,
+        'daik::logic::working_figure_evaluate(daik::logic::EnergyRing const*, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const*, long long)::{lambda(daik::logic::EnergyBucket const&, bool)\x231}::operator()(daik::logic::EnergyBucket const&, bool) const': 48,
+        'daik::logic::energy_lift_source(daik::logic::EnergyCoverage const&)': 32,
+        'daik::tariff_currency_valid(std::basic_string_view<char, std::char_traits<char> >, char const**)': 48,
+        'daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)': 64,
+        'daik::logic::append_working_figure_object_fields(daik::detail::JsonOutput&, daik::logic::WorkingFigureReport const&)': 96,
+        'daik::logic::detail::wf_emit_route(daik::detail::JsonOutput&, char const*, unsigned long, bool, double, double, bool, double, bool)': 64,
+        'daik::logic::detail::wf_emit_g6(daik::detail::JsonOutput&, char const*, bool, double)': 112,
+        'daik::logic::detail::wf_emit_u64(daik::detail::JsonOutput&, char const*, unsigned long long)': 80,
+        'daik::logic::detail::wf_emit_quoted(daik::detail::JsonOutput&, char const*, std::basic_string_view<char, std::char_traits<char> >)': 64,
+        'daik::logic::detail::wf_emit_bool(daik::detail::JsonOutput&, char const*, bool)': 48,
+        'daik::logic::detail::wf_i64_to_kwh(long long)': 32,
+        'daik::logic::detail::wf_u64_to_kwh(unsigned long long)': 32,
+        'daik::logic::wf_clamp_i32_add(long, long long)': 32,
+        'daik::(anonymous namespace)::fold_energy_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::EnergyStepInput const&, unsigned long, bool)': 48,
+        'daik::logic::working_figure_step(daik::logic::EnergyAccumulator&, daik::logic::EnergyCoverage const&, daik::logic::EnergyStepInput const&, daik::logic::EnergyRing*)': 96,
+        'daik::logic::detail::wf_add_carnot_mws(unsigned long long&, unsigned long long, long long, long long)': 48,
+        'daik::logic::EnergyRing::commit(daik::logic::EnergyBucket const&, unsigned long)': 32,
+        'daik::logic::EnergyAccumulator::reset_pending(unsigned long, long long)': 32,
+        'daik::modbus_fold_energy_locked(daik::CachedValue const*, unsigned int, daik::ModbusProfile, daik::logic::CheckupSample const&, long long, unsigned long, bool)': 128,
         'daik::(anonymous namespace)::flash_cycling_owned(daik::logic::HistoryJournalHeader const&)': 32,
         'daik::(anonymous namespace)::flash_record_valid(daik::(anonymous namespace)::FlashJournalRecord const&)': 32,
         'daik::checkup_cycling_checkpoint_appended(unsigned long, daik::DiagnosticsSource)': 32,
@@ -4231,6 +4524,7 @@ def self_test() -> None:
     stop_sources.update({path: (REPO / path).read_text(encoding="utf-8")
                          for path in (*stop_stack.EXTRA_SOURCES, *heater_stack.EXTRA_SOURCES)})
     stop_controls = stop_stack.self_test(budgets, stop_sources, BudgetError)
+    stop_controls += stop_stack.packed_self_test(BudgetError, raw_detect_body)
     heater_controls = heater_stack.self_test(budgets, stop_sources, BudgetError)
     heater_mechanical_controls = heater_stack.mechanical_self_test(budgets, fixture, BudgetError)
     staged_stack_controls = staged_stack_self_test(budgets)
@@ -4479,7 +4773,13 @@ def self_test() -> None:
                          ("httpd_mcp_status_gas_comparison", "status_gas_comparison_json"),
                          ("httpd_direct_status_gas_comparison", "status_g6"),
                          ("httpd_mcp_status_working_figure", "status_working_figure_json"),
-                         ("httpd_direct_status_working_figure", "status_g6"),
+                         ("httpd_direct_status_working_figure", "wf_emit_g6"),
+                         ("httpd_mcp_status_working_figure_eval", "checkup_working_figure_status"),
+                         ("httpd_direct_status_working_figure_eval", "working_figure_evaluate"),
+                         ("httpd_mcp_status_working_figure_eval", "working_figure_evaluate_fold"),
+                         ("httpd_direct_status_working_figure_lock", "mqtt_input_lock"),
+                         ("httpd_mcp_status_working_figure_expire", "cycling_expire"),
+                         ("httpd_direct_status_working_figure_expire_fingerprint", "cycling_layout_fingerprint"),
                          ("httpd_mcp_health_number", "status_health_number"),
                          ("httpd_mcp_health_number", "status_unsigned_number"),
                          ("httpd_direct_health_number", "status_health_number"),
@@ -4498,8 +4798,26 @@ def self_test() -> None:
                          ("httpd_direct_quoted_field", "status_quoted_string"),
                          ("httpd_direct_quoted_field", "status_escaped_string"),
                          ("httpd_direct_quoted_field", "status_utf8_sequence_length"),
+                         ("httpd_direct_status_refrigerant_service", "status_refrigerant_service"),
+                         ("httpd_mcp_status_refrigerant_service", "status_refrigerant_service"),
+                         ("httpd_direct_status_refrigerant_service", "status_opt_quoted"),
+                         ("httpd_mcp_status_refrigerant_service", "status_opt_quoted"),
+                         ("httpd_direct_status_refrigerant_service_sources", "refrigerant_service_status"),
+                         ("httpd_mcp_status_refrigerant_service_sources", "refrigerant_service_status"),
+                         ("httpd_direct_status_refrigerant_service_sources", "refrigerant_service_sources"),
+                         ("httpd_mcp_status_refrigerant_service_sources", "refrigerant_service_sources"),
+                         ("httpd_direct_status_refrigerant_service_sources", "refrigerant_service_make_pair"),
+                         ("httpd_mcp_status_refrigerant_service_sources", "refrigerant_service_make_pair"),
+                         ("httpd_direct_status_service_metric", "status_refrigerant_service"),
+                         ("httpd_mcp_status_service_metric", "status_refrigerant_service"),
+                         ("httpd_direct_status_service_meta", "status_refrigerant_service"),
+                         ("httpd_mcp_status_service_meta", "status_refrigerant_service"),
                          ("httpd_direct_status_service_meta", "status_service_meta"),
-                         ("httpd_mcp_status_service_meta", "status_service_meta")):
+                         ("httpd_mcp_status_service_meta", "status_service_meta"),
+                         ("httpd_direct_status_service_pair_meta", "status_refrigerant_service"),
+                         ("httpd_mcp_status_service_pair_meta", "status_refrigerant_service"),
+                         ("httpd_direct_status_service_pair_meta", "status_service_pair_meta"),
+                         ("httpd_mcp_status_service_pair_meta", "status_service_pair_meta")):
         changed = json.loads(json.dumps(budgets))
         changed["paths"][name]["symbols"].remove(member)
         try:
@@ -4523,7 +4841,17 @@ def self_test() -> None:
                    "checkup_dhw_fold", "checkup_cycling_hours_build", "cycling_layout_fingerprint",
                    "status_bool_field", "status_uint_field", "status_int_field",
                    "status_quoted_field", "status_quoted_string", "status_escaped_string",
-                   "status_utf8_sequence_length", "status_service_meta"):
+                   "status_utf8_sequence_length", "status_refrigerant_service",
+                   "status_service_meta", "status_service_pair_meta",
+                   "refrigerant_service_status", "refrigerant_service_sources",
+                   "refrigerant_service_make_pair", "refrigerant_service_metric_snapshot",
+                   "refrigerant_service_high_pressure_row", "refrigerant_service_high_sat_row",
+                   "refrigerant_service_low_sat_row", "refrigerant_service_unique_reading",
+                   "mqtt_working_figure", "checkup_working_figure_status",
+                   "working_figure_evaluate", "working_figure_evaluate_fold",
+                   "working_figure_mqtt_json", "working_figure_object_fields", "wf_emit_route",
+                   "wf_emit_g6", "wf_emit_u64", "wf_emit_quoted", "wf_emit_bool",
+                   "working_figure_step", "working_figure_step_fold"):
         rule = budgets["symbols"][member]
         pattern = re.compile(rule["pattern"])
         for grown in (False, True):
@@ -4598,7 +4926,7 @@ def self_test() -> None:
     for before, after in (
         ('__attribute__((noinline))', '__attribute__((always_inline))'),
         ('num("windows", ck.b);', 'other_number("windows", ck.b);'),
-        ('char digits[20];', 'char digits[19];'),
+        ('digits[20];', 'digits[19];'),
         ('JsonOut& out, uint64_t value', 'JsonOut& out, uint32_t value'),
         ('value /= 10;', 'value /= 16;'),
     ):
@@ -4611,6 +4939,52 @@ def self_test() -> None:
             assert "diagnosis numeric source" in str(exc)
         else:
             raise AssertionError(f"self-test accepted changed numeric serializer source: {before}")
+        diagnosis_controls += 1
+
+    validate_working_figure_and_service_paths(budgets, status_sources)
+    for owner, name, member in (
+        ("mqtt", "mqtt_working_figure_tls", "mqtt_emit"),
+        ("mqtt", "mqtt_working_figure_eval", "working_figure_evaluate_fold"),
+        ("mqtt", "mqtt_working_figure_json_g6", "wf_emit_g6"),
+        ("mqtt", "mqtt_working_figure_json_g6", "wf_emit_route"),
+        ("mqtt", "mqtt_working_figure_json_u64", "wf_emit_u64"),
+        ("mqtt", "mqtt_working_figure_json_quoted", "wf_emit_quoted"),
+        ("mqtt", "mqtt_working_figure_json_bool", "wf_emit_bool"),
+        ("poll", "poll_working_figure_step", "working_figure_step_fold"),
+        ("poll", "poll_refrigerant_service_sample", "refrigerant_service_high_sat_row"),
+        ("poll", "poll_refrigerant_service_sample", "refrigerant_service_low_sat_row"),
+        ("poll", "poll_refrigerant_service_sample", "refrigerant_service_unique_reading"),
+        ("modbus", "modbus_working_figure_step", "modbus_fold_energy_locked"),
+    ):
+        for remove_owner in (False, True):
+            changed = json.loads(json.dumps(budgets))
+            if remove_owner:
+                changed["tasks"][owner]["paths"].remove(name)
+            else:
+                changed["paths"][name]["symbols"].remove(member)
+            try:
+                validate_working_figure_and_service_paths(changed, status_sources)
+            except BudgetError as exc:
+                assert "working-figure/service path" in str(exc)
+            else:
+                raise AssertionError(f"self-test accepted omitted {name}/{member}")
+            diagnosis_controls += 1
+    for path, before, after in (
+        ("main/mqtt_ha.cpp", "publish_working_figure(cycle_config);", ""),
+        ("main/http_status.cpp", "checkup_working_figure_status(c, diag_effective);", ""),
+        ("main/checkup.cpp", "logic::working_figure_step(", "other_step("),
+        ("main/hp_poll.cpp", "logic::refrigerant_service_high_sat_row(coverage)", "other_sat(coverage)"),
+        ("main/hp_poll.cpp", "logic::refrigerant_service_low_sat_row(coverage)", "other_sat(coverage)"),
+    ):
+        changed = dict(status_sources)
+        assert before in changed[path]
+        changed[path] = changed[path].replace(before, after, 1)
+        try:
+            validate_working_figure_and_service_paths(budgets, changed)
+        except BudgetError as exc:
+            assert "working-figure/service source" in str(exc)
+        else:
+            raise AssertionError(f"self-test accepted changed working-figure/service source {path}: {before}")
         diagnosis_controls += 1
 
     upload_sources = {name: (REPO / name).read_text(encoding="utf-8")

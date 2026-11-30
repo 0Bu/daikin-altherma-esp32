@@ -814,7 +814,7 @@ function expandDynamicI18nFamilies(ast, sourceTexts) {
     for (const r of matchArray(/const reasonSlugs = \[([\s\S]*?)\];/)) add(`service.reason.${r}`);
   }
   if (/t\(`service\.metric\.\$\{/.test(fullJs)) {
-    for (const m of ["comp", "disch", "eev", "hp", "lp"]) {
+    for (const m of ["comp", "disch", "eev", "hp", "lp", "sat_water", "sat_liq", "suc_low_sat", "disch_high_sat"]) {
       if (fullJs.includes(`"${m}"`)) add(`service.metric.${m}`);
     }
   }

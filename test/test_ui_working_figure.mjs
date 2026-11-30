@@ -779,4 +779,86 @@ function baseStatus() {
   }
 }
 
-console.log("UI working figure: 9 states, Modbus support, badge invariance, banners, Settings rows, currency/locale defaults, and gas-comparison modal passed");
+// ── 8. Stage A routes, x10a_inv standstill honesty, and Stage B lift/Carnot comparison ────────
+{
+  // (a) Full CT telemetry with Space Heating, DHW, Defrost, Standstill + Air Carnot
+  const s = baseStatus();
+  s.working_figure = {
+    ...s.working_figure,
+    state: "measured",
+    tariffs_configured: false,
+    pel_source: "x10a_ct",
+    defrost_s: 300,
+    idle_unknown_s: 0,
+    routes: {
+      space: { s: 43200, heat_kwh: 28.0, elec_kwh: 7.5, az: 3.73 },
+      dhw: { s: 7200, heat_kwh: 6.5, elec_kwh: 2.3, az: 2.83 },
+      defrost: { s: 300, heat_kwh: -0.4, elec_kwh: 0.1 },
+      idle: { s: 3600, unknown_s: 0, elec_kwh: 0.12 },
+    },
+    lift_source: "air",
+    lift_observed_s: 50400,
+    lift_coverage_pct: 100,
+    lift_mean_k: 34.2,
+    sink_hx_offset_k: 2.0,
+    source_hx_offset_k: -5.0,
+    carnot_cop_raw: 9.0,
+    carnot_cop_hx: 7.4,
+    carnot_ratio_raw_pct: 38.3,
+    carnot_ratio_hx_pct: 46.6,
+  };
+  ui.S.status = s;
+  const htmlAir = ui.workingFigureRowHtml();
+  assert.match(htmlAir, />Breakdown</, "route breakdown subheading must render");
+  assert.match(htmlAir, />Space heating</, "space route must render");
+  assert.match(htmlAir, />Hot water</, "DHW route must render");
+  assert.match(htmlAir, /5 min · -0\.4 \/ ~0\.1 kWh/, "defrost signed negative heat must render");
+  assert.match(htmlAir, />Standstill</, "standstill route must render");
+  assert.match(htmlAir, /1 h · ~0\.12 kWh/, "measured whole-unit standstill energy must render");
+  assert.match(htmlAir, />Lift &amp; Carnot · Air</, "Stage B air subheading must render");
+  assert.match(htmlAir, />Mean lift</, "mean lift label must render");
+  assert.match(htmlAir, /34\.2 K/, "mean lift value must render");
+  assert.match(htmlAir, /Ideal Carnot \(0 K \/ 0 K\)<\/span><span class="wf-fact-v num">9\.00 · 38%/,
+    "raw Carnot COP + ratio must render");
+  assert.match(htmlAir, /HX Carnot \(\+2 K \/ −5 K\)<\/span><span class="wf-fact-v num">7\.40 · 47%/,
+    "HX-adjusted Carnot COP + ratio must render");
+  assert.match(htmlAir, /Carnot index is a physical temperature-lift reference, not a universal good\/poor rating\./,
+    "Carnot proxy disclaimer footer must render");
+
+  // (b) X10aInv standstill honesty: unknown_s > 0 & elec_kwh: null renders unmeasured note + never 0.00
+  const inv = baseStatus();
+  inv.working_figure = {
+    ...inv.working_figure,
+    state: "measured",
+    tariffs_configured: false,
+    pel_source: "x10a_inv",
+    is_compressor_only: true,
+    idle_unknown_s: 14400,
+    routes: {
+      space: { s: 36000, heat_kwh: 24.0, elec_kwh: 6.5, az: 3.69 },
+      dhw: { s: 0, heat_kwh: 0.0, elec_kwh: 0.0, az: null },
+      defrost: { s: 0, heat_kwh: 0.0, elec_kwh: 0.0 },
+      idle: { s: 0, unknown_s: 14400, elec_kwh: null },
+    },
+    lift_source: "brine",
+    lift_observed_s: 36000,
+    lift_coverage_pct: 100,
+    lift_mean_k: 31.0,
+    sink_hx_offset_k: 2.0,
+    source_hx_offset_k: -3.0,
+    carnot_cop_raw: 9.9,
+    carnot_cop_hx: 8.5,
+    carnot_ratio_raw_pct: 37.3,
+    carnot_ratio_hx_pct: 43.4,
+  };
+  ui.S.status = inv;
+  const htmlInv = ui.workingFigureRowHtml();
+  assert.doesNotMatch(htmlInv, />Defrost</, "defrost route must stay hidden when defrost.s == 0");
+  assert.match(htmlInv, /4 h · unmeasured \(inv\.\)/, "x10a_inv standstill must show unmeasured hours");
+  assert.match(htmlInv, /Inverter sensor cannot measure standby, pump, or heater power while the compressor is off\./,
+    "x10a_inv must include explicit standstill honesty explanation");
+  assert.match(htmlInv, />Lift &amp; Carnot · Brine</, "brine lift source must render cleanly");
+  assert.match(htmlInv, /HX Carnot \(\+2 K \/ −3 K\)/, "brine HX offset (+2 K / -3 K) must render");
+}
+
+console.log("UI working figure: 9 states, Modbus support, badge invariance, banners, Settings rows, currency/locale defaults, Stage A/B routes & Carnot, and gas-comparison modal passed");

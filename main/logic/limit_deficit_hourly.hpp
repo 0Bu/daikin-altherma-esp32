@@ -210,35 +210,26 @@ inline bool merge_piece(ld::Hour& into, const ld::Hour& delta, const Split& plan
         into.max_consecutive_deficit_us = piece_consec_us;
     }
 
-#define LD_DUR(field) ld::add(into.field, delta.field ? p.duration_us : 0u, into.saturated)
-    LD_DUR(space_heating_us);
-    ld::add(into.settled_us, piece_settled_us, into.saturated);
-    LD_DUR(deficit_us);
-    LD_DUR(any_limiter_deficit_us);
-    LD_DUR(unthrottled_deficit_us);
-    LD_DUR(unknown_limiter_deficit_us);
-    LD_DUR(limiter_observed_us);
-    LD_DUR(limiter_complete_us);
-    for (size_t k = 0; k < ld::LIMITER_CHANNELS; ++k) {
-        LD_DUR(evaluable_us[k]);
-        LD_DUR(active_us[k]);
-        LD_DUR(evaluable_deficit_us[k]);
-        LD_DUR(overlap_deficit_us[k]);
+    for (auto f : ld::kCounterDurs<ld::Hour>) {
+        if (f == &ld::Hour::settled_us)
+            ld::add(into.settled_us, piece_settled_us, into.saturated);
+        else
+            ld::add(into.*f, (delta.*f) ? p.duration_us : 0u, into.saturated);
     }
-#undef LD_DUR
+    for (size_t k = 0; k < ld::LIMITER_CHANNELS; ++k) {
+        for (auto f : ld::kCounterChDurs<ld::Hour>)
+            ld::add((into.*f)[k], (delta.*f)[k] ? p.duration_us : 0u, into.saturated);
+    }
 
     if (p.samples) {
-        ld::add(into.samples, delta.samples, into.saturated);
-        ld::add(into.settled_samples, delta.settled_samples, into.saturated);
-        ld::add(into.deficit_samples, delta.deficit_samples, into.saturated);
+        for (auto f : ld::kCounterSamples<ld::Hour>) ld::add(into.*f, delta.*f, into.saturated);
         if (delta.min_deviation_tenths < into.min_deviation_tenths) {
             into.min_deviation_tenths = delta.min_deviation_tenths;
         }
         into.power_limit_steps_mask |= delta.power_limit_steps_mask;
         for (size_t k = 0; k < ld::LIMITER_CHANNELS; ++k) {
-            ld::add(into.active_samples[k], delta.active_samples[k], into.saturated);
-            ld::add(into.overlap_deficit_samples[k], delta.overlap_deficit_samples[k],
-                    into.saturated);
+            for (auto f : ld::kCounterChSamples<ld::Hour>)
+                ld::add((into.*f)[k], (delta.*f)[k], into.saturated);
         }
     }
     return true;
@@ -288,6 +279,32 @@ struct CleanTotals {
 };
 static_assert(std::is_trivially_copyable<CleanTotals>::value && sizeof(CleanTotals) <= 288);
 
+inline constexpr uint32_t CleanTotals::*kCleanDurs[] = {
+    &CleanTotals::space_heating_ms,
+    &CleanTotals::settled_ms,
+    &CleanTotals::deficit_ms,
+    &CleanTotals::any_limiter_deficit_ms,
+    &CleanTotals::unthrottled_deficit_ms,
+    &CleanTotals::unknown_limiter_deficit_ms,
+    &CleanTotals::limiter_observed_ms,
+    &CleanTotals::limiter_complete_ms,
+};
+inline constexpr uint32_t CleanTotals::*kCleanSamples[] = {
+    &CleanTotals::samples,
+    &CleanTotals::settled_samples,
+    &CleanTotals::deficit_samples,
+};
+inline constexpr uint32_t (CleanTotals::*kCleanChDurs[])[ld::LIMITER_CHANNELS] = {
+    &CleanTotals::evaluable_ds,
+    &CleanTotals::active_ds,
+    &CleanTotals::evaluable_deficit_ds,
+    &CleanTotals::overlap_deficit_ds,
+};
+inline constexpr uint32_t (CleanTotals::*kCleanChSamples[])[ld::LIMITER_CHANNELS] = {
+    &CleanTotals::active_samples,
+    &CleanTotals::overlap_deficit_samples,
+};
+
 inline void reset_clean_totals(CleanTotals& c) {
     zero_object(c);
     c.min_deviation_tenths = INT16_MAX;
@@ -307,26 +324,17 @@ inline void clean_add(CleanTotals& into, const ld::Hour& src) {
         into.min_deviation_tenths = src.min_deviation_tenths;
     }
     into.power_limit_steps_mask |= src.power_limit_steps_mask;
-    ld::add(into.space_heating_ms, src.space_heating_us / 1000u, into.saturated);
-    ld::add(into.settled_ms, src.settled_us / 1000u, into.saturated);
-    ld::add(into.deficit_ms, src.deficit_us / 1000u, into.saturated);
-    ld::add(into.any_limiter_deficit_ms, src.any_limiter_deficit_us / 1000u, into.saturated);
-    ld::add(into.unthrottled_deficit_ms, src.unthrottled_deficit_us / 1000u, into.saturated);
-    ld::add(into.unknown_limiter_deficit_ms, src.unknown_limiter_deficit_us / 1000u,
-            into.saturated);
-    ld::add(into.limiter_observed_ms, src.limiter_observed_us / 1000u, into.saturated);
-    ld::add(into.limiter_complete_ms, src.limiter_complete_us / 1000u, into.saturated);
-    ld::add(into.samples, src.samples, into.saturated);
-    ld::add(into.settled_samples, src.settled_samples, into.saturated);
-    ld::add(into.deficit_samples, src.deficit_samples, into.saturated);
+    for (size_t i = 0; i < 8; ++i)
+        ld::add(into.*kCleanDurs[i], (src.*ld::kCounterDurs<ld::Hour>[i]) / 1000u, into.saturated);
+    for (size_t i = 0; i < 3; ++i)
+        ld::add(into.*kCleanSamples[i], src.*ld::kCounterSamples<ld::Hour>[i], into.saturated);
     for (size_t k = 0; k < ld::LIMITER_CHANNELS; ++k) {
-        ld::add(into.evaluable_ds[k], src.evaluable_us[k] / 100000u, into.saturated);
-        ld::add(into.active_ds[k], src.active_us[k] / 100000u, into.saturated);
-        ld::add(into.evaluable_deficit_ds[k], src.evaluable_deficit_us[k] / 100000u,
-                into.saturated);
-        ld::add(into.overlap_deficit_ds[k], src.overlap_deficit_us[k] / 100000u, into.saturated);
-        ld::add(into.active_samples[k], src.active_samples[k], into.saturated);
-        ld::add(into.overlap_deficit_samples[k], src.overlap_deficit_samples[k], into.saturated);
+        for (size_t i = 0; i < 4; ++i)
+            ld::add((into.*kCleanChDurs[i])[k], (src.*ld::kCounterChDurs<ld::Hour>[i])[k] / 100000u,
+                    into.saturated);
+        for (size_t i = 0; i < 2; ++i)
+            ld::add((into.*kCleanChSamples[i])[k], (src.*ld::kCounterChSamples<ld::Hour>[i])[k],
+                    into.saturated);
     }
     into.saturated = into.saturated || src.saturated;
 }
@@ -339,29 +347,18 @@ inline void clean_into_totals(ld::Totals& into, const CleanTotals& src) {
         into.min_deviation_tenths = src.min_deviation_tenths;
     }
     into.power_limit_steps_mask |= src.power_limit_steps_mask;
-    ld::add(into.space_heating_us, uint64_t(src.space_heating_ms) * 1000ULL, into.saturated);
-    ld::add(into.settled_us, uint64_t(src.settled_ms) * 1000ULL, into.saturated);
-    ld::add(into.deficit_us, uint64_t(src.deficit_ms) * 1000ULL, into.saturated);
-    ld::add(into.any_limiter_deficit_us, uint64_t(src.any_limiter_deficit_ms) * 1000ULL,
-            into.saturated);
-    ld::add(into.unthrottled_deficit_us, uint64_t(src.unthrottled_deficit_ms) * 1000ULL,
-            into.saturated);
-    ld::add(into.unknown_limiter_deficit_us, uint64_t(src.unknown_limiter_deficit_ms) * 1000ULL,
-            into.saturated);
-    ld::add(into.limiter_observed_us, uint64_t(src.limiter_observed_ms) * 1000ULL, into.saturated);
-    ld::add(into.limiter_complete_us, uint64_t(src.limiter_complete_ms) * 1000ULL, into.saturated);
-    ld::add(into.samples, src.samples, into.saturated);
-    ld::add(into.settled_samples, src.settled_samples, into.saturated);
-    ld::add(into.deficit_samples, src.deficit_samples, into.saturated);
+    for (size_t i = 0; i < 8; ++i)
+        ld::add(into.*ld::kCounterDurs<ld::Totals>[i], uint64_t(src.*kCleanDurs[i]) * 1000ULL,
+                into.saturated);
+    for (size_t i = 0; i < 3; ++i)
+        ld::add(into.*ld::kCounterSamples<ld::Totals>[i], src.*kCleanSamples[i], into.saturated);
     for (size_t k = 0; k < ld::LIMITER_CHANNELS; ++k) {
-        ld::add(into.evaluable_us[k], uint64_t(src.evaluable_ds[k]) * 100000ULL, into.saturated);
-        ld::add(into.active_us[k], uint64_t(src.active_ds[k]) * 100000ULL, into.saturated);
-        ld::add(into.evaluable_deficit_us[k], uint64_t(src.evaluable_deficit_ds[k]) * 100000ULL,
-                into.saturated);
-        ld::add(into.overlap_deficit_us[k], uint64_t(src.overlap_deficit_ds[k]) * 100000ULL,
-                into.saturated);
-        ld::add(into.active_samples[k], src.active_samples[k], into.saturated);
-        ld::add(into.overlap_deficit_samples[k], src.overlap_deficit_samples[k], into.saturated);
+        for (size_t i = 0; i < 4; ++i)
+            ld::add((into.*ld::kCounterChDurs<ld::Totals>[i])[k],
+                    uint64_t((src.*kCleanChDurs[i])[k]) * 100000ULL, into.saturated);
+        for (size_t i = 0; i < 2; ++i)
+            ld::add((into.*ld::kCounterChSamples<ld::Totals>[i])[k], (src.*kCleanChSamples[i])[k],
+                    into.saturated);
     }
     into.saturated = into.saturated || src.saturated;
 }
@@ -403,7 +400,7 @@ inline bool valid_data(const Data& p) {
     const bool has_deficit = (p.capabilities & ld::CAP_DEFICIT) != 0;
     const bool has_lim     = (p.capabilities & ld::ALL_LIMITERS) != 0;
     if (!has_deficit &&
-        (space_ms || set_ms || def_ms || consec_ms || any_ms || unth_ms || unk_ms ||
+        (space_ms || set_ms || def_ms || any_ms || unth_ms || unk_ms || consec_ms ||
          c.settled_samples || c.deficit_samples || c.min_deviation_tenths != INT16_MAX))
         return false;
     if (!has_lim && (obs_ms || comp_ms || unth_ms || any_ms)) return false;
@@ -435,26 +432,18 @@ inline bool valid_data(const Data& p) {
 
 inline bool same_wire_counters(const ld::Hour& a, const ld::Hour& b) {
     if (a.max_consecutive_deficit_us / 1000u != b.max_consecutive_deficit_us / 1000u ||
-        a.space_heating_us / 1000u != b.space_heating_us / 1000u ||
-        a.settled_us / 1000u != b.settled_us / 1000u ||
-        a.deficit_us / 1000u != b.deficit_us / 1000u ||
-        a.any_limiter_deficit_us / 1000u != b.any_limiter_deficit_us / 1000u ||
-        a.unthrottled_deficit_us / 1000u != b.unthrottled_deficit_us / 1000u ||
-        a.unknown_limiter_deficit_us / 1000u != b.unknown_limiter_deficit_us / 1000u ||
-        a.limiter_observed_us / 1000u != b.limiter_observed_us / 1000u ||
-        a.limiter_complete_us / 1000u != b.limiter_complete_us / 1000u ||
-        a.min_deviation_tenths != b.min_deviation_tenths || a.samples != b.samples ||
-        a.settled_samples != b.settled_samples || a.deficit_samples != b.deficit_samples ||
+        a.min_deviation_tenths != b.min_deviation_tenths ||
         a.power_limit_steps_mask != b.power_limit_steps_mask || a.saturated != b.saturated)
         return false;
+    for (auto f : ld::kCounterDurs<ld::Hour>)
+        if ((a.*f) / 1000u != (b.*f) / 1000u) return false;
+    for (auto f : ld::kCounterSamples<ld::Hour>)
+        if (a.*f != b.*f) return false;
     for (size_t k = 0; k < ld::LIMITER_CHANNELS; ++k) {
-        if (a.evaluable_us[k] / 100000u != b.evaluable_us[k] / 100000u ||
-            a.active_us[k] / 100000u != b.active_us[k] / 100000u ||
-            a.evaluable_deficit_us[k] / 100000u != b.evaluable_deficit_us[k] / 100000u ||
-            a.overlap_deficit_us[k] / 100000u != b.overlap_deficit_us[k] / 100000u ||
-            a.active_samples[k] != b.active_samples[k] ||
-            a.overlap_deficit_samples[k] != b.overlap_deficit_samples[k])
-            return false;
+        for (auto f : ld::kCounterChDurs<ld::Hour>)
+            if ((a.*f)[k] / 100000u != (b.*f)[k] / 100000u) return false;
+        for (auto f : ld::kCounterChSamples<ld::Hour>)
+            if ((a.*f)[k] != (b.*f)[k]) return false;
     }
     return true;
 }
@@ -505,26 +494,13 @@ inline bool encode_data(const Data& d, uint8_t* out, size_t n) {
     w.value(d.last, 4);
     w.value(d.capabilities, 2);
     w.value(d.lost, 2);
-    w.value(c.space_heating_us / 1000u, 3);
-    w.value(c.settled_us / 1000u, 3);
-    w.value(c.deficit_us / 1000u, 3);
-    w.value(c.any_limiter_deficit_us / 1000u, 3);
-    w.value(c.unthrottled_deficit_us / 1000u, 3);
-    w.value(c.unknown_limiter_deficit_us / 1000u, 3);
-    w.value(c.limiter_observed_us / 1000u, 3);
-    w.value(c.limiter_complete_us / 1000u, 3);
+    for (auto f : ld::kCounterDurs<ld::Hour>) w.value((c.*f) / 1000u, 3);
     w.value(c.max_consecutive_deficit_us / 1000u, 4);
     w.value(static_cast<uint16_t>(c.min_deviation_tenths), 2);
-    w.value(c.samples, 2);
-    w.value(c.settled_samples, 2);
-    w.value(c.deficit_samples, 2);
+    for (auto f : ld::kCounterSamples<ld::Hour>) w.value(c.*f, 2);
     for (size_t k = 0; k < ld::LIMITER_CHANNELS; ++k) {
-        w.value(c.evaluable_us[k] / 100000u, 2);
-        w.value(c.active_us[k] / 100000u, 2);
-        w.value(c.evaluable_deficit_us[k] / 100000u, 2);
-        w.value(c.overlap_deficit_us[k] / 100000u, 2);
-        w.value(c.active_samples[k], 2);
-        w.value(c.overlap_deficit_samples[k], 2);
+        for (auto f : ld::kCounterChDurs<ld::Hour>) w.value((c.*f)[k] / 100000u, 2);
+        for (auto f : ld::kCounterChSamples<ld::Hour>) w.value((c.*f)[k], 2);
     }
     return w.at == DATA_BYTES;
 }
@@ -550,30 +526,24 @@ inline bool decode_data_into(const uint8_t* b, size_t n, Data& d) {
         out = ms * 1000u;
         return true;
     };
-    if (!ms_to_us(c.space_heating_us) || !ms_to_us(c.settled_us) || !ms_to_us(c.deficit_us) ||
-        !ms_to_us(c.any_limiter_deficit_us) || !ms_to_us(c.unthrottled_deficit_us) ||
-        !ms_to_us(c.unknown_limiter_deficit_us) || !ms_to_us(c.limiter_observed_us) ||
-        !ms_to_us(c.limiter_complete_us))
-        return false;
+    for (auto f : ld::kCounterDurs<ld::Hour>)
+        if (!ms_to_us(c.*f)) return false;
     const uint64_t consec_ms = r.value(4);
     if (consec_ms > DAY_MS) return false;
     c.max_consecutive_deficit_us = consec_ms * 1000ULL;
     c.min_deviation_tenths       = static_cast<int16_t>(static_cast<uint16_t>(r.value(2)));
-    c.samples                    = static_cast<uint16_t>(r.value(2));
-    c.settled_samples            = static_cast<uint16_t>(r.value(2));
-    c.deficit_samples            = static_cast<uint16_t>(r.value(2));
-    const auto ds_to_us          = [&r](uint32_t& out) {
+    for (auto f : ld::kCounterSamples<ld::Hour>) (c.*f) = static_cast<uint16_t>(r.value(2));
+    const auto ds_to_us = [&r](uint32_t& out) {
         const uint32_t ds = static_cast<uint32_t>(r.value(2));
         if (ds > HOUR_DS) return false;
         out = ds * 100000u;
         return true;
     };
     for (size_t k = 0; k < ld::LIMITER_CHANNELS; ++k) {
-        if (!ds_to_us(c.evaluable_us[k]) || !ds_to_us(c.active_us[k]) ||
-            !ds_to_us(c.evaluable_deficit_us[k]) || !ds_to_us(c.overlap_deficit_us[k]))
-            return false;
-        c.active_samples[k]          = static_cast<uint16_t>(r.value(2));
-        c.overlap_deficit_samples[k] = static_cast<uint16_t>(r.value(2));
+        for (auto f : ld::kCounterChDurs<ld::Hour>)
+            if (!ds_to_us((c.*f)[k])) return false;
+        for (auto f : ld::kCounterChSamples<ld::Hour>)
+            (c.*f)[k] = static_cast<uint16_t>(r.value(2));
     }
     return r.at == DATA_BYTES && valid_data(d);
 }

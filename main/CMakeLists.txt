@@ -201,6 +201,7 @@ set_source_files_properties(
     captive_dns.cpp
     checkup.cpp
     diag_log.cpp
+    env3.cpp
     heater_context_store.cpp
     heap_guard.cpp
     hp_comm.cpp
@@ -219,6 +220,7 @@ set_source_files_properties(
     PROPERTIES COMPILE_OPTIONS
         "-fno-exceptions;-fno-unwind-tables;-fno-asynchronous-unwind-tables"
 )
+set_source_files_properties(history.cpp PROPERTIES COMPILE_OPTIONS "-fno-exceptions")
 
 # Assemble, minify and pre-compress the web UI at build time. The sources are split for edit locality —
 # www/index.html, www/style.css and the ordered JavaScript fragments in www/app.sources — and

@@ -42,9 +42,55 @@ struct LimitDeficitPayloadFields {
 static_assert(std::is_trivially_copyable<LimitDeficitPayloadFields>::value);
 static_assert(sizeof(LimitDeficitPayloadFields) <= 512, "bounded atomic limit-deficit snapshot");
 
+inline constexpr uint32_t LimitDeficitPayloadFields::*kPayloadDurs[] = {
+    &LimitDeficitPayloadFields::space_heating_s,
+    &LimitDeficitPayloadFields::settled_s,
+    &LimitDeficitPayloadFields::deficit_s,
+    &LimitDeficitPayloadFields::any_limiter_deficit_s,
+    &LimitDeficitPayloadFields::unthrottled_deficit_s,
+    &LimitDeficitPayloadFields::unknown_limiter_deficit_s,
+    &LimitDeficitPayloadFields::limiter_observed_s,
+    &LimitDeficitPayloadFields::limiter_complete_s,
+};
+inline constexpr uint32_t LimitDeficitPayloadFields::*kPayloadSamples[] = {
+    &LimitDeficitPayloadFields::samples,
+    &LimitDeficitPayloadFields::settled_samples,
+    &LimitDeficitPayloadFields::deficit_samples,
+};
+inline constexpr uint32_t (
+    LimitDeficitPayloadFields::*kPayloadChDurs[])[limit_deficit::LIMITER_CHANNELS] = {
+    &LimitDeficitPayloadFields::evaluable_s,
+    &LimitDeficitPayloadFields::active_s,
+    &LimitDeficitPayloadFields::evaluable_deficit_s,
+    &LimitDeficitPayloadFields::overlap_deficit_s,
+};
+inline constexpr uint32_t (
+    LimitDeficitPayloadFields::*kPayloadChSamples[])[limit_deficit::LIMITER_CHANNELS] = {
+    &LimitDeficitPayloadFields::active_samples,
+    &LimitDeficitPayloadFields::overlap_deficit_samples,
+};
+
+namespace detail {
+
+[[gnu::noinline]] inline uint32_t payload_seconds(uint64_t us, bool& saturated) {
+    const uint64_t value = us / 1000000ULL;
+    if (value > UINT32_MAX) {
+        saturated = true;
+        return UINT32_MAX;
+    }
+    return static_cast<uint32_t>(value);
+}
+
+inline uint32_t payload_clamp_u32(uint64_t v, bool& saturated) {
+    if (v > UINT32_MAX) {
+        saturated = true;
+        return UINT32_MAX;
+    }
+    return static_cast<uint32_t>(v);
+}
+
 template <class Meta>
-inline void limit_deficit_payload_project(LimitDeficitPayloadFields&   out,
-                                          const limit_deficit::Totals& totals, const Meta& meta) {
+inline void copy_payload_meta(LimitDeficitPayloadFields& out, const Meta& meta) {
     limit_deficit_hourly::zero_object(out);
     out.epoch               = meta.epoch;
     out.capabilities        = meta.capabilities;
@@ -56,43 +102,37 @@ inline void limit_deficit_payload_project(LimitDeficitPayloadFields&   out,
     out.partial             = meta.partial;
     out.restore_pending     = meta.restore_pending;
     out.persistence_pending = meta.persistence_pending;
-    out.saturated           = totals.saturated;
+}
+
+} // namespace detail
+
+template <class Meta>
+inline void limit_deficit_payload_project(LimitDeficitPayloadFields&   out,
+                                          const limit_deficit::Totals& totals, const Meta& meta) {
+    detail::copy_payload_meta(out, meta);
+    out.saturated = totals.saturated;
     out.has_observed =
         totals.samples > 0 || totals.limiter_observed_us > 0 || totals.space_heating_us > 0;
     out.min_deviation_tenths   = totals.min_deviation_tenths;
     out.power_limit_steps_mask = totals.power_limit_steps_mask;
-
-    const auto seconds = [&out](uint64_t us) __attribute__((noinline)) {
-        const uint64_t value = us / 1000000ULL;
-        if (value > UINT32_MAX) {
-            out.saturated = true;
-            return UINT32_MAX;
-        }
-        return static_cast<uint32_t>(value);
-    };
-
-    out.space_heating_s           = seconds(totals.space_heating_us);
-    out.settled_s                 = seconds(totals.settled_us);
-    out.deficit_s                 = seconds(totals.deficit_us);
-    out.max_consecutive_deficit_s = seconds(totals.max_consecutive_deficit_us);
-    out.any_limiter_deficit_s     = seconds(totals.any_limiter_deficit_us);
-    out.unthrottled_deficit_s     = seconds(totals.unthrottled_deficit_us);
-    out.unknown_limiter_deficit_s = seconds(totals.unknown_limiter_deficit_us);
-    out.limiter_observed_s        = seconds(totals.limiter_observed_us);
-    out.limiter_complete_s        = seconds(totals.limiter_complete_us);
-    out.samples                   = totals.samples;
-    out.settled_samples           = totals.settled_samples;
-    out.deficit_samples           = totals.deficit_samples;
-    out.deficit_notice            = limit_deficit::deficit_notice(totals);
-    out.limited_deficit_notice    = limit_deficit::limited_deficit_notice(totals);
+    out.max_consecutive_deficit_s =
+        detail::payload_seconds(totals.max_consecutive_deficit_us, out.saturated);
+    for (size_t i = 0; i < 8; ++i)
+        out.*kPayloadDurs[i] = detail::payload_seconds(
+            totals.*limit_deficit::kCounterDurs<limit_deficit::Totals>[i], out.saturated);
+    for (size_t i = 0; i < 3; ++i)
+        out.*kPayloadSamples[i] = totals.*limit_deficit::kCounterSamples<limit_deficit::Totals>[i];
+    out.deficit_notice         = limit_deficit::deficit_notice(totals);
+    out.limited_deficit_notice = limit_deficit::limited_deficit_notice(totals);
 
     for (size_t k = 0; k < limit_deficit::LIMITER_CHANNELS; ++k) {
-        out.evaluable_s[k]             = seconds(totals.evaluable_us[k]);
-        out.active_s[k]                = seconds(totals.active_us[k]);
-        out.evaluable_deficit_s[k]     = seconds(totals.evaluable_deficit_us[k]);
-        out.overlap_deficit_s[k]       = seconds(totals.overlap_deficit_us[k]);
-        out.active_samples[k]          = totals.active_samples[k];
-        out.overlap_deficit_samples[k] = totals.overlap_deficit_samples[k];
+        for (size_t i = 0; i < 4; ++i)
+            (out.*kPayloadChDurs[i])[k] = detail::payload_seconds(
+                (totals.*limit_deficit::kCounterChDurs<limit_deficit::Totals>[i])[k],
+                out.saturated);
+        for (size_t i = 0; i < 2; ++i)
+            (out.*kPayloadChSamples[i])[k] =
+                (totals.*limit_deficit::kCounterChSamples<limit_deficit::Totals>[i])[k];
         if (limit_deficit::overlap_notice(totals, static_cast<limit_deficit::LimiterChannel>(k)))
             out.overlap_notice_mask |= static_cast<uint16_t>(1u << k);
     }
@@ -103,34 +143,12 @@ inline void limit_deficit_payload_project_cells(LimitDeficitPayloadFields&      
                                                 const limit_deficit_hourly::CleanTotals& clean,
                                                 const limit_deficit::Hour* const*        hot,
                                                 size_t hot_count, const Meta& meta) {
-    limit_deficit_hourly::zero_object(out);
-    out.epoch                  = meta.epoch;
-    out.capabilities           = meta.capabilities;
-    out.flags                  = meta.flags;
-    out.dropped                = meta.dropped;
-    out.observed_hours         = meta.observed_hours;
-    out.confirmed              = meta.confirmed;
-    out.dated                  = meta.dated;
-    out.partial                = meta.partial;
-    out.restore_pending        = meta.restore_pending;
-    out.persistence_pending    = meta.persistence_pending;
+    detail::copy_payload_meta(out, meta);
     out.saturated              = clean.saturated;
     out.min_deviation_tenths   = clean.min_deviation_tenths;
     out.power_limit_steps_mask = clean.power_limit_steps_mask;
 
     uint64_t max_consec_us = clean.max_consecutive_deficit_us;
-    uint64_t samples       = clean.samples;
-    uint64_t settled_s_cnt = clean.settled_samples;
-    uint64_t deficit_s_cnt = clean.deficit_samples;
-    uint64_t space_us      = uint64_t(clean.space_heating_ms) * 1000ULL;
-    uint64_t settled_us    = uint64_t(clean.settled_ms) * 1000ULL;
-    uint64_t deficit_us    = uint64_t(clean.deficit_ms) * 1000ULL;
-    uint64_t any_us        = uint64_t(clean.any_limiter_deficit_ms) * 1000ULL;
-    uint64_t unth_us       = uint64_t(clean.unthrottled_deficit_ms) * 1000ULL;
-    uint64_t unk_us        = uint64_t(clean.unknown_limiter_deficit_ms) * 1000ULL;
-    uint64_t obs_us        = uint64_t(clean.limiter_observed_ms) * 1000ULL;
-    uint64_t comp_us       = uint64_t(clean.limiter_complete_ms) * 1000ULL;
-
     for (size_t i = 0; i < hot_count; ++i) {
         const auto& h = *hot[i];
         out.saturated = out.saturated || h.saturated;
@@ -139,85 +157,53 @@ inline void limit_deficit_payload_project_cells(LimitDeficitPayloadFields&      
         if (h.min_deviation_tenths < out.min_deviation_tenths)
             out.min_deviation_tenths = h.min_deviation_tenths;
         out.power_limit_steps_mask |= h.power_limit_steps_mask;
-        samples += h.samples;
-        settled_s_cnt += h.settled_samples;
-        deficit_s_cnt += h.deficit_samples;
-        space_us += h.space_heating_us;
-        settled_us += h.settled_us;
-        deficit_us += h.deficit_us;
-        any_us += h.any_limiter_deficit_us;
-        unth_us += h.unthrottled_deficit_us;
-        unk_us += h.unknown_limiter_deficit_us;
-        obs_us += h.limiter_observed_us;
-        comp_us += h.limiter_complete_us;
     }
-
-    const auto seconds = [&out](uint64_t us) __attribute__((noinline)) {
-        const uint64_t value = us / 1000000ULL;
-        if (value > UINT32_MAX) {
-            out.saturated = true;
-            return UINT32_MAX;
-        }
-        return static_cast<uint32_t>(value);
-    };
-    const auto clamp_u32 = [&out](uint64_t v) {
-        if (v > UINT32_MAX) {
-            out.saturated = true;
-            return UINT32_MAX;
-        }
-        return static_cast<uint32_t>(v);
-    };
-
-    out.space_heating_s           = seconds(space_us);
-    out.settled_s                 = seconds(settled_us);
-    out.deficit_s                 = seconds(deficit_us);
-    out.max_consecutive_deficit_s = seconds(max_consec_us);
-    out.any_limiter_deficit_s     = seconds(any_us);
-    out.unthrottled_deficit_s     = seconds(unth_us);
-    out.unknown_limiter_deficit_s = seconds(unk_us);
-    out.limiter_observed_s        = seconds(obs_us);
-    out.limiter_complete_s        = seconds(comp_us);
-    out.samples                   = clamp_u32(samples);
-    out.settled_samples           = clamp_u32(settled_s_cnt);
-    out.deficit_samples           = clamp_u32(deficit_s_cnt);
+    out.max_consecutive_deficit_s = detail::payload_seconds(max_consec_us, out.saturated);
     out.deficit_notice            = max_consec_us >= limit_deficit::NOTICE_US;
-    out.limited_deficit_notice    = any_us >= limit_deficit::NOTICE_US;
-    out.has_observed              = samples > 0 || obs_us > 0 || space_us > 0;
+
+    bool has_obs_dur = false;
+    for (size_t i = 0; i < 8; ++i) {
+        uint64_t us = uint64_t(clean.*limit_deficit_hourly::kCleanDurs[i]) * 1000ULL;
+        for (size_t j = 0; j < hot_count; ++j)
+            us += (*hot[j]).*limit_deficit::kCounterDurs<limit_deficit::Hour>[i];
+        out.*kPayloadDurs[i] = detail::payload_seconds(us, out.saturated);
+        if ((i == 0 || i == 6) && us > 0) has_obs_dur = true;
+        if (i == 3) out.limited_deficit_notice = us >= limit_deficit::NOTICE_US;
+    }
+    for (size_t i = 0; i < 3; ++i) {
+        uint64_t cnt = clean.*limit_deficit_hourly::kCleanSamples[i];
+        for (size_t j = 0; j < hot_count; ++j)
+            cnt += (*hot[j]).*limit_deficit::kCounterSamples<limit_deficit::Hour>[i];
+        out.*kPayloadSamples[i] = detail::payload_clamp_u32(cnt, out.saturated);
+    }
+    out.has_observed = out.samples > 0 || has_obs_dur;
 
     for (size_t k = 0; k < limit_deficit::LIMITER_CHANNELS; ++k) {
-        uint64_t ev_us   = uint64_t(clean.evaluable_ds[k]) * 100000ULL;
-        uint64_t act_us  = uint64_t(clean.active_ds[k]) * 100000ULL;
-        uint64_t ed_us   = uint64_t(clean.evaluable_deficit_ds[k]) * 100000ULL;
-        uint64_t ov_us   = uint64_t(clean.overlap_deficit_ds[k]) * 100000ULL;
-        uint64_t act_cnt = clean.active_samples[k];
-        uint64_t ov_cnt  = clean.overlap_deficit_samples[k];
-        for (size_t i = 0; i < hot_count; ++i) {
-            const auto& h = *hot[i];
-            ev_us += h.evaluable_us[k];
-            act_us += h.active_us[k];
-            ed_us += h.evaluable_deficit_us[k];
-            ov_us += h.overlap_deficit_us[k];
-            act_cnt += h.active_samples[k];
-            ov_cnt += h.overlap_deficit_samples[k];
+        for (size_t i = 0; i < 4; ++i) {
+            uint64_t us = uint64_t((clean.*limit_deficit_hourly::kCleanChDurs[i])[k]) * 100000ULL;
+            for (size_t j = 0; j < hot_count; ++j)
+                us += ((*hot[j]).*limit_deficit::kCounterChDurs<limit_deficit::Hour>[i])[k];
+            (out.*kPayloadChDurs[i])[k] = detail::payload_seconds(us, out.saturated);
+            if (i == 3 && us >= limit_deficit::NOTICE_US)
+                out.overlap_notice_mask |= static_cast<uint16_t>(1u << k);
         }
-        out.evaluable_s[k]             = seconds(ev_us);
-        out.active_s[k]                = seconds(act_us);
-        out.evaluable_deficit_s[k]     = seconds(ed_us);
-        out.overlap_deficit_s[k]       = seconds(ov_us);
-        out.active_samples[k]          = clamp_u32(act_cnt);
-        out.overlap_deficit_samples[k] = clamp_u32(ov_cnt);
-        if (ov_us >= limit_deficit::NOTICE_US)
-            out.overlap_notice_mask |= static_cast<uint16_t>(1u << k);
+        for (size_t i = 0; i < 2; ++i) {
+            uint64_t cnt = (clean.*limit_deficit_hourly::kCleanChSamples[i])[k];
+            for (size_t j = 0; j < hot_count; ++j)
+                cnt += ((*hot[j]).*limit_deficit::kCounterChSamples<limit_deficit::Hour>[i])[k];
+            (out.*kPayloadChSamples[i])[k] = detail::payload_clamp_u32(cnt, out.saturated);
+        }
     }
 }
 
 namespace detail {
 
-__attribute__((noinline)) inline void
-append_limit_deficit_json_impl(daik::detail::JsonOutput& j, const LimitDeficitPayloadFields& f,
-                               bool flat = false) {
-    bool first = true;
-    auto key   = [&j, &first](const char* name, const char* prefix = nullptr) {
+struct LdJsonWriter {
+    daik::detail::JsonOutput& j;
+    bool                      first = true;
+    bool                      flat  = false;
+
+    [[gnu::noinline]] void key(const char* name, const char* prefix = nullptr) {
         if (!first) j += ",";
         first = false;
         j += "\"";
@@ -227,8 +213,9 @@ append_limit_deficit_json_impl(daik::detail::JsonOutput& j, const LimitDeficitPa
         }
         j += name;
         j += "\":";
-    };
-    auto put_uint = [&j](uint32_t value) {
+    }
+
+    [[gnu::noinline]] void put_uint(uint32_t value) {
         char        digits[10];
         char* const end = digits + sizeof(digits);
         char*       at  = end;
@@ -237,27 +224,29 @@ append_limit_deficit_json_impl(daik::detail::JsonOutput& j, const LimitDeficitPa
             value /= 10u;
         } while (value);
         j += std::string_view(at, size_t(end - at));
-    };
-    auto number = [&j, &put_uint](uint32_t value, bool known = true) {
-        if (!known) {
+    }
+
+    [[gnu::noinline]] void num(const char* name, uint32_t value, bool known = true,
+                               const char* prefix = nullptr) {
+        key(name, prefix);
+        if (!known)
             j += "null";
-            return;
-        }
-        put_uint(value);
-    };
-    auto snumber = [&j, &put_uint](int32_t value, bool known = true) {
-        if (!known) {
-            j += "null";
-            return;
-        }
+        else
+            put_uint(value);
+    }
+
+    [[gnu::noinline]] void snum(const char* name, int32_t value) {
+        key(name);
         if (value < 0) {
             j += "-";
             put_uint(static_cast<uint32_t>(-int64_t(value)));
         } else {
             put_uint(static_cast<uint32_t>(value));
         }
-    };
-    auto tenths_dec = [&j, &put_uint](int16_t value, bool known) {
+    }
+
+    [[gnu::noinline]] void tenths_dec(const char* name, int16_t value, bool known) {
+        key(name);
         if (!known) {
             j += "null";
             return;
@@ -268,11 +257,18 @@ append_limit_deficit_json_impl(daik::detail::JsonOutput& j, const LimitDeficitPa
         j += ".";
         const char d = char('0' + (mag % 10u));
         j += std::string_view(&d, 1);
-    };
-    auto flag = [&j, flat](bool value, bool known = true) {
-        j += !known ? "null" : flat ? (value ? "1" : "0") : (value ? "true" : "false");
-    };
+    }
 
+    [[gnu::noinline]] void flag(const char* name, bool value, bool known = true,
+                                const char* prefix = nullptr) {
+        key(name, prefix);
+        j += !known ? "null" : flat ? (value ? "1" : "0") : (value ? "true" : "false");
+    }
+};
+
+__attribute__((noinline)) inline void
+append_limit_deficit_json_impl(daik::detail::JsonOutput& j, const LimitDeficitPayloadFields& f,
+                               bool flat = false) {
     namespace ld           = limit_deficit;
     namespace lh           = limit_deficit_hourly;
     const bool any_lim_cap = (f.capabilities & ld::ALL_LIMITERS) != 0;
@@ -284,80 +280,70 @@ append_limit_deficit_json_impl(daik::detail::JsonOutput& j, const LimitDeficitPa
     const bool pl_obs =
         observed && (f.capabilities & ld::limiter_mask(ld::LimiterChannel::PowerLimit)) != 0;
 
+    LdJsonWriter w{j, true, flat};
     j += "{";
-    key("confirmed");
-    flag(f.confirmed);
-    key("epoch");
-    number(f.epoch, f.confirmed);
-    key("dated");
-    flag(f.dated);
-    key("coverage_partial");
-    flag(f.partial);
-    key("restore_pending");
-    flag(f.restore_pending);
-    key("persistence_pending");
-    flag(f.persistence_pending);
-    key("archive_incomplete");
-    flag((f.flags & lh::Incomplete) != 0);
-    key("clock_uncertain");
-    flag((f.flags & lh::Clock) != 0);
-    key("storage_loss");
-    flag((f.flags & lh::Loss) != 0);
-    key("capability_mask");
-    number(f.capabilities, f.confirmed);
-    key("flags");
-    number(f.flags, f.confirmed);
-    key("dropped");
-    number(f.dropped, f.confirmed);
-    key("observed_hours");
-    number(f.observed_hours, f.confirmed);
-    key("samples");
-    number(f.samples, f.confirmed);
-    key("saturated");
-    flag(f.saturated, f.confirmed);
-    key("max_gap_s");
-    number(static_cast<uint32_t>(ld::MAX_GAP_US / 1000000LL));
-    key("settle_s");
-    number(static_cast<uint32_t>(ld::SETTLE_US / 1000000LL));
-    key("deficit_threshold_tenths_c");
-    snumber(ld::DEFICIT_THRESHOLD_TENTHS);
-    key("notice_s");
-    number(static_cast<uint32_t>(ld::NOTICE_US / 1000000LL));
-    key("retries_supported");
-    flag(retries_cap, f.confirmed);
-    key("deficit_supported");
-    flag(deficit_cap, f.confirmed);
-    key("limiter_observed_s");
-    number(f.limiter_observed_s, lim_obs);
-    key("limiter_complete_s");
-    number(f.limiter_complete_s, lim_obs);
-    key("power_limit_steps_mask");
-    number(f.power_limit_steps_mask, pl_obs);
-    key("space_heating_s");
-    number(f.space_heating_s, def_obs);
-    key("settled_s");
-    number(f.settled_s, def_obs);
-    key("settled_samples");
-    number(f.settled_samples, def_obs);
-    key("deficit_s");
-    number(f.deficit_s, def_obs);
-    key("deficit_samples");
-    number(f.deficit_samples, def_obs);
-    key("max_consecutive_deficit_s");
-    number(f.max_consecutive_deficit_s, def_obs);
-    key("any_limiter_deficit_s");
-    number(f.any_limiter_deficit_s, def_obs && any_lim_cap);
-    key("unthrottled_deficit_s");
-    number(f.unthrottled_deficit_s, def_obs && any_lim_cap);
-    key("unknown_limiter_deficit_s");
-    number(f.unknown_limiter_deficit_s, def_obs);
-    key("min_deviation_c");
-    tenths_dec(f.min_deviation_tenths,
-               def_obs && f.settled_samples > 0 && f.min_deviation_tenths != INT16_MAX);
-    key("deficit_notice");
-    flag(f.deficit_notice, def_obs);
-    key("limited_deficit_notice");
-    flag(f.limited_deficit_notice, def_obs && any_lim_cap);
+    w.flag("confirmed", f.confirmed);
+    w.num("epoch", f.epoch, f.confirmed);
+    w.flag("dated", f.dated);
+    w.flag("coverage_partial", f.partial);
+    w.flag("restore_pending", f.restore_pending);
+    w.flag("persistence_pending", f.persistence_pending);
+    w.flag("archive_incomplete", (f.flags & lh::Incomplete) != 0);
+    w.flag("clock_uncertain", (f.flags & lh::Clock) != 0);
+    w.flag("storage_loss", (f.flags & lh::Loss) != 0);
+    w.num("capability_mask", f.capabilities, f.confirmed);
+    w.num("flags", f.flags, f.confirmed);
+    w.num("dropped", f.dropped, f.confirmed);
+    w.num("observed_hours", f.observed_hours, f.confirmed);
+    w.num("samples", f.samples, f.confirmed);
+    w.flag("saturated", f.saturated, f.confirmed);
+    w.num("max_gap_s", static_cast<uint32_t>(ld::MAX_GAP_US / 1000000LL));
+    w.num("settle_s", static_cast<uint32_t>(ld::SETTLE_US / 1000000LL));
+    w.snum("deficit_threshold_tenths_c", ld::DEFICIT_THRESHOLD_TENTHS);
+    w.num("notice_s", static_cast<uint32_t>(ld::NOTICE_US / 1000000LL));
+    w.flag("retries_supported", retries_cap, f.confirmed);
+    w.flag("deficit_supported", deficit_cap, f.confirmed);
+    w.num("limiter_observed_s", f.limiter_observed_s, lim_obs);
+    w.num("limiter_complete_s", f.limiter_complete_s, lim_obs);
+    w.num("power_limit_steps_mask", f.power_limit_steps_mask, pl_obs);
+
+    struct TopU32Desc {
+        const char* name;
+        uint32_t LimitDeficitPayloadFields::*field;
+        bool                                 need_lim;
+    };
+    static constexpr TopU32Desc kTopDefFields[] = {
+        {"space_heating_s", &LimitDeficitPayloadFields::space_heating_s, false},
+        {"settled_s", &LimitDeficitPayloadFields::settled_s, false},
+        {"settled_samples", &LimitDeficitPayloadFields::settled_samples, false},
+        {"deficit_s", &LimitDeficitPayloadFields::deficit_s, false},
+        {"deficit_samples", &LimitDeficitPayloadFields::deficit_samples, false},
+        {"max_consecutive_deficit_s", &LimitDeficitPayloadFields::max_consecutive_deficit_s, false},
+        {"any_limiter_deficit_s", &LimitDeficitPayloadFields::any_limiter_deficit_s, true},
+        {"unthrottled_deficit_s", &LimitDeficitPayloadFields::unthrottled_deficit_s, true},
+        {"unknown_limiter_deficit_s", &LimitDeficitPayloadFields::unknown_limiter_deficit_s, false},
+    };
+    for (const auto& td : kTopDefFields)
+        w.num(td.name, f.*td.field, def_obs && (!td.need_lim || any_lim_cap));
+
+    w.tenths_dec("min_deviation_c", f.min_deviation_tenths,
+                 def_obs && f.settled_samples > 0 && f.min_deviation_tenths != INT16_MAX);
+    w.flag("deficit_notice", f.deficit_notice, def_obs);
+    w.flag("limited_deficit_notice", f.limited_deficit_notice, def_obs && any_lim_cap);
+
+    struct ChNumDesc {
+        const char* name;
+        const uint32_t (LimitDeficitPayloadFields::*arr)[ld::LIMITER_CHANNELS];
+        bool need_def;
+    };
+    static constexpr ChNumDesc kChNumFields[] = {
+        {"evaluable_s", &LimitDeficitPayloadFields::evaluable_s, false},
+        {"active_s", &LimitDeficitPayloadFields::active_s, false},
+        {"active_samples", &LimitDeficitPayloadFields::active_samples, false},
+        {"evaluable_deficit_s", &LimitDeficitPayloadFields::evaluable_deficit_s, true},
+        {"overlap_deficit_s", &LimitDeficitPayloadFields::overlap_deficit_s, true},
+        {"overlap_deficit_samples", &LimitDeficitPayloadFields::overlap_deficit_samples, true},
+    };
 
     if (!flat) j += ",\"channels\":{";
     for (size_t k = 0; k < ld::LIMITER_CHANNELS; ++k) {
@@ -370,25 +356,13 @@ append_limit_deficit_json_impl(daik::detail::JsonOutput& j, const LimitDeficitPa
             j += "\"";
             j += slug;
             j += "\":{";
-            first = true;
+            w.first = true;
         }
-        const auto ch_field = [&](const char* name) { key(name, flat ? slug : nullptr); };
-        ch_field("supported");
-        flag(capable, f.confirmed);
-        ch_field("evaluable_s");
-        number(f.evaluable_s[k], ch_obs);
-        ch_field("active_s");
-        number(f.active_s[k], ch_obs);
-        ch_field("active_samples");
-        number(f.active_samples[k], ch_obs);
-        ch_field("evaluable_deficit_s");
-        number(f.evaluable_deficit_s[k], ch_def);
-        ch_field("overlap_deficit_s");
-        number(f.overlap_deficit_s[k], ch_def);
-        ch_field("overlap_deficit_samples");
-        number(f.overlap_deficit_samples[k], ch_def);
-        ch_field("overlap_notice");
-        flag((f.overlap_notice_mask & (1u << k)) != 0, ch_def);
+        const char* pfx = flat ? slug : nullptr;
+        w.flag("supported", capable, f.confirmed, pfx);
+        for (const auto& cf : kChNumFields)
+            w.num(cf.name, (f.*cf.arr)[k], cf.need_def ? ch_def : ch_obs, pfx);
+        w.flag("overlap_notice", (f.overlap_notice_mask & (1u << k)) != 0, ch_def, pfx);
         if (!flat) j += "}";
     }
     if (!flat) j += "}";

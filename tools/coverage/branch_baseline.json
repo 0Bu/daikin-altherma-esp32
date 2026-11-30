@@ -2625,6 +2625,68 @@
       },
       "test_source_sha256": "e4d5d04d4337b0f1ba868853cdad7dbac281bcaa5431b3a2e4f1ca603061a936",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26 (aarch64) receives the identical measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Model-qualified refrigerant temperature differences, refrigerant curve gating, unique coordinate counters, fixed-coordinate saturation selectors and signed difference folding: refrigerant_service.hpp 212/256->297/342 (Clang 17 Darwin) and 253/310->348/406 (GCC 13 aarch64 and GCC 15 x86-64); all other logic headers unchanged.",
+      "sources": {
+        "main/logic/refrigerant_service.hpp": "7a4b5cf19edc1956d8252e1f5876baba88c05aafa88f36a53d2d17656b7a9e41"
+      },
+      "test_source_sha256": "7969ebdf43b3274fef8200d4356a015fb1b26fe5f5cda1f6183062b50cb8a9f9",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs and all 45 catalog profiles; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26 (aarch64) receives the identical measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Stage A+B working-figure route split (space/DHW/defrost/standstill), X10aInv standstill honesty, 64 B EnergyBucket / 192 B CheckupJournalPayload, lift proxy and dual Carnot indices: working_figure.hpp 439/525->653/775 (Clang 17 Darwin) and 429/503->656/755 (GCC 13/15); checkup_persist.hpp 361/361->371/371 (Clang) and 443/443->453/453 (GCC); new working_figure_payload.hpp 19/22 (Clang) and 51/82 (GCC).",
+      "sources": {
+        "main/logic/checkup_persist.hpp": "794e6b4501d8ec9db4cddf824c92bdd341e457e7f35955264db6bce5f79c3f5b",
+        "main/logic/working_figure.hpp": "2051ed910fb8f38ac898fe392c54780eaec4f5f8aa1620a725153570fe0336ac",
+        "main/logic/working_figure_payload.hpp": "a945732e94f75fba4a790a3d22a79f895d85c0c9b709f55dabf320369559ffbe"
+      },
+      "test_source_sha256": "aaf2339ff7bf0bf7f11a63c4e36063127e86c4b9697f365cad68e1104f80b631",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26 (aarch64) receives the identical measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Flash size compaction across working_figure.hpp, working_figure_payload.hpp, limit_deficit.hpp, limit_deficit_hourly.hpp, limit_deficit_input.hpp, and limit_deficit_payload.hpp plus boundary checks in test/limit_deficit_checks.inc and test/test_logic.cpp; every updated header preserves or raises its branch coverage ratio.",
+      "sources": {
+        "main/logic/checkup.hpp": "21d1ecd7311d3fc3e9a3132a0897776e6093f64bed093ff87661d3bd71150b9f",
+        "main/logic/limit_deficit.hpp": "e4d176e72746537b4a66979d2d6d1a80b6fdd3cf16c302e8491592fdc3582c4a",
+        "main/logic/limit_deficit_hourly.hpp": "f1344b35aca82eb8bf3e4e52f44740ad41883d8c2bf81908453b56a8598df1fc",
+        "main/logic/limit_deficit_input.hpp": "0101ca2a44fc0e8d982df111d00b2aa36bfe7d70da9bf59e576aa4915fc1bb47",
+        "main/logic/limit_deficit_payload.hpp": "d1c2baf595efa8aab285cf4aaa4ba4e8c52fbf1ffbb082e6bced706ae974e199",
+        "main/logic/working_figure.hpp": "c99c72d6439e9709a2bd08cb16a35c14c3ca32f5c7c91028cef8e8e79f7e31b1",
+        "main/logic/working_figure_payload.hpp": "4c2b84a0962a3f78303a2d508f43e827f06c5cd8c44a64845457fb5cea9e4c6b"
+      },
+      "test_source_sha256": "2398f4c8e498ddcd302977e298ad9b4216ea5cf82b100b7fcee72079cf6bf02a",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version and platform; hosted profiles additionally bind the runner image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2664,11 +2726,11 @@
       },
       "main/logic/checkup.hpp": {
         "outcomes": 1389,
-        "taken": 1326
+        "taken": 1327
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 361,
-        "taken": 361
+        "outcomes": 371,
+        "taken": 371
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 272,
@@ -2915,20 +2977,20 @@
         "taken": 33
       },
       "main/logic/limit_deficit.hpp": {
-        "outcomes": 136,
-        "taken": 103
+        "outcomes": 144,
+        "taken": 111
       },
       "main/logic/limit_deficit_hourly.hpp": {
-        "outcomes": 482,
+        "outcomes": 452,
         "taken": 262
       },
       "main/logic/limit_deficit_input.hpp": {
-        "outcomes": 208,
-        "taken": 142
+        "outcomes": 198,
+        "taken": 144
       },
       "main/logic/limit_deficit_payload.hpp": {
-        "outcomes": 92,
-        "taken": 73
+        "outcomes": 122,
+        "taken": 107
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
@@ -3083,8 +3145,8 @@
         "taken": 51
       },
       "main/logic/refrigerant_service.hpp": {
-        "outcomes": 256,
-        "taken": 212
+        "outcomes": 342,
+        "taken": 297
       },
       "main/logic/registers.hpp": {
         "outcomes": 10,
@@ -3143,8 +3205,12 @@
         "taken": 10
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 525,
-        "taken": 439
+        "outcomes": 749,
+        "taken": 644
+      },
+      "main/logic/working_figure_payload.hpp": {
+        "outcomes": 32,
+        "taken": 30
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -3189,8 +3255,8 @@
         "taken": 1509
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 443,
-        "taken": 443
+        "outcomes": 453,
+        "taken": 453
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -3437,20 +3503,20 @@
         "taken": 38
       },
       "main/logic/limit_deficit.hpp": {
-        "outcomes": 144,
-        "taken": 107
+        "outcomes": 152,
+        "taken": 115
       },
       "main/logic/limit_deficit_hourly.hpp": {
-        "outcomes": 530,
-        "taken": 282
+        "outcomes": 496,
+        "taken": 280
       },
       "main/logic/limit_deficit_input.hpp": {
-        "outcomes": 264,
-        "taken": 173
+        "outcomes": 240,
+        "taken": 171
       },
       "main/logic/limit_deficit_payload.hpp": {
-        "outcomes": 348,
-        "taken": 201
+        "outcomes": 264,
+        "taken": 179
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
@@ -3605,8 +3671,8 @@
         "taken": 64
       },
       "main/logic/refrigerant_service.hpp": {
-        "outcomes": 310,
-        "taken": 253
+        "outcomes": 406,
+        "taken": 348
       },
       "main/logic/registers.hpp": {
         "outcomes": 12,
@@ -3665,8 +3731,12 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 503,
-        "taken": 429
+        "outcomes": 759,
+        "taken": 666
+      },
+      "main/logic/working_figure_payload.hpp": {
+        "outcomes": 134,
+        "taken": 84
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -3711,8 +3781,8 @@
         "taken": 1509
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 443,
-        "taken": 443
+        "outcomes": 453,
+        "taken": 453
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -3959,20 +4029,20 @@
         "taken": 38
       },
       "main/logic/limit_deficit.hpp": {
-        "outcomes": 144,
-        "taken": 107
+        "outcomes": 152,
+        "taken": 115
       },
       "main/logic/limit_deficit_hourly.hpp": {
-        "outcomes": 530,
-        "taken": 282
+        "outcomes": 496,
+        "taken": 280
       },
       "main/logic/limit_deficit_input.hpp": {
-        "outcomes": 264,
-        "taken": 173
+        "outcomes": 240,
+        "taken": 171
       },
       "main/logic/limit_deficit_payload.hpp": {
-        "outcomes": 348,
-        "taken": 201
+        "outcomes": 264,
+        "taken": 179
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
@@ -4127,8 +4197,8 @@
         "taken": 64
       },
       "main/logic/refrigerant_service.hpp": {
-        "outcomes": 310,
-        "taken": 253
+        "outcomes": 406,
+        "taken": 348
       },
       "main/logic/registers.hpp": {
         "outcomes": 12,
@@ -4187,8 +4257,12 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 503,
-        "taken": 429
+        "outcomes": 759,
+        "taken": 666
+      },
+      "main/logic/working_figure_payload.hpp": {
+        "outcomes": 134,
+        "taken": 84
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -4233,8 +4307,8 @@
         "taken": 1509
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 443,
-        "taken": 443
+        "outcomes": 453,
+        "taken": 453
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -4481,20 +4555,20 @@
         "taken": 38
       },
       "main/logic/limit_deficit.hpp": {
-        "outcomes": 144,
-        "taken": 107
+        "outcomes": 152,
+        "taken": 115
       },
       "main/logic/limit_deficit_hourly.hpp": {
-        "outcomes": 530,
-        "taken": 282
+        "outcomes": 496,
+        "taken": 280
       },
       "main/logic/limit_deficit_input.hpp": {
-        "outcomes": 264,
-        "taken": 173
+        "outcomes": 240,
+        "taken": 171
       },
       "main/logic/limit_deficit_payload.hpp": {
-        "outcomes": 348,
-        "taken": 201
+        "outcomes": 264,
+        "taken": 179
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
@@ -4649,8 +4723,8 @@
         "taken": 64
       },
       "main/logic/refrigerant_service.hpp": {
-        "outcomes": 310,
-        "taken": 253
+        "outcomes": 406,
+        "taken": 348
       },
       "main/logic/registers.hpp": {
         "outcomes": 12,
@@ -4709,8 +4783,12 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 503,
-        "taken": 429
+        "outcomes": 759,
+        "taken": 666
+      },
+      "main/logic/working_figure_payload.hpp": {
+        "outcomes": 134,
+        "taken": 84
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,

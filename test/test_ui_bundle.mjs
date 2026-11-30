@@ -162,9 +162,9 @@ assert.match(app, /env3_sht30_not_found:\s*"env\.err_sht30"[\s\S]*mapError:\s*en
   "ENV III probe failures must stay in the dialog as localized errors");
 assert.ok(httpStatus.includes("board_vendor_name(board_selected_vendor(c))"),
   "status must expose the selected board vendor");
-assert.ok(httpStatus.includes('j += ",\\"preset_id\\":";') &&
+assert.ok(httpStatus.includes('",\\"preset_id\\":') &&
           httpStatus.includes("board_preset_key(c.board_preset_id)") &&
-          httpStatus.includes('j += ",\\"preset_name\\":";'),
+          httpStatus.includes('",\\"preset_name\\":'),
   "status must expose the explicitly persisted board preset id and display name");
 assert.match(app, /preset_id: \$\("bdPreset"\)\.value \|\| "custom"/,
   "the Board dialog must submit the selected preset id instead of only its derived pin values");
@@ -184,7 +184,7 @@ assert.match(httpConfig,
 assert.match(app,
   /function boardLinkPickerValues\([\s\S]*const boardRestricted = [^;]*preset_id[\s\S]*!boardRestricted/,
   "the picker must not resurrect a stale board-foreign pin for a concrete board");
-assert.match(httpStatus, /const bool env_supported = env3_board_supported\(c\);[\s\S]*j \+= env_supported \? "true" : "false";/,
+assert.match(httpStatus, /const bool env_supported = env3_board_supported\(c\);[\s\S]*(?:bfield\([^;]*\\"supported\\":",\s*env_supported\)|j \+= env_supported \? "true" : "false")/,
   "status must expose the selected board vendor and the derived ENV III support decision");
 assert.match(httpConfig, /if \(c\.env3_enabled && !env3_board_supported\(c\)\) c\.env3_enabled = false;/,
   "switching away from an M5Stack board must retire an enabled ENV III in the same save");

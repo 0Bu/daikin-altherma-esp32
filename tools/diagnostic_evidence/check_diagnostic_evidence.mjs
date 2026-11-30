@@ -112,7 +112,8 @@ if (hydronicJsonStart < 0 || hydronicJsonEnd < 0) {
 }
 fingerprintText("main/http_status.cpp:hydronic-json", httpStatus.slice(hydronicJsonStart, hydronicJsonEnd));
 const faultJsonStart = httpStatus.indexOf("append_status_fault_check_json(");
-const faultJsonEnd = httpStatus.indexOf("template <typename JsonOut>\nstatic void append_status_json(", faultJsonStart);
+const faultJsonEndRel = faultJsonStart < 0 ? -1 : httpStatus.slice(faultJsonStart).search(/template <typename JsonOut>\s+static void append_status_json\(/);
+const faultJsonEnd = faultJsonEndRel < 0 ? -1 : faultJsonStart + faultJsonEndRel;
 if (faultJsonStart < 0 || faultJsonEnd < 0) {
   die(2, "cannot isolate the /status.health fault JSON contract — refusing to pass vacuously");
 }

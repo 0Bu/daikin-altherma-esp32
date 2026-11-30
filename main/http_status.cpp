@@ -31,7 +31,7 @@
 #include "logic/history_persist.hpp"
 #include "logic/hp_probe.hpp" // active-profile rows accepted by POST /hp/query
 #include "logic/http_cache.hpp"
-#include "logic/convert.hpp"   // conv_is_binary — /values marks a bit-flag row from its converter id
+#include "logic/convert.hpp" // conv_is_binary — /values marks a bit-flag row from its converter id
 #include "logic/discovery.hpp" // ambiguous X10A labels need their existing MQTT page scope in the UI
 #include "logic/mqtt_base.hpp"  // mqtt_base_effective — report the base actually published under
 #include "logic/mqtt_group.hpp" // is_json_number — keep numeric HomeHub values numeric in /values
@@ -42,6 +42,7 @@
 #include "logic/query_flag.hpp"
 #include "logic/gas_comparison.hpp"
 #include "logic/working_figure.hpp"
+#include "logic/working_figure_payload.hpp"
 #include "logic/redact.hpp"
 #include "logic/heartbeat.hpp" // append_stack_bytes — ONE never-sampled rendering rule
 #include "logic/heater_context_payload.hpp"
@@ -83,13 +84,13 @@
 #include <vector>
 
 extern const unsigned char index_html_gz_start[] asm("_binary_index_html_gz_start");
-extern const unsigned char index_html_gz_end[]   asm("_binary_index_html_gz_end");
+extern const unsigned char index_html_gz_end[] asm("_binary_index_html_gz_end");
 extern const unsigned char setup_html_gz_start[] asm("_binary_setup_html_gz_start");
-extern const unsigned char setup_html_gz_end[]   asm("_binary_setup_html_gz_end");
+extern const unsigned char setup_html_gz_end[] asm("_binary_setup_html_gz_end");
 extern const unsigned char favicon_ico_gz_start[] asm("_binary_favicon_ico_gz_start");
 extern const unsigned char favicon_ico_gz_end[] asm("_binary_favicon_ico_gz_end");
 extern const unsigned char heat_pump_icon_png_start[] asm("_binary_heat_pump_icon_png_start");
-extern const unsigned char heat_pump_icon_png_end[]   asm("_binary_heat_pump_icon_png_end");
+extern const unsigned char heat_pump_icon_png_end[] asm("_binary_heat_pump_icon_png_end");
 extern const unsigned char locale_de_js_gz_start[] asm("_binary_locale_de_js_gz_start");
 extern const unsigned char locale_de_js_gz_end[] asm("_binary_locale_de_js_gz_end");
 extern const unsigned char locale_romance_js_gz_start[] asm("_binary_locale_romance_js_gz_start");
@@ -183,8 +184,8 @@ static esp_err_t static_asset_cache(httpd_req_t* req, const char* asset, char* e
                        immutable ? "private, max-age=31536000, immutable" : "no-cache");
     httpd_resp_set_hdr(req, "ETag", etag);
 
-    char candidate[192] = {0};
-    const size_t len = httpd_req_get_hdr_value_len(req, "If-None-Match");
+    char         candidate[192] = {0};
+    const size_t len            = httpd_req_get_hdr_value_len(req, "If-None-Match");
     if (len == 0 || len >= sizeof(candidate) ||
         httpd_req_get_hdr_value_str(req, "If-None-Match", candidate, sizeof(candidate)) != ESP_OK ||
         !http_if_none_match(candidate, etag)) {
@@ -203,9 +204,10 @@ static esp_err_t static_asset_cache(httpd_req_t* req, const char* asset, char* e
 static esp_err_t h_index(httpd_req_t* req) {
     if (provisioning_ap_active())
         return http_send_gzip(req, "text/html", setup_html_gz_start, setup_html_gz_end);
-    char etag[80] = {0};
-    bool not_modified = false;
-    const esp_err_t cache_err = static_asset_cache(req, "dashboard", etag, sizeof(etag), not_modified);
+    char            etag[80]     = {0};
+    bool            not_modified = false;
+    const esp_err_t cache_err =
+        static_asset_cache(req, "dashboard", etag, sizeof(etag), not_modified);
     if (cache_err != ESP_OK || not_modified) return cache_err;
     httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
     httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
@@ -214,18 +216,20 @@ static esp_err_t h_index(httpd_req_t* req) {
 }
 
 static esp_err_t h_favicon(httpd_req_t* req) {
-    char etag[80] = {0};
-    bool not_modified = false;
-    const esp_err_t cache_err = static_asset_cache(req, "favicon", etag, sizeof(etag), not_modified);
+    char            etag[80]     = {0};
+    bool            not_modified = false;
+    const esp_err_t cache_err =
+        static_asset_cache(req, "favicon", etag, sizeof(etag), not_modified);
     if (cache_err != ESP_OK || not_modified) return cache_err;
     return http_send_gzip(req, "image/vnd.microsoft.icon", favicon_ico_gz_start,
                           favicon_ico_gz_end);
 }
 
 static esp_err_t h_heat_pump_icon(httpd_req_t* req) {
-    char etag[80] = {0};
-    bool not_modified = false;
-    const esp_err_t cache_err = static_asset_cache(req, "heat-pump", etag, sizeof(etag), not_modified);
+    char            etag[80]     = {0};
+    bool            not_modified = false;
+    const esp_err_t cache_err =
+        static_asset_cache(req, "heat-pump", etag, sizeof(etag), not_modified);
     if (cache_err != ESP_OK || not_modified) return cache_err;
     httpd_resp_set_type(req, "image/png");
     return httpd_resp_send(req, reinterpret_cast<const char*>(heat_pump_icon_png_start),
@@ -289,7 +293,7 @@ static esp_err_t h_captive(httpd_req_t* req) {
     // cache would skip the portal on the next join, which is the same invisible failure again.
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_type(req, "text/plain");
-    return httpd_resp_send(req, nullptr, 0);   // empty body — nothing to gzip, nothing to render
+    return httpd_resp_send(req, nullptr, 0); // empty body — nothing to gzip, nothing to render
 }
 
 template <typename JsonOut> static void append_json_uint(JsonOut& out, uint64_t value);
@@ -634,6 +638,35 @@ append_status_service_meta(JsonOut& j, const char* prefix,
     j += "}";
 }
 
+template <typename JsonOut>
+[[gnu::noinline]] static void
+append_status_service_pair_meta(JsonOut& j, const char* prefix,
+                                const logic::RefrigerantServiceMetricSnapshot& metric,
+                                const logic::RefrigerantServicePairSource&     source) {
+    j += prefix;
+    j += "{\"samples\":";
+    append_json_uint(j, metric.samples);
+    j += ",\"source\":";
+    if (source.selected) {
+        j += "{\"kind\":\"x10a_pair\",\"a\":{\"reg\":";
+        append_json_uint(j, source.a.reg);
+        j += ",\"offset\":";
+        append_json_uint(j, source.a.off);
+        j += ",\"conv\":";
+        append_json_uint(j, source.a.conv);
+        j += "},\"b\":{\"reg\":";
+        append_json_uint(j, source.b.reg);
+        j += ",\"offset\":";
+        append_json_uint(j, source.b.off);
+        j += ",\"conv\":";
+        append_json_uint(j, source.b.conv);
+        j += "}}";
+    } else {
+        j += "null";
+    }
+    j += "}";
+}
+
 template <typename JsonOut> [[gnu::noinline]] static void append_ota_brief_json(JsonOut& j) {
     const OtaStatusBrief ota = ota_status_brief();
     j += ",\"busy\":";
@@ -804,49 +837,9 @@ template <typename JsonOut>
 template <typename JsonOut>
 [[gnu::noinline]] static void
 append_status_working_figure_json(JsonOut& j, const logic::WorkingFigureReport& wf) {
-    const bool have_metrics = wf.supported && wf.state != logic::WorkingFigureState::Collecting &&
-                              wf.state != logic::WorkingFigureState::Standby;
-    const bool have_tariffs = wf.tariffs_configured;
-    const bool have_costs   = have_metrics && have_tariffs;
-
-    j += "\"working_figure\":{\"kind\":\"observation\"";
-    append_status_bfield(j, ",\"supported\":", wf.supported);
-    append_status_qfield(j, ",\"state\":", logic::working_figure_state_name(wf.state));
-    append_status_bfield(j, ",\"tariffs_configured\":", wf.tariffs_configured);
-    append_status_bfield(j, ",\"full_window\":", wf.full_window);
-    append_status_bfield(j, ",\"source_fresh\":", wf.source_fresh);
-    append_status_bfield(j, ",\"is_estimate\":", wf.is_estimate);
-    append_status_bfield(j, ",\"is_compressor_only\":", wf.is_compressor_only);
-    append_status_qfield(j, ",\"pel_source\":", logic::energy_pel_kind_name(wf.pel_kind));
-    append_status_ufield(j, ",\"span_s\":", wf.span_s);
-    append_status_ufield(j, ",\"observed_s\":", wf.observed_s);
-    append_status_ufield(j, ",\"unpairable_s\":", wf.unpairable_s);
-    append_status_ufield(j, ",\"defrost_s\":", wf.defrost_s);
-    append_status_ufield(j, ",\"buh_s\":", wf.buh_s);
-    append_status_ufield(j, ",\"bsh_excluded_s\":", wf.bsh_excluded_s);
-    append_status_ufield(j, ",\"cooling_excluded_s\":", wf.cooling_excluded_s);
-    append_status_ufield(j, ",\"coverage_pct\":", wf.coverage_pct);
-    append_status_ufield(j, ",\"neutral_band_pct\":", wf.neutral_band_pct);
-    append_status_g6(j, ",\"heat_kwh\":", wf.supported, wf.heat_kwh);
-    append_status_g6(j, ",\"elec_kwh\":", wf.supported, wf.elec_kwh);
-    append_status_g6(j, ",\"az\":", have_metrics, wf.az);
-    append_status_ufield(j, ",\"gas_efficiency_pct\":", wf.gas_efficiency_pct);
-    append_status_qfield(j, ",\"currency\":", std::string_view(wf.currency));
-    append_status_g6(j, ",\"elec_price\":", have_tariffs,
-                     tariff_from_tenth_mill(wf.elec_price_tenth_mill));
-    append_status_g6(j, ",\"gas_price\":", have_tariffs,
-                     tariff_from_tenth_mill(wf.gas_price_tenth_mill));
-    append_status_g6(j, ",\"break_even_az\":", have_tariffs, wf.break_even_az);
-    append_status_g6(j, ",\"gas_equiv_kwh\":", have_costs, wf.gas_equiv_kwh);
-    append_status_g6(j, ",\"cost_wp\":", have_costs, wf.cost_wp);
-    append_status_g6(j, ",\"cost_gas\":", have_costs, wf.cost_gas);
-    append_status_g6(j, ",\"cost_delta\":", have_costs, wf.cost_delta);
-    append_status_g6(j, ",\"cost_delta_pct\":", have_costs, wf.cost_delta_pct);
-    append_status_g6(j, ",\"outdoor_mean_c\":", wf.has_outdoor, wf.outdoor_mean_c);
-    append_status_g6(j, ",\"outdoor_min_c\":", wf.has_outdoor, wf.outdoor_min_c);
-    append_status_bfield(j, ",\"limited_buh\":", (wf.flags & logic::ENERGY_F_LIMITED_BUH) != 0);
-    append_status_bfield(j, ",\"unpaired_buh\":", (wf.flags & logic::ENERGY_F_UNPAIRED_BUH) != 0);
-    append_status_bfield(j, ",\"ct_unwired\":", (wf.flags & logic::ENERGY_F_CT_UNWIRED) != 0);
+    j += "\"working_figure\":{";
+    auto sink = daik::detail::json_output(j);
+    logic::append_working_figure_object_fields(sink, wf);
     j += "},";
 }
 
@@ -928,7 +921,95 @@ template <typename JsonOut>
 }
 
 template <typename JsonOut>
-static void append_status_json(JsonOut& j, bool redact) {
+[[gnu::noinline]] static void append_status_refrigerant_service(JsonOut& j, const Config& c) {
+    const logic::RefrigerantServiceSnapshot refrigerant_service = refrigerant_service_status();
+    if (c.fp_valid && refrigerant_service.coverage_evaluated) {
+        j += "\"refrigerant_service\":{\"kind\":\"observation\",\"state\":";
+        json_append_quoted(j, logic::refrigerant_service_state_name(refrigerant_service.state));
+        append_status_ufield(j, ",\"continuous_s\":", refrigerant_service.continuous_s);
+        append_status_ufield(j, ",\"samples\":", refrigerant_service.samples);
+        append_status_ufield(j, ",\"source_generation\":", refrigerant_service.source_generation);
+        append_status_qfield(
+            j, ",\"mode\":", logic::refrigerant_service_mode_name(refrigerant_service.mode));
+        const bool has_blocker =
+            refrigerant_service.blocker != logic::RefrigerantServiceBlocker::None;
+        append_status_opt_quoted(
+            j, ",\"blocker\":", has_blocker,
+            has_blocker ? logic::refrigerant_service_blocker_name(refrigerant_service.blocker)
+                        : "");
+        append_status_bfield(
+            j, ",\"special_phases_known\":", refrigerant_service.special_phases_known);
+        // These false fields are part of the truth contract, not future promises: the bridge
+        // observes ordinary traffic and an EEV command.  It neither establishes a
+        // settled/full-load condition nor receives independent mechanical valve feedback.
+        j += ",\"load_proven\":false,\"eev_feedback\":false,\"limitations\":[";
+        static constexpr struct {
+            uint8_t     mask;
+            const char* item;
+        } kServiceLimits[] = {
+            {logic::RefrigerantServiceSpecialPhases, "\"special_phases_unavailable\""},
+            {logic::RefrigerantServiceTemperatures, "\"temperature_context_incomplete\""},
+            {logic::RefrigerantServicePressureSides, "\"pressure_sides_incomplete\""},
+            {logic::RefrigerantServiceOutdoorContext, "\"outdoor_context_incomplete\""},
+        };
+        bool service_limitation_separator = false;
+        for (const auto& lim : kServiceLimits) {
+            if (!(refrigerant_service.limitation_mask & lim.mask)) continue;
+            if (service_limitation_separator) j += ",";
+            j += lim.item;
+            service_limitation_separator = true;
+        }
+        struct ServiceMetricField {
+            const char*                             prefix;
+            logic::RefrigerantServiceMetricSnapshot logic::RefrigerantServiceSnapshot::*metric;
+            logic::RefrigerantServiceSource logic::RefrigerantServiceSources::*source;
+        };
+        static constexpr ServiceMetricField kServiceMetricFields[] = {
+            {"\"compressor_rps\":", &logic::RefrigerantServiceSnapshot::rps,
+             &logic::RefrigerantServiceSources::rps},
+            {",\"discharge_c\":", &logic::RefrigerantServiceSnapshot::discharge,
+             &logic::RefrigerantServiceSources::discharge},
+            {",\"eev_command_pls\":", &logic::RefrigerantServiceSnapshot::eev_command,
+             &logic::RefrigerantServiceSources::eev_command},
+            {",\"high_pressure_bar\":", &logic::RefrigerantServiceSnapshot::high_pressure,
+             &logic::RefrigerantServiceSources::high_pressure},
+            {",\"low_pressure_bar\":", &logic::RefrigerantServiceSnapshot::low_pressure,
+             &logic::RefrigerantServiceSources::low_pressure},
+        };
+        struct ServicePairField {
+            const char*                             prefix;
+            logic::RefrigerantServiceMetricSnapshot logic::RefrigerantServiceSnapshot::*metric;
+            logic::RefrigerantServicePairSource logic::RefrigerantServiceSources::*source;
+        };
+        static constexpr ServicePairField kServicePairFields[] = {
+            {",\"sat_to_water_gap_k\":", &logic::RefrigerantServiceSnapshot::sat_to_water_gap,
+             &logic::RefrigerantServiceSources::sat_to_water_gap},
+            {",\"sat_minus_liquid_k\":", &logic::RefrigerantServiceSnapshot::sat_minus_liquid,
+             &logic::RefrigerantServiceSources::sat_minus_liquid},
+            {",\"suction_minus_low_sat_k\":",
+             &logic::RefrigerantServiceSnapshot::suction_minus_low_sat,
+             &logic::RefrigerantServiceSources::suction_minus_low_sat},
+            {",\"discharge_minus_high_sat_k\":",
+             &logic::RefrigerantServiceSnapshot::discharge_minus_high_sat,
+             &logic::RefrigerantServiceSources::discharge_minus_high_sat},
+        };
+        j += "],\"metrics\":{";
+        for (const auto& field : kServiceMetricFields)
+            append_status_service_metric(j, field.prefix, refrigerant_service.*(field.metric));
+        for (const auto& field : kServicePairFields)
+            append_status_service_metric(j, field.prefix, refrigerant_service.*(field.metric));
+        j += "},\"metric_meta\":{";
+        for (const auto& field : kServiceMetricFields)
+            append_status_service_meta(j, field.prefix, refrigerant_service.*(field.metric),
+                                       refrigerant_service.sources.*(field.source));
+        for (const auto& field : kServicePairFields)
+            append_status_service_pair_meta(j, field.prefix, refrigerant_service.*(field.metric),
+                                            refrigerant_service.sources.*(field.source));
+        j += "}},";
+    }
+}
+
+template <typename JsonOut> static void append_status_json(JsonOut& j, bool redact) {
     const Config&      c              = config();
     const BoardPreset* selected_board = board_selected_preset(c);
     auto               bfield         = [&j](const char* prefix, bool v) __attribute__((noinline)) {
@@ -968,9 +1049,7 @@ static void append_status_json(JsonOut& j, bool redact) {
     ifield(",\"uptime_s\":", esp_timer_get_time() / 1000000);
     char boot_id[17];
     http_boot_id(boot_id);
-    j += ",";
-    j += "\"boot_id\":";
-    json_append_quoted(j, boot_id);
+    qfield(",\"boot_id\":", static_cast<const char*>(boot_id));
     // Build identity: the running app's ELF sha (hex) — matches a core dump to the exact firmware
     // that produced it (scripts/decode-coredump.sh), and pairs with last_crash below.
     char elf_sha[65] = {0};
@@ -1020,10 +1099,8 @@ static void append_status_json(JsonOut& j, bool redact) {
         // means untouched build defaults; `preset_id=custom` means the user deliberately saved
         // manual hardware. No consumer has to infer Atom/XIAO from pins.
         bfield(",\"user_set\":", c.board_user_set);
-        j += ",\"preset_id\":";
-        json_append_quoted(j, c.board_user_set ? board_preset_key(c.board_preset_id) : "");
-        j += ",\"preset_name\":";
-        json_append_quoted(j, selected_board ? selected_board->name : "");
+        qfield(",\"preset_id\":", c.board_user_set ? board_preset_key(c.board_preset_id) : "");
+        qfield(",\"preset_name\":", selected_board ? selected_board->name : "");
         qfield(",\"vendor\":", board_vendor_name(board_selected_vendor(c)));
         append_status_int_array(j, ",\"pins_local\":[", lpins, nlpins);
         // ...and the ready-made settings for the boards this project documents
@@ -1091,8 +1168,7 @@ static void append_status_json(JsonOut& j, bool redact) {
             env3_presets_offerable(epresets, ENV3_PRESETS_MAX, selected_board, hw_octal_spi(),
                                    config_link_pins(c).plus(net_eth_reserved_pins()));
         const bool env_fresh = env_enabled && env.fresh;
-        j += "]},\"env3\":{\"type\":\"env_iii\",\"supported\":";
-        j += env_supported ? "true" : "false";
+        bfield("]},\"env3\":{\"type\":\"env_iii\",\"supported\":", env_supported);
         bfield(",\"enabled\":", env_enabled);
         ifield(",\"sda\":", c.env3_sda);
         ifield(",\"scl\":", c.env3_scl);
@@ -1212,8 +1288,7 @@ static void append_status_json(JsonOut& j, bool redact) {
     // identifying installation data. Power and source-time remain diagnostic evidence.
     {
         const CirculationSourceStatus circulation = circulation_source_status(c);
-        j += "\"circulation_source\":{\"configured\":";
-        j += c.circulation_topic.empty() ? "false" : "true";
+        bfield("\"circulation_source\":{\"configured\":", !c.circulation_topic.empty());
         append_status_redacted(j, ",\"name\":", jstr_r(c.circulation_name, redact));
         append_status_redacted(j, ",\"topic\":", jstr_r(c.circulation_topic, redact));
         append_status_redacted(j, ",\"power_path\":", jstr_r(c.circulation_power_path, redact));
@@ -1397,7 +1472,7 @@ static void append_status_json(JsonOut& j, bool redact) {
         logic::CheckupCyclingHours hrs{};
         // The optional chart must not need exception storage under heap pressure.
         const bool trace_admitted = !redact && c.diagnostics_enabled;
-        using Trace           = logic::CheckupCyclingTrace;
+        using Trace               = logic::CheckupCyclingTrace;
         void* trace_storage =
             trace_admitted ? heap_caps_malloc(sizeof(Trace), MALLOC_CAP_8BIT) : nullptr;
         std::unique_ptr<Trace, decltype(&std::free)> trace(
@@ -1427,10 +1502,8 @@ static void append_status_json(JsonOut& j, bool redact) {
         // and "flash" means actual absolute-age journal reconstruction. Completed RAM hours never
         // cross a restart. Other slugs preserve refusals and runtime resets; "unknown" means the
         // snapshot could not be read.
-        j += ",\"persist\":";
-        json_append_quoted(j, logic::checkup_restore_slug(persist));
-        j += ",\"full_span\":";
-        j += hr.full_span ? "true" : "false";
+        qfield(",\"persist\":", logic::checkup_restore_slug(persist));
+        bfield(",\"full_span\":", hr.full_span);
         ufield(",\"available\":", hr.available);
         ufield(",\"assessable\":", hr.assessable);
         ufield(",\"evaluated\":", hr.evaluated);
@@ -1686,69 +1759,7 @@ static void append_status_json(JsonOut& j, bool redact) {
     // tracker's default unsupported_profile state. Every number below is from one uninterrupted
     // series of fresh same-sweep X10A values. There is no settling limit, completed-test state or
     // refrigerant-charge judgement in this contract.
-    {
-        const logic::RefrigerantServiceSnapshot refrigerant_service = refrigerant_service_status();
-        if (c.fp_valid && refrigerant_service.coverage_evaluated) {
-            j += "\"refrigerant_service\":{\"kind\":\"observation\",\"state\":";
-            json_append_quoted(j, logic::refrigerant_service_state_name(refrigerant_service.state));
-            ufield(",\"continuous_s\":", refrigerant_service.continuous_s);
-            ufield(",\"samples\":", refrigerant_service.samples);
-            ufield(",\"source_generation\":", refrigerant_service.source_generation);
-            qfield(",\"mode\":", logic::refrigerant_service_mode_name(refrigerant_service.mode));
-            const bool has_blocker =
-                refrigerant_service.blocker != logic::RefrigerantServiceBlocker::None;
-            append_status_opt_quoted(
-                j, ",\"blocker\":", has_blocker,
-                has_blocker ? logic::refrigerant_service_blocker_name(refrigerant_service.blocker)
-                            : "");
-            bfield(",\"special_phases_known\":", refrigerant_service.special_phases_known);
-            // These false fields are part of the truth contract, not future promises: the bridge
-            // observes ordinary traffic and an EEV command.  It neither establishes a
-            // settled/full-load condition nor receives independent mechanical valve feedback.
-            j += ",\"load_proven\":false,\"eev_feedback\":false,\"limitations\":[";
-            static constexpr struct {
-                uint8_t     mask;
-                const char* item;
-            } kServiceLimits[] = {
-                {logic::RefrigerantServiceSpecialPhases, "\"special_phases_unavailable\""},
-                {logic::RefrigerantServiceTemperatures, "\"temperature_context_incomplete\""},
-                {logic::RefrigerantServicePressureSides, "\"pressure_sides_incomplete\""},
-                {logic::RefrigerantServiceOutdoorContext, "\"outdoor_context_incomplete\""},
-            };
-            bool service_limitation_separator = false;
-            for (const auto& lim : kServiceLimits) {
-                if (!(refrigerant_service.limitation_mask & lim.mask)) continue;
-                if (service_limitation_separator) j += ",";
-                j += lim.item;
-                service_limitation_separator = true;
-            }
-            struct ServiceMetricField {
-                const char*                             prefix;
-                logic::RefrigerantServiceMetricSnapshot logic::RefrigerantServiceSnapshot::*metric;
-                logic::RefrigerantServiceSource logic::RefrigerantServiceSources::*source;
-            };
-            static constexpr ServiceMetricField kServiceMetricFields[] = {
-                {"\"compressor_rps\":", &logic::RefrigerantServiceSnapshot::rps,
-                 &logic::RefrigerantServiceSources::rps},
-                {",\"discharge_c\":", &logic::RefrigerantServiceSnapshot::discharge,
-                 &logic::RefrigerantServiceSources::discharge},
-                {",\"eev_command_pls\":", &logic::RefrigerantServiceSnapshot::eev_command,
-                 &logic::RefrigerantServiceSources::eev_command},
-                {",\"high_pressure_bar\":", &logic::RefrigerantServiceSnapshot::high_pressure,
-                 &logic::RefrigerantServiceSources::high_pressure},
-                {",\"low_pressure_bar\":", &logic::RefrigerantServiceSnapshot::low_pressure,
-                 &logic::RefrigerantServiceSources::low_pressure},
-            };
-            j += "],\"metrics\":{";
-            for (const auto& field : kServiceMetricFields)
-                append_status_service_metric(j, field.prefix, refrigerant_service.*(field.metric));
-            j += "},\"metric_meta\":{";
-            for (const auto& field : kServiceMetricFields)
-                append_status_service_meta(j, field.prefix, refrigerant_service.*(field.metric),
-                                           refrigerant_service.sources.*(field.source));
-            j += "}},";
-        }
-    }
+    append_status_refrigerant_service(j, c);
     if (c.diagnostics_enabled &&
         ((diag_effective == DiagnosticsSource::X10a && c.fp_valid) ||
          (diag_effective == DiagnosticsSource::Modbus && modbus_diag_avail))) {
@@ -2035,11 +2046,11 @@ static esp_err_t h_status(httpd_req_t* req) {
 }
 
 struct ValuesSnapshot {
-    std::vector<CachedValue> x10a;
-    std::vector<uint8_t> x10a_label_ambiguous;
+    std::vector<CachedValue>               x10a;
+    std::vector<uint8_t>                   x10a_label_ambiguous;
     std::unique_ptr<logic::DwellReading[]> x10a_dwell;
-    std::vector<CachedValue> modbus;
-    bool modbus_live = false;
+    std::vector<CachedValue>               modbus;
+    bool                                   modbus_live = false;
 };
 
 // Copy every source before sending the first response byte. Besides giving the two wire surfaces
@@ -2086,7 +2097,7 @@ __attribute__((noinline)) static ValuesSnapshot take_values_snapshot() {
     if (mb_status().connected) {
         const size_t modbus_cap = mb_values_capacity();
         snapshot.modbus.resize(modbus_cap ? modbus_cap : 1);
-        bool live = false;
+        bool         live = false;
         const size_t n = mb_values_snapshot(snapshot.modbus.data(), snapshot.modbus.size(), live);
         snapshot.modbus.resize(n);
         snapshot.modbus_live = live;
@@ -2097,11 +2108,10 @@ __attribute__((noinline)) static ValuesSnapshot take_values_snapshot() {
 
 // Every number emitted by /values is non-negative. Format it into a fixed stack buffer so row
 // rendering remains allocation-free after the first HTTP chunk has been sent.
-template <typename JsonOut>
-static void append_json_uint(JsonOut& out, uint64_t value) {
-    char digits[20];  // UINT64_MAX has exactly 20 decimal digits
+template <typename JsonOut> static void append_json_uint(JsonOut& out, uint64_t value) {
+    char  digits[20]; // UINT64_MAX has exactly 20 decimal digits
     char* begin = digits + sizeof(digits);
-    char* p = begin;
+    char* p     = begin;
     do {
         *--p = static_cast<char>('0' + (value % 10));
         value /= 10;
@@ -2115,11 +2125,11 @@ static void append_json_uint(JsonOut& out, uint64_t value) {
 //
 // `reg` is the X10A register PAGE the row was decoded from, and it is what makes the browser's
 // held-over rule STRUCTURAL: logic/ou_stale.hpp's ou_page_holds_over() keys on the page (0x20/0x21
-// stop being refreshed while the compressor rests), and www/js/schematic.js must apply the same rule to the
-// rows it shows. Matching those rows by LABEL instead would be a second, drifting copy of the rule —
-// the catalog spells them ~50 different ways across the 43 profiles ("Outdoor air temp.",
-// "R1T-Outdoor air temp.", "Outdoor Air Temp (R1T)", …), so a pattern list would silently stop
-// covering a row the C++ test still gates.
+// stop being refreshed while the compressor rests), and www/js/schematic.js must apply the same
+// rule to the rows it shows. Matching those rows by LABEL instead would be a second, drifting copy
+// of the rule — the catalog spells them ~50 different ways across the 43 profiles ("Outdoor air
+// temp.", "R1T-Outdoor air temp.", "Outdoor Air Temp (R1T)", …), so a pattern list would silently
+// stop covering a row the C++ test still gates.
 template <typename JsonOut>
 static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
                                 const std::vector<uint8_t>&                   ambiguous,
@@ -2135,14 +2145,14 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
         append_status_opt_quoted(j, ",\"unit\":", true, v[i].unit);
         j += ",\"reg\":";
         append_json_uint(j, v[i].reg);
-        // A small audited set of catalog labels occurs on more than one register page. They are not duplicate
-        // measurements: for example, both the outdoor controller and the hydronic controller carry
-        // their own Error Code. Sending only one would hide a real fault; sending both under the
-        // same visible name made the dashboard look duplicated and also gave both accordions the
-        // same browser key. Reuse discovery.hpp's mechanically audited ambiguity ledger and the
-        // MQTT payload's existing page namespace, rather than maintaining another label list here.
-        // The marker is sparse (only ambiguous rows carry it), so ordinary /values frames do not
-        // pay a group-name payload cost for every reading.
+        // A small audited set of catalog labels occurs on more than one register page. They are not
+        // duplicate measurements: for example, both the outdoor controller and the hydronic
+        // controller carry their own Error Code. Sending only one would hide a real fault; sending
+        // both under the same visible name made the dashboard look duplicated and also gave both
+        // accordions the same browser key. Reuse discovery.hpp's mechanically audited ambiguity
+        // ledger and the MQTT payload's existing page namespace, rather than maintaining another
+        // label list here. The marker is sparse (only ambiguous rows carry it), so ordinary /values
+        // frames do not pay a group-name payload cost for every reading.
         if (i < ambiguous.size() && ambiguous[i]) {
             append_status_opt_quoted(j, ",\"x10a_group\":", true, group_for_page(v[i].reg));
         }
@@ -2172,8 +2182,9 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
         if (v[i].held_unknown) j += ",\"held_unknown\":true";
         // HOW LONG THIS STATE HAS STOOD (logic/state_dwell.hpp). Emitted only for the switched rows
         // the table tracks, so the ~65 measurement rows cost no bytes — the same rule `binary`,
-        // `held` and `concept` already follow. "OFF" answers what a flag is; for a flag that is most
-        // of the question, and for a temperature "time since the last change" is the poll period.
+        // `held` and `concept` already follow. "OFF" answers what a flag is; for a flag that is
+        // most of the question, and for a temperature "time since the last change" is the poll
+        // period.
         //
         // THREE fields rather than one, because the number alone is not the claim:
         //   dwell_s        seconds the current state has stood, as far as this board could tell
@@ -2185,9 +2196,9 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
         //
         // GATED ON THE ROW STATING A VALUE AT ALL, which is not the same question as `known` below.
         // The slot survives a row the sweep could not read — that is the point of it, it books the
-        // seconds as blind — but this row is then published with `"value":null`, and an age beside a
-        // value that is not there describes nothing. The browser renders such a row as "—", so the
-        // pair reads "— for 3 h 20 min": an age for a reading the device just refused to state,
+        // seconds as blind — but this row is then published with `"value":null`, and an age beside
+        // a value that is not there describes nothing. The browser renders such a row as "—", so
+        // the pair reads "— for 3 h 20 min": an age for a reading the device just refused to state,
         // which is ou_stale.hpp's inspector defect (a blanked pill restated one line below itself)
         // arriving in a new place. No value, no age — and the firmware decides that, so a consumer
         // that is not the browser cannot reach a different answer.
@@ -2206,14 +2217,13 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
         }
         // The row's CONCEPT — the structural id logic/homehub_map.hpp pairs the two independent
         // sources on (logic/history.hpp's trend vocabulary, resolved through the same
-        // trend_row_matches() the rings use). It is what lets the browser put a Modbus reading beside
-        // this one, and stand in for it when the X10A bus is silent, WITHOUT matching on the label —
-        // which would be both incomplete and wrong (the catalog spells one quantity many ways and
-        // reuses tags across quantities). Emitted only where a concept exists, so the many unpaired
-        // rows cost no bytes.
-        // `conv` is part of the key because the STATE pairings need it: six flags share the single
-        // byte 0x60/12 and differ only in which bit their converter masks, so without it the diverter
-        // and the circulation pump are one row.
+        // trend_row_matches() the rings use). It is what lets the browser put a Modbus reading
+        // beside this one, and stand in for it when the X10A bus is silent, WITHOUT matching on the
+        // label — which would be both incomplete and wrong (the catalog spells one quantity many
+        // ways and reuses tags across quantities). Emitted only where a concept exists, so the many
+        // unpaired rows cost no bytes. `conv` is part of the key because the STATE pairings need
+        // it: six flags share the single byte 0x60/12 and differ only in which bit their converter
+        // masks, so without it the diverter and the circulation pump are one row.
         if (const char* cid = logic::x10a_concept_for(v[i].reg, v[i].off, v[i].unit, v[i].conv))
             append_status_opt_quoted(j, ",\"concept\":", true, cid);
         j += "}";
@@ -2221,11 +2231,11 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
     j += "]";
 }
 
-// The HomeHub rows, from the OTHER stack's cache (hp_modbus.cpp). A separate array rather than mixed
-// into the one above, because they are a separate source with its own liveness: merging them would
-// make "is this reading current?" a per-row question the consumer cannot answer. Each row carries the
-// concept it pairs on, or none when the HomeHub has no X10A counterpart for it (the real power
-// measurement, the Smart-Grid mode) — those are simply Modbus-only readings.
+// The HomeHub rows, from the OTHER stack's cache (hp_modbus.cpp). A separate array rather than
+// mixed into the one above, because they are a separate source with its own liveness: merging them
+// would make "is this reading current?" a per-row question the consumer cannot answer. Each row
+// carries the concept it pairs on, or none when the HomeHub has no X10A counterpart for it (the
+// real power measurement, the Smart-Grid mode) — those are simply Modbus-only readings.
 template <typename JsonOut>
 static void append_modbus_values_array(JsonOut& j, const std::vector<CachedValue>& v) {
     j += "[";
@@ -2271,17 +2281,17 @@ static void append_modbus_values_array(JsonOut& j, const std::vector<CachedValue
 }
 
 // The two sources ride ONE response but stay two arrays, mirroring the two stacks behind them:
-// `values` is X10A, `modbus` is the HomeHub. `modbus` is emitted only for a snapshot proven live, so
-// a device without one sees exactly the payload it saw before this feature existed. The one shared
-// serializer keeps GET /values and MCP structuredContent byte-for-byte equivalent.
+// `values` is X10A, `modbus` is the HomeHub. `modbus` is emitted only for a snapshot proven live,
+// so a device without one sees exactly the payload it saw before this feature existed. The one
+// shared serializer keeps GET /values and MCP structuredContent byte-for-byte equivalent.
 template <typename JsonOut>
 static void append_values_json(JsonOut& j, const ValuesSnapshot& snapshot) {
     j += "{\"values\":";
     append_values_array(j, snapshot.x10a, snapshot.x10a_label_ambiguous, snapshot.x10a_dwell);
     // Emitted only while the link is CONNECTED, not merely enabled. That is a payload invariant
-    // worth having: if the `modbus` array is present, every row in it was read this cycle. Gating on
-    // `enabled` alone served the last good cache after the link dropped, and a consumer has no way
-    // to tell — the rows look identical. The browser is not the only consumer, so the guarantee
+    // worth having: if the `modbus` array is present, every row in it was read this cycle. Gating
+    // on `enabled` alone served the last good cache after the link dropped, and a consumer has no
+    // way to tell — the rows look identical. The browser is not the only consumer, so the guarantee
     // belongs here rather than in a check each client has to remember to make.
     //
     // mb_values_snapshot() tied the cache copy and the link generations into `modbus_live` before
@@ -2297,7 +2307,8 @@ static void append_values_json(JsonOut& j, const ValuesSnapshot& snapshot) {
 // /values is the UI's largest model-dependent response. Building the complete body in one string
 // made its contiguous allocation grow beyond the 15-16 KB block a healthy target commonly has.
 // MCP get_hp_values used to repeat that defect around a JSON-RPC envelope. Both now stage their
-// snapshots before the first byte and stream the same representation through this strict 1 KiB sink.
+// snapshots before the first byte and stream the same representation through this strict 1 KiB
+// sink.
 esp_err_t http_send_values_json(httpd_req_t* req, std::string_view prefix,
                                 std::string_view suffix) {
     // Leave the sole HTTP worker available for OTA progress.
@@ -2315,9 +2326,7 @@ esp_err_t http_send_values_json(httpd_req_t* req, std::string_view prefix,
                : ESP_FAIL;
 }
 
-static esp_err_t h_values(httpd_req_t* req) {
-    return http_send_values_json(req);
-}
+static esp_err_t h_values(httpd_req_t* req) { return http_send_values_json(req); }
 
 static bool models_active_requested(httpd_req_t* req) {
     const size_t n = httpd_req_get_url_query_len(req);
@@ -2338,9 +2347,10 @@ static esp_err_t h_active_model_values(httpd_req_t* req) {
     // The static /models catalog remains cheap and reachable, but ?active=1 snapshots Config and
     // builds a model-sized response. Do not admit that allocation after OTA TLS headroom passed.
     if (ota_download_active()) return network_tls_busy(req);
-    const Config c = config(); // allocate/snapshot before response headers; handle_all maps OOM to 503
-    bool fallback = false;
-    const def::Profile* profile = probe_catalog_profile(def::profiles, c.profile, fallback);
+    const Config c =
+        config(); // allocate/snapshot before response headers; handle_all maps OOM to 503
+    bool                fallback = false;
+    const def::Profile* profile  = probe_catalog_profile(def::profiles, c.profile, fallback);
 
     HttpJsonChunks j(HttpChunkEmitter{req});
     httpd_resp_set_type(req, "application/json");
@@ -2460,16 +2470,16 @@ static esp_err_t h_history(httpd_req_t* req) {
     if (def_) {
         while (t < logic::TREND_COUNT && &logic::TRENDS[t] != def_) t++;
     }
-    const int  mb_t            = modbus ? logic::homehub_history_index(id) : -1;
-    const bool native_modbus   = modbus && mb_active_profile() == ModbusProfile::Altherma4;
-    const uint16_t mb_offset = modbus && mb_t >= 0 ? logic::HOMEHUB_HISTORIES[mb_t].offset : 0;
+    const int      mb_t          = modbus ? logic::homehub_history_index(id) : -1;
+    const bool     native_modbus = modbus && mb_active_profile() == ModbusProfile::Altherma4;
+    const uint16_t mb_offset     = modbus && mb_t >= 0 ? logic::HOMEHUB_HISTORIES[mb_t].offset : 0;
     const def::HomeHubReg* mb_reg =
         modbus && mb_t >= 0
             ? (native_modbus ? def::altherma4_find(mb_offset) : def::homehub_find(mb_offset))
             : nullptr;
-    const int  env_t           = env3_source ? env3_history_index(id) : -1;
-    bool       env3_configured = false;
-    char       lbl[80] = {0}, unit[8] = {0};
+    const int env_t           = env3_source ? env3_history_index(id) : -1;
+    bool      env3_configured = false;
+    char      lbl[80] = {0}, unit[8] = {0};
     {
         const Config active_config = config();
         env3_configured = active_config.env3_enabled && env3_board_supported(active_config);
@@ -2486,9 +2496,9 @@ static esp_err_t h_history(httpd_req_t* req) {
     // Shared httpd-task-only scratch rather than stack: this handler runs on the httpd task, whose
     // stack overflowed in v1.0.12, and 576 + 580 bytes of locals is not worth the risk. Safe
     // because esp_http_server dispatches requests one at a time on that single task.
-    auto(&samples)[logic::HISTORY_SAMPLES]             = s_httpd_route_scratch.history.samples;
-    auto(&runs)[logic::HISTORY_MAX_RUNS][2]            = s_httpd_route_scratch.history.runs;
-    uint32_t                    history_snapshot_epoch = 0;
+    auto(&samples)[logic::HISTORY_SAMPLES]  = s_httpd_route_scratch.history.samples;
+    auto(&runs)[logic::HISTORY_MAX_RUNS][2] = s_httpd_route_scratch.history.runs;
+    uint32_t history_snapshot_epoch         = 0;
     // The newest-sample age and sample zero's bucket come back from the SAME critical section as
     // the samples (HIST-01/e). Asked for afterwards, each took the lock again, and a bucket commit
     // between the copy and the question shifted sample zero by one bucket under the old t0/b0.
@@ -2525,10 +2535,7 @@ static esp_err_t h_history(httpd_req_t* req) {
     const bool mqtt_source =
         !modbus && !env3_source && def_->kind == logic::TrendKind::CirculationState;
     j += "\",\"source\":\"";
-    j += modbus        ? "modbus"
-         : env3_source ? "env3"
-         : mqtt_source ? "mqtt"
-                       : "x10a";
+    j += modbus ? "modbus" : env3_source ? "env3" : mqtt_source ? "mqtt" : "x10a";
     // Bind the body to the lifetime captured with its samples, not a successor observed while
     // serializing it. The per-boot token also distinguishes equal epochs on different boots.
     j += "\",\"epoch\":";
@@ -2563,7 +2570,8 @@ static esp_err_t h_history(httpd_req_t* req) {
     const int64_t b0 = history_meta.oldest_bucket;
     if (b0 != logic::HISTORY_NO_BUCKET) {
         // Exact source alignment even before SNTP: all recorders derive this monotonic bucket from
-        // the same esp_timer clock, so a Modbus line cannot slide onto the neighbouring X10A sample.
+        // the same esp_timer clock, so a Modbus line cannot slide onto the neighbouring X10A
+        // sample.
         j += b0 < 0 ? ",\"boot_b0\":" : ",\"b0\":";
         append_json_int(j, b0);
     }
@@ -2688,35 +2696,35 @@ static esp_err_t h_coredump(httpd_req_t* req) {
         return httpd_resp_sendstr(req, "No reportable coredump found");
     }
 
-    size_t address = 0;
-    size_t size = 0;
-    esp_err_t err = esp_core_dump_image_get(&address, &size);
+    size_t    address = 0;
+    size_t    size    = 0;
+    esp_err_t err     = esp_core_dump_image_get(&address, &size);
     if (err == ESP_ERR_NOT_FOUND) {
         httpd_resp_set_status(req, "404 Not Found");
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_sendstr(req, "No coredump found");
     } else if (err != ESP_OK) {
-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to retrieve coredump metadata");
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Failed to retrieve coredump metadata");
     }
 
     const esp_partition_t* pt = esp_partition_find_first(
-        ESP_PARTITION_TYPE_DATA,
-        ESP_PARTITION_SUBTYPE_DATA_COREDUMP,
-        nullptr
-    );
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_COREDUMP, nullptr);
     if (!pt) {
-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Coredump partition not found");
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Coredump partition not found");
     }
 
     httpd_resp_set_type(req, "application/octet-stream");
     httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"coredump.bin\"");
 
-    char chunk[512];
+    char   chunk[512];
     size_t offset = 0;
     while (offset < size) {
         size_t to_read = (size - offset > sizeof(chunk)) ? sizeof(chunk) : (size - offset);
         if (esp_partition_read(pt, offset, chunk, to_read) != ESP_OK) {
-            // Abort chunked transfer by sending end-of-chunks with error status (though HTTP protocol allows just closing connection)
+            // Abort chunked transfer by sending end-of-chunks with error status (though HTTP
+            // protocol allows just closing connection)
             httpd_resp_send_chunk(req, nullptr, 0);
             return ESP_FAIL;
         }
@@ -2739,16 +2747,16 @@ static esp_err_t h_coredump_clear(httpd_req_t* req) {
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to erase coredump");
 }
 
-// POST /crash/dismiss — acknowledge + DELETE this boot's crash report: erase the core-dump image and
-// mark the cached CrashInfo dismissed (diag_crash_dismiss()), so /status.last_crash goes null, the
-// retained MQTT crash topic clears on the next heartbeat tick, and the UI banner is gone for good
-// rather than for one page view.
+// POST /crash/dismiss — acknowledge + DELETE this boot's crash report: erase the core-dump image
+// and mark the cached CrashInfo dismissed (diag_crash_dismiss()), so /status.last_crash goes null,
+// the retained MQTT crash topic clears on the next heartbeat tick, and the UI banner is gone for
+// good rather than for one page view.
 //
 // Separate from POST /coredump/clear rather than folded into it, because they answer different
-// questions: clearing frees the flash slot for the NEXT dump and deliberately leaves the fault reset
-// on record, while this says the crash itself has been dealt with. A fault reset carries no dump at
-// all in the common case (a stack overflow overruns the dump too), and there /coredump/clear changes
-// nothing the banner keys on.
+// questions: clearing frees the flash slot for the NEXT dump and deliberately leaves the fault
+// reset on record, while this says the crash itself has been dealt with. A fault reset carries no
+// dump at all in the common case (a stack overflow overruns the dump too), and there
+// /coredump/clear changes nothing the banner keys on.
 //
 // POST, unlike the GET it sits beside: this destroys the one piece of evidence a bug report needs
 // (docs/REPORTING.md), so it must not be reachable by a link, a prefetch or a crawler.
@@ -2818,8 +2826,6 @@ void http_register_status(httpd_handle_t s, HttpSurface surface) {
 // Captive-portal / SPA catch-all — registered LAST (after every specific route) so it only handles
 // unmatched GETs: a 302 to the portal in AP mode, the web UI in STA mode (see h_captive). This is
 // what makes an OS connectivity probe (routed here by captive_dns.cpp) open the setup portal.
-void http_register_captive(httpd_handle_t s) {
-    http_register(s, "/*", HTTP_GET, h_captive);
-}
+void http_register_captive(httpd_handle_t s) { http_register(s, "/*", HTTP_GET, h_captive); }
 
 } // namespace daik

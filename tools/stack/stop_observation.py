@@ -8,7 +8,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import struct
+import tempfile
 from functools import lru_cache
+from pathlib import Path
 
 from stop_observation_rules import SYMBOLS, UPDATED_LIMITS, PATHS, BODIES, HEADERS, CALLERS
 
@@ -369,7 +372,7 @@ def validate_dhw_trace_sources(sources, error):
     call = ('if(!discard_dhw_sample){auto*constdhw_trace='
             'slot.dhw_trace_forgotten.load(std::memory_order_acquire)?nullptr:&slot.dhw_trace;'
             'logic::dhw_loss_step_traced(slot.dhw_state,slot.P().dhw.pending,s,dhw_trace,now);}')
-    if producer.count(call) != 2:
+    if producer.count(call) != 1:
         raise error('stop observation DHW detail: producer-local forgotten-gated trace calls changed')
     if any(re.search(r'\b(?:logic::)?DhwLossTimeline\s+[A-Za-z_]\w*\s*(?:[;={]|\[)',
                      masked(sources[path]))
@@ -518,6 +521,260 @@ def validate_inlining(disassembly, error):
         leaf = disassembly[match.end():end]
         if re.search(r'\b(?:callx?[048]|j|jx)\s', leaf):
             raise error('stop observation suppression: bool load gained a call/tail-call or hidden lock')
+
+
+_PACKED_FUNCTION = re.compile(r'^\s*([0-9a-fA-F]+)\s+<(.+)>:\s*$')
+_PACKED_INSTRUCTION = re.compile(r'^\s*([0-9a-fA-F]+):\s+([0-9a-fA-F]+)(?:\s+(.*))?$')
+_PACKED_SECTION = re.compile(r'^Disassembly of section .+:$')
+_PACKED_ENTRY = re.compile(r'entry\s+a1,\s*(0x[0-9a-fA-F]+|[0-9]+)')
+_PACKED_WORD = re.compile(r'\.word\s+0x([0-9a-fA-F]{8})')
+_PACKED_MOVSP = re.compile(r'movsp\s+a1\s*,')
+
+# Exact reviewed stop_observation_store.cpp symbols whose .flash.text span can lose .xt.prop
+# instruction coverage in objdump -d -C after surrounding layout shifts. Each must decode
+# byte-for-byte via raw_body without movsp a1; only stop_observation_reset permits zero
+# alignment padding right after retw.n.
+PACKED_STOP_OBSERVATION = {
+    '_ZN4daik12_GLOBAL__N_1L7enqueueExRKNS_5logic24ObservationHourlyPayloadE$isra$0': (
+        '_ZN4daik12_GLOBAL__N_1L7enqueueExRKNS_5logic24ObservationHourlyPayloadE$isra$0', 't', 0x02, True, False),
+    'daik::(anonymous namespace)::close_open()': (
+        '_ZN4daik12_GLOBAL__N_1L10close_openEv', 't', 0x02, False, False),
+    'daik::(anonymous namespace)::expire_live(long long)': (
+        '_ZN4daik12_GLOBAL__N_1L11expire_liveEx', 't', 0x02, False, False),
+    'daik::stop_observation_suppressed()': (
+        '_ZN4daik27stop_observation_suppressedEv', 'T', 0x12, False, False),
+    'daik::(anonymous namespace)::apply_receipt()': (
+        '_ZN4daik12_GLOBAL__N_1L13apply_receiptEv', 't', 0x02, False, False),
+    '_ZN4daik12_GLOBAL__N_1L10read_entryEPFbtRxRyRNS_5logic24ObservationHourlyPayloadEERKNS3_21ObservationIndexEntryES5_$constprop$0': (
+        '_ZN4daik12_GLOBAL__N_1L10read_entryEPFbtRxRyRNS_5logic24ObservationHourlyPayloadEERKNS3_21ObservationIndexEntryES5_$constprop$0', 't', 0x02, False, False),
+    'daik::stop_observation_start(bool, unsigned long)': (
+        '_ZN4daik22stop_observation_startEbm', 'T', 0x12, False, False),
+    'daik::stop_observation_bind(unsigned long, unsigned long, unsigned long, unsigned long, bool)': (
+        '_ZN4daik21stop_observation_bindEmmmmb', 'T', 0x12, False, False),
+    'daik::stop_observation_set_diagnostics(bool, unsigned long)': (
+        '_ZN4daik32stop_observation_set_diagnosticsEbm', 'T', 0x12, False, False),
+    'daik::stop_observation_reset()': (
+        '_ZN4daik22stop_observation_resetEv', 'T', 0x12, False, True),
+    'daik::stop_observation_record(long long, bool, daik::logic::StopContextEvent const&)': (
+        '_ZN4daik23stop_observation_recordExbRKNS_5logic16StopContextEventE', 'T', 0x12, False, False),
+    'daik::stop_observation_seal()': (
+        '_ZN4daik21stop_observation_sealEv', 'T', 0x12, False, False),
+}
+
+
+def _packed_stop_code(data: bytes, nm_text: str, raw_name: str, nm_type: str,
+                      elf_info: int, address: int, error: type[Exception]) -> bytes:
+    rows = [line.split() for line in nm_text.splitlines()
+            if line.split() and line.split()[-1] == raw_name]
+    if (len(rows) != 1 or len(rows[0]) != 4 or rows[0][2] != nm_type
+            or not all(re.fullmatch(r'[0-9a-fA-F]+', v) for v in rows[0][:2])):
+        raise error(f'exactly one {nm_type} nm function is required')
+    actual_address, size = (int(v, 16) for v in rows[0][:2])
+    if actual_address != address or size < 4:
+        raise error('nm entry address/size disagrees with disassembly')
+
+    def bounded(offset: int, length: int) -> bytes:
+        if offset < 0 or length < 0 or offset + length > len(data):
+            raise error('truncated ELF range')
+        return data[offset:offset + length]
+
+    if len(data) < 52 or data[:7] != b'\x7fELF\x01\x01\x01':
+        raise error('ELF32 little-endian image is required')
+    header = struct.unpack('<16sHHIIIIIHHHHHH', bounded(0, 52))
+    if (header[1:4] != (2, 94, 1) or header[8] != 52 or header[11] != 40
+            or not header[12] or header[13] >= header[12]):
+        raise error('unsupported Xtensa executable ELF header')
+    sections = list(struct.iter_unpack('<IIIIIIIIII', bounded(header[6], 40 * header[12])))
+
+    def section_data(index: int, kind: int) -> bytes:
+        if index >= len(sections) or sections[index][1] != kind:
+            raise error('missing ELF symbol/string section')
+        sec = sections[index]
+        return bounded(sec[4], sec[5])
+
+    def zstr(table: bytes, offset: int) -> bytes:
+        if offset >= len(table) or (end := table.find(b'\0', offset)) < 0:
+            raise error('unterminated ELF name')
+        return table[offset:end]
+
+    section_names = section_data(header[13], 3)
+    symbols = []
+    for sec in sections:
+        if sec[1] != 2:
+            continue
+        if sec[9] != 16 or sec[5] % 16:
+            raise error('malformed ELF symbol table')
+        names = section_data(sec[6], 3)
+        for sym in struct.iter_unpack('<IIIBBH', bounded(sec[4], sec[5])):
+            if zstr(names, sym[0]) == raw_name.encode('ascii'):
+                symbols.append(sym)
+    if (len(symbols) != 1 or symbols[0][1:3] != (address, size)
+            or symbols[0][3] != elf_info or symbols[0][4] != 0
+            or symbols[0][5] >= len(sections)):
+        raise error('nm disagrees with the unique ELF function symbol')
+    sec = sections[symbols[0][5]]
+    if (sec[1] != 1 or (sec[2] & 6) != 6
+            or zstr(section_names, sec[0]) not in (b'.text', b'.flash.text', b'.iram0.text')
+            or address < sec[3] or address + size > sec[3] + sec[5]):
+        raise error('function escapes executable text section')
+    code = bounded(sec[4] + address - sec[3], size)
+    first = int.from_bytes(code[:3], 'little')
+    if (first & 0xfff) != 0x136 or (first >> 12) == 0:
+        raise error('first ELF bytes are not a non-empty Xtensa ENTRY opcode')
+    return code
+
+
+def restore_packed_stop_observation(disassembly: str, data: bytes, elf, objdump: str,
+                                    tool_output, raw_body, error: type[Exception]) -> str:
+    """Raw-decode every present reviewed stop-observation body from exact ELF bounds."""
+    lines = disassembly.splitlines(keepends=True)
+    blocks = []
+    seen = set()
+    for start, line in enumerate(lines):
+        header = _PACKED_FUNCTION.match(line)
+        if not header or header.group(2) not in PACKED_STOP_OBSERVATION:
+            continue
+        name = header.group(2)
+        if name in seen:
+            raise error(f'packed stop_observation {name}: duplicate application function')
+        seen.add(name)
+        end = next((index for index in range(start + 1, len(lines))
+                    if _PACKED_FUNCTION.match(lines[index]) or _PACKED_SECTION.match(lines[index])),
+                   len(lines))
+        blocks.append((start, end, name, int(header.group(1), 16)))
+    if not blocks:
+        return disassembly
+    targets: dict[int, set[str]] = {}
+    for line in lines:
+        if (target := _PACKED_FUNCTION.match(line)):
+            targets.setdefault(int(target.group(1), 16), set()).add(target.group(2))
+    if not objdump.endswith('objdump'):
+        raise error('packed stop_observation: cannot bind nm to objdump')
+    nm_text = tool_output([objdump[:-len('objdump')] + 'nm', '-n', '-S', '--defined-only', str(elf)])
+    replacements = []
+    with tempfile.TemporaryDirectory(prefix='daikin-stack-packed-stop-') as temporary:
+        for number, (start, end, name, address) in enumerate(blocks):
+            raw_name, nm_type, elf_info, allow_j_align, allow_retw = PACKED_STOP_OBSERVATION[name]
+            try:
+                first = next((_PACKED_INSTRUCTION.match(line) for line in lines[start + 1:end]
+                              if re.match(r'^\s*[0-9a-fA-F]+:', line)), None)
+                if first is None or int(first.group(1), 16) != address:
+                    raise error('first instruction is not at exact function entry')
+                code = _packed_stop_code(data, nm_text, raw_name, nm_type, elf_info, address, error)
+                mnemonic = (first.group(3) or '').strip()
+                if len(first.group(2)) == 8 and (not mnemonic or _PACKED_WORD.fullmatch(mnemonic)):
+                    word = int(first.group(2), 16)
+                    if (word != int.from_bytes(code[:4], 'little')
+                            or (mnemonic and word != int(_PACKED_WORD.fullmatch(mnemonic).group(1), 16))):
+                        raise error('packed first word disagrees with ELF bytes')
+                else:
+                    entry = _PACKED_ENTRY.fullmatch(mnemonic)
+                    frame = (int.from_bytes(code[:3], 'little') >> 12) * 8
+                    if (len(first.group(2)) != 6 or entry is None or int(entry.group(1), 0) != frame
+                            or int(first.group(2), 16) not in
+                            (int.from_bytes(code[:3], 'little'), int.from_bytes(code[:3], 'big'))):
+                        raise error('wrong first prologue before raw body decoding')
+                if end < len(lines) and (following := _PACKED_FUNCTION.match(lines[end])):
+                    if int(following.group(1), 16) < address + len(code):
+                        raise error('nested symbol overlaps the complete function')
+                raw_file = Path(temporary) / f'stop-{number}.raw'
+                raw_file.write_bytes(code)
+                decoded = tool_output([objdump, '-D', '-b', 'binary', '-m', 'xtensa',
+                                       f'--adjust-vma=0x{address:x}', str(raw_file)])
+                replacement = raw_body(
+                    decoded, address, code,
+                    allow_alignment=allow_j_align, allow_retw_alignment=allow_retw)
+                first_line, newline, body = replacement.partition('\n')
+                if first_line != f'{address:08x} <daik::hp_detect_run()>:' or not newline:
+                    raise error('raw body decoder returned unexpected identity')
+                if any(_PACKED_MOVSP.match((inst.group(3) or '').strip())
+                       for line in body.splitlines() if (inst := _PACKED_INSTRUCTION.match(line))):
+                    raise error('unreviewed dynamic stack adjustment (movsp a1)')
+
+                def resolve(match: re.Match[str]) -> str:
+                    target = int(match.group(2), 16)
+                    if address <= target < address + len(code):
+                        return match.group(0)
+                    names = targets.get(target, set())
+                    if len(names) != 1:
+                        return match.group(0)
+                    return match.group(1) + f'{target:x}' + ' <' + next(iter(names)) + '>'
+
+                body = re.sub(
+                    r'((?:call[0-9]+|j)\s+)((?:0x)?[0-9a-f]+)(?:\s+<[^\n]*>)?', resolve, body)
+                replacements.append((start, end, f'{address:08x} <{name}>:\n' + body))
+            except error as exc:
+                raise error(f'packed stop_observation {name}: {exc}') from exc
+    for start, end, replacement in reversed(replacements):
+        lines[start:end] = [replacement]
+    return ''.join(lines)
+
+
+def packed_self_test(error: type[Exception], raw_body) -> int:
+    address = 0x42002000
+    objdump = 'xtensa-esp32s3-elf-objdump'
+    elf = Path('fixture.elf')
+    code = bytes.fromhex('3661001df00000001df0')
+    reset_name = 'daik::stop_observation_reset()'
+    raw_name, nm_type, elf_info, allow_j_align, allow_retw = PACKED_STOP_OBSERVATION[reset_name]
+    assert allow_retw is True and allow_j_align is False
+    names = b'\0.flash.text\0.symtab\0.strtab\0.shstrtab\0'
+    strings = b'\0' + raw_name.encode('ascii') + b'\0'
+    data = bytearray(52)
+
+    def append(value: bytes) -> int:
+        offset = len(data)
+        data.extend(value)
+        return offset
+
+    code_off = append(code)
+    str_off = append(strings)
+    shstr_off = append(names)
+    sym_off = append(bytes(16) + struct.pack('<IIIBBH', 1, address, len(code), elf_info, 0, 1))
+    secs = [
+        (0,) * 10,
+        (names.index(b'.flash.text'), 1, 6, address, code_off, len(code), 0, 0, 1, 0),
+        (names.index(b'.symtab'), 2, 0, 0, sym_off, 32, 3, 1, 4, 16),
+        (names.index(b'.strtab'), 3, 0, 0, str_off, len(strings), 0, 0, 1, 0),
+        (names.index(b'.shstrtab'), 3, 0, 0, shstr_off, len(names), 0, 0, 1, 0),
+    ]
+    sec_off = append(b''.join(struct.pack('<IIIIIIIIII', *s) for s in secs))
+    data[:52] = struct.pack('<16sHHIIIIIHHHHHH', b'\x7fELF\x01\x01\x01' + bytes(9), 2, 94, 1,
+                            address, 0, sec_off, 0, 52, 0, 0, 40, len(secs), 4)
+    word = int.from_bytes(code[:4], 'little')
+    standard = f'{address:08x} <{reset_name}>:\n{address:x}: {word:08x}\n'
+    nm_text = f'{address:08x} {len(code):08x} {nm_type} {raw_name}\n'
+    decoded = (
+        f'Disassembly of section .data:\n{address:08x} <.data>:\n'
+        f'{address:x}: 366100 entry a1, 48\n'
+        f'{address + 3:x}: 1df0 retw.n\n'
+        f'{address + 5:x}: 000000 ill\n'
+        f'{address + 8:x}: 1df0 retw.n\n'
+    )
+
+    def tool(args: list[str]) -> str:
+        return nm_text if 'nm' in args[0] else decoded
+
+    restored = restore_packed_stop_observation(
+        standard, bytes(data), elf, objdump, tool, raw_body, error)
+    assert f'{address + 3:x}: 1df0 retw.n' in restored
+    controls = 1
+    try:
+        raw_body(decoded, address, code, allow_alignment=True)
+    except error:
+        controls += 1
+    else:
+        raise AssertionError('allow_alignment accepted zero alignment after retw.n')
+    try:
+        restore_packed_stop_observation(
+            standard, bytes(data), elf, objdump,
+            lambda args: nm_text.replace(f' {nm_type} ', ' t ') if 'nm' in args[0] else decoded,
+            raw_body, error)
+    except error:
+        controls += 1
+    else:
+        raise AssertionError('accepted wrong nm binding type')
+    return controls
 
 
 def self_test(budgets, sources, error):

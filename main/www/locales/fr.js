@@ -1,4 +1,4 @@
-// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
+// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -366,6 +366,12 @@ I18N.fr = localeValues([
   /* service.metric.eev */ "Commande de vanne de détente",
   /* service.metric.hp */ "Haute pression",
   /* service.metric.lp */ "Basse pression",
+  /* service.diffs.title */ "Écarts de température (estimés)",
+  /* service.diffs.note */ "Écarts pression-saturation d’un même balayage issus des paires du catalogue. L’emplacement des sondes n’est pas vérifié individuellement ; les valeurs négatives restent visibles. Aucune plage normale ni diagnostic de charge.",
+  /* service.metric.sat_water */ "Sat. − départ eau (est.)",
+  /* service.metric.sat_liq */ "Sat. − liquide intérieur (R3T)",
+  /* service.metric.suc_low_sat */ "Aspiration − sat. basse pression (est.)",
+  /* service.metric.disch_high_sat */ "Refoulement − sat. haute pression",
   /* check.hydronic.agree_labels */ "Pompe seule R1T−R4T|Pompe seule R2T−R1T|État de concordance|Limites de concordance",
   /* check.hydronic.agree_reasons */ "Débit sous 5,0 l/min|Compresseur en marche|Appoint actif ou ambigu|Vanne 3 voies changée|Températures non stationnaires",
   /* check.hydronic.agree_limits */ "R2T indisponible|Voie ECS incluse",
@@ -986,6 +992,21 @@ I18N.fr = localeValues([
   /* wf.src.x10a_inv */ "Onduleur · comp. seul",
   /* wf.foot.base */ "24 h chauffage & ECS · eau pure · estimation.",
   /* wf.foot.gas */ "24 h chauffage & ECS · eau pure · chaudière gaz condensation 88 %, hors abonnements · estimation.",
+  /* wf.routes.title */ "Répartition",
+  /* wf.route.space */ "Chauffage",
+  /* wf.route.dhw */ "Eau chaude",
+  /* wf.route.defrost */ "Dégivrage",
+  /* wf.route.idle */ "Arrêt",
+  /* wf.route.idle_unknown */ (d) => `${d} · non mesuré (inv.)`,
+  /* wf.route.idle_note */ "Le capteur onduleur ne mesure ni la veille, ni la pompe ni les appoints lorsque le compresseur est arrêté.",
+  /* wf.lift.title */ "Écart T° & Carnot",
+  /* wf.lift.air */ "Air",
+  /* wf.lift.brine */ "Saumure",
+  /* wf.lift.mean */ "Écart moyen",
+  /* wf.lift.carnot_raw */ "Carnot idéal (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Carnot Éch. (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "L’indice de Carnot est une référence physique d’écart thermique, pas une note universelle.",
   /* wf.gas.row */ "Comparaison gaz",
   /* wf.gas.title */ "Tarifs gaz",
   /* wf.not_configured */ "Aucun tarif",

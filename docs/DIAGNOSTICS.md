@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: e44db8c998995ea6e84fdb524cf3843d82adcb5bff173d364fe1045d3c0b89dd -->
+<!-- user-docs-contract: 5a68d5dce464721d72e21de188148709c46f49d050334c4dd547043429d13104 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -333,20 +333,26 @@ Duration and min/mean/max describe **one uninterrupted window**. The permitted p
 profile pages and transport timeout; there is no universal three-second/twenty-minute service rule.
 Source-generation changes also reset continuity.
 
-When window data exists, the expanded panel groups the five metrics along the four physical
+When window data exists, the expanded panel groups the five base metrics along the four physical
 circuit stages (**1. Compressor**, **2. High-pressure side**, **3. Expansion valve**, and
-**4. Low-pressure side**) with each stage's mean and min/max range. A pressure input that was
-unreadable during part of the window can have fewer readings than the total number of sweeps;
-inline badges call out differing or zero counts, unselected profile inputs stay labelled **No
-selected input**, and the full per-metric counts sit inside the collapsible **Reading counts &
-limits** section. These counts describe the sample population, not time coverage, and the range
-stays unavailable when zero readings qualified. The X10A input shown in the API is the profile's
-selected source, which can be unreadable and needs independent physical validation.
+**4. Low-pressure side**) with each stage's mean and min/max range. When the detected profile
+qualifies at least one derived pair (supported refrigerant correlation plus unique catalog
+coordinates for both operands), an additional **Temperature differences (estimated)** section lists
+the available signed `K` differences (`Sat. − leaving water (est.)`, `Sat. − indoor liquid (R3T)`,
+`Suction − low-side sat. (est.)`, `Discharge − high-side sat.`). Negative differences remain
+visible and are never clamped to zero; missing derived pairs never block recording. A pressure or
+temperature input that was unreadable during part of the window can have fewer readings than the
+total number of sweeps; inline badges call out differing or zero counts, unselected profile inputs
+stay labelled **No selected input**, and the full per-metric counts sit inside the collapsible
+**Reading counts & limits** section. These counts describe the sample population, not time coverage,
+and the range stays unavailable when zero readings qualified. The X10A input shown in the API is
+the profile's selected source, which can be unreadable and needs independent physical validation.
 
-**Important limit:** It assigns no normal range, refrigerant-charge verdict, full-load state or
-settling claim. EEV pulses are a controller command, not proof of mechanical valve movement.
-A controlled refrigerant test still requires the exact model's service procedure and suitable
-instruments.
+**Important limit:** It assigns no normal range, superheat/subcooling target, refrigerant-charge
+verdict, full-load state or settling claim. Saturation temperatures use the profile's `conv 405`
+correlation and sensor locations on individual units are not separately verified. EEV pulses are a
+controller command, not proof of mechanical valve movement. A controlled refrigerant test still
+requires the exact model's service procedure and suitable instruments.
 
 **Evidence and limits:** [Refrigerant circuit observation](DIAGNOSTIC_EVIDENCE.md#refrigerant-service-observation)
 
@@ -388,6 +394,21 @@ collected history.
 On **X10A**, electrical input comes either from X10A CT current sensors (`0x63/14–16`, `0.5 A` steps
 assuming `~230 V`, whole-unit scope) or, when unavailable or latched unwired, X10A inverter primary
 current (`0x21/0`, assuming `~230 V`, compressor-only scope gated by fresh compressor speed).
+When using inverter primary current (`x10a_inv`), standstill intervals with the compressor off do
+not fabricate `0 W` electrical energy or count toward observed coverage; they are tracked separately
+as unmeasured standstill time so standstill draw remains honestly unknown (`null`). Whole-unit CT
+clamps and HomeHub Modbus include standstill draw in the `idle` breakdown while keeping passive
+pump-only residual heat out of heat-pump thermal production.
+
+The expanded panel also splits 24-hour totals into **Space heating**, **Hot water (DHW)**,
+**Defrost** (including signed heat withdrawal from the water circuit), and **Standstill**, and —
+when the active model provides a fresh, unambiguous outdoor-air or geothermal brine temperature and
+at least 2 hours (`7200 s`) and `1.0 kWh` of positive heating/DHW production are observed — shows
+mean **temperature lift** ($\Delta T_{\text{lift}} = T_{\text{LWT}} - T_{\text{src}}$) beside two
+energy-weighted **Carnot comparison indices**: ideal (`0 K / 0 K`) and heat-exchanger adjusted
+(`+2 K` sink, `−5 K` air or `−3 K` brine source proxy). Carnot indices are physical lift
+references, not universal good/poor ratings.
+
 On **HomeHub (`EKRHH`) Modbus**, the firmware pairs plate-heat-exchanger leaving/return
 temperatures (`LWT PHE 40 − RWT 42`) and water flow (`49` `/100`) with Input `51` electrical power
 (whose measurement boundary and heater inclusion are left unspecified in Daikin's EKRHH guide),

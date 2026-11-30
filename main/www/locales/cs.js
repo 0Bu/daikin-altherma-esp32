@@ -1,4 +1,4 @@
-// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
+// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -366,6 +366,12 @@ I18N.cs = localeValues([
   /* service.metric.eev */ "Povel expanzního ventilu",
   /* service.metric.hp */ "Vysoký tlak",
   /* service.metric.lp */ "Nízký tlak",
+  /* service.diffs.title */ "Teplotní rozdíly (odhad)",
+  /* service.diffs.note */ "Rozdíly tlak-nasycení z jednoho čtecího cyklu podle katalogových dvojic. Umístění čidel není jednotlivě ověřeno; záporné hodnoty zůstávají viditelné. Bez běžného rozmezí a hodnocení náplně.",
+  /* service.metric.sat_water */ "Nas. − výstupní voda (odhad)",
+  /* service.metric.sat_liq */ "Nas. − vnitřní kapalina (R3T)",
+  /* service.metric.suc_low_sat */ "Sání − nas. nízkého tlaku (odhad)",
+  /* service.metric.disch_high_sat */ "Výtlak − nas. vysokého tlaku",
   /* check.hydronic.agree_labels */ "Jen čerpadlo R1T−R4T|Jen čerpadlo R2T−R1T|Stav shody|Omezení shody",
   /* check.hydronic.agree_reasons */ "Průtok pod 5,0 l/min|Kompresor běží|Ohřívač aktivní nebo nejasný|3cestný ventil přepnut|Teploty nejsou ustálené",
   /* check.hydronic.agree_limits */ "R2T nedostupné|Včetně okruhu TUV",
@@ -986,6 +992,21 @@ I18N.cs = localeValues([
   /* wf.src.x10a_inv */ "Invertor · jen kompresor",
   /* wf.foot.base */ "24 h vytápění a TUV · čistá voda · odhad.",
   /* wf.foot.gas */ "24 h vytápění a TUV · čistá voda · plyn 88 % kondenzační kotel bez paušálů · odhad.",
+  /* wf.routes.title */ "Rozdělení",
+  /* wf.route.space */ "Vytápění",
+  /* wf.route.dhw */ "Teplá voda",
+  /* wf.route.defrost */ "Odtávání",
+  /* wf.route.idle */ "Klidový stav",
+  /* wf.route.idle_unknown */ (d) => `${d} · neměřeno (inv.)`,
+  /* wf.route.idle_note */ "Snímač měniče neměří klidový odběr, čerpadlo ani elektrokotel při vypnutém kompresoru.",
+  /* wf.lift.title */ "Teplotní zdvih a Carnot",
+  /* wf.lift.air */ "Vzduch",
+  /* wf.lift.brine */ "Solanka",
+  /* wf.lift.mean */ "Průměrný zdvih",
+  /* wf.lift.carnot_raw */ "Ideální Carnot (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Carnot vým. (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Carnotův index je fyzikální srovnání teplotního zdvihu, nikoli univerzální hodnocení.",
   /* wf.gas.row */ "Porovnání s plynem",
   /* wf.gas.title */ "Tarify plynu",
   /* wf.not_configured */ "Bez tarifů",

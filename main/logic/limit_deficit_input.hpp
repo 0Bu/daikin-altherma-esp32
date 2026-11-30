@@ -119,14 +119,9 @@ inline Layout resolve_layout(const char* id, const ProfileView& view) {
 
 inline uint16_t capabilities(const Layout& p) {
     uint16_t m = 0;
-    if (has(p, Input::DropDischarge)) m |= ld::limiter_mask(ld::LimiterChannel::DropDischarge);
-    if (has(p, Input::DropInvCurrent)) m |= ld::limiter_mask(ld::LimiterChannel::DropInvCurrent);
-    if (has(p, Input::DropHp)) m |= ld::limiter_mask(ld::LimiterChannel::DropHp);
-    if (has(p, Input::DropLp)) m |= ld::limiter_mask(ld::LimiterChannel::DropLp);
-    if (has(p, Input::DropFin)) m |= ld::limiter_mask(ld::LimiterChannel::DropFin);
-    if (has(p, Input::DropOther)) m |= ld::limiter_mask(ld::LimiterChannel::DropOther);
-    if (has(p, Input::SilentMode)) m |= ld::limiter_mask(ld::LimiterChannel::SilentMode);
-    if (has(p, Input::LowNoise)) m |= ld::limiter_mask(ld::LimiterChannel::LowNoise);
+    for (size_t k = 0; k < 8; ++k) {
+        if (has(p, static_cast<Input>(size_t(Input::DropDischarge) + k))) m |= uint16_t(1u << k);
+    }
     if (has(p, Input::PowerLimit1) || has(p, Input::PowerLimit2) || has(p, Input::PowerLimit3) ||
         has(p, Input::PowerLimit4))
         m |= ld::limiter_mask(ld::LimiterChannel::PowerLimit);
@@ -300,14 +295,8 @@ inline Snapshot collect(const Plan& p, const Row* rows, size_t count, const Swee
     };
     const auto bit = [&](Input input) { return binary(row(input)); };
 
-    s.limiter[size_t(ld::LimiterChannel::DropDischarge)]  = bit(Input::DropDischarge);
-    s.limiter[size_t(ld::LimiterChannel::DropInvCurrent)] = bit(Input::DropInvCurrent);
-    s.limiter[size_t(ld::LimiterChannel::DropHp)]         = bit(Input::DropHp);
-    s.limiter[size_t(ld::LimiterChannel::DropLp)]         = bit(Input::DropLp);
-    s.limiter[size_t(ld::LimiterChannel::DropFin)]        = bit(Input::DropFin);
-    s.limiter[size_t(ld::LimiterChannel::DropOther)]      = bit(Input::DropOther);
-    s.limiter[size_t(ld::LimiterChannel::SilentMode)]     = bit(Input::SilentMode);
-    s.limiter[size_t(ld::LimiterChannel::LowNoise)]       = bit(Input::LowNoise);
+    for (size_t k = 0; k < 8; ++k)
+        s.limiter[k] = bit(static_cast<Input>(size_t(Input::DropDischarge) + k));
 
     bool any_pl_supported = false;
     bool any_pl_on        = false;

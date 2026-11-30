@@ -1,4 +1,4 @@
-// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
+// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -366,6 +366,12 @@ I18N.sv = localeValues([
   /* service.metric.eev */ "Expansionsventilkommando",
   /* service.metric.hp */ "Högtryck",
   /* service.metric.lp */ "Lågtryck",
+  /* service.diffs.title */ "Temperaturskillnader (uppskattade)",
+  /* service.diffs.note */ "Tryck-mättnadsskillnader från katalogpar i samma avläsning. Givarplaceringar är inte enskilt verifierade; negativa värden visas fortfarande. Inget normalintervall eller köldmediebedömning.",
+  /* service.metric.sat_water */ "Mättn. − framledning (uppsk.)",
+  /* service.metric.sat_liq */ "Mättn. − vätska inne (R3T)",
+  /* service.metric.suc_low_sat */ "Sug − lågtrycksmättn. (uppsk.)",
+  /* service.metric.disch_high_sat */ "Hetgas − högtrycksmättn.",
   /* check.hydronic.agree_labels */ "Endast pump R1T−R4T|Endast pump R2T−R1T|Överensstämmelse|Begränsningar",
   /* check.hydronic.agree_reasons */ "Flöde under 5,0 l/min|Kompressor igång|Värmare aktiv eller oklar|3-vägsventil ändrad|Temperaturer ej stabila",
   /* check.hydronic.agree_limits */ "R2T ej tillgänglig|VV-väg inkluderad",
@@ -986,6 +992,21 @@ I18N.sv = localeValues([
   /* wf.src.x10a_inv */ "Inverter · endast kompr.",
   /* wf.foot.base */ "24 h värme & varmvatten · rent vatten · uppskattning.",
   /* wf.foot.gas */ "24 h värme & varmvatten · rent vatten · gaskondenserande 88 %, utan fasta avgifter · uppskattning.",
+  /* wf.routes.title */ "Fördelning",
+  /* wf.route.space */ "Uppvärmning",
+  /* wf.route.dhw */ "Varmvatten",
+  /* wf.route.defrost */ "Avfrostning",
+  /* wf.route.idle */ "Stillestånd",
+  /* wf.route.idle_unknown */ (d) => `${d} · omätt (inv.)`,
+  /* wf.route.idle_note */ "Invertersensorn mäter inte standby-, pump- eller värmareffekt när kompressorn är av.",
+  /* wf.lift.title */ "Temperaturlyft & Carnot",
+  /* wf.lift.air */ "Luft",
+  /* wf.lift.brine */ "Köldbärare",
+  /* wf.lift.mean */ "Medellyft",
+  /* wf.lift.carnot_raw */ "Idealt Carnot (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `VVX Carnot (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Carnotindex är en fysisk referens för temperaturlyft, inte ett allmänt betyg.",
   /* wf.gas.row */ "Gasjämförelse",
   /* wf.gas.title */ "Gastariffer",
   /* wf.not_configured */ "Inga tariffer",

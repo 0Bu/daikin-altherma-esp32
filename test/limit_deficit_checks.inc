@@ -416,6 +416,29 @@ static void test_limit_deficit_inputs() {
         li::collect(plan3, vals3.data(), vals3.size(), li::Sweep{plan3.binding, true, true, true});
     CHECK(snap.sample.limiter[size_t(ld::LimiterChannel::PowerLimit)] == ld::Bit::Off);
     CHECK(snap.sample.power_limit_steps_mask == 0x00u);
+
+    // Boundary rejections & invalid inputs: mismatched sweep, null rows, negative/out-of-range
+    // temperatures, non-heating operation mode, and empty/invalid bit values.
+    CHECK(!li::accepts(plan3, li::Sweep{li::Binding{99, 22, 1, 0, 3}, true, true, true}));
+    CHECK(!li::accepts(plan3, li::Sweep{plan3.binding, false, true, true}));
+    CHECK(
+        !li::collect(plan3, vals3.data(), vals3.size(), li::Sweep{plan3.binding, true, true, false})
+             .admitted);
+    snap = li::collect(plan3, static_cast<const Row*>(nullptr), 0,
+                       li::Sweep{plan3.binding, true, true, true});
+    CHECK(snap.admitted && !snap.sample.space_heating_confirmed);
+    vals3[2].value = "Cooling";
+    vals3[4].value = "-5.0";
+    vals3[5].value = "250.0"; // > 200.0 C temp limit -> rejected
+    vals3[6].value = "0";     // Off bit
+    vals3[7].value = "x";     // Invalid bit -> Unknown
+    snap =
+        li::collect(plan3, vals3.data(), vals3.size(), li::Sweep{plan3.binding, true, true, true});
+    CHECK(snap.admitted);
+    CHECK(!snap.sample.space_heating_confirmed);
+    CHECK(snap.sample.target_tenths == 0);
+    CHECK(snap.sample.limiter[0] == ld::Bit::Off);
+    CHECK(snap.sample.limiter[1] == ld::Bit::Unknown);
 }
 
 static void test_limit_deficit_hourly_and_payload() {

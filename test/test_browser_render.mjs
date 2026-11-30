@@ -1924,13 +1924,21 @@ async function assertPlantDiagnosis(page, context) {
         discharge_c: { min: 46.5, mean: 60.5, max: 81.4 },
         eev_command_pls: { min: 200, mean: 230.5, max: 250 },
         high_pressure_bar: { min: 7.3, mean: 14.6, max: 21.9 },
-        low_pressure_bar: { min: 3.2, mean: 4.1, max: 5 } },
+        low_pressure_bar: { min: 3.2, mean: 4.1, max: 5 },
+        sat_to_water_gap_k: { min: -3.5, mean: -1.2, max: 1.5 },
+        sat_minus_liquid_k: { min: -2, mean: 0.5, max: 3 },
+        suction_minus_low_sat_k: { min: 2.1, mean: 4.5, max: 6.8 },
+        discharge_minus_high_sat_k: { min: 15, mean: 21.4, max: 28.1 } },
       metric_meta: {
         compressor_rps: { samples: 4, source: { kind: 'x10a', reg: 48, offset: 0, conv: 152 } },
         discharge_c: { samples: 4, source: { kind: 'x10a', reg: 32, offset: 4, conv: 105 } },
         eev_command_pls: { samples: 4, source: { kind: 'x10a', reg: 48, offset: 3, conv: 151 } },
         high_pressure_bar: { samples: 2, source: { kind: 'x10a', reg: 98, offset: 15, conv: 105 } },
-        low_pressure_bar: { samples: 4, source: { kind: 'x10a', reg: 32, offset: 14, conv: 105 } }
+        low_pressure_bar: { samples: 4, source: { kind: 'x10a', reg: 32, offset: 14, conv: 105 } },
+        sat_to_water_gap_k: { samples: 4, source: { kind: 'x10a_pair', a: { reg: 98, offset: 15, conv: 405 }, b: { reg: 97, offset: 2, conv: 105 } } },
+        sat_minus_liquid_k: { samples: 3, source: { kind: 'x10a_pair', a: { reg: 98, offset: 15, conv: 405 }, b: { reg: 97, offset: 6, conv: 105 } } },
+        suction_minus_low_sat_k: { samples: 4, source: { kind: 'x10a_pair', a: { reg: 32, offset: 6, conv: 105 }, b: { reg: 32, offset: 14, conv: 405 } } },
+        discharge_minus_high_sat_k: { samples: 4, source: { kind: 'x10a_pair', a: { reg: 32, offset: 4, conv: 105 }, b: { reg: 98, offset: 15, conv: 405 } } }
       }
     };
     S.status.health = {
@@ -2131,7 +2139,8 @@ async function assertPlantDiagnosis(page, context) {
           const rowVal = item?.querySelector('.vrow-val')?.innerText?.trim() || "";
           const flowBoxes = [...(wrap?.querySelectorAll('.ref-flow .ref-flow-box') || [])];
           const stages = [...(wrap?.querySelectorAll('.ref-stages > .ref-stage') || [])];
-          const badges = [...(wrap?.querySelectorAll('.ref-badge') || [])].map(el => el.innerText.trim());
+          const stageBadges = [...(wrap?.querySelectorAll('.ref-stages .ref-badge') || [])].map(el => el.innerText.trim());
+          const diffBadges = [...(wrap?.querySelectorAll('.ref-diffs .ref-badge') || [])].map(el => el.innerText.trim());
           const details = wrap?.querySelector('details[data-ref-disclosure="limits"]');
           return {
             hasWrap: !!wrap,
@@ -2144,7 +2153,8 @@ async function assertPlantDiagnosis(page, context) {
             hasPair: !!wrap?.querySelector('.ref-stage .ref-pair'),
             eevNote: wrap?.querySelector('.ref-metric-note')?.innerText?.includes(t('service.eev.note')) === true,
             lowDim: stages[3]?.classList.contains('dim') === true,
-            badges,
+            stageBadges,
+            diffBadges,
             hasBanner: !!wrap?.querySelector('.ref-banner'),
             hasFoot: wrap?.querySelector('.wf-foot')?.innerText?.includes(t('service.common')) === true,
             hasDetails: !!details,
@@ -2160,8 +2170,11 @@ async function assertPlantDiagnosis(page, context) {
         assert.equal(refState.hasPair, true, `${context}/${block.id}: stage 2 pairs discharge + high pressure`);
         assert.equal(refState.eevNote, true, `${context}/${block.id}: stage 3 shows command-only note`);
         assert.equal(refState.lowDim, false, `${context}/${block.id}: populated low pressure is not dimmed`);
-        assert.deepEqual(refState.badges, [await page.evaluate("t('service.metric.samples', 2)")],
-          `${context}/${block.id}: inline sample badge appears only for mismatching count`);
+        assert.deepEqual(refState.stageBadges, [await page.evaluate("t('service.metric.samples', 2)")],
+          `${context}/${block.id}: inline stage sample badge appears only for mismatching count`);
+        assert.deepEqual(refState.diffBadges, [
+          await page.evaluate("t('service.metric.samples', 3)"),
+        ], `${context}/${block.id}: diff badges show mismatching derived inputs only`);
         assert.equal(refState.hasBanner, true, `${context}/${block.id}: neutral context banner rendered`);
         assert.equal(refState.hasFoot, true, `${context}/${block.id}: concise scope footer rendered`);
         assert.equal(refState.hasDetails, true, `${context}/${block.id}: limits disclosure rendered`);
@@ -2202,8 +2215,8 @@ async function assertPlantDiagnosis(page, context) {
     }
     assert.doesNotMatch(await refrigerantText(), /0x62|0x20|source_generation|"conv"/,
       `${context}: raw source coordinates stay outside the owner-facing explanation`);
-    assert.ok(!(await refrigerantText()).includes(await page.evaluate("t('service.metric.input_none')")),
-      `${context}: populated selected metrics do not add a generic source sentence`);
+    assert.equal(await page.evaluate(`(document.querySelector("[data-desc='service:refrigerant']")?.closest('.vitem')?.querySelector('.ref-stages')?.innerText || '').includes(t('service.metric.input_none'))`), false,
+      `${context}: populated selected stage metrics do not add a generic source sentence`);
     await clickElement(page, "[data-desc='service:refrigerant'] ~ .vdesc [data-ref-disclosure='limits'] > summary");
     await page.waitFor("!S.descOpen.has('ref:limits') && document.querySelector('[data-ref-disclosure=\"limits\"]')?.open === false && S.clickHold === false");
     const heaterItem = "#valueGroups .vitem:has(> [data-desc='model:health_heater'])";
@@ -2352,6 +2365,26 @@ async function assertPlantDiagnosis(page, context) {
       try {
         assert.deepEqual(await poll("recording"), ["/status", "/values"]);
         assert.match(await refrigerantText(), /RECORDING.*4 readings/s);
+        assert.deepEqual(await page.evaluate(`(() => {
+          const item = document.querySelector(${JSON.stringify(serviceRow)}).closest(".vitem");
+          return {
+            stages: item.querySelectorAll(".ref-stage").length,
+            diffs: item.querySelectorAll(".ref-diffs").length,
+            diffCards: item.querySelectorAll(".ref-diffs-grid .ref-metric").length,
+            hasNote: !!item.querySelector(".ref-diffs-note"),
+            text: item.textContent || "",
+          };
+        })()`).then(({ stages, diffs, diffCards, hasNote, text }) => {
+          assert.equal(stages, 4);
+          assert.equal(diffs, 1);
+          assert.equal(diffCards, 4);
+          assert.equal(hasNote, true);
+          assert.match(text, /mean -1\.2 K/);
+          assert.match(text, /mean 4\.5 K/);
+          assert.match(text, /No normal band or charge verdict/);
+          return true;
+        }), true);
+        assertLayout(await page.evaluate(layoutAudit), `${context}/service-diffs`);
         const expanded = await page.evaluate(`(() => {
           const row = document.querySelector(${JSON.stringify(serviceRow)});
           row.focus();
@@ -2756,6 +2789,8 @@ async function assertPlantDiagnosis(page, context) {
         source: { kind: 'x10a', reg: 32, offset: 12, conv: 105 } };
       service.metrics.low_pressure_bar = null;
       service.metric_meta.low_pressure_bar = { samples: 0, source: null };
+      service.metrics.suction_minus_low_sat_k = null;
+      service.metric_meta.suction_minus_low_sat_k = { samples: 0, source: null };
       renderApp(); return true;
     })()`);
     await page.frame();
@@ -2956,7 +2991,16 @@ async function assertWorkingFigure(page, context) {
       heat_kwh: 34.5, elec_kwh: 10.0, gas_equiv_kwh: 39.2, cost_wp: 3.00, cost_gas: 3.92,
       cost_delta: -0.92, cost_delta_pct: -23.5, full_window: true, coverage_pct: 99,
       observed_s: 85500, outdoor_mean_c: 4.5, outdoor_min_c: 1.2, defrost_s: 0, buh_s: 0,
-      bsh_excluded_s: 0, limited_buh: false, unpaired_buh: false, ct_unwired: false,
+      bsh_excluded_s: 0, idle_unknown_s: 0, limited_buh: false, unpaired_buh: false, ct_unwired: false,
+      routes: {
+        space: { s: 43200, heat_kwh: 28.0, elec_kwh: 7.8, az: 3.59 },
+        dhw: { s: 7200, heat_kwh: 6.5, elec_kwh: 2.1, az: 3.10 },
+        defrost: { s: 0, heat_kwh: 0.0, elec_kwh: 0.0 },
+        idle: { s: 3600, unknown_s: 0, elec_kwh: 0.1 },
+      },
+      lift_source: "air", lift_observed_s: 50400, lift_coverage_pct: 100, lift_mean_k: 34.2,
+      sink_hx_offset_k: 2.0, source_hx_offset_k: -5.0,
+      carnot_cop_raw: 9.0, carnot_cop_hx: 7.4, carnot_ratio_raw_pct: 38.3, carnot_ratio_hx_pct: 46.6,
     };
     renderApp();
     return true;
@@ -2973,12 +3017,14 @@ async function assertWorkingFigure(page, context) {
       const badge = document.querySelector("[data-dashboard-card='diagnosis'] .section-badge");
       return {
         kpis: body ? body.querySelectorAll(".wf-kpis-4 .wf-kpi").length : 0,
+        subheads: body ? body.querySelectorAll(".wf-subhead").length : 0,
         hasScale: !!body?.querySelector(".wf-scale"),
         hasTariffCta: !!body?.querySelector(".wf-actions, [data-act='gas-comparison']"),
         badge,
       };
     })()`);
     assert.equal(cheaperState.kpis, 4, `${context}: tariffs-configured working figure renders 4 KPI tiles`);
+    assert.equal(cheaperState.subheads, 2, `${context}: Stage A route & Stage B Carnot subheads render`);
     assert.equal(cheaperState.hasScale, true, `${context}: Break-Even scale bar renders when tariffs configured`);
     assert.equal(cheaperState.hasTariffCta, false, `${context}: configured working figure must omit inline tariff CTA`);
     assert.equal(cheaperState.badge, null,
@@ -3017,7 +3063,7 @@ async function assertWorkingFigure(page, context) {
     await page.evaluate(`(() => {
       S.status.working_figure = {
         ...S.status.working_figure,
-        state: "limited", pel_source: "x10a_ct", is_estimate: true,
+        state: "limited", pel_source: "x10a_ct", is_estimate: true, is_compressor_only: false,
         limited_buh: true, buh_s: 3600,
       };
       renderApp();
@@ -3041,7 +3087,8 @@ async function assertWorkingFigure(page, context) {
       S.status.health = { ...S.status.health, source: "modbus" };
       S.status.working_figure = {
         ...S.status.working_figure,
-        pel_source: "modbus", is_estimate: true, neutral_band_pct: 20, limited_buh: false, buh_s: 0,
+        pel_source: "modbus", is_estimate: true, is_compressor_only: false,
+        neutral_band_pct: 20, limited_buh: false, buh_s: 0,
       };
       renderApp();
       return true;

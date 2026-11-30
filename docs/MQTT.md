@@ -70,6 +70,13 @@ X10A limit-and-deficit snapshot on the ten-second heartbeat cadence using flat f
 numeric 0/1 booleans and preserved nulls). In Modbus-only configurations (`confirmed: 0`), metrics
 stay null. Disabling diagnostics stops publication.
 
+With diagnostics enabled, `<base>/working_figure` (X10A, when `fp_valid`) and
+`<base>/modbus/working_figure` (HomeHub Modbus, when a Modbus host is configured) publish separate
+**non-retained, QoS 0** JSON snapshots on the ten-second heartbeat cadence using the same field set
+as [`working_figure`](API.md#performance-factor-observation) (`routes`, `idle_unknown_s`,
+temperature lift, and dual Carnot indices). Each source is published independently and never
+cross-substitutes; disabling diagnostics stops both topics.
+
 An initial transport-start rejection retains the initialized client and retries with bounded
 backoff. Failed event registration prevents transport start and reports an explicit error.
 

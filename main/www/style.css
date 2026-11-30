@@ -1827,6 +1827,7 @@ svg .sc-val.sc-mb .vrow-unit, svg .sc-sub.sc-mb .vrow-unit { fill: var(--src-mb)
 }
 .wf-fact-k { color: var(--muted); }
 .wf-fact-v { color: var(--muted); font-weight: 600; text-align: right; }
+.wf-subhead { font-size: 11.5px; font-weight: 600; color: var(--fg); margin-bottom: 2px; }
 .wf-foot { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 .wf-preview {
   margin: 4px 0 10px; padding: 9px 11px; border: 1px solid var(--line);
@@ -1876,6 +1877,15 @@ svg .sc-val.sc-mb .vrow-unit, svg .sc-sub.sc-mb .vrow-unit { fill: var(--src-mb)
 .ref-metric-mean.dim { color: var(--muted); font-weight: 600; }
 .ref-metric-sub { font-size: 11.5px; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
 .ref-metric-note { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.ref-diffs {
+  min-width: 0; display: grid; gap: 6px; padding: 9px 11px;
+  border: 1px solid var(--line); border-radius: var(--r-input); background: var(--card);
+}
+.ref-diffs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.ref-diffs-note {
+  font-size: 11.5px; color: var(--muted); line-height: 1.35;
+  border-top: 1px solid var(--line); padding-top: 6px;
+}
 .ref-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .ref-badge {
   display: inline-flex; align-items: center; padding: 1px 7px; border-radius: var(--r-pill);
@@ -1906,5 +1916,6 @@ svg .sc-val.sc-mb .vrow-unit, svg .sc-sub.sc-mb .vrow-unit { fill: var(--src-mb)
 @media (max-width: 359px) {
   .ref-pair { grid-template-columns: minmax(0, 1fr); gap: 7px; }
   .ref-pair .ref-metric + .ref-metric { padding-left: 0; padding-top: 7px; border-left: 0; border-top: 1px solid var(--line); }
+  .ref-diffs-grid { grid-template-columns: minmax(0, 1fr); gap: 7px; }
 }
 

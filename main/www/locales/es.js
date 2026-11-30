@@ -1,4 +1,4 @@
-// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
+// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -366,6 +366,12 @@ I18N.es = localeValues([
   /* service.metric.eev */ "Orden de válvula de expansión",
   /* service.metric.hp */ "Alta presión",
   /* service.metric.lp */ "Baja presión",
+  /* service.diffs.title */ "Diferencias de temperatura (estimadas)",
+  /* service.diffs.note */ "Diferencias presión-saturación de un mismo barrido según pares del catálogo. La ubicación de los sensores no se verifica individualmente; los valores negativos permanecen visibles. Sin banda normal ni diagnóstico de carga.",
+  /* service.metric.sat_water */ "Sat. − agua de impulsión (est.)",
+  /* service.metric.sat_liq */ "Sat. − líquido interior (R3T)",
+  /* service.metric.suc_low_sat */ "Aspiración − sat. baja presión (est.)",
+  /* service.metric.disch_high_sat */ "Descarga − sat. alta presión",
   /* check.hydronic.agree_labels */ "Solo bomba R1T−R4T|Solo bomba R2T−R1T|Estado de concordancia|Límites de concordancia",
   /* check.hydronic.agree_reasons */ "Caudal menor de 5,0 l/min|Compresor en marcha|Calentador activo o ambiguo|Válvula de 3 vías cambiada|Temperaturas no estacionarias",
   /* check.hydronic.agree_limits */ "R2T no disponible|Ruta ACS incluida",
@@ -986,6 +992,21 @@ I18N.es = localeValues([
   /* wf.src.x10a_inv */ "Inverter · solo compresor",
   /* wf.foot.base */ "24 h calefacción y ACS · agua pura · estimación.",
   /* wf.foot.gas */ "24 h calefacción y ACS · agua pura · caldera gas condensación 88 %, sin cuotas fijas · estimación.",
+  /* wf.routes.title */ "Desglose",
+  /* wf.route.space */ "Calefacción",
+  /* wf.route.dhw */ "Agua caliente",
+  /* wf.route.defrost */ "Desescarche",
+  /* wf.route.idle */ "Reposo",
+  /* wf.route.idle_unknown */ (d) => `${d} · sin medir (inv.)`,
+  /* wf.route.idle_note */ "El sensor del inversor no mide consumo en reposo, bomba ni resistencias con el compresor parado.",
+  /* wf.lift.title */ "Salto térmico y Carnot",
+  /* wf.lift.air */ "Aire",
+  /* wf.lift.brine */ "Salmuera",
+  /* wf.lift.mean */ "Salto medio",
+  /* wf.lift.carnot_raw */ "Carnot ideal (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Carnot IC (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "El índice de Carnot es una referencia física de salto térmico, no una calificación universal.",
   /* wf.gas.row */ "Comparación con gas",
   /* wf.gas.title */ "Tarifas de gas",
   /* wf.not_configured */ "Sin tarifas",

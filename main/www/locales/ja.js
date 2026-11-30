@@ -1,4 +1,4 @@
-// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
+// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -366,6 +366,12 @@ I18N.ja = localeValues([
   /* service.metric.eev */ "膨張弁指令",
   /* service.metric.hp */ "高圧",
   /* service.metric.lp */ "低圧",
+  /* service.diffs.title */ "温度差（推定）",
+  /* service.diffs.note */ "カタログ組に基づく同一スキャン内の圧力-飽和温度差。センサー位置は個別検証されておらず、負の値もそのまま表示されます。正常範囲や冷媒量の判定はありません。",
+  /* service.metric.sat_water */ "飽和 − 往き水温（推定）",
+  /* service.metric.sat_liq */ "飽和 − 室内液管 (R3T)",
+  /* service.metric.suc_low_sat */ "吸入 − 低圧飽和（推定）",
+  /* service.metric.disch_high_sat */ "吐出 − 高圧飽和",
   /* check.hydronic.agree_labels */ "ポンプのみ R1T−R4T|ポンプのみ R2T−R1T|一致状態|一致制限",
   /* check.hydronic.agree_reasons */ "流量 5.0 l/min 未満|圧縮機運転中|ヒーター作動または不明|三方弁切替|温度非定常",
   /* check.hydronic.agree_limits */ "R2T利用不可|給湯経路含む",
@@ -986,6 +992,21 @@ I18N.ja = localeValues([
   /* wf.src.x10a_inv */ "インバーター・圧縮機のみ",
   /* wf.foot.base */ "24h 暖房・給湯 · 純水換算 · 推定値。",
   /* wf.foot.gas */ "24h 暖房・給湯 · 純水換算 · 高効率ガス給湯器 88% 基本料金除く · 推定値。",
+  /* wf.routes.title */ "内訳",
+  /* wf.route.space */ "暖房",
+  /* wf.route.dhw */ "給湯",
+  /* wf.route.defrost */ "除霜",
+  /* wf.route.idle */ "待機",
+  /* wf.route.idle_unknown */ (d) => `${d} · 未計測 (インバータ)`,
+  /* wf.route.idle_note */ "圧縮機停止中は、インバータ電流では待機・ポンプ・ヒーター電力を計測できません。",
+  /* wf.lift.title */ "温度差とカルノー",
+  /* wf.lift.air */ "外気",
+  /* wf.lift.brine */ "ブライン",
+  /* wf.lift.mean */ "平均温度差",
+  /* wf.lift.carnot_raw */ "理想カルノー (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `熱交カルノー (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "カルノー指数は温度差に基づく物理的参考値であり、一律の良否判定ではありません。",
   /* wf.gas.row */ "ガス比較",
   /* wf.gas.title */ "ガス比較料金",
   /* wf.not_configured */ "料金未設定",

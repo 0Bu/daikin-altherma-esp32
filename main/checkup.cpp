@@ -119,8 +119,7 @@ constexpr logic::EnergyAccumulator kEmptyEnergyAccumulator{};
 constexpr logic::EnergyCoverage    kEmptyEnergyCoverage{};
 constexpr logic::EnergyCoverage    kHomeHubEnergyCoverage =
     logic::energy_modbus_coverage(ModbusProfile::HomeHub);
-constexpr logic::EnergyRing kEmptyEnergyRing{};
-constexpr int64_t           kNoCommitUs = INT64_MIN;
+constexpr int64_t kNoCommitUs = INT64_MIN;
 
 // One independent source slot (X10A vs HomeHub Modbus). The two sources keep completely separate
 // 24h rings, cycling traces, restore states, and flash/handoff scopes; they share only the checkup
@@ -835,20 +834,13 @@ void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, in
         checkup_persist_seal(slot);
         if (continuous_boundary) slot.state.last_us = now; // dt=0, edge witnesses kept
         fold_checkup_locked(slot, s, now);
-        if (!discard_dhw_sample) {
-            auto* const dhw_trace = slot.dhw_trace_forgotten.load(std::memory_order_acquire)
-                                        ? nullptr
-                                        : &slot.dhw_trace;
-            logic::dhw_loss_step_traced(slot.dhw_state, slot.P().dhw.pending, s, dhw_trace, now);
-        }
     } else {
         fold_checkup_locked(slot, s, now);
-        if (!discard_dhw_sample) {
-            auto* const dhw_trace = slot.dhw_trace_forgotten.load(std::memory_order_acquire)
-                                        ? nullptr
-                                        : &slot.dhw_trace;
-            logic::dhw_loss_step_traced(slot.dhw_state, slot.P().dhw.pending, s, dhw_trace, now);
-        }
+    }
+    if (!discard_dhw_sample) {
+        auto* const dhw_trace =
+            slot.dhw_trace_forgotten.load(std::memory_order_acquire) ? nullptr : &slot.dhw_trace;
+        logic::dhw_loss_step_traced(slot.dhw_state, slot.P().dhw.pending, s, dhw_trace, now);
     }
     if (!slot.state.have_bucket && slot.P().ring.count &&
         slot.cycling_newest_bucket != static_cast<int32_t>(bucket))
@@ -1696,22 +1688,42 @@ void checkup_dhw_reset() {
     ein.valve_dhw_known = s.valve_known;
     ein.valve_dhw_on    = s.valve_dhw;
     ein.outdoor_known   = s.outdoor.available;
-    ein.outdoor_tenths  = s.outdoor.available ? outdoor_tenths : 0;
+    ein.outdoor_tenths  = s.outdoor.available
+                              ? static_cast<int16_t>(std::clamp(outdoor_tenths, -32768, 32767))
+                              : int16_t{0};
 
-    bool seen_lwt_t1   = false;
-    bool seen_lwt_t2   = false;
-    bool seen_rwt_t1   = false;
-    bool seen_rwt_t2   = false;
-    bool seen_post_buh = false;
-    bool seen_rps      = false;
-    bool seen_iu_mode  = false;
+    bool seen_lwt_t1      = false;
+    bool seen_lwt_t2      = false;
+    bool seen_rwt_t1      = false;
+    bool seen_rwt_t2      = false;
+    bool seen_post_buh    = false;
+    bool seen_rps         = false;
+    bool seen_iu_mode     = false;
+    bool seen_air         = false;
+    bool seen_brine_r6t   = false;
+    bool seen_brine_inlet = false;
+    auto capture_lift     = [&](const CachedValue& cv, bool& seen, bool& conflict, bool& known,
+                            int16_t& dst) {
+        if (seen) {
+            conflict = true;
+            known    = false;
+            return;
+        }
+        seen    = true;
+        int val = 0;
+        if (rps_known && rps_running && !cv.held && !cv.held_unknown && tenths(cv, val)) {
+            known = true;
+            dst   = static_cast<int16_t>(std::clamp(val, -32768, 32767));
+        }
+    };
     for (size_t i = 0; i < n; ++i) {
         const CachedValue& cv  = v[i];
         int                val = 0;
         if (cv.reg == 0x63u && cv.off >= 14u && cv.off <= 16u && cv.conv == 161) {
             if (tenths(cv, val) && val >= 0 && ein.ct_valid_count < UINT8_MAX) {
                 ein.ct_valid_count++;
-                ein.ct_sum_tenths += val;
+                const int sum     = static_cast<int>(ein.ct_sum_tenths) + val;
+                ein.ct_sum_tenths = static_cast<int16_t>(std::clamp(sum, -32768, 32767));
             }
             continue;
         }
@@ -1719,13 +1731,31 @@ void checkup_dhw_reset() {
             (!cv.unit || cv.unit[0] == '\0' || (cv.unit[0] == 'A' && cv.unit[1] == '\0'))) {
             if (!ein.inv_known && !cv.held && !cv.held_unknown && tenths(cv, val) && val >= 0) {
                 ein.inv_known  = true;
-                ein.inv_tenths = val;
+                ein.inv_tenths = static_cast<int16_t>(std::clamp(val, -32768, 32767));
             }
+            continue;
+        }
+        if (logic::checkup_row_matches(logic::CHECKUP_LOC_OUTDOOR, cv.reg, cv.off, cv.conv)) {
+            capture_lift(cv, seen_air, ein.lift_air_conflict, ein.lift_air_known,
+                         ein.lift_air_tenths);
+            continue;
+        }
+        if (cv.reg == 0x20u && cv.off == 10u && cv.conv == 105 &&
+            logic::label_str_eq(cv.label, "Leaving brine temp.(R6T)")) {
+            capture_lift(cv, seen_brine_r6t, ein.lift_brine_r6t_conflict, ein.lift_brine_r6t_known,
+                         ein.lift_brine_r6t_tenths);
+            continue;
+        }
+        if (cv.reg == 0x21u && cv.off == 6u && cv.conv == 105 &&
+            logic::label_str_eq(cv.label, "Brine inlet temp.")) {
+            capture_lift(cv, seen_brine_inlet, ein.lift_brine_inlet_conflict,
+                         ein.lift_brine_inlet_known, ein.lift_brine_inlet_tenths);
             continue;
         }
         if (!seen_rps && rps_known && logic::ou_is_rps_witness(cv.label, cv.reg)) {
             seen_rps = true;
-            if (tenths(cv, val)) ein.rps_tenths = val;
+            if (tenths(cv, val))
+                ein.rps_tenths = static_cast<int16_t>(std::clamp(val, -32768, 32767));
             continue;
         }
         if (!ein.flow_known && cv.reg == 0x62u && cv.off == 9u &&
@@ -1817,10 +1847,25 @@ void checkup_dhw_reset() {
         case 42:
             if (!seen_rwt) capture_tenths(cv, seen_rwt, ein.rwt_known, ein.rwt_tenths);
             break;
-        case 44:
-            if (!seen_outdoor)
-                capture_tenths(cv, seen_outdoor, ein.outdoor_known, ein.outdoor_tenths);
+        case 44: {
+            int val = 0;
+            if (seen_outdoor) {
+                ein.lift_air_conflict = true;
+                ein.lift_air_known    = false;
+            } else {
+                seen_outdoor = true;
+                if (tenths(cv, val)) {
+                    const int16_t cl   = static_cast<int16_t>(std::clamp(val, -32768, 32767));
+                    ein.outdoor_known  = true;
+                    ein.outdoor_tenths = cl;
+                    if (!cv.held && !cv.held_unknown) {
+                        ein.lift_air_known  = true;
+                        ein.lift_air_tenths = cl;
+                    }
+                }
+            }
             break;
+        }
         case 51:
             if (!seen_power) {
                 seen_power       = true;
@@ -2687,7 +2732,7 @@ logic::WorkingFigureReport checkup_working_figure_status(const Config&     c,
         energy_reset ? 0u
                      : logic::energy_span_s(slot.energy_acc, slot.energy_carried_span_us, now_us);
     report = logic::working_figure_evaluate(
-        energy_reset ? kEmptyEnergyRing : slot.P().energy,
+        energy_reset ? nullptr : &slot.P().energy,
         energy_reset ? kEmptyEnergyAccumulator : slot.energy_acc, slot.energy_cov, tariffs,
         source_fresh, span_s, energy_reset ? nullptr : slot.slot_times.expiry_us, now_us);
     return report;

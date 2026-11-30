@@ -1104,16 +1104,29 @@ static void mb_poll_once() {
         const def::HomeHubReg* active_regs =
             use_altherma4 ? def::ALTHERMA4_REGS : def::HOMEHUB_REGS;
 
+        const auto read_reg_or_drop = [&](const def::HomeHubReg& r, uint8_t idx, uint16_t& raw) {
+            if (mb_reg_at(io.resp, idx, raw)) return true;
+            first_failure = MbFailure{MbFailureType::InvalidResponse,
+                                      static_cast<int>(MbParse::Malformed), r.offset};
+            close_sock();
+            {
+                Lock lk(s_mtx);
+                s_status.connected = false;
+            }
+            link_broken = true;
+            return false;
+        };
+
         // Read the rows of one batch one register at a time. The fallback path, and the whole path
         // for a single-register batch. `break`s on anything but an exception, for the reason the
         // batch loop does: every other failure closed or desynced the stream, so continuing would
         // only overwrite the original cause with "not connected".
         const auto read_singly = [&](const logic::MbBatch& b, bool heating_only) {
             for (uint8_t k = 0; k < b.count; k++) {
-                const def::HomeHubReg& r   = active_regs[plan_orders[b.row_first + k]];
+                const def::HomeHubReg& r = active_regs[plan_orders[b.row_first + k]];
                 if (heating_only && !logic::mb_offset_is_heating_witness(r.space, r.offset))
                     continue;
-                uint16_t               pdu = 0;
+                uint16_t pdu = 0;
                 if (!mb_pdu_address(r.offset, pdu)) continue;
                 MbFailure failure;
                 if (!mb_read(r.space, pdu, 1, io, failure)) {
@@ -1126,24 +1139,14 @@ static void mb_poll_once() {
                     continue; // an exception is about THIS register only
                 }
                 uint16_t raw = 0;
-                if (!mb_reg_at(io.resp, 0, raw)) {
-                    first_failure = MbFailure{MbFailureType::InvalidResponse,
-                                              static_cast<int>(MbParse::Malformed), r.offset};
-                    close_sock();
-                    {
-                        Lock lk(s_mtx);
-                        s_status.connected = false;
-                    }
-                    link_broken = true;
-                    return;
-                }
+                if (!read_reg_or_drop(r, 0, raw)) return;
                 take_row(r, raw, io.observed_ms);
             }
         };
 
         MbFailure step_failure;
         for (int bi = 0; bi < plan_count && !link_broken; bi++) {
-            const logic::MbBatch& b = plan_batches[bi];
+            const logic::MbBatch& b            = plan_batches[bi];
             const bool            heating_only = !full && !logic::mb_batch_is_fast(b);
             if (heating_only && !(heating_observation && logic::mb_batch_is_fast(b, true)))
                 continue;
@@ -1183,20 +1186,10 @@ static void mb_poll_once() {
             for (uint8_t k = 0; k < b.count; k++) {
                 const def::HomeHubReg& r   = active_regs[plan_orders[b.row_first + k]];
                 uint16_t               raw = 0;
-                if (!mb_reg_at(io.resp, k, raw)) {
-                    // The parse already bound the reply to the requested quantity, so this is a
-                    // contradiction rather than a short reply — treat it exactly as the single-read
-                    // path does and drop the stream.
-                    first_failure = MbFailure{MbFailureType::InvalidResponse,
-                                              static_cast<int>(MbParse::Malformed), r.offset};
-                    close_sock();
-                    {
-                        Lock lk(s_mtx);
-                        s_status.connected = false;
-                    }
-                    link_broken = true;
-                    break;
-                }
+                // The parse already bound the reply to the requested quantity, so this is a
+                // contradiction rather than a short reply — treat it exactly as the single-read
+                // path does and drop the stream.
+                if (!read_reg_or_drop(r, k, raw)) break;
                 take_row(r, raw, io.observed_ms);
             }
         }

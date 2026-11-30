@@ -1,4 +1,4 @@
-// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
+// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -366,6 +366,12 @@ I18N.fi = localeValues([
   /* service.metric.eev */ "Paisuntaventtiilin ohjaus",
   /* service.metric.hp */ "Korkeapaine",
   /* service.metric.lp */ "Matalapaine",
+  /* service.diffs.title */ "Lämpötilaerot (arvio)",
+  /* service.diffs.note */ "Luettelopareihin perustuvat saman kierroksen paine-kyllästyslämpötilaerot. Anturien sijainteja ei ole erikseen varmennettu; negatiiviset arvot pysyvät näkyvissä. Ei normaalialuetta eikä täyttömääräarviota.",
+  /* service.metric.sat_water */ "Kyll. − menovesi (arvio)",
+  /* service.metric.sat_liq */ "Kyll. − sisäneste (R3T)",
+  /* service.metric.suc_low_sat */ "Imu − matalapainekyll. (arvio)",
+  /* service.metric.disch_high_sat */ "Purkaus − korkeapainekyll.",
   /* check.hydronic.agree_labels */ "Vain pumppu R1T−R4T|Vain pumppu R2T−R1T|Vastaavuustila|Vastaavuusrajoitteet",
   /* check.hydronic.agree_reasons */ "Virtaus alle 5,0 l/min|Kompressori käy|Lämmitin päällä tai epäselvä|3-tieventtiili vaihtui|Lämpötilat eivät vakaat",
   /* check.hydronic.agree_limits */ "R2T ei saatavilla|Käyttövesireitti mukana",
@@ -986,6 +992,21 @@ I18N.fi = localeValues([
   /* wf.src.x10a_inv */ "Invertteri · vain kompressori",
   /* wf.foot.base */ "24 h lämmitys ja lämmin vesi · puhdas vesi · arvio.",
   /* wf.foot.gas */ "24 h lämmitys ja lämmin vesi · puhdas vesi · kaasukondenssikattila 88 %, ei perusmaksuja · arvio.",
+  /* wf.routes.title */ "Erittely",
+  /* wf.route.space */ "Lämmitys",
+  /* wf.route.dhw */ "Lämmin vesi",
+  /* wf.route.defrost */ "Sulatus",
+  /* wf.route.idle */ "Lepo",
+  /* wf.route.idle_unknown */ (d) => `${d} · ei mitattu (inv.)`,
+  /* wf.route.idle_note */ "Invertterin virta-anturi ei mittaa lepo-, pumppu- tai vastustehoa kompressorin ollessa pois päältä.",
+  /* wf.lift.title */ "Lämpötilanosto & Carnot",
+  /* wf.lift.air */ "Ilma",
+  /* wf.lift.brine */ "Keruuliuos",
+  /* wf.lift.mean */ "Keskinosto",
+  /* wf.lift.carnot_raw */ "Ihanteellinen Carnot (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Lämmönvaihtimen Carnot (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Carnot-indeksi on lämpötilanoston fysikaalinen vertailuarvo, ei yleispätevä hyvyysluokitus.",
   /* wf.gas.row */ "Kaasuvertailu",
   /* wf.gas.title */ "Kaasuhinnat",
   /* wf.not_configured */ "Ei hintoja",

@@ -21,7 +21,7 @@ assert.match(config, /std::unique_ptr<char\[\]>\s+body\(new char\[capacity\]\)/,
 const status = read("main/http_status.cpp");
 assert.match(status, /s_status_boot_id[\s\S]*?esp_random\(\)[\s\S]*?esp_random\(\)/,
   "status must expose one boot-scoped identity independent of uptime comparisons");
-assert.ok(status.includes('j += "\\\"boot_id\\\":";'));
+assert.ok(status.includes('\\"boot_id\\":'));
 
 const mqtt = read("main/mqtt_ha.cpp");
 const decode = mqtt.indexOf("decode_circulation_frame(");

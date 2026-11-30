@@ -82,15 +82,20 @@ function compile(tag,mutation) {
       assert.doesNotMatch(after,/finish_bounded_stream/);
       effective.status=effective.status.replace(before,after);
     } else if(mutation.special==="refrigerant-total-count") {
+      const metaFnRegex=/template <typename JsonOut>\s*\n(?:\[\[gnu::noinline\]\]\s*)?static void\s+append_status_service_meta\([^]*?\n\}/;
+      const metaMatches=[...effective.status.matchAll(new RegExp(metaFnRegex.source,"g"))];
+      assert.equal(metaMatches.length,1,"refrigerant count control must bind append_status_service_meta");
+      let metaBody=metaMatches[0][0];
       const signature=/const logic::RefrigerantServiceSource&\s+source\)\s*\{/;
-      assert.equal([...effective.status.matchAll(new RegExp(signature.source,"g"))].length,1,
-        "refrigerant count control must bind append_status_service_meta");
-      effective.status=effective.status.replace(signature,
+      assert.equal([...metaBody.matchAll(new RegExp(signature.source,"g"))].length,1,
+        "refrigerant count control must bind append_status_service_meta signature");
+      metaBody=metaBody.replace(signature,
         "const logic::RefrigerantServiceSource& source, uint32_t total_samples) {");
       const before="append_json_uint(j, metric.samples);";
-      assert.equal(effective.status.split(before).length-1,1,
+      assert.equal(metaBody.split(before).length-1,1,
         "refrigerant count control must bind the per-metric counter");
-      effective.status=effective.status.replace(before,"append_json_uint(j, total_samples);");
+      metaBody=metaBody.replace(before,"append_json_uint(j, total_samples);");
+      effective.status=effective.status.replace(metaFnRegex,metaBody);
       const call=/append_status_service_meta\(\s*j,\s*([^;]+?)\);/g;
       assert.equal([...effective.status.matchAll(call)].length,1,
         "refrigerant count control must bind the metadata loop call");
@@ -181,8 +186,8 @@ const mutations=[
   {name:"elapsed-on-closed-hour",file:"status",scenario:"cycling_hours_wire",
     before:"if (hi + 1 == hrs.count) {",after:"if (hrs.count) {"},
   {name:"late-checkup-persist-read",file:"status",scenario:"checkup_persist_snapshot",
-    before:"json_append_quoted(j, logic::checkup_restore_slug(persist));",
-    after:"json_append_quoted(j, checkup_persist_state());"},
+    before:'qfield(",\\"persist\\":", logic::checkup_restore_slug(persist));',
+    after:'qfield(",\\"persist\\":", checkup_persist_state());'},
   {name:"dhw-zero-rate-is-missing",file:"status",scenario:"dhw_timeline_wire",
     before:'tenths("rate_k_h", w.rate_tenths);',
     after:'tenths("rate_k_h", w.rate_tenths ? w.rate_tenths : -1);'},
@@ -204,7 +209,8 @@ const mutations=[
   {name:"refrigerant-coordinate-swap",file:"status",scenario:"refrigerant_metadata",
     before:"append_json_uint(j, source.reg);",after:"append_json_uint(j, source.off);"},
   {name:"refrigerant-selection-from-availability",file:"status",scenario:"refrigerant_selected_unread",
-    before:"if (source.selected) {",after:"if (source.selected && metric.available) {"},
+    before:'    if (source.selected) {\n        j += "{\\"kind\\":\\"x10a\\",',
+    after:'    if (source.selected && metric.available) {\n        j += "{\\"kind\\":\\"x10a\\",'},
   {name:"stale-secondary-supply",file:"status",scenario:"hydronic_status",
     before:"!report.current || !secondary.samples || !secondary.source.conv",
     after:"!secondary.samples || !secondary.source.conv"},
@@ -381,6 +387,10 @@ try {
     eev_command_pls:{min:100,mean:120,max:140},
     high_pressure_bar:{min:12.1,mean:14.2,max:16.3},
     low_pressure_bar:{min:1.1,mean:2.2,max:3.3},
+    sat_to_water_gap_k:{min:-3.4,mean:1.2,max:4.5},
+    sat_minus_liquid_k:null,
+    suction_minus_low_sat_k:null,
+    discharge_minus_high_sat_k:{min:18,mean:21.5,max:25},
   };
   const refrigerantSources={
     compressor_rps:{kind:"x10a",reg:48,offset:0,conv:152},
@@ -388,6 +398,10 @@ try {
     eev_command_pls:{kind:"x10a",reg:48,offset:3,conv:151},
     high_pressure_bar:{kind:"x10a",reg:98,offset:15,conv:105},
     low_pressure_bar:{kind:"x10a",reg:32,offset:14,conv:105},
+    sat_to_water_gap_k:{kind:"x10a_pair",a:{reg:98,offset:15,conv:405},b:{reg:97,offset:2,conv:105}},
+    sat_minus_liquid_k:{kind:"x10a_pair",a:{reg:98,offset:15,conv:405},b:{reg:97,offset:6,conv:105}},
+    suction_minus_low_sat_k:null,
+    discharge_minus_high_sat_k:{kind:"x10a_pair",a:{reg:32,offset:4,conv:105},b:{reg:98,offset:15,conv:405}},
   };
   for(const line of baseline.stdout.trim().split("\n")) {
     if(!line.startsWith("WIRE ")) {console.log(line);continue;}
@@ -414,13 +428,21 @@ try {
         const reset=name==="refrigerant-gap"||name==="refrigerant-new-source";
         const metrics=structuredClone(refrigerantMetrics);
         const sources=structuredClone(refrigerantSources);
-        if(name==="refrigerant-new-source")
+        if(name==="refrigerant-new-source") {
           sources.high_pressure_bar={kind:"x10a",reg:32,offset:12,conv:105};
+          sources.sat_to_water_gap_k={kind:"x10a_pair",a:{reg:32,offset:12,conv:405},b:{reg:97,offset:2,conv:105}};
+          sources.sat_minus_liquid_k={kind:"x10a_pair",a:{reg:32,offset:12,conv:405},b:{reg:97,offset:6,conv:105}};
+          sources.discharge_minus_high_sat_k={kind:"x10a_pair",a:{reg:32,offset:4,conv:105},b:{reg:32,offset:12,conv:405}};
+        }
         if(missing) sources.low_pressure_bar=null;
         const counts={compressor_rps:7,discharge_c:7,eev_command_pls:7,
-          high_pressure_bar:missing?7:6,low_pressure_bar:selectedUnread?7:4};
+          high_pressure_bar:missing?7:6,low_pressure_bar:selectedUnread?7:4,
+          sat_to_water_gap_k:3,sat_minus_liquid_k:0,suction_minus_low_sat_k:0,
+          discharge_minus_high_sat_k:6};
         for(const key of Object.keys(metrics)) {
-          if(reset||(missing&&key==="low_pressure_bar")||(selectedUnread&&key==="high_pressure_bar")) {
+          if(reset||(missing&&key==="low_pressure_bar")||
+             (selectedUnread&&(key==="high_pressure_bar"||key==="sat_to_water_gap_k"||
+               key==="discharge_minus_high_sat_k"))) {
             counts[key]=0; metrics[key]=null;
           }
         }
@@ -814,6 +836,12 @@ try {
       assert.equal(doc.working_figure.pel_source,"modbus");
       assert.equal(doc.working_figure.state,"limited");
       assert.equal(doc.working_figure.limited_buh,true);
+      assert.equal(doc.working_figure.routes.space.s,12000);
+      assert.equal(doc.working_figure.routes.dhw.s,1800);
+      assert.equal(doc.working_figure.routes.idle.s,3600);
+      assert.equal(doc.working_figure.lift_source,"air");
+      assert.equal(doc.working_figure.carnot_cop_raw,8.95);
+      assert.equal(doc.working_figure.carnot_cop_hx,7.42);
     }
     wires.push({name,type,hex});
   }

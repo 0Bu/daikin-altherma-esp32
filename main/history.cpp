@@ -40,6 +40,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <string>
 #include <type_traits>
@@ -3865,30 +3866,36 @@ static void flash_restore_advance_to(size_t ring) {
 
 // Caller owns s_flash_mtx; the checkup and trend phases share one bounded restore transaction.
 static void history_restore_checkup_flash() {
-    const size_t src = static_cast<size_t>(logic::HistoryJournalSource::Checkup);
-    static_assert(sizeof(CheckupFlashRecord) * logic::CHECKUP_COMPLETED_BUCKETS <=
-                      sizeof(s_flash_sector),
+    const size_t     src        = static_cast<size_t>(logic::HistoryJournalSource::Checkup);
+    constexpr size_t kSectorCap = sizeof(s_flash_sector) / sizeof(CheckupFlashRecord);
+    static_assert(kSectorCap >= 16,
                   "cold diagnostic restore reuses the 4 KiB journal scan scratch");
-    auto*   records = reinterpret_cast<CheckupFlashRecord*>(s_flash_sector);
-    int64_t unix_s  = -1;
-    int32_t ms      = 0;
-    time_now(unix_s, ms);
     for (bool is_modbus : {false, true}) {
         bool& restore_done =
             is_modbus ? s_flash_mb_checkup.restore_done : s_flash_checkup_restore_done;
         if (restore_done) continue;
-        const uint16_t* slots =
-            is_modbus ? s_flash_mb_checkup.restore_slots : s_flash_checkup_restore_slots;
         const uint16_t slot_count =
             is_modbus ? s_flash_mb_checkup.restore_slot_count : s_flash_restore_slot_count[src];
-        const int64_t newest_bucket =
-            is_modbus ? s_flash_mb_checkup.newest_bucket : s_flash_newest_bucket[src];
-        const size_t note_src = is_modbus ? kCheckupModbusSource : src;
-        size_t       count    = 0;
-        bool         read_ok  = true;
+        std::unique_ptr<CheckupFlashRecord[]> heap_records(
+            slot_count > kSectorCap ? new (std::nothrow)
+                                          CheckupFlashRecord[logic::CHECKUP_COMPLETED_BUCKETS]
+                                    : nullptr);
+        if (slot_count > kSectorCap && !heap_records) {
+            diag_printf("checkup%s: restore scratch fallback (%u/%u)\n", is_modbus ? "_mb" : "",
+                        static_cast<unsigned>(kSectorCap), static_cast<unsigned>(slot_count));
+        }
+        CheckupFlashRecord* records = heap_records
+                                          ? heap_records.get()
+                                          : reinterpret_cast<CheckupFlashRecord*>(s_flash_sector);
+        const size_t        cap     = heap_records ? logic::CHECKUP_COMPLETED_BUCKETS : kSectorCap;
+        const size_t        n_slots = slot_count < cap ? slot_count : cap;
+        const uint16_t*     slots =
+            is_modbus ? s_flash_mb_checkup.restore_slots : s_flash_checkup_restore_slots;
+        size_t count   = 0;
+        bool   read_ok = true;
         // The index holds the newest copy of each hour, newest-first (flash_journal_scan). Replay
         // oldest-first so checkup_flash_restore would still resolve a duplicate by the later entry.
-        for (size_t k = slot_count; k > 0; k--) {
+        for (size_t k = n_slots; k > 0; k--) {
             FlashJournalRecord r;
             const esp_err_t    e = flash_read_record(slots[k - 1], r);
             if (e != ESP_OK) {
@@ -3902,21 +3909,29 @@ static void history_restore_checkup_flash() {
                 is_modbus ? (flash_record_physically_valid(r) && !flash_is_manifest(r.header) &&
                              flash_modbus_checkup_owned(r.header))
                           : (flash_record_valid(r) && r.header.source == src);
-            if (!match || count >= logic::CHECKUP_COMPLETED_BUCKETS) continue;
+            if (!match || count >= cap) continue;
             CheckupFlashRecord& out = records[count++];
             out.bucket              = r.header.bucket;
             std::memcpy(&out.payload, r.payload, sizeof(out.payload));
         }
-        if (!read_ok) continue;
-        // Hours stamped beyond the wall hour are refused by checkup_flash_restore exactly as
-        // before; the journal is not touched. Only say so, once.
-        if (unix_s >= 0)
-            flash_note_restore_ahead(note_src, newest_bucket,
-                                     logic::checkup_journal_bucket(unix_s));
-        const CheckupFlashRestoreResult result =
-            checkup_flash_restore(records, count, unix_s,
-                                  is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a);
-        if (result != CheckupFlashRestoreResult::Deferred) restore_done = true;
+        if (read_ok) {
+            int64_t unix_s = -1;
+            int32_t ms     = 0;
+            time_now(unix_s, ms);
+            // Hours stamped beyond the wall hour are refused by checkup_flash_restore exactly as
+            // before; the journal is not touched. Only say so, once.
+            if (unix_s >= 0) {
+                const int64_t newest_bucket =
+                    is_modbus ? s_flash_mb_checkup.newest_bucket : s_flash_newest_bucket[src];
+                const size_t note_src = is_modbus ? kCheckupModbusSource : src;
+                flash_note_restore_ahead(note_src, newest_bucket,
+                                         logic::checkup_journal_bucket(unix_s));
+            }
+            const CheckupFlashRestoreResult result = checkup_flash_restore(
+                records, count, unix_s,
+                is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a);
+            if (result != CheckupFlashRestoreResult::Deferred) restore_done = true;
+        }
     }
 }
 

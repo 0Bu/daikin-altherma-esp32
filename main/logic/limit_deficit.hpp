@@ -71,6 +71,36 @@ static_assert(std::is_trivially_copyable<Hour>::value && std::is_trivially_copya
               "nonallocating POD");
 static_assert(sizeof(Hour) <= 232 && sizeof(Totals) <= 464, "limit-deficit representation bound");
 
+template <class C>
+inline constexpr decltype(&C::space_heating_us) kCounterDurs[] = {
+    &C::space_heating_us,
+    &C::settled_us,
+    &C::deficit_us,
+    &C::any_limiter_deficit_us,
+    &C::unthrottled_deficit_us,
+    &C::unknown_limiter_deficit_us,
+    &C::limiter_observed_us,
+    &C::limiter_complete_us,
+};
+template <class C>
+inline constexpr decltype(&C::samples) kCounterSamples[] = {
+    &C::samples,
+    &C::settled_samples,
+    &C::deficit_samples,
+};
+template <class C>
+inline constexpr decltype(&C::evaluable_us) kCounterChDurs[] = {
+    &C::evaluable_us,
+    &C::active_us,
+    &C::evaluable_deficit_us,
+    &C::overlap_deficit_us,
+};
+template <class C>
+inline constexpr decltype(&C::active_samples) kCounterChSamples[] = {
+    &C::active_samples,
+    &C::overlap_deficit_samples,
+};
+
 template <class T, class U> inline void add(T& into, U value, bool& saturated) {
     if (uint64_t(value) > uint64_t(std::numeric_limits<T>::max() - into)) {
         into      = std::numeric_limits<T>::max();
@@ -154,19 +184,18 @@ inline Admission step(State& st, Hour& hour, int64_t now, uint32_t generation, u
     if (capability_mask & (ALL_LIMITERS | CAP_DEFICIT)) {
         add(hour.samples, 1u, hour.saturated);
     }
-    for (size_t k = 0; k < LIMITER_CHANNELS; ++k) {
-        if (sanitized.limiter[k] == Bit::On) add(hour.active_samples[k], 1u, hour.saturated);
-    }
     hour.power_limit_steps_mask |= sanitized.power_limit_steps_mask;
 
     const uint32_t dt = continuous ? static_cast<uint32_t>(now - st.previous_us) : 0;
-    if (continuous && lim_mask != 0) {
+    if (lim_mask != 0) {
         bool any_readable = false;
         bool all_readable = true;
         for (size_t k = 0; k < LIMITER_CHANNELS; ++k) {
             if (!(lim_mask & (1u << k))) continue;
+            const Bit cur_b = sanitized.limiter[k];
+            if (cur_b == Bit::On) add(hour.active_samples[k], 1u, hour.saturated);
+            if (!continuous) continue;
             const Bit prev_b = st.previous.limiter[k];
-            const Bit cur_b  = sanitized.limiter[k];
             if (prev_b != Bit::Unknown && cur_b != Bit::Unknown) {
                 any_readable = true;
                 add(hour.evaluable_us[k], dt, hour.saturated);
@@ -176,8 +205,10 @@ inline Admission step(State& st, Hour& hour, int64_t now, uint32_t generation, u
                 all_readable = false;
             }
         }
-        if (any_readable) add(hour.limiter_observed_us, dt, hour.saturated);
-        if (all_readable) add(hour.limiter_complete_us, dt, hour.saturated);
+        if (continuous) {
+            if (any_readable) add(hour.limiter_observed_us, dt, hour.saturated);
+            if (all_readable) add(hour.limiter_complete_us, dt, hour.saturated);
+        }
     }
 
     if (!cur_sh) {
@@ -274,28 +305,18 @@ template <class A, class B> inline void merge(A& into, const B& src) {
         into.min_deviation_tenths = src.min_deviation_tenths;
     }
     into.power_limit_steps_mask |= src.power_limit_steps_mask;
-#define LD_ADD(field) add(into.field, src.field, into.saturated)
-    LD_ADD(space_heating_us);
-    LD_ADD(settled_us);
-    LD_ADD(deficit_us);
-    LD_ADD(any_limiter_deficit_us);
-    LD_ADD(unthrottled_deficit_us);
-    LD_ADD(unknown_limiter_deficit_us);
-    LD_ADD(limiter_observed_us);
-    LD_ADD(limiter_complete_us);
-    LD_ADD(samples);
-    LD_ADD(settled_samples);
-    LD_ADD(deficit_samples);
+    for (size_t i = 0; i < 8; ++i)
+        add(into.*kCounterDurs<A>[i], src.*kCounterDurs<B>[i], into.saturated);
+    for (size_t i = 0; i < 3; ++i)
+        add(into.*kCounterSamples<A>[i], src.*kCounterSamples<B>[i], into.saturated);
     for (size_t k = 0; k < LIMITER_CHANNELS; ++k) {
-        LD_ADD(evaluable_us[k]);
-        LD_ADD(active_us[k]);
-        LD_ADD(evaluable_deficit_us[k]);
-        LD_ADD(overlap_deficit_us[k]);
-        LD_ADD(active_samples[k]);
-        LD_ADD(overlap_deficit_samples[k]);
+        for (size_t i = 0; i < 4; ++i)
+            add((into.*kCounterChDurs<A>[i])[k], (src.*kCounterChDurs<B>[i])[k], into.saturated);
+        for (size_t i = 0; i < 2; ++i)
+            add((into.*kCounterChSamples<A>[i])[k], (src.*kCounterChSamples<B>[i])[k],
+                into.saturated);
     }
     into.saturated = into.saturated || src.saturated;
-#undef LD_ADD
 }
 
 inline bool deficit_notice(const Totals& t) { return t.max_consecutive_deficit_us >= NOTICE_US; }

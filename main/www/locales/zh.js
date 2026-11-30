@@ -1,4 +1,4 @@
-// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
+// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -366,6 +366,12 @@ I18N.zh = localeValues([
   /* service.metric.eev */ "膨胀阀指令",
   /* service.metric.hp */ "高压",
   /* service.metric.lp */ "低压",
+  /* service.diffs.title */ "温差（估算）",
+  /* service.diffs.note */ "来自目录配对的同一轮询周期压力-饱和温度差。传感器位置未逐一核实；负值保持可见。无正常范围或冷媒充注量结论。",
+  /* service.metric.sat_water */ "饱和 − 出水温度（估算）",
+  /* service.metric.sat_liq */ "饱和 − 室内液管 (R3T)",
+  /* service.metric.suc_low_sat */ "吸气 − 低压饱和（估算）",
+  /* service.metric.disch_high_sat */ "排气 − 高压饱和",
   /* check.hydronic.agree_labels */ "仅水泵 R1T−R4T|仅水泵 R2T−R1T|一致状态|一致限制",
   /* check.hydronic.agree_reasons */ "流量低于 5.0 l/min|压缩机运行中|电辅热启用或不明|三通阀已切换|温度未稳态",
   /* check.hydronic.agree_limits */ "R2T 不可用|含生活热水路径",
@@ -986,6 +992,21 @@ I18N.zh = localeValues([
   /* wf.src.x10a_inv */ "变频 · 仅压缩机",
   /* wf.foot.base */ "24h 供暖与热水 · 纯水 · 估算。",
   /* wf.foot.gas */ "24h 供暖与热水 · 纯水 · 88% 冷凝燃气炉，不含固定费 · 估算。",
+  /* wf.routes.title */ "分项统计",
+  /* wf.route.space */ "供暖",
+  /* wf.route.dhw */ "生活热水",
+  /* wf.route.defrost */ "化霜",
+  /* wf.route.idle */ "待机",
+  /* wf.route.idle_unknown */ (d) => `${d} · 未计量（变频）`,
+  /* wf.route.idle_note */ "压缩机停机时，变频传感器无法测量待机、水泵或电加热功耗。",
+  /* wf.lift.title */ "温升与卡诺",
+  /* wf.lift.air */ "空气",
+  /* wf.lift.brine */ "地源盐水",
+  /* wf.lift.mean */ "平均温升",
+  /* wf.lift.carnot_raw */ "理想卡诺 (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `换热卡诺 (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "卡诺指数是基于温升的物理参考值，并非通用优劣评级。",
   /* wf.gas.row */ "燃气费用对比",
   /* wf.gas.title */ "燃气与电价",
   /* wf.not_configured */ "未设置费率",

@@ -255,8 +255,8 @@ assert.match(historyRoute,
 for (const [block, field] of [
   ["circulation_source", "c.circulation_topic"],
 ]) {
-  const re = new RegExp(`"${block}\\\\":\\{\\\\"configured\\\\":";\\s*\\n\\s*j \\+= ${
-    field.replace(/[.]/g, "\\.")}\\.empty\\(\\) \\? "false" : "true";`);
+  const escField = field.replace(/[.]/g, "\\.");
+  const re = new RegExp(`(?:"${block}\\\\":\\{\\\\"configured\\\\":";\\s*\\n\\s*j \\+= ${escField}\\.empty\\(\\) \\? "false" : "true";|bfield\\("\\\\"${block}\\\\":\\{\\\\"configured\\\\":",\\s*!${escField}\\.empty\\(\\)\\);)`);
   assert.match(status, re,
     `/status.${block}.configured must come from the config, not from a task's status struct`);
 }
@@ -456,9 +456,9 @@ assert.match(status,
   /snapshot\.x10a_label_ambiguous\.resize\([\s\S]*?label_slug_is_ambiguous\(object_id\(snapshot\.x10a\[i\]\.label\)\)/,
   "allocating label classification must be staged before the response stream is constructed");
 assert.match(status,
-  /static void append_json_uint\([\s\S]*?char digits\[20\][\s\S]*?out \+= std::string_view/,
+  /static void append_json_uint\([\s\S]*?char\s+digits\[20\][\s\S]*?out \+= std::string_view/,
   "streamed numeric fields must use the fixed stack formatter rather than an owning string");
-assert.match(status, /static esp_err_t h_values\(httpd_req_t\* req\) \{\s*\n\s*return http_send_values_json\(req\);/,
+assert.match(status, /static esp_err_t h_values\(httpd_req_t\* req\) \{\s*return http_send_values_json\(req\);/,
   "GET /values must use the shared bounded sender");
 assert.match(mcp,
   /mcp_tool_result_begin\(response, "Current device and heat-pump status\."\);[\s\S]{0,400}?mcp_tool_result_end\(suffix\);[\s\S]{0,200}?mcp_result_end\(suffix\);[\s\S]{0,200}?return http_send_status_json\(req, response, suffix, false\);/,

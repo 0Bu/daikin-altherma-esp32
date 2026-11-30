@@ -116,6 +116,8 @@ daik::CheckupStopContextReport                                     stop_context;
 daik::logic::heater_context::Totals                                heater_totals[2];
 daik::logic::HeaterContextPayloadFields                            heater_last_snapshot;
 daik::HeaterContextStatus                                          heater_meta;
+daik::logic::WorkingFigureReport                                   working_figure_x10a;
+daik::logic::WorkingFigureReport                                   working_figure_modbus;
 unsigned                    heater_snapshot_calls = 0, heater_expire_calls = 0;
 bool                        heater_expire_retires = false, heater_snapshot_before_expire = false;
 bool                        heater_task_oom_once = false;
@@ -261,7 +263,11 @@ void heater_context_payload(logic::HeaterContextPayloadFields& out) {
 }
 void checkup_limit_deficit_expire() {}
 void limit_deficit_payload(logic::LimitDeficitPayloadFields& out) { out = {}; }
-CheckupHydronicReport         checkup_hydronic_report() { return {}; }
+CheckupHydronicReport      checkup_hydronic_report() { return {}; }
+logic::WorkingFigureReport checkup_working_figure_status(const Config&, DiagnosticsSource source) {
+    return source == DiagnosticsSource::Modbus ? adapter::working_figure_modbus
+                                               : adapter::working_figure_x10a;
+}
 CrashInfo             diag_crash_info() { return adapter::boot; }
 CrashInfo             diag_crash_info_live() { return adapter::live_crash; }
 WifiInfo              wifi_info() { return adapter::wifi; }
@@ -1424,6 +1430,122 @@ void outgoing_heater_task_recovery() {
     } catch (const StopTask&) {}
     sdk::on_publish = nullptr;
 }
+const sdk::PublishTrace* last_accepted(const std::string& topic);
+void                     reset_cleanup_trace();
+
+void outgoing_working_figure() {
+    using namespace daik::logic;
+    initial_config("wf-test");
+    adapter::cfg.fp_valid            = true;
+    adapter::cfg.mb_host             = "192.0.2.50";
+    adapter::cfg.diagnostics_enabled = true;
+
+    adapter::working_figure_x10a                      = {};
+    adapter::working_figure_x10a.supported            = true;
+    adapter::working_figure_x10a.state                = WorkingFigureState::Measured;
+    adapter::working_figure_x10a.pel_kind             = EnergyPelKind::X10aInv;
+    adapter::working_figure_x10a.is_compressor_only   = true;
+    adapter::working_figure_x10a.heat_kwh             = 14.4;
+    adapter::working_figure_x10a.elec_kwh             = 4.0;
+    adapter::working_figure_x10a.az                   = 3.6;
+    adapter::working_figure_x10a.space_s              = 7200;
+    adapter::working_figure_x10a.space_heat_kwh       = 14.4;
+    adapter::working_figure_x10a.space_elec_kwh       = 4.0;
+    adapter::working_figure_x10a.has_space_az         = true;
+    adapter::working_figure_x10a.space_az             = 3.6;
+    adapter::working_figure_x10a.idle_s               = 0;
+    adapter::working_figure_x10a.idle_unknown_s       = 600;
+    adapter::working_figure_x10a.idle_elec_known      = false;
+    adapter::working_figure_x10a.lift_source          = LiftSourceKind::Air;
+    adapter::working_figure_x10a.lift_observed_s      = 7200;
+    adapter::working_figure_x10a.lift_coverage_pct    = 100;
+    adapter::working_figure_x10a.has_lift_mean        = true;
+    adapter::working_figure_x10a.lift_mean_k          = 35.0;
+    adapter::working_figure_x10a.sink_hx_offset_k     = 2.0;
+    adapter::working_figure_x10a.source_hx_offset_k   = -5.0;
+    adapter::working_figure_x10a.has_carnot           = true;
+    adapter::working_figure_x10a.carnot_cop_raw       = 7.2;
+    adapter::working_figure_x10a.carnot_cop_hx        = 6.1;
+    adapter::working_figure_x10a.carnot_ratio_raw_pct = 50.0;
+    adapter::working_figure_x10a.carnot_ratio_hx_pct  = 59.0;
+
+    adapter::working_figure_modbus                      = {};
+    adapter::working_figure_modbus.supported            = true;
+    adapter::working_figure_modbus.state                = WorkingFigureState::Limited;
+    adapter::working_figure_modbus.flags                = ENERGY_F_LIMITED_BUH;
+    adapter::working_figure_modbus.pel_kind             = EnergyPelKind::Modbus;
+    adapter::working_figure_modbus.heat_kwh             = 10.0;
+    adapter::working_figure_modbus.elec_kwh             = 2.5;
+    adapter::working_figure_modbus.az                   = 4.0;
+    adapter::working_figure_modbus.dhw_s                = 1800;
+    adapter::working_figure_modbus.dhw_heat_kwh         = 3.0;
+    adapter::working_figure_modbus.dhw_elec_kwh         = 1.0;
+    adapter::working_figure_modbus.has_dhw_az           = true;
+    adapter::working_figure_modbus.dhw_az               = 3.0;
+    adapter::working_figure_modbus.idle_s               = 300;
+    adapter::working_figure_modbus.idle_unknown_s       = 0;
+    adapter::working_figure_modbus.idle_elec_known      = true;
+    adapter::working_figure_modbus.idle_elec_kwh        = 0.015;
+    adapter::working_figure_modbus.lift_source          = LiftSourceKind::Air;
+    adapter::working_figure_modbus.lift_observed_s      = 7200;
+    adapter::working_figure_modbus.lift_coverage_pct    = 100;
+    adapter::working_figure_modbus.has_lift_mean        = true;
+    adapter::working_figure_modbus.lift_mean_k          = 30.0;
+    adapter::working_figure_modbus.sink_hx_offset_k     = 2.0;
+    adapter::working_figure_modbus.source_hx_offset_k   = -5.0;
+    adapter::working_figure_modbus.has_carnot           = true;
+    adapter::working_figure_modbus.carnot_cop_raw       = 8.4;
+    adapter::working_figure_modbus.carnot_cop_hx        = 7.0;
+    adapter::working_figure_modbus.carnot_ratio_raw_pct = 47.6;
+    adapter::working_figure_modbus.carnot_ratio_hx_pct  = 57.1;
+
+    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
+    sdk::on_delay = [](TickType_t delay) {
+        check_cycle(delay);
+        if (sdk::delays == 1) {
+            const sdk::PublishTrace* x10a_tr = last_accepted("wf-test/working_figure");
+            const sdk::PublishTrace* mb_tr   = last_accepted("wf-test/modbus/working_figure");
+            require(x10a_tr != nullptr && mb_tr != nullptr,
+                    "WF_BOTH_TOPICS_PUBLISHED_WHEN_ENABLED");
+            require(x10a_tr->qos == 0 && x10a_tr->retain == 0, "WF_X10A_TOPIC_QOS0_NON_RETAINED");
+            require(mb_tr->qos == 0 && mb_tr->retain == 0, "WF_MODBUS_TOPIC_QOS0_NON_RETAINED");
+
+            daik::JsonGuard xdoc(parse_wire(*x10a_tr));
+            cJSON*          xpel = cJSON_GetObjectItemCaseSensitive(xdoc.get(), "pel_source");
+            require(cJSON_IsString(xpel) && std::strcmp(xpel->valuestring, "x10a_inv") == 0,
+                    "WF_X10A_TOPIC_ISOLATED_FROM_MODBUS");
+            cJSON* xroutes = cJSON_GetObjectItemCaseSensitive(xdoc.get(), "routes");
+            cJSON* xidle   = cJSON_GetObjectItemCaseSensitive(xroutes, "idle");
+            wire_number(xidle, "unknown_s", 600, "WF_X10AINV_STANDSTILL_UNKNOWN_S");
+            heater_null(xidle, "elec_kwh", "WF_X10AINV_STANDSTILL_ELEC_NULL");
+            wire_number(xdoc.get(), "carnot_cop_raw", 7.2, "WF_X10A_CARNOT_RAW");
+
+            daik::JsonGuard mdoc(parse_wire(*mb_tr));
+            cJSON*          mpel = cJSON_GetObjectItemCaseSensitive(mdoc.get(), "pel_source");
+            require(cJSON_IsString(mpel) && std::strcmp(mpel->valuestring, "modbus") == 0,
+                    "WF_MODBUS_TOPIC_ISOLATED_FROM_X10A");
+            cJSON* mroutes = cJSON_GetObjectItemCaseSensitive(mdoc.get(), "routes");
+            cJSON* midle   = cJSON_GetObjectItemCaseSensitive(mroutes, "idle");
+            wire_number(midle, "s", 300, "WF_MODBUS_STANDSTILL_ADMITTED");
+            wire_number(mdoc.get(), "carnot_cop_raw", 8.4, "WF_MODBUS_CARNOT_RAW");
+
+            // Disable diagnostics and verify next heartbeat suppresses both topics.
+            adapter::cfg.diagnostics_enabled = false;
+            reset_cleanup_trace();
+        } else if (sdk::delays >= 12) {
+            const sdk::PublishTrace* hb = last_accepted("wf-test/heartbeat");
+            require(hb != nullptr, "WF_HEARTBEAT_RAN_WHILE_DIAGNOSTICS_OFF");
+            require(last_accepted("wf-test/working_figure") == nullptr &&
+                        last_accepted("wf-test/modbus/working_figure") == nullptr,
+                    "WF_DIAGNOSTICS_OFF_SUPPRESSES_BOTH_TOPICS");
+            throw StopTask{};
+        }
+    };
+    try {
+        sdk::task_fn(nullptr);
+    } catch (const StopTask&) {}
+}
+
 void outgoing_stop_context_output() {
     initial_config();
     adapter::stop_context.observation.confirmed   = true;
@@ -4076,6 +4198,8 @@ int main(int argc, char** argv) {
             outgoing_heater_failures();
         else if (std::strcmp(scenario, "outgoing_heater_task_recovery") == 0)
             outgoing_heater_task_recovery();
+        else if (std::strcmp(scenario, "outgoing_working_figure") == 0)
+            outgoing_working_figure();
         else if (std::strcmp(scenario, "scalar_snapshot_helpers") == 0)
             scalar_snapshot_helpers();
         else if (std::strcmp(scenario, "real_json_consumers") == 0)

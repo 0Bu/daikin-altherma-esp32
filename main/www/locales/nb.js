@@ -1,4 +1,4 @@
-// translation-source: 889face32c3d0ee71c2a2df623c95bbac9da2bf7b570b507574da5d7b9662c66
+// translation-source: ce9b6852c048673bab8908d2b4a007c510e531c60ed4ddb4b3bfb1787038f3d0
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -366,6 +366,12 @@ I18N.nb = localeValues([
   /* service.metric.eev */ "Ekspansjonsventilkommando",
   /* service.metric.hp */ "Høytrykk",
   /* service.metric.lp */ "Lavtrykk",
+  /* service.diffs.title */ "Temperaturforskjeller (estimert)",
+  /* service.diffs.note */ "Trykk-metningsforskjeller fra katalogpar i samme avlesning. Sensorplasseringer er ikke kontrollert hver for seg; negative verdier vises fortsatt. Ingen normalgrense eller fyllingsvurdering.",
+  /* service.metric.sat_water */ "Metn. − turvann (est.)",
+  /* service.metric.sat_liq */ "Metn. − væske inne (R3T)",
+  /* service.metric.suc_low_sat */ "Sug − lavtrykk-metn. (est.)",
+  /* service.metric.disch_high_sat */ "Utløp − høytrykk-metn.",
   /* check.hydronic.agree_labels */ "Kun pumpe R1T−R4T|Kun pumpe R2T−R1T|Samsvarstatus|Samsvarsbegrensning",
   /* check.hydronic.agree_reasons */ "Strømning under 5,0 l/min|Kompressor i gang|Varmer aktiv eller uklar|3-veisventil endret|Temperaturer ikke stasjonære",
   /* check.hydronic.agree_limits */ "R2T utilgjengelig|Varmtvannsrute inkludert",
@@ -986,6 +992,21 @@ I18N.nb = localeValues([
   /* wf.src.x10a_inv */ "Inverter · kun kompressor",
   /* wf.foot.base */ "24 t oppvarming og varmtvann · rent vann · estimat.",
   /* wf.foot.gas */ "24 t oppvarming og varmtvann · rent vann · gasskjel 88 %, uten faste avgifter · estimat.",
+  /* wf.routes.title */ "Fordeling",
+  /* wf.route.space */ "Romoppvarming",
+  /* wf.route.dhw */ "Varmtvann",
+  /* wf.route.defrost */ "Avriming",
+  /* wf.route.idle */ "Stillstand",
+  /* wf.route.idle_unknown */ (d) => `${d} · ikke målt (inv.)`,
+  /* wf.route.idle_note */ "Invertersensoren måler ikke hvile-, pumpe- eller varmeelementeffekt når kompressoren står.",
+  /* wf.lift.title */ "Temperaturløft & Carnot",
+  /* wf.lift.air */ "Luft",
+  /* wf.lift.brine */ "Brine",
+  /* wf.lift.mean */ "Snittløft",
+  /* wf.lift.carnot_raw */ "Ideell Carnot (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `VV-Carnot (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Carnot-indeks er en fysisk referanse for temperaturløft, ikke en generell kvalitetsvurdering.",
   /* wf.gas.row */ "Gassammenligning",
   /* wf.gas.title */ "Gasstariffer",
   /* wf.not_configured */ "Ingen tariffer",

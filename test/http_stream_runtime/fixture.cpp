@@ -371,23 +371,35 @@ void configure_refrigerant() {
     refrigerant_report.discharge            = {true, 7, 601, 652, 703};
     refrigerant_report.eev_command          = {true, 7, 1000, 1200, 1400};
     // Three paired sweeps, three high-only sweeps and one low-only sweep.
-    refrigerant_report.high_pressure = {true, 6, 121, 142, 163};
-    refrigerant_report.low_pressure  = {true, 4, 11, 22, 33};
-    refrigerant_report.sources       = {{true, 0x30, 0, 152},
-                                        {true, 0x20, 4, 105},
-                                        {true, 0x30, 3, 151},
-                                        {true, 0x62, 15, 105},
-                                        {true, 0x20, 14, 105}};
+    refrigerant_report.high_pressure            = {true, 6, 121, 142, 163};
+    refrigerant_report.low_pressure             = {true, 4, 11, 22, 33};
+    refrigerant_report.sat_to_water_gap         = {true, 3, -34, 12, 45};
+    refrigerant_report.discharge_minus_high_sat = {true, 6, 180, 215, 250};
+    refrigerant_report.sources                  = {
+        {true, 0x30, 0, 152},
+        {true, 0x20, 4, 105},
+        {true, 0x30, 3, 151},
+        {true, 0x62, 15, 105},
+        {true, 0x20, 14, 105},
+        {true, {true, 0x62, 15, 405}, {true, 0x61, 2, 105}},
+        {true, {true, 0x62, 15, 405}, {true, 0x61, 6, 105}},
+        {},
+        {true, {true, 0x20, 4, 105}, {true, 0x62, 15, 405}},
+    };
 }
 void clear_refrigerant_metrics() {
-    refrigerant_report.samples         = 0;
-    refrigerant_report.continuous_s    = 0;
-    refrigerant_report.rps             = {};
-    refrigerant_report.discharge       = {};
-    refrigerant_report.eev_command     = {};
-    refrigerant_report.high_pressure   = {};
-    refrigerant_report.low_pressure    = {};
-    refrigerant_report.limitation_mask = daik::logic::RefrigerantServiceNoLimitation;
+    refrigerant_report.samples                  = 0;
+    refrigerant_report.continuous_s             = 0;
+    refrigerant_report.rps                      = {};
+    refrigerant_report.discharge                = {};
+    refrigerant_report.eev_command              = {};
+    refrigerant_report.high_pressure            = {};
+    refrigerant_report.low_pressure             = {};
+    refrigerant_report.sat_to_water_gap         = {};
+    refrigerant_report.sat_minus_liquid         = {};
+    refrigerant_report.suction_minus_low_sat    = {};
+    refrigerant_report.discharge_minus_high_sat = {};
+    refrigerant_report.limitation_mask          = daik::logic::RefrigerantServiceNoLimitation;
 }
 void allocation_sweep(const char* uri, esp_err_t (*handler)(httpd_req_t*)) {
     auto baseline = request();
@@ -1373,8 +1385,10 @@ int main(int argc, char** argv) {
     });
     run("refrigerant_selected_unread", [] {
         configure_refrigerant();
-        refrigerant_report.high_pressure        = {};
-        refrigerant_report.low_pressure.samples = refrigerant_report.samples;
+        refrigerant_report.high_pressure            = {};
+        refrigerant_report.sat_to_water_gap         = {};
+        refrigerant_report.discharge_minus_high_sat = {};
+        refrigerant_report.low_pressure.samples     = refrigerant_report.samples;
         for (const bool redact : {false, true}) {
             auto req = request();
             check(invoke(req, redact ? "/status?redact=1" : "/status", daik::h_status) == ESP_OK,
@@ -1429,9 +1443,12 @@ int main(int argc, char** argv) {
         emit(req, "refrigerant-gap");
         refrigerant_report.state   = daik::logic::RefrigerantServiceState::Waiting;
         refrigerant_report.blocker = daik::logic::RefrigerantServiceBlocker::MissingFreshData;
-        refrigerant_report.source_generation     = 32;
-        refrigerant_report.sources.high_pressure = {true, 0x20, 12, 105};
-        req                                      = request();
+        refrigerant_report.source_generation                  = 32;
+        refrigerant_report.sources.high_pressure              = {true, 0x20, 12, 105};
+        refrigerant_report.sources.sat_to_water_gap.a         = {true, 0x20, 12, 405};
+        refrigerant_report.sources.sat_minus_liquid.a         = {true, 0x20, 12, 405};
+        refrigerant_report.sources.discharge_minus_high_sat.b = {true, 0x20, 12, 405};
+        req                                                   = request();
         check(invoke(req, "/status", daik::h_status) == ESP_OK,
               "new-source refrigerant status failed");
         successful(req);
@@ -1763,13 +1780,38 @@ int main(int argc, char** argv) {
         current.elec_price_tenth_mill   = 3000;
         current.gas_price_tenth_mill    = 1000;
         current.tariff_currency         = "CHF";
-        working_figure_modbus.supported = true;
-        working_figure_modbus.pel_kind  = daik::logic::EnergyPelKind::Modbus;
-        working_figure_modbus.state     = daik::logic::WorkingFigureState::Limited;
-        working_figure_modbus.flags     = daik::logic::ENERGY_F_LIMITED_BUH;
-        working_figure_modbus.heat_kwh  = 12.0;
-        working_figure_modbus.elec_kwh  = 3.0;
-        working_figure_modbus.az        = 4.0;
+        working_figure_modbus.supported            = true;
+        working_figure_modbus.pel_kind             = daik::logic::EnergyPelKind::Modbus;
+        working_figure_modbus.state                = daik::logic::WorkingFigureState::Limited;
+        working_figure_modbus.flags                = daik::logic::ENERGY_F_LIMITED_BUH;
+        working_figure_modbus.heat_kwh             = 12.0;
+        working_figure_modbus.elec_kwh             = 3.0;
+        working_figure_modbus.az                   = 4.0;
+        working_figure_modbus.space_s              = 12000;
+        working_figure_modbus.space_heat_kwh       = 10.0;
+        working_figure_modbus.space_elec_kwh       = 2.4;
+        working_figure_modbus.has_space_az         = true;
+        working_figure_modbus.space_az             = 4.167;
+        working_figure_modbus.dhw_s                = 1800;
+        working_figure_modbus.dhw_heat_kwh         = 2.0;
+        working_figure_modbus.dhw_elec_kwh         = 0.6;
+        working_figure_modbus.has_dhw_az           = true;
+        working_figure_modbus.dhw_az               = 3.333;
+        working_figure_modbus.idle_s               = 3600;
+        working_figure_modbus.idle_elec_known      = true;
+        working_figure_modbus.idle_elec_kwh        = 0.12;
+        working_figure_modbus.lift_source          = daik::logic::LiftSourceKind::Air;
+        working_figure_modbus.lift_observed_s      = 13800;
+        working_figure_modbus.lift_coverage_pct    = 100;
+        working_figure_modbus.has_lift_mean        = true;
+        working_figure_modbus.lift_mean_k          = 34.5;
+        working_figure_modbus.sink_hx_offset_k     = 2.0;
+        working_figure_modbus.source_hx_offset_k   = -5.0;
+        working_figure_modbus.has_carnot           = true;
+        working_figure_modbus.carnot_cop_raw       = 8.95;
+        working_figure_modbus.carnot_cop_hx        = 7.42;
+        working_figure_modbus.carnot_ratio_raw_pct = 44.7;
+        working_figure_modbus.carnot_ratio_hx_pct  = 53.9;
         working_figure_x10a.supported   = true;
         working_figure_x10a.pel_kind    = daik::logic::EnergyPelKind::X10aCt;
         working_figure_x10a.state       = daik::logic::WorkingFigureState::Measured;
@@ -1852,7 +1894,10 @@ int main(int argc, char** argv) {
                 req.response.find("\"working_figure\":{\"kind\":\"observation\",\"supported\":true,"
                                   "\"state\":\"limited\"") != std::string::npos &&
                 req.response.find("\"pel_source\":\"modbus\"") != std::string::npos &&
-                req.response.find("\"limited_buh\":true") != std::string::npos,
+                req.response.find("\"limited_buh\":true") != std::string::npos &&
+                req.response.find("\"routes\":{\"space\":{\"s\":12000") != std::string::npos &&
+                req.response.find("\"lift_source\":\"air\"") != std::string::npos &&
+                req.response.find("\"carnot_cop_raw\":8.95") != std::string::npos,
             "status payload missing modbus working_figure or gas_comparison");
     });
     run("heating_minimum_status", [] {
