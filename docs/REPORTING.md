@@ -35,21 +35,20 @@ using the [redaction list](SECURITY.md#report-redaction-contract) before posting
 <a id="what-is-removed-and-what-deliberately-is-not"></a>
 ## Privacy and crash evidence
 
-The report protects known network identifiers and user-entered service or source names, topics
-and paths. [SECURITY.md](SECURITY.md#report-redaction-contract) defines status redaction. Unset
-fields stay unset or empty.
+The report redacts known network identifiers and user-entered service/source names, topics, and
+paths per [SECURITY.md](SECURITY.md#report-redaction-contract), leaving unset fields unset or empty.
 
-`/ota/status?redact=1` additionally hides set `effective_manifest_url` and
-`effective_firmware_base_url`; empty URLs stay empty. Operational `/ota/status` keeps them and can
-reveal a private feed origin/path, including a temporary test override. Use the redacted form for
-public reports. Oversized redaction queries/flags are refused instead of returning operational data.
+For update status, always use `/ota/status?redact=1` in public reports so set feed/base URLs are
+hidden (empty URLs stay empty; operational `/ota/status` can expose a private feed origin or test
+override). Oversized redaction queries are refused rather than returning operational data.
 
-`/diag` scrubs identifiers line by line. WiFi, clock-server, log-server and OTA-download identifiers
-are escaped when logged so quotes, line breaks or non-ASCII bytes cannot escape redaction spans.
-Incomplete oldest records after wrap/short reads are dropped; **`[... truncated ...]`** marks missing
-or clipped records. Intact raw X10A records and error details remain. The crash banner's
-**Copy diagnostics** uses the redacted log. **Could not be read from the device** means missing
-evidence, not an empty log or proof that nothing happened.
+`/diag` scrubs identifiers line by line and escapes logged configuration identifiers per
+[SECURITY.md](SECURITY.md#report-redaction-contract). Incomplete oldest records after wrap or short
+reads are dropped (`[... truncated ...]`), and the UI report builder drops the oldest `/diag` lines
+with `[truncated: the oldest N lines were dropped to fit]` if the combined report exceeds 60,000
+characters. Intact raw X10A records and error details remain. The crash banner's **Copy
+diagnostics** uses the redacted log; **Could not be read from the device** means missing evidence,
+not an empty log or proof that nothing happened.
 
 Version/build fingerprint, model, readings, uptime, memory, error counters, and non-identifying
 observation/tariff summaries (`gas_comparison` and, when active on X10A or Modbus,

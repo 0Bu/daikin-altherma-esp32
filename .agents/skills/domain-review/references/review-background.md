@@ -32,7 +32,7 @@ The audit is blind in five specific places. This is where the review earns its k
    what is documented; a *new* row at an undocumented offset matches nothing and passes clean. So a
    plausible, well-formed, entirely **invented** value sails straight through. For every added or
    changed row, ask where it came from: a decode of the real value catalog by the offline generator
-   (`gen_profiles.py`, maintained outside this repo), or a live capture? Generated `def/*` must come
+   (`gen_profiles.py`, maintained outside this repo), or a live capture? Generated `main/def/` must come
    from the generator, not a hand-edit. "It looks right" is not provenance — a fabricated register
    offset looks exactly as right as a real one.
 

@@ -7,18 +7,20 @@ catalogs board/platform capabilities; [DIAGNOSTICS.md](DIAGNOSTICS.md) explains 
 ## Collection and prerequisites
 
 **Plant diagnostics is off by default**, including migrated configurations. Enable or pause it
-under **Settings → Firmware** (`Off`, `X10A`, or `Modbus`). First opt-in draws an active evidence
-generation. Setting `Off` pauses new checks and circulation collection. Already collected X10A and
-Modbus checkup/DHW/cycling/stop-context records and circulation history continue aging out after
-24 hours. Re-enabling resumes inside the same generation without bridging the paused interval.
-`X10A`/`Modbus` chooses which independent store the dashboard card displays while both record.
-The saved circulation mapping remains available when collection resumes.
-Only a factory reset or source/endpoint/mapping change clears the affected store. The passive
-refrigerant observation uses existing X10A sweeps independently of the setting.
+under **Settings → Firmware** (`Off`, `X10A`, or `Modbus` when a Modbus gateway is configured).
+First opt-in draws an active evidence generation; setting `Off` pauses new checks and circulation
+collection while existing X10A and Modbus checkup, DHW, cycling, stop-context, fault, hydronic,
+heater-context, `working_figure`, and circulation records continue aging out after 24 hours.
+Re-enabling resumes inside the same generation without bridging the paused interval.
+`X10A`/`Modbus` chooses which independent store the dashboard card displays while both record, and
+the saved circulation mapping remains available when collection resumes. Only a factory reset or
+source/endpoint/mapping change clears the affected store. The passive refrigerant observation uses
+existing X10A sweeps independently of the setting.
 
 | Feature | Requires diagnostics opt-in | Inputs / boundary |
 |---|---|---|
 | Rolling checkup | Yes | Separate X10A and HomeHub/Altherma 4 Modbus rolling windows; optional external circulation-power witness. |
+| Performance factor & gas comparison | Yes | Separate X10A and HomeHub (`EKRHH`) Modbus 24 h energy/cost windows (`Altherma4`/`Probing`/`Fallback` unsupported); live tariff/currency edits under **Settings → Plant diagnostics** recalculate costs without clearing history ([DIAGNOSTICS.md](DIAGNOSTICS.md#working-figure-observation), [API.md](API.md#plant-diagnostics-and-sources)). |
 | Refrigerant heating observation | No | Existing X10A sweep; suitable ordinary heating run. |
 | ENV III | No | Supported M5Stack board, enabled/proven I²C mapping. |
 | Per-row state age and trends | No | Readable supported source rows; compatible retained history. |
@@ -38,8 +40,11 @@ and [MQTT migrations](MQTT.md#migrations) for affected integrations.
 ## Rolling plant checkup (up to 24 h)
 
 The checkup observes unit fault classes, tank cooling, compressor runs, defrost, pressure, flow,
-heater activity and experimental counter changes. [DIAGNOSTICS.md](DIAGNOSTICS.md) explains the
-results; [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md) owns thresholds and claim boundaries.
+heater activity, and experimental counter changes, plus the rolling 24-hour **Performance factor**
+(`working_figure`) and gas-comparison observation (separate from `/status.health` verdicts; updated
+live via `POST /set_gas_comparison`). [DIAGNOSTICS.md](DIAGNOSTICS.md) explains the results;
+[DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md) owns thresholds and claim boundaries, and
+[API.md](API.md#performance-factor-observation) defines the `working_figure` fields.
 
 Each completed X10A sweep and eligible full HomeHub/Altherma 4 Modbus poll contributes only the rows it
 read to its own store. Integrated state time requires readable endpoints and bounded gaps; a pulse
@@ -82,96 +87,68 @@ ongoing filter; renaming it does not. Its empty post-edit window says nothing ab
 
 ### Reboot and persistence
 
-The window holds 23 completed one-hour buckets plus the pending hour, at most 24 hours.
-**Every boot retires completed `.noinit` diagnosis hours and undated open counters.** Completed hours
-can restore only from compatible, dated history-journal records after clock synchronization and
-**current-boot confirmation of the matching source (X10A profile/link or Modbus profile/host/port/unit)**. Records bind endpoint, full source/profile scope,
-diagnostics-consent generation, consumer-schema/method fingerprint and CRC
-([identity contract](ARCHITECTURE.md#history-and-diagnosis-persistence)). DHW additionally binds the
-circulation configuration; a mismatch empties only its bucket, preserving independent bus evidence.
-Old unscoped formats are rejected. A cached model guess cannot admit records. Core journal layout 3
-requires independent heating and hot-water runtime. It rejects earlier core records in full,
-including their completed tank-cooling results. Raw trends, the independent Stop journal and the
-one-shot handoff of an unfinished tank-cooling window keep their own compatibility rules.
+The window holds **23 completed one-hour buckets plus the pending hour** (at most 24 hours).
+**Every boot retires completed `.noinit` diagnosis hours and undated open counters.** Completed
+hours restore only from compatible dated history-journal records after clock sync and
+**current-boot confirmation of the matching source (X10A profile/link or Modbus
+profile/host/port/unit)**. Records bind endpoint, full source/profile scope, diagnostics-consent
+generation, consumer-schema/method fingerprint, and CRC
+([identity contract](ARCHITECTURE.md#history-and-diagnosis-persistence)); DHW also binds the
+circulation configuration (a mismatch clears only its bucket). Old unscoped formats and cached model
+guesses are rejected. **Core journal layout 5** requires independent heating/DHW runtime, 60 s
+pressure confirmation, and `working_figure` energy/electrical-source buckets, rejecting earlier core
+records in full (including completed tank-cooling results). Raw trends, the independent Stop
+journal, and the unfinished tank-cooling handoff keep their own compatibility rules.
 
-A late restore can add only hours whose saved labels precede this boot's completed hours. If the
-wall clock cannot date those live hours within the window, recovery keeps the live history and
-skips the saved hours.
-
-**A software restart (any `esp_restart()`) tries to save each confirmed source's open hour.**
-Software restarts include:
-- an OTA installation or rollback;
-- a settings save that restarts the board;
-- a WiFi credential rollback or an Ethernet-to-WiFi fallback;
-- a heap-watchdog restart.
-
-Saving a source's open hour needs all of the following:
-- a synchronized clock;
-- a confirmed matching source (X10A and/or HomeHub/Altherma 4 Modbus);
-- a started diagnostics generation (enabled, or paused with an open pre-pause hour);
-- no queued reset for that source (a circulation-only reset empties just the hour's tank-cooling
-  part);
-- a writable history journal;
-- at least one observed second in the open hour.
-
-The open hour becomes a dated short record, labelled with the wall-clock hour of its newest sample.
-The bounded shutdown drain appends it after every completed hour. It is skipped when that label is
-not newer than the newest completed or already journaled hour, because a second record could only
-replace that hour. A drain that reaches its record budget or cannot take its locks loses it as well.
-
-The diagnosis total retains a counted start when its hour restores from a compatible record.
-For a run crossing an hour boundary, that is the earlier hour, separate from the open hour the
-restart tries to save. If the compressor is already running when observations resume, the new boot
-counts no start for that run. When it stops, the observed remainder is a censored run.
-
-The chart saves timed compressor observations separately from the hourly diagnosis records.
-A software restart, including an OTA installation, can make an additional save. Power loss,
-crashes and watchdog panics lose the unsealed diagnosis hour. Once time and the current source
-are confirmed, the timed chart can recover an eligible committed checkpoint.
-See the [journal rules](ARCHITECTURE.md#history-and-diagnosis-persistence) for restore and reset limits.
-
-Current observations take precedence for hourly totals. The
-[retention rules](ARCHITECTURE.md#history-and-diagnosis-persistence) distinguish live and restored
-hours. A completed tank-cooling window can use an initial temperature
-from the preceding bucket. Later clock corrections do not renew an assigned monotonic deadline;
-read-time span cannot fabricate observation coverage. See
-[`/status.health.persist`](API.md#history-and-24-hour-checks)
-for restoration outcomes. An explicit profile/link reset retires pending X10A
-restore for this boot, even if the same profile is selected again. HomeHub-only edits do not reset
-the X10A lifecycle, and switching the Plant diagnostics display source (`x10a`/`modbus`) leaves
-both histories untouched. Safe mode and pre-opt-in states (`diagnostics_generation == 0`) admit no
-old hours, while booting while paused retains the active generation's compatible flash records for
+Late restore adds only hours whose saved labels precede this boot's completed hours; if the wall
+clock cannot date live hours in the window, recovery keeps live history and skips saved hours.
+Current observations always take precedence for hourly totals; later clock corrections do not renew
+assigned monotonic deadlines, and read-time span cannot fabricate coverage. See
+[`/status.health.persist`](API.md#history-and-24-hour-checks) for restore outcomes. An explicit
+profile/link reset retires pending X10A restore for this boot even if the same profile is reselected;
+HomeHub-only edits do not reset X10A, and switching display source (`x10a`/`modbus`) leaves both
+histories untouched. Safe mode and pre-opt-in (`diagnostics_generation == 0`) admit no old hours,
+whereas booting while paused retains the active generation's compatible flash records for
 resumption; unidentified-source empty samples advance time without booking observations.
 
-Exact completed tank-cooling windows persist independently of hourly diagnosis totals. The
-timed journal restores compatible saved records within the last 24 hours after clock and source
-confirmation. It requires the matching circulation identity and diagnostics generation. A
-power loss can lose windows that had not yet been committed. Restored bars report historical
-observations. Freshness still requires complete inputs from the current boot.
+**A software restart (any `esp_restart()`) tries to save each confirmed source's open hour** —
+including OTA installation or rollback, settings saves that restart, WiFi rollback or
+Ethernet-to-WiFi fallback, and heap-watchdog restarts. Saving requires: a synchronized clock, a
+confirmed matching source (X10A and/or HomeHub/Altherma 4 Modbus), a started diagnostics generation
+(enabled, or paused with an open pre-pause hour), no queued reset for that source (circulation-only
+resets empty just tank cooling), a writable history journal, and at least one observed second in the
+open hour.
 
-Once a restore or the first checkpoint preparation sets the clock anchor, a confirmed clock step
-withdraws restored windows and queues a barrier. Current windows can then be saved with corrected
-time. If power fails or the barrier write fails before commit, the prior checkpoint can still qualify for
-restoration under the usual identity and age checks. If the flash scan finds damaged barriers,
-only checkpoints written after finding the same set of damaged barriers qualify for restore.
-Changes in the damage set can withhold replay until a matching checkpoint is saved.
+The bounded shutdown drain appends the open hour as a dated short record (labelled with its newest
+sample's wall-clock hour) after completed hours, skipping if the label is not newer than the newest
+completed/journaled hour, or if the drain hits its record budget or cannot take locks. Compatible
+restored hours retain counted starts (runs crossing an hour boundary count in the earlier hour); a
+compressor already running when observations resume counts no start and records a censored run on
+stop. Power loss, crashes, and watchdog panics lose the unsealed diagnosis hour.
 
-A software restart can also carry each source's ongoing tank-loss filter through a separately sealed
-**one-shot handoff**. Adoption requires confirmation of that source and circulation scope, enabled
-diagnostics and no pending reset. The handoff preserves the hourly cooling candidate and settling
-timer. Power loss, crash, changed source or an incompatible or absent handoff starts a fresh
-filter. Handoff v3 rejects v2.
+The timed chart and exact completed tank-cooling windows persist separately from hourly totals and
+restore compatible records within 24 hours after clock sync, source confirmation, and matching
+circulation/generation scope (software restarts can make an extra chart save; power loss can lose
+uncommitted windows, and a completed tank-cooling window can take its initial temperature from the
+preceding bucket). Restored bars are historical observations; freshness requires complete current-boot
+inputs. Once a restore or first checkpoint sets the clock anchor, a confirmed clock step withdraws
+restored windows and queues a barrier so new windows use corrected time (failing before commit keeps
+the prior eligible checkpoint); if flash scan finds damaged barriers, only checkpoints written after
+that same damage set qualify for restore until a matching checkpoint is saved.
 
-Adoption books **five seconds plus all new-boot uptime through source confirmation as blind time**.
-Together with earlier gaps, exceeding either two minutes of continuous blindness or 10% of the
-candidate hour discards the carried candidate. This restart discard is not counted in `aborts`, so their
-count can under-report restarts; later unread samples use ordinary blind/discard accounting.
-`candidate_s` and `settle_remaining_s` expose carried progress; the 45-minute start hold is not
-reported in `settle_remaining_s`. Neither blind nor settling time is observed evidence. Same-boot journal creation does not prove restoration after power loss.
+A software restart can also carry each source's ongoing tank-loss filter via a sealed **one-shot
+handoff** (requiring confirmed source/circulation scope, enabled diagnostics, and no pending reset;
+**handoff v3 rejects v2**). Power loss, crash, changed source, or incompatible/absent handoff starts
+a fresh filter. Adoption books **five seconds plus new-boot uptime through source confirmation as
+blind time**; with earlier gaps, exceeding **2 minutes** continuous blindness or **10%** of the
+candidate hour discards the carried candidate (not counted in `aborts`, so `aborts` can under-report
+restarts). `candidate_s` and `settle_remaining_s` expose carried progress (the 45-minute start hold is
+not in `settle_remaining_s`); neither blind nor settling time is observed evidence. Same-boot
+journal creation does not prove restoration after power loss.
 
-Browser trends and pinned points have a separate source/boot identity. Changing or deleting a
-source clears them, and older replies cannot restore them. A reboot starts a new browser lifetime
-even when the device later restores compatible saved trends.
+Browser trends and pinned points have a separate source/boot identity: changing/deleting a source
+clears them, older replies cannot restore them, and a reboot starts a new browser lifetime even if
+the device later restores saved trends.
 
 <a id="refrigerant-service-observation"></a>
 ## Refrigerant (heating)
@@ -214,6 +191,8 @@ P2 overlay ages describe neutral raw ON/OFF bits, not undocumented polarity or t
 No threshold or plant-health verdict is inferred from an age.
 
 Implementation entry points: [`checkup.cpp`](../main/checkup.cpp),
+[`working_figure.hpp`](../main/logic/working_figure.hpp),
+[`gas_comparison.hpp`](../main/logic/gas_comparison.hpp),
 [`refrigerant_service.hpp`](../main/logic/refrigerant_service.hpp),
 [`env3.cpp`](../main/env3.cpp), [`state_dwell.hpp`](../main/logic/state_dwell.hpp).
 Keep feature docs synchronized with the

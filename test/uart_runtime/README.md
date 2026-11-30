@@ -8,7 +8,7 @@ partial bulk reads, deadlines, local driver failures, recovery and the legacy in
 Fourteen temporary production-source mutations must fail their named runtime assertion; a failed
 compilation does not satisfy a negative control.
 
-The UART seams follow the ESP-IDF v6.1 API return contracts: a missing driver coherently fails
+The UART seams follow the ESP-IDF v6.1.1 API return contracts: a missing driver coherently fails
 flush, write, TX wait and read; TX ring size zero accepts the complete write or returns `-1`, never
 a short positive count. TX completion can time out. A read can return `-1` when its RX mutex wait
 fails, while the installed driver remains usable for the next explicit query. Driver withdrawal

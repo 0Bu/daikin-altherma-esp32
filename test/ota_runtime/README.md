@@ -1,10 +1,11 @@
 # Production OTA host fixture
 
 `node test/test_ota_runtime.mjs` compiles the complete current `main/ota_update.cpp` with the real
-project headers. SDK and external service adapters supply a deterministic clock, HTTP bodies,
-resource ledgers and task notifications. The production worker, manifest parsing, image identity
-checks, range-resume orchestration, ownership guards, network lease and health task execute directly.
-No production function body is copied into the fixture.
+project headers, running 87 baseline cases and 52 compiling negative controls. SDK and external
+service adapters supply a deterministic clock, HTTP bodies, resource ledgers and task
+notifications. The production worker, manifest parsing, image identity checks, range-resume
+orchestration, ownership guards, network lease and health task execute directly. No production
+function body is copied into the fixture.
 A persistent host thread drives the actual worker boot prologue before admitting a job. Null,
 unregistered and lost lwIP task semaphores park the worker and reject all handoffs; deferred boot
 proves a task handle alone cannot admit work. Early upload refusals after buffer OOM or quiescence
@@ -28,11 +29,13 @@ rejecting global `operator new` against the actual production helpers.
 Every acquired client is closed and cleaned exactly once after its socket deadline is disarmed;
 buffers, open OTA handles and active PSA operations have independent ledgers. Ordinary failure and
 unwind cases must release the busy/network lease and request MQTT resume. The adapter consumes an
-OTA handle on every `esp_ota_end` return, including validation failure. Seven health cases invoke the
-actual task and check unknown/valid/unarmed states, the 90-second minimum, the 600-second hard cap,
-failed marking and failed task creation. Additional cases drive the real heap, allocation-failure,
-X10A publication and recovery-portal input wiring. Probation can refuse `esp_ota_begin` before a
-handle is acquired. Each optional owner acknowledgement is stalled separately.
+OTA handle on every `esp_ota_end` return, including validation failure. Twenty `health_*` cases
+(18 invoking `health_gate_task` and 2 failed-task-creation cases returning after
+`ota_health_gate_arm()`) check unknown/valid/unarmed states, the 90-second minimum, the
+600-second hard cap, failed marking, failed task creation, heap, allocation-failure, X10A
+publication and recovery-portal input wiring. Probation can refuse `esp_ota_begin` before a
+handle is acquired.
+Each optional owner acknowledgement is stalled separately.
 The health task's static creation is exercised with dynamic task allocation disabled. Its stack
 must be aligned and exactly 4096 bytes, and a second arm cannot reuse its storage before or after
 self-deletion. These are adapter assertions; separate measurements of the pinned target ELF must

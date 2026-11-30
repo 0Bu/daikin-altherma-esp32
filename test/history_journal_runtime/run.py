@@ -303,12 +303,87 @@ if not args.expect_red:
     transport_evidence.append({"path": str(dhw_recovered), "sha256": digest(dhw_recovered),
                                "bytes": dhw_recovered.stat().st_size,
                                "only_cross_process_state": "synthetic NOR partition bytes"})
+    dhw_future_transport = OUT / "dhw-future-fallback.synthetic-nor.bin"
+    for case in ["seed_dhw_future_fallback", "restore_dhw_future_fallback"]:
+        result = execute(baseline, case, case, [dhw_future_transport])
+        expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
+        results.append({"case": case, "exit_code": result.returncode,
+                        "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
+        print(result.stdout, end="", flush=True)
+        if not expected:
+            (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
+            raise RuntimeError("Unexpected tank-cooling future fallback outcome: " + case)
+    transport_evidence.append({"path": str(dhw_future_transport), "sha256": digest(dhw_future_transport),
+                               "bytes": dhw_future_transport.stat().st_size,
+                               "only_cross_process_state": "synthetic NOR partition bytes"})
+    for phase in ["upgrade", "dxr1-barrier"]:
+        v1_transport = OUT / f"dhw-v1-{phase}.synthetic-nor.bin"
+        for case in ["seed_dhw_v1_upgrade", "restore_dhw_v1_upgrade"]:
+            label = f"{case}_{phase}"
+            result = execute(baseline, case, label, [v1_transport, phase])
+            expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
+            results.append({"case": label, "exit_code": result.returncode,
+                            "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
+            print(result.stdout, end="", flush=True)
+            if not expected:
+                (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
+                raise RuntimeError("Unexpected tank-cooling v1 migration outcome: " + label)
+        transport_evidence.append({"path": str(v1_transport), "sha256": digest(v1_transport),
+                                   "bytes": v1_transport.stat().st_size,
+                                   "only_cross_process_state": "synthetic NOR partition bytes"})
+    fault_future_transport = OUT / "fault-future-fallback.synthetic-nor.bin"
+    for case in ["seed_fault_future_fallback", "restore_fault_future_fallback"]:
+        result = execute(baseline, case, case, [fault_future_transport])
+        expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
+        results.append({"case": case, "exit_code": result.returncode,
+                        "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
+        print(result.stdout, end="", flush=True)
+        if not expected:
+            (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
+            raise RuntimeError("Unexpected fault future fallback outcome: " + case)
+    transport_evidence.append({"path": str(fault_future_transport), "sha256": digest(fault_future_transport),
+                               "bytes": fault_future_transport.stat().st_size,
+                               "only_cross_process_state": "synthetic NOR partition bytes"})
+    mb_heating_transport = OUT / "modbus-heating.synthetic-nor.bin"
+    for case in ["seed_modbus_heating_journal", "restore_modbus_heating_journal",
+                 "verify_modbus_heating_barrier_journal"]:
+        result = execute(baseline, case, case, [mb_heating_transport])
+        expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
+        results.append({"case": case, "exit_code": result.returncode,
+                        "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
+        print(result.stdout, end="", flush=True)
+        if not expected:
+            (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
+            raise RuntimeError("Unexpected modbus heating journal outcome: " + case)
+    transport_evidence.append({"path": str(mb_heating_transport), "sha256": digest(mb_heating_transport),
+                               "bytes": mb_heating_transport.stat().st_size,
+                               "only_cross_process_state": "synthetic NOR partition bytes"})
+    defrost_transport = OUT / "defrost-start.synthetic-nor.bin"
+    for case in ["seed_defrost_start_journal", "restore_defrost_start_journal",
+                 "verify_defrost_start_barrier_journal"]:
+        result = execute(baseline, case, case, [defrost_transport])
+        expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
+        results.append({"case": case, "exit_code": result.returncode,
+                        "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
+        print(result.stdout, end="", flush=True)
+        if not expected:
+            (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
+            raise RuntimeError("Unexpected defrost start journal outcome: " + case)
+    transport_evidence.append({"path": str(defrost_transport), "sha256": digest(defrost_transport),
+                               "bytes": defrost_transport.stat().st_size,
+                               "only_cross_process_state": "synthetic NOR partition bytes"})
 unknowns = []
 for case in ["unknown_case", "data_unknown", "barrier_unknown",
              "seed_late_correction", "restore_late_correction",
              "seed_modbus_checkup_journal", "restore_modbus_checkup_journal",
              "verify_modbus_barrier_journal",
              "seed_fault_journal", "restore_fault_journal", "verify_fault_barrier_journal",
+             "seed_dhw_future_fallback", "restore_dhw_future_fallback",
+             "seed_fault_future_fallback", "restore_fault_future_fallback",
+             "seed_modbus_heating_journal", "restore_modbus_heating_journal",
+             "verify_modbus_heating_barrier_journal",
+             "seed_defrost_start_journal", "restore_defrost_start_journal",
+             "verify_defrost_start_barrier_journal",
              *dhw_cases]:
     result = execute(baseline, case, case)
     ok = oracle_failed(result, case, "unknown_case")
@@ -360,8 +435,8 @@ if not args.expect_red:
         ("reject_reset_before_time_sync", "if (!s_flash_restore_done || !time_synced()) {",
          "if (!time_synced()) return 0;\n    if (!s_flash_restore_done) {",
          ["cycling_reset_before_time_sync"], "shutdown_commits_undated_reset_without_observations"),
-        ("skip_dhw_checkpoint_after_shutdown_barrier", "const size_t dhw_budget = max_records ? 2 : 1;",
-         "const size_t dhw_budget = 1;", ["dhw_shutdown_checkpoint_after_barrier"],
+        ("skip_dhw_checkpoint_after_shutdown_barrier", "const size_t leaf_budget = max_records ? 2 : 1;",
+         "const size_t leaf_budget = 1;", ["dhw_shutdown_checkpoint_after_barrier"],
          "tank_cooling_shutdown_commits_replacement_after_barrier"),
         ("trust_corrupt_dhw_barrier_sequence",
          "            const uint32_t seed =\n"
@@ -372,10 +447,12 @@ if not args.expect_red:
          "tank_cooling_data_commits_without_trusting_corrupt_barrier_sequence"),
         ("require_erasure_after_dhw_barrier_damage",
          "(ds.damaged_barriers_fp && page.damaged_barriers_fp != ds.damaged_barriers_fp)",
-         "ds.damaged_barriers_fp", ["verify_dhw_recovered_after_damage"],
+         "(ds.damaged_barriers_fp)", ["verify_dhw_recovered_after_damage"],
          "tank_cooling_new_checkpoint_restores_while_damaged_barrier_remains"),
-        ("reread_dhw_while_restore_deferred", "esp_timer_get_time() < ds.restore_retry_us ||",
-         "false ||", ["restore_dhw_journal"], "deferred_tank_restore_waits_before_rereading_nor"),
+        ("reread_dhw_while_restore_deferred",
+         "esp_timer_get_time() < ds.restore_retry_us ||\n                            !checkup_dhw_trace_restore_ready(source)",
+         "false ||\n                            !checkup_dhw_trace_restore_ready(source)",
+         ["restore_dhw_journal"], "deferred_tank_restore_waits_before_rereading_nor"),
         ("anchor_at_late_fold",
          "return wall_bucket_of_instant_locked(logic::history_raster_boundary_us(commit_us));",
          "return wall_bucket_of_instant_locked(commit_us);",
@@ -399,8 +476,8 @@ if not args.expect_red:
          "                !flash_cycling_owned(r.header))", ["core_ahead"],
          "stop_success_preserves_core_ahead_episode"),
         ("trust_write_error_over_valid_readback",
-         "const bool committed = read_e == ESP_OK && flash_record_physically_valid(verify) &&",
-         "const bool committed = e == ESP_OK && read_e == ESP_OK && flash_record_physically_valid(verify) &&",
+         "const bool      committed = read_e == ESP_OK && flash_record_physically_valid(verify) &&",
+         "const bool      committed = e == ESP_OK && read_e == ESP_OK && flash_record_physically_valid(verify) &&",
          ["data_commit_accepted_error", "barrier_commit_accepted_error"],
          "verified_readback_is_commit_authority"),
         ("treat_null_partition_as_erased", forget_body, old_forget,

@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 212ec2ad2bdb491c199423eb16612b251cc2a35c78911f62d777167ede00e82d -->
+<!-- diagnostic-evidence-contract: 0196bbe5f5767fffd2d0eba49379991690f909f786179fb409762c7d1ef14c96 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -10,42 +10,35 @@ answers four questions.
 3. Which threshold or filter belongs only to this project?
 4. What must not be concluded from the result?
 
-The whole feature is an explicit opt-in under Settings › Firmware and is off by default. The first
-opt-in starts a fresh evidence generation; turning it off pauses recording and hides the card while
-keeping already collected 24-hour diagnostic histories (which continue aging out after 24 hours),
-stops live circulation sampling and closes any open run as censored without bridging
-paused time on resume. Only factory reset or a source/mapping change clears stored history. None of
-the results below is a recommendation. Polls begun before a consent transition cannot supply
-diagnosis evidence for the replacement state.
+The feature is an explicit opt-in under Settings › Firmware (off by default). Enabling it starts a
+fresh evidence generation; turning it off pauses recording and hides the card while retaining
+collected 24-hour histories (which age out after 24 hours), stops live circulation sampling, and
+closes any open run as censored without bridging paused time on resume. Only factory reset or a
+source/mapping change clears stored history. None of the results below is a recommendation, and
+polls begun before a consent transition cannot supply diagnosis evidence for the replacement state.
 
-Plant diagnostics observes ordinary operation. It does not command service mode, full load, or
-a stationary refrigerant test. A complete 24-hour window establishes neither a manufacturer
-settling duration nor a passed commissioning test.
+Plant diagnostics observes ordinary operation; it never commands service mode, full load, or a
+stationary refrigerant test, and a 24-hour window establishes neither a manufacturer settling
+duration nor a commissioning pass.
 
 X10A evidence is scoped to its configured target generation, and HomeHub/Altherma 4 Modbus evidence
-to its configured target endpoint and detected Modbus profile. Changed wiring, profile, endpoint or
+to its configured target endpoint and detected Modbus profile. Changed wiring, profile, endpoint, or
 detected source discards an in-flight old-source sample and retires pending restoration for that
-boot.
-A manual profile selection establishes a decoding contract, not a physical reply.
-Retained checkup counters additionally require a compatible stored layout and the same resolved
-consumer schema and evidence method. A changed measurement definition cannot borrow an old counter
-merely because its profile name is unchanged. See the
-[persistence contract](ARCHITECTURE.md#history-and-diagnosis-persistence). Historical firmware,
-decoder, schema and method provenance and qualification must be established for each archive used
-as a golden fixture. The existing population fixture is synthetic, not a reconstructed field event.
+boot; manual profile selection sets a decoding contract, not a physical reply. Retained checkup
+counters also require a compatible stored layout and the same consumer schema and evidence method
+([persistence contract](ARCHITECTURE.md#history-and-diagnosis-persistence)). Golden-fixture archives
+require established firmware, decoder, schema, and method provenance; the repository population
+fixture is synthetic, not a field capture.
 
-At read time the diagnosis publishes elapsed span separately from usable signal coverage and the
-age of the last nonempty sample on the active source (`X10A` or `Modbus`). A source older than the
-15-second project bound cannot support
-a current fault all-clear or reassuring assessment. Temporary TLS/allocation pauses contribute no
-measurement coverage and do not withdraw profile capabilities. Historical findings remain within
-their admissible age; live, restored and open evidence expires even if the producer stops. The
-[status contract](API.md#history-and-24-hour-checks) defines how the response binds restoration provenance
-to the judged window and its Cycling hours.
-DHW circulation identity is independent and binds broker, topic, value/time paths and interpretation
-parameters. A mismatch retires only tank-cooling evidence; an hour that completed before a
-circulation-only reset is stored without that identity. [PLANT.md](PLANT.md#reboot-and-persistence)
-owns restoration and restart limits; HomeHub/ENV III remain separate instruments.
+At read time, diagnoses publish elapsed span separately from usable signal coverage and active-source
+sample age (`X10A` or `Modbus`). A source older than the 15-second project bound cannot support a
+current fault all-clear or reassuring assessment. Temporary TLS/allocation pauses add no coverage
+and do not withdraw profile capabilities; live, restored, and open evidence ages out even when
+polling stops ([status contract](API.md#history-and-24-hour-checks)). Independent DHW circulation
+identity binds broker, topic, value/time paths, and parameters; a mismatch retires only tank-cooling
+evidence, and hours completed before a circulation-only reset store without that identity.
+[PLANT.md](PLANT.md#reboot-and-persistence) owns restoration and restart limits; HomeHub and ENV III
+remain separate instruments.
 
 A manufacturer statement is not automatically a limit for every Daikin model. The installation
 manual for the exact indoor and outdoor units remains authoritative. The primary sources linked here
@@ -187,7 +180,7 @@ deliberately outside the eight-diagnosis evidence matrix and `/status.health`. I
 **observation**, not a manufacturer limit, health verdict, or seasonal JAZ/billing measurement. It
 is emitted while Plant diagnostics opt-in is enabled and either `diagnostics.effective_source` is
 `"x10a"` with a valid X10A profile fingerprint (`fp_valid`), or `diagnostics.effective_source` is
-`"modbus"` with a configured HomeHub Modbus target (`modbus_diag_avail`).
+`"modbus"` with a configured Modbus target (`modbus_diag_avail`).
 
 **Evidence boundary:** Pure water's volumetric heat capacity factor `4.186 kJ/(L·K)` (`4186.0 / 60.0` W
 per `(L/min)·K`) approximates liquid-phase water heat capacity (~`4.18 kJ/(kg·K)` in [E2]) at unit
@@ -235,7 +228,7 @@ density (`1 kg/L`); it is not calibrated calorimetry and overestimates water–g
 
 No Daikin specification validates X10A current estimates or HomeHub Input `51` as a billing meter,
 or sets universal gas tariffs or boiler efficiency assumptions (the firmware applies a fixed `88%`
-gross calorific value $H_s$ modern condensing gas boiler baseline alongside pure water
+gross calorific value H<sub>s</sub> modern condensing gas boiler baseline alongside pure water
 `4.186 kJ/(L·K)`). Every supported electrical source carries `is_estimate: true` and a `±20%`
 neutral comparison band (`neutral_band_pct = 20`).
 
@@ -304,8 +297,13 @@ Electrical sources select strictly from the active diagnostic bus (`diagnostics.
 2. **X10A CT clamps (`x10a_ct`, `0x63/14–16`, conv `161`):** partial phase reads book `unpairable_s`.
    If all valid CT phases read `0 A` continuously for `>= 30 s` with `rps > 10.0 rps`, `ct_state`
    latches `Unwired` (`ENERGY_F_CT_UNWIRED`), clears only `X10aCt` ring buckets via
-   `acknowledge_ct_unwired_switch()` (preserving restored `X10aInv` hours), and falls back to
-   `x10a_inv` if supported. Whole-unit CT standstill admits measured power into `idle_s` / `idle_elec_kj`.
+   `acknowledge_ct_unwired_switch()` (preserving restored `X10aInv` hours and carried span), and
+   falls back to `x10a_inv` if supported. Whole-unit CT standstill admits measured power into
+   `idle_s` / `idle_elec_kj`. On flash restore or live sweeps after a reboot on dual CT/INV profiles
+   (`!cov.is_modbus && cov.ct_rows > 0 && cov.has_inv && cov.has_rps`),
+   `energy_ring_implies_ct_unwired()` seeds `ct_state` to `Unwired` whenever non-expired restored
+   `X10aInv` (or `ENERGY_F_CT_UNWIRED`) buckets exist without `X10aCt`, preserving restored span and
+   energy buckets across idle startup windows before compressor run-up.
 3. **X10A INV primary current (`x10a_inv`, `0x21/0`, unit `A`):** gated by `rps` freshness
    (`ou_stale.hpp`); unknown `rps` books `unpairable_s`, `rps_running == true` integrates fresh
    non-negative `inv_tenths * 23 W`, and `!rps_running` during standstill **never credits `0 W`** into
@@ -321,7 +319,7 @@ signals. Separately, affirmatively confirmed HomeHub (`EKRHH`) Modbus is support
 tariffs are configured ([`gas_comparison.hpp`](../main/logic/gas_comparison.hpp): `elec_price > 0`
 and `gas_price > 0` at `1e-4` currency/kWh precision using a currency from the 12-code allowlist
 `EUR`, `CHF`, `GBP`, `USD`, `PLN`, `CZK`, `SEK`, `NOK`, `DKK`, `UAH`, `JPY`, `CNY`),
-`gas_efficiency_pct` is fixed at `GAS_EFFICIENCY_PCT = 88` (`88%` $H_s$),
+`gas_efficiency_pct` is fixed at `GAS_EFFICIENCY_PCT = 88` (`88%` H<sub>s</sub>),
 `break_even_az = (elec_price * 0.88) / gas_price`, `gas_equiv_kwh = max(0, heat_kwh) / 0.88`,
 `cost_wp = elec_kwh * elec_price`, `cost_gas = gas_equiv_kwh * gas_price`, and
 `cost_delta = cost_wp - cost_gas` recalculate over existing buckets at read time without discarding
@@ -332,7 +330,7 @@ energy history.
 (`partial`), Carnot lift display thresholds matching `lift_observed_s >= 7200 s`, `carnot_heat >= 1.0 kWh`,
 and valid non-null `az`, `0.5 L/min` flow gate, `150 W` no-RPS standby threshold, `30 s` / `> 10.0 rps` CT
 unwired latch, `50000 W` Modbus power ceiling, `1.5 K` Modbus post-BUH rise threshold, the fixed
-`88%` ($H_s$) modern condensing gas boiler baseline (`GAS_EFFICIENCY_PCT = 88`) and curated
+`88%` (H<sub>s</sub>) modern condensing gas boiler baseline (`GAS_EFFICIENCY_PCT = 88`) and curated
 12-currency allowlist, and the uniform `±20%` neutral comparison band (`neutral_band_pct = 20`) are
 project rules, not Daikin or statutory limits. State precedence is `unsupported`, `collecting`,
 `standby`, `partial`, `limited` (`bsh_excluded_s > 0`, `ENERGY_F_LIMITED_BUH`, or
@@ -415,7 +413,11 @@ across a restart whose exact original start was unavailable for plotting. Each t
 `timeline.windows` pairs an accepted window's `start_s`/`end_s`, `rate_k_h`, `observed_s`,
 `pump_marker`, `draw_marker`, and per-window `circulation` state (`unknown`, `on`, `off`, or
 `off_settled`, packed into two bits of each 6-byte persisted window slot in schema `DXT2`/`DMT2`
-without increasing RAM or flash size). In the **DHW tank cooling** row under **Plant diagnostics · 24 h**, completed
+without increasing RAM or flash size; restore also retains lossless read-only compatibility for
+legacy `DXT1`/`DMT1` checkpoints with `circulation: unknown` and `DXR1`/`DMR1` barriers, bounded
+multi-page `TryOlder` fallback across up to eight indexed candidates when newer matching-identity
+pages are future-dated or expired, and ±2 s monotonic/wall clock drift tolerance on the timeline
+anchor). In the **DHW tank cooling** row under **Plant diagnostics · 24 h**, completed
 windows with `rate_k_h >= 0.8` K/h are shaded under the active source's `dhw_tank` curve (visually
 distinguishing peak window(s) and selection), and the **DHW tank cooling** legend button toggles band
 visibility (`aria-pressed`). Tapping a shaded window toggles its selection (a second tap on the
@@ -548,25 +550,24 @@ route/mode transition evidence. An unclassified stop has no established positive
 not a proven negative. Missing optional inputs affect their categories only. Complete means
 readable sampled endpoints over the inclusive ±30-second window, never proof against between-poll
 pulses. Gaps beyond 15 seconds, restart, shutdown and source changes censor incomplete windows.
-A new run ends an overlapping pending window. Target changes withdraw the temperature category;
-it needs 30 seconds of stable reported target. During confirmed space heating, the provisional
-positive rule is speed >0 and
-≤22 rps with reported pre-BUH R1T at least 2 K above the reported main leaving-water target.
-This is that telemetry-pair difference, not controlled-loop overshoot. The request bit is the indoor
-unit's compressor request, including DHW; it does not identify an external thermostat.
+A new run ends an overlapping pending window. Target changes withdraw the temperature category; it needs 30 seconds of stable reported target.
+During confirmed space heating, the provisional positive rule is speed `> 0` and `<= 22 rps` with
+reported pre-BUH R1T at least 2 K above the reported main leaving-water target. This is that
+telemetry-pair difference, not controlled-loop overshoot; the request bit is the indoor unit's
+compressor request (including DHW), not an external thermostat.
 
-Daikin's Altherma 3 R W guide **4P629085-1E, 2024.04**, §10.6.5 ([German p.199][stop-guide-de];
-[English p.188][stop-guide-en]), permits a heating-only `[4.B]/[9-04]` overshoot allowance of
-**1–4 K** above desired leaving-water temperature. Its indoor diagram (§16.2, English p.266)
-distinguishes the heat-exchanger outlet R1T from the backup-heater outlet R2T. These model-family
-facts do not identify the controller's X10A operands, installed setting or sensor calibration.
-The setting remains unknown unless independently read; +2 K alone establishes no abnormality.
-The manuals and R1 Summary (PDF p.3) were reopened on 5 November 2026. None validates 22 rps,
-+2 K or the temporal windows as manufacturer thresholds. No category proves minimum modulation,
-closed valves, oversizing, an incorrect curve or a stop cause. Recovery forgetting also withdraws
-accumulated and pending Stop context for the remainder of that boot. Source/consent-bound hourly
-restoration, forgetting and pre-commit reset limits are described in
-[ARCHITECTURE.md](ARCHITECTURE.md#history-and-diagnosis-persistence).
+Daikin's Altherma 3 R W E-series guide ([D5], §10.6.5: [German p.199][D5-de-pdf];
+[English p.188][D5-pdf]) permits a heating-only `[4.B]/[9-04]` overshoot allowance of **1–4 K**
+above desired leaving-water temperature, and its indoor diagram (§16.2, English p.266) distinguishes
+heat-exchanger outlet R1T from backup-heater outlet R2T. These model-family facts do not identify
+the controller's X10A operands, installed setting, or sensor calibration; the setting stays unknown
+unless independently read, and `+2 K` alone establishes no abnormality. The manuals and R1 Summary
+(PDF p.3) were reopened on 5 November 2026: none validates `22 rps`, `+2 K`, or the temporal windows
+as manufacturer thresholds, and no category proves minimum modulation, closed valves, oversizing,
+an incorrect curve, or a stop cause. Recovery forgetting also withdraws accumulated and pending
+Stop context for the remainder of that boot; see
+[ARCHITECTURE.md](ARCHITECTURE.md#history-and-diagnosis-persistence) for restoration, forgetting, and
+pre-commit reset limits.
 
 **Not established:** The note identifies neither oversizing nor incorrect hydraulic balancing.
 The observed run population and its outdoor context do not establish building load, delivered heat
@@ -635,8 +636,12 @@ Unreadable route or air evidence stays unknown. Outdoor coil context uses `Instr
 `2 phase thermistor (R4T)` shares on `0x20/2` and leaves outdoor-to-coil spread and post-defrost
 recovery unevaluated. The report exposes only starts less than 24 hours old in the current source
 and diagnostics generation; pausing (`Off`) resets edge tracking without bridging paused time.
-The latest record remains in RAM until replacement or reset. A history-forget request hides
-the detail and stops collection for the rest of the boot, even if clearing the journal fails.
+The latest witnessed start within 24 hours persists across compatible reboots via single-page
+flash checkpoints and reset barriers (`DFS1`/`DFR1`, 4-slot candidate index with `TryOlder` fallback
+on future-dated pages) for the same model, X10A source, and diagnostics generation once stop
+inputs are configured and time is synchronized. Source, profile, or generation changes retire the
+saved start and queue a `DFR1` barrier. A history-forget request hides the detail, queues
+suppression, and stops collection for the rest of the boot, even if clearing the journal fails.
 
 **Field observation:** On 14 November 2026 at 18:55–19:02 UTC, official dev firmware 1.0.16-dev.8
 with the EBLA/EDLA D-series 4–8 kW profile recorded one defrost event on the hot-water route. The
@@ -702,19 +707,15 @@ exposes flow in input register 49 scaled by 1/100 to `l/min`, alongside pump, co
 hot start, 3-way valve, operating mode and normal space operation ([D3], section 9.2.2). One
 firmware-wide good/bad limit would therefore be incorrect.
 
-The [Altherma 3 R W installer guide, 4P629085-1E, 2024.04][h1-split-guide], sections 6.5.1, 10.6.3
-and 16.2, distinguishes the heating controller difference (leaving-water setpoint minus return)
-from a measured difference and documents the sensor roles without defining a passive pump-only
-sensor-agreement tolerance. Its 10 K radiator case and startup, backup-heater and zone-priority
-exceptions are tied to the listed ERGA04–08E and EHBH/EHBX04–08E models. The split-unit drawing
-places R1T at the water outlet of the plate heat exchanger and R4T at its inlet, with R2T after
-the backup heater. The [Altherma 3 M manual, 4P620239-1B, 2022.05][h1-mono-guide], section 11,
-pp. 48–49, establishes the corresponding water-side sensor roles for EBLA09–14D and EDLA09–14D.
-Both editions were checked on 14 November 2026. The [Altherma 3 R MT ECH₂O installer guide,
-4P759885-1C, 2025.11][secondary-supply-guide], section 6.2.3, pp. 47–50, places the EKMIK mixing
-station and its separate pump in the lower-temperature main heating zone. Its layouts include
-systems with and without hydraulic separators. The guide describes the equipment and control
-topology. The X10A input mapping comes from the project catalog.
+[D5], sections 6.5.1, 10.6.3, and 16.2, distinguishes the heating controller difference
+(leaving-water setpoint minus return) from a measured difference and documents sensor roles without
+defining a passive pump-only agreement tolerance; its 10 K radiator case and startup,
+backup-heater, and zone-priority exceptions apply to ERGA04–08E and EHBH/EHBX04–08E, with R1T at
+the plate heat exchanger outlet, R4T at its inlet, and R2T after the backup heater. [D6], section 11,
+pp. 48–49, establishes the corresponding water-side sensor roles for EBLA09–14D and EDLA09–14D
+(both editions checked on 14 November 2026). [D7], section 6.2.3, pp. 47–50, places the EKMIK
+mixing station and its separate pump in the lower-temperature main heating zone across layouts with
+and without hydraulic separators. The X10A input mapping comes from the project catalog.
 
 **Firmware rule:** The check reports the lowest accepted flow after the internal pump ran
 continuously for at least 60 seconds. It assigns no good/bad assessment. On Modbus,
@@ -756,14 +757,20 @@ reading from a completed Modbus sweep. Each eligible sweep must show the pump an
 heating mode (38) and active normal space operation (53). The intervening fast sweeps must confirm
 all seven operating witnesses (30, 31, 35–38 and 53). Missing or invalid inputs, a sweep or gap longer
 than 15 seconds, or a link or consent interruption breaks continuity. After 600 continuous eligible
-seconds, dated readings in tenths of a litre per minute contribute to independent RAM-only hour
-buckets and five-minute minimum masks. The first dated sweep anchors the UTC projection from
-monotonic time. Wall time is checked to millisecond precision against that fixed projection.
-The report withholds the minimum when the deviation exceeds two seconds. A dated sweep outside that
-tolerance clears the accumulated hours and restarts qualification, including when smaller successive
-corrections add up to the deviation. Previously qualified hours can still report dated evidence
-after a link interruption. Reboot, a target or profile change, or a new diagnostics generation
-clears the Modbus window.
+seconds, dated readings in tenths of a litre per minute contribute to independent hour
+buckets and five-minute minimum masks persisted across compatible reboots via single-page flash
+checkpoints and reset barriers (`MHF1`/`MHR1` under `HistoryJournalSource::Checkup`, 8-slot
+candidate index with `TryOlder` fallback on future-dated pages, 900 s periodic interval and
+bounded shutdown offer) for the same model, Modbus source, and diagnostics generation. The first
+dated sweep anchors the UTC projection from monotonic time. Wall time is checked to millisecond
+precision against that fixed projection. The report withholds the minimum when the deviation exceeds
+two seconds. A dated sweep outside that tolerance clears the accumulated hours, schedules an `MHR1`
+barrier, and restarts qualification, including when smaller successive corrections add up to the
+deviation. Previously qualified hours can still report dated evidence after a link interruption or
+compatible reboot. A target, profile, or diagnostics-generation change, loss of flow coverage, or
+suppression clears the Modbus window and schedules an `MHR1` barrier to retire older records; a
+factory-forget request clears live state, latches suppression for the rest of the boot, and erases
+the history partition even if clearing the journal fails.
 
 The **Min. flow rate** diagnosis row prefers a qualified X10A minimum and uses the qualified HomeHub Modbus minimum when
 X10A has none. The two sources contribute separately, and the recorded windows can shade only the
@@ -939,8 +946,7 @@ remain unknown.
 - **[D2]** Daikin, *Daikin Altherma 3 H HT F – Installer reference guide*, models
   EPRA14–18D + ETVH16SU18+23E, document **4P644738-1D**, revision 2023-10:
   [official PDF][D2-pdf]. Sections used: 8.1.1 water-circuit requirements and 8.1.3 volume/flow;
-  minimum pressure 1 bar and
-  model-dependent minimum flow of 25 or 22 l/min.
+  minimum pressure 1 bar and model-dependent minimum flow of 25 or 22 l/min.
 
 <a id="source-d3"></a>
 
@@ -959,6 +965,28 @@ remain unknown.
   [official PDF][D4-pdf]. Sections used: 7.2 Modbus TCP holding and input registers (shared
   fault/pump/compressor/BSH/valve/mode/R5T/outdoor registers and extended input register 79 water
   pressure; checked 17 November 2026).
+
+<a id="source-d5"></a>
+
+- **[D5]** Daikin, *Daikin Altherma 3 R W – Installer reference guide*, models
+  ERGA04–08EVA/EV7/EVH/EVH7 + EHBH/X04–08E(6V/9W), document **4P629085-1E**, revision 2024-04:
+  [official English PDF][D5-pdf] and [official German PDF][D5-de-pdf]. Sections used: 6.5.1
+  leaving/return water ΔT; 10.6.3 space-heating control; 10.6.5 compressor-stop `[4.B]/[9-04]`
+  overshoot allowance; 16.2 indoor R1T/R2T/R4T piping diagram (checked 5 and 14 November 2026).
+
+<a id="source-d6"></a>
+
+- **[D6]** Daikin, *Daikin Altherma 3 M – Installation manual*, models
+  EBLA09–14D3V3/W1 + EDLA09–14D3V3/W1, document **4P620239-1B**, revision 2022-05:
+  [official PDF][D6-pdf]. Sections used: 11, pp. 48–49, water-side R1T/R2T/R4T sensor roles
+  (checked 14 November 2026).
+
+<a id="source-d7"></a>
+
+- **[D7]** Daikin, *Daikin Altherma 3 R MT ECH₂O – Installer reference guide*, models
+  ERRA08–12EV3/EW1 + ELSH/ELSX(B)-E, document **4P759885-1C**, revision 2025-11:
+  [official PDF][D7-pdf]. Sections used: 6.2.3, pp. 47–50, EKMIK mixing station and main-zone pump
+  topology.
 
 ### Regulation and research
 
@@ -1022,16 +1050,23 @@ prove that a source is technically applicable; that remains the human part of th
 
 [D1]: #source-d1
 [D2]: #source-d2
+[D3]: #source-d3
+[D4]: #source-d4
+[D5]: #source-d5
+[D6]: #source-d6
+[D7]: #source-d7
 [E1]: #source-e1
 [E2]: #source-e2
 [R1]: #source-r1
 [R2]: #source-r2
 [D1-pdf]: https://my.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/EHBH-D6V%2C%20EHBH-D9W%2C%20EHBX-D6V%2C%20EHBX-D9W%2C%20ERGA04-08DV%2C%20ERGA04-08DVA_4PEN496758-1B_2019_10_Installer%20reference%20guide_English.pdf
 [D2-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-high-temperature/epra14-18dw7/EPRA014-018D%28V.W%29.EPRA14-18D%28V.W%297.ETVH16UE6V%287%29_Installer%20reference%20guide_4PEN644738-1D_English.pdf
-[D3]: #source-d3
 [D3-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/accessories/ekrhh/EKRHH_Installer%20reference%20guide_4PEN744838-1E_English.pdf
-[D4]: #source-d4
 [D4-pdf]: https://www.daikin.gr/content/dam/document-library/configuration-reference-guide/heat/air-to-water-heat-pump-high-temperature/epbx10a9w/EPBX%28U%2907A.EPBX%28U%2910A4V.EPBX10A9W.EPBX14A4V.EPBX%28U%2914A9W.EPSX%28B%2907A.EPSX%28B%2910A.EPSX%28B%2914A.EPVX07%28U%29A.EPVX%2810.14%29%28U%29A4V.EPVX%2810.14%29A9W_Configuration%20reference%20guide_4PEN773396-1C_English.pdf
+[D5-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/erga-ev7/EHBH-E%286V.9W%29.EHBX-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PEN629085-1E_English.pdf
+[D5-de-pdf]: https://www.daikin.de/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/erga-ev7/EHBH-E%286V.9W%29.EHBX-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PDE629085-1E_German.pdf
+[D6-pdf]: https://www.daikin.co.uk/content/dam/document-library/installation-manuals/heat/air-to-water-heat-pump-low-temperature/ebla09-14dv3/EB_DLA09-14D3V3_W1_EB_DLA-D3V3_W1_Installation%20manual_4PEN620239-1B_English.pdf
+[D7-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-medium-temperature/elsh-e/ELSH%28B%29-E.ELSX%28B%29-E.ERRA-EV37.ERRA-EW17.ERRA08-12EV3.ERRA08-12EW1_Installer%20reference%20guide_4PEN759885-1C_English.pdf#page=49
 [monobloc-ca-pdf]: https://www.daikin.at/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/EBLQ05-07CV3-EDLQ04-07CV3_4PDE405544-1E_Installer%20Reference%20Guide_German.pdf
 [E1-web]: https://eur-lex.europa.eu/eli/reg/2013/814/oj/eng
 [E2-web]: https://webbook.nist.gov/cgi/cbook.cgi?ID=C7732185&Units=SI&Mask=2#Thermo-Condensed
@@ -1040,8 +1075,3 @@ prove that a source is technically applicable; that remains the human part of th
 [R1-web]: https://www.gov.uk/government/publications/heat-pump-performance-effects-of-cycling
 [R1-pdf]: https://assets.publishing.service.gov.uk/media/5a78e0d9e5274a2acd18a7c6/7389-effects-cycling-heat-pump-performance.pdf
 [R2-doi]: https://doi.org/10.1016/j.applthermaleng.2009.01.003
-[stop-guide-de]: https://www.daikin.de/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/erga-ev7/EHBH-E%286V.9W%29.EHBX-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PDE629085-1E_German.pdf
-[stop-guide-en]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/erga-ev7/EHBH-E%286V.9W%29.EHBX-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PEN629085-1E_English.pdf
-[secondary-supply-guide]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-medium-temperature/elsh-e/ELSH%28B%29-E.ELSX%28B%29-E.ERRA-EV37.ERRA-EW17.ERRA08-12EV3.ERRA08-12EW1_Installer%20reference%20guide_4PEN759885-1C_English.pdf#page=49
-[h1-split-guide]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/erga-ev7/EHBH-E%286V.9W%29.EHBX-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PEN629085-1E_English.pdf
-[h1-mono-guide]: https://www.daikin.co.uk/content/dam/document-library/installation-manuals/heat/air-to-water-heat-pump-low-temperature/ebla09-14dv3/EB_DLA09-14D3V3_W1_EB_DLA-D3V3_W1_Installation%20manual_4PEN620239-1B_English.pdf

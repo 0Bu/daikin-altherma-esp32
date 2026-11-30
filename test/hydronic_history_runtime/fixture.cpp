@@ -180,6 +180,29 @@ CheckupFlashRestoreResult checkup_dhw_trace_restore(const logic::DhwLossTracePag
     return CheckupFlashRestoreResult::Ignored;
 }
 void checkup_dhw_trace_forget() {}
+bool checkup_modbus_heating_checkpoint(logic::ModbusHeatingFlowPage&, uint32_t&, TickType_t, bool,
+                                       bool) {
+    return false;
+}
+bool                      checkup_modbus_heating_reset_pending() { return false; }
+void                      checkup_modbus_heating_checkpoint_appended(uint32_t) {}
+bool                      checkup_modbus_heating_restore_ready() { return false; }
+CheckupFlashRestoreResult checkup_modbus_heating_restore(const logic::ModbusHeatingFlowPage&,
+                                                         TickType_t) {
+    return CheckupFlashRestoreResult::Ignored;
+}
+void checkup_modbus_heating_forget() {}
+bool checkup_defrost_start_checkpoint(logic::DefrostStartPage&, uint32_t&, TickType_t, bool) {
+    return false;
+}
+bool                      checkup_defrost_start_reset_pending() { return false; }
+void                      checkup_defrost_start_checkpoint_appended(uint32_t) {}
+bool                      checkup_defrost_start_restore_ready() { return false; }
+CheckupFlashRestoreResult checkup_defrost_start_restore(const logic::DefrostStartPage&,
+                                                        TickType_t) {
+    return CheckupFlashRestoreResult::Ignored;
+}
+void checkup_defrost_start_forget() {}
 } // namespace daik
 namespace {
 using namespace daik;

@@ -1,12 +1,11 @@
 # Device UI JavaScript layout
 
-The device UI is authored as ordered classic-script fragments. The startup page embeds the packed
-script and its English fallback catalog as described in the
+The device UI is authored as ordered classic-script fragments; the startup page embeds the packed
+script and English fallback catalog as described in the
 [firmware asset pipeline](../../../docs/ARCHITECTURE.md#http-and-browser-transport).
 [`../app.sources`](../app.sources) is the single source of ordering for the firmware build, tests,
-audits and the GIF recorder. The fragments intentionally share one lexical scope; they are not
-separate browser modules and do not create additional HTTP requests themselves. Selecting a
-non-English language loads its device-local locale pack described below.
+audits and GIF recorder. Fragments intentionally share one lexical scope without generating extra HTTP
+requests; selecting a non-English language loads its device-local locale pack below.
 
 | Source | Responsibility |
 |---|---|
@@ -27,11 +26,11 @@ Run `node test/test_ui_bundle.mjs` after changing the manifest. It validates eve
 the concatenation used as the build input. Semantic UI tests and audits read it through
 `tools/ui/read_app_source.mjs`.
 
-Non-English catalogs live under [`../locales`](../locales) and deliberately do not appear in
-`app.sources`. CMake retains per-file size checks and packs the twelve catalogs into five
-device-local packs (`de` plain gzipped plus four cognate packs) served at `/locale.js?lang=…[&v=…]`,
-registering only that pack's language(s). German model explanations live in `locales/de.js`; its
-other established specialist tables remain inline.
-The [architecture](../../../docs/ARCHITECTURE.md#http-and-browser-transport) owns the pack format and resource costs.
-`test/test_ui_locale_catalogs.mjs` enforces key, type, function-arity, selector and size parity,
-including specialist tables. X10A transport labels remain unchanged English register identities.
+Non-English catalogs live under [`../locales`](../locales) and are excluded from `app.sources`.
+CMake enforces per-file size checks and packs the twelve catalogs into five device-local packs
+(`de` plain gzipped plus four cognate packs) served at `/locale.js?lang=…[&v=…]`, registering only
+that pack's language(s). German model explanations and fault-code descriptions live in `locales/de.js`;
+its other established specialist tables remain inline.
+The [architecture](../../../docs/ARCHITECTURE.md#http-and-browser-transport) owns pack format and
+resource bounds. `test/test_ui_locale_catalogs.mjs` enforces key, type, function-arity, selector and
+size parity, including specialist tables; X10A transport labels stay unchanged English register identities.

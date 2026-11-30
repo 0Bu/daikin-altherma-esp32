@@ -15,9 +15,11 @@ Clang keeps every assertion and the full UBSan instrumentation; no null-check ov
 suppression is used. The sanitized runner also compiles a deliberate signed overflow into a copied
 setter and requires a nonzero exit with the matching UBSan diagnostic before that setter can pass.
 
-The fixture covers the documented configuration fields and setters. X10A and HomeHub use separate
-`/set_hp` rows because they own different durable entries. Every row exercises valid, invalid and
-missing inputs, route-owned write failures, response JSON, runtime changes and reboot behavior.
+The fixture covers 19 behavioral groups (4645 assertions) plus `profile_layout_staging` across the
+documented configuration fields and setters, with 28 compiling controls (2 layout staging + 26
+mutations) and a `set_lang` UBSan tripwire. X10A and HomeHub use separate `/set_hp` rows because
+they own different durable entries. Every row exercises valid, invalid and missing inputs,
+route-owned write failures, response JSON, runtime changes and reboot behavior.
 It also tests unchanged requests, valid byte boundaries, quotes/backslashes/Unicode, object roots,
 raw/escaped zero, transport failures, preflight rejection and exact downgrade-query semantics.
 Unknown fields retain the existing forward-compatible behavior.
@@ -28,6 +30,7 @@ Unknown fields retain the existing forward-compatible behavior.
 | MQTT | String fields, boolean credential clear, base/URI rules and broker preflight; absent broker disables, empty credentials keep, absent base keeps | Service save and reboot; unchanged skips probe/save |
 | Circulation | String mappings, numeric thresholds/age/confirmation and current proof; absent topic disables without proof | Service save and live source update |
 | Diagnostics | Optional boolean consent and preferred source; at least one field required | Service save and live application. First opt-in assigns the persisted generation. Pause and resume keep it and advance the runtime consent epoch. |
+| Gas comparison (`/set_gas_comparison`) | Optional numeric `elec_price`, `gas_price`, curated 3-letter `currency`, or `clear` | Standalone `gas` NVS save; leaves `cfg` and `link` intact, no reboot |
 | X10A | Optional profile and exact integer GPIO patch; board/protocol/pin validation; mixed HomeHub request rejected | Link-only save, bounded stale retries and live resets |
 | HomeHub | Optional string host/integer port/unit; host ≤512 bytes, port 1–65535, unit 1–247 | Service save and separate Modbus/history/retained cleanup |
 | Syslog | String host, integer port/range; absent host disables, port defaults 514 | Service save and reboot; unchanged is a no-op |

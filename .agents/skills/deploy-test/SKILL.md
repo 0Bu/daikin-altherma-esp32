@@ -7,36 +7,21 @@ description: Pre-merge bench test of an exact local head — build via Docker, s
 
 ## Authorization boundary
 
-Treat review and audit requests as read-only. An explicit request to run `deploy-test`, or
-`$deploy-prod` running it for its PR head (Step 0) or a fix head (Step 8), authorizes for the
-**bench role only**:
-- a local Docker firmware build of the exact, clean head (`scripts/idf-docker.sh idf.py build`);
-- one unchained host signing command per image that passes the offline OTA key **by path**;
-- a USB write of the unchanged repository flash plan (`build/flash_args`: bootloader, the unchanged
-  partition table, `otadata`, `ota_0`; `nvs` and `coredump` untouched) to the identified bench;
-- read-only HTTP checks against the bench, plus non-persistent bench requests the changed behavior
-  needs for its test (for example `GET /ota/check` to exercise an OTA/TLS path);
-- on findings: diagnosis (`$device-triage`), a scoped code fix with a regression test, and a repeat
-  of this workflow once its exact, clean fix head is authorized and available.
+Treat review and audit requests as read-only. An explicit `deploy-test` request (or `$deploy-prod`
+Step 0/8) authorizes for the **bench role only**:
+- local Docker build of the exact clean head (`scripts/idf-docker.sh idf.py build`);
+- one unchained host signing command per image passing the offline OTA key **by path**;
+- USB flash of the unchanged `build/flash_args` plan (bootloader, unchanged partition table,
+  `otadata`, `ota_0`; `nvs` and `coredump` untouched) to the identified bench;
+- read-only HTTP checks plus non-persistent test requests (`GET /ota/check`, etc.);
+- on findings: diagnosis (`$device-triage`), scoped fix + regression test, and repeating this
+  workflow once an authorized clean fix head exists.
 
-It does **not** authorize:
-- contacting the production role, or an OTA write (`/ota/update`) of any kind;
-- a request that writes configuration or NVS on the bench (that needs the user's explicit request),
-  `erase_flash`, NVS erasure, a partition table that differs from the one the bench runs, or
-  coredump clearing;
-- pushing, opening or editing PRs, or merging. When `$deploy-prod` runs this skill, `$deploy-prod`
-  owns those steps.
-
-A standalone `deploy-test` request does not authorize repository commits. Commit a fix only when
-the user separately authorized commits or this run inherits the `$deploy-prod` failure chain.
-Otherwise prepare the scoped fix and host verification, report the pending commit and bench retry,
-and retain the last tested SHA. Never call an uncommitted fix an exact, clean tested head. Do not
-request a routine reconfirmation for a commit already authorized by the current chain.
-
-This is the only ordinary path for unmerged code to reach the inventory bench; `$flash-esp32`
-naming the bench follows the same rules, and `$flash-esp32` covers boards outside the inventory.
-It is a test, not a delivery: an official dev artifact reaches the bench through `$deploy-prod`'s
-OTA gate (`--confirm-bench bench --install-bench`), never through this skill.
+It does **not** authorize contacting `production`, OTA writes (`/ota/update`), persistent config/NVS
+writes, `erase_flash`, partition-table changes, coredump clearing, or pushing/PR/merging. Standalone
+`deploy-test` does not authorize commits (commit only on separate authorization or inside
+`$deploy-prod`). Official dev artifacts reach `bench` via `$deploy-prod` (`--confirm-bench bench
+--install-bench`), never via USB.
 
 ## Target identity
 

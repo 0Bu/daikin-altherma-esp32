@@ -595,20 +595,23 @@ inline constexpr bool history_journal_retry_due(bool paused, int64_t now_us,
 // checkpoint, finalized X10A run details add one slot per four-minute batch, and both fault traces
 // add one slot per fifteen-minute checkpoint. Each tank-cooling trace reserves one checkpoint
 // and one reset barrier per hour. Heater context adds two full two-heater cohorts (close plus
-// seam revision, three slots each) and one coalesced fence per hour. Repeated resets or shutdowns
-// can shorten retention.
-inline constexpr size_t HISTORY_FLASH_CYCLING_MAX_PARTS      = 4;
-inline constexpr size_t HISTORY_FLASH_CYCLING_INTERVAL_S     = 240;
-inline constexpr size_t HISTORY_FLASH_CYCLING_RUN_INTERVAL_S = 240;
-inline constexpr size_t HISTORY_FLASH_FAULT_INTERVAL_S   = 900;
-inline constexpr size_t HISTORY_FLASH_FUTURE_HOURS       = 72;
+// seam revision, three slots each) and one coalesced fence per hour. Modbus heating flow
+// (`MHF1`/`MHR1`) adds one slot per fifteen-minute checkpoint, and defrost start context
+// (`DFS1`/`DFR1`) reserves one slot per hour. Repeated resets or shutdowns can shorten retention.
+inline constexpr size_t HISTORY_FLASH_CYCLING_MAX_PARTS         = 4;
+inline constexpr size_t HISTORY_FLASH_CYCLING_INTERVAL_S        = 240;
+inline constexpr size_t HISTORY_FLASH_CYCLING_RUN_INTERVAL_S    = 240;
+inline constexpr size_t HISTORY_FLASH_FAULT_INTERVAL_S          = 900;
+inline constexpr size_t HISTORY_FLASH_MODBUS_HEATING_INTERVAL_S = 900;
+inline constexpr size_t HISTORY_FLASH_FUTURE_HOURS              = 72;
 inline constexpr size_t HISTORY_FLASH_FUTURE_SAMPLES =
     HISTORY_FLASH_FUTURE_HOURS * 60u * 60u / HISTORY_DT_S;
 inline constexpr size_t HISTORY_FLASH_FUTURE_RECORDS =
     HISTORY_FLASH_FUTURE_SAMPLES * 4u +
-    (2u + 2u + 4u + 4u + 2u * 2u + 7u +
+    (2u + 2u + 4u + 4u + 2u * 2u + 7u + 1u +
      2u * (3600u / HISTORY_FLASH_CYCLING_INTERVAL_S * HISTORY_FLASH_CYCLING_MAX_PARTS) +
-     3600u / HISTORY_FLASH_CYCLING_RUN_INTERVAL_S + 2u * (3600u / HISTORY_FLASH_FAULT_INTERVAL_S)) *
+     3600u / HISTORY_FLASH_CYCLING_RUN_INTERVAL_S + 2u * (3600u / HISTORY_FLASH_FAULT_INTERVAL_S) +
+     3600u / HISTORY_FLASH_MODBUS_HEATING_INTERVAL_S) *
         HISTORY_FLASH_FUTURE_HOURS;
 static_assert(HISTORY_FLASH_FUTURE_SAMPLES == 864,
               "72 hours at the five-minute raster must contain 864 samples per ring");

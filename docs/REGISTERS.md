@@ -27,12 +27,13 @@ matching `daik::ValueDef` in [`logic/value_def.hpp`](../main/logic/value_def.hpp
 | `reg` | Register/page to request (`DataId`), e.g. `0x60` |
 | `offset` | Byte offset of the value **within the reply payload** (payload starts at byte 3 for protocol `I`) |
 | `conv` | Converter id — how the bytes become a number/enum (see [§3](#3-converter-reference)) |
-| `size` | Field width in bytes (1 or 2) |
+| `size` | Field width in bytes (`0`, `1`, or `2`; `0` for `conv 801–805` const refrigerant rows) |
 | `type` | Default publication unit/`device_class`: `1`=°C, `2`=bar, `3`=A, `-1`=generic. Independent of `conv` |
 | `label` | Human label (English) |
 
-A model profile is just an array of these rows. One register request feeds many rows (all the
-values whose `reg` matches), each sliced out by `(offset, size)` and decoded by `conv`.
+`daik::ValueDef` also carries an optional `bool no_publish` flag for detect-only rows. A model
+profile is an array of these rows; one register request feeds every row whose `reg` matches, sliced
+by `(offset, size)` and decoded by `conv`.
 
 > **`type` vs `conv`.** `conv` decides the intrinsic wire decode (sign, scale, enum). `type` decides
 > the default HA unit/`device_class` and normalizes pressure from wire kgf/cm² to published bar.
@@ -44,11 +45,11 @@ values whose `reg` matches), each sliced out by `(offset, size)` and decoded by 
 ## 2. Reading the raw field
 
 Two-byte fields are **little-endian by default** (`(data[1]<<8) | data[0]`); a one-byte field is
-just `data[0]`. Sign is chosen by the converter. This is `read_u16`/`read_s16` in
-[`logic/registers.hpp`](../main/logic/registers.hpp).
+`data[0]` (`0..255`, so `read_s16` also yields `0..255` when `size = 1`). Sign and byte order are
+chosen by the converter (`read_u16`/`read_s16` in [`logic/registers.hpp`](../main/logic/registers.hpp)).
 
-- Converter ids in the **1xx / 4xx** band read a **signed** 16-bit field.
-- Ids in the **15x–16x / 45x–46x** band read an **unsigned** field.
+- Converter ids in the **1xx / 4xx** bands read a **signed** 16-bit field, except the **`15x–16x` /
+  `45x–46x`** sub-bands which read an **unsigned** field.
 - Within a band the id also selects a fixed-point **scale** and, for a few, byte order.
 
 ---
@@ -67,29 +68,33 @@ just `data[0]`. Sign is chosen by the converter. This is `read_u16`/`read_s16` i
 | 107 / 108 | s16 LE / BE | `raw × 0.1`, `−3276.8` (0x8000) = no data | optional temperature |
 | 109 / 110 | s16 LE / BE | `raw ÷ 256 × 2` | |
 | 111 / 112 | s16 | `raw × 0.5` | half-step |
-| 113 | s16 | `raw × 0.25` | |
-| 115 / 116 | s16 | `raw ÷ 2560` | |
-| 117 / 118 | s16 | `raw × 0.01` | e.g. mixed-water temp |
+| 113 | s16 | `raw × 0.25` | *(unimpl)* |
+| **114 / 119** | s16 LE | `raw × 0.1`, `−3276.8` (0x8000) = no data | **target / ECH₂O / outdoor / HX temps & pressure** |
+| 115 / 116 | s16 | `raw ÷ 2560` | *(unimpl)* |
+| 117 / **118** | s16 BE (118) | `raw × 0.01` | e.g. mixed-water temp (`117` *unimpl*) |
 | **151 / 152** | u16 LE / BE | `raw` | **unsigned raw** — counts, pulses, rps (152 also used for 1-byte counts) |
-| 153 / 154 | u16 | `raw ÷ 256` | |
-| 155 / 156 | u16 | `raw × 0.1` | |
-| 157 / 158 | u16 | `raw ÷ 256 × 2` | |
-| 159 / 160 | u16 | `raw` | unsigned raw |
-| **164** | u16 BE | `raw × 5.0` | **fan speed (Protocol S)** |
-| **161 / 162** | u16 | `raw × 0.5` | **CT current sensor (0.5 A/step)** |
-| 163 | u16 | `raw × 0.25` | |
-| 401–418 | s16 | same maths as 101–118 | **pressure/current family** — `type` selects display unit |
-| **405 / 406** | s16 | `raw × 0.1` kgf/cm² | **refrigerant pressure**; where the value is labelled "(T)" it is shown as **saturation temperature** — see below |
-| 451–465 | u16 | same maths as 151–165 | pressure family, unsigned |
-| 881–885 | s16 | `raw × 0.1` | |
+| 153 / 154 | u16 | `raw ÷ 256` | *(unimpl)* |
+| 155 / 156 | u16 | `raw × 0.1` | *(unimpl)* |
+| 157 / 158 | u16 | `raw ÷ 256 × 2` | *(unimpl)* |
+| 159 / 160 | u16 | `raw` | *(unimpl)* |
+| **161** / 162 | u16 LE (161) | `raw × 0.5` | **CT current sensor (0.5 A/step)** (`162` *unimpl*) |
+| 163 | u16 | `raw × 0.25` | *(unimpl)* |
+| **164** | u8 (`size=1`) | `raw × 5.0` | **fan speed (Protocol S)** |
+| 401–404, 406–418 | s16 | same maths as 101–118 | *(unimpl)* |
+| **405** | s16 LE | `raw × 0.1` kgf/cm² | **refrigerant pressure**; where labelled "(T)", shown as **saturation temperature** |
+| 451–465 | u16 | same maths as 151–165 | *(unimpl)* |
+| 881–885 | s16 | `raw × 0.1` | *(unimpl)* |
+
+*(IDs marked `unimpl` — `112–113`, `115–117`, `153–160`, `162–163`, `401–404`, `406–418`, `451–465`,
+`881–885` — return `unimpl` in `logic/convert.hpp` and are unused in shipped `def/*` profiles.)*
 
 **Base units.** Temperatures are **°C**; pressures are **kgf/cm²** at the wire. `hp_format()` applies
-the exact `0.980665` factor before publishing a type-2 value as bar (`0.0980665` converts one raw
-tenth to bar). The gauge/absolute reference of the recovered X10A pressure field remains project
-evidence pending an independent service-gauge comparison. `114 / 119` are target temperatures with
-a **"no data" marker** — raw little-endian bytes
-`00 80`, i.e. the signed 16-bit value `0x8000` = `-3276.8` (matched on the decoded value in
-`logic/convert.hpp`), rendered as `---` — otherwise `raw × 0.1`.
+the exact `0.980665` factor before publishing a `type = 2` value as bar (`0.0980665` per raw tenth).
+The gauge/absolute reference of the X10A pressure field remains project evidence pending an
+independent service-gauge comparison. `114` (target temperatures) and `119` (target, ECH₂O, outdoor,
+HX temperatures, and pressure) treat little-endian `00 80` (`0x8000`, decoded `-3276.8`) as "no data"
+rendered as `---`, and otherwise decode `raw × 0.1` (see `0xA0` below for the scoped `conv 103`
+override at `0xA0/2`).
 
 The same raw refrigerant-pressure bytes appear twice in a model: once as the pressure itself
 (`conv 105`, `type = 2` → bar) and once as the **saturation temperature** (`conv 405`, `type = 1` →
@@ -100,26 +105,18 @@ monotonicity ceiling (40.0 / 47.0 / 28.0 kgf/cm²G respectively); zero, higher v
 metadata and unsupported R407C/R134a correlations are dropped instead of being extrapolated or
 substituted.
 
-**Publish-time plausibility (`reading_plausible`).** Beyond the per-converter `-3276.8` marker above,
-a decoded **°C** reading (`type = 1`) outside a physical envelope (`[-60, 200]`) is dropped at publish
-by `hp_format` — an idle outdoor unit's `576 °C` / `231.6 °C` placeholder reaches Home Assistant as
-*unavailable*, not a false reading. This is a runtime backstop kept **out** of `convert()` so the
-catalog audit still distinguishes the intrinsic converters (`conv 105` vs `114` on the no-data
-sentinel); it is keyed on the °C `type`, so the non-temperature rows sharing those converter ids
-(kW / COP at `type = -1`) pass through unchanged.
+**Publish-time plausibility (`reading_plausible`).** Beyond the `-3276.8` marker above, `hp_format`
+drops decoded **°C** readings (`type = 1`) outside `[-60, 200]` at publish time so an idle outdoor
+unit's `576 °C` / `231.6 °C` placeholder publishes as *unavailable*. This check sits outside
+`convert()` so the catalog audit still distinguishes `conv 105` from `114`, and keys on `type = 1`
+so non-temperature rows (`type = -1`) pass unchanged.
 
-**Per-row ceiling (`logic/availability.hpp`).** Being keyed on the `type`, the envelope above cannot
-reach a `type = -1` row at all — and the **expansion-valve pulse** rows (`conv 151`, at `0x30/3`,
-`0x30/5`, `0x30/7`, `0x30/9` and `0xA0/8`) need one. Measured over 30 days of published samples on
-the reference unit, `Expansion valve 1 (pls)` runs **0–474** pulses and then carries six samples of
-**exactly `0xFFF8`**, with not one sample in between. `conv 151` is **`u16`** as this table says and
-the firmware decodes it that way; re-reading it *signed* on the strength of that value is refuted,
-not merely unsupported — a valve nudged past its mechanical zero would report a spread of small
-negatives reached from positions near 0, whereas every occurrence is the identical integer sitting
-between neighbouring samples of ~450, and no valve travels 450 → −8 → 450 inside 30 s. Neither 65528
-nor −8 is a position, so the **value** is withheld at publish (`hp_format` → `value_available`) while
-the converter keeps its documented semantics. The ceiling is `2000` — about four times the widest
-opening ever observed, so it clips nothing real on a larger unit.
+**Per-row ceiling (`logic/availability.hpp`).** Because `type = -1` bypasses the temperature
+envelope, **expansion-valve pulse** rows (`conv 151` at `0x30/3`, `0x30/5`, `0x30/7`, `0x30/9`, and
+`0xA0/8`) carry a `2000`-pulse publish ceiling (`hp_format` → `value_available`). On a 30-day
+capture of the reference unit, `Expansion valve 1 (pls)` ran 0–474 pulses with isolated `0xFFF8`
+(65528) sentinel spikes between ~450-pulse samples; `conv 151` stays unsigned `u16` and `hp_format`
+withholds values above `2000`.
 
 ### 3.2 Bit-flag converters (300–307)
 
@@ -142,7 +139,7 @@ Startup / Defrost / … / Low-noise).
 | 312 | `(byte & 0x7F) ÷ 16`, bit 7 sign | temperature deviation / delta (1/16 K steps, Protocol S) |
 | 200 | raw numeric byte | raw byte / output / frequency (Protocol S) |
 | 211 | raw numeric byte (`0` = stopped) | fan step |
-| 212 / 213 | byte as hex | MPU / option code |
+| 212 / 213 | byte as hex | *(unimpl, reference-only)* MPU / option code |
 | 214 / 215 | raw byte (no name table) | model/software EEPROM identification digits — 215 a digit pair, 214 a single digit. Exposed as the raw byte; page `0x11` is rendered as space-separated hex for display (`logic/detect.hpp` `eeprom_render`) and used only as an auto-detection hint, never decoded to a model name. |
 
 ### 3.4 Enum converters
@@ -156,7 +153,7 @@ Startup / Defrost / … / Low-noise).
 | **204** | byte | Error code — high nibble → first-char table, low nibble → second-char table, see [§4.3](#43-error-code-conv-204) |
 | 219 | byte | Indoor-unit capacity class code (maps to nominal kW) |
 | 316 | `(byte & 0xF0) >> 4` (**high nibble**) | Hybrid op mode: `0` H/P only, `1` Hybrid, `2` Boiler only |
-| 314 / 317 | byte | Software/version codes |
+| 314 / 317 | byte | *(unimpl, reference-only)* Software/version codes |
 
 ### 3.5 Refrigerant type (const)
 
@@ -207,25 +204,17 @@ It selects the pressure→saturation-temperature curve for `conv 405/406`.
 | 18 | UseStrdThrm(ht)4 |
 | 19 | Aux. |
 
-Indices **0 and 1 are measured**; indices **2–19** are reference-derived and **unverified on a
-hydronic unit**. Indices 5/6 retain their independently adjudicated order; the second `Aux.` at index
-19 is catalog-only. Their presence in this table does not establish that the corresponding modes are
-physically available. Index 0 read `Fan Only` until legacy-216 — a mode an Altherma does not have,
-and the value an idle outdoor unit reports, so it was the entry a user saw most of the day.
-Corrected against a live Altherma 3 R W (`1.0.0-dev.211`), page `0x10` captured across the
-stopped→running edge by `logic/raw_capture.hpp`:
+Indices **0 and 1 are measured** on a live Altherma 3 R W (`1.0.0-dev.211`) across the
+stopped→running edge via `logic/raw_capture.hpp`; indices **2–19** are reference-derived and
+**unverified on a hydronic unit** (5/6 retain their adjudicated order; 19 retains the catalog-only
+second `Aux.`). Index 0 was corrected from `Fan Only` to `Stop` (`0x00` at rest, `0x01` Heating
+when running). Unreachable modes (`Ventilation`, `Dry`, storage modes) are left as recovered rather
+than guessed. The domain audit requires this table to match `OP_MODE` in `main/logic/convert.hpp`.
 
 | Plant state | raw `0x10` | byte 0 | Decodes as |
 |-------------|-----------|:------:|------------|
 | at rest | `[00 04 00 …]` | `0x00` | **Stop** |
 | running (3 captures, one run) | `[01 00 00 …]`, `[01 20 00 …]` ×2 | `0x01` | Heating |
-
-Byte 0 steps `0x00`→`0x01` exactly at the transition, and index 1 was already correct — which is what
-makes this a relabel of one entry rather than a table shifted by one. Several remaining entries
-(`Ventilation`, `Dry`, the storage modes) cannot occur on a hydronic unit either, but none is
-reachable to measure, so they are left as recovered rather than guessed at. The domain audit
-mechanically keeps every numeric label in this table identical to `OP_MODE` in
-`main/logic/convert.hpp`.
 
 ### 4.2 Indoor/hydronic operation mode (conv 315)
 
@@ -272,9 +261,9 @@ representative table for a **modern R32 Altherma 3 monobloc** (EBLA/EDLA D, 9–
 share the outdoor pages (`0x00`–`0x30`) almost verbatim and vary mostly in the hydronic pages
 (`0x60`–`0x65`).
 
-Across the surveyed catalog the value counts per page are roughly: `0x60` ~58, `0x62` ~69, `0x10`/`0x21`
-~45, `0x20` ~39 — i.e. the indoor/hydronic pages are the richest. Pages `0x60`+ are addressed
-per indoor unit (see [`X10A_PROTOCOL.md` §6](X10A_PROTOCOL.md#6-multi-unit-addressing)).
+The §5 tables below document 220 Protocol-I rows across 14 pages plus 25 Protocol-S rows; per-profile
+tables in `main/def/*` are smaller (up to 23 rows on `0x60` and 17 on `0x62`). Pages `0x60`+ are
+addressed per indoor unit (see [`X10A_PROTOCOL.md` §6](X10A_PROTOCOL.md#6-multi-unit-addressing)).
 
 `Bit` column = bit index for `conv 300–307`; `Type` = HA unit hint.
 
@@ -332,63 +321,23 @@ the I/U capacity code (`0x60` offset 6).
 | 12 | 1 | 303 | 3 |  | Other Drop Control |
 | 12 | 1 | 311 | s0-2 |  | Not in use |
 
-> **RESOLVED — `Target Evap. Temp.` (offset 6) is encoded `÷128`, not `×0.1`; the row is decoded
-> with conv `109`** (legacy-194,
-> legacy-209). With conv `114` this row read
-> **240.6 °C at rest** and **145.9 → 199.6 °C while the compressor runs** — impossible for an
-> evaporating temperature, and the run-time values land *inside* `reading_plausible()`'s −60 to 200 °C
-> envelope, so nothing masked them. legacy-194 ruled out offset shift, endianness, width and catalog drift
-> and stopped at two surviving scales, `×0.01` and `÷128`, calling for run-time wire bytes to decide.
+> **RESOLVED — `Target Evap. Temp.` (offset 6) uses `÷128` (`conv 109`), not `×0.1` (`conv 114`).**
+> With `conv 114`, this row read `220.1–243.2 °C` at rest and `133.1–199.6 °C` running (`conv 109`
+> gives `17.2–19.0 °C` at rest and `10.4–15.6 °C` running); all 54 distinct wire integers from stored
+> series and boot dumps satisfy `raw == floor(128 × T)` on an exact 0.1 K grid.
 >
-> They were decidable without new capture. conv 114 publishes `raw × 0.1` at one decimal, so every
-> value this row has ever published carries its 16-bit register **exactly** (`raw = published × 10`)
-> — legacy-194's assumption that the published figures were lossily rounded is what kept it open. Taking
-> the 46 distinct run-time integers from the stored series together with the 8 distinct at-rest
-> integers from the boot-time page dumps gives 54 samples, and **all 54 satisfy
-> `raw == floor(128 × T)` for `T` on an exact 0.1 K grid**. The set `{floor(12.8k)}` has density
-> 1/12.8 among the integers, so that is p ≈ 1.6 × 10⁻⁶⁰ against any other scale. `×0.01` produces no
-> such grid (22.01, 22.14, 22.40, 23.04 …), and the physical argument that favoured it — 24.06 °C at
-> rest against "a measured 22.5–23.0 °C ambient" — compared against the X10A outdoor reading, which
-> legacy-209 later proved is **held over** while the unit rests (`logic/ou_stale.hpp`). Against the
-> independent HomeHub sensor the row does not track ambient at all.
->
-> | | conv 114 (`×0.1`) | conv 109 (`÷128`) |
-> |---|---|---|
-> | compressor running | 133.1 – 199.6 °C | **10.4 – 15.6 °C** |
-> | at rest | 220.1 – 243.2 °C | **17.2 – 19.0 °C** |
->
-> **The conv in the table above is deliberately still `114`** — it records what the generated `def/`
-> tables carry, and those are machine output from maintainer-only offline tooling not distributed in this repo
-> ([`AGENTS.md`](../AGENTS.md): never hand-edit one). The correction is applied by
-> `logic/conv_override.hpp`, which maps `(0x10, 6, 114) → 109` at every point a row enters the
-> pipeline, carries the evidence beside the rule, and is asserted against all 54 wire integers and
-> the whole 45-profile catalog in `test/test_logic.cpp`. conv `114` itself is untouched — it is a
-> correct `×0.1` converter and three other rows use it.
->
-> Because this table and the generated rows still agree on `114`, the **domain audit sees no
-> mismatch and cannot see the adjudication at all** — it compares the tables against this spec, and
-> the override sits outside both. That gap is covered deliberately from the other side: the catalog
-> test asserts that exactly **44** profiles still carry `(0x10, 6, conv 114)`, so the day
-> `gen_profiles.py` emits conv `109` — at which point the override becomes a correct no-op, since it
-> is keyed `from: 114` — the count changes and the test fails, forcing this adjudication to be
-> re-read rather than left as silent dead code.
->
-> The row is **no longer quarantined**: `logic/availability.hpp` had it as
-> `AvailabilityPolicy::Unproven` while the scale was unknown, and that verdict is retired. It was
-> never unmeasurable — it was pointed at the wrong converter. The label difference in
-> `altherma_lt_d7_e_bml` (which calls this same register `Target Discharge Temp.`) changes nothing:
-> the correction is keyed on the register, not the name.
+> **The table keeps `114`** to match the generated `def/` tables (never hand-edit generated tables per
+> [`AGENTS.md`](../AGENTS.md)). `logic/conv_override.hpp` maps `(0x10, 6, 114) → 109` at pipeline
+> entry and `test/test_logic.cpp` asserts all 54 wire integers and the 45-profile Protocol-I catalog
+> (46 total profiles including `protocol_s`, 39 auto-detectable), failing if the count of `44`
+> profiles carrying `(0x10, 6, 114)` changes. The former `AvailabilityPolicy::Unproven` quarantine is
+> retired; the override is coordinate-keyed, so `altherma_lt_d7_e_bml` (`Target Discharge Temp.`)
+> is also covered.
 
-> Same page, same converter, separate verdict: `Target Cond. Temp.` (offset 8) publishes a flat
-> `0.0 °C` — one distinct value across a full legacy-209 audit window while the
-> inverter reached 32 rps and the discharge pipe passed 100 °C, and "reads 0.0 even mid-run" in legacy-194.
-> (Both audits ran against the SAME board, which detection has always resolved to
-> `altherma_ebla_edla_d_series_4_8kw_monobloc`; the "two families" reading of legacy-209 took the hardware
-> identification in its scope section for the running profile.) There, `logic/ou_stale.hpp` already records it as a useless witness for that reason. Raw
-> is `0x0000`, which conv 114's `0x8000` no-data marker does not cover. The row is **not**
-> quarantined — the field can legitimately be populated — but an exact decoded zero from it is
-> adjudicated `AvailabilityPolicy::ZeroMeansAbsent` and withheld. Deliberately per-row: a global
-> "0 °C means unavailable" rule would destroy every real thermistor reading that crosses zero.
+> **Offset 8 (`Target Cond. Temp.`)** publishes `0.0 °C` (`0x0000`) throughout audited running and
+> at-rest windows on `altherma_ebla_edla_d_series_4_8kw_monobloc` (recorded in `logic/ou_stale.hpp`).
+> Because `conv 114`'s `0x8000` marker misses `0x0000`, `logic/availability.hpp` applies per-row
+> `AvailabilityPolicy::ZeroMeansAbsent` (entity kept; exact `0.0 °C` withheld).
 
 #### Register `0x11`
 
@@ -434,22 +383,12 @@ the I/U capacity code (`0x60` offset 6).
 | 8 | 2 | 105 |  | °C | Fan2 Fin temp. |
 | 10 | 2 | 105 |  | °C | Compressor outlet temperature |
 
-> **Unpopulated on the audited unit (legacy-224).** Offsets 6, 8 and 10 publish exactly `0.0 °C` and
-> nothing else. The measurement behind that is stronger than "it reads zero", because of *which*
-> samples it is made of: this page stops being refreshed while the outdoor unit rests
-> (`logic/ou_stale.hpp`), so every stored sample is a **running** sample — 1140 over 7 days, and in
-> each one `INV fin temp.` at offset 4 (same page, same converter) read 16.5–55.5 °C, the discharge
-> pipe 28.5–101 °C, and ambient never fell below 17.5 °C. A heatsink is not at 0.00 °C in 25 °C air,
-> and a compressor outlet is not at 0.00 °C while the pipe it feeds reads 101 °C. All three are
-> adjudicated `AvailabilityPolicy::ZeroMeansAbsent`; the entities stay, since these fields *can* be
-> populated on a larger unit.
->
-> **The label is part of the key for these three.** On the geothermal profiles the catalog puts a
-> different quantity at these same coordinates — *Brine inlet temp.* / *Brine outlet temp.* at 6 and
-> 8, *Refrig. temp. evap. In* at 8, *Refrig. temp. evap.Out* at 10 — and brine and evaporating
-> refrigerant sit **at** 0 °C in normal operation. A coordinate-only rule would take those units'
-> most load-bearing reading away exactly where it matters, so each rule names the air-source label it
-> is about and the catalog test pins both directions.
+> **Unpopulated on the audited air-source unit.** Offsets 6, 8, and 10 read flat `0.0 °C` across
+> 1,140 running-only samples (7 days; page refreshes only while running per `logic/ou_stale.hpp`)
+> while `INV fin temp.` (offset 4) read `16.5–55.5 °C` and discharge reached `101 °C`. All three are
+> adjudicated `AvailabilityPolicy::ZeroMeansAbsent` (entities retained for larger models), **keyed on
+> the air-source label** because geothermal profiles map offsets 6, 8, and 10 to *Brine inlet/outlet*
+> and *Refrig. temp. evap. In/Out* where `0 °C` is normal.
 
 #### Register `0x30`
 
@@ -503,19 +442,13 @@ and an absent outdoor unit remains absent.
 | 13 | 1 | 300 | 0 |  | Powerful bit (MT setting bit) |
 | 14 | 2 | 105 |  | °C | Compressor port temperature |
 
-> **Absent second-outdoor-unit signature (legacy-224).** On the audited installation this page answers
-> `00 00 80 0c 00 00 00 00 00 00 ff ff 00 00 00 00`. The O/U MPU id at offsets 10-11 reads
-> `0xFFFF` (no MPU answers from that bus position) and neither operation/flag byte at 12-13 asserts
-> an output. `logic/availability.hpp`
-> (`PAGE_ABSENCE_RULES`, signature `UnidentifiedUnit`) therefore withholds **every row on this page**
-> while both hold, and a reply shorter than 14 bytes proves nothing. Both conditions are required so
-> that anything ambiguous publishes: an MPU that identifies itself is a fitted unit however quiet it
-> is, and a unit asserting any output is fitted however it identifies itself.
->
-> Byte quantization alone proves no absence: low bytes `0x00`/`0x80` can encode valid half-degree
-> temperatures under Q8.8. The structural signature above is the absence witness; while it holds,
-> even plausible decoded temperatures remain withheld. `Expansion valve 3 (pls) [OU-II]` at offset
-> 8 is covered too, while retaining its own conv-151 pulse ceiling (§3.1) for a populated page.
+> **Absent second-outdoor-unit signature.** On the audited unit this page answers
+> `00 00 80 0c 00 00 00 00 00 00 ff ff 00 00 00 00`: O/U MPU id (offsets 10–11) is `0xFFFF` and
+> flag bytes 12–13 are `0x00`. `logic/availability.hpp` (`PAGE_ABSENCE_RULES`, `UnidentifiedUnit`)
+> withholds **every row on this page** while both hold and the reply is at least 14 bytes (including
+> `Expansion valve 3 (pls) [OU-II]` at offset 8, which keeps its conv-151 ceiling when populated).
+> Requiring both conditions ensures a unit with either an MPU id or an asserted output still
+> publishes.
 
 #### Register `0xA1`
 
@@ -533,21 +466,17 @@ and an absent outdoor unit remains absent.
 | 9 | 1 | 303 | 3 |  | MT setting |
 | 9 | 1 | 302 | 2 |  | GSHP setting |
 | 9 | 1 | 301 | 1 |  | Hydro split setting |
-| 9 | 1 | 300 | 0 |  | Alterma LT setting |
+| 9 | 1 | 300 | 0 |  | Altherma LT setting |
 
-> **Absent second-outdoor-unit signature (legacy-224).** On the audited installation this complete page
-> answered with 16 zero bytes through a real DHW compressor cycle — including all unit-family flags
-> at offset 9. `logic/availability.hpp` (`PAGE_ABSENCE_RULES`, signature `AllBytesZero`) therefore
-> withholds **every row on this page** while the complete reply through byte 9 is all zero. This is
-> deliberately a **page** rule: an individual inlet, outlet or target of exactly 0 °C remains
-> publishable when any other byte proves the page populated, and a short reply that does not reach
-> the flags proves nothing. Page `0xA0` above carries the same finding under a different signature.
+> **Absent second-outdoor-unit signature.** On the audited unit this page returned 16 zero bytes
+> through a DHW cycle. `logic/availability.hpp` (`PAGE_ABSENCE_RULES`, `AllBytesZero`) withholds
+> **every row on this page** when bytes `0..9` are all zero (replies shorter than 10 bytes are not
+> withheld; any non-zero byte keeps `0 °C` readings publishable).
 >
-> **Primary vs. raw data.** The rows on page `0xA1` (`(Raw data)...`) carry uncalibrated raw thermistor
-> values (or belong to an auxiliary/second outdoor unit on multi-unit systems). The primary hydronic
-> circuit water temperatures used for space heating/cooling ΔT, thermal output, and COP are the calibrated
-> sensors on page `0x61` (`0x61/2` R1T leaving water before BUH, and `0x61/8` R4T inlet water). Both
-> `logic/lwt_select.hpp` and `logic/rwt_select.hpp` ensure primary sensors take precedence over raw data.
+> **Primary vs. raw data.** Page `0xA1` (`(Raw data)...`) carries uncalibrated raw thermistor values
+> (or a second outdoor unit). `logic/lwt_select.hpp` and `logic/rwt_select.hpp` give the calibrated
+> page-`0x61` sensors (`0x61/2` R1T before BUH; `0x61/8` R4T inlet) precedence for ΔT, thermal output,
+> and COP.
 
 #### Register `0x60`
 
@@ -814,14 +743,15 @@ a new converter before it needs a new profile.
    `def/<family>.hpp` table. Contributors can submit evidence or catalog corrections without access
    to the proprietary generator input; the maintainer supplies the regenerated diff.
 3. Wire the profile into `def/registry.hpp` and the `/models` catalog.
-4. Ensure every `conv` used is implemented in [`logic/convert.hpp`](../main/logic/convert.hpp); add a
-   `CHECK` in [`test/test_logic.cpp`](../test/test_logic.cpp) for any new converter (see the
-   `add-logic-test` skill). All converters used by the shipped profiles are implemented — numeric
-   (`101–119`, `151–163`, `405`), bit flags (`300–307`), and the enum/label/count converters (`203`
-   error class, `204` error code, `211` fan step, `217` operating mode, `219` capacity code, `311`
-   BUH output-capacity step, `315` indoor mode, `316` hybrid mode, `801–805` refrigerant). A `conv`
-   id with no `case` returns `unimpl` and is skipped, never mis-decoded — but "skipped" is only safe
-   for a conv nothing uses. A row pointed at an unimplemented conv publishes nothing, and a row
-   pointed at the *wrong implemented* conv publishes a lie: `311` was documented here yet missing
-   from `convert.hpp`, so ten profiles read the BUH step with `152` (the whole byte) and published
-   `133` for a step of `5` until it was implemented.
+4. Ensure every `conv` used is implemented in [`logic/convert.hpp`](../main/logic/convert.hpp) and
+   add a `CHECK` in [`test/test_logic.cpp`](../test/test_logic.cpp) for any new converter (see the
+   `add-logic-test` skill). All converters used by shipped profiles are implemented: numeric
+   (`101–111`, `114`, `118`, `119`, `151`, `152`, `161`, `164`, `405`), bit flags (`300–307`),
+   delta (`312` Protocol S), and enum/label/count/const (`200` raw byte, `201`/`217` operating mode,
+   `203` error class, `204` error code, `211` fan step, `214`/`215` EEPROM digits, `219` capacity
+   code, `310` protection retry qty, `311` BUH output-capacity step, `315` indoor mode, `316` hybrid
+   mode, `801–805` refrigerant); `112–113`, `115–117`, `153–160`, `162–163`, `401–404`, `406–418`,
+   `451–465`, and `881–885` return `unimpl` and are skipped. A row pointed at an *unimplemented*
+   `conv` publishes nothing, whereas a row pointed at the *wrong implemented* `conv` publishes false
+   data (e.g. before `311` was implemented, ten profiles read BUH step with `152` and published
+   `133` for a step of `5`).

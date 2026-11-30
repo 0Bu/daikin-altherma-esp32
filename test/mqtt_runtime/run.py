@@ -450,14 +450,17 @@ mutations = [
     ('circulation-epoch-before-owner', 'circulation_saved_epoch_change',
      '''    if (id >= 0) s_circulation_subscribed_topic.swap(prepared_owner);
     s_circulation_subscription_retry = id < 0;
-    {
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;''',
+    set_circulation_sub_state_locked(epoch, id >= 0, id >= 0 ? "" : "MQTT subscribe failed",
+                                     id < 0);''',
      '''    s_circulation_subscription_retry = id < 0;
     {
         Lock lk(s_mtx);
         if (!circulation_epoch_current_locked(epoch)) return;
-        if (id >= 0) s_circulation_subscribed_topic.swap(prepared_owner);''',
+        if (id >= 0) s_circulation_subscribed_topic.swap(prepared_owner);
+        s_circulation_status.subscribed = id >= 0;
+        s_circulation_status.error      = id >= 0 ? "" : "MQTT subscribe failed";
+        if (id < 0) s_circulation_status.errors++;
+    }''',
      'CIRCULATION_EPOCH_CHANGE_RETAINS_ACCEPTED_CLEANUP_OWNER', 1),
     ('circulation-reconnect-oom-consumes-force', 'circulation_saved_reconnect_oom',
      '''    if (force) {
@@ -477,19 +480,23 @@ mutations = [
      's_circulation_subscribed_topic.clear();',
      'CIRCULATION_REJECTED_UNSUBSCRIBE_RETAINS_EXACT_LIVE_OWNER', 1),
     ('probe-drop-owner-on-rejected-unsubscribe', 'probe_unsubscribe_rejection',
-     '''        if (retired) s_circulation_probe_subscribed_topic.clear();
+     '''    if (!active) {
+        retire_circulation_probe_subscription();
         s_circulation_probe_task_generation = 0;
-        return;''',
-     '''        (void)retired;
+        return;
+    }''',
+     '''    if (!active) {
+        (void)retire_circulation_probe_subscription();
         s_circulation_probe_subscribed_topic.clear();
         s_circulation_probe_task_generation = 0;
-        return;''',
+        return;
+    }''',
      'PROBE_REJECTED_UNSUBSCRIBE_RETAINS_EXACT_LIVE_OWNER', 1),
     ('disabled-probe-drop-owner-on-rejected-unsubscribe', 'probe_disabled_unsubscribe_rejection',
-     '''        if (retired) s_circulation_probe_subscribed_topic.clear();
+     '''        retire_circulation_probe_subscription();
         s_circulation_probe_task_generation = 0;
         if (signal && s_circulation_probe_sem)''',
-     '''        (void)retired;
+     '''        (void)retire_circulation_probe_subscription();
         s_circulation_probe_subscribed_topic.clear();
         s_circulation_probe_task_generation = 0;
         if (signal && s_circulation_probe_sem)''',
@@ -502,35 +509,45 @@ mutations = [
     ('probe-drop-active-prior-retirement', 'probe_active_replacement',
      '''    if (!s_circulation_probe_subscribed_topic.empty() &&
         s_circulation_probe_subscribed_topic != candidate.topic) {
-        if (s_circulation_probe_subscribed_topic != s_circulation_subscribed_topic &&
-            esp_mqtt_client_unsubscribe(s_client,
-                                        s_circulation_probe_subscribed_topic.c_str()) < 0) {
+        if (!retire_circulation_probe_subscription()) {
             Lock lk(s_mtx);
             if (s_circulation_probe.active && s_circulation_probe.generation == generation) {
                 s_circulation_probe.subscribed = false;
-                s_circulation_probe.error = "MQTT unsubscribe failed";
+                s_circulation_probe.error      = "MQTT unsubscribe failed";
             }
             return;
         }
-        s_circulation_probe_subscribed_topic.clear();
     }''',
      '/* mutation: replace a prior active probe owner without retiring it */',
      'PROBE_ACTIVE_REPLACEMENT_RETIRES_OLD_OWNER_BEFORE_NEW_SUBSCRIBE', 1),
     ('probe-ignore-active-retirement-rejection', 'probe_active_replacement_retire_rejection',
-     '''            esp_mqtt_client_unsubscribe(s_client,
-                                        s_circulation_probe_subscribed_topic.c_str()) < 0) {''',
-     '''            (esp_mqtt_client_unsubscribe(s_client,
-                                        s_circulation_probe_subscribed_topic.c_str()) < 0 && false)) {''',
+     '''        if (!retire_circulation_probe_subscription()) {
+            Lock lk(s_mtx);
+            if (s_circulation_probe.active && s_circulation_probe.generation == generation) {''',
+     '''        (void)retire_circulation_probe_subscription();
+        if (false) {
+            Lock lk(s_mtx);
+            if (s_circulation_probe.active && s_circulation_probe.generation == generation) {''',
      'PROBE_ACTIVE_REJECTED_RETIRE_RETAINS_OWNER_AND_DEFERS_NEW_EFFECT', 1),
     ('probe-saved-configuration-pretends-to-own', 'probe_saved_config_without_owner',
      '''    if (id >= 0 && candidate.topic != s_circulation_subscribed_topic)''',
      '''    if (id >= 0 && candidate.topic != saved.circulation_topic)''',
      'PROBE_ACCEPTED_SAVED_CONFIG_TOPIC_RETAINS_OWN_CLEANUP_IDENTITY', 1),
     ('probe-inactive-configuration-pretends-to-own', 'probe_saved_config_without_owner',
-     '''        const bool retired = s_circulation_probe_subscribed_topic.empty() ||
-            s_circulation_probe_subscribed_topic == s_circulation_subscribed_topic ||''',
-     '''        const bool retired = s_circulation_probe_subscribed_topic.empty() ||
-            s_circulation_probe_subscribed_topic == saved.circulation_topic ||''',
+     '''    if (!active) {
+        retire_circulation_probe_subscription();
+        s_circulation_probe_task_generation = 0;
+        return;
+    }''',
+     '''    if (!active) {
+        const bool retired =
+            s_circulation_probe_subscribed_topic.empty() || !s_connected ||
+            s_circulation_probe_subscribed_topic == saved.circulation_topic ||
+            esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) >= 0;
+        if (retired) s_circulation_probe_subscribed_topic.clear();
+        s_circulation_probe_task_generation = 0;
+        return;
+    }''',
      'PROBE_CONFIGURED_BUT_UNOWNED_SAVED_TOPIC_IS_CLEANED_EXACTLY_ONCE', 1),
 ]
 mutations.append(('discovery-ownership-bypass', 'discovery_guard_weather',

@@ -8,11 +8,12 @@ validated independently using Node's fatal UTF-8 decoder and native `JSON.parse`
 The complete `http_common.cpp`, `http_server.cpp` and `mcp_server.cpp` production units execute with
 SDK-shaped transport adapters. Four route-registration functions from status/config/OTA are copied
 verbatim, retaining their conditions and method/order, while their unrelated service handlers are
-counted adapters. An independent fixed AP5/LAN38 oracle checks actual registration, the real common
+counted adapters. An independent fixed AP5/LAN39 oracle checks actual registration, the real common
 trampoline and catch-all order. MCP invokes controlled shared status/values stream adapters; their
 production serializers and physical readings remain outside this fixture.
 
-Cases cover startup and route-capacity failures, LAN/AP and Ethernet identities, Host/Origin/Fetch
+The suite executes 32 baseline cases, 3 SIGABRT shutdown fail-closed controls and 40 compiling
+mutations. Cases cover startup and route-capacity failures, LAN/AP and Ethernet identities, Host/Origin/Fetch
 Metadata and JSON media policy, exact OTA-route exemptions, exception and stack-sample boundaries,
 bounded unread-body settlement, absolute incoming header/body budgets, real host socket fragments,
 failed-admission close ownership, early-response wire framing, MCP revisions, initialize/catalog,

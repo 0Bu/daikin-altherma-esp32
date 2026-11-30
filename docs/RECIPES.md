@@ -1,8 +1,8 @@
 # Heat output, energy and COP recipes
 
-These examples estimate heat from water flow and temperatures, then compare it with **metered
-heat-pump electricity**. They do not make the plant's uncalibrated sensors into a certified heat
-meter. Review input identity, units, gaps and system boundary before interpreting the result.
+These examples estimate heat from water flow and temperatures and compare it with **metered
+heat-pump electricity**. They do not turn uncalibrated plant sensors into a certified heat meter;
+verify input identity, units, gaps, and system boundaries first.
 
 ## Choose the inputs
 
@@ -14,9 +14,9 @@ meter. Review input identity, units, gaps and system boundary before interpretin
 | Electrical power/energy | A real meter covering the same equipment whose heat is counted. |
 
 Look up your actual entities in Home Assistant and their full labels in `/values`. Model labels
-vary: leaving water may be **Leaving water temp. after BUH (R2T)**, **Outlet water BUH temp. (R2T)**
-or the ECH2O **HPSU TVBH inflow temp. after buffer/BUH (R2T)**. Return water can be **Inlet water
-temp. (R4T)** or **HPSU TR return temp. (R4T)**. **Do not select by “R4T” alone**: that tag also
+vary: leaving water may be **Leaving water temp. after BUH (R2T)**, **Outlet Water BUH Temp. (R2T)**
+or the ECH2O **[HPSU] Tvbh inflow Temp after Buffer/BUH (R2T)**. Return water can be **Inlet water
+temp. (R4T)** or **[HPSU] Tr return Temp (R4T)**. **Do not select by “R4T” alone**: that tag also
 labels outdoor heat-exchanger/de-icer and refrigerant sensors on other profiles.
 
 Protocol **S lacks the required water flow and leaving/return measurements**. On Protocol I, use
@@ -195,9 +195,9 @@ measurement boundary before diagnosing the plant.
 The read-only HomeHub source can supply its own flow and leaving/return temperatures, but keep its
 cadence, units and provenance separate from X10A. Its available map depends on model, MMI firmware
 and Modbus commissioning; see [MODBUS_PROTOCOL.md](MODBUS_PROTOCOL.md). When plant diagnostics is
-enabled, the firmware tracks separate rolling 24-hour thermal/electrical
-[performance factor](DIAGNOSTICS.md#working-figure-observation) (`working_figure`) observations
-for X10A and HomeHub (`EKRHH`) Modbus using each bus's own electrical estimates for quick gas-cost
-comparison; long-term seasonal JAZ/SCOP and billing-grade energy accounting with a real sub-meter
-remain a Home Assistant or Prometheus responsibility, and the device never substitutes cloud
-estimates for a physical electricity meter.
+enabled, the firmware tracks separate rolling 24-hour
+[performance factor](DIAGNOSTICS.md#working-figure-observation) (`working_figure`) observations for
+X10A and HomeHub (`EKRHH`) Modbus using each bus's onboard electrical estimates for quick gas-cost
+comparison. Long-term seasonal JAZ/SCOP and billing-grade accounting with a real sub-meter remain a
+Home Assistant or Prometheus task; the device never substitutes onboard estimates for a physical
+electricity meter.

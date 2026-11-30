@@ -20,9 +20,9 @@ WiFi, pin selection and the first working readings.
 | Report wrong values, connection problems or a restart | [Reporting](REPORTING.md) |
 | Connect a read-only MCP client | [MCP](MCP.md) |
 
-The dashboard's own row explanations describe the current reading. The guides explain prerequisites,
-interpretation and the limits that matter beyond that moment. User documentation is in English;
-the UI supports localized navigation and explanations while heat-pump catalog labels remain English.
+The dashboard's row explanations describe the current reading; these guides cover prerequisites,
+interpretation and limits. User docs are English-only; the UI supports localized navigation and
+explanations while heat-pump catalog labels stay English.
 
 ## Develop and maintain
 
@@ -47,9 +47,10 @@ CI success and physical heat-pump acceptance are separate evidence.
 | MQTT topics, discovery, identity and freshness | [MQTT](MQTT.md) |
 | X10A framing and automatic detection | [X10A protocol](X10A_PROTOCOL.md) |
 | Register map, converters and model evidence | [Registers](REGISTERS.md) |
+| Active-profile published vs. unmapped fields and diagnostic supplement | [X10A coverage](X10A_COVERAGE.md) |
 | Independent read-only HomeHub source | [Modbus protocol](MODBUS_PROTOCOL.md) |
 | Diagnosis sources, exact rules and claim boundaries | [Diagnostic evidence](DIAGNOSTIC_EVIDENCE.md) |
 | Trust boundaries, signing and report redaction | [Security](SECURITY.md) |
 
-Each contract has one primary reference. Link to that page when documenting a feature rather than
-copying its complete field list or safety procedure.
+Each contract has one authoritative reference; link to it instead of duplicating full field lists or
+safety procedures.

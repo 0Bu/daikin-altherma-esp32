@@ -66,8 +66,9 @@ human read:
 scripts/run-pr-hygiene-audit.sh
 ```
 
-Local pre-push checks the exact commit range. The protected PR policy scans the current title and
-description on edits. The bootstrap PR's source workflow runs both scans until that policy lands.
+Local pre-push checks the exact commit range. The protected PR policy (`.github/workflows/pr-policy.yml`)
+scans the current title and description on edits, while `.github/workflows/build.yml` runs the
+commit-range scan when local proof is not accepted.
 
 If a finding is a false positive (a version string the phone-number heuristic misread, a technical
 term the German heuristic misread), the failure output names a SHA-256 fingerprint of the exact

@@ -2179,8 +2179,17 @@ static bool circulation_request_current_locked(uint32_t epoch, const Config& c) 
            c.circulation_confirm_s == s_circulation_confirm_s;
 }
 
+[[gnu::noinline]] static void set_circulation_sub_state_locked(uint32_t epoch, bool subscribed,
+                                                               const char* err, bool count_err) {
+    Lock lk(s_mtx);
+    if (!circulation_epoch_current_locked(epoch)) return;
+    s_circulation_status.subscribed = subscribed;
+    if (err) s_circulation_status.error = err;
+    if (count_err) s_circulation_status.errors++;
+}
+
 static void service_circulation_subscription(const Config& c, uint32_t epoch) {
-    const bool configured = !c.circulation_topic.empty();
+    const bool configured      = !c.circulation_topic.empty();
     const bool capture_enabled = c.diagnostics_enabled && configured;
     bool       changed         = false;
     {
@@ -2224,24 +2233,18 @@ static void service_circulation_subscription(const Config& c, uint32_t epoch) {
             esp_mqtt_client_unsubscribe(s_client, s_circulation_subscribed_topic.c_str()) >= 0;
         if (retired) s_circulation_subscribed_topic.clear();
         s_circulation_subscription_retry = !retired;
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        s_circulation_status.subscribed = false;
-        if (!retired) s_circulation_status.error = "MQTT unsubscribe failed";
+        set_circulation_sub_state_locked(epoch, false,
+                                         retired ? nullptr : "MQTT unsubscribe failed", false);
         return;
     }
 
     const char* invalid = nullptr;
     if (!circulation_source_config_valid(
             c.circulation_name, c.circulation_topic, c.circulation_power_path,
-            c.circulation_time_path, c.circulation_max_age_s,
-            c.circulation_on_tenths_w, c.circulation_off_tenths_w,
-            c.circulation_confirm_s, &invalid)) {
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        s_circulation_status.subscribed = false;
-        s_circulation_status.error = invalid ? invalid : "invalid circulation source config";
-        s_circulation_status.errors++;
+            c.circulation_time_path, c.circulation_max_age_s, c.circulation_on_tenths_w,
+            c.circulation_off_tenths_w, c.circulation_confirm_s, &invalid)) {
+        set_circulation_sub_state_locked(
+            epoch, false, invalid ? invalid : "invalid circulation source config", true);
         return;
     }
 
@@ -2257,9 +2260,7 @@ static void service_circulation_subscription(const Config& c, uint32_t epoch) {
         reset_circulation_status_locked(configured);
     }
     if (!s_connected) {
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        s_circulation_status.subscribed = false;
+        set_circulation_sub_state_locked(epoch, false, nullptr, false);
         return;
     }
     if (!force && !s_circulation_subscription_retry &&
@@ -2271,11 +2272,7 @@ static void service_circulation_subscription(const Config& c, uint32_t epoch) {
         if (s_circulation_subscribed_topic != s_circulation_probe_subscribed_topic &&
             esp_mqtt_client_unsubscribe(s_client, s_circulation_subscribed_topic.c_str()) < 0) {
             s_circulation_subscription_retry = true;
-            Lock lk(s_mtx);
-            if (!circulation_epoch_current_locked(epoch)) return;
-            s_circulation_status.subscribed = false;
-            s_circulation_status.error      = "MQTT unsubscribe failed";
-            s_circulation_status.errors++;
+            set_circulation_sub_state_locked(epoch, false, "MQTT unsubscribe failed", true);
             return;
         }
         s_circulation_subscribed_topic.clear();
@@ -2284,16 +2281,20 @@ static void service_circulation_subscription(const Config& c, uint32_t epoch) {
     const int id = esp_mqtt_client_subscribe(s_client, c.circulation_topic.c_str(), 0);
     if (id >= 0) s_circulation_subscribed_topic.swap(prepared_owner);
     s_circulation_subscription_retry = id < 0;
-    {
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        s_circulation_status.subscribed = id >= 0;
-        s_circulation_status.error = id >= 0 ? "" : "MQTT subscribe failed";
-        if (id < 0) s_circulation_status.errors++;
-    }
+    set_circulation_sub_state_locked(epoch, id >= 0, id >= 0 ? "" : "MQTT subscribe failed",
+                                     id < 0);
     if (id >= 0) {
         diag_printf("mqtt: circulation power subscription active\n");
     }
+}
+
+[[gnu::noinline]] static bool retire_circulation_probe_subscription() {
+    const bool retired =
+        s_circulation_probe_subscribed_topic.empty() || !s_connected ||
+        s_circulation_probe_subscribed_topic == s_circulation_subscribed_topic ||
+        esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) >= 0;
+    if (retired) s_circulation_probe_subscribed_topic.clear();
+    return retired;
 }
 
 static void service_circulation_probe_subscription(const Config& saved) {
@@ -2301,40 +2302,29 @@ static void service_circulation_probe_subscription(const Config& saved) {
         bool signal = false;
         {
             Lock lk(s_mtx);
-            signal = s_circulation_probe.active;
+            signal                     = s_circulation_probe.active;
             s_circulation_probe.active = false;
             s_circulation_probe.passed = false;
-            s_circulation_probe.error = "Plant diagnostics are disabled";
+            s_circulation_probe.error  = "Plant diagnostics are disabled";
         }
-        const bool retired =
-            s_circulation_probe_subscribed_topic.empty() || !s_connected ||
-            s_circulation_probe_subscribed_topic == s_circulation_subscribed_topic ||
-            esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) >=
-                0;
-        if (retired) s_circulation_probe_subscribed_topic.clear();
+        retire_circulation_probe_subscription();
         s_circulation_probe_task_generation = 0;
         if (signal && s_circulation_probe_sem) xSemaphoreGive(s_circulation_probe_sem);
         return;
     }
     if (!s_connected) return;
-    if (s_circulation_probe_reconfigure.exchange(false))
-        s_circulation_probe_task_generation = 0;
-    bool active = false;
-    uint32_t generation = 0;
+    if (s_circulation_probe_reconfigure.exchange(false)) s_circulation_probe_task_generation = 0;
+    bool                        active     = false;
+    uint32_t                    generation = 0;
     CirculationSourceTestConfig candidate;
     {
         Lock lk(s_mtx);
-        active = s_circulation_probe.active;
+        active     = s_circulation_probe.active;
         generation = s_circulation_probe.generation;
         if (active) candidate = s_circulation_probe.config;
     }
     if (!active) {
-        const bool retired =
-            s_circulation_probe_subscribed_topic.empty() ||
-            s_circulation_probe_subscribed_topic == s_circulation_subscribed_topic ||
-            esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) >=
-                0;
-        if (retired) s_circulation_probe_subscribed_topic.clear();
+        retire_circulation_probe_subscription();
         s_circulation_probe_task_generation = 0;
         return;
     }
@@ -2343,9 +2333,7 @@ static void service_circulation_probe_subscription(const Config& saved) {
     // owner before replacing it; a rejected SDK unsubscribe keeps the identity for the next tick.
     if (!s_circulation_probe_subscribed_topic.empty() &&
         s_circulation_probe_subscribed_topic != candidate.topic) {
-        if (s_circulation_probe_subscribed_topic != s_circulation_subscribed_topic &&
-            esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) <
-                0) {
+        if (!retire_circulation_probe_subscription()) {
             Lock lk(s_mtx);
             if (s_circulation_probe.active && s_circulation_probe.generation == generation) {
                 s_circulation_probe.subscribed = false;
@@ -2353,7 +2341,6 @@ static void service_circulation_probe_subscription(const Config& saved) {
             }
             return;
         }
-        s_circulation_probe_subscribed_topic.clear();
     }
     // Re-subscribe UNCONDITIONALLY, including when this exact topic is already the saved source's.
     // This asks the broker to deliver the retained value again, so pressing Test has a bounded

@@ -7,41 +7,43 @@ privacy; [ARCHITECTURE.md](ARCHITECTURE.md) describes ownership. HTTP implementa
 
 ## Surface and errors
 
-The trusted-LAN route count of 39 includes assets, aliases and the catch-all. The open setup AP
-serves only provisioning (`/`, `/index.html`, `/favicon.ico`, `/set_wifi` and captive GET fallback).
-A withheld GET serves the setup page; a withheld POST is 404. `/scan`, live data, configuration other
-than WiFi, OTA and MCP are not available on that AP.
+The trusted-LAN route count of 39 includes assets, aliases (excluding query variants such as
+`/models?active=1`) and the catch-all. The open setup AP serves only provisioning (`/`,
+`/index.html`, `/favicon.ico`, `/set_wifi` and captive GET fallback): withheld GETs serve setup,
+withheld POSTs return 404, and `/scan`, live data, non-WiFi configuration, OTA and MCP stay
+disabled.
 
-Body-bearing POSTs require `Content-Type: application/json`, except the binary OTA upload below.
+Body-bearing POSTs require `Content-Type: application/json` (except `application/octet-stream` on
+`/ota/upload`); mismatched or missing types return `415 Unsupported Media Type` (`POST` routes
+without bodies take no payload).
 JSON bodies are reassembled to the route's fixed capacity with room for a terminator; empty,
 oversized, truncated or stalled bodies are rejected.
 Configuration JSON requires one object and at most 16 container levels; scalars, arrays, raw or
 decoded NUL and trailing non-whitespace fail before any setting is applied.
-Request bodies use Content-Length; Transfer-Encoding is unsupported. A supplied length must match
-the SDK's representable body length; mismatched or unsupported framing closes the connection.
-Supplied configuration fields must have their documented JSON type; integer fields require finite,
-representable whole numbers. Missing fields retain the route's documented meaning.
+Request bodies use `Content-Length` (`Transfer-Encoding` is unsupported and closes the connection);
+supplied fields must match their JSON type, and integers must be finite whole numbers. Missing
+fields retain the route's documented meaning.
+
 Incoming socket reads normally share one 30-second monotonic budget across headers, body and SDK
-purge; an admitted OTA upload gets 300 seconds from the same first-header start. Progress cannot
-extend either budget. A blocking receive can add its five-second timeout. Successful body
-settlement resets the budget for the next keep-alive request. Unread-body
-cleanup admits receives for two seconds and checks an 8 KiB cap after each 128-byte receive
-(up to 8 KiB + 128 bytes); an active receive can add its socket timeout. Larger/slower cleanup
-closes the connection.
-Validation errors generally return `400 {"ok":false,"error":"…"}`; selected routes also include a
-stable `code`. A conflict/proof requirement is 409, failed hardware evidence 422, route-owned
-persistence failure 500, and OOM/busy/unavailable service 503. Success and a saved setting are
-separate facts: inspect `ok`, `saved` and `reboot` where the route returns them.
+purge; an admitted OTA upload gets 300 seconds from first header (not extended by progress). A
+blocking receive can add its five-second timeout; successful settlement resets the budget for
+keep-alive. Unread-body cleanup reads for up to 2 seconds and checks an 8 KiB cap after each
+128-byte read (up to 8 KiB + 128 bytes plus any active socket timeout) before closing.
 
-Status, values, history, WiFi scans, diagnostic text and MCP results stream bounded chunks. Chunk boundaries
-have no JSON/domain meaning. An allocation failure before emission returns 503; a later failure
-closes an incomplete stream without appending a replacement response. Values and dwell metadata
-are staged before emission. Valid UTF-8 text is preserved; each invalid text byte is represented by
-U+FFFD in JSON output without changing configuration. Clients must reject truncated JSON.
+Validation errors generally return `400 {"ok":false,"error":"…"}` (selected routes add a `code`),
+unsupported media types `415`, conflicts/proof requirements `409`, failed hardware evidence `422`,
+route persistence failures `500`, and OOM/busy/unavailable service `503`. Inspect `ok`, `saved` and
+`reboot` where returned.
 
-During active OTA, every non-OTA route fails fast with a small busy-503, including assets, both
-`/models` and `/diag` forms and MCP. Only OTA routes remain reachable. The common admission guard
-also refuses non-OTA work below a 6,144-byte contiguous internal block.
+Status, values, history, WiFi scans, diagnostic text and MCP results stream bounded chunks (pre-emission
+OOM returns 503; mid-stream failure closes without a replacement response; values and dwell metadata
+stage before emission). Valid UTF-8 is preserved; invalid bytes map to U+FFFD in JSON without
+changing configuration. Clients must reject truncated JSON.
+
+While an OTA operation owns the worker (`ota_busy()`), every `POST` (including `/ota/update` and
+`/ota/upload`) returns `503`; during an active OTA download (`ota_download_active()`) or below a
+6,144-byte contiguous internal block, the common guard refuses every non-OTA route (including assets,
+both `/models` and `/diag` forms, and MCP) with `503`.
 
 ## Assets
 
@@ -50,17 +52,16 @@ also refuses non-OTA work below a 6,144-byte contiguous internal block.
 | `/`, `/index.html` | Embedded gzip device UI; setup page on the provisioning surface |
 | `/favicon.ico` | Embedded setup/dashboard icon |
 | `/heat-pump-icon.png` | Dashboard app icon; LAN only |
-| `/locale.js?lang=<code>[&v=<tag>]` | Device-local locale pack (`de` or one of four cognate packs) with app-image ETag and optional immutable cache tag; LAN only |
-| `/mcp` | Embedded MCP setup page; no API or external requests. SSE-only GET receives 405; see [MCP.md](MCP.md) |
+| `/locale.js?lang=<code>[&v=<tag>]` | Device-local non-English pack (`de` or one of four cognate packs) with app-image ETag and optional immutable cache tag; LAN only |
+| `/mcp` | Embedded MCP setup page (no API/external requests); `Accept: text/event-stream` receives `405`; see [MCP.md](MCP.md) |
 
-The UI locale codes are `en`, `de`, `es`, `fr`, `it`, `pl`, `cs`, `uk`, `zh`, `ja`, `nb`, `sv`, `fi`.
-English is embedded in the startup page; `de` serves its own plain gzipped catalog, and the
-remaining codes serve one of four self-contained cognate packs (`es/fr/it`, `pl/cs/uk`, `nb/sv/fi`,
-`zh/ja`). A missing language argument returns 400; an unsupported code (including `en` on this asset
-route) returns 404. Matching the running image's `v=<tag>` enables `private, max-age=31536000, immutable`
-caching alongside the per-code `ETag`; missing or mismatched tags fall back to `no-cache`.
-Catalog value labels and API error prose remain English. The browser UI polls; there is no `/events`
-or live WebSocket route.
+Supported `UI_LANGS` codes are `en`, `de`, `es`, `fr`, `it`, `pl`, `cs`, `uk`, `zh`, `ja`, `nb`,
+`sv`, `fi` (13 codes). English is embedded in the startup page; `/locale.js` serves only the 12
+non-English catalogs (`de` plain gzipped, plus cognate packs `es/fr/it`, `pl/cs/uk`, `nb/sv/fi`,
+`zh/ja`), returning `400` if `lang` is missing and `404` for unsupported codes including `en`.
+Matching `v=<tag>` enables `private, max-age=31536000, immutable` caching alongside the per-code
+`ETag`; missing/mismatched tags use `no-cache`. Catalog labels and API prose remain English. The
+browser UI polls; there is no `/events` or WebSocket route.
 
 ## GET /status
 
@@ -81,44 +82,42 @@ changes and [MQTT migrations](MQTT.md#migrations) for topic and discovery cleanu
 
 | Object | Fields | Meaning |
 |---|---|---|
-| Root | `status_schema_version`, `version`, `platform`, `uptime_s`, `boot_id`, `app_elf_sha256`, `pins_avail` | Running build, uptime, 16-hex-digit random per-boot token and X10A-eligible GPIOs. The configured nine-character ELF hash prefix helps correlate symbols; it is not full artifact/flash verification. |
+| Root | `status_schema_version`, `version`, `platform`, `uptime_s`, `boot_id`, `app_elf_sha256`, `pins_avail` | Running build, uptime, 16-hex-digit per-boot token and X10A-eligible GPIOs (`status.pins_avail`; ENV III I2C candidates live on `status.env3.pins_avail`). The 9-char ELF hash prefix aids symbol lookup and does not verify full flash. |
 | `board` | `led_gpio`, `led_type`, `led_inverted`, `btn_gpio`, `btn_active_low`, `user_set`, `preset_id`, `preset_name`, `vendor`, `pins_local`, `presets` | Persisted hardware identity and local-I/O candidates, excluding current X10A claims. A preset fills fields; submission saves them. |
 | `board.config_revision` | Unsigned 32-bit integer | RAM-only configuration revision for draft validation. Pair with `boot_id`. |
-| `board.presets[]` | `id`, `name`, `vendor`, `led_gpio`, `led_type`, `led_inverted`, `btn_gpio`, `btn_active_low`, `i2c_pins` | Supported hardware presets. A selected identity remains listed even if its original factory pins are now unavailable; other presets whose pins are claimed (including detected Ethernet) are withheld. |
+| `board.presets[]` | `id`, `name`, `vendor`, `led_gpio`, `led_type`, `led_inverted`, `btn_gpio`, `btn_active_low`, `i2c_pins` | Supported hardware presets. A selected identity stays listed even if its factory pins are unavailable; other presets whose pins are claimed (including Ethernet) are withheld. |
 | `wifi` | `ssid`, `ip`, `rssi`, `connected`, `bssid`, `mac`, `std`, `rolled_back` | BSSID/PHY standard are null offline. `rolled_back` is sticky until the next WiFi save. |
-| `net` | `kind`, `ip`, `eth` | Active transport (`none`, `wifi`, `eth`) and its address, independent of X10A/HomeHub. |
-| `net.eth` | `supported`, `present`, `link`, `lease`, `ip`, `mac`, `speed_mbps`, `full_duplex`, `pins{ sclk,cs,miso,mosi }` | Build support, detected controller, cable and DHCP are distinct. Speed/duplex are null without link. |
-| `mqtt` | `configured`, `connected`, `tls`, `has_creds`, `broker`, `base`, `base_custom`, `error`, `retirement_evidence` | Effective base vs explicit custom choice. `has_creds` reports stored presence, never credentials, even if the broker is disabled. Retirement bit mask is defined below. |
-| `syslog` | `configured`, `resolved`, `reachable`, `queue_dropped`, `host`, `port`, `error` | Saved target and DNS/advisory reachability. Queue refusal cannot prove UDP delivery or collector retention. |
-| `ntp` | `server`, `synced`, `time` | Configured server; false/null until sync, then RFC 3339 UTC (empty if calendar conversion is invalid). |
-| `ota` | `channel`, `busy`, `state` | Saved `release`/`dev` feed choice (independent of the running version), whether an OTA check/update/upload owns the worker, and compact worker state (`idle`, `checking`, `updating`, `done`, `error`). |
+| `net` | `kind`, `ip`, `eth` | Active transport (`none`, `wifi`, `eth`) and address, independent of X10A/HomeHub. |
+| `net.eth` | `supported`, `present`, `link`, `lease`, `ip`, `mac`, `speed_mbps`, `full_duplex`, `pins{ sclk,cs,miso,mosi }` | Build support, detected controller, cable and DHCP are distinct; speed/duplex are null without link. |
+| `mqtt` | `configured`, `connected`, `tls`, `has_creds`, `broker`, `base`, `base_custom`, `error`, `retirement_evidence` | Effective base vs explicit custom choice. `has_creds` reports stored presence without credentials. Retirement mask is defined below. |
+| `syslog` | `configured`, `resolved`, `reachable`, `queue_dropped`, `host`, `port`, `error` | Saved target and DNS/advisory reachability. Queue drops do not prove collector retention or UDP delivery. |
+| `ntp` | `server`, `synced`, `time` | Configured server; false/null until sync, then RFC 3339 UTC (empty if calendar conversion fails). |
+| `ota` | `channel`, `busy`, `state` | Saved `release`/`dev` feed choice (independent of running version), worker busy flag and state (`idle`, `checking`, `updating`, `done`, `error`). |
 | `ui` | `lang` | `auto` or a supported locale; manual override applies to all clients. |
-| `diagnostics` | `enabled`, `source`, `effective_source`, `available_sources` | Default-off persisted plant-diagnostics consent, configured display source (`"x10a"` or `"modbus"`, default `"x10a"`), active fallback-resolved source (`"x10a"` or `"modbus"`), and detected available sources (`[]`, `["x10a"]`, `["modbus"]`, or both). Missing in an older response means off. |
-| `hp` | `proto`, `rx`, `tx`, `connected`, `last_ok_s`, `registers`, `values`, `crc_err`, `timeout_err` | X10A transport and poll counters. `last_ok_s` is the age of the last sweep with an answer (`-1` before the first); once it reaches `MQTT_X10A_OFFLINE_GRACE_S`, `connected` is `false` and `values` is `0`. |
+| `diagnostics` | `enabled`, `source`, `effective_source`, `available_sources` | Default-off persisted consent, configured display source (`"x10a"` or `"modbus"`, default `"x10a"`), fallback-resolved active source, and detected sources (`[]`, `["x10a"]`, `["modbus"]`, or both). Missing in older responses means off. |
+| `hp` | `proto`, `rx`, `tx`, `connected`, `last_ok_s`, `registers`, `values`, `crc_err`, `timeout_err` | X10A transport and poll counters. `last_ok_s` is age of last answered sweep (`-1` before first); at the offline grace threshold (`15 s`), `connected` becomes `false` and `values` `0`. |
 | `profile` | `id` | This boot's selected profile; never a durable model lock. |
-| `detect` | `proto`, `rx`, `tx`, `valid`, `capacity_kw`, `capacity_kw_iu`, `ou_eeprom`, `candidates`, `families`, `ambiguous`, `model{ name,family,marketing }` or null | Fingerprint and candidates. Ambiguity leaves unestablished model fields null; decoder `profile.id` is separate. Outdoor and indoor capacities are separate and null without evidence. |
-| `modbus` | `enabled`, `connected`, `discovering`, `searched`, `profile`, `profile_basis`, `host`, `port`, `unit_id`, `rx`, `fails`, `values`, `task_stack_min_free_bytes`, `plant_gate_known`, `plant_gate_active`, `heating_mode_known`, `heating_mode_active`, optional `error`, `error_code`, `error_detail`, `error_register` | Independent read-only Modbus. Profile/basis identify HomeHub or native Altherma 4 semantics. Empty host disables it. Manual discovery is request-local; `discovering` stays false. Gate and mode need individually fresh valid replies. |
-| `sys` | `free_heap`, `min_free_heap`, `max_alloc`, `heap_restarts`, `mqtt_skipped`, `mqtt_quiesced`, `poll_skipped`, `reset_reason`, optional `config_unreadable:true`, `safe_mode`, `safe_mode_cause`, `stack_min_free_bytes` | Heap bytes (`max_alloc`: largest contiguous internal block), cycle loss, reset/recovery and kept unreadable service settings; the optional flag survives redaction. |
-| `sys.stack_min_free_bytes` | `httpd`, `poll`, `mqtt`, `modbus`, `ota`, `syslog`, `env3`, `led`, `button`, `wifi_watchdog`, `eth_fallback`, `captive_dns`, `ota_health`, `http_deadline`, `main`, `sdk_mqtt` | Boot-local sampled minimum free stack bytes; null until that task was sampled. Samples survive task recreation. `sdk_mqtt` uses transport-task callbacks; synchronous caller error events do not sample it. |
-| `last_crash` | null or `{reason,reason_code,fault,coredump[,task,pc,backtrace,corrupted,elf_sha256]}` | Current boot reset/fault plus any stored dump summary. Stored incident age/reset relationship remain unknown even for matching ELF. Proven foreign dumps are preserved but suppressed. Dump presence is live; dismissal preserves `sys.reset_reason`. |
+| `detect` | `proto`, `rx`, `tx`, `valid`, `capacity_kw`, `capacity_kw_iu`, `ou_eeprom`, `candidates`, `families`, `ambiguous`, `model{ name,family,marketing }` or null | Fingerprint and candidates. Ambiguity leaves unestablished model fields null (separate from `profile.id`); outdoor and indoor capacities stay separate and null without evidence. |
+| `modbus` | `enabled`, `connected`, `discovering`, `searched`, `profile`, `profile_basis`, `host`, `port`, `unit_id`, `rx`, `fails`, `values`, `task_stack_min_free_bytes`, `plant_gate_known`, `plant_gate_active`, `heating_mode_known`, `heating_mode_active`, optional `error`, `error_code`, `error_detail`, `error_register` | Independent read-only Modbus. Empty host disables it; manual discovery is request-local (`discovering` stays false). `task_stack_min_free_bytes` reports the same `StackWatch::Modbus` sample as `sys.stack_min_free_bytes.modbus`. Gate and mode require fresh replies. |
+| `sys` | `free_heap`, `min_free_heap`, `max_alloc`, `heap_restarts`, `mqtt_skipped`, `mqtt_quiesced`, `poll_skipped`, `reset_reason`, optional `config_unreadable:true`, `safe_mode`, `safe_mode_cause`, `stack_min_free_bytes` | Heap bytes (`max_alloc`: largest contiguous internal block), cycle loss, reset/recovery and kept unreadable settings (flag survives redaction). |
+| `sys.stack_min_free_bytes` | `httpd`, `poll`, `mqtt`, `modbus`, `ota`, `syslog`, `env3`, `led`, `button`, `wifi_watchdog`, `eth_fallback`, `captive_dns`, `ota_health`, `http_deadline`, `main`, `sdk_mqtt` | Boot-local sampled minimum free stack bytes; null until sampled (survives task recreation). `sdk_mqtt` samples transport-task callbacks only. |
+| `last_crash` | null or `{reason,reason_code,fault,coredump[,task,pc,backtrace,corrupted,elf_sha256]}` | Current boot reset/fault plus any stored dump summary (unknown incident age/relationship even with matching ELF; foreign dumps preserved but suppressed). Dismissal keeps `sys.reset_reason`. |
 
-`mqtt.retirement_evidence` is a maintainer bit mask. Journal bits remain zero before journal service;
-the discovery ownership check can set `0x100` earlier. Without MQTT the mask is zero.
-Bits `0x001` / `0x080` distinguish a nonempty matching predecessor actually **loaded this boot**
-from durable metadata for the current target; saving alone does not prove restoration.
-`0x002` is the missing/empty bootstrap boundary, `0x004` a foreign base/board, `0x100` an operator
-migration boundary (including unproven retained discovery ownership), and `0x040` pending retirement. Error bits are `0x008` (load), `0x010`
-(incompatible record/unknown profile) and `0x020` (save). Errors clear after recovery; loaded and
-boundary evidence remains for the boot. This record never establishes physical model identity.
-See [MQTT migrations](MQTT.md#migrations) for scope and owner actions.
+`mqtt.retirement_evidence` is a maintainer bit mask (zero without MQTT; journal bits stay zero
+before journal service, while discovery ownership can set `0x100` earlier): `0x001`/`0x080` mark
+a nonempty matching predecessor loaded this boot vs durable current-target metadata; `0x002` missing
+bootstrap, `0x004` foreign base/board, `0x100` operator migration boundary, `0x040` pending
+retirement, and error bits `0x008` (load), `0x010` (incompatible/unknown profile) and `0x020` (save,
+cleared on recovery). See [MQTT migrations](MQTT.md#migrations).
 
 ### Optional inputs
 
 `env3` fields: `type`, `supported`, `enabled`, `sda`, `scl`, `connected`, `fresh`, `age_s`,
-`temperature_c`, `humidity_pct`, `pressure_hpa`, `error`, `samples`, `errors`, `pins_avail`, `presets`.
-Support requires an M5Stack board preset. Readings are null unless fresh. I²C candidates reserve
-live X10A pins and are offered before a board change; `/set_board` validates the whole proposed
-snapshot, including its LED/button claims.
+`temperature_c`, `humidity_pct`, `pressure_hpa`, `error`, `samples`, `errors`, `pins_avail`,
+`presets` (array of `{name,sda,scl}` candidates).
+Support requires an M5Stack board preset; readings are null unless fresh. `status.env3.pins_avail`
+lists I2C candidate GPIOs (distinct from X10A `status.pins_avail`), reserving live X10A pins and
+offered before a board change; `/set_board` validates the full snapshot including LED/button claims.
 
 `circulation_source` fields:
 
@@ -141,65 +140,59 @@ configured, elec_price, gas_price, gas_efficiency_pct, currency, break_even_az
 
 `configured` is `true` when both `elec_price` and `gas_price` are positive (half-set tariffs are
 rejected); when unconfigured, `elec_price`, `gas_price` and `break_even_az` are `null`.
-`gas_efficiency_pct` is a read-only `88` (fixed `88%` gross calorific value $H_s$ modern
+`gas_efficiency_pct` is a read-only `88` (fixed `88%` gross calorific value H<sub>s</sub> modern
 condensing gas boiler baseline), `currency` defaults to `"EUR"` within the curated 12-code
 allowlist (`EUR`, `CHF`, `GBP`, `USD`, `PLN`, `CZK`, `SEK`, `NOK`, `DKK`, `UAH`, `JPY`, `CNY`),
 and `break_even_az = (elec_price * 0.88) / gas_price`.
 
 ### History and 24-hour checks
 
+#### Trend rings and health overview
+
 `history` fields: `epoch`, `dt`, `persist`, `dwell_persist`, `rows[{id,label}]`, `modbus_rows[{id,label}]`,
-`env3_rows[{id,label}]`. Trend ids name concepts; labels follow the active source and profile.
-Unsupported rows are omitted. RAM adoption verdicts include `accept`, `power_cycle`, `wrong_catalog`, `bad_crc`,
-`wrong_version`, `no_record`, `safe_mode`, `not_committed`, `stale_commit`; they do not report flash
-restoration. `stale_commit` means unmeasurable age, not an ordinary stalled raster (booked as gaps).
-Individual Modbus/ENV III rings may be retired beside an X10A `accept`. Dwell v4 books restart
-blind time itself, so its verdict can be `accept` beside trend age refusals.
+`env3_rows[{id,label}]`. Trend ids name concepts; labels follow active source/profile, and
+unsupported rows are omitted. RAM adoption verdicts are `accept`, `power_cycle`, `wrong_catalog`,
+`bad_crc`, `wrong_version`, `no_record`, `safe_mode`, `not_committed`, `stale_commit` (unmeasurable
+age, vs gaps for stalled rasters); they do not report flash restoration. Dwell v4 books restart
+blind time itself (`accept` possible beside trend refusals), and Modbus/ENV III rings can retire
+independently of X10A.
 
 `health` fields: `source`, `covered_s`, `span_s`, `source_fresh`, `source_age_s`, `persist`, `full_span`,
-`available`, `assessable`, `evaluated`, `checks`. `health.source` is the active display
-source (`"x10a"` or `"modbus"`, matching `diagnostics.effective_source`); X10A and HomeHub Modbus
-accumulate separate 24 h stores in parallel. Disabled diagnostics, a pending whole-source reset or
-an unreadable checkup snapshot yield placeholder checks and suppress cycling and tank-cooling
-charts. Fault history is captured separately. Use `persist` and `diagnostics.enabled` to interpret
-placeholder checks.
-`span_s` combines time since the active store's current diagnostics window first accepted a sampling callback
-with any carried restore duration, capped at 24 hours. A callback can start the clock without
-readable data. Restore estimates the earlier span from one nominal hour before the earliest
-selected record's end. The estimate can include gaps and nominal time before a short restart
-record. `covered_s` reports observed source context. Each check has its own `observed_s`/`required_s`,
-so one signal cannot lend coverage to another. `source_age_s` is null before a nonempty sample on
-that source;
-empty pause/failure callbacks cannot renew it. `source_fresh` applies the 15-second observation-age
-bound at read time. A stale source
-withholds current fault-clear/current pressure and reassuring assessments; dated findings remain.
-The serializer captures `health.persist`, the judged window, Cycling hours and the DHW chart
-snapshot under the same checkup lock.
-In `"modbus"` mode, `defrost`, `pressure`, `retries`, and (on Altherma 4, `Probing`, or `Fallback`
-sweeps where Input 49 scaling is unverified) `flow` report `unavailable` (`checkup_modbus_coverage`),
-and the X10A-only `cycling.stop_context`, `flow.hydronic`, `heater.context`, and
-`retries.limit_deficit` emit placeholder `confirmed:false` objects (`dated:false`, null metrics) without leaking X10A evidence. `flow.secondary_supply` and
-`flow.water_agreement` stay null. The separate `flow.heating_minimum` can report either source.
-`health.persist:"flash_pending"` means flash recovery has yet to establish whether compatible
-hours exist. It can wait for clock or source confirmation. A replay read error is logged and
-stops that attempt for the current boot.
-`fresh` means none were selected. `flash` means admissible dated hourly reconstruction with live
-precedence. Completed RAM hours are never adopted. `unknown` means the snapshot was unreadable.
-`model_changed` covers a source or link reset. `diagnostics_disabled` and `diagnostics_changed`
-also reflect a live consent transition. Other refusal values describe startup integrity or safe mode.
+`available`, `assessable`, `evaluated`, `checks`. `health.source` is the active display source
+(`"x10a"` or `"modbus"`, matching `diagnostics.effective_source`). Disabled diagnostics, a pending
+whole-source reset or an unreadable snapshot emit placeholder checks and suppress cycling and DHW
+charts (fault history captures separately). `span_s` combines active window duration since first
+callback with restored duration (capped at 24 h; restore estimates from 1 h before the earliest
+selected record's end); `covered_s` reports observed source context, while each check keeps
+independent `observed_s`/`required_s`. `source_age_s` is null before a nonempty sample;
+`source_fresh` applies the 15-second limit at read time (stale sources withhold current
+fault-clear/pressure/reassuring checks while keeping dated findings).
+In `"modbus"` mode:
+- `defrost`, `pressure`, `retries`, and unverified-scaling `flow` (`Altherma4`, `Probing`, `Fallback`
+  Input 49) report `unavailable` (`checkup_modbus_coverage`);
+- X10A-only objects (`cycling.stop_context`, `heater.context`, `flow.hydronic`,
+  `retries.limit_deficit`) emit unconfirmed placeholder objects (`confirmed:false`, `dated:false`,
+  `null` metrics, plus `reason_code:0`/`reason:"none"` on `flow.hydronic` and `epoch:null` on
+  `heater.context`), and `flow.secondary_supply` / `flow.water_agreement` / `flow.minimum_windows`
+  stay `null` (whereas `flow.heating_minimum` can report either source).
 
-Each check has `id`, `verdict`, `evidence`, `reason`, `observed_s`, `required_s` and its applicable
-numbers. Verdicts are `unavailable`, `collecting`, `ok`, `info`, `warn`; an `ok` with observation
-evidence is a measurement, not a good/bad assessment. The reading order and main evidence are:
+`health.persist` values: `flash_pending` (waiting on clock/source confirmation), `fresh` (no flash
+hours selected), `flash` (dated hourly flash reconstruction with live precedence; RAM hours are
+never adopted), `unknown` (unreadable snapshot), `model_changed` (source/link reset),
+`diagnostics_disabled`/`diagnostics_changed` (live consent transition), or startup/safe-mode refusal.
+
+Each `health.checks[]` item has `id`, `verdict` (`unavailable`, `collecting`, `ok`, `info`, `warn`;
+`ok` with observation evidence is a measurement, not a quality verdict), `evidence`, `reason`,
+`observed_s`, `required_s` and check-specific fields:
 
 | Id | Evidence fields |
 |---|---|
 | `fault` | `active`, optional `latest`, optional `timeline` |
 | `dhw_loss` | `max_k_h`, `windows`, `high_windows`, `quiet_high_windows`, `draw_windows`, `pump_windows`, `high_with_pump`, `high_pump_off`, `circulation_on_s`, `circulation_known_s`, `candidate_s`, `settle_remaining_s`, `aborts`, `abort_reasons`, `best_aborted_s`, `blocked`, optional `timeline` |
-| `cycling` | `starts`, `mean_run_s`, `space_runs`, `space_mean_run_s`, `dhw_runs`, `dhw_mean_run_s`, `cooling_runs`, `censored_runs`, `censored_transition_runs`, `censored_handover_runs`, `censored_unreadable_runs`, `censored_restart_runs`, `censored_start_runs`, `classified_runtime_s`, `censored_runtime_s`, `runtime_saturated`, `split`, `hours`, `outdoor_source`, `outdoor_min_c`, `outdoor_mean_c`, `outdoor_samples`, optional `timeline`, optional `run_contexts`, optional `flow_typical_l_min`, `stop_context` |
+| `cycling` | `starts`, `mean_run_s`, `space_runs`, `space_mean_run_s`, `dhw_runs`, `dhw_mean_run_s`, `cooling_runs`, `censored_runs`, `censored_transition_runs`, `censored_handover_runs`, `censored_unreadable_runs`, `censored_restart_runs`, `censored_start_runs`, `classified_runtime_s`, `censored_runtime_s`, `runtime_saturated`, `split`, `hours_epoch`, `hours`, `outdoor_source`, `outdoor_min_c`, `outdoor_mean_c`, `outdoor_samples`, optional `timeline`, optional `run_contexts`, optional `flow_typical_l_min`, `stop_context` |
 | `defrost` | `count`, `share_pct`, `paired_count`, `defrost_s`, `run_s`, `outdoor_source`, `outdoor_min_c`, `outdoor_mean_c`, `outdoor_samples`, `last_observed_start` |
 | `pressure` | `min_bar`, `current_bar`, `min_unix_s`, `confirmed_low`, `confirmed_critical` |
-| `flow` | `min_l_min`, independent `hydronic` observations, nullable `minimum_windows`, `heating_minimum`, `water_agreement` and `secondary_supply` |
+| `flow` | `min_l_min`, plus nested `hydronic`, nullable `minimum_windows`, `heating_minimum`, `water_agreement` and `secondary_supply` on this `health.checks[]` `id:"flow"` item |
 | `heater` | `buh_min`, `bsh_min`, `buh_s`, `bsh_s`, `buh_observed_s`, `bsh_observed_s`, `context` |
 | `retries` | `seen`, `counters`, `limit_deficit` |
 
@@ -215,72 +208,46 @@ even if no candidate could open. It does not establish signal coverage or a caus
 abort reason includes invalid temperatures and an unconfirmed closing endpoint after a 30-second
 grace. An unsupported profile also uses `unavailable`, with `blocked:false`.
 
+#### DHW cooling timeline
 <a id="dhw-cooling-timeline"></a>
-**DHW cooling timeline.** Optional `dhw_loss.timeline` includes exact completed windows, including
-compatible records restored from flash. It needs unredacted status, enabled diagnostics, a confirmed
-supported source, and an admitted caller-owned snapshot allocation. It shares the cycling chart's
-values/TLS admission guard. New windows can appear without a synchronized clock. Restore requires
-synchronized time, matching diagnostics consent, source, profile, and circulation identity.
-The field first appears after a live sample starts the trace or a compatible checkpoint restores it.
-The `window_end_s`, `since_s`, and non-null `observed_end_s` coordinates are uint32 seconds.
+
+Optional `dhw_loss.timeline` carries up to 24 completed windows (including compatible flash
+records) when unredacted, diagnostics enabled, source confirmed and snapshot allocated under the
+values/TLS guard. New windows work without clock sync; restore requires SNTP, matching consent,
+source, profile and circulation identity. `window_end_s`, `since_s` and non-null `observed_end_s`
+are uint32 seconds.
 
 | Timeline field | Contract |
 |---|---|
-| `epoch` | Nonzero uint32 collection, reset, or coordinate-frame generation for this boot and source. Withdrawing restored windows after a confirmed clock step advances it. |
+| `epoch` | Nonzero uint32 collection, reset or coordinate-frame generation for this boot/source (advances when clock step withdraws restored windows). |
 | `window_end_s` | Right edge in whole seconds on the timeline's monotonic frame. |
-| `since_s` | Start of collection, extended back to the first restored start if earlier. At clock-step withdrawal it moves to the first current-boot window's start if one is still stored at that point, otherwise to the boot origin on the same timeline frame. Subsequent window expiry leaves this coordinate in place. It conveys no continuous coverage. |
-| `observed_end_s` | Coordinate of the last current-boot sample with plausible R5T and readable valve, internal-pump and tank-heater inputs. Null until such a sample arrives. |
-| `unix_s` | Optional synchronized Unix-seconds anchor **at `window_end_s`**. The two monotonic bounds around the clock read must map to the same wall second. |
-| `live` | Boolean freshness of complete DHW inputs and the source, checked against the 15-second limit before rounding timestamps. |
-| `windows` | Array of at most 24 completed windows, oldest first, with no overlaps. |
+| `since_s` | Collection start (extended back to earliest restored start; resets to first current-boot window or boot origin on clock-step withdrawal; never conveys continuous coverage). |
+| `observed_end_s` | Coordinate of last current-boot sample with plausible R5T and readable valve, internal-pump and tank-heater inputs, or null. |
+| `unix_s` | Optional synchronized Unix-seconds anchor **at `window_end_s`** (requires both surrounding monotonic bounds to map to the same wall second). |
+| `live` | Boolean freshness of complete DHW inputs and source against the 15-second limit before rounding. |
+| `windows` | Up to 24 completed windows, oldest first, non-overlapping. |
 
-Each `timeline.windows` entry has `start_s` and `end_s` (uint32 timeline seconds), `rate_k_h`
-(nonnegative net sensor cooling, serialized with one decimal), `observed_s` (readable seconds,
-excluding tolerated blind time), boolean `pump_marker` and `draw_marker`, and `circulation`
-(`"unknown"`, `"on"`, `"off"`, or `"off_settled"`). The pump marker is
-internal hydronic-pump presence, **not** the external circulation witness. The draw marker is a
-temperature-shape observation, **not** proven water use. `circulation` captures the optional
-external DHW circulation pump witness for that exact window under the same 90% coverage, 5-minute
-ON, and 2-hour continuous OFF settling bounds (`"off"` means 90% known and zero ON seconds without
-reaching the 2-hour settled OFF threshold). None of these markers measures duration or proves a cause.
+Each `timeline.windows[]` item has `start_s`, `end_s` (uint32 seconds), `rate_k_h` (nonnegative, one
+decimal), `observed_s` (readable seconds), `pump_marker` (internal hydronic pump, **not** external
+circulation), `draw_marker` (temperature-shape observation, **not** proven draw) and `circulation`
+(`"unknown"`, `"on"`, `"off"`, `"off_settled"` under 90% coverage, 5 min ON and 2 h settled OFF).
+Quantized endpoint differences span `3600–3631 s` (retained for `(window_end_s - 86400, window_end_s]`);
+use `unix_s - window_end_s + s` when `unix_s` is present. A confirmed wall-clock reading within
+`±2 s` retains the wall anchor; larger drift withdraws restored windows and schedules a journal
+barrier ([PLANT.md](PLANT.md#reboot-and-persistence)).
 
-Actual endpoints are independently quantized to whole seconds. The evaluator accepts 3600–3630
-elapsed whole seconds; the quantized endpoint difference can therefore be 3600–3631 seconds.
-Rate and observed seconds retain the evaluator's original calculation. Retention uses completion
-ends in `(window_end_s - 86400, window_end_s]`,
-including on reads after polling stops. A retained start may precede the left edge. Restoring
-earlier windows can adopt a new, biased uptime frame so pre-boot endpoints remain unsigned.
-Use endpoint differences for durations. With `unix_s`, map coordinate `s` to
-`unix_s - window_end_s + s`. Without that anchor, use times relative to the snapshot.
-Retention advances with the monotonic clock. Restoration or first checkpoint preparation sets the
-wall anchor. A confirmed wall-clock reading within one second of the predicted time retains that
-anchor. A larger confirmed difference withdraws restored windows and schedules a journal barrier.
-Current-boot measurements keep their monotonic frame. See
-[reboot and persistence](PLANT.md#reboot-and-persistence) for barrier durability.
+`windows:[]` means collection started without accepted completions; an omitted timeline means
+unsupported, reset, disabled, redacted, allocation-denied or unreadable (not zero cooling). Clients
+must scope UI caches to `boot_id`, `history.epoch`, `health.source` and `timeline.epoch` and clear
+selections when absent or invalidated ([DESIGN.md](DESIGN.md)). See
+[DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md#diagnosis-dhw-loss) for retention and limits.
 
-`windows:[]` means eligible collection has begun but no accepted timed completion is retained.
-An absent timeline can mean unsupported, reset, disabled, redacted, allocation-denied or unreadable
-state; it is not zero cooling. Scope UI state to `boot_id`, `history.epoch`, `health.source` and
-`timeline.epoch`. Clear the previous chart selection when the timeline is absent or invalid, the
-diagnosis snapshot is unreadable, or any scope key changes; unlike cycling, omission cannot reuse a
-cache. Unshaded intervals on the tank chart do not distinguish excluded, below-threshold, or
-missing windows.
+Unestablished numeric evidence is `null`. `reason` is empty or one of `unsupported`,
+`day_incomplete`, `input_coverage`, `no_eligible_windows`, `class_unavailable`, `class_coverage`,
+`heating_runs_insufficient`, `class_population_incomplete`, `observation_only`, `no_paired_runtime`,
+`defrost_events_insufficient`, `source_stale`.
 
-Exact completion-end retention and aggregate hourly expiry differ, so timed and aggregate counts
-can differ in either direction. Shaded cooling windows on the tank chart come from exact windows. A
-candidate carried across a reboot can still contribute aggregate evidence under existing rules. Each
-timed window needs both original endpoints. Source/profile, circulation-identity and consent-generation
-resets clear timed detail. While a circulation reset is pending, snapshots exclude the previous DHW scope's
-evidence and progress. Other checks continue reporting. Same-generation pause/resume preserves
-retained completed windows and leaves a gap for paused time. When both source slots
-observe the factory-forget latch, they stop recording timed samples for that boot, even if erasure
-fails. The snapshot checks the latch before returning timed detail. A response already holding
-that checked snapshot can finish sending it. See [method and claim limits](DIAGNOSTIC_EVIDENCE.md#diagnosis-dhw-loss).
-
-Unestablished numeric evidence is null. `reason` is empty when no qualification applies; otherwise:
-`unsupported`, `day_incomplete`, `input_coverage`, `no_eligible_windows`, `class_unavailable`,
-`class_coverage`, `heating_runs_insufficient`, `class_population_incomplete`, `observation_only`,
-`no_paired_runtime`, `defrost_events_insufficient` or `source_stale`.
+#### Cycling and stop context
 
 Positive `cycling.starts` reports a counted lower bound, including before readable compressor
 duration accrues. A count alone leaves the diagnosis `collecting`. With no counted start or
@@ -347,15 +314,10 @@ Kinds 0–4 describe intervals from their timestamp up to the next interval reco
 readable OFF at most 15 seconds earlier. Kind 6 marks the first readable OFF after an adjacent
 readable ON within the same limit. These point records describe sample times and leave interval
 state unchanged. The compressor can change state between the two samples. Pair a start and stop
-only within continuous compressor observations. A restart leaves a gap. Readers that only count
-starts can skip kind 6.
-Dashboard versions that reject kind 6 can show hourly counts when available. The dashboard
-[reloads on a detected firmware image change](DESIGN.md#4-information-architecture-the-state-machine).
-Starts inferred across missing samples have no point in the trace. The bounded buffer can lose
-records within the 24-hour window if it fills. The opening state is unknown until the first
-retained interval boundary unless the trace establishes a state at the left edge. The chart counts
-individual starts at or after its cutoff. The diagnosis total expires whole hourly slots and can
-include inferred and restored counts. The two totals can differ in either direction.
+only within continuous compressor observations. A restart leaves a gap. Readers that only count starts can skip kind 6; clients must handle firmware image reloads per
+[DESIGN.md](DESIGN.md#4-information-architecture-the-state-machine).
+Inferred starts across gaps have no trace point, and a full 192-record buffer evicts older records
+(hence `cycling.timeline` and `cycling.starts` counts can differ in either direction).
 
 When X10A diagnostics are active and the snapshot carries an unredacted `timeline`, `/status` may
 also include `cycling.run_contexts` (up to 48 live or restored runs on the `timeline` boot-aligned
@@ -443,6 +405,8 @@ and `persistence_pending` are false. Those flags describe withdrawn work; they d
 successful restoration or erasure. `saturated` is null without a confirmed readable population,
 and each category's `supported` flag is null without source confirmation.
 
+#### Fault, pressure, defrost and heater
+
 `fault.latest` and `fault.timeline` are optional on the `fault` check. Unredacted status snapshots the
 rolling fault timeline under the values/TLS admission guard into `latest` (present whenever an
 active or retained episode exists: `code`, `base_code`, `state`, optional `subcode`, optional
@@ -450,9 +414,9 @@ active or retained episode exists: `code`, `base_code`, `state`, optional `subco
 `duration_s`, plus `start_unix_s` and non-ongoing `end_unix_s` when clock-synchronized) and
 `timeline` (`unix_s`, `window_end_s`, `observed_end_s`, `boot_s`, `live`, `segments[]` of `{t, k}`
 for `"gap"`, `"ok"`, `"err"`, `"warn"`, `"caution"` plus compact active fields `c`, optional `b`,
-optional `sub`, optional `u`, optional `sc`/`sk`). `/status?redact=1` omits `fault.timeline` and
-wall-clock `start_unix_s`/`end_unix_s` while keeping relative `latest` timing (`age_s`, `duration_s`)
-when available.
+optional `sub`, optional `u`, optional `sc`/`sk`, where `segments[].sk` uses `"err"`/`"warn"` while
+`latest.secondary_state` uses `"fault"`/`"warning"`). Redaction omits `fault.timeline` and
+wall-clock `start_unix_s`/`end_unix_s` while keeping relative `latest` timing (`age_s`, `duration_s`).
 `min_unix_s` is the pressure minimum's earliest dated occurrence in the retained window, null without
 a synchronized clock; equal minima keep the earliest known time, not an inferred pressure dip.
 It retains no raw frame or validity context. `current_bar` is null when the
@@ -471,7 +435,8 @@ as classified from the controller's valve and mode signals. `outdoor_c` is the s
 outdoor-air temperature from the ON sample for a qualified route, or null. A valid 0 °C remains
 a measurement. Pausing diagnostics (`Off`) hides the row and prevents transitions across the
 pause while preserving a start less than 24 hours old; this optional observation ages out after
-24 hours and clears on reboot, source replacement or a new diagnostics generation.
+24 hours, persists across compatible reboots via single-page flash checkpoints (`DFS1`/`DFR1`) once
+time and source are confirmed, and clears on source replacement or a new diagnostics generation.
 When a factory reset starts forgetting history, this field becomes null and collection stops
 until reboot, including when flash erasure fails.
 Heater coverage is reported separately for each supported signal; an unread signal has null runtime.
@@ -490,11 +455,9 @@ independent: missing retry counters keep `retries.seen` as `null` without suppre
 `deficit_threshold_tenths_c:-20` (`−2.0 K`), and `notice_s:1800` are serialized verbatim. In
 Modbus mode, `limit_deficit` emits a `confirmed:false` placeholder with null metrics.
 
-`heater.context` is an independent rolling-hour observation of reported X10A heater flags. In
-Modbus diagnostics mode (`health.source: "modbus"`), `/status` leaves it as an unconfirmed
-placeholder (`confirmed: false`, null `epoch`, metrics and channel fields) without leaking X10A
-evidence. It does not replace the legacy heater clocks or change their verdict. Its stricter
-endpoint admission and separate journal mean its populations can differ from those legacy fields.
+`heater.context` is an independent rolling-hour observation of reported X10A heater flags (see
+Modbus placeholder behavior above). It does not replace the legacy heater clocks or change their
+verdict, and its stricter endpoint admission and separate journal mean populations can differ.
 `confirmed` identifies the current X10A profile/source/consent scope; it is not a current
 bus-liveness claim. `dated`, `coverage_partial`, `restore_pending`, `persistence_pending`,
 `archive_incomplete`, `clock_uncertain` and `storage_loss` qualify the evidence. `epoch` is
@@ -527,11 +490,10 @@ Complete rules, coverage and experimental boundaries are in
 
 ### Qualified water-circuit observations
 
-The independent `flow.hydronic` object preserves the existing `min_l_min` and verdict.
-`method: 2` identifies the current `HYDR` v2 rules (`178 B` / `89` words inside the unchanged
-256-byte `HistoryJournalSource::Checkup` slot, with automatic fail-closed schema migration from v1
-`124 B` records). `scope: "unit_water_heat_exchanger"` names the measured circuit. The ranges use
-`weighting: "sample"`.
+The independent `flow.hydronic` object (nested inside the `health.checks[]` item with `id:"flow"`)
+preserves the existing `min_l_min` and verdict. `method: 2` identifies the current `HYDR` v2 rules
+(with automatic fail-closed migration from v1 records). `scope: "unit_water_heat_exchanger"` names
+the measured circuit, and ranges use `weighting: "sample"`.
 
 | Fields | Meaning |
 |---|---|
@@ -548,11 +510,9 @@ The independent `flow.hydronic` object preserves the existing `min_l_min` and ve
 | `spread_k`, `flow_l_min`, `pump_command_pct` | Ranges with nullable `min`, `mean` and `max`. |
 | `target_supported`, `target_delta_k` | `false` and `null` for the current profiles. |
 
-Durations and counts are null until evidence is dated and its source is confirmed. Once dated,
-a population can have zero qualified samples and null ranges. Modbus diagnostics leaves `flow.hydronic`
-unpopulated (`confirmed:false`, `dated:false`, `reason_code:0`, null metrics) and leaves
-`flow.minimum_windows`, `flow.secondary_supply` and `flow.water_agreement` null. See the
-[flow evidence ledger](DIAGNOSTIC_EVIDENCE.md#diagnosis-flow) for the admission rules.
+Durations and counts are null until evidence is dated and its source is confirmed; once dated, a
+population can have zero qualified samples and null ranges (see Modbus placeholder rules above and
+the [flow evidence ledger](DIAGNOSTIC_EVIDENCE.md#diagnosis-flow)).
 
 In unredacted HTTP status, `flow.minimum_windows` locates the minimum in `flow.hydronic.flow_l_min`.
 It is null without a confirmed and dated X10A minimum, including in Modbus diagnoses and redacted
@@ -563,60 +523,47 @@ means at least one accepted reading in that window equals the stored heating min
 `locations_missing` flags matching older records without retained locations. If all matching
 records lack locations, every mask is zero and `locations_missing` is true.
 
-`flow.heating_minimum` is the source-labelled summary for the Flow rate card, independent of
-`health.source`. A qualified `x10a` result takes precedence, with a qualified `modbus` result from
-an affirmatively identified HomeHub EKRHH used when X10A has no result. The populations qualify
-and expire separately. Modbus has a RAM-only window and collects again after reboot. Its minimum
-uses tenths of a litre per minute, as shown by the chart, and excludes native Altherma 4 and readings
-with provisional scaling.
-
-The object has `source` (`"x10a"` or `"modbus"`), `reason` (`"observed"`, `"collecting"` or
-`"unsupported"`), `min_l_min` and `minimum_windows`. Only `"observed"` carries a minimum.
-`minimum_windows` uses the mask structure above for the selected source. It is null when no
-locations can be published or status is redacted. The summary is null when diagnostics is disabled.
+`flow.heating_minimum` (on the `health.checks[]` `id:"flow"` item) is the source-labelled
+summary for the **Min. flow rate** diagnosis row, independent of `health.source`. A qualified
+`x10a` result takes precedence, falling back to an affirmatively identified HomeHub EKRHH
+(`modbus`, tenths of `L/min`, excluding native Altherma 4 and unverified scaling). Both qualify and
+expire separately; Modbus persists its 24-hour heating minimum and five-minute masks across
+compatible reboots via single-page flash checkpoints (`MHF1`/`MHR1`), retiring prior records on
+target, profile, or generation changes, clock steps beyond 2 s, or factory forget. It exposes
+`source` (`"x10a"` or `"modbus"`), `reason` (`"observed"`, `"collecting"` or `"unsupported"`),
+`min_l_min` and `minimum_windows` (`null` if redacted or unpublishable; whole summary `null` when
+diagnostics is disabled).
 
 ### Secondary supply-temperature comparison
 
-`flow.secondary_supply` is null until an uninterrupted heating run qualifies. The same completed
-X10A sweep must contain the two temperatures, an active pump for the mixed main zone and that
-zone's active external heating request. Both the water-circuit admission and 600 seconds of
-continuous secondary evidence are required. A missing or stale witness, source change, diagnostic
-pause or restart clears the run. The comparison is withheld whenever the start of the latest
-accepted sweep is more than 15 seconds old, and Modbus diagnostics always leaves it null. No shipped
-profile currently supplies the complete input set.
-
-When available, `delta_k` is the sample-weighted mean of the signed primary supply temperature
-before the electric backup heater (R1T) minus the mixed main-zone supply temperature (EKMIK).
-`duration_s` counts seconds between accepted endpoints and `samples` counts accepted pairs.
-`source` holds the secondary X10A locator (`reg`, `offset`, `conv`). `zone_context` is
-`"unknown"`. The comparison is live and RAM-only. It leaves the flow verdict and minimum
-independent. See the [flow evidence ledger](DIAGNOSTIC_EVIDENCE.md#diagnosis-flow).
+`flow.secondary_supply` (on `health.checks[]` `id:"flow"`) is `null` in Modbus mode or until an
+uninterrupted 600 s heating run provides both temperatures, an active mixed-zone pump and its
+external heating request (`> 15 s` source staleness, source change, pause or restart clears it; no
+shipped profile currently supplies all inputs). When available, it emits `{delta_k, duration_s,
+samples, source:{reg,offset,conv}, zone_context:"unknown"}` (live RAM-only, independent of flow
+verdict/minimum; see [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md#diagnosis-flow)).
 
 ### Water-temperature agreement during qualified circulation
 
-`flow.water_agreement` is null on Modbus diagnostics and whenever X10A is unconfirmed or
-suppressed. When X10A is confirmed, it emits `{method:2, settling_s:600, stable_window_s:300,
+`flow.water_agreement` (on `health.checks[]` `id:"flow"`) is `null` in Modbus mode or when X10A is
+unconfirmed/suppressed. When confirmed, it emits `{method:2, settling_s:600, stable_window_s:300,
 max_drift_k:0.5, min_flow_l_min:5, max_gap_s:15, reason_code, reason, settling_remaining_s,
 current_limitations_mask, population_limitations_mask, r1_r4, r2_r1}` inside `flow`.
 
-The shared pump-only quiescent gate requires readable valid base hydronic witnesses (`observed`
-with continuity gap `<= 15 s`), `pump == On`, `flow >= 5.0 l/min`, `rps == 0`, `buh1 == Off`,
-`buh2 == Off`, `defrost == Off`, `(!bsh_supported || bsh == Off)` (unreadable supported `BSH` ->
-`missing_witness`; ambiguous `BSH` with `valve_dhw == On` -> `heater_active`), and readable
-unchanged `valve_dhw` (a mid-run flip reports `valve_changed` and resets settling and stability).
-`Restart standby` (`0x10/1/306`) and `IuOperationMode == Stop`/`Other` are allowed.
+The shared pump-only quiescent gate requires readable valid base hydronic witnesses (`<= 15 s` gap),
+`pump == On`, `flow >= 5.0 l/min`, `rps == 0`, `buh1 == Off`, `buh2 == Off`, `defrost == Off`,
+`(!bsh_supported || bsh == Off)` (unreadable supported `BSH` -> `missing_witness`; ambiguous `BSH`
+with `valve_dhw == On` -> `heater_active`), and readable unchanged `valve_dhw` (flip resets
+settling/stability via `valve_changed`). `Restart standby` (`0x10/1/306`) and
+`IuOperationMode == Stop`/`Other` are allowed.
 
-`r1_r4` (`R1T - R4T`, signed K) and `r2_r1` (`R2T - R1T`, signed K) are tracked independently
-with 10 x 30 s sub-buckets. Once `>= 600 s` quiescent settling holds and a pair has `>= 300 s`
-continuous quiescent sub-bucket span with peak-to-peak excursion `<= 0.5 K` on both sensors of that
-pair, samples enter its range; otherwise, once settled, `reason` reports `not_stationary`. Absent,
-invalid, missing, or ambiguous `R2T` (`0x61/4/105`) resets only `r2_r1` and sets limitation bit 1
-(`AgreementR2tUnavailable`) without disturbing `r1_r4`. Limitation bit 2 (`AgreementDhwRoute`) marks
-admitted `valve_dhw == On` circulation; bit 4 (`AgreementCounterSaturated`) marks counter saturation.
-`r1_r4` and `r2_r1` each expose `{supported, qualified_s, windows, samples, delta_k:{min,mean,max}}`
-with `windows` incremented once per continuous quiescent run on first stationary admission (including
-across UTC hour boundaries), and durations/counts/ranges null-gated identically to `flow.hydronic`.
-These values are passive observations only, never sensor calibration, and never modify raw telemetry.
+`r1_r4` (`R1T - R4T`, signed K) and `r2_r1` (`R2T - R1T`, signed K) track 10 x 30 s sub-buckets;
+once `>= 600 s` settling holds and a pair has `>= 300 s` continuous sub-buckets within `<= 0.5 K`
+excursion on both sensors, samples enter its range (else `not_stationary`). Missing/ambiguous `R2T`
+(`0x61/4/105`) resets only `r2_r1` and sets limitation bit 1 (R2T unavailable) without disturbing
+`r1_r4`; bit 2 marks admitted `valve_dhw == On` circulation and bit 4 counter saturation. Each pair
+exposes `{supported, qualified_s, windows, samples, delta_k:{min,mean,max}}`, passive-only and
+null-gated identically to `flow.hydronic`.
 
 ### Refrigerant observation
 
@@ -675,10 +622,13 @@ carnot_ratio_hx_pct
 `modbus` (`is_estimate` is always `true` and `neutral_band_pct` is uniformly `20` across all
 supported onboard X10A and Modbus sources). Native Altherma 4 Modbus reports `supported:false` and
 `state:"unsupported"` (`buh_s` stays `0` on HomeHub Modbus, while `limited_buh` flags active-flow
-post-BUH rises `41 − 40 > 1.5 K`). `heat_kwh` and `elec_kwh`
-are `null` when `!supported`; `az` is `null` in `unsupported`, `collecting`, and `standby`.
+post-BUH rises where Modbus input registers `41 − 40 > 1.5 K` (post-BUH minus pre-BUH LWT)).
+`unpaired_buh` flags active or unknown BUH in whole-unit scope without R2T; `ct_unwired` flags CT
+clamps reading `0 A` while the compressor ran `> 10 rps` for `>= 30 s` (falling back to
+compressor-only/inverter or unsupported). `heat_kwh` and `elec_kwh` are `null` when `!supported`;
+`az` is `null` in `unsupported`, `collecting`, and `standby`.
 Tariff fields (`elec_price`, `gas_price`, `break_even_az`) are `null` unless `tariffs_configured`;
-`gas_efficiency_pct` is always `88` (see `gas_comparison` above), and `gas_equiv_kwh`, `cost_wp`,
+`gas_efficiency_pct` is always `88` (see `gas_comparison`), and `gas_equiv_kwh`, `cost_wp`,
 `cost_gas`, `cost_delta` (`cost_wp - cost_gas`, negative = heat pump cheaper), and
 `cost_delta_pct` are `null` unless `supported`, past `collecting`/`standby`, and
 `tariffs_configured`. `outdoor_mean_c` and `outdoor_min_c` are `null` when no running-compressor
@@ -756,28 +706,15 @@ epoch change before emission returns 503. Clients must reject responses supersed
 status/source generation.
 `held` marks eligible X10A outdoor-page nulls and compressor-idle `pel`/`cop` nulls as held-over;
 all other source rasters leave it empty.
-The dashboard accepts up to 4 KiB of decoded JSON and 288 samples on the 300-second raster.
-With live status, it bounds boot-relative buckets by reported uptime, elapsed browser time since
-the status request began and one second for whole-second uptime. It accepts a reply without row
-and source identity only if both are absent and `/status` predates the history epoch. A supplied
-identity must match the request, along with the boot and epoch tokens announced by `/status`.
-For a nonempty date-only reply the browser needs a synchronized device clock and checks the newest
-sample against the rolling day and poll tolerance. A failed check rejects the reply. The chart
-leaves expired slots empty. With a boot anchor and reported uptime, the browser also checks wall
-time against the completed bucket. It drops contradictory wall time from a new boot-anchored reply
-and hides a cached clock label that conflicts with the last accepted status, including during a
-polling outage. A compatible peer can still supply wall-clock labels for the shared raster.
-Without a compatible clock the chart uses a relative axis, as it does for legacy unanchored rings.
-The browser preserves compatible cached readings if it rejects a replacement. Paired sources share
-one plot aligned by monotonic bucket, wall-clock slot or relative tail, with paired HomeHub series
-active alongside X10A by default and toggleable in the legend; pre-boot warm-reset and
-relative-tail slots do not prove simultaneous sampling across independent recorders.
-`v` does not record an unknown compressor state. A sweep dropped after a stop cannot put a number into
-its bucket, but any other outdoor sample without a readable speed stays a number, so a number is not
-proof that the page was current.
+Clients must enforce the 4 KiB decoded payload / 288-sample raster bounds, validate `row`, `source`,
+`boot_id` and `epoch` against `/status` (rejecting superseded or clock-contradictory replies), and
+keep paired X10A/Modbus series aligned by monotonic bucket, wall-clock slot or relative tail without
+assuming simultaneous sampling ([DESIGN.md](DESIGN.md)).
+`v` does not record an unknown compressor state: a sweep dropped after a stop leaves a gap, whereas
+another outdoor sample without a readable speed stays numeric without proving the page was current.
 The circulation-state trend is selected through `source=x10a` but reports its physical source as
-`"mqtt"` in the response.
-Catalog ids and source eligibility are in `main/logic/history.hpp` and `homehub_map.hpp`.
+`"mqtt"` in the response. Catalog ids and source eligibility are in `main/logic/history.hpp` and
+`homehub_map.hpp`.
 
 ## Catalog, probes and evidence
 
@@ -787,7 +724,7 @@ Catalog ids and source eligibility are in `main/logic/history.hpp` and `homehub_
 | `GET /models?active=1` | `{profile,definition,fallback,values}` with exact queryable labels and reg/offset/size/conv tuples. Dynamic no-store; `auto`/unknown uses generic with `fallback:true`. |
 | `POST /hp/query` | `{reg,offset,size[,conv]}` schedules a bounded read through the UART owner; persists nothing. See below. |
 | `GET /scan` | `{networks:[{ssid,rssi}]}`; trusted-LAN diagnostic, not used by the typed-SSID setup portal. |
-| `GET /diag?verbose=0|1[&redact=1]` | RAM diagnostic text; redaction at source. It cannot establish earlier boots. |
+| `GET /diag?verbose=0\|1[&redact=1]` | RAM diagnostic text; redaction at source. It cannot establish earlier boots. |
 | `POST /diag/clear` | Erases the RAM diagnostic ring. |
 | `GET /coredump` | Raw octet-stream current-build dump; 404 if absent or only proven-foreign residue. Private memory; decode against matching ELF. |
 | `POST /coredump/clear` | Erases only the dump; keeps the reset/crash record. |
@@ -827,9 +764,8 @@ save replaces the kept `cfg`; an X10A-only `POST /set_hp` writes only `link`, wh
 and replaces any kept unreadable `cfg`. Until then initial HomeHub search is skipped and
 WiFi rollback bookkeeping is not persisted; a pending rollback restore opens the setup portal.
 HTTP owns ordinary writes; initial HomeHub discovery may write before HTTP starts. The physical
-X10A link has its separate atomic `link` blob and revision-checked detection writer. A whole-struct
-detection write must not overwrite a concurrent service save. `config_save_link()` writes only
-the link blob; it does not migrate or write the service blob.
+X10A link has its separate atomic `link` blob and revision-checked detection writer that writes only
+`link` (never migrating or overwriting `cfg` during a concurrent service save).
 
 | NVS item | Purpose |
 |---|---|
@@ -839,20 +775,12 @@ the link blob; it does not migrate or write the service blob.
 | Legacy per-key credentials/services, `rx_pin`, `tx_pin`, `proto`, `board_set` | Read-only fallback inputs on devices upgraded from the per-key era; never written, removed only by a factory reset |
 | `boot_fails`, `heap_rst` | Independent crash-loop and bounded heap-restart counters; which boot or uptime clears which is in [ARCHITECTURE.md](ARCHITECTURE.md#boot-loop-safe-mode-config-recovery) |
 
-The service layout remains v21. The preferred plant-diagnostics display source byte uses
-`0` for X10A and `1` for Modbus, with X10A as the default for older records.
-Gas-comparison tariffs (`elec_price`, `gas_price`, `currency`) live in their own `gas` NVS blob
-(`DKG1` v1) so `cfg` stays v21 and downgrading or rolling back to a pre-gas-comparison v21 build
-keeps WiFi, MQTT and HomeHub configuration intact.
-Retired room-input and forecast slots keep their positions for compatibility with previous firmware.
-The next successful service configuration save writes empty room mappings and default forecast values.
-Downgrading to earlier firmware that supports v21 preserves access to the record and requires
-configuring these retired sources again after a service configuration save.
-Legacy room trend records are outside the current history sources.
-The retired v9 actuation and v14 controller-mode bytes are written zero and ignored. Pre-v18 HomeHub configurations migrate as already searched
-so an old empty target stays opted out; fresh state searches once on its first networked boot and
-persists the result or miss. Pre-v19 diagnostics migrate off. See `logic/config_store.hpp` for exact
-byte/version layouts.
+The service layout remains v21 (`diagnostics_source`: `0` = X10A default, `1` = Modbus; `gas`
+`DKG1` v1 keeps tariffs separate so downgrades/rollbacks to pre-gas v21 preserve WiFi/MQTT/HomeHub
+settings). Retired room-input, forecast, v9 actuation and v14 controller-mode slots keep their
+positions as empty/zero defaults on the next service save (so older v21 firmware stays readable;
+legacy room trends are outside current history). Pre-v18 HomeHub configs migrate as searched;
+pre-v19 diagnostics migrate off. See `logic/config_store.hpp` for exact byte/version layouts.
 
 A failed route-owned save returns `500 {ok:false,error:"config write failed"}` with no reboot/live
 apply. Unrelated link-cache maintenance failure is logged without rejecting an already committed
@@ -870,8 +798,8 @@ restart paths are refused.
 | `/set_mqtt` | `{broker,user,pass,clear_creds[,base]}` | Validate base and TLS policy; DNS/TCP/MQTT CONNECT/auth preflight up to about 8 s, then save/reboot. Empty broker disables without probe; unchanged settings do not probe/reboot. |
 | `/set_syslog` | `{host,port}` | Validate port, save/reboot; empty host disables. No request-path DNS/ping. Unchanged returns `reboot:false`. |
 | `/set_ntp` | `{server}` | Save/reboot; empty resets to compile-time default, not disabled. No request-path DNS. Unchanged returns `reboot:false`. |
-| `/set_ota` | `{channel:"release"|"dev"}` | Persist, next check uses new channel; no reboot. Unknown choice rejected. |
-| `/set_lang` | `{lang:"auto"|<locale-code>}` | Persist and apply through next UI poll; no reboot. Unknown choice rejected. |
+| `/set_ota` | `{channel:"release"\|"dev"}` | Persist, next check uses new channel; no reboot. Unknown choice rejected. |
+| `/set_lang` | `{lang:"auto"\|<locale-code>}` | Persist and apply through next UI poll; no reboot. Unknown choice rejected. |
 
 Empty MQTT username+password keeps stored credentials; `clear_creds:true` explicitly clears them,
 and non-empty credentials win over that flag. Credentials require verified `mqtts://` or `wss://`; insufficient
@@ -888,8 +816,8 @@ Successful lease clears the backup; failed rollback persistence opens recovery r
 `POST /set_hp` accepts optional `profile`, `rx`, `tx`, `mb_host`, `mb_port`, `mb_unit_id`. Omitted keys
 keep their value. Mixing an X10A key with a HomeHub key is 400 before any side effect:
 **update X10A and HomeHub in separate requests**. RX/TX persist; a concrete profile is session-only;
-the UI sends `auto`. Protocol is detected, cadence fixed at one second; `proto`, `poll_s`, `lang`
-and `actuation_enabled` are not accepted here.
+the UI sends `auto`. Only those six keys are read (unknown keys are ignored); protocol is
+auto-detected and cadence is fixed at 1 s.
 The X10A writer revalidates a parsed patch against the current revision. Three failed race attempts
 return 409 without saving; revalidation can return 400. A service save reconciles newer detection-owned
 fields so it cannot roll them back.
@@ -958,12 +886,13 @@ proof. Save applies live; cosmetic renaming does not retire evidence. Unchanged 
 (number, `0`–`99.9999`), `currency` (normalized to uppercase against the `gas_comparison`
 allowlist above; default `"EUR"`), and `clear` (boolean; resets both prices to `0` while keeping
 `currency` unless also updated). Any legacy `gas_efficiency_pct` key is ignored without changing
-the fixed `88%` ($H_s$) baseline. Prices quantize to `1e-4` currency/kWh; either both prices
-must be positive or both `0` (half-set tariffs return `400`). Missing fields retain saved values;
-unchanged config returns `{ok:true,saved:false,reboot:false}`. Saves apply live without reboot
-(`reboot:false`) and immediately recalculate `gas_comparison` and the existing 24 h `working_figure`
-buckets at read time without clearing energy history. Validation and currency rules live in
-`logic/gas_comparison.hpp`.
+the fixed `88%` (H<sub>s</sub>) baseline (see `gas_comparison`). Prices quantize to `1e-4`
+currency/kWh; either both prices must be positive or both `0` (half-set tariffs return `400`).
+Missing fields retain saved values; unchanged config returns `{ok:true,saved:false,reboot:false}`.
+Saves apply live without reboot (`reboot:false`) and immediately recalculate `gas_comparison` and the
+existing 24 h `working_figure` buckets at read time without clearing energy history. Validation and
+currency rules live in `logic/gas_comparison.hpp`.
+
 ## OTA operation contract
 
 Agent-run writes follow [MAINTENANCE.md](MAINTENANCE.md#local-dev-ota-tests) for an explicitly
@@ -972,10 +901,10 @@ The routes below document the firmware/client contract; endpoint discovery grant
 
 | Route | Contract |
 |---|---|
-| `GET /ota/check` | Claims an async check; returns `{ok:true,generation}`. Busy/unavailable is 503. Optional `ms` provides no install/date authority. |
+| `GET /ota/check` | Claims an async check; returns `{ok:true,generation}`. Busy/unavailable is 503. Optional `ms` query param (`browser_epoch_ms`) is ignored and provides no install/date authority. |
 | `GET /ota/status[?redact=1]` | Allocation-free compact progress snapshot; fields below. Redaction hides effective feed URLs while keeping unset strings empty. |
 | `GET /ota/changelog?after=<generation>` | One-shot UTF-8 text for a completed offer; 204 no usable notes, 409 consumed/expired/replaced offer, 400 invalid generation. Notes are presentation only. |
-| `POST /ota/update?after=<generation>&channel=<release|dev>&version=<version>&sha256=<64-lowercase-hex>[&downgrade=1]` | Accepts only the exact completed offer under its mutex; returns immediate successor generation. Missing query keys, query overflow or invalid `after` are 400; invalid artifact identity, busy/replaced/unavailable offer are 503. |
+| `POST /ota/update?after=<generation>&channel=<release\|dev>&version=<version>&sha256=<64-lowercase-hex>[&downgrade=1]` | Accepts only the exact completed offer under its mutex; returns immediate successor generation. Missing query keys, query overflow or invalid `after` are 400; invalid artifact identity, busy/replaced/unavailable offer are 503. |
 | `POST /ota/upload?sha256=<64-lowercase-hex>` | Direct signed binary test upload, only with saved channel `dev`; contract below. |
 
 Update captures identity in fixed storage, re-fetches the captured feed, checks manifest version/SHA,

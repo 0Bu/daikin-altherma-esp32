@@ -44,10 +44,12 @@ CASES = [
     "hydronic_reader_generation", "hydronic_pause_resume", "hydronic_agreement",
     "x10a_cycling_run_contexts", "x10a_cycling_run_context_restart",
     "dhw_trace_capture", "dhw_trace_restore_forward", "dhw_trace_restore_backward",
-    "dhw_trace_checkpoint_clock_step",
+    "dhw_trace_checkpoint_clock_step", "dhw_trace_clock_jitter",
     "dhw_trace_pause", "dhw_trace_source_reset",
     "dhw_trace_circulation_reset", "dhw_trace_forget", "dhw_trace_forget_before_start",
     "dhw_trace_unavailable", "dhw_trace_forget_during_snapshot", "dhw_trace_reset_during_snapshot",
+    "working_figure_ct_unwired_restore", "fault_and_modbus_cycling_restore_guards",
+    "modbus_heating_lifecycle", "defrost_start_lifecycle",
 ]
 
 parser = argparse.ArgumentParser(description=__doc__)

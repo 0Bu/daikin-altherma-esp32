@@ -1150,13 +1150,19 @@ void heater_context_flash_index_invalidate() {
 void heater_context_flash_sector_erased(uint16_t first) {
     SemGuard lock(s_mutex);
     if (!lock) return;
+    const bool keep_scan = current_scan() && first >= s_scan.next && s_erase.phase == 3 &&
+                           s_erase.first == first &&
+                           s_erase.result == HeaterContextErasePermission::Allowed &&
+                           s_erase.epoch == s_epoch && s_erase.mutation == s_physical;
     invalidate();
     s_retry                = 0;
     constexpr uint16_t per = logic::HISTORY_FLASH_ERASE_BYTES / logic::HISTORY_JOURNAL_SLOT_BYTES;
     if (first >= logic::HISTORY_JOURNAL_SLOT_COUNT || first % per) return;
+    bool touched = false;
     for (auto& heater : s_cells)
         for (auto& c : heater)
             if (c.revision && c.slot >= first && c.slot < first + per) {
+                touched = true;
                 if (c.hot != kNoHot) {
                     c.revision = 0;
                     c.slot     = 0;
@@ -1180,6 +1186,7 @@ void heater_context_flash_sector_erased(uint16_t first) {
                     }
                 }
             }
+    if (keep_scan && !touched && !s_hard) s_scan.mutation = s_physical;
 }
 void heater_context_flash_service(HeaterContextReader reader, size_t budget) {
     Slice slice(budget);

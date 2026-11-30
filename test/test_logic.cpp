@@ -110,7 +110,9 @@
 #include "logic/cycling_run_persist.hpp"
 #include "logic/fault_trace.hpp"
 #include "logic/fault_persist.hpp"
+#include "logic/defrost_start_persist.hpp"
 #include "logic/dhw_loss_persist.hpp"
+#include "logic/modbus_heating_persist.hpp"
 #include "logic/history_persist.hpp"
 #include "logic/lwt_select.hpp"
 #include "logic/rwt_select.hpp"
@@ -25517,7 +25519,7 @@ static void test_history_persist() {
     }
     CHECK(HISTORY_FLASH_FUTURE_HOURS == 72);
     CHECK(HISTORY_FLASH_FUTURE_SAMPLES == 864);
-    CHECK(HISTORY_FLASH_FUTURE_RECORDS == 15408);
+    CHECK(HISTORY_FLASH_FUTURE_RECORDS == 15768);
     CHECK(HISTORY_JOURNAL_SLOT_COUNT >= HISTORY_FLASH_FUTURE_RECORDS);
     CHECK(HISTORY_FLASH_PARTITION_OFFSET == 0x400000);
 
@@ -38025,6 +38027,694 @@ static void test_working_figure_stage_ab() {
     }
 }
 
+static void test_working_figure_ct_unwired_and_pel_kind() {
+    using namespace daik::logic;
+    EnergyCoverage dual{};
+    dual.ct_rows = 3;
+    dual.has_inv = true;
+    dual.has_rps = true;
+
+    EnergyRing ring;
+    CHECK(!energy_ring_has_pel_kind(ring, EnergyPelKind::X10aInv));
+    CHECK(!energy_ring_has_pel_kind(ring, EnergyPelKind::X10aCt));
+    CHECK(!energy_ring_implies_ct_unwired(ring, dual));
+
+    // An empty bucket with a pel_kind tag does not count as observed evidence, whereas any
+    // non-zero energy/route/standstill activity counter makes the bucket non-empty.
+    EnergyBucket empty_inv{};
+    empty_inv.pel_kind = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+    ring.push(empty_inv);
+    CHECK(!energy_ring_has_pel_kind(ring, EnergyPelKind::X10aInv));
+    CHECK(!energy_ring_implies_ct_unwired(ring, dual));
+    {
+        EnergyBucket b_idle{};
+        b_idle.idle_s = 60;
+        CHECK(energy_bucket_non_empty(b_idle));
+        EnergyBucket b_standstill{};
+        b_standstill.idle_unknown_s = 60;
+        CHECK(energy_bucket_non_empty(b_standstill));
+        EnergyBucket b_dhw{};
+        b_dhw.dhw_s = 60;
+        CHECK(energy_bucket_non_empty(b_dhw));
+        EnergyBucket b_lift{};
+        b_lift.lift_s = 60;
+        CHECK(energy_bucket_non_empty(b_lift));
+    }
+
+    // All-X10aInv non-expired ring on dual CT+INV+RPS profile -> true.
+    ring.clear();
+    for (int i = 0; i < 3; ++i) {
+        EnergyBucket inv{};
+        inv.observed_s = 1200;
+        inv.pel_kind   = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+        ring.push(inv);
+    }
+    CHECK(energy_ring_has_pel_kind(ring, EnergyPelKind::X10aInv));
+    CHECK(!energy_ring_has_pel_kind(ring, EnergyPelKind::X10aCt));
+    CHECK(energy_ring_implies_ct_unwired(ring, dual));
+
+    // Profile gates: is_modbus, CT-only (!has_inv), no RPS, or no CT rows -> false.
+    {
+        EnergyCoverage modbus = dual;
+        modbus.is_modbus      = true;
+        CHECK(!energy_ring_implies_ct_unwired(ring, modbus));
+        EnergyCoverage ct_only = dual;
+        ct_only.has_inv        = false;
+        CHECK(!energy_ring_implies_ct_unwired(ring, ct_only));
+        EnergyCoverage no_rps = dual;
+        no_rps.has_rps        = false;
+        CHECK(!energy_ring_implies_ct_unwired(ring, no_rps));
+        EnergyCoverage no_ct = dual;
+        no_ct.ct_rows        = 0;
+        CHECK(!energy_ring_implies_ct_unwired(ring, no_ct));
+    }
+
+    // Wrap the ring so oldest != 0 and mix X10aCt + X10aInv.
+    ring.clear();
+    int64_t slot_expiry[CHECKUP_COMPLETED_BUCKETS]{};
+    for (size_t i = 0; i < CHECKUP_COMPLETED_BUCKETS + 2; ++i) {
+        EnergyBucket b{};
+        b.observed_s = 600;
+        b.pel_kind = static_cast<uint8_t>(i == 2 ? EnergyPelKind::X10aCt : EnergyPelKind::X10aInv);
+        ring.push(b);
+    }
+    const size_t ct_slot = 2; // pushed at index 2 (oldest + 0 after 2 wraps = index 2!)
+    for (size_t i = 0; i < CHECKUP_COMPLETED_BUCKETS; ++i) slot_expiry[i] = 10'000'000LL;
+    CHECK(ring.buf[ct_slot].pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aCt));
+    // Both non-expired -> mixed -> false.
+    CHECK(energy_ring_has_pel_kind(ring, EnergyPelKind::X10aCt, slot_expiry, 5'000'000LL));
+    CHECK(energy_ring_has_pel_kind(ring, EnergyPelKind::X10aInv, slot_expiry, 5'000'000LL));
+    CHECK(!energy_ring_implies_ct_unwired(ring, dual, slot_expiry, 5'000'000LL));
+
+    // Expired X10aCt (via now_us >= exp) + non-expired X10aInv -> true.
+    slot_expiry[ct_slot] = 5'000'000LL;
+    CHECK(!energy_ring_has_pel_kind(ring, EnergyPelKind::X10aCt, slot_expiry, 5'000'000LL));
+    CHECK(energy_ring_has_pel_kind(ring, EnergyPelKind::X10aInv, slot_expiry, 5'000'000LL));
+    CHECK(energy_ring_implies_ct_unwired(ring, dual, slot_expiry, 5'000'000LL));
+
+    // Expired X10aCt (via exp < 0) + non-expired X10aInv -> true.
+    slot_expiry[ct_slot] = CHECKUP_EXPIRED_SLOT_US;
+    CHECK(!energy_ring_has_pel_kind(ring, EnergyPelKind::X10aCt, slot_expiry, 1'000'000LL));
+    CHECK(energy_ring_implies_ct_unwired(ring, dual, slot_expiry, 1'000'000LL));
+
+    // All-expired ring -> false.
+    for (size_t i = 0; i < CHECKUP_COMPLETED_BUCKETS; ++i) slot_expiry[i] = CHECKUP_EXPIRED_SLOT_US;
+    CHECK(!energy_ring_has_pel_kind(ring, EnergyPelKind::X10aInv, slot_expiry, 1'000'000LL));
+    CHECK(!energy_ring_implies_ct_unwired(ring, dual, slot_expiry, 1'000'000LL));
+
+    // acknowledge_ct_unwired_switch preserves restored X10aInv buckets while clearing X10aCt.
+    ring.clear();
+    EnergyBucket inv_b{};
+    inv_b.observed_s = 1800;
+    inv_b.pel_kind   = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+    EnergyBucket ct_b{};
+    ct_b.observed_s = 900;
+    ct_b.pel_kind   = static_cast<uint8_t>(EnergyPelKind::X10aCt);
+    ring.push(inv_b);
+    ring.push(ct_b);
+    EnergyAccumulator acc;
+    acc.pending.observed_s      = 60;
+    acc.pending.pel_kind        = static_cast<uint8_t>(EnergyPelKind::X10aCt);
+    acc.ct_switch_reset_pending = true;
+    CHECK(acc.acknowledge_ct_unwired_switch(ring));
+    CHECK(!acc.ct_switch_reset_pending && acc.pending.observed_s == 0);
+    CHECK(ring.buf[0].observed_s == 1800 &&
+          ring.buf[0].pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aInv));
+    CHECK(ring.buf[1].observed_s == 0);
+
+    // Every energy_bucket_non_empty() field, empty flagged slot, and energy_slot_expired now_us <
+    // 0.
+    {
+        EnergyRing   r2;
+        EnergyBucket empty_flagged{};
+        empty_flagged.flags = ENERGY_F_CT_UNWIRED;
+        r2.push(empty_flagged);
+        CHECK(!energy_bucket_non_empty(empty_flagged));
+        CHECK(!energy_ring_has_pel_kind(r2, EnergyPelKind::X10aInv));
+        CHECK(energy_ring_implies_ct_unwired(r2, dual));
+
+        const uint8_t inv_kind = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+        for (int field = 0; field < 5; ++field) {
+            EnergyRing   r3;
+            EnergyBucket b{};
+            b.pel_kind = inv_kind;
+            if (field == 0)
+                b.heat_ws = 1;
+            else if (field == 1)
+                b.elec_ws = 1;
+            else if (field == 2)
+                b.unpairable_s = 1;
+            else if (field == 3)
+                b.bsh_excluded_s = 1;
+            else
+                b.cooling_excluded_s = 1;
+            r3.push(b);
+            int64_t exp[CHECKUP_COMPLETED_BUCKETS]{};
+            exp[0] = (field == 0) ? 0 : 100;
+            CHECK(energy_bucket_non_empty(b));
+            CHECK(energy_ring_has_pel_kind(r3, EnergyPelKind::X10aInv, exp, -1));
+            CHECK(energy_ring_implies_ct_unwired(r3, dual, exp, 50));
+        }
+        // Non-empty None-kind buckets (both with and without ENERGY_F_CT_UNWIRED), negative now_us
+        // in implies_ct_unwired, and oversized ring.count bounded at CHECKUP_COMPLETED_BUCKETS.
+        {
+            EnergyRing   r4;
+            EnergyBucket none_plain{};
+            none_plain.observed_s = 60;
+            r4.push(none_plain);
+            CHECK(!energy_ring_implies_ct_unwired(r4, dual));
+
+            EnergyBucket none_flagged{};
+            none_flagged.observed_s = 60;
+            none_flagged.flags      = ENERGY_F_CT_UNWIRED;
+            r4.push(none_flagged);
+            int64_t exp4[CHECKUP_COMPLETED_BUCKETS]{100, 100};
+            CHECK(energy_ring_implies_ct_unwired(r4, dual, exp4, -1));
+
+            r4.count = CHECKUP_COMPLETED_BUCKETS + 1;
+            CHECK(!energy_ring_has_pel_kind(r4, EnergyPelKind::X10aCt));
+            CHECK(energy_ring_implies_ct_unwired(r4, dual));
+
+            CHECK(std::string(energy_lift_source_name(::rt(LiftSourceKind::None))) == "none");
+            CHECK(std::string(energy_lift_source_name(::rt(LiftSourceKind::Air))) == "air");
+            CHECK(std::string(energy_lift_source_name(::rt(LiftSourceKind::Brine))) == "brine");
+            CHECK(std::string(energy_lift_source_name(::rt(static_cast<LiftSourceKind>(99)))) ==
+                  "none");
+            CHECK(wf_round_kj_i16(::rt(-2'400LL)) == -2);
+            CHECK(wf_round_kj_i16(::rt(40'000'000LL)) == INT16_MAX);
+            EnergyAccumulator span_acc{};
+            CHECK(energy_span_s(span_acc, -1'000'000LL, 0) == 0);
+            CHECK(energy_span_s(span_acc, static_cast<int64_t>(CHECKUP_WINDOW_S + 60) * 1'000'000LL,
+                                0) == CHECKUP_WINDOW_S);
+            WorkingFigureTariffs wf_tariffs{};
+            const auto wf_clamped = working_figure_evaluate(nullptr, span_acc, dual, wf_tariffs,
+                                                            false, CHECKUP_WINDOW_S + 60);
+            CHECK(wf_clamped.span_s == CHECKUP_WINDOW_S);
+
+            uint64_t mws = 100ULL;
+            daik::logic::detail::wf_add_carnot_mws(mws, ::rt(UINT64_MAX / 2000ULL), ::rt(1000),
+                                                   ::rt(2000));
+            CHECK(mws > 100ULL);
+            daik::logic::detail::wf_add_carnot_mws(mws, ::rt(UINT64_MAX / 2ULL), ::rt(50000),
+                                                   ::rt(10));
+            CHECK(mws == UINT64_MAX);
+            EnergyCoverage cov_hx        = dual;
+            cov_hx.has_lwt               = true;
+            cov_hx.has_rwt               = true;
+            cov_hx.has_flow              = true;
+            cov_hx.has_iu_mode           = true;
+            cov_hx.has_brine_leaving_r6t = true;
+            energy_cover_row(cov_hx, 0x20u, 10u, 105, "Liquid pipe temp.");
+            CHECK(cov_hx.has_air_hx_or_liquid);
+            CHECK(energy_lift_source(cov_hx) == LiftSourceKind::None);
+            cov_hx.has_air_hx_or_liquid = false;
+            energy_cover_row(cov_hx, 0x21u, 6u, 105, "Brine inlet temp.");
+            CHECK(cov_hx.has_brine_inlet_21_6);
+            CHECK(energy_lift_source(cov_hx) == LiftSourceKind::None);
+            cov_hx.lift_conflict = true;
+            CHECK(energy_lift_source(cov_hx) == LiftSourceKind::None);
+        }
+    }
+}
+
+static void test_dhw_loss_v1_migration_and_future_expired() {
+    using namespace daik::logic;
+    CHECK(dhw_loss_trace_schema_v1(false, false) == 0x31545844u);
+    CHECK(dhw_loss_trace_schema_v1(false, true) == 0x31525844u);
+    CHECK(dhw_loss_trace_schema_v1(true, false) == 0x31544d44u);
+    CHECK(dhw_loss_trace_schema_v1(true, true) == 0x31524d44u);
+
+    auto make_hdr = [](uint32_t schema) {
+        HistoryJournalHeader h{};
+        h.magic       = HISTORY_JOURNAL_MAGIC;
+        h.version     = HISTORY_JOURNAL_VERSION;
+        h.source      = static_cast<uint8_t>(HistoryJournalSource::Checkup);
+        h.catalog_fp  = schema;
+        h.value_count = sizeof(DhwLossTracePage) / sizeof(HistorySample);
+        h.slot_bytes  = HISTORY_JOURNAL_SLOT_BYTES;
+        h.dt_s        = 3600;
+        h.commit      = HISTORY_JOURNAL_COMMITTED;
+        h.sequence    = 1;
+        h.rings[0] = h.rings[1] = h.rings[2] = 1;
+        return h;
+    };
+
+    for (bool is_modbus : {false, true}) {
+        for (bool barrier : {false, true}) {
+            const auto v1 = make_hdr(dhw_loss_trace_schema_v1(is_modbus, barrier));
+            const auto v2 = make_hdr(dhw_loss_trace_schema(is_modbus, barrier));
+            CHECK(dhw_loss_trace_header_matches_v1(v1, is_modbus));
+            CHECK(!dhw_loss_trace_header_matches(v1, is_modbus));
+            CHECK(dhw_loss_trace_header_matches_any(v1, is_modbus));
+            CHECK(!dhw_loss_trace_header_matches_any(v1, !is_modbus));
+
+            CHECK(dhw_loss_trace_header_matches(v2, is_modbus));
+            CHECK(!dhw_loss_trace_header_matches_v1(v2, is_modbus));
+            CHECK(dhw_loss_trace_header_matches_any(v2, is_modbus));
+            CHECK(!dhw_loss_trace_header_matches_any(v2, !is_modbus));
+        }
+    }
+
+    constexpr uint32_t saved = 1795000000u;
+    constexpr uint32_t frame = DHW_LOSS_TRACE_RESTORE_OFFSET_S;
+    DhwLossTracePage   v1_page{};
+    CHECK(dhw_loss_trace_page_valid_v1(v1_page, true));
+    v1_page.model_fp               = 10;
+    v1_page.source_fp              = 20;
+    v1_page.dhw_source_fp          = 30;
+    v1_page.diagnostics_generation = 40;
+    v1_page.unix_s                 = saved;
+    v1_page.count                  = 1;
+    CHECK(dhw_loss_trace_pack(v1_page.records[0],
+                              {frame - 3600, frame, 25, 3590, true, false, DhwCircState::Unknown},
+                              frame));
+    CHECK((v1_page.records[0][5] & 0xc0u) == 0);
+    CHECK(dhw_loss_trace_page_valid_v1(v1_page, false));
+    CHECK(dhw_loss_trace_page_valid(v1_page, false));
+
+    DhwLossTrace    trace;
+    DhwLossTimeline timeline;
+    CHECK(dhw_loss_trace_restore(trace, v1_page, 10, saved + 30));
+    CHECK(trace.snapshot(timeline, 10'000'000LL, CHECKUP_MAX_GAP_S) && timeline.count == 1 &&
+          timeline.windows[0].circ == DhwCircState::Unknown &&
+          timeline.windows[0].rate_tenths == 25);
+
+    // Non-zero bits 46..47 fail _v1 while valid v2 passes dhw_loss_trace_page_valid.
+    for (DhwCircState circ : {DhwCircState::On, DhwCircState::Off, DhwCircState::OffSettled}) {
+        DhwLossTracePage v2_page = v1_page;
+        CHECK(dhw_loss_trace_pack(v2_page.records[0],
+                                  {frame - 3600, frame, 25, 3590, true, false, circ}, frame));
+        CHECK((v2_page.records[0][5] & 0xc0u) != 0);
+        CHECK(!dhw_loss_trace_page_valid_v1(v2_page, false));
+        CHECK(dhw_loss_trace_page_valid(v2_page, false));
+    }
+
+    // dhw_loss_trace_page_future_or_expired boundaries
+    CHECK(dhw_loss_trace_page_future_or_expired(v1_page, 11, 10)); // unix_s < now_s
+    CHECK(dhw_loss_trace_page_future_or_expired(v1_page, 10,
+                                                saved + 9)); // page.unix_s > unix_s - now_s
+    CHECK(!dhw_loss_trace_page_future_or_expired(v1_page, 10, saved + 10)); // exact boot boundary
+    CHECK(!dhw_loss_trace_page_future_or_expired(v1_page, 10, saved + DHW_LOSS_TRACE_WINDOW_S - 1));
+    CHECK(dhw_loss_trace_page_future_or_expired(v1_page, 10, saved + DHW_LOSS_TRACE_WINDOW_S));
+    auto bad_v1        = v1_page;
+    bad_v1.reserved[0] = 1;
+    CHECK(!dhw_loss_trace_page_valid_v1(bad_v1, false));
+}
+
+static void test_modbus_heating_persistence() {
+    using namespace daik::logic;
+    constexpr int64_t  kSec      = 1'000'000LL;
+    constexpr uint32_t kBaseHour = 500'000u;
+    constexpr int64_t  kUtcBase  = static_cast<int64_t>(kBaseHour) * 3600LL;
+
+    // Header matching
+    HistoryJournalHeader h{};
+    h.magic       = HISTORY_JOURNAL_MAGIC;
+    h.version     = HISTORY_JOURNAL_VERSION;
+    h.source      = static_cast<uint8_t>(HistoryJournalSource::Checkup);
+    h.catalog_fp  = MODBUS_HEATING_FLOW_SCHEMA;
+    h.value_count = sizeof(ModbusHeatingFlowPage) / sizeof(HistorySample);
+    h.slot_bytes  = HISTORY_JOURNAL_SLOT_BYTES;
+    h.dt_s        = 3600;
+    h.commit      = HISTORY_JOURNAL_COMMITTED;
+    h.sequence    = 1;
+    h.rings[0] = h.rings[1] = h.rings[2] = 1;
+    CHECK(modbus_heating_flow_header_matches(h));
+    h.catalog_fp = MODBUS_HEATING_FLOW_BARRIER_SCHEMA;
+    CHECK(modbus_heating_flow_header_matches(h));
+    h.dt_s = HISTORY_DT_S;
+    CHECK(!modbus_heating_flow_header_matches(h));
+    h.dt_s   = 3600;
+    h.source = static_cast<uint8_t>(HistoryJournalSource::Modbus);
+    CHECK(!modbus_heating_flow_header_matches(h));
+
+    // Barrier & data page validation
+    ModbusHeatingFlowPage bar{};
+    CHECK(modbus_heating_flow_page_valid(bar, true));
+    CHECK(!modbus_heating_flow_page_valid(bar, false));
+    bar.reserved[0] = 1;
+    CHECK(!modbus_heating_flow_page_valid(bar, true));
+    bar.reserved[0] = 0;
+    bar.unix_s      = 1;
+    CHECK(!modbus_heating_flow_page_valid(bar, true));
+    bar.unix_s            = 0;
+    bar.minimum_tenths[0] = 10;
+    CHECK(!modbus_heating_flow_page_valid(bar, true));
+
+    // Dirty tracking, export_page, restore_page & clock_stepped
+    ModbusHeatingFlow flow;
+    CHECK(!flow.dirty() && !flow.consume_clock_stepped());
+    auto feed = [&](int64_t at_s, uint16_t tenths, int64_t shift_us = 0) {
+        flow.record(at_s * kSec, (at_s - 1) * kSec, (kUtcBase + at_s) * kSec + shift_us, tenths);
+    };
+    for (int t = 1; t < 601; t += 5) {
+        feed(t, 90);
+        CHECK(!flow.dirty()); // settling
+    }
+    feed(601, 90); // settles at slot bit 2
+    CHECK(flow.dirty());
+    flow.clear_dirty();
+    CHECK(!flow.dirty());
+    feed(606, 95); // higher flow does not change min or dirty
+    CHECK(!flow.dirty());
+    feed(611, 90); // same slot bit 2 -> not dirty
+    CHECK(!flow.dirty());
+    for (int t = 616; t < 901; t += 5) {
+        feed(t, 95);
+        CHECK(!flow.dirty());
+    }
+    feed(901, 90); // new slot bit 3 -> dirty
+    CHECK(flow.dirty());
+    flow.clear_dirty();
+    feed(906, 75); // lower flow -> dirty (resets slots to bit 3)
+    CHECK(flow.dirty());
+
+    ModbusHeatingFlowPage exported{};
+    CHECK(!flow.export_page(906 * kSec, (kUtcBase + 906) * kSec + 3'000'000LL, exported));
+    CHECK(flow.export_page(906 * kSec, (kUtcBase + 906) * kSec, exported));
+    CHECK(exported.base_utc_hour == kBaseHour && exported.unix_s == kUtcBase + 906);
+    CHECK(exported.minimum_tenths[HYDRONIC_WINDOW_HOURS - 1] == 75 &&
+          exported.slots[HYDRONIC_WINDOW_HOURS - 1] == (1u << 3));
+    exported.model_fp               = 101;
+    exported.source_fp              = 202;
+    exported.diagnostics_generation = 3;
+    CHECK(modbus_heating_flow_page_valid(exported, false));
+    CHECK(!modbus_heating_flow_page_valid(exported, true));
+
+    // Corrupt / reserved field rejections on data page
+    {
+        auto bad        = exported;
+        bad.reserved[3] = 1;
+        CHECK(!modbus_heating_flow_page_valid(bad, false));
+        bad = exported;
+        ++bad.base_utc_hour;
+        CHECK(!modbus_heating_flow_page_valid(bad, false));
+        bad                                  = exported;
+        bad.slots[HYDRONIC_WINDOW_HOURS - 1] = 0x1001u;
+        CHECK(!modbus_heating_flow_page_valid(bad, false));
+        bad                                  = exported;
+        bad.slots[HYDRONIC_WINDOW_HOURS - 1] = 0;
+        CHECK(!modbus_heating_flow_page_valid(bad, false));
+        bad                   = exported;
+        bad.minimum_tenths[0] = 0;
+        bad.slots[0]          = 1;
+        CHECK(!modbus_heating_flow_page_valid(bad, false));
+    }
+
+    // Restore onto fresh tracker: preserves no dirty flag and merges tighter/matching live hours
+    ModbusHeatingFlow restored;
+    CHECK(!restored.restore_page(exported, 100 * kSec, (kUtcBase + 905) * kSec)); // future unix_s
+    CHECK(!restored.restore_page(
+        exported, 100 * kSec,
+        (kUtcBase + static_cast<int64_t>(HYDRONIC_WINDOW_HOURS) * 3600 + 100) * kSec)); // expired
+    CHECK(restored.restore_page(exported, 100 * kSec, (kUtcBase + 1000) * kSec));
+    CHECK(!restored.dirty());
+    auto rep = restored.report(100 * kSec, (kUtcBase + 1000) * kSec);
+    CHECK(rep.minimum_tenths == 75 && rep.windows.masks[HYDRONIC_WINDOW_HOURS - 1] == (1u << 3));
+
+    // Tighter live hour survives restored higher minimum; equal minimum merges slot bits
+    ModbusHeatingFlow merged;
+    for (int t = 1; t <= 601; t += 5) {
+        merged.record(t * kSec, (t - 1) * kSec, (kUtcBase + t) * kSec, 70);
+    }
+    merged.clear_dirty();
+    CHECK(merged.restore_page(exported, 950 * kSec, (kUtcBase + 950) * kSec));
+    CHECK(!merged.dirty());
+    rep = merged.report(950 * kSec, (kUtcBase + 950) * kSec);
+    CHECK(rep.minimum_tenths == 70 && rep.windows.masks[HYDRONIC_WINDOW_HOURS - 1] == (1u << 2));
+
+    auto equal_min                                      = exported;
+    equal_min.minimum_tenths[HYDRONIC_WINDOW_HOURS - 1] = 70;
+    equal_min.slots[HYDRONIC_WINDOW_HOURS - 1]          = (1u << 4);
+    CHECK(merged.restore_page(equal_min, 950 * kSec, (kUtcBase + 950) * kSec));
+    rep = merged.report(950 * kSec, (kUtcBase + 950) * kSec);
+    CHECK(rep.minimum_tenths == 70 &&
+          rep.windows.masks[HYDRONIC_WINDOW_HOURS - 1] == ((1u << 2) | (1u << 4)));
+
+    // Clock step while holding data sets clock_stepped(); reset clears dirty_
+    feed(911, 75, 5'000'000LL);
+    CHECK(flow.consume_clock_stepped());
+    CHECK(!flow.consume_clock_stepped());
+    flow.reset();
+    CHECK(!flow.dirty() && !flow.consume_clock_stepped());
+
+    // Additional barrier, page, export, restore, and report edge branches
+    {
+        auto b2     = bar;
+        b2.model_fp = 1;
+        CHECK(!modbus_heating_flow_page_valid(b2, true));
+        b2           = bar;
+        b2.source_fp = 1;
+        CHECK(!modbus_heating_flow_page_valid(b2, true));
+        b2                        = bar;
+        b2.diagnostics_generation = 1;
+        CHECK(!modbus_heating_flow_page_valid(b2, true));
+        b2               = bar;
+        b2.base_utc_hour = 1;
+        CHECK(!modbus_heating_flow_page_valid(b2, true));
+        b2          = bar;
+        b2.slots[0] = 1;
+        CHECK(!modbus_heating_flow_page_valid(b2, true));
+
+        auto p2     = exported;
+        p2.model_fp = 0;
+        CHECK(!modbus_heating_flow_page_valid(p2, false));
+        p2           = exported;
+        p2.source_fp = 0;
+        CHECK(!modbus_heating_flow_page_valid(p2, false));
+        p2                        = exported;
+        p2.diagnostics_generation = 0;
+        CHECK(!modbus_heating_flow_page_valid(p2, false));
+        p2        = exported;
+        p2.unix_s = 0;
+        CHECK(!modbus_heating_flow_page_valid(p2, false));
+
+        ModbusHeatingFlow     early;
+        ModbusHeatingFlowPage out{};
+        constexpr int64_t     kOverMaxWallUs = (int64_t{UINT32_MAX} + 2LL) * kSec;
+        early.record(-1, 0, kUtcBase * kSec, 90);
+        early.record(10 * kSec, 9 * kSec, kOverMaxWallUs, 90);
+        early.record(10 * kSec, 9 * kSec, 1'000 * kSec, 90);
+        CHECK(!early.export_page(10 * kSec, 1'000 * kSec, out)); // cur_hour < 23
+        early.record(10 * kSec, 9 * kSec, kOverMaxWallUs, 90);
+        CHECK(!early.report(10 * kSec, 1'000 * kSec).minimum_tenths);
+        CHECK(!early.report(10 * kSec, kOverMaxWallUs).minimum_tenths);
+        CHECK(!early.export_page(10 * kSec, kOverMaxWallUs, out));
+
+        ModbusHeatingFlow settled_early;
+        for (int t = 1; t <= 601; t += 5)
+            settled_early.record(t * kSec, (t - 1) * kSec, (10'000 + t) * kSec, 80);
+        CHECK(!settled_early.export_page(601 * kSec, (10'000 + 601) * kSec, out));
+        CHECK(!settled_early.report(601 * kSec, (10'000 + 601) * kSec).minimum_tenths);
+        // Settled empty-before-step resets without clock_stepped on first bad sample.
+        ModbusHeatingFlow unsettled;
+        unsettled.record(1 * kSec, 0, kUtcBase * kSec, 80);
+        unsettled.record(6 * kSec, 5 * kSec, (kUtcBase + 60) * kSec, 80);
+        CHECK(!unsettled.consume_clock_stepped());
+
+        ModbusHeatingFlow only_old_cleared;
+        only_old_cleared.record(1 * kSec, 0, kUtcBase * kSec, 80);
+        CHECK(!only_old_cleared.export_page(1 * kSec, kUtcBase * kSec, out)); // !any
+
+        ModbusHeatingFlow rguard;
+        CHECK(!rguard.restore_page(exported, -1, (kUtcBase + 1000) * kSec));
+        CHECK(!rguard.restore_page(exported, 10 * kSec, 0));
+        CHECK(!rguard.restore_page(exported, 100 * kSec, 99 * kSec));
+        CHECK(!rguard.restore_page(exported, 10 * kSec, kOverMaxWallUs));
+        CHECK(!rguard.restore_page(bar, 10 * kSec, (kUtcBase + 1000) * kSec));
+        auto early_page                                      = exported;
+        early_page.unix_s                                    = 2 * 3600u + 100u;
+        early_page.base_utc_hour                             = 2u;
+        early_page.minimum_tenths[HYDRONIC_WINDOW_HOURS - 4] = 80;
+        early_page.slots[HYDRONIC_WINDOW_HOURS - 4]          = 1;
+        CHECK(rguard.restore_page(early_page, 10 * kSec, (2u * 3600u + 200u) * kSec));
+
+        // Warm clock mismatch in restore_page fails
+        CHECK(!rguard.restore_page(early_page, 10 * kSec, (2u * 3600u + 500u) * kSec));
+
+        // Page with older-only entries out of current window returns !merged (false)
+        ModbusHeatingFlow expired_only;
+        CHECK(!expired_only.restore_page(
+            exported, 100 * kSec,
+            (kUtcBase + static_cast<int64_t>(HYDRONIC_WINDOW_HOURS) * 3600LL) * kSec));
+    }
+}
+
+static void test_defrost_start_persistence() {
+    using namespace daik::logic;
+    constexpr int64_t kSec = 1'000'000LL;
+
+    // Header matching
+    HistoryJournalHeader h{};
+    h.magic       = HISTORY_JOURNAL_MAGIC;
+    h.version     = HISTORY_JOURNAL_VERSION;
+    h.source      = static_cast<uint8_t>(HistoryJournalSource::Checkup);
+    h.catalog_fp  = DEFROST_START_SCHEMA;
+    h.value_count = sizeof(DefrostStartPage) / sizeof(HistorySample);
+    h.slot_bytes  = HISTORY_JOURNAL_SLOT_BYTES;
+    h.dt_s        = CHECKUP_DT_S;
+    h.commit      = HISTORY_JOURNAL_COMMITTED;
+    h.sequence    = 1;
+    h.rings[0] = h.rings[1] = h.rings[2] = 1;
+    CHECK(defrost_start_header_matches(h));
+    h.catalog_fp = DEFROST_START_BARRIER_SCHEMA;
+    CHECK(defrost_start_header_matches(h));
+    h.dt_s = HISTORY_DT_S;
+    CHECK(!defrost_start_header_matches(h));
+
+    // Page validation: barrier & data
+    DefrostStartPage bar{};
+    CHECK(defrost_start_page_valid(bar, true));
+    CHECK(!defrost_start_page_valid(bar, false));
+    bar.route = 1;
+    CHECK(!defrost_start_page_valid(bar, true));
+    bar.route       = 0;
+    bar.reserved[0] = 1;
+    CHECK(!defrost_start_page_valid(bar, true));
+
+    DefrostStartPage page{};
+    page.model_fp               = 10;
+    page.source_fp              = 20;
+    page.diagnostics_generation = 30;
+    page.unix_s                 = 1700001000u;
+    page.observed_unix_s        = 1700000400u;
+    page.outdoor_tenths         = -50;
+    page.route                  = static_cast<uint8_t>(DefrostStartRoute::SpaceHeating);
+    CHECK(defrost_start_page_valid(page, false));
+    page.route          = static_cast<uint8_t>(DefrostStartRoute::Unknown);
+    page.outdoor_tenths = 0;
+    CHECK(!defrost_start_page_valid(page, false)); // Unknown route requires CHECKUP_ABSENT
+    page.outdoor_tenths = CHECKUP_ABSENT;
+    CHECK(defrost_start_page_valid(page, false));
+    page.route          = static_cast<uint8_t>(DefrostStartRoute::Dhw);
+    page.outdoor_tenths = 3277;
+    CHECK(!defrost_start_page_valid(page, false));
+    page.outdoor_tenths = -3277;
+    CHECK(!defrost_start_page_valid(page, false));
+    page.outdoor_tenths = 20;
+    page.route          = static_cast<uint8_t>(DefrostStartRoute::Dhw) + 1;
+    CHECK(!defrost_start_page_valid(page, false));
+    page.route           = static_cast<uint8_t>(DefrostStartRoute::SpaceHeating);
+    page.observed_unix_s = page.unix_s + 1;
+    CHECK(!defrost_start_page_valid(page, false));
+    page.observed_unix_s = page.unix_s - CHECKUP_WINDOW_S;
+    CHECK(!defrost_start_page_valid(page, false));
+
+    // Tracker restore + negative pre-boot observed_us clamp + 24h expiry + live edge dominance
+    page.observed_unix_s = 1700000400u;
+    DefrostStartTracker tracker;
+    // Reject future page.unix_s > now_unix_s
+    CHECK(!defrost_start_restore(tracker, page, 5 * kSec, page.unix_s - 1, 7));
+    CHECK(defrost_start_restore(tracker, page, 5 * kSec, page.unix_s + 100, 7));
+    CHECK(!tracker.is_dirty());
+    CHECK(tracker.last.observed_us == (5 - 700) * kSec);
+    const auto snap = tracker.snapshot(5 * kSec, 7);
+    CHECK(snap.observed_us == 0 && snap.unix_s == page.observed_unix_s &&
+          snap.route == DefrostStartRoute::SpaceHeating && snap.outdoor_tenths == 20);
+    // Exact 24h boundary uses un-clamped pre-boot observed_us
+    const int64_t exact_expiry_us = (5 - 700) * kSec + CHECKUP_WINDOW_US;
+    CHECK(tracker.snapshot(exact_expiry_us - 1, 7).observed_us == 0);
+    CHECK(tracker.snapshot(exact_expiry_us, 7).observed_us < 0);
+
+    // Live edge beats restored start
+    StopContextSample off{};
+    off.rps_known = off.rps_running = true;
+    off.defrost                     = StopContextBit::Off;
+    off.route                       = StopContextRoute::Dhw;
+    off.mode                        = StopContextMode::Dhw;
+    auto on                         = off;
+    on.defrost                      = StopContextBit::On;
+    tracker.observe(off, 10, 10 * kSec, page.unix_s + 105, 7);
+    tracker.observe(on, 15, 20 * kSec, page.unix_s + 115, 7);
+    CHECK(tracker.is_dirty());
+    CHECK(tracker.snapshot(20 * kSec, 7).observed_us == 20 * kSec);
+    // Restored checkpoint cannot overwrite a live edge
+    CHECK(defrost_start_restore(tracker, page, 20 * kSec, page.unix_s + 115, 7));
+    CHECK(tracker.snapshot(20 * kSec, 7).observed_us == 20 * kSec);
+    tracker.clear_dirty();
+    CHECK(!tracker.is_dirty());
+
+    // Complete DefrostStartPage & DefrostStartTracker restore/snapshot/pause branch coverage
+    {
+        auto bad_bar     = bar;
+        bad_bar.model_fp = 1;
+        CHECK(!defrost_start_page_valid(bad_bar, true));
+        bad_bar           = bar;
+        bad_bar.source_fp = 1;
+        CHECK(!defrost_start_page_valid(bad_bar, true));
+        bad_bar                        = bar;
+        bad_bar.diagnostics_generation = 1;
+        CHECK(!defrost_start_page_valid(bad_bar, true));
+        bad_bar        = bar;
+        bad_bar.unix_s = 1;
+        CHECK(!defrost_start_page_valid(bad_bar, true));
+        bad_bar                 = bar;
+        bad_bar.observed_unix_s = 1;
+        CHECK(!defrost_start_page_valid(bad_bar, true));
+        bad_bar                = bar;
+        bad_bar.outdoor_tenths = 1;
+        CHECK(!defrost_start_page_valid(bad_bar, true));
+
+        auto bad_p        = page;
+        bad_p.reserved[2] = 1;
+        CHECK(!defrost_start_page_valid(bad_p, false));
+        bad_p          = page;
+        bad_p.model_fp = 0;
+        CHECK(!defrost_start_page_valid(bad_p, false));
+        bad_p           = page;
+        bad_p.source_fp = 0;
+        CHECK(!defrost_start_page_valid(bad_p, false));
+        bad_p                        = page;
+        bad_p.diagnostics_generation = 0;
+        CHECK(!defrost_start_page_valid(bad_p, false));
+        bad_p        = page;
+        bad_p.unix_s = 0;
+        CHECK(!defrost_start_page_valid(bad_p, false));
+        bad_p                 = page;
+        bad_p.observed_unix_s = 0;
+        CHECK(!defrost_start_page_valid(bad_p, false));
+        bad_p                = page;
+        bad_p.route          = static_cast<uint8_t>(DefrostStartRoute::Dhw);
+        bad_p.outdoor_tenths = CHECKUP_ABSENT;
+        CHECK(defrost_start_page_valid(bad_p, false));
+
+        DefrostStartTracker dt;
+        CHECK(dt.snapshot(-1, 7).observed_us < 0);
+        CHECK(dt.snapshot(10 * kSec, 7).observed_us < 0); // !generation
+        CHECK(!dt.restore(100, DefrostStartRoute::SpaceHeating, 20, 10 * kSec, 200, 0));
+        CHECK(!dt.restore(100, DefrostStartRoute::SpaceHeating, 20, -1, 200, 7));
+        CHECK(!dt.restore(0, DefrostStartRoute::SpaceHeating, 20, 10 * kSec, 200, 7));
+        CHECK(!dt.restore(201, DefrostStartRoute::SpaceHeating, 20, 10 * kSec, 200, 7));
+        CHECK(!dt.restore(200, DefrostStartRoute::SpaceHeating, 20, 10 * kSec,
+                          200 + CHECKUP_WINDOW_S, 7));
+        CHECK(!dt.restore(100, static_cast<DefrostStartRoute>(99), 20, 10 * kSec, 200, 7));
+        CHECK(!dt.restore(100, DefrostStartRoute::Unknown, 20, 10 * kSec, 200, 7));
+        CHECK(!dt.restore(100, DefrostStartRoute::Dhw, -3277, 10 * kSec, 200, 7));
+        CHECK(!dt.restore(100, DefrostStartRoute::Dhw, 3277, 10 * kSec, 200, 7));
+        CHECK(dt.restore(100, DefrostStartRoute::Dhw, CHECKUP_ABSENT, 10 * kSec, 105, 7));
+        CHECK(dt.snapshot(10 * kSec, 8).observed_us < 0); // wrong generation
+        CHECK(dt.snapshot(3 * kSec, 7).observed_us < 0);  // now_us < last.observed_us (5s)
+        // Wrong source_generation rejected after initialization
+        CHECK(!dt.restore(110, DefrostStartRoute::SpaceHeating, 20, 10 * kSec, 120, 8));
+        // Older/same restored timestamp ignored while keeping newer
+        CHECK(dt.restore(90, DefrostStartRoute::SpaceHeating, 15, 10 * kSec, 120, 7));
+        CHECK(dt.snapshot(10 * kSec, 7).route == DefrostStartRoute::Dhw);
+        // Newer restored timestamp replaces older restored
+        CHECK(dt.restore(115, DefrostStartRoute::Unknown, CHECKUP_ABSENT, 10 * kSec, 120, 7));
+        CHECK(dt.snapshot(10 * kSec, 7).route == DefrostStartRoute::Unknown &&
+              dt.snapshot(10 * kSec, 7).outdoor_tenths == CHECKUP_ABSENT);
+
+        // Live observe without edge leaves observed_us < 0; pause() resets gap; restore succeeds.
+        DefrostStartTracker obs;
+        obs.observe(off, 10, 10 * kSec, 100, 7);
+        CHECK(obs.snapshot(10 * kSec, 7).observed_us < 0); // !restored && observed_us < 0
+        obs.pause();
+        obs.observe(on, 10, 15 * kSec, 105, 7); // no edge after pause()
+        CHECK(obs.restore(95, DefrostStartRoute::SpaceHeating, -10, 20 * kSec, 106, 7));
+        CHECK(obs.snapshot(20 * kSec, 7).observed_us == 9 * kSec);
+    }
+}
+
 int main() {
     test_heater_context_cohort();
     test_heater_independent_hour();
@@ -38194,6 +38884,10 @@ int main() {
     test_limit_deficit_inputs();
     test_limit_deficit_hourly_and_payload();
     test_working_figure_stage_ab();
+    test_working_figure_ct_unwired_and_pel_kind();
+    test_dhw_loss_v1_migration_and_future_expired();
+    test_modbus_heating_persistence();
+    test_defrost_start_persistence();
     if (g_failures == 0) {
         std::printf("all logic tests passed\n");
         return 0;

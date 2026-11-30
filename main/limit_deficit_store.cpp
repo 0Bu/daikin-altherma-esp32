@@ -165,7 +165,7 @@ struct Slice {
     }
 };
 
-int64_t limit_wall_now() {
+[[gnu::noinline]] int64_t limit_wall_now() noexcept {
     if (!time_synced()) return -1;
     int64_t sec = -1;
     int32_t ms  = 0;
@@ -175,12 +175,17 @@ int64_t limit_wall_now() {
                : sec * 1000000 + ms * 1000;
 }
 
-void loss() {
+void loss() noexcept {
     if (s_ld_dropped < UINT16_MAX) ++s_ld_dropped;
     s_ld_flags |= lh::Loss;
 }
 
-uint32_t token() {
+[[gnu::noinline]] void hard_loss() noexcept {
+    s_ld_hard = true;
+    loss();
+}
+
+uint32_t token() noexcept {
     if (s_ld_token == UINT32_MAX) {
         s_ld_hard = true;
         return 0;
@@ -188,7 +193,7 @@ uint32_t token() {
     return ++s_ld_token;
 }
 
-void invalidate() {
+void invalidate() noexcept {
     s_ld_proof = false;
     if (s_ld_physical == UINT64_MAX)
         s_ld_hard = true;
@@ -196,7 +201,12 @@ void invalidate() {
         ++s_ld_physical;
 }
 
-void known_append() {
+[[gnu::noinline]] void invalidate_retry() noexcept {
+    invalidate();
+    s_ld_retry = 0;
+}
+
+void known_append() noexcept {
     if (s_ld_physical == UINT64_MAX) {
         s_ld_hard = true;
         return;
@@ -207,35 +217,56 @@ void known_append() {
     s_ld_erase.phase = 0;
 }
 
-void reset_cell(CellMeta& c) {
+void reset_cell(CellMeta& c) noexcept {
     lh::zero_object(c);
     c.set_hot(kNoHot);
 }
 
-void init_hot_slot(uint8_t i, uint8_t owner) {
+void clear_cell_ref(CellMeta& c) noexcept {
+    c.revision = 0;
+    c.set_slot(0);
+}
+
+void init_hot_slot(uint8_t i, uint8_t owner) noexcept {
     lh::reset_hour(s_ld_hot[i].counters);
     s_ld_hot[i].mutation = 0;
     s_ld_hot[i].owner    = owner;
 }
 
-void release_hot(CellMeta& c) {
+void release_hot(CellMeta& c) noexcept {
     const uint8_t h = c.hot();
     if (h < kHotCap) init_hot_slot(h, kNoOwner);
     c.set_hot(kNoHot);
 }
 
-void invalidate_clean() {
+[[gnu::noinline]] void drop_cell_and_hot(CellMeta& c) noexcept {
+    release_hot(c);
+    reset_cell(c);
+}
+
+void invalidate_clean() noexcept {
     s_ld_clean_dirty  = true;
     s_ld_clean_replay = 0;
 }
 
-[[gnu::noinline]] void absorb_wire_meta(const lh::Data& d) {
-    if (d.lost > s_ld_dropped) s_ld_dropped = d.lost;
-    if (d.flags & lh::WireLoss) s_ld_flags |= lh::Loss;
-    if (d.flags & lh::WireClock) s_ld_flags |= lh::Clock;
+[[gnu::noinline]] void reset_clean_state() noexcept {
+    lh::reset_clean_totals(s_ld_clean_totals);
+    s_ld_clean_hours   = 0;
+    s_ld_clean_flags   = 0;
+    s_ld_clean_dropped = 0;
 }
 
-void fold_clean_cell(size_t idx, const lh::Data& d, bool rebuilding = false) {
+uint16_t wire_report_flags(uint8_t wf) noexcept {
+    return static_cast<uint16_t>((wf & lh::WireClock ? lh::Clock : 0) |
+                                 (wf & lh::WireLoss ? lh::Loss : 0));
+}
+
+[[gnu::noinline]] void absorb_wire_meta(const lh::Data& d) noexcept {
+    if (d.lost > s_ld_dropped) s_ld_dropped = d.lost;
+    s_ld_flags |= wire_report_flags(d.flags);
+}
+
+void fold_clean_cell(size_t idx, const lh::Data& d, bool rebuilding = false) noexcept {
     auto& c = s_ld_cells[idx];
     c.flags |= d.flags;
     if (d.lost > s_ld_dropped) s_ld_dropped = d.lost;
@@ -249,7 +280,7 @@ void fold_clean_cell(size_t idx, const lh::Data& d, bool rebuilding = false) {
     }
 }
 
-void demote_to_clean_locked(size_t idx) {
+void demote_to_clean_locked(size_t idx) noexcept {
     auto&         c = s_ld_cells[idx];
     const uint8_t h = c.hot();
     if (h >= kHotCap) {
@@ -258,8 +289,7 @@ void demote_to_clean_locked(size_t idx) {
     }
     const auto& hc = s_ld_hot[h].counters;
     if (!has_evidence(hc)) {
-        release_hot(c);
-        reset_cell(c);
+        drop_cell_and_hot(c);
         return;
     }
     if (!s_ld_clean_dirty || s_ld_clean_replay > idx) {
@@ -271,42 +301,23 @@ void demote_to_clean_locked(size_t idx) {
     c.state = static_cast<uint8_t>((c.state & ~Live) | BaseKnown | BasePresent);
 }
 
-uint8_t try_alloc_open_hot(uint8_t owner, int64_t wall) {
+[[gnu::noinline]] uint8_t alloc_hot_impl(uint8_t owner, int64_t wall, bool allow_evict) noexcept {
     for (uint8_t i = 0; i < kHotCap; ++i)
         if (s_ld_hot[i].owner == kNoOwner) {
             init_hot_slot(i, owner);
             return i;
         }
-    for (uint8_t i = 0; i < kHotCap; ++i) {
-        const uint8_t oidx = s_ld_hot[i].owner;
-        const auto&   oc   = s_ld_cells[oidx];
-        if (!(oc.state & Dirty) && (oc.state & BasePresent) &&
-            int64_t(oc.bucket) < wall / lh::HOUR_US) {
-            demote_to_clean_locked(oidx);
-            init_hot_slot(i, owner);
-            return i;
-        }
-    }
-    return kNoHot;
-}
-
-[[gnu::noinline]] uint8_t alloc_hot(size_t idx, int64_t wall) {
-    const uint8_t owner = static_cast<uint8_t>(idx);
-    for (uint8_t i = 0; i < kHotCap; ++i)
-        if (s_ld_hot[i].owner == kNoOwner) {
-            init_hot_slot(i, owner);
-            return i;
-        }
-    uint8_t clean_pick = kNoHot;
+    uint8_t       clean_pick = kNoHot;
+    const int64_t hour_now   = wall / lh::HOUR_US;
     for (uint8_t i = 0; i < kHotCap; ++i) {
         const uint8_t oidx = s_ld_hot[i].owner;
         const auto&   oc   = s_ld_cells[oidx];
         if (!(oc.state & Dirty) && (oc.state & BasePresent)) {
-            if (int64_t(oc.bucket) < wall / lh::HOUR_US) {
+            if (int64_t(oc.bucket) < hour_now) {
                 clean_pick = i;
                 break;
             }
-            if (clean_pick == kNoHot) clean_pick = i;
+            if (allow_evict && clean_pick == kNoHot) clean_pick = i;
         }
     }
     if (clean_pick != kNoHot) {
@@ -314,6 +325,7 @@ uint8_t try_alloc_open_hot(uint8_t owner, int64_t wall) {
         init_hot_slot(clean_pick, owner);
         return clean_pick;
     }
+    if (!allow_evict) return kNoHot;
     uint8_t victim = 0;
     for (uint8_t i = 1; i < kHotCap; ++i) {
         const auto& vc = s_ld_cells[s_ld_hot[victim].owner];
@@ -322,24 +334,26 @@ uint8_t try_alloc_open_hot(uint8_t owner, int64_t wall) {
             (ic.bucket == vc.bucket && s_ld_hot[i].owner < s_ld_hot[victim].owner))
             victim = i;
     }
-    const uint8_t vidx = s_ld_hot[victim].owner;
-    auto&         vc   = s_ld_cells[vidx];
-    release_hot(vc);
-    reset_cell(vc);
+    drop_cell_and_hot(s_ld_cells[s_ld_hot[victim].owner]);
     loss();
     init_hot_slot(victim, owner);
     return victim;
 }
 
-void clear_cells() {
+[[gnu::noinline]] uint8_t try_alloc_open_hot(uint8_t owner, int64_t wall) noexcept {
+    return alloc_hot_impl(owner, wall, false);
+}
+
+[[gnu::noinline]] uint8_t alloc_hot(size_t idx, int64_t wall) noexcept {
+    return alloc_hot_impl(static_cast<uint8_t>(idx), wall, true);
+}
+
+void clear_cells() noexcept {
     for (auto& cell : s_ld_cells) reset_cell(cell);
     for (uint8_t i = 0; i < kHotCap; ++i) init_hot_slot(i, kNoOwner);
-    lh::reset_clean_totals(s_ld_clean_totals);
-    s_ld_clean_hours   = 0;
-    s_ld_clean_flags   = 0;
-    s_ld_clean_dropped = 0;
-    s_ld_clean_dirty   = false;
-    s_ld_clean_replay  = 0;
+    reset_clean_state();
+    s_ld_clean_dirty  = false;
+    s_ld_clean_replay = 0;
     lh::zero_object(s_ld_reducer);
     ld::pause(s_ld_reducer);
     s_ld_sample = -1;
@@ -352,7 +366,7 @@ void clear_cells() {
         ++s_ld_epoch;
 }
 
-void retire(const lh::Identity& id, uint8_t reason) {
+void retire(const lh::Identity& id, uint8_t reason) noexcept {
     if (!lh::valid_identity(id)) return;
     for (auto& r : s_ld_retire)
         if (r.token && lh::equal(r.identity, id)) {
@@ -369,23 +383,22 @@ void retire(const lh::Identity& id, uint8_t reason) {
             r.token    = token();
             return;
         }
-    s_ld_hard = true;
-    loss();
+    hard_loss();
 }
 
-bool pending_fence(const lh::Identity& id) {
+bool pending_fence(const lh::Identity& id) noexcept {
     for (const auto& r : s_ld_retire)
         if (r.token && lh::equal(r.identity, id)) return true;
     return false;
 }
 
-uint64_t fence_for(const lh::Identity& id) {
+uint64_t fence_for(const lh::Identity& id) noexcept {
     for (const auto& f : s_ld_fences)
         if (f.sequence && lh::equal(f.identity, id)) return f.sequence;
     return 0;
 }
 
-bool add_fence(const lh::Fence& value) {
+bool add_fence(const lh::Fence& value) noexcept {
     for (auto& f : s_ld_fences)
         if (f.sequence && lh::equal(f.identity, value.identity)) {
             if (value.sequence > f.sequence) f.sequence = value.sequence;
@@ -400,7 +413,7 @@ bool add_fence(const lh::Fence& value) {
     return false;
 }
 
-void clock_failure(int64_t now) {
+void clock_failure(int64_t now) noexcept {
     if (s_ld_highest > s_ld_floor) s_ld_floor = s_ld_highest;
     retire(s_ld_identity, 2);
     clear_cells();
@@ -410,7 +423,7 @@ void clock_failure(int64_t now) {
     if (now > s_ld_read_limit) s_ld_read_limit = now;
 }
 
-bool clock_ok(int64_t now, int64_t wall) {
+bool clock_ok(int64_t now, int64_t wall) noexcept {
     if (s_ld_clock_bad) return false;
     if (now < 0 ||
         (s_ld_anchored && (now < s_ld_last_mono || (wall >= 0 && wall < s_ld_last_wall)))) {
@@ -434,7 +447,7 @@ bool clock_ok(int64_t now, int64_t wall) {
     return true;
 }
 
-void evict_cell(CellMeta& c, bool count_dirty_loss) {
+void evict_cell(CellMeta& c, bool count_dirty_loss) noexcept {
     if (count_dirty_loss && (c.state & Dirty)) loss();
     if (c.hot() < kHotCap)
         release_hot(c);
@@ -443,21 +456,36 @@ void evict_cell(CellMeta& c, bool count_dirty_loss) {
     reset_cell(c);
 }
 
-void expire_locked(int64_t now, int64_t wall) {
-    if (now > s_ld_read_limit) s_ld_read_limit = now;
+void pause_if_stale(int64_t now) noexcept {
     if (s_ld_sample >= 0 && now > s_ld_sample && now - s_ld_sample > ld::MAX_GAP_US)
         ld::pause(s_ld_reducer);
+}
+
+void expire_locked(int64_t now, int64_t wall) noexcept {
+    if (now > s_ld_read_limit) s_ld_read_limit = now;
+    pause_if_stale(now);
     if (!clock_ok(now, wall)) return;
     for (auto& c : s_ld_cells)
         if ((c.state & Occupied) && !lh::in_window(int64_t(c.bucket), wall)) evict_cell(c, true);
 }
 
-bool current_scan() {
+[[gnu::noinline]] int64_t expire_and_clock_wall_locked() noexcept {
+    const auto now  = esp_timer_get_time();
+    const auto wall = limit_wall_now();
+    expire_locked(now, wall);
+    return clock_ok(now, wall) ? wall : -1;
+}
+
+[[gnu::noinline]] void expire_now_locked() noexcept {
+    expire_locked(esp_timer_get_time(), limit_wall_now());
+}
+
+bool current_scan() noexcept {
     return s_ld_scan.active && s_ld_scan.epoch == s_ld_epoch &&
            s_ld_scan.mutation == s_ld_physical && s_ld_enabled && s_ld_confirmed;
 }
 
-void scan_error(bool io, uint16_t extra = 0) {
+void scan_error(bool io, uint16_t extra = 0) noexcept {
     s_ld_scan.active = false;
     invalidate();
     s_ld_flags |= lh::Incomplete | lh::Loss | extra;
@@ -468,7 +496,7 @@ void scan_error(bool io, uint16_t extra = 0) {
         s_ld_retry = INT64_MAX;
 }
 
-bool any_pending() {
+bool any_pending() noexcept {
     if (s_ld_claim) return true;
     for (const auto& r : s_ld_retire)
         if (r.token) return true;
@@ -477,7 +505,7 @@ bool any_pending() {
     return false;
 }
 
-bool restore_pending() {
+bool restore_pending() noexcept {
     if (!s_ld_enabled || !s_ld_confirmed || !(s_ld_caps & (ld::ALL_LIMITERS | ld::CAP_DEFICIT)))
         return false;
     if (!s_ld_proof || s_ld_clean_dirty) return true;
@@ -495,17 +523,17 @@ struct MetaSnapshot {
 };
 
 MetaSnapshot collect_meta_and_hot_locked(const ld::Hour* (&hot_ptrs)[kHotCap], size_t& hot_count,
-                                         bool& include_clean) {
+                                         bool& include_clean) noexcept {
     MetaSnapshot m;
-    hot_count      = 0;
-    include_clean  = false;
-    const auto now = esp_timer_get_time(), wall = limit_wall_now();
-    expire_locked(now, wall);
+    hot_count             = 0;
+    include_clean         = false;
+    const int64_t wall    = expire_and_clock_wall_locked();
+    const bool    dated   = wall >= 0;
     m.epoch               = s_ld_epoch;
     m.capabilities        = s_ld_caps;
     m.dropped             = s_ld_dropped;
     m.confirmed           = s_ld_enabled && s_ld_confirmed;
-    m.dated               = m.confirmed && clock_ok(now, wall);
+    m.dated               = m.confirmed && dated;
     m.restore_pending     = restore_pending();
     m.persistence_pending = any_pending();
     m.flags |= s_ld_flags;
@@ -516,8 +544,7 @@ MetaSnapshot collect_meta_and_hot_locked(const ld::Hour* (&hot_ptrs)[kHotCap], s
     if (!s_ld_clean_dirty && s_ld_clean_hours) {
         include_clean    = true;
         m.observed_hours = static_cast<uint8_t>(m.observed_hours + s_ld_clean_hours);
-        if (s_ld_clean_flags & lh::WireClock) m.flags |= lh::Clock;
-        if (s_ld_clean_flags & lh::WireLoss) m.flags |= lh::Loss;
+        m.flags |= wire_report_flags(s_ld_clean_flags);
         if (s_ld_clean_dropped > m.dropped) m.dropped = s_ld_clean_dropped;
     }
     for (const auto& c : s_ld_cells) {
@@ -527,21 +554,20 @@ MetaSnapshot collect_meta_and_hot_locked(const ld::Hour* (&hot_ptrs)[kHotCap], s
             lh::end_not_future(int64_t(c.bucket), c.last, wall)) {
             hot_ptrs[hot_count++] = &s_ld_hot[h].counters;
             ++m.observed_hours;
-            if (c.flags & lh::WireClock) m.flags |= lh::Clock;
-            if (c.flags & lh::WireLoss) m.flags |= lh::Loss;
+            m.flags |= wire_report_flags(c.flags);
         }
     }
     return m;
 }
 
-bool piece_same(const LimitDeficitFlashPiece& p) {
+bool piece_same(const LimitDeficitFlashPiece& p) noexcept {
     return s_ld_claim && p.bucket == s_ld_piece.bucket && p.sequence == s_ld_piece.sequence &&
            p.token == s_ld_piece.token && p.epoch == s_ld_piece.epoch &&
            p.kind == s_ld_piece.kind && p.bytes == s_ld_piece.bytes && p.ordinal == 0 &&
            p.remaining == 1;
 }
 
-bool claim_current() {
+bool claim_current() noexcept {
     if (!s_ld_claim) return false;
     if (s_ld_piece.kind == lh::Kind::Fence) {
         for (const auto& r : s_ld_retire)
@@ -554,33 +580,33 @@ bool claim_current() {
            s_ld_claim_meta.capabilities == s_ld_caps;
 }
 
-bool ordinary_physical(const lh::View& v) {
+bool ordinary_physical(const lh::View& v) noexcept {
     return v.header && v.payload && v.capacity >= logic::HISTORY_JOURNAL_PAYLOAD_BYTES &&
            v.physical && v.header->magic == logic::HISTORY_JOURNAL_MAGIC &&
            v.header->commit == logic::HISTORY_JOURNAL_COMMITTED;
 }
 
-[[gnu::noinline]] void clear_claim_locked() {
+[[gnu::noinline]] void clear_claim_locked() noexcept {
     s_ld_claim = s_ld_outstanding = s_ld_deferred = false;
 }
 
-void settle_claim_locked() {
+void settle_claim_locked() noexcept {
     if (s_ld_claim && !claim_current()) clear_claim_locked();
 }
 
-[[gnu::noinline]] bool valid_wire_slot_data(int64_t bucket, int64_t wall) {
+[[gnu::noinline]] bool valid_wire_slot_data(int64_t bucket, int64_t wall) noexcept {
     return lh::equal(s_ld_read_buf.data.identity, s_ld_identity) &&
            s_ld_read_buf.data.capabilities == s_ld_caps &&
            lh::end_not_future(bucket, s_ld_read_buf.data.last, wall);
 }
 
-[[gnu::noinline]] void absorb_cell_meta(CellMeta& c) {
+[[gnu::noinline]] void absorb_cell_meta(CellMeta& c) noexcept {
     c.flags |= s_ld_read_buf.data.flags;
     if (s_ld_read_buf.data.lost > s_ld_dropped) s_ld_dropped = s_ld_read_buf.data.lost;
     c.state |= BaseKnown | BasePresent;
 }
 
-template <typename Out> void copy_common_meta(const MetaSnapshot& m, Out& out) {
+template <typename Out> void copy_common_meta(const MetaSnapshot& m, Out& out) noexcept {
     out.epoch               = m.epoch;
     out.capabilities        = m.capabilities;
     out.flags               = m.flags;
@@ -593,32 +619,55 @@ template <typename Out> void copy_common_meta(const MetaSnapshot& m, Out& out) {
     out.persistence_pending = m.persistence_pending;
 }
 
-void select_slot(uint16_t slot, const lh::View& v) {
-    if (lh::slot_erased(v)) return;
-    if (!ordinary_physical(v)) {
+template <typename Out>
+bool collect_and_copy_meta_locked(Out& out, const ld::Hour* (&hot_ptrs)[kHotCap], size_t& hot_count,
+                                  bool& include_clean) noexcept {
+    const auto m = collect_meta_and_hot_locked(hot_ptrs, hot_count, include_clean);
+    copy_common_meta(m, out);
+    return m.confirmed && m.dated;
+}
+
+// ok==false on corrupt/unparseable slot; ok==true with kind==Unknown when erased or unknown.
+struct SlotInspect {
+    lh::Kind kind = lh::Kind::Unknown;
+    bool     ok   = false;
+};
+
+[[gnu::noinline]] SlotInspect inspect_slot_view(const lh::View& v, bool track_highest) noexcept {
+    SlotInspect res{};
+    if (lh::slot_erased(v)) {
+        res.ok = true;
+        return res;
+    }
+    if (!ordinary_physical(v)) return res;
+    const auto& head = *v.header;
+    if (track_highest && head.sequence > s_ld_highest) s_ld_highest = head.sequence;
+    res.kind = lh::kind(head);
+    if (res.kind == lh::Kind::Unknown) {
+        res.ok = true;
+        return res;
+    }
+    if (!lh::typed(v, res.kind)) return res;
+    res.ok = (res.kind == lh::Kind::Fence)
+                 ? (lh::decode_fence_into(v.payload, lh::FENCE_BYTES, s_ld_read_buf.fence) &&
+                    s_ld_read_buf.fence.sequence == head.sequence)
+                 : lh::decode_data_into(v.payload, lh::DATA_BYTES, s_ld_read_buf.data);
+    return res;
+}
+
+void select_slot(uint16_t slot, const lh::View& v) noexcept {
+    const auto insp = inspect_slot_view(v, true);
+    if (!insp.ok) {
         scan_error(false);
+        return;
+    }
+    const lh::Kind kind = insp.kind;
+    if (kind == lh::Kind::Unknown) return;
+    if (kind == lh::Kind::Fence) {
+        if (!add_fence(s_ld_read_buf.fence)) scan_error(false);
         return;
     }
     const auto& head = *v.header;
-    if (head.sequence > s_ld_highest) s_ld_highest = head.sequence;
-    const auto kind = lh::kind(head);
-    if (kind == lh::Kind::Unknown) return;
-    if (!lh::typed(v, kind)) {
-        scan_error(false);
-        return;
-    }
-    if (kind == lh::Kind::Fence) {
-        if (!lh::decode_fence_into(v.payload, lh::FENCE_BYTES, s_ld_read_buf.fence) ||
-            s_ld_read_buf.fence.sequence != head.sequence || !add_fence(s_ld_read_buf.fence)) {
-            scan_error(false);
-            return;
-        }
-        return;
-    }
-    if (!lh::decode_data_into(v.payload, lh::DATA_BYTES, s_ld_read_buf.data)) {
-        scan_error(false);
-        return;
-    }
     if (!lh::equal(s_ld_read_buf.data.identity, s_ld_identity)) return;
     if (s_ld_read_buf.data.capabilities != s_ld_caps) {
         scan_error(false, lh::ScopeMismatch);
@@ -657,7 +706,7 @@ void select_slot(uint16_t slot, const lh::View& v) {
     }
 }
 
-void finish_scan_locked() {
+void finish_scan_locked() noexcept {
     if (!current_scan()) return;
     const auto now = esp_timer_get_time(), wall = limit_wall_now();
     if (!clock_ok(now, wall) || wall < s_ld_scan.wall ||
@@ -697,13 +746,11 @@ void finish_scan_locked() {
         if (c.state & BaseKnown) {
             if (h < kHotCap) {
                 if (!has_evidence(s_ld_hot[h].counters)) {
-                    release_hot(c);
-                    reset_cell(c);
+                    drop_cell_and_hot(c);
                     continue;
                 }
                 if (c.revision && (!(c.state & DurableSeen) || (c.state & RefSuperseded))) {
-                    c.revision = 0;
-                    c.set_slot(0);
+                    clear_cell_ref(c);
                     c.state |= Dirty;
                     s_ld_flags |= lh::Loss;
                 }
@@ -719,12 +766,8 @@ void finish_scan_locked() {
                 }
             }
         } else if ((c.state & Occupied) && c.revision <= cutoff) {
-            c.revision = 0;
-            c.set_slot(0);
-            if (h >= kHotCap || !has_evidence(s_ld_hot[h].counters)) {
-                if (h < kHotCap) release_hot(c);
-                reset_cell(c);
-            }
+            clear_cell_ref(c);
+            if (h >= kHotCap || !has_evidence(s_ld_hot[h].counters)) drop_cell_and_hot(c);
         }
     }
     s_ld_scan.reading = true;
@@ -743,7 +786,7 @@ void finish_scan_locked() {
            lh::decode_data_into(v.payload, lh::DATA_BYTES, s_ld_read_buf.data);
 }
 
-void materialize(LimitDeficitReader reader, Slice& slice) {
+[[gnu::noinline]] void replay_cells(LimitDeficitReader reader, Slice& slice, bool rebuild) {
     while (true) {
         uint8_t  index;
         uint16_t slot;
@@ -752,65 +795,99 @@ void materialize(LimitDeficitReader reader, Slice& slice) {
         uint32_t epoch;
         {
             SemGuard lock(s_ld_mutex, 0);
-            if (!lock || !current_scan() || !s_ld_scan.reading || !s_ld_proof) return;
-            if (s_ld_scan.replay == lh::HOURS) {
-                s_ld_scan.active = false;
-                return;
+            if (!lock) return;
+            if (rebuild) {
+                if (!s_ld_clean_dirty || !s_ld_enabled || !s_ld_confirmed || !s_ld_proof ||
+                    s_ld_clock_bad || s_ld_hard)
+                    return;
+                const int64_t wall = expire_and_clock_wall_locked();
+                if (wall < 0 || !s_ld_clean_dirty || esp_timer_get_time() < s_ld_retry) return;
+                if (s_ld_clean_replay == 0) reset_clean_state();
+                if (s_ld_clean_replay == lh::HOURS) {
+                    s_ld_clean_dirty  = false;
+                    s_ld_clean_replay = 0;
+                    return;
+                }
+                index   = s_ld_clean_replay;
+                auto& c = s_ld_cells[index];
+                if (!(c.state & Occupied) || c.hot() < kHotCap || !(c.state & BasePresent) ||
+                    !c.revision || !lh::in_window(int64_t(c.bucket), wall)) {
+                    ++s_ld_clean_replay;
+                    continue;
+                }
+            } else {
+                if (!current_scan() || !s_ld_scan.reading || !s_ld_proof) return;
+                if (s_ld_scan.replay == lh::HOURS) {
+                    s_ld_scan.active = false;
+                    return;
+                }
+                index   = s_ld_scan.replay;
+                auto& c = s_ld_cells[index];
+                if (!(c.state & Occupied) || (c.state & BaseKnown)) {
+                    ++s_ld_scan.replay;
+                    continue;
+                }
+                if (!c.revision) {
+                    c.state |= BaseKnown;
+                    ++s_ld_scan.replay;
+                    continue;
+                }
             }
-            index   = s_ld_scan.replay;
-            auto& c = s_ld_cells[index];
-            if (!(c.state & Occupied) || (c.state & BaseKnown)) {
-                ++s_ld_scan.replay;
-                continue;
-            }
-            if (!c.revision) {
-                c.state |= BaseKnown;
-                ++s_ld_scan.replay;
-                continue;
-            }
-            slot     = c.slot();
-            revision = c.revision;
-            bucket   = int64_t(c.bucket);
-            epoch    = s_ld_epoch;
+            const auto& c = s_ld_cells[index];
+            slot          = c.slot();
+            revision      = c.revision;
+            bucket        = int64_t(c.bucket);
+            epoch         = s_ld_epoch;
         }
         if (!slice.take()) return;
         bool       ok    = false;
         const bool valid = read_data_slot(reader, slot, revision, bucket, ok);
         SemGuard   lock(s_ld_mutex, 0);
         if (!lock) return;
-        expire_locked(esp_timer_get_time(), limit_wall_now());
-        if (!current_scan() || s_ld_epoch != epoch) return;
+        const int64_t wall     = expire_and_clock_wall_locked();
+        const bool    ok_clock = wall >= 0;
+        if (s_ld_epoch != epoch ||
+            (rebuild ? (!s_ld_clean_dirty || !s_ld_enabled || !s_ld_confirmed || !s_ld_proof ||
+                        s_ld_clock_bad || s_ld_hard || !ok_clock)
+                     : !current_scan()))
+            return;
+        auto& replay = rebuild ? s_ld_clean_replay : s_ld_scan.replay;
         if (!valid) {
+            if (rebuild) invalidate_clean();
             scan_error(!ok, lh::LatestFailure);
             return;
         }
         auto& c = s_ld_cells[index];
         if (!(c.state & Occupied) || int64_t(c.bucket) != bucket || c.revision != revision ||
-            c.slot() != slot)
+            c.slot() != slot ||
+            (rebuild && (replay != index || c.hot() < kHotCap || !(c.state & BasePresent))))
             continue;
-        if (!valid_wire_slot_data(bucket, s_ld_scan.wall)) {
+        if (!valid_wire_slot_data(bucket, rebuild ? wall : s_ld_scan.wall) ||
+            (rebuild && revision <= s_ld_current_fence)) {
+            if (rebuild) invalidate_clean();
             scan_error(false, lh::LatestFailure);
             return;
         }
         if (!has_evidence(s_ld_read_buf.data.counters)) {
             absorb_wire_meta(s_ld_read_buf.data);
-            if (c.state & Live) {
-                c.revision = 0;
-                c.set_slot(0);
+            if (!rebuild && (c.state & Live)) {
+                clear_cell_ref(c);
                 c.state |= BaseKnown;
             } else {
                 reset_cell(c);
             }
-            ++s_ld_scan.replay;
+            ++replay;
             continue;
         }
-        if ((c.state & Live) && s_ld_read_buf.data.last >= c.first) {
-            c.state |= Refused;
-            s_ld_flags |= lh::Incomplete | lh::Loss;
-            ++s_ld_scan.replay;
-            continue;
-        }
-        if (c.state & Live) {
+        if (rebuild) {
+            fold_clean_cell(index, s_ld_read_buf.data, true);
+        } else if (c.state & Live) {
+            if (s_ld_read_buf.data.last >= c.first) {
+                c.state |= Refused;
+                s_ld_flags |= lh::Incomplete | lh::Loss;
+                ++replay;
+                continue;
+            }
             ld::merge(s_ld_hot[c.hot()].counters, s_ld_read_buf.data.counters);
             c.first = s_ld_read_buf.data.first;
             absorb_cell_meta(c);
@@ -828,82 +905,16 @@ void materialize(LimitDeficitReader reader, Slice& slice) {
                 fold_clean_cell(index, s_ld_read_buf.data);
             }
         }
-        ++s_ld_scan.replay;
+        ++replay;
     }
 }
 
-void rebuild_clean(LimitDeficitReader reader, Slice& slice) {
-    while (true) {
-        uint8_t  index;
-        uint16_t slot;
-        uint64_t revision;
-        int64_t  bucket;
-        uint32_t epoch;
-        {
-            SemGuard lock(s_ld_mutex, 0);
-            if (!lock || !s_ld_clean_dirty || !s_ld_enabled || !s_ld_confirmed || !s_ld_proof ||
-                s_ld_clock_bad || s_ld_hard)
-                return;
-            const auto now = esp_timer_get_time(), wall = limit_wall_now();
-            expire_locked(now, wall);
-            if (!clock_ok(now, wall) || !s_ld_clean_dirty || now < s_ld_retry) return;
-            if (s_ld_clean_replay == 0) {
-                lh::reset_clean_totals(s_ld_clean_totals);
-                s_ld_clean_hours   = 0;
-                s_ld_clean_flags   = 0;
-                s_ld_clean_dropped = 0;
-            }
-            if (s_ld_clean_replay == lh::HOURS) {
-                s_ld_clean_dirty  = false;
-                s_ld_clean_replay = 0;
-                return;
-            }
-            index   = s_ld_clean_replay;
-            auto& c = s_ld_cells[index];
-            if (!(c.state & Occupied) || c.hot() < kHotCap || !(c.state & BasePresent) ||
-                !c.revision || !lh::in_window(int64_t(c.bucket), wall)) {
-                ++s_ld_clean_replay;
-                continue;
-            }
-            slot     = c.slot();
-            revision = c.revision;
-            bucket   = int64_t(c.bucket);
-            epoch    = s_ld_epoch;
-        }
-        if (!slice.take()) return;
-        bool       ok    = false;
-        const bool valid = read_data_slot(reader, slot, revision, bucket, ok);
-        SemGuard   lock(s_ld_mutex, 0);
-        if (!lock) return;
-        const auto now = esp_timer_get_time(), wall = limit_wall_now();
-        expire_locked(now, wall);
-        if (!s_ld_clean_dirty || !s_ld_enabled || !s_ld_confirmed || !s_ld_proof ||
-            s_ld_clock_bad || s_ld_hard || s_ld_epoch != epoch || !clock_ok(now, wall))
-            return;
-        if (!valid) {
-            invalidate_clean();
-            scan_error(!ok, lh::LatestFailure);
-            return;
-        }
-        auto& c = s_ld_cells[index];
-        if (s_ld_clean_replay != index || !(c.state & Occupied) || c.hot() < kHotCap ||
-            !(c.state & BasePresent) || int64_t(c.bucket) != bucket || c.revision != revision ||
-            c.slot() != slot)
-            continue;
-        if (!valid_wire_slot_data(bucket, wall) || revision <= s_ld_current_fence) {
-            invalidate_clean();
-            scan_error(false, lh::LatestFailure);
-            return;
-        }
-        if (!has_evidence(s_ld_read_buf.data.counters)) {
-            absorb_wire_meta(s_ld_read_buf.data);
-            reset_cell(c);
-            ++s_ld_clean_replay;
-            continue;
-        }
-        fold_clean_cell(index, s_ld_read_buf.data, true);
-        ++s_ld_clean_replay;
-    }
+[[gnu::noinline]] void materialize(LimitDeficitReader reader, Slice& slice) {
+    replay_cells(reader, slice, false);
+}
+
+[[gnu::noinline]] void rebuild_clean(LimitDeficitReader reader, Slice& slice) {
+    replay_cells(reader, slice, true);
 }
 } // namespace ld_detail
 using namespace ld_detail;
@@ -936,7 +947,7 @@ void limit_deficit_start(bool enabled, uint32_t consent) {
     s_ld_read_limit = -1;
 }
 
-[[gnu::noinline]] void retire_and_clear_locked() {
+[[gnu::noinline]] void retire_and_clear_locked() noexcept {
     retire(s_ld_identity, 1);
     clear_cells();
     s_ld_confirmed  = false;
@@ -955,16 +966,19 @@ void limit_deficit_set_diagnostics(bool enabled, uint32_t consent) {
     s_ld_enabled          = enabled;
 }
 
+[[gnu::noinline]] void refresh_confirmed_locked() noexcept {
+    s_ld_confirmed = s_ld_enabled && lh::valid_identity(s_ld_identity) && s_ld_generation &&
+                     !(s_ld_caps & ~ld::ALL_CAPS);
+}
+
 void limit_deficit_set_enabled(bool enabled) {
     SemGuard lock(s_ld_mutex);
     if (!lock) return;
-    const auto now = esp_timer_get_time();
     ld::pause(s_ld_reducer);
-    expire_locked(now, limit_wall_now());
+    expire_now_locked();
     s_ld_enabled    = enabled;
-    s_ld_read_limit = now;
-    s_ld_confirmed  = s_ld_enabled && lh::valid_identity(s_ld_identity) && s_ld_generation &&
-                     !(s_ld_caps & ~ld::ALL_CAPS);
+    s_ld_read_limit = esp_timer_get_time();
+    refresh_confirmed_locked();
 }
 
 void limit_deficit_bind(uint32_t source, uint32_t model, uint32_t schema, uint32_t generation,
@@ -974,11 +988,7 @@ void limit_deficit_bind(uint32_t source, uint32_t model, uint32_t schema, uint32
     const lh::Identity next{source, model, schema, s_ld_identity.consent};
     const bool         changed =
         !lh::equal(next, s_ld_identity) || generation != s_ld_generation || caps != s_ld_caps;
-    if (changed && s_ld_confirmed) {
-        retire(s_ld_identity, 1);
-        clear_cells();
-        s_ld_read_limit = esp_timer_get_time();
-    }
+    if (changed && s_ld_confirmed) retire_and_clear_locked();
     if (!lh::equal(next, s_ld_identity)) {
         s_ld_dropped       = 0;
         s_ld_current_fence = 0;
@@ -986,8 +996,7 @@ void limit_deficit_bind(uint32_t source, uint32_t model, uint32_t schema, uint32
     s_ld_identity   = next;
     s_ld_generation = generation;
     s_ld_caps       = caps;
-    s_ld_confirmed =
-        s_ld_enabled && lh::valid_identity(next) && generation && !(caps & ~ld::ALL_CAPS);
+    refresh_confirmed_locked();
     if (s_ld_confirmed && (!restore || s_ld_clock_bad)) retire(next, s_ld_clock_bad ? 2 : 1);
     if (changed) {
         s_ld_proof = false;
@@ -999,7 +1008,7 @@ void limit_deficit_pause() {
     SemGuard lock(s_ld_mutex);
     if (lock) {
         ld::pause(s_ld_reducer);
-        expire_locked(esp_timer_get_time(), limit_wall_now());
+        expire_now_locked();
     }
 }
 
@@ -1018,13 +1027,13 @@ void limit_deficit_forget() {
 
 void limit_deficit_expire() {
     SemGuard lock(s_ld_mutex);
-    if (lock) expire_locked(esp_timer_get_time(), limit_wall_now());
+    if (lock) expire_now_locked();
 }
 
 void limit_deficit_seal() {
     SemGuard lock(s_ld_mutex);
     if (lock) {
-        expire_locked(esp_timer_get_time(), limit_wall_now());
+        expire_now_locked();
         s_ld_sealed = true;
         ld::pause(s_ld_reducer);
     }
@@ -1063,8 +1072,7 @@ void limit_deficit_record(int64_t sample, const ld::Sample& input) {
         }
         if (c.hot() >= kHotCap) {
             if (c.state & BasePresent) {
-                c.revision = 0;
-                c.set_slot(0);
+                clear_cell_ref(c);
                 c.state &= static_cast<uint8_t>(~BasePresent);
                 invalidate_clean();
                 loss();
@@ -1076,14 +1084,12 @@ void limit_deficit_record(int64_t sample, const ld::Sample& input) {
         if (p.first_offset_us < c.first) c.first = p.first_offset_us;
         if (p.last_offset_us > c.last) c.last = p.last_offset_us;
         if (hot.mutation == UINT32_MAX) {
-            s_ld_hard = true;
-            loss();
+            hard_loss();
             return;
         }
         ++hot.mutation;
         if (!lh::merge_piece(hot.counters, s_ld_work.record.delta, s_ld_work.record.split, i)) {
-            s_ld_hard = true;
-            loss();
+            hard_loss();
             ld::pause(s_ld_reducer);
             return;
         }
@@ -1099,9 +1105,7 @@ LimitDeficitStatus limit_deficit_status() {
     const ld::Hour* hot_ptrs[kHotCap]{};
     size_t          hot_count     = 0;
     bool            include_clean = false;
-    const auto      m             = collect_meta_and_hot_locked(hot_ptrs, hot_count, include_clean);
-    copy_common_meta(m, out);
-    if (!m.confirmed || !m.dated) return out;
+    if (!collect_and_copy_meta_locked(out, hot_ptrs, hot_count, include_clean)) return out;
     uint64_t max_consec_us = include_clean ? s_ld_clean_totals.max_consecutive_deficit_us : 0;
     uint64_t samples       = include_clean ? s_ld_clean_totals.samples : 0;
     uint64_t dur_us[5]{};
@@ -1136,9 +1140,7 @@ void limit_deficit_report(LimitDeficitReport& out) {
     const ld::Hour* hot_ptrs[kHotCap]{};
     size_t          hot_count     = 0;
     bool            include_clean = false;
-    const auto      m             = collect_meta_and_hot_locked(hot_ptrs, hot_count, include_clean);
-    copy_common_meta(m, out);
-    if (!m.confirmed || !m.dated) return;
+    if (!collect_and_copy_meta_locked(out, hot_ptrs, hot_count, include_clean)) return;
     if (include_clean) lh::clean_into_totals(out.counters, s_ld_clean_totals);
     for (size_t i = 0; i < hot_count; ++i) ld::merge(out.counters, *hot_ptrs[i]);
 }
@@ -1155,25 +1157,21 @@ void limit_deficit_payload(logic::LimitDeficitPayloadFields& out) {
     size_t          hot_count     = 0;
     bool            include_clean = false;
     const auto      m             = collect_meta_and_hot_locked(hot_ptrs, hot_count, include_clean);
-    if (!m.confirmed || !m.dated || !include_clean) {
-        lh::CleanTotals empty;
-        lh::reset_clean_totals(empty);
-        logic::limit_deficit_payload_project_cells(out, empty,
-                                                   m.confirmed && m.dated ? hot_ptrs : nullptr,
-                                                   m.confirmed && m.dated ? hot_count : 0, m);
-    } else {
-        logic::limit_deficit_payload_project_cells(out, s_ld_clean_totals, hot_ptrs, hot_count, m);
-    }
+    const bool      ok            = m.confirmed && m.dated;
+    lh::CleanTotals empty;
+    if (!ok || !include_clean) lh::reset_clean_totals(empty);
+    logic::limit_deficit_payload_project_cells(out,
+                                               (ok && include_clean) ? s_ld_clean_totals : empty,
+                                               ok ? hot_ptrs : nullptr, ok ? hot_count : 0, m);
 }
 
 bool limit_deficit_flash_scan_begin() {
     SemGuard lock(s_ld_mutex, 0);
     if (!lock) return false;
-    const auto now = esp_timer_get_time(), wall = limit_wall_now();
-    expire_locked(now, wall);
-    if (!clock_ok(now, wall) || !s_ld_enabled || !s_ld_confirmed ||
+    const int64_t wall = expire_and_clock_wall_locked();
+    if (wall < 0 || !s_ld_enabled || !s_ld_confirmed ||
         !(s_ld_caps & (ld::ALL_LIMITERS | ld::CAP_DEFICIT)) || s_ld_proof || s_ld_clock_bad ||
-        s_ld_hard || wall < 0 || now < s_ld_retry || pending_fence(s_ld_identity))
+        s_ld_hard || esp_timer_get_time() < s_ld_retry || pending_fence(s_ld_identity))
         return false;
     if (current_scan()) return true;
     lh::zero_object(s_ld_scan);
@@ -1186,8 +1184,7 @@ bool limit_deficit_flash_scan_begin() {
     for (auto& c : s_ld_cells) {
         c.state &= static_cast<uint8_t>(~(DurableSeen | RefSuperseded));
         if (!(c.state & BaseKnown)) {
-            c.revision = 0;
-            c.set_slot(0);
+            clear_cell_ref(c);
             c.state &= static_cast<uint8_t>(~Refused);
         }
     }
@@ -1212,31 +1209,26 @@ void limit_deficit_flash_scan_finish() {
 
 void limit_deficit_flash_index_invalidate() {
     SemGuard lock(s_ld_mutex);
-    if (!lock) return;
-    invalidate();
-    s_ld_retry = 0;
+    if (lock) invalidate_retry();
 }
 
 void limit_deficit_flash_sector_erased(uint16_t first) {
     SemGuard lock(s_ld_mutex);
     if (!lock) return;
-    invalidate();
-    s_ld_retry             = 0;
+    invalidate_retry();
     constexpr uint16_t per = logic::HISTORY_FLASH_ERASE_BYTES / logic::HISTORY_JOURNAL_SLOT_BYTES;
     if (first >= logic::HISTORY_JOURNAL_SLOT_COUNT || first % per) return;
     for (auto& c : s_ld_cells) {
         if (c.revision && c.slot() >= first && c.slot() < first + per) {
             const uint8_t h = c.hot();
             if (h < kHotCap) {
-                c.revision = 0;
-                c.set_slot(0);
+                clear_cell_ref(c);
                 c.state &= static_cast<uint8_t>(~DurableSeen);
                 if ((c.state & BaseKnown) && has_evidence(s_ld_hot[h].counters))
                     c.state |= Dirty;
-                else if (!has_evidence(s_ld_hot[h].counters)) {
-                    release_hot(c);
-                    reset_cell(c);
-                } else
+                else if (!has_evidence(s_ld_hot[h].counters))
+                    drop_cell_and_hot(c);
+                else
                     s_ld_flags |= lh::LatestFailure | lh::Loss;
             } else {
                 const bool was_clean = (c.state & BasePresent) != 0;
@@ -1256,7 +1248,7 @@ void limit_deficit_flash_service(LimitDeficitReader reader, size_t budget) {
     {
         SemGuard lock(s_ld_mutex, 0);
         if (!lock) return;
-        expire_locked(esp_timer_get_time(), limit_wall_now());
+        expire_now_locked();
         settle_claim_locked();
     }
     if (!budget) return;
@@ -1294,85 +1286,82 @@ bool limit_deficit_flash_next(LimitDeficitReader, uint64_t sequence, LimitDefici
             clear_claim_locked();
             return false;
         }
-        if (s_ld_outstanding && !s_ld_deferred) return false;
-        if (s_ld_piece.sequence != sequence) return false;
+        if ((s_ld_outstanding && !s_ld_deferred) || s_ld_piece.sequence != sequence) return false;
         if (s_ld_piece.kind == lh::Kind::Data && (!s_ld_proof || pending_fence(s_ld_identity)))
             return false;
-        s_ld_deferred    = false;
-        s_ld_outstanding = true;
-        std::memcpy(payload, s_ld_wire, s_ld_piece.bytes);
-        out = s_ld_piece;
-        return true;
+        goto emit_claimed;
     }
     lh::zero_object(s_ld_piece);
-    s_ld_piece.sequence    = sequence;
-    s_ld_piece.epoch       = s_ld_epoch;
-    s_ld_piece.remaining   = 1;
-    Retirement* retirement = nullptr;
-    for (auto& r : s_ld_retire)
-        if (r.token) {
-            retirement = &r;
-            break;
-        }
-    bool encoded = false;
-    if (retirement) {
-        lh::zero_object(s_ld_work.write_fence);
-        s_ld_work.write_fence.identity = retirement->identity;
-        s_ld_work.write_fence.reason   = retirement->reason;
-        s_ld_work.write_fence.sequence = sequence;
-        lh::zero_object(s_ld_claim_meta);
-        s_ld_claim_meta.identity = retirement->identity;
-        s_ld_claim_meta.reason   = retirement->reason;
-        s_ld_piece.kind          = lh::Kind::Fence;
-        s_ld_piece.bytes         = lh::FENCE_BYTES;
-        s_ld_piece.token         = retirement->token;
-        s_ld_piece.bucket        = wall / lh::HOUR_US;
-        encoded = lh::encode_fence(s_ld_work.write_fence, s_ld_wire, lh::FENCE_BYTES);
-    } else {
-        if (!clock_ok(now, wall) || !s_ld_proof || !s_ld_enabled || !s_ld_confirmed ||
-            s_ld_clock_bad || s_ld_hard || pending_fence(s_ld_identity))
-            return false;
-        CellMeta* chosen = nullptr;
-        for (auto& c : s_ld_cells) {
-            const uint8_t h = c.hot();
-            if ((c.state & (Occupied | Dirty | BaseKnown)) == (Occupied | Dirty | BaseKnown) &&
-                !(c.state & Refused) && h < kHotCap && has_evidence(s_ld_hot[h].counters) &&
-                lh::in_window(int64_t(c.bucket), wall) &&
-                lh::end_not_future(int64_t(c.bucket), c.last, wall) &&
-                (int64_t(c.bucket) < wall / lh::HOUR_US || s_ld_sealed) &&
-                (!chosen || c.bucket < chosen->bucket)) {
-                chosen = &c;
+    s_ld_piece.sequence  = sequence;
+    s_ld_piece.epoch     = s_ld_epoch;
+    s_ld_piece.remaining = 1;
+    lh::zero_object(s_ld_claim_meta);
+    {
+        Retirement* retirement = nullptr;
+        for (auto& r : s_ld_retire)
+            if (r.token) {
+                retirement = &r;
+                break;
             }
+        bool encoded = false;
+        if (retirement) {
+            lh::zero_object(s_ld_work.write_fence);
+            s_ld_work.write_fence.identity = retirement->identity;
+            s_ld_work.write_fence.reason   = retirement->reason;
+            s_ld_work.write_fence.sequence = sequence;
+            s_ld_claim_meta.identity       = retirement->identity;
+            s_ld_claim_meta.reason         = retirement->reason;
+            s_ld_piece.kind                = lh::Kind::Fence;
+            s_ld_piece.bytes               = lh::FENCE_BYTES;
+            s_ld_piece.token               = retirement->token;
+            s_ld_piece.bucket              = wall / lh::HOUR_US;
+            encoded = lh::encode_fence(s_ld_work.write_fence, s_ld_wire, lh::FENCE_BYTES);
+        } else {
+            if (!clock_ok(now, wall) || !s_ld_proof || !s_ld_enabled || !s_ld_confirmed ||
+                s_ld_clock_bad || s_ld_hard || pending_fence(s_ld_identity))
+                return false;
+            const int64_t hour_now = wall / lh::HOUR_US;
+            CellMeta*     chosen   = nullptr;
+            for (auto& c : s_ld_cells) {
+                const uint8_t h = c.hot();
+                if ((c.state & (Occupied | Dirty | BaseKnown)) == (Occupied | Dirty | BaseKnown) &&
+                    !(c.state & Refused) && h < kHotCap && has_evidence(s_ld_hot[h].counters) &&
+                    lh::in_window(int64_t(c.bucket), wall) &&
+                    lh::end_not_future(int64_t(c.bucket), c.last, wall) &&
+                    (int64_t(c.bucket) < hour_now || s_ld_sealed) &&
+                    (!chosen || c.bucket < chosen->bucket)) {
+                    chosen = &c;
+                }
+            }
+            if (!chosen) return false;
+            const auto& hot = s_ld_hot[chosen->hot()];
+            lh::zero_object(s_ld_work.write);
+            s_ld_work.write.identity     = s_ld_identity;
+            s_ld_work.write.capabilities = s_ld_caps;
+            s_ld_work.write.first        = chosen->first;
+            s_ld_work.write.last         = chosen->last;
+            s_ld_work.write.counters     = hot.counters;
+            s_ld_work.write.flags        = chosen->flags | lh::WirePartial;
+            s_ld_work.write.lost         = s_ld_dropped;
+            if (s_ld_work.write.lost) s_ld_work.write.flags |= lh::WireLoss;
+            s_ld_claim_meta.identity     = s_ld_identity;
+            s_ld_claim_meta.capabilities = s_ld_caps;
+            s_ld_claim_meta.flags        = s_ld_work.write.flags;
+            s_ld_claim_meta.lost         = s_ld_work.write.lost;
+            s_ld_piece.kind              = lh::Kind::Data;
+            s_ld_piece.bytes             = lh::DATA_BYTES;
+            s_ld_piece.bucket            = int64_t(chosen->bucket);
+            s_ld_piece.token             = token();
+            if (!s_ld_piece.token) return false;
+            s_ld_claim_mutation = hot.mutation;
+            encoded             = lh::encode_data(s_ld_work.write, s_ld_wire, lh::DATA_BYTES);
         }
-        if (!chosen) return false;
-        const auto& hot = s_ld_hot[chosen->hot()];
-        lh::zero_object(s_ld_work.write);
-        s_ld_work.write.identity     = s_ld_identity;
-        s_ld_work.write.capabilities = s_ld_caps;
-        s_ld_work.write.first        = chosen->first;
-        s_ld_work.write.last         = chosen->last;
-        s_ld_work.write.counters     = hot.counters;
-        s_ld_work.write.flags        = chosen->flags | lh::WirePartial;
-        s_ld_work.write.lost         = s_ld_dropped;
-        if (s_ld_work.write.lost) s_ld_work.write.flags |= lh::WirePartial | lh::WireLoss;
-        lh::zero_object(s_ld_claim_meta);
-        s_ld_claim_meta.identity     = s_ld_identity;
-        s_ld_claim_meta.capabilities = s_ld_caps;
-        s_ld_claim_meta.flags        = s_ld_work.write.flags;
-        s_ld_claim_meta.lost         = s_ld_work.write.lost;
-        s_ld_piece.kind              = lh::Kind::Data;
-        s_ld_piece.bytes             = lh::DATA_BYTES;
-        s_ld_piece.bucket            = int64_t(chosen->bucket);
-        s_ld_piece.token             = token();
-        if (!s_ld_piece.token) return false;
-        s_ld_claim_mutation = hot.mutation;
-        encoded             = lh::encode_data(s_ld_work.write, s_ld_wire, lh::DATA_BYTES);
+        if (!encoded) {
+            hard_loss();
+            return false;
+        }
     }
-    if (!encoded) {
-        s_ld_hard = true;
-        loss();
-        return false;
-    }
+emit_claimed:
     s_ld_claim = s_ld_outstanding = true;
     s_ld_deferred                 = false;
     std::memcpy(payload, s_ld_wire, s_ld_piece.bytes);
@@ -1393,8 +1382,7 @@ void limit_deficit_flash_failed(const LimitDeficitFlashPiece& p) {
     if (lock && piece_same(p)) {
         clear_claim_locked();
         loss();
-        invalidate();
-        s_ld_retry = 0;
+        invalidate_retry();
     }
 }
 
@@ -1421,8 +1409,7 @@ void limit_deficit_flash_appended(const LimitDeficitFlashPiece& p, uint16_t slot
     known_append();
     if (!claim_current()) {
         if (p.kind == lh::Kind::Data) retire(s_ld_claim_meta.identity, 1);
-        invalidate();
-        s_ld_retry = 0;
+        invalidate_retry();
         clear_claim_locked();
         return;
     }
@@ -1431,10 +1418,7 @@ void limit_deficit_flash_appended(const LimitDeficitFlashPiece& p, uint16_t slot
         s_ld_work.write_fence.identity = s_ld_claim_meta.identity;
         s_ld_work.write_fence.reason   = s_ld_claim_meta.reason;
         std::memset(s_ld_work.write_fence.pad, 0, sizeof(s_ld_work.write_fence.pad));
-        if (!add_fence(s_ld_work.write_fence)) {
-            s_ld_hard = true;
-            loss();
-        }
+        if (!add_fence(s_ld_work.write_fence)) hard_loss();
         for (auto& r : s_ld_retire)
             if (r.token == p.token) lh::zero_object(r);
         if (lh::equal(s_ld_work.write_fence.identity, s_ld_identity)) {
@@ -1446,12 +1430,10 @@ void limit_deficit_flash_appended(const LimitDeficitFlashPiece& p, uint16_t slot
                 ld::pause(s_ld_reducer);
             }
         }
-        if (!s_ld_proof) {
-            invalidate();
-            s_ld_retry = 0;
-        }
+        if (!s_ld_proof) invalidate_retry();
     } else {
-        auto& c = s_ld_cells[size_t(p.bucket % lh::HOURS)];
+        const size_t idx = static_cast<size_t>(p.bucket % lh::HOURS);
+        auto&        c   = s_ld_cells[idx];
         if ((c.state & Occupied) && int64_t(c.bucket) == p.bucket) {
             c.revision = p.sequence;
             c.set_slot(slot);
@@ -1460,15 +1442,14 @@ void limit_deficit_flash_appended(const LimitDeficitFlashPiece& p, uint16_t slot
             if (h < kHotCap && s_ld_hot[h].mutation == s_ld_claim_mutation) {
                 c.state        = static_cast<uint8_t>((c.state & ~Dirty) | BasePresent);
                 const auto now = esp_timer_get_time(), wall = limit_wall_now();
-                if (s_ld_sample >= 0 && now > s_ld_sample && now - s_ld_sample > ld::MAX_GAP_US)
-                    ld::pause(s_ld_reducer);
+                pause_if_stale(now);
                 const bool reducer_past =
                     s_ld_sealed || !s_ld_reducer.active ||
                     (s_ld_reducer.previous_us >= 0 &&
                      int64_t(c.bucket) < (s_ld_reducer.previous_us + s_ld_offset) / lh::HOUR_US);
                 if (s_ld_sealed ||
                     (wall >= 0 && int64_t(c.bucket) < wall / lh::HOUR_US && reducer_past))
-                    demote_to_clean_locked(static_cast<size_t>(p.bucket % lh::HOURS));
+                    demote_to_clean_locked(idx);
             }
         }
     }
@@ -1488,9 +1469,8 @@ LimitDeficitErasePermission limit_deficit_flash_erase_permission(LimitDeficitRea
         {
             SemGuard lock(s_ld_mutex, 0);
             if (!lock) return LimitDeficitErasePermission::Pending;
-            const auto now = esp_timer_get_time(), wall = limit_wall_now();
-            expire_locked(now, wall);
-            const bool synced_clock = clock_ok(now, wall);
+            const int64_t wall         = expire_and_clock_wall_locked();
+            const bool    synced_clock = wall >= 0;
             for (const auto& c : s_ld_cells)
                 if ((c.state & Occupied) && c.hot() >= kHotCap && (c.state & BasePresent) &&
                     c.revision && c.slot() >= first && c.slot() < first + per &&
@@ -1519,50 +1499,40 @@ LimitDeficitErasePermission limit_deficit_flash_erase_permission(LimitDeficitRea
         if (!lock || s_ld_epoch != epoch || s_ld_physical != mutation)
             return LimitDeficitErasePermission::Pending;
         bool protect = !ok;
-        if (ok && !lh::slot_erased(v)) {
-            if (!ordinary_physical(v))
+        if (ok) {
+            const auto insp = inspect_slot_view(v, false);
+            if (!insp.ok) {
                 protect = true;
-            else {
-                const auto kind = lh::kind(*v.header);
-                if (kind != lh::Kind::Unknown && !lh::typed(v, kind)) protect = true;
-                if (kind == lh::Kind::Data &&
-                    !lh::decode_data_into(v.payload, lh::DATA_BYTES, s_ld_read_buf.data))
-                    protect = true;
-                if (kind == lh::Kind::Fence) {
-                    if (!lh::decode_fence_into(v.payload, lh::FENCE_BYTES, s_ld_read_buf.fence) ||
-                        s_ld_read_buf.fence.sequence != v.header->sequence)
-                        protect = true;
-                    else if (s_ld_erase.phase == 1 &&
-                             s_ld_read_buf.fence.sequence > s_ld_erase.cutoff)
-                        s_ld_erase.cutoff = s_ld_read_buf.fence.sequence;
-                }
-                if (s_ld_erase.phase == 2 && kind == lh::Kind::Data &&
+            } else {
+                if (insp.kind == lh::Kind::Fence && s_ld_erase.phase == 1 &&
+                    s_ld_read_buf.fence.sequence > s_ld_erase.cutoff)
+                    s_ld_erase.cutoff = s_ld_read_buf.fence.sequence;
+                if (s_ld_erase.phase == 2 && insp.kind == lh::Kind::Data &&
                     v.header->sequence <= s_ld_erase.cutoff)
                     protect = true;
             }
         }
-        if (protect) {
+        bool done = false;
+        if (!protect) {
+            ++s_ld_erase.next;
+            if (s_ld_erase.phase == 1 && s_ld_erase.next == first + per) {
+                if (!s_ld_erase.cutoff)
+                    done = true;
+                else {
+                    s_ld_erase.phase = 2;
+                    s_ld_erase.next  = 0;
+                }
+            }
+            if (s_ld_erase.phase == 2) {
+                if (s_ld_erase.next == first) s_ld_erase.next = static_cast<uint16_t>(first + per);
+                if (s_ld_erase.next == logic::HISTORY_JOURNAL_SLOT_COUNT) done = true;
+            }
+        }
+        if (protect || done) {
             s_ld_erase.phase  = 3;
-            s_ld_erase.result = LimitDeficitErasePermission::Protected;
+            s_ld_erase.result = protect ? LimitDeficitErasePermission::Protected
+                                        : LimitDeficitErasePermission::Allowed;
             return s_ld_erase.result;
-        }
-        ++s_ld_erase.next;
-        if (s_ld_erase.phase == 1 && s_ld_erase.next == first + per) {
-            if (!s_ld_erase.cutoff) {
-                s_ld_erase.phase  = 3;
-                s_ld_erase.result = LimitDeficitErasePermission::Allowed;
-                return s_ld_erase.result;
-            }
-            s_ld_erase.phase = 2;
-            s_ld_erase.next  = 0;
-        }
-        if (s_ld_erase.phase == 2) {
-            if (s_ld_erase.next == first) s_ld_erase.next = static_cast<uint16_t>(first + per);
-            if (s_ld_erase.next == logic::HISTORY_JOURNAL_SLOT_COUNT) {
-                s_ld_erase.phase  = 3;
-                s_ld_erase.result = LimitDeficitErasePermission::Allowed;
-                return s_ld_erase.result;
-            }
         }
     }
 }
