@@ -2254,6 +2254,12 @@ static void append_modbus_values_array(JsonOut& j, const std::vector<CachedValue
             j += "null"; // fail closed: never repair a broken numeric contract by quoting it
         append_status_opt_quoted(j, ",\"unit\":", true, v[i].unit);
         append_status_opt_uint(j, ",\"off\":", true, v[i].off);
+        if (reg) {
+            const char* space = reg->space == MbFunc::ReadHolding ? "holding"
+                                : reg->space == MbFunc::ReadInput ? "input"
+                                                                  : nullptr;
+            if (space) append_status_opt_quoted(j, ",\"space\":", true, space);
+        }
         if (reg && def::homehub_is_binary(*reg)) j += ",\"binary\":true";
         if (reg && def::homehub_definition_is_altherma4(v[i].modbus_definition))
             j += ",\"profile\":\"altherma4\"";
