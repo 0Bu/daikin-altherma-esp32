@@ -949,7 +949,7 @@ static void mb_poll_once() {
             s_cache.clear();
             s_cache_generation        = 0;
             s_cache_target_generation = 0;
-            s_cache_commit_ms         = 0;
+            s_cache_commit_ms         = -1;
             s_mb_cache_revision.fetch_add(1, std::memory_order_release);
         }
         {

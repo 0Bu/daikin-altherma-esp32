@@ -279,13 +279,13 @@ bool wifi_link_up() { return s_wifi_connected.load(); }
 // state (provisioning_start_ap() re-runs esp_wifi_init(), which aborts if WiFi is still up). Only
 // reached on a first-boot connect failure. Handlers are unregistered FIRST so the disconnect that
 // esp_wifi_stop() raises can't re-enter on_wifi() and fire another esp_wifi_connect().
-static void wifi_stop_sta() {
+static void wifi_stop_sta(bool stop_radio = true) {
     if (s_h_wifi) { esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, s_h_wifi); s_h_wifi = nullptr; }
     if (s_h_ip) {
         esp_event_handler_instance_unregister(IP_EVENT, ESP_EVENT_ANY_ID, s_h_ip);
         s_h_ip = nullptr;
     }
-    esp_wifi_stop();
+    if (stop_radio) esp_wifi_stop();
     esp_wifi_deinit();
     s_sta_running = false;
     s_wifi_connected = false;
@@ -319,8 +319,30 @@ static __attribute__((noinline)) bool wifi_init_sta_driver(bool& rollback_pendin
     // silently duplicate SSID/password in its own NVS namespace and let them survive our factory
     // reset. Select RAM before the first set_config; config_load supplies them again every boot.
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-    esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, nullptr, &s_h_wifi);
-    esp_event_handler_instance_register(IP_EVENT, ESP_EVENT_ANY_ID, on_wifi, nullptr, &s_h_ip);
+    const auto fail_reg = [&](const char* event_name, esp_err_t err) {
+        ESP_LOGE(TAG, "%s handler registration failed (%s); STA unavailable, starting setup portal",
+                 event_name, esp_err_to_name(err));
+        diag_printf("wifi: %s handler registration failed (%s) — starting setup portal\n",
+                    event_name, esp_err_to_name(err));
+        // Local driver/handler registration failure is not a credential trial failure; keep any
+        // pending rollback intact for the next real STA boot rather than rolling back or looping.
+        rollback_pending   = false;
+        s_rollback_pending = false;
+        wifi_stop_sta(false);
+        return false;
+    };
+    const esp_err_t wifi_reg_err = esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+                                                                       on_wifi, nullptr, &s_h_wifi);
+    if (wifi_reg_err != ESP_OK) {
+        s_h_wifi = nullptr;
+        return fail_reg("WIFI_EVENT", wifi_reg_err);
+    }
+    const esp_err_t ip_reg_err =
+        esp_event_handler_instance_register(IP_EVENT, ESP_EVENT_ANY_ID, on_wifi, nullptr, &s_h_ip);
+    if (ip_reg_err != ESP_OK) {
+        s_h_ip = nullptr;
+        return fail_reg("IP_EVENT", ip_reg_err);
+    }
 
     wifi_config_t wc = {};
     with_config([&](const Config& c) {
@@ -558,7 +580,8 @@ WifiInfo wifi_info() {
         // null and a concurrent read faults (LoadProhibited). See s_wifi_connected.
         wifi_ap_record_t ap;
         if (s_wifi_connected && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
-            info.rssi = ap.rssi;
+            info.ap_valid = true;
+            info.rssi     = ap.rssi;
             memcpy(info.bssid, ap.bssid, 6);
             const char* std_ = ap.phy_11ax ? "Wi-Fi 6"
                              : ap.phy_11ac ? "Wi-Fi 5"

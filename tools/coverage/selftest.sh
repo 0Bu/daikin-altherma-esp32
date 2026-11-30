@@ -100,6 +100,33 @@ check_status "a new hosted image cannot fall back to the old runner profile" 0 "
 
 coverage_branch_profile gcc 13 true Linux '' >/dev/null 2>&1
 check_status "a hosted runner without an image identity fails closed" 2 "$?"
+
+profile="$(coverage_branch_profile gcc 13 false Linux ubuntu24 aarch64)"
+[ "$profile" = gcc-13-linux-ubuntu24-aarch64 ]
+check_status "a local Linux compiler binds aarch64 architecture" 0 "$?"
+
+profile="$(coverage_branch_profile gcc 13 false Linux ubuntu24 arm64)"
+[ "$profile" = gcc-13-linux-ubuntu24-aarch64 ]
+check_status "a local Linux compiler normalizes arm64 to aarch64" 0 "$?"
+
+profile="$(coverage_branch_profile gcc 15 false Linux ubuntu26 x86_64)"
+[ "$profile" = gcc-15-linux-ubuntu26-x86_64 ]
+check_status "a local Linux compiler binds x86_64 architecture" 0 "$?"
+
+profile="$(coverage_branch_profile gcc 15 false Linux ubuntu26 amd64)"
+[ "$profile" = gcc-15-linux-ubuntu26-x86_64 ]
+check_status "a local Linux compiler normalizes amd64 to x86_64" 0 "$?"
+
+profile="$(coverage_branch_profile clang 17 false Darwin '' arm64)"
+[ "$profile" = clang-17-darwin ]
+check_status "a Darwin compiler keeps clang-17-darwin unchanged when arch is passed" 0 "$?"
+
+profile="$(coverage_branch_profile gcc 15 true Linux ubuntu26 x86_64)"
+[ "$profile" = gcc-15-github-linux-ubuntu26 ]
+check_status "a hosted runner keeps gcc-15-github-linux-ubuntu26 unchanged when arch is passed" 0 "$?"
+
+coverage_branch_profile gcc 13 false Linux ubuntu24 riscv64 >/dev/null 2>&1
+check_status "an unrecognized CPU architecture fails closed" 2 "$?"
 set -e
 
 run_report() {

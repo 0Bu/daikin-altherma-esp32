@@ -8,7 +8,7 @@ const source = fs.readFileSync("main/www/js/app_state.js", "utf8");
 const PRIVATE = "PRIVATE-IDENTITY-'\\n\"ü";
 const PRIVATE_URL = "https://private.invalid/house/person/token/manifest.json";
 
-function harness({ configured = true, failure = "", secure = true, log = "raw 0xA1 32B 01 02\nota: downloading <redacted> (1.2.3 -> 1.2.4, dev channel)\n" } = {}) {
+function harness({ configured = true, failure = "", secure = true, extraStatus = null, log = "raw 0xA1 32B 01 02\nota: downloading <redacted> (1.2.3 -> 1.2.4, dev channel)\n" } = {}) {
   const state = { calls: [], copies: [], downloads: [], opens: [], selected: null };
   const elements = new Map();
   function element(tag) {
@@ -37,8 +37,10 @@ function harness({ configured = true, failure = "", secure = true, log = "raw 0x
     mqtt: { broker: configured ? PRIVATE : "" },
     circulation_source: { name: configured ? PRIVATE : "", topic: configured ? PRIVATE : "" },
     ntp: { server: configured ? PRIVATE : "" }, syslog: { host: configured ? PRIVATE : "" },
+    ...(extraStatus || {}),
   };
   const redact = node => typeof node === "string" ? (node ? "<redacted>" : "")
+    : Array.isArray(node) ? node.map(redact)
     : Object.fromEntries(Object.entries(node).map(([k, v]) => [k, redact(v)]));
   const fetch = async url => {
     state.calls.push(url);
@@ -129,5 +131,17 @@ for (const log of ["[... truncated ...]\n[ 2] raw 0xA1 32B 01 02\n", "[ 3] error
   assert.ok(report.text.includes(log.trim()));
   await h.api.copyDiagnostics();
   assert.ok(h.state.copies.at(-1).includes(log.trim()));
+}
+
+// Redacted fields nested inside arrays must still appear in the summary line, index-free and once.
+{
+  const h = harness({ extraStatus: { peers: [{ label: PRIVATE }, { label: PRIVATE }], tags: [PRIVATE, PRIVATE] } });
+  const report = await h.api.collectBugReport();
+  assertPrivateAbsent(report.text);
+  const redactedLine = report.text.split("\n").find(line => line.startsWith("redacted: "));
+  assert.ok(redactedLine, "bug report must list redacted paths");
+  const paths = redactedLine.slice("redacted: ".length).split(", ");
+  assert.equal(paths.filter(p => p === "peers.label").length, 1, "array object path listed once without index");
+  assert.equal(paths.filter(p => p === "tags").length, 1, "primitive array path listed once without index");
 }
 console.log("public report privacy: actual crash, report, display, clipboard and download producers passed");

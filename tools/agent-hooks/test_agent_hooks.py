@@ -487,6 +487,37 @@ class AgentHookFastTests(unittest.TestCase):
                 data = json.loads(fake_out.getvalue().strip())
                 self.assertEqual(data["decision"], "allow")
 
+    def test_pr_gates_fails_closed_on_malformed_or_empty_payload(self):
+        bad_inputs = ["", "   \n", "{not-json", "[]", '"str"', "123", "null"]
+        for raw in bad_inputs:
+            for is_antigravity in (True, False):
+                with self.subTest(raw=raw, is_antigravity=is_antigravity), \
+                        patch.object(agent_hook, "_CURRENT_IS_ANTIGRAVITY", is_antigravity), \
+                        patch("sys.stdin", io.StringIO(raw)), \
+                        patch("sys.stdout", new_callable=io.StringIO) as fake_out, \
+                        patch("sys.stderr", new_callable=io.StringIO) as fake_err:
+                    rc = agent_hook.run_pr_gates(unittest.mock.MagicMock())
+                    self.assertEqual(rc, 2)
+                    if is_antigravity:
+                        data = json.loads(fake_out.getvalue().strip())
+                        self.assertEqual(data["decision"], "deny")
+                        self.assertTrue(data["reason"])
+                        self.assertEqual(fake_err.getvalue(), "")
+                    else:
+                        self.assertEqual(fake_out.getvalue(), "")
+                        self.assertTrue(fake_err.getvalue().strip())
+            with self.subTest(cli_raw=raw):
+                proc = subprocess.run(
+                    [sys.executable, str(ROOT / "tools/agent-hooks/agent_hook.py"), "pr-gates"],
+                    input=raw,
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.assertEqual(proc.returncode, 2)
+                self.assertNotIn("NameError", proc.stderr)
+                self.assertTrue(proc.stderr.strip())
+
     def test_native_review_source_reads_are_allowed_without_running_commands(self):
         commands = [
             "rg -n 'credential|wrapper' scripts/gh-with-git-credentials.sh",

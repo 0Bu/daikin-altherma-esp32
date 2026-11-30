@@ -1698,6 +1698,7 @@ void outgoing_heartbeat() {
     adapter::hp.rx_fail_total   = 4;
     adapter::hp.ou_freshness    = daik::logic::OuFreshness::HeldOver;
     adapter::wifi.connected     = true;
+    adapter::wifi.ap_valid      = true;
     adapter::wifi.rssi          = -47;
     const uint8_t device_mac[6] = {0x02, 0, 0, 0, 0, 1};
     const uint8_t ap_mac[6]     = {0x02, 0, 0, 0, 0, 2};

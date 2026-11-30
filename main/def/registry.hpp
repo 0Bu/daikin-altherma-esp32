@@ -1,6 +1,6 @@
 #pragma once
-// Value-definition profile registry: maps a profile id (chosen in the web UI from the model
-// dropdown) to its embedded ValueDef table. The GENERATED per-model profiles below come from
+// Value-definition profile registry: maps a profile id (auto-detected or selected via API) to
+// its embedded ValueDef table. The GENERATED per-model profiles below come from
 // the X10A value definitions (see docs/REGISTERS.md); `generic` and `altherma3_r_erga` are
 // hand-written (the latter is the host-test fixture).
 #include <cstddef>

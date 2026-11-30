@@ -778,7 +778,7 @@ Catalog ids and source eligibility are in `main/logic/history.hpp` and `homehub_
 | `GET /coredump` | Raw octet-stream current-build dump; 404 if absent or only proven-foreign residue. Private memory; decode against matching ELF. |
 | `POST /coredump/clear` | Erases only the dump; keeps the reset/crash record. |
 | `POST /crash/dismiss` | Erases dump and dismisses this boot's cached crash report; MQTT summary clears on the next heartbeat. A current-dump erase failure is 500 and does not dismiss. |
-| `POST /detect` | Invalidates RAM fingerprint/profile and re-runs detection on the next poll cycle; no reboot. |
+| `POST /detect` | Invalidates RAM fingerprint/profile, re-runs detection on the next poll cycle, and restarts the current X10A diagnosis window (`checkup_reset()`), state durations (`dwell_reset()`), and X10A trend lineage (`history_reset()`); no reboot. |
 | `POST /discover_homehub` | Bounded `_http._tcp` browse; `{ok:true,host}` or 404. No persistence/task reconfiguration until a separate Save. |
 
 For `/hp/query`, `reg` is required in 0–255; `offset` is 0–31 (default 0), `size` is 1 or 2
@@ -808,7 +808,9 @@ replaced automatically: an unusable one is kept and reported in `/diag` with siz
 `sys.config_unreadable:true` and a persistent dashboard/Settings warning expose this condition;
 the field is absent otherwise. A compatible newer build may recover valid stored data, but damaged
 or unreadable bytes are not guaranteed recoverable. Only a successful explicit service-settings
-save replaces the kept `cfg`; `/set_hp` writes only `link`. Until then initial HomeHub search is skipped and
+save replaces the kept `cfg`; an X10A-only `POST /set_hp` writes only `link`, whereas a
+`POST /set_hp` request carrying HomeHub fields is a service save (`config_save`) that writes `cfg`
+and replaces any kept unreadable `cfg`. Until then initial HomeHub search is skipped and
 WiFi rollback bookkeeping is not persisted; a pending rollback restore opens the setup portal.
 HTTP owns ordinary writes; initial HomeHub discovery may write before HTTP starts. The physical
 X10A link has its separate atomic `link` blob and revision-checked detection writer. A whole-struct

@@ -146,7 +146,7 @@ inline constexpr uint8_t DWELL_F_EXACT = 0x02;  // the transition INTO the curre
 inline constexpr uint8_t DWELL_F_STALE = 0x04;  // unread past DWELL_MAX_GAP_S — claims nothing
 inline constexpr uint8_t DWELL_F_GAP   = 0x08;  // an unread sample, even below one whole second
 
-// Field order is chosen for SIZE, not for reading order: 64 of these sit in .noinit and a slip that
+// Field order is chosen for SIZE, not for reading order: 72 of these sit in .noinit and a slip that
 // pads each one costs the whole table. 4+4+2+2+1+1+1+1 packs to exactly 16 with no hole.
 struct DwellSlot {
     uint32_t since_s = 0;   // seconds the current state has stood, as far as this board can tell

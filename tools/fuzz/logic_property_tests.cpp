@@ -337,13 +337,25 @@ void exercise_mqtt_uri(const std::string& input) {
 void test_mqtt_uri_properties() {
     g_target                             = "mqtt-uri";
     const std::vector<std::string> seeds = {
-        "broker",         "broker:1883",      "mqtt://broker:1883",
-        "mqtts://broker", "ws://broker/mqtt", "wss://broker:8084/mqtt",
-        "mqtt://[::1]",   "mqtt://:1883",     "mqtt://broker:65536",
-        "scheme-only://", "mqtt://broker:-1", std::string(256, '9'),
+        "broker",
+        "broker:1883",
+        "mqtt://broker:1883",
+        "mqtts://broker",
+        "ws://broker/mqtt",
+        "wss://broker:8084/mqtt",
+        "mqtt://[::1]",
+        "mqtt://:1883",
+        "mqtt://broker:65536",
+        "scheme-only://",
+        "mqtt://broker:-1",
+        "mqtts://user:pw@broker:8883",
+        "MQTTS://broker:8883",
+        "WSS://broker/mqtt",
+        "mqtt://broker:1883/path@ok",
+        std::string(256, '9'),
     };
-    constexpr std::array<unsigned char, 10> replacements = {
-        0x00, 0x09, 0x2f, 0x30, 0x39, 0x3a, 0x5b, 0x5d, 0x7f, 0xff,
+    constexpr std::array<unsigned char, 12> replacements = {
+        0x00, 0x09, 0x2f, 0x30, 0x39, 0x3a, 0x40, 0x4d, 0x5b, 0x5d, 0x7f, 0xff,
     };
     for (const std::string& seed : seeds) {
         exercise_mqtt_uri(seed);

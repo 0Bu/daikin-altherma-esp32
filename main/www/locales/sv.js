@@ -1,4 +1,4 @@
-// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
+// translation-source: 039f8534fd6ee0e07c5648fa297fc17914d4215ac6698f18d913facb36b5a0f4
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -1325,7 +1325,7 @@ MODEL_DESCRIPTION_I18N.sv = modelDescriptionValues([
   ["Största sammanhängande block som TLS/OTA behöver; fall med stabilt total-RAM tyder på fragmentering."], // max_alloc
   ["Utomhusenhetens nominella effekt, inte aktuell produktion."], // capacity
   ["Inomhusenhetens nominella effekt; inte utomhusenheten eller hela anläggningen."], // capacity_iu
-  ["Flera familjer delar register/effekt: mätningarna är giltiga, men exakt modell kräver ID mot märkskylt."], // candidates
+  ["Även om nominell effekt rapporteras kan kvarvarande kandidater avkoda vissa värden olika; jämför utedelens ID nedan med märkskylten för att fastslå exakt modell."], // candidates
   ["Utan utomhuskapacitet kan kandidaterna avvika; bästa inomhusenhetsmatchning används utan säkerhet och måste kontrolleras mot märkskylten."], // candidates_nocap
   ["Ute-ID-byte utan offentlig namntabell; vid tvekan, jämför med märkskylt."], // oueeprom
 ]);
@@ -1394,7 +1394,7 @@ FAULT_CODE_I18N.sv = faultCodeValues([
   "Kommunikationsproblem med extern enhet (LAN-adapter, rumstermostat eller USB)", // U8
   "Problem med kombination eller kompatibilitet mellan inom- och utomhusenheten", // UA
   "Omvänd rördragning eller felaktig kommunikationskabel registrerad", // UF
-], "Ingen felkod överförs just nu.", "Ingen kort förklaring har sparats för den här koden.");
+], "Ingen felkod överförs just nu.", "Ingen kort förklaring har sparats för den här koden.", "Avläsningen av felkoden är för närvarande inte tillgänglig.");
 
 MB_DELTA_I18N.sv = mbDeltaValues([
   "När kompressorn står behåller X10A värdet från den senaste körningen. HomeHub-registret läses oberoende och kan ändras, men saknar mättidsstämpel.",

@@ -45,6 +45,7 @@
 #include "net.hpp"
 #include "config.hpp"
 #include "logic/task_failure.hpp"
+#include "logic/mqtt_uri.hpp"
 #include "checkup.hpp"
 #include "heater_context_store.hpp"
 #include "def/homehub.hpp"
@@ -119,6 +120,11 @@
 namespace daik {
 
 static esp_mqtt_client_handle_t s_client = nullptr;
+// Lock ordering: esp-mqtt callbacks (on_mqtt, including set_status()) acquire s_mtx blocking while
+// esp-mqtt holds its internal client lock, and esp_mqtt_client_* APIs acquire that client lock
+// blocking (or invoke on_mqtt synchronously). Never call esp_mqtt_client_* inside any Lock(s_mtx)
+// scope — doing so inverts the lock order and can deadlock. Enforced by
+// test/test_mqtt_mutex_contract.mjs.
 static SemaphoreHandle_t        s_mtx    = nullptr;   // guards s_status + s_error
 static MqttStatus               s_status;
 // Error text stored as a string LITERAL pointer, NOT in s_status.error: set_status runs on esp-mqtt's
@@ -1830,17 +1836,19 @@ static __attribute__((noinline)) std::string build_heartbeat_payload() {
     const CrashInfo& boot = diag_crash_info();
     f.reset_reason      = reset_reason_name(boot.reason);
     f.reset_reason_code = boot.reason;
-    f.reset_fault       = crash_reason_is_fault(boot.reason);
-    f.wifi_connected  = wi.connected;
-    f.wifi_rssi       = wi.rssi;
-    f.wifi_reconnects = wifi_reconnect_count();
+    f.reset_fault         = crash_reason_is_fault(boot.reason);
+    f.wifi_connected      = wi.connected;
+    f.wifi_ap_valid       = wi.connected && wi.ap_valid;
+    f.wifi_rssi           = wi.rssi;
+    f.wifi_reconnects     = wifi_reconnect_count();
     // Pre-render the MAC strings here to keep logic/heartbeat.hpp IDF-free. The STA's own MAC is
-    // always present; the AP BSSID only while associated ("" -> JSON null, like /status).
+    // always present; the AP BSSID only while associated with a confirmed AP record ("" -> JSON
+    // null, like /status).
     char mac_str[18];
     std::snprintf(mac_str, sizeof(mac_str), "%02X:%02X:%02X:%02X:%02X:%02X",
                   wi.mac[0], wi.mac[1], wi.mac[2], wi.mac[3], wi.mac[4], wi.mac[5]);
     f.wifi_mac = mac_str;
-    if (wi.connected) {
+    if (wi.connected && wi.ap_valid) {
         char bssid_str[18];
         std::snprintf(bssid_str, sizeof(bssid_str), "%02X:%02X:%02X:%02X:%02X:%02X",
                       wi.bssid[0], wi.bssid[1], wi.bssid[2], wi.bssid[3], wi.bssid[4], wi.bssid[5]);
@@ -3003,13 +3011,24 @@ static void mqtt_task(void*) {
 }
 
 // Validate URI/credentials and build the single broker-LWT transport.
+// Keep parity with logic/mqtt_uri.hpp (parse_mqtt_uri): explicit schemes must be lowercase
+// mqtt/mqtts/ws/wss and user:pw@ authority is rejected so legacy/corrupt NVS cannot bypass
+// /set_mqtt's pre-flight rules.
 static bool build_client(const Config& c) {
     s_uri  = c.mqtt_uri;
     s_user = c.mqtt_user;
     s_pass = c.mqtt_pass;
 
+    std::string host;
+    int         port   = 0;
+    bool        is_tls = false;
+    const char* err    = nullptr;
+    if (!parse_mqtt_uri(s_uri, host, port, is_tls, &err)) {
+        set_status(false, err ? err : "invalid broker URI");
+        diag_printf("mqtt: refusing broker URI (%s)\n", err ? err : "invalid");
+        return false;
+    }
     const bool has_scheme = s_uri.find("://") != std::string::npos;
-    const bool is_tls     = s_uri.rfind("mqtts://", 0) == 0 || s_uri.rfind("wss://", 0) == 0;
     const bool has_creds  = !s_user.empty() || !s_pass.empty();
     if (!has_scheme) s_uri.insert(0, "mqtt://"); // bare host:port -> plaintext scheme
 
