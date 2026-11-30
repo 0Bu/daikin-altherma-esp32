@@ -51,54 +51,38 @@ scripts/gh-with-git-credentials.sh --repo github.com/0Bu/daikin-altherma-esp32 p
 | the Renovate runner pin in `.github/workflows/renovate.yaml` | `renovatebot/github-action` | protected-base CI attests the exact pin-line-only patch, then GitHub-native automerge may complete it without human records |
 | other action pins | other GitHub Actions | ordinary human review records and an explicit manual merge |
 
-The authority is `.github/renovate.json`, not this table: the combined
-`matchManagers: ["github-actions"]` + `matchDepNames: ["renovatebot/github-action"]` rule is the
-sole positive automerge rule, while the negative `matchDepNames` rule keeps the tracked firmware
-dependencies manual. This intentionally includes semantic runner version upgrades such as PR 45, not only Renovate's
-`digest` update type; safety comes from the exact pin-line patch classifier. Read the file if either
-set changes.
+The authority is `.github/renovate.json`, not this table: `matchManagers: ["github-actions"]` +
+`matchDepNames: ["renovatebot/github-action"]` is the sole automerge rule (including semantic
+runner upgrades, not only `digest` updates), while `matchDepNames` keeps the two firmware
+dependencies manual.
 
-Action updates receive no blanket bypass. The data-only protected-base `pr-policy.yml` workflow must
-bind the current same-repository PR,
-its one Renovate-authored commit and complete immutable file patches from that exact head, then prove
-the sole changed line in `.github/workflows/renovate.yaml` is a like-for-like replacement of the
-fully pinned Renovate runner digest, with only Renovate's validated trailing version comment allowed
-to move with it. Missing/unreadable files or a partial three-file authoritative context hard-fail;
-malformed complete context rejects the exception. Context containing tags, renamed actions, mixed
-edits, forks, extra commits or an identity mismatch is likewise ineligible and follows the human
-review path. The current PAT makes bot identity a bounded operational signal rather than
-cryptographic proof; moving Renovate to a GitHub App would strengthen it.
+Action updates receive no blanket bypass. Protected-base `pr-policy.yml` attests the automerge
+exception only for a same-repository, one-Renovate-commit PR whose sole change is a like-for-like
+fully pinned runner digest replacement (plus validated trailing version comment) in
+`.github/workflows/renovate.yaml`. Missing/partial context, tags, renamed actions, mixed edits,
+forks, extra commits, or identity mismatches fall back to ordinary human review (current PAT bot
+identity is a bounded signal rather than cryptographic proof).
 
 ## 2. esptool-js — the browser installer
 
 The installer imports an unmodified bundle vendored under `docs/vendor/`. Renovate renames only the
-import in `docs/index.html`; the installer tests fail until the matching bundle exists. Vendor it
-first: download the tarball from the npm registry, compare its SHA-512 with the registry's
-`dist.integrity`, copy `package/bundle.js` unchanged to `docs/vendor/esptool-js-<new>.bundle.js` and
-`package/LICENSE`, under the same two-line integrity header, to `docs/vendor/esptool-js-<new>.LICENSE`.
-Remove the old pair, add the new bundle's SHA-256 to `VENDORED_ESPTOOL_SHA256` in
-`test/web_installer.test.mjs`, and update the other version references; the vendoring test reports
-them one at a time (footer link, `scripts/build-pages.sh`, `scripts/verify-published-artifacts.py`,
+import in `docs/index.html`, so installer tests fail until the new version is vendored: download the
+npm tarball, verify its `dist.integrity` SHA-512, copy `package/bundle.js` to
+`docs/vendor/esptool-js-<new>.bundle.js` and `package/LICENSE` (with the same two-line integrity
+header) to `docs/vendor/esptool-js-<new>.LICENSE`, delete the old pair, add the bundle SHA-256 to
+`VENDORED_ESPTOOL_SHA256` in `test/web_installer.test.mjs`, and update references reported by the
+test (footer link, `scripts/build-pages.sh`, `scripts/verify-published-artifacts.py`,
 `THIRD_PARTY_NOTICES.md`).
 
-Even then **nothing automated touches the electrical flash path**, which is exactly what differs
-between versions. The installer depends on `Transport`, `ESPLoader.main()`, `detectFlashSize()`,
-`readFlash()`, `eraseFlash()`, sparse `writeFlash()`, `reportProgress()` and `after("hard_reset")`. Its shared transport also subclasses
-`Transport` and relies on `device`, `reader` and `baudrate` to take over an open port and hand it on
-without closing it. These can keep their TypeScript shape while changing reset or stream-lock
-behaviour that only fails on real hardware. The reference board is native USB-Serial/JTAG, where
-reset is most fragile.
-
-**There is no PR preview to click.** The per-PR preview installer is retired, and pull-request CI
-deliberately publishes no flashable artifact. The source/API and Node checks below remain available,
-but there is currently no supported pre-merge browser-flash path that reproduces the production
-sparse plan. Merging to `main` and flashing the republished dev channel is post-merge evidence only;
-it cannot satisfy pre-merge evidence without an explicit risk decision.
+Nothing automated tests the electrical flash path. The installer relies on `Transport`,
+`ESPLoader.main()`, `detectFlashSize()`, `readFlash()`, `eraseFlash()`, sparse `writeFlash()`,
+`reportProgress()`, `after("hard_reset")`, and shared-port reuse via `device`, `reader`, and
+`baudrate`—especially fragile over native USB-Serial/JTAG.
 
 ### 2.1 Check the contract against the dependency's own source
 
-Release notes are a claim, not evidence — verify against the code. Compare the official tags and
-the npm package's readable `lib/` output:
+Release notes are claims; diff the readable npm `lib/` source in a temporary directory outside the
+repo (never delete/replace an existing workspace dir):
 
 ```bash
 review_tmp="$(mktemp -d "${TMPDIR:-/tmp}/daikin-renovate-review.XXXXXX")"
@@ -110,52 +94,23 @@ done
 diff -ru "$review_tmp/<old>/package/lib" "$review_tmp/<new>/package/lib"
 ```
 
-Keep extraction outside the repository. Do not delete or replace an existing workspace directory to
-make room for review inputs.
+Verify `Transport` (open/read/reset/close + stream-unlocked reuse via `connect()`, `reader`,
+`device`), `ESPLoader.readFlash()` (256-byte steps), `ESPLoader.writeFlash()` (`Uint8Array`,
+`flashSize`/`flashMode`/`flashFreq: "keep"`, `compress: true`, 3-arg progress), and
+`ESPLoader.after("hard_reset")`. Run `node --test test/web_installer.test.mjs` (covers manifest
+selection, weighted sparse progress, keep-data boundary, and mocked/fake-port lifecycle tests; it
+does not exercise real hardware).
 
-- `Transport` still has to open, read, reset and close the same Web Serial port without leaving a
-  lock behind for the on-page log, and `connect()`, `reader` and `device` must still allow the shared
-  transport to reuse an open port and release it with both streams unlocked.
-- `ESPLoader.readFlash()` must still return the requested bytes for the read-only installed-firmware
-  check, which reads in 256-byte steps.
-- `ESPLoader.writeFlash()` must still accept `Uint8Array` parts plus `flashSize`/`flashMode`/
-  `flashFreq: "keep"`, `compress: true`, and the three-argument progress callback.
-- `ESPLoader.after("hard_reset")` must still restore the running firmware on the native
-  USB-JTAG/Serial path.
+### 2.2 Pre-merge flash boundary (no substitute browser-flash plan)
 
-Run `node --test test/web_installer.test.mjs` against the bump. It gates the vendored bundle, our
-manifest selection, weighted sparse-part progress and the keep-data Flash boundary. One contract test
-loads the real vendored `Transport`; the lifecycle tests use fake ports and a fake loader, so none of
-them proves the real flash path. Then inspect the changed dependency source for
-the methods above; do not infer compatibility from an unchanged exported type alone.
-
-### 2.2 Establish the pre-merge flash boundary
-
-Pull-request CI is deliberately **compile-only** and publishes only ELF/size diagnostics. It does
-not receive the offline signing key and does not produce a flashable application, merged image or
-installer manifest. Never request or accept a purported signed PR CI artifact.
-
-Pre-merge USB flashing of the exact PR head is therefore a local build, signed on the host:
-`$deploy-test` for the private-inventory bench, `$flash-esp32` for another board the user names. A
-review request never runs either one. An explicit request for that workflow authorizes the
-key-by-path signing command and the unchanged repository flash plan (`AGENTS.md`). The key never
-enters Docker or the repository, and the signing command stays a direct, unchained host
-`espsecure sign-data` invocation. Without that request or without key access, report pre-merge
-hardware flashing as unavailable. A later merge plus dev-channel flash is post-merge evidence and
-cannot be backdated into this review.
-
-### 2.3 Do not invent a substitute browser-flash plan
-
-A one-part app manifest at fixed `ota_0` offset is not equivalent to production: `otadata` may still
-select `ota_1`, and it omits the bootloader/partition/OTA-data parts whose interaction with
-esptool-js is part of the real installer. Do not manufacture that shortcut or claim a direct host
-flash exercises the browser dependency.
-
-Until the repository has an audited host-side packager or a trusted exact-head signer that can
-produce the same validated sparse plan as trusted `main` CI, report pre-merge browser hardware
-evidence as unavailable. If that evidence is required, it blocks merge unless the user makes an
-explicit risk decision. A separately authorized dev-channel browser flash after merge may validate
-the production plan, but remains clearly post-merge evidence.
+PR CI is **compile-only** (ELF/size diagnostics only, no signing key, no PR preview installer, no
+flashable artifact). Pre-merge USB flashing of the exact PR head requires an explicit user request
+for `$deploy-test` (bench) or `$flash-esp32` (another named board), built locally and signed on the
+host via a direct, unchained `espsecure sign-data` invocation (`AGENTS.md`). Do not fabricate a
+one-part `ota_0` browser-flash shortcut (`otadata` may still select `ota_1`, and bootloader/partition
+parts are part of the real installer). Report pre-merge browser hardware evidence as unavailable
+(merge-blocking if required unless the user makes an explicit risk decision); post-merge
+dev-channel flashing cannot be backdated into pre-merge review.
 
 ## 3. espressif/esp-idf — the toolchain
 
@@ -226,7 +181,7 @@ Before ticking, stamping, or merging:
   not a version bump, and re-run the full gates on it.
 - Renovate's body carries a rebase checkbox; leave it alone, and expect Renovate to rewrite the body
   if it rebases (your stamps go with it — re-stamp after any new head commit).
-- Clean up after the test: `dist/` is **not** gitignored (only `/_site/` is), so a local build leaves
-  untracked output that can be committed by accident.
+- Clean up after testing: remove temporary build directories (for example `build-renovate/`) and any
+  generated `dist/` or `_site/` outputs even though `/dist/` and `/_site/` are listed in `.gitignore`.
 - Record whether the validation board was connected to a live X10A source. All-timeout readings on an
   unconnected board may be expected, but they do not prove X10A compatibility.

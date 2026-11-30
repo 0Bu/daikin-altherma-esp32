@@ -1,8 +1,8 @@
 # daikin-altherma-esp32
 
-ESP-IDF firmware for ESP32-S3 boards that reads a **Daikin Altherma** heat pump through its
-**X10A** service port. View live readings in the local web UI and publish them to Home Assistant
-through MQTT. An optional HomeHub connection provides a separate read-only Modbus source.
+ESP-IDF firmware for ESP32-S3 boards that reads a **Daikin Altherma** heat pump over its **X10A**
+service port, serves a local web UI, and publishes to Home Assistant via MQTT. An optional HomeHub
+connection adds a separate read-only Modbus source.
 
 ## Requirements
 
@@ -42,5 +42,6 @@ trusted LAN ([security model](docs/SECURITY.md)).
 [MIT](LICENSE). Protocol and value definitions derived from
 [ESPAltherma](https://github.com/raomin/ESPAltherma) (MIT); see [third-party notices](THIRD_PARTY_NOTICES.md).
 Dashboard startup and cognate device-local language packs use the project's self-contained TypedArray
-LZMA1 decoder; see [third-party notices](THIRD_PARTY_NOTICES.md#web-tooling) for host-side minification tools.
+LZMA1 decoder; see [third-party notices](THIRD_PARTY_NOTICES.md#web-tooling) for browser and
+build-time web tooling.
 No warranty; not affiliated with Daikin.

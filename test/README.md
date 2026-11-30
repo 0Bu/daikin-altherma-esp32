@@ -63,9 +63,10 @@ locally when no executable is selected; CI requires it. A missing Docker daemon 
 a browser setup failure, not permission to start a native macOS browser. Report either limitation rather
 than treating the skipped layer as tested.
 
-The protected-base `pr-policy.yml` verifies the local receipt and review records.
-[build.yml](../.github/workflows/build.yml) retains hosted tests and unsigned compilation for the
-bootstrap PR. After cutover it reports PR admission and verifies the receipt before signing.
+The protected-base `pr-policy.yml` verifies PR hygiene, the `daikin-local-release-checks` receipt
+and review records. [build.yml](../.github/workflows/build.yml) reports PR admission without
+re-running hosted PR tests or compilation once local proof is accepted, and `trusted_build`
+re-verifies the landed receipt before signing.
 
 ## Logic, coverage and hostile inputs
 
@@ -110,13 +111,13 @@ fault. This is a bounded reproducible hostile-input corpus, with no claim of ope
 
 ## Runtime scenarios and target boundaries
 
-`scripts/run-runtime-integration-tests.sh` runs thirteen cases from [runtime/](runtime/):
-ten adapter scenarios use selected production headers through simulated storage, clocks, transports
-and brokers; three use real POSIX `socketpair`/`recv`. Exception catches, periodic tasks, X10A
-transport, MQTT retain/LWT and the socket watchdog are modeled orchestration. Header/body trickles
-must be aborted at their absolute deadline with `shutdown(SHUT_RDWR)` joined before descriptor reuse.
-The production body-discard helper must settle a leftover body within its byte cap/budget or close
-the connection.
+`scripts/run-runtime-integration-tests.sh` runs fourteen cases from [runtime/](runtime/):
+eleven adapter scenarios use selected production headers through simulated storage, clocks,
+transports and brokers; three use real POSIX `socketpair`/`recv`. Exception catches, periodic tasks,
+X10A transport, MQTT retain/LWT and the socket watchdog are modeled orchestration. Header/body
+trickles must be aborted at their absolute deadline with `shutdown(SHUT_RDWR)` joined before
+descriptor reuse. The production body-discard helper must settle a leftover body within its byte
+cap/budget or close the connection.
 
 Configuration cases assert RAM, durable entries and result together. X10A saves never write `cfg`.
 The fake NVS models pinned IDF's write-through `nvs_set_blob`: a failed set preserves the old value,
@@ -135,6 +136,7 @@ The same runner also executes complete production units through SDK/service adap
 | `node test/test_src_runtime.mjs` | Complete ENV III unit and source mutations cover probe identity and CRC, partial I²C allocation and cleanup, allocation failures, sensor freshness and recovery. Physical sensor, bus and task scheduling remain outside the adapter. |
 | `python3 test/poll_runtime/run.py` | Complete polling/converter units: OOM/RAII, detection corroboration and generation, saturation freshness, late probe ownership including ticket wrap, and successful raw-capture budget. Named compiling source mutations bind each invariant; UART, clocks and RTOS are adapters. [Limits](poll_runtime/README.md). |
 | `python3 test/checkup_runtime/run.py` | Complete diagnosis adapter: independent heater clocks, fault completeness, source freshness, consent/source/circulation barriers and producerless expiry. Compiling consent mutants reject a lost or late epoch; clocks, SDK and service ports are modeled, not physical flash or scheduling. [Limits](checkup_runtime/README.md). |
+| `python3 test/stop_observation_runtime/run.py` | Complete independent Stop Store (`stop_observation_store.cpp`) and extracted History record geometry/reader: late replay, readable RPS endpoints, CRC/torn slots, fences, queue loss, 80-byte bucket / 160-byte payload compatibility and early forget controls. [Limits](stop_observation_runtime/README.md). |
 | `python3 test/hydronic_observation_runtime/run.py --sanitizer undefined` | Complete independent Hydronic Store (`hydronic_observation_store.cpp`) and hourly codec: 600 s run-up durations, hourly seams, archive overlap, clock rollback, saturation and early forget with compiling negative controls. [Limits](hydronic_observation_runtime/README.md). |
 | `python3 test/heater_context_runtime/run.py --sanitizer undefined` | Complete independent heater owner: per-heater hours, revisions, bounded proof/replay, lifecycle and clock barriers, immutable receipts and contended callbacks. Source-bound host flash and mutex adapters do not establish target scheduling or physical restoration. [Limits](heater_context_runtime/README.md). |
 | `python3 test/history_journal_runtime/run.py` | Complete History owner and actual Stop store: append and reset failures, retries and fresh-process recovery of Stop corrections and Cycling checkpoints. SDK/flash ports are modeled. [Fixture and limits](history_journal_runtime/README.md). |
@@ -155,9 +157,13 @@ After the pinned IDF build resolves `espressif/cjson` from `dependencies.lock`, 
 build. The first executes the real HTTP parser adapter's object/depth/size/trailing/OOM corpus and
 its root-type mutation. The second executes complete MQTT source consumers and task recovery,
 including accepted subscription cleanup ownership, rejected retirement, shared owners and SDK
-callback sampling with semantic removal controls. HTTP routes, broker/TLS,
-RTOS and physical inputs remain outside these host adapters. Each runner binds compile inputs and
-uses its own temporary directory; polling/startup support `--sanitizer undefined`, MQTT `--ubsan`.
+callback sampling with semantic removal controls. HTTP routes, broker/TLS, RTOS and physical inputs remain outside these host adapters. Each runner
+binds compile inputs and uses its own temporary directory. Twelve `test/*/run.py` runners
+(`checkup_runtime`, `detect_runtime`, `heater_context_runtime`, `heater_journal_runtime`,
+`history_journal_runtime`, `http_config_runtime`, `hydronic_history_runtime`,
+`hydronic_observation_runtime`, `poll_runtime`, `query_http_runtime`, `startup_runtime` and
+`stop_observation_runtime`) support `--sanitizer undefined`, while `mqtt_runtime` and
+`mqtt_retirement_store` use `--ubsan`.
 
 The same build also runs `python3 test/query_http_runtime/run.py` with resolved cJSON. It invokes
 the actual `/hp/query` handler for strict numeric fields, defaults, status/frame/decode output and
@@ -179,7 +185,7 @@ The contract runner executes additional compiled production consumers:
 | Contract | Scope |
 |---|---|
 | `test_modbus_runtime_contract.mjs` | Complete `hp_modbus.cpp` with real POSIX transport and SDK/task adapters. Covers polling, cache expiry, target cutover, profile selection, heating witnesses, and allocation failure while reporting a completed poll. [Evidence limits](modbus_runtime/README.md) include modeled scheduler, configuration, and history behavior. |
-| `test_modbus_metadata_contract.mjs` | Current HTTP/MCP serializer and MQTT snapshot consumer: 16 cases and 10 controls for snapshot-owned row definitions, raw numeric enums/text, native keys/labels, quiet-selection exclusion from activity metadata and bounded exact flat-JSON reservation. Physical native Altherma 4 scaling/acceptance remains pending. |
+| `test_modbus_metadata_contract.mjs` | Current HTTP/MCP serializer and MQTT snapshot consumer: 18 cases and 11 detected mutation controls for snapshot-owned row definitions, raw numeric enums/text, native keys/labels, quiet-selection exclusion from activity metadata and bounded exact flat-JSON reservation. Physical native Altherma 4 scaling/acceptance remains pending. |
 
 `scripts/run-contract-tests.sh` discovers every `test/test_*_contract.mjs`, refusing an empty set,
 then runs the public-readiness audit. Source assertions pin target ownership, sequencing and
@@ -197,17 +203,15 @@ Important target boundaries covered by source contracts include:
 | Deployment helpers | Production `{values:[...]}` envelope; malformed/held values, missing MQTT evidence, stale ages, invalid heap, non-200 and curl failures reject synthetic endpoints |
 | Signed OTA | Stable 56/24 KiB INTERNAL handshake gates and separate 24/12 KiB gates for both verifier passes; TLS cleanup before validation, static task storage, deadline and quiescence orchestration |
 
-OTA delivery tests use fixtures only. Bench pressure begins while rollback is pending, within
-120 seconds of boot, for the unchanged 180-second window. Bounded confirmation then requires valid
-state, rollback disarmed, the same version/ELF/MAC and monotonic uptime/counters. Production fixtures
-retain exact artifact/generation binding, one un-retried write, release exercise, dev restore,
-completed verification and read-only X10A and MQTT canaries. Legacy status responses exercise the
-bounded Weather checks in the [OTA runbook](../docs/MAINTENANCE.md#role-pinned-ota). Current status
-fixtures verify that those legacy checks cannot be skipped by a malformed response. Private atomic
-receipts preserve completed stages and ambiguous write attempts. Public
-projections exclude device identity/complete status. Their mutations must fail even when a candidate
-subsequently boots. `scripts/trigger-ota-wait.sh` fixtures allow GET-only observation of an accepted
-update and reject obsolete write options. None of these proves a device update, rollback or cold cycle.
+OTA delivery tests use fixtures only. Bench pressure begins while rollback is pending (within 120 seconds
+of boot, for a 180-second window) before bounded confirmation of valid/disarmed state, matching
+identity and monotonic counters. Production fixtures enforce exact artifact/generation binding, one
+un-retried write, release excursion/dev restore, read-only X10A/MQTT canaries, bounded Weather
+checks on legacy responses (unskippable via malformed JSON), atomic private receipts and scrubbed
+public projections (mutations must fail even if a candidate later boots). `scripts/trigger-ota-wait.sh`
+fixtures allow GET-only observation and reject write options. See
+[OTA runbook](../docs/MAINTENANCE.md#role-pinned-ota) for procedures; none of these proves an actual
+device update, rollback or cold cycle.
 
 ## Catalog, documentation and privacy gates
 
@@ -271,77 +275,43 @@ both widths; unverified flow/pressure conversions cannot emit numeric agreement/
 
 `test_ui_history_sources.mjs` covers source epochs, pins/cache leases, disable/re-enable, A → B → A,
 changed X10A identity, boot IDs with lower or higher uptime, and delayed raw/derived replies.
-Settings regressions preserve absent timestamps, literal `$`, backslashes and mapping whitespace
-through 641-character escaped fields and unchanged-save eligibility gates.
 
 The browser gate uses a local fixture server, not device HTTP. Mechanical geometry cannot establish
 that the pictured sensor belongs to the right component, and accessibility assertions do not replace
 a real click-through. [DESIGN.md](../docs/DESIGN.md) owns the observable UI contract; the applicable
 review skills cover visual truth and complete interaction.
 
-The temporal matrix inventories every production inspector and the four disclosure families. It
-uses full 288-sample source rings and three real two-second updates per case, checking unchanged
-plot/prose nodes, continuous chart ancestry during scalar updates, CSS animations, collapsed-chart
-work, closed value-grid children, inspector member descendants and native input delivery. Inspector
-rows must retain their nodes while showing the latest generated readings; empty member lists stay
-empty. The fixed maximum frame gap and individual native key-event roundtrip are 250 ms; these
-fixture budgets catch recurring stalls,
-not guarantee a frame rate on every device. Negative controls reintroduce hidden-chart work, plot or
-animation replacement and a blocking poll. Static locale snapshots, reduced-motion cases and GIF
-poses remain separate evidence.
-Native open/pin actions, viewport positioning and one programmatic focus settle before the polling
-baseline. Each disclosure toggle confirms its own state, mounted revision and finished expansion
-before the next native target is measured. Each first opening renews its existing source caches
-through real history requests and waits for the matching mounted revision. A cached open/close
-between polls must remove the closed chart without invalidating other containers. A separate
-natural-poll case covers the regular 60-second
-cache expiry, generation change and permitted plot replacement before checking unchanged continuity.
-It also requires the unrelated closed value grid and inspector member rows to stay mounted during
-that refresh and records the transition evidence before its assertions, so a failed timing check
-retains the measurement.
-Steady-poll timing failures retain frame, render, refresh and input timestamps for diagnosis.
-The plot must be visible; schematic witnesses share its vertical viewport whenever they
-fit, with actual geometry recorded separately from animation clocks. Focus setup is also recorded
-separately. No frame from the first or subsequent measured poll is discarded.
+The temporal matrix exercises every production inspector and the four disclosure families using full
+288-sample source rings and three two-second updates per case. It checks unchanged plot/prose DOM
+nodes, continuous chart ancestry during scalar updates, CSS animations, collapsed-chart work, closed
+value-grid/inspector descendants, native input delivery, 60-second cache expiry/reopen, and
+transition timing evidence (max 250 ms frame gap and native key-event roundtrip; fixture budgets
+catch stalls rather than guaranteeing device frame rates). Negative controls reintroduce
+hidden-chart work, plot/animation replacement and blocking polls; static locale snapshots,
+reduced-motion cases and GIF poses remain separate. Native focus/scroll/disclosure transitions and
+first-open history refreshes settle before polling baselines, with schematic witnesses sharing the
+visible plot viewport where they fit and no measured poll frame discarded.
 
-The WebKit phase reuses this complete temporal matrix at 834×1194 and 1194×834 CSS pixels with the
-pinned iPad Pro 11 device descriptor, touch/mobile behavior and trusted native taps, including plot
-pin/unpin and cached reopen. Its orientations run consecutively, each with a foreground browser;
-Chromium retains parallel viewport workers with native focus emulation. Its normal full gate runs
-infrastructure checks first, then holds both workers at an IPC barrier after their temporal matrices
-finish and clean up. Only then do the locale/interaction cases overlap one serial browser-control
-worker; no positive latency window competes with those controls. All three workers must succeed.
-Focused and serial invocations keep their existing order. A tight flow-stroke screenshot sequence under real polling verifies
-paint movement outside the latency sampling; a ninth canary freezes painted dash movement while
-its CSS animation clock continues. All eight shared temporal canaries must also fail for their intended
-assertions in WebKit. Flow capture runs in the positive orientations and the frozen-paint control;
-the other canaries retain their own polling assertions without repeating that capture.
-Linux headless WebKit is Safari-engine regression coverage; it does not prove
-physical iPad Safari, iPadOS or GPU performance.
+WebKit runs the full temporal matrix in both iPad Pro 11 orientations (`834×1194` and `1194×834`
+CSS px) consecutively with touch/tap coverage while Chromium runs parallel viewport workers with
+focus emulation, gating locale/interaction overlap with an IPC barrier so no positive latency window
+competes with the serial browser-control worker. A tight flow-stroke screenshot sequence verifies
+painted dash movement in WebKit (with a ninth frozen-paint canary whose CSS clock continues while
+paint freezes); all eight shared temporal canaries must also fail in WebKit. Headless Linux WebKit
+is Safari-engine regression coverage and does not prove physical iPadOS or GPU performance.
 
-`DAIKIN_BROWSER_TIMEOUT_MS` bounds each engine phase separately (default 600000 ms, maximum 3600000 ms).
-The hosted CI step sets 900000 ms per phase for the full matrices and failure controls. Individual
-interaction and frame checks still enforce 250 ms.
-Chromium launch shares one absolute deadline across endpoint headers/body, socket and initialization;
-worker/browser process groups are joined before the temporary page is removed.
-Positive cleanup fixtures first observe the owned child's requested stall; body-stall cases also
-require actual JSON-body consumption. Each then fires the captured 600 ms launch callback in an
-isolated worker. A 3 s readiness
-watchdog is separate from the 2.5 s post-expiry cleanup bound; this tests abort/cleanup, not natural
-wall-clock timer expiry. Delayed-start and missing-witness controls reject incorrect arming.
-Fixture reports require closed output streams, and process-inspection errors never prove exit.
-The container runs as fixed unprivileged UID/GID 1000, with no external network or host browser
-profile; only its own temporary storage is writable. Its snapshot includes the allowlisted current
-browser inputs and excludes ignored files, Git metadata, builds, symlinks and credential/artifact
-filenames before reading them. Container-start
-and runner selftests verify fail-closed setup, status propagation, interruption and refusal of native
-macOS browser discovery. A random name and independent ownership label are reserved before launch;
-cleanup verifies both before removing a container whose CID reply was lost. If removal cannot be
-verified, including a possibly in-flight creation without a CID, the gate fails and retains its
-ownership record and source snapshot.
-The snapshot is sent through the image-build context; runtime needs no host-directory mounts,
-including on Colima installations that do not share macOS temporary directories.
-Docker's local image/build cache retains that allowlisted source snapshot until normal cache cleanup.
+`DAIKIN_BROWSER_TIMEOUT_MS` bounds each engine phase (default 600000 ms, max 3600000 ms, CI
+900000 ms); individual interaction and frame checks keep the 250 ms limit. Chromium launch shares
+one deadline across headers/body, socket and initialization, joining process groups before page
+cleanup; positive cleanup fixtures stall child endpoints (consuming JSON bodies where applicable),
+fire the 600 ms launch callback, and enforce a 3 s readiness watchdog and 2.5 s post-expiry cleanup
+bound (testing abort/cleanup rather than wall-clock expiry). The container runs as UID/GID 1000
+without external network or host browser access and mounts no host directories (sending an
+allowlisted build-context snapshot excluding builds, Git metadata, symlinks and secrets—compatible
+with Colima). Container-start/runner selftests enforce fail-closed setup, refusal of native macOS
+browsers, closed output streams, random container naming with an independent ownership label, and
+fail-closed failure if container removal cannot be verified (retaining the ownership record and
+snapshot); Docker's local cache retains the snapshot until normal cache cleanup.
 
 The source-absence matrix is part of the contract and UI globs. It independently removes the broker,
 circulation witness, HomeHub, ENV III and X10A, and includes safe mode. A missing
@@ -412,8 +382,9 @@ handoff) and `scripts/run-decode-coredump-integration-tests.sh` (actual pinned S
 synthetic Xtensa ELF/core fixtures in container-local temporary storage). Matching symbols, missing/
 empty/short/nonhex/duplicate or wrong identities, malformed descriptors, version/integrity errors and
 failed/interrupted cleanup are controls. No board or real RAM dump is involved; this does not prove
-flash capture, download, incident age or hardware unwinding. CI adds a scoped shared-job step and
-main-push backstop. Changelog generation uses
+flash capture, download, incident age or hardware unwinding. `scripts/run-local-release-checks.sh`
+runs `scripts/run-decode-coredump-integration-tests.sh` in its `docker` phase, and CI runs it when
+coredump files change without accepted local proof. Changelog generation uses
 `python3 scripts/generate-ota-changelog.py --self-test`; neither path needs a private signing key.
 
 The format gate also verifies the reviewed `.clang-format` SHA-256 binding before changed-line

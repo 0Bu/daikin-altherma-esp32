@@ -12,13 +12,12 @@ files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a li
 because this skill activated. When a mutation is explicitly requested, keep it within that scope and
 report analysis, changes, and verification separately.
 
-Read a running device's health over HTTP and, if it crashed, pull and symbolize the dump. This is
-the live-device counterpart to `$flash-esp32`. The workflow is read-only unless the user explicitly
-asks for `POST /diag/clear` or `POST /coredump/clear`; never clear either evidence source without
-asking. No auth/TLS by design — trusted LAN only.
+Read a running device's health over HTTP (no auth/TLS; trusted LAN only) and, if it crashed, pull
+and symbolize the dump. Read-only unless the user explicitly asks for `POST /diag/clear` or
+`POST /coredump/clear`.
 
-**Host:** default `daikin-altherma-esp32.local` (mDNS). If mDNS doesn't resolve, ask the user for
-the IP and use it verbatim. Put the host in `H` for the commands below: `H=daikin-altherma-esp32.local`.
+**Host:** default `daikin-altherma-esp32.local` (if mDNS fails, ask for the IP and set `H=<host>`).
+`H=daikin-altherma-esp32.local`.
 
 ## Steps
 

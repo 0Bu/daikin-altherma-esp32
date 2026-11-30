@@ -39,6 +39,8 @@ is English-only, and the captive provisioning page is separate from the main UI 
 | `--bg`, `--card`, `--fg`, `--muted`, `--line` | Page, surfaces, headings/KPIs (`--fg`), labels and neutral row values (`--muted`), dividers |
 | `--ok`, `--warn`, `--err` | Connected/running, attention and fault states |
 | `--flow-hot`, `--flow-cold` | Thermal supply/return direction, independent of health |
+| `--src-mb` | HomeHub/Modbus provenance and `BOOST` `Recommended on` state (teal) |
+| `--env-pressure`, `--flow-observation`, `--dhw-cooling` | ENV III pressure series, flow heating-minimum windows (violet) and DHW cooling bands |
 
 Brand colours identify actions; semantic colours identify states. Warm/cold pipe colours never
 claim a healthy or faulty plant. Theme follows `prefers-color-scheme`; light and dark are both
@@ -51,10 +53,11 @@ keep `--ok`, `--warn`, `--err`, and `--src-mb`.
 ## 3. Layout tokens
 
 Use the system font stack, 15 px/1.5 mobile base and tabular numbers. The spacing scale is
-4/8/12/16/24/32 px; controls, cards and pills use their shared radius tokens. Cards use a border
-and subtle shadow. The centred container is at most 720 px on mobile, 820 px from 600 px upward,
-where the whole type ramp scales together by approximately 1.15. Cards remain one column at every
-width. The header is sticky with the brand rule.
+4/8/12/16/24/32 px; controls, standard cards (`--r-card`, 18 px) and pills use shared radius
+tokens (the selectable detail panel in §6 uses 17 px, `--dj`). Cards use a border and subtle
+shadow. The centred container is at most 720 px on mobile, 820 px from 600 px upward, where the
+whole type ramp scales together by approximately 1.15. Cards remain one column at every width.
+The header is sticky with the brand rule.
 
 ## 4. Information architecture (the state machine)
 
@@ -172,7 +175,7 @@ An active BSH may explain electrical tank heating while compressor/pump/flow are
 | Input state | Drawing, values and inspector |
 |---|---|
 | Current X10A | Use the qualified reading and its exact register identity |
-| X10A unavailable/held, structurally paired live HomeHub | Show the independent HomeHub reading in petrol; inspector names its Modbus row |
+| X10A unavailable/held, structurally paired live HomeHub | Show the independent HomeHub reading in teal (`--src-mb`); inspector names its Modbus row |
 | Neither instrument can supply a current valid reading | Show `—`; explain the specific reason without substituting zero |
 | Stopped outdoor unit | Withhold held X10A outdoor-page readings; independently polled HomeHub may continue |
 | Outdoor page, compressor speed unread (`held_unknown`) | The HomeHub's compressor flag settles it where it answers: ON is current, OFF is a stopped unit. Otherwise a structurally paired live HomeHub stands in; else keep the number, with the inspector and value table saying it may be old, and derive no electrical estimate from it. A value the firmware dropped shows `—` |
@@ -209,13 +212,13 @@ both the drawing and inspector. Hybrid supplies the latter by default; other pro
 only when the row is published. Missing readings remain absent, and live X10A/HomeHub priority
 is unchanged.
 
-Each pill has one reading and one target; a second value is permitted only for the same quantity's
-setpoint. Repeat-unit readings normally need a quantity name. The documented exception is the refrigerant
-pressure-above/temperature-below convention: high/low pressure and discharge temperature are
-attributed by their separate runs. Water pressure remains named. Dropping that convention requires
-removing its adjudication in `tools/schematic/audit_exceptions.txt`. Sensor sublabels use R1T/R2T/R4T. Contained tank/room/outdoor readings need no additional
-frame. Names attribute measurements; prose, assumptions and source qualifications belong in the
-inspector. Estimated power readings retain `≈` even when the inspector is closed.
+Each pill shows one reading and an optional target of the same quantity. Repeat-unit readings
+normally require a quantity name, except the documented refrigerant pressure-above/temperature-below
+convention (high/low pressure and discharge temperature are attributed by their separate runs,
+recorded in `tools/schematic/audit_exceptions.txt`; water pressure stays named). Sensor sublabels
+use `R1T`/`R2T`/`R4T`, and contained tank/room/outdoor readings need no extra frame. Names
+attribute measurements while prose, assumptions and source qualifications live in the inspector;
+estimated power readings retain `≈` even when the inspector is closed.
 
 **Derived working points**
 
@@ -229,8 +232,8 @@ refrigerant across the plate heat exchanger. The estimate retains its sign. Nega
 and cooler supply than return indicate heat leaving the water. The pipes stay neutral when current
 readings cannot establish the direction.
 
-Thermal power uses flow/60 × ΔT × ρ·cp, approximately 4.186 kJ/(l·K) for water with
-ρ≈1 kg/l; glycol mixtures have different density and heat capacity. Electrical power is estimated
+Thermal power uses `flow / 60 × ΔT × ρ·cp`, approximately `4.186 kJ/(L·K)` for water with
+`ρ ≈ 1 kg/L`; glycol mixtures have different density and heat capacity. Electrical power is estimated
 from current and assumed 230 V. CT clamps describe whole-unit input, while inverter current describes the compressor-side
 boundary and is withheld when held at rest. A current profile lacking an input and an existing input
 held from the previous run get different explanations. Live COP scope accounts for heater
@@ -251,10 +254,10 @@ independently of measured water flow, and water pipes animate solely from qualif
 `0 %`/`100 %`), and `0`/`100` (max/stop command) neither proves RPM, rotation, head nor flow.
 
 Quiet/Defrost pills remain grey while inactive/unknown and blue while active. E-heater stays grey
-or orange; its accessible name and inspector state ON/OFF/unknown. Native Altherma 4 holding 9
+or orange; its accessible name and inspector state ON/OFF/unknown. Native Altherma 4 holding register 9
 reports Off/Automatic/Manual quiet selection, not activity: Quiet stays unknown without independent
-X10A activity evidence and has no native activity timeline. The permanent BOOST face says
-only BOOST: Recommended on is petrol, other/unknown states grey. Its four-state timeline retains
+X10A activity evidence and has no native activity timeline. The permanent `BOOST` pill displays only
+`BOOST`: `Recommended on` uses teal (`--src-mb`), and other/unknown states stay grey. Its four-state timeline retains
 Free running, Forced off, Recommended on and Forced on. Only Recommended on contributes to Boost
 time. HomeHub's live network request outranks physical X10A SG contacts for this subject; the
 inspector/timeline names whichever instrument supplies it. A request does not prove tank charging.
@@ -279,7 +282,7 @@ Pointer/Enter/Space activates each labelled `role="button"` target. Hover/focus 
 and target use the same selected accent. The labelled SVG is a group, not an accessibility-hidden
 tree. Opening preserves scroll position; tapping the same target, close or Escape closes the panel.
 
-The inspector is an attached, inset explanation tongue using the shared clipped 220 ms pull-out
+The inspector is an attached, inset explainer panel using the shared clipped 220 ms pull-out
 transition. It is inert while collapsed. The usual order is title/headline/exact source identity,
 explanation, optional history, then owned supplementary values (if any). Assemblies and pipe runs
 with no single measurement have no headline, numeric chart, or duplicated pill rows; they explain
@@ -309,10 +312,10 @@ numeric values do not change.
 A trended reading has a 24-hour sparkline in its inspector and value expander, with no separate
 history card or range picker. Numeric charts (88 px plot height) share a light area/darker line
 grammar with faint dotted horizontal Y-scale reference lines and a right-aligned unit-bearing Y-axis
-column to the left of the plot (multi-scale outdoor climate follows the first visible series in its
+column (`.vhist-y`) to the left of the plot (multi-scale outdoor climate follows the first visible series in its
 own colour, and water pressure suppresses ticks colliding with its severity thresholds); gaps break
 both curve and fill, and a lone sample is a dot. Paired X10A and Modbus series share one chart, axis
-and cursor, with blue/petrol source legends; paired Modbus starts active when available and toggles
+and cursor, with blue/petrol (`--src-mb`) source legends; paired Modbus starts active when available and toggles
 in the legend. Compressor (`comp_rps`) and circulation pump (`pump_speed`) keep their live Modbus
 ON/OFF value rows below the X10A numeric chart when X10A is available and fall back to standalone
 `compressor_state` (`31`) and `pump_state` (`30`) timelines when X10A is unavailable. Room-temperature
@@ -416,15 +419,44 @@ The collapsed `fault` row retains an accessible label and stays quiet when no ac
 fault exists. It otherwise shows `<code> · <duration>` or `<code> · Unknown` when stale, with status
 text if no code is available.
 Expanders usually show the reading and its time, an interpretation, and expected conditions or
-assessment limits. The fault expander shows a hero summary of the latest episode, a second-resolution
+assessment limits. The fault expander shows a summary header of the latest episode, a second-resolution
 24-hour categorical pill bar (`min-width: 3px`, fault-free grey, unmeasured hatch, distinct colors
 per fault code), filter chips and bar tap (`±20 px`) revealing a newest-first episode table on
-demand, and one description paragraph below without a generic Normal target. The compressor-start expander gives the observed start count and completed runs
-by purpose, one short assessment of average heating-run duration, and the 24-hour chart (showing
-faint dotted horizontal gridlines with a left integer Y-axis column on the cumulative timeline when
-starts are observed). Keep the observed start count available when classification inputs are
-unsupported. Distinguish unsupported inputs from temporarily insufficient readings. Label elapsed
-time as the observation window and reserve event timestamps for recorded events.
+demand, and one description paragraph below without a generic Normal target.
+
+The compressor-start expander gives the observed start count and completed runs by purpose, one
+short assessment of average heating-run duration, and the 24-hour rolling cycling chart (faint
+dotted horizontal gridlines with a right-aligned integer Y-axis column to the left of the 96 px
+plot when starts are observed). Keep the observed start count available when classification inputs
+are unsupported, distinguish unsupported inputs from temporarily insufficient readings, label elapsed
+time as the observation window and reserve event timestamps for recorded events:
+
+- **Plot & categories**: Omit the separate `Normal:` footer and append a `< 5 min` count to
+  completed heating runs when timed short runs exist. Render a step line for each directly observed
+  start above one row of hourly blocks with `.34`-opacity full-height vertical fills (`linear-gradient(to top, ...)`,
+  orange heating, blue DHW, gray unknown for unassigned/missing readings, no fill for observed off-only
+  hours) and start counts below (amber `.warn` on hours with `>= 2` short heating runs `< 10 min`,
+  blank when trace time is missing with no timed start, `≥` prefix on positive totals/readouts).
+  Timed charts order categories chronologically (`<= 15 s` intra-boot gaps bridged, `> 15 s` and
+  reboots severed) with the opaque step line in front; hourly fallback stacks heating, DHW, then
+  unknown proportionally (omitting missing/unknown on restored/legacy slots without elapsed duration
+  unless observed time is zero). Gaps break the step line.
+- **Selection & `run_contexts`**: Each full-height block is selectable (caption above selection
+  highlight). Timed charts with `run_contexts` matches auto-select the latest contiguous episode of
+  short heating runs (or latest matched hour) on open unless overridden; Shift-click or pointer drag
+  selects a contiguous span (hourly fallback previews hovered hour on drag, keeping pinned hour on
+  release). Selection replaces time labels with the span, a period summary and a 3-column table
+  (`Start`, `Duration`, `Why it stopped` — or `Start`, `Stop`, `Duration` without matches) with
+  tap-to-expand rows keyed by poll-invariant boot-relative or wall-clock run start (**No cause
+  details** for unmatched stopped runs, **Stop unknown** for interrupted runs). Earlier runs show
+  saved details when both observed edges match.
+- **Retention & fallbacks**: If a readable snapshot omits the trace, retain the chart while source,
+  `boot_id`, `history.epoch` and `cycling.hours_epoch` match (marking time after the last sample
+  missing); unreadable snapshots show **No data**, and transport failures mark open runs unknown
+  while stale ([API.md](API.md#history-and-24-hour-checks)). Without a fresh or cached trace, fall
+  back to hourly totals (**No history yet** if absent; leave leading/expired/zero-elapsed slots
+  empty, label restored timestamps as saved time, keep restored/legacy elapsed duration unknown, and
+  omit runtime without readable compressor seconds). Update in-slot and defer while hidden.
 
 The `defrost` diagnosis row embeds the 24-hour `defrost_state` timeline above observed starts, runtime
 share, status interpretation, and **Normal** context. The outdoor unit's **Defrost** inspector keeps
@@ -476,7 +508,7 @@ by the **Normal** note. In `Modbus` diagnostics mode, **Electric tank heater** (
 durations and audit counters (`union_s`, `overlap_s`, `positive_samples`, etc.) remain in `/status`,
 MQTT, and device reports rather than rendering a table in the UI.
 
-Observation-only/experimental results cannot become OK or manufacture a health certificate.
+Observation-only/experimental results cannot become OK or fabricate an OK health verdict.
 `available`, `assessable` and `evaluated` count different facts; only completed bounded judgments
 belong in the evaluated headline.
 
@@ -599,9 +631,9 @@ and write lock during the bounded reboot wait; snapshots never become plant hist
 The installer uses the shared brand and card language in an English-only shell: one card with the
 mark, product name and offered version with its channel, then the device and firmware button groups,
 which wrap when the card is narrow and each take a full row below 520 px, without viewport overflow.
-The serial log hangs below the card as a dark tongue; an After flashing card follows. The tongue
-slides out once a port is chosen and back in on Disconnect or unplug; a warning or error slides it
-out without a connection, so none is hidden. A closed tongue is inert.
+A collapsible serial log drawer hangs below the card; an After flashing card follows. The drawer
+slides out once a port is chosen and back in on Disconnect or unplug (a warning or error slides it
+out without a connection so none is hidden); a closed drawer is inert.
 
 Connect invokes the native port chooser, then probes the chip, requires at least 8 MB of flash and
 reads, without writing, the installed partition table, both `otadata` sectors and the boot app header.
@@ -611,8 +643,8 @@ With exactly one port already granted, the page connects to it on load and on re
 
 Flash keeps NVS, coredump and history; Clean flash erases all flash first. Flash is offered only when
 the installed app is this project and its NVS partition has the offered label, offset and size, which
-includes the former 4 MB layout. Otherwise Flash is hidden and refused, and Clean flash takes the
-primary look. An unreadable device keeps both, because an unneeded erase loses configuration while an
+includes the former 4 MB layout. Otherwise Flash is hidden and refused, and Clean flash uses the
+primary button style. An unreadable device keeps both, because an unneeded erase loses configuration while an
 in-place update can still be followed by Clean flash; once the table is read, NVS elsewhere still
 rules out Flash even if the app header cannot be read. Progress fills the pressed button.
 
@@ -626,8 +658,8 @@ and preserve breaker-off wiring instructions. See [SETUP.md](SETUP.md) for the o
 
 ### 5.6 Settings — the screen behind the gear
 
-Settings is a flat single-column stack: Connections, ESP32, Protocol, Firmware and, while enabled,
-Plant diagnostics. Gear/back/Escape follow the hierarchy in §4.
+Settings is a flat single-column stack (§4): Connections, ESP32, Protocol, Firmware and, while
+enabled, Plant diagnostics.
 
 | Card | Rows and behavior |
 |---|---|
@@ -637,12 +669,12 @@ Plant diagnostics. Gear/back/Escape follow the hierarchy in §4.
 | Firmware | Version/update check, channel, Language and default-off Plant diagnostics selector |
 | Plant diagnostics | Split rows and modals for **DHW circulation pump** (`Test`/`Save`/`Delete`) and **Gas comparison** (`Save`/`Clear`) under the master opt-in |
 
-Connections use green for connected, amber for transient attention and red for failure. Disabled
-optional links are neutral. Each colour-only face has an accessible state in words. A configured
-MQTT broker or HomeHub keeps its endpoint during failure, with localized subtle cause underneath;
-unknown future causes remain escaped visible API text. MQTT may receive inputs while X10A is
-unavailable; that connection does not prove ordinary publication. Syslog ping is advisory, NTP
-becomes synced after an actual reply, and HomeHub has its independent state.
+Connections use green for connected, amber for transient attention, red for failure and neutral for
+disabled links. Each colour-coded indicator exposes its state in text or accessible name. A
+configured MQTT broker or HomeHub keeps its endpoint during failure with a localized cause below
+(unknown future causes render as escaped API text). MQTT may receive inputs while X10A is offline
+without proving ordinary publication; Syslog ping is advisory, NTP marks synced only after a real
+reply, and HomeHub tracks its own state.
 
 The Hardware modal records board identity independently of pins. Choosing a preset fills recommended
 peripherals; disabling LED/reset does not change the preset. ENV III is editable only for a pending
@@ -679,14 +711,14 @@ immediately without clearing energy history. When unconfigured, `defaultTariffCu
 a currency from the browser locale/region (`navigator.language`) when UI language is `auto`, and from
 the manual UI language (`ui.lang` when not `auto`) while still honoring matching regional pairs
 (`de`/`fr`/`it` + `CH`/`LI` → `CHF`, `en` + `GB`/`UK` → `GBP`, `en` + `US` → `USD`). No efficiency
-input is exposed; the UI explains the fixed `88%` ($H_s$) modern condensing gas boiler baseline
+input is exposed; the UI explains the fixed `88%` (H<sub>s</sub>) modern condensing gas boiler baseline
 alongside pure water (`4.186 kJ/(L·K)`), Heating + DHW, excluding cooling and fixed utility fees.
 
-Report a bug is a quiet footer action opening the device's two-step report modal. It is not a board
-fact or an automatic submission. Product/version text remains plain. The gear's red attention dot
-counts failed configured connections, including independent X10A/HomeHub/ENV III failures; disabled
-links and transient first collection do not count. Its accessible name states the count. Rebuilds
-must preserve focus in every select and any active pointer/scrub/OTA operation.
+Report a bug is a muted footer action opening the device's two-step report modal; it is neither a
+board fact nor an automatic submission, and product/version text remains plain. The gear's red
+attention dot counts failed configured connections (including independent X10A/HomeHub/ENV III
+failures, excluding disabled links and initial collection) and states the count in its accessible
+name. Rebuilds preserve focus in selects and active pointer/scrub/OTA operations.
 
 ## 6. Dashboard value grouping & order
 
@@ -722,7 +754,7 @@ Use shared components rather than near-identical render paths:
 - Full-width label/value rows with tabular readings. Expanders are real buttons with chevron and
   `aria-expanded`; their inset tint panel emerges beneath the divider with bottom-only corners,
   top shadow and synchronized 220 ms height/slide motion.
-- The schematic inspector uses that same attached tongue treatment. Collapsed panels are inert.
+- The schematic inspector uses that same attached explainer panel treatment. Collapsed panels are inert.
 - Toasts carry ordinary save outcomes. OTA progress is inline, terminal OTA errors persistent
   alerts, and crash deletion uses the in-banner danger action.
 - Pill-to-pipe leader ties end before the pipe centre and inherit selection tint. Contained readings
@@ -749,54 +781,14 @@ succeeded. Long-running failure reasons wrap and remain available until acknowle
 
 The schematic and Settings cards remain a centred single column; dashboard details use §6's
 selectable panel. The page never scrolls horizontally; the mobile card selector and wide schematic/table
-content scroll within their own containers. Keep value plus unit together. Stack ordinary rows
-when label and value no longer fit. Plant diagnosis headers keep the label and compact value
-on one line and put the full observation in the disclosure. Inspector headings wrap by content
-and value labels keep their defined share. Split Settings actions own their padding and cannot
-overlap when stacked. Measure every shipped locale at 320 px.
+content scroll within their own containers. Keep value plus unit together, stack ordinary rows when
+label and value no longer fit, keep plant diagnosis headers on one line with full details in the
+disclosure, wrap inspector headings by content, keep value labels within their defined share, and
+ensure split Settings actions cannot overlap when stacked. Measure every shipped locale at 320 px.
 
-The rolling cycling disclosure omits the separate `Normal:` footer and can append a `< 5 min` count
-to completed heating runs when timed short runs are present. Its timeline uses a step for each directly
-observed start and one row of hourly blocks showing start counts and observed modes. Both the timed
-chart and hourly fallback use `.34`-opacity full-plot-height vertical fills stacked bottom-to-top
-proportionally across active and unassigned/gap duration in the hour, with counts below. The timed chart keeps
-its opaque step line in front. Heating is orange, DHW blue. Unassigned runtime and missing readings
-share one gray Unknown category. Readable off-time contributes no color, so a fully observed
-off-only hour has no fill. The timed chart orders mixed categories chronologically using bottom-to-top linear stops (`linear-gradient(to top, ...)`), while the hourly fallback lacks intra-hour timestamps and stacks heating, DHW, then unknown proportionally in canonical order (omitting missing/unknown time on restored or legacy slots whose elapsed duration is unavailable unless observed time is zero). Gaps still break the step line. Each
-timed hour button's accessible name distinguishes missing readings from unassigned runtime.
-Each block is selectable through the full plot height. The caption sits above the selection
-highlight. Shift-clicking or dragging across any timed chart selects a contiguous multi-hour range.
-On timed charts with at least one run matched to `run_contexts`, the latest contiguous episode of
-short heating runs (or the latest hour with matched details when no episode exists) auto-selects
-on open unless overridden. Selection replaces time labels with the selected span and renders a flat period summary plus a quiet 3-column
-table (`Start`, `Duration`, `Why it stopped`) with borderless tap-to-expand start and stop telemetry
-prose keyed by poll-invariant boot-relative or wall-clock run start so live polls keep open rows
-expanded. Saved details are shown for earlier runs with matching observed start and stop edges.
-A stopped run without details shows **No cause details**. Interrupted runs show **Stop unknown**.
-Selections with matched and unmatched runs keep the period summary and mark individual missing
-details in the stop column. A chart with no match uses `Start`, `Stop`, `Duration` and can note
-missing details for older X10A runs. Run grouping and short-run counts bridge brief `<= 15 s`
-intra-boot sampling gaps while keeping `> 15 s` gaps and reboot boundaries severed. During a timed-chart drag, the highlight and range follow the pointer and
-commit the dragged range on release (hourly fallback previews the hovered hour readout on drag while preserving
-the pinned hour on release).
-If a readable diagnosis snapshot omits the trace, retain the chart while the diagnosis
-source, boot ID, `history.epoch` and `cycling.hours_epoch` all match. Mark the time after the
-last sample as missing until a new trace arrives. An unreadable snapshot shows **No data**.
-A status transport failure can leave the graph visible from the last update. Mark an open run's
-stop and duration unknown while its live evidence is stale. See the
-[status contract](API.md#history-and-24-hour-checks).
-Below each rolling block, show the number of retained timed starts (amber `.warn` on hours with
-at least two timed short heating runs `< 10 min`). Leave it blank if there is
-missing trace time and no timed start. Use the lower-bound prefix
-for positive totals and accessible readouts. Update the chart in its own slot and defer it while
-its card is hidden.
-
-When neither a fresh nor a usable cached trace exists, use the available hourly totals for the
-entire chart. Show **No history yet** if those totals are absent too. Leave leading padding and
-expired slots empty. A just-opened hour
-with zero elapsed time has no fill. Restored and legacy slots keep unknown elapsed duration in
-their readouts. Label restored timestamps as saved time. The default readout uses one hourly
-snapshot and omits runtime without readable compressor seconds.
+Timed cycling hour buttons distinguish missing readings from unassigned runtime in their accessible
+names; Shift-click and pointer drag work across timed charts (§5.3), while touch/hover scrub guards
+cannot freeze updates indefinitely.
 
 Use logical keyboard order, visible focus, Enter/Space activation, Escape at the innermost layer,
 modal focus return and scroll lock. Background controls are unavailable while a dialog is open.

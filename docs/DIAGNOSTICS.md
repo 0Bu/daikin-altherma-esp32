@@ -39,23 +39,21 @@ for the installation.
 | **N/A** | The active profile does not supply the required signals. |
 | **No data** | The current diagnosis snapshot could not be read. |
 
-A reassuring day-based result needs both the full 24-hour span and at least 90% usable coverage
-of its own signals. Current fault state is separate. Missing or stale data on the active source
-cannot establish a
-current all-clear; retained observations can still explain an earlier finding. Firmware pauses and
-timeouts reduce evidence without pretending that the profile no longer has the sensor.
+A reassuring day-based result needs both the full 24-hour span and at least 90% usable coverage of
+its own signals. Current fault state is separate. Missing or stale data on the active source cannot
+establish a current all-clear; retained observations can still explain an earlier finding. Firmware
+pauses and timeouts reduce evidence without pretending that the profile no longer has the sensor.
 
-Completed hours can return after a restart only from compatible dated flash records and current
-source confirmation. A software restart, such as an update or a settings save that restarts the
-board, also tries to save the open hour. It cannot when that hour shares its clock hour with the
-previous saved hour. Other open and unsaved hours may be lost. Hourly evidence ages out even when
-polling stops. See the [retention rules](ARCHITECTURE.md#history-and-diagnosis-persistence).
-Changed source identity, an incompatible saved-hour format or a changed measurement definition
-starts fresh hourly collection for that source, including
-tank-cooling results. Changing the independent circulation witness clears only tank-cooling
-evidence, while switching between X10A and Modbus keeps both histories intact. Trend history and the handoff for an unfinished tank-cooling window have their own
-compatibility rules.
-See [PLANT.md](PLANT.md#reboot-and-persistence).
+Completed hours return after a restart only from compatible dated flash records with current source
+confirmation. A planned restart (update or settings save) tries to save the open hour unless it
+shares a clock hour with the previous saved hour; other open hours may be lost. Hourly evidence
+ages out even when polling stops (see
+[retention rules](ARCHITECTURE.md#history-and-diagnosis-persistence)). Changed source identity,
+incompatible saved-hour format, or changed measurement definition starts fresh hourly collection for
+that source, including tank cooling; changing the independent circulation witness clears only
+tank-cooling evidence, while switching between X10A and Modbus keeps both histories intact. Trend
+history and an unfinished tank-cooling handoff have separate compatibility rules (see
+[PLANT.md](PLANT.md#reboot-and-persistence)).
 
 These are passive ordinary-operation observations. Five-minute trends cannot reconstruct complete
 compressor runs or quiet tank hours, and a day of observations is not a controlled commissioning test.
@@ -122,50 +120,34 @@ the settling timer, while unseen charging can still affect a later window.
 ### Compressor cycling
 
 **In plain language:** The total counts observed starts. Separate rows show completed runs by
-purpose, the average length for heating and hot water when available, and how many timed heating
-runs lasted under 5 minutes. A change of purpose or missing readings can leave a run unclear.
+purpose, average length for heating and hot water when available, and how many timed heating runs
+lasted under 5 minutes. A purpose change or missing readings can leave a run unclear. There is no
+fixed normal number of starts; with enough data, the check considers completed heating runs
+averaging at least 10 minutes long enough (heating runs only), and can show starts while waiting for
+more readings.
 
-There is no fixed normal number of starts. With enough data, the check considers completed heating
-runs averaging at least 10 minutes long enough. The average uses heating runs only.
-The card can still show starts while it waits for more readings or more identifiable heating runs.
+Each step in the rolling 24-hour chart marks when the compressor was first seen running after being
+seen off; the diagnosis total uses hourly counts (including starts without a known time) and shows
+how many came from saved pre-restart hours when applicable. The caption counts timed starts across
+the chart. Each block shows its hour's count (highlighted when at least two timed heating runs under
+10 minutes started there); `≥` means at least that many, and blank marks unavailable data with no
+timed start. Colors stack Heating, Hot water, and Unknown from bottom to top by active/missing
+duration; gray marks unassigned runtime and missing readings; an hour observed entirely at rest has
+no fill; line breaks mark missing readings. A readable same-source update retains the chart and
+marks post-sample time as Unknown; an unreadable diagnosis shows **No data** and hides the chart (if
+the status request itself fails, the chart keeps the last update and open runs show unknown stop and
+duration).
 
-Each step in the rolling 24-hour chart marks when the compressor was first seen running after it
-was seen off. The diagnosis total uses hourly counts and can include starts with no known
-time. When the total includes saved hourly counts from before a restart, the explanation shows
-how many came from those hours.
-
-The caption counts the starts with a recorded time across the chart. Each block shows the count
-for its hour (highlighted when at least two timed heating runs under 10 minutes started there). The
-`≥` sign means at least that many starts. A blank count marks an hour with unavailable data and no
-timed start. Colors show Heating, Hot water and Unknown stacked proportionally from bottom to top by
-active or missing duration in that hour. Gray covers unassigned runtime and missing readings. An hour
-observed entirely at rest has no color. Breaks in the line mark missing readings.
-A readable update from the same source can retain the open chart and mark time after its last
-sample as Unknown.
-An unreadable diagnosis shows **No data** and hides the chart. If the status request itself fails,
-the chart can stay at the last successful update. The list then shows the stop and duration as
-unknown for any run that was still open.
-
-Tap an hourly block, Shift-click, or drag across blocks to select an hour or contiguous multi-hour
-period. When per-run X10A details are available, the latest short-cycling
-episode (or the latest recorded hour with start/stop details when no episode is present)
-auto-selects when opened. The list shows **Start**, **Duration** and **Why it stopped**, with a short
-summary of the period. The stop column describes observed clues. Tap a row with details to see
-the recorded temperatures, target changes and flow rate. The board can
-recover saved details for completed runs after a restart. When those details are missing, the
-chart can still show times and durations. Older time records can lack details, and a sudden power
-loss can leave recent runs unsaved.
-If a recent reading still shows the run in progress, the list gives the elapsed time through
-that reading. A brief single-poll interruption within the same boot (up to 15 seconds) keeps the
-run continuous, whereas a longer gap or restart interrupts it and leaves its stop and total duration
-unknown.
-
-The chart can restore saved readings and run times after a restart, including a firmware update.
-The board adds new measurements as polling resumes and shows the downtime as a gap. When the
-timed chart is unavailable, the entire chart can show hourly totals with proportional mode bars. Tap
-a bar in that view to see its recorded time, runtime and coverage where available.
-A just-opened hour has no fill until time has elapsed. An hourly-total bar with zero starts
-has no count label.
+Tap an hourly block, Shift-click, or drag across blocks to select one or more contiguous hours. With
+per-run X10A details, opening selects the latest short-cycling episode (or latest recorded hour with
+details). The list shows **Start**, **Duration**, and **Why it stopped** (observed clues); tap a
+detailed row for recorded temperatures, target changes, and flow rate. Completed-run details can
+recover after a restart, though older records may lack details and sudden power loss can lose
+recent runs. In-progress runs show elapsed time through the latest reading; an intra-boot gap up to
+15 seconds keeps a run continuous, whereas a longer gap or restart interrupts it with unknown stop
+and duration. Restored charts show downtime as a gap; when the timed chart is unavailable, the view
+falls back to hourly totals with proportional mode bars (just-opened hours have no fill until time
+elapses; zero-start bars omit the count label).
 
 **Evidence and limits:** [Compressor cycling](DIAGNOSTIC_EVIDENCE.md#diagnosis-cycling)
 
@@ -178,11 +160,11 @@ observed activity in five-minute blocks. Below the chart, rows show observed sta
 of compressor running time spent defrosting while both states were readable, followed by status
 interpretation and **Normal** context. A dash marks a missing value when the other is available.
 
-The API can report the last start observed within the last 24 hours (including compatible saved
-records restored after a restart), including the heating or hot-water route and outdoor air
-temperature when qualified. This detail expires after 24 hours. Pausing diagnostics (`Off`) clears
-the start transition across the pause. When a factory reset starts forgetting history, the board
-hides the detail for the rest of that boot, including if erasure fails.
+The API can report the last start observed within 24 hours (including compatible saved records
+restored after a restart), including the heating or hot-water route and outdoor air temperature
+when qualified. This detail expires after 24 hours; pausing diagnostics (`Off`) clears the start
+transition across the pause, and a factory reset hides it for the rest of that boot even if
+erasure fails.
 
 **Meaning:** The displayed count includes all observed starts. A start qualifies for the assessment
 when the compressor state is readable immediately before and at the start. The project rule
@@ -269,29 +251,22 @@ and expands (without a duplicate chart; live charts stay in the schematic's BUH 
 into two separate sections for **Backup heater (BUH)** and **Electric tank heater** (**BSH**) that
 are never merged.
 
-**Meaning:** Each section shows that heater's reported 24-hour ON time
-(**MEASURED** in firmware as soon as there is readable runtime evidence, without waiting for a full
-day). A reported zero applies only to the observed intervals, and a missing heater signal remains
-absent rather than being counted as off.
+**Meaning:** Each section shows that heater's reported 24-hour ON time (**MEASURED** immediately
+once readable runtime exists, without waiting 24 h); zero covers only observed intervals, and
+missing signals remain absent rather than off. On **X10A**, each section lists up to three
+accompanying contexts (e.g. emergency flag, error status, Silent Mode + mild heating,
+defrost/recovery, hot-water route, outdoor band, or compressor stopped) and notes Silent Mode + mild
+heating at `>= 900 s` (15 min) accumulated qualified time; unknown inputs stay unknown and incomplete
+archives or missing/stale readings are flagged. On **Modbus**, **Electric tank heater** (`BSH`)
+shows its 24-hour Modbus runtime brief and **Backup heater (BUH)** shows unavailable (while the
+schematic's **BSH** inspector keeps its live headline and timeline **X10A**-only).
 
-On **X10A**, each section also lists up to three active accompanying operating contexts
-observed with the heater (for example, emergency flag, error status, Silent Mode + mild heating,
-defrost/recovery, hot-water route, outdoor temperature band, or compressor stopped) and displays a
-provisional notice when Silent Mode + mild heating reaches at least 15 minutes (`900 s`) of
-qualified accumulated flag time, not necessarily in one continuous run. Unknown input stays unknown,
-and incomplete 24-hour context archives or missing/stale current readings are flagged. On **Modbus**,
-the **Electric tank heater** (`BSH`) section shows its 24-hour Modbus runtime brief and **Backup
-heater (BUH)** shows unavailable (while the schematic's **BSH** inspector keeps its live headline
-and timeline **X10A**-only).
-
-**Important limit:** Runtime and flag duration do not establish electricity consumed, controller
-reason, necessity, bivalence, or a defect; controller settings, weather, and operating schedules
-can make this activity intentional. Contexts report co-occurrence rather than a controller reason or
-calibration, categories can overlap, and missing or between-sample signals remain unknown. If stored
-records cannot be read or validated, the 24-hour context archive is marked incomplete; previously
-validated totals may remain visible during the same boot while new live observations remain
-separate. Full per-category and audit counters stay available in `/status`, MQTT, and device reports,
-and reset, clock, and incomplete-record safeguards are described in the evidence.
+**Important limit:** Runtime and context duration establish neither electricity consumed nor
+controller reason, necessity, bivalence, or a defect; settings, weather, and schedules can make
+heater use intentional. Contexts reflect co-occurrence (not causation), categories can overlap, and
+unvalidated archives are marked incomplete (prior validated totals can stay visible same-boot while
+new live observations stay separate); full per-category and audit counters stay in `/status`, MQTT,
+and device reports.
 
 **Evidence and limits:** [Electric heaters](DIAGNOSTIC_EVIDENCE.md#diagnosis-heater)
 
@@ -369,13 +344,12 @@ The firmware integrates useful **Heating + DHW** heat using pure water's specifi
 (`4.186 kJ/(L·K)`) while excluding **Cooling** and passive pump-only standby circulation.
 Water–glycol loops have roughly 6–8% lower heat capacity, so pure water slightly overstates heat
 output on glycol systems. Signed temperature differences during active operation remain signed so
-defrost heat withdrawal and valve transitions stay in the net balance. When tariffs are configured,
-the observed working figure ($\text{AZ} = Q_{\text{th}} / E_{\text{el}}$) is compared against a
-reference gas boiler's break-even ratio:
+defrost heat withdrawal and valve transitions stay in the net balance. When tariffs are configured, the observed working figure (AZ = Q<sub>th</sub> / E<sub>el</sub>) is
+compared against a reference gas boiler's break-even ratio:
 
-$$\text{AZ}_{\text{Break-Even}} = \frac{p_{\text{elec}}}{p_{\text{gas}}} \cdot \eta_{\text{Gas}}$$
+AZ<sub>Break-Even</sub> = (p<sub>elec</sub> / p<sub>gas</sub>) × η<sub>Gas</sub>
 
-Efficiency $\eta_{\text{Gas}}$ is fixed at `88%` on the gross calorific value ($H_s$) basis of a
+Efficiency η<sub>Gas</sub> is fixed at `88%` on the gross calorific value (H<sub>s</sub>) basis of a
 modern condensing gas boiler (matching residential gas bills) alongside fixed pure water
 (`4.186 kJ/(L·K)`), and only **variable per-kWh energy prices** enter the comparison (fixed annual
 chimney sweep, meter rental and base standing charges are excluded). Updating tariffs or currency

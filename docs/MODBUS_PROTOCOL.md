@@ -1,39 +1,30 @@
 # Modbus TCP — the Daikin HomeHub link
 
 > **Status: independent READ source.** This firmware speaks Modbus TCP to a **Daikin HomeHub
-> (EKRHH)** beside the primary X10A service-port tap and reads the curated map through the
-> socket-owning `hp_modbus` task.
+> (EKRHH)** (or native **Altherma 4**) beside the primary X10A tap via the socket-owning
+> `hp_modbus` task.
 >
-> **There is no write path, and that is a property of the code.** No source file contains a write
-> entry point, an FC06/FC16 request builder or an issued write function code, and
-> [`test_read_only_modbus_contract.mjs`](../test/test_read_only_modbus_contract.mjs) checks `main/`
-> for these write paths.
-> A write capability existed briefly and was removed unused; re-adding one is a deliberate design
-> decision that fails that test first. There is no MQTT/HA/HTTP/MCP/raw-Modbus control surface
-> either. Other clients on the LAN (the Onecta app, the unit's MMI, evcc) do write the hub — segment
-> `:502` accordingly.
+> **There is no write path.** No source file contains a write entry point, an FC06/FC16 builder, or
+> an issued write function code, and
+> [`test_read_only_modbus_contract.mjs`](../test/test_read_only_modbus_contract.mjs) enforces this
+> across `main/`. There is no MQTT/HA/HTTP/MCP/raw-Modbus control surface. Other LAN clients (Onecta,
+> the unit's MMI, evcc) do write the hub — segment `:502` accordingly.
 >
-> **X10A remains primary.** There is no selector between live telemetry sources (`/values` and
-> MQTT): once a HomeHub address is configured, both stacks run independently, X10A leads wherever
-> both provide the same quantity, and Modbus stays visible as the labelled second reading (carrying
-> live fallback when X10A is offline). For 24 h plant diagnostics, **Settings → Firmware** lets the
-> user select `X10A` or `Modbus` (`POST /set_diagnostics`) to choose which independent diagnostic
-> history `/status.health` displays while both keep recording.
-> See [`X10A_PROTOCOL.md`](X10A_PROTOCOL.md) for the primary link.
+> **X10A remains primary.** Once a Modbus target is configured, both stacks run independently: X10A
+> leads where both provide the same quantity, and Modbus remains visible as the labelled second
+> reading (supplying live fallback when X10A is offline). **Settings → Firmware** selects `X10A` or
+> `Modbus` (`POST /set_diagnostics`) for which 24 h history `/status.health` displays while both
+> keep recording. See [`X10A_PROTOCOL.md`](X10A_PROTOCOL.md) for X10A.
 
 ## Why a second SOURCE at all
 
-The X10A service port is read-only *by the protocol* — it has no write command, which is why this
-firmware has always been a one-way telemetry bridge ([`ARCHITECTURE.md`](ARCHITECTURE.md)). The
-**HomeHub** is a separate, paid Daikin accessory wired to the indoor unit's **P1/P2** bus (connector
-X6A — *not* X10A) that exposes a Modbus server on the LAN. It is the officially supported writable
-path, and it publishes a smaller but more curated telemetry map than the raw X10A pages.
-
-The source path is read-only. This firmware never writes the hub.
+The X10A service port is read-only by protocol ([`ARCHITECTURE.md`](ARCHITECTURE.md)). The
+**HomeHub** is a separate paid Daikin accessory on the indoor unit's **P1/P2** bus (connector X6A —
+*not* X10A) exposing a LAN Modbus server with a smaller, curated telemetry map than raw X10A pages.
 
 ## Wire facts
 
-Source: *EKRHH Daikin HomeHub — Installer reference guide 4P744838-1E*, §2.5, §9, §13.
+Source: *EKRHH Daikin HomeHub — Installer reference guide 4P744838-1E (English PDF 4PEN744838-1E)*, §2.5, §9, §13.
 
 | | |
 |---|---|
@@ -43,7 +34,7 @@ Source: *EKRHH Daikin HomeHub — Installer reference guide 4P744838-1E*, §2.5,
 | Framing | MBAP header `[txn(2), proto=0(2), len(2), unit(1)]` + PDU. **No CRC** — unlike Modbus RTU, integrity is the MBAP length + the TCP checksum |
 | Byte order | Big-endian on the wire |
 | Addressing | The HomeHub tables print **1-based** data-model offsets; the wire PDU address is **offset − 1** |
-| Function codes | FC03 read-holding, FC04 read-input. Nothing else: the FC06/FC16 request builders were removed with the write path, so this firmware cannot frame a write |
+| Function codes | FC03 read-holding, FC04 read-input only (no write builders exist in firmware) |
 
 **Data formats** (16-bit, one register each):
 
@@ -62,8 +53,7 @@ Source: *EKRHH Daikin HomeHub — Installer reference guide 4P744838-1E*, §2.5,
 | `32766` | unavailable in this configuration |
 | `32767` | unsupported by this device |
 
-`mb_is_special()` catches all three before any scaling, so a sentinel can never leak out as a large
-number — the `legacy-35–legacy-39` failure shape this project exists to avoid.
+`mb_is_special()` catches all three before any scaling so sentinels never leak as readings.
 
 **Compatibility is not unconditional.** The Modbus register set requires Unified MMI2 firmware
 ≥ 7.8.0 on the audited ERGA-EV / EHBH / X-E family, and individual registers can be inoperative per
@@ -165,13 +155,12 @@ Modbus constants; the names below are applied only by the visual UI and come fro
 | holding `4` / `9` / `12` / `13` | Space heating/cooling / quiet / DHW reheat / booster mode | binary `0`/`1`, displayed `OFF`/`ON` |
 | holding `56` | Smart Grid operation mode | `0` / `1` / `2` / `3` → Free running / Forced off / Recommended on / Forced on |
 
-The named enums retain their raw integer in `homehub_format()`, `/values`, MCP and MQTT. `/values`
-carries a separate structural `enum` id so the browser can localise a known
-state; an undocumented number remains visible as `Unknown (N)` instead of being silently coerced.
-The flat MQTT payload therefore contains, for example,
-`"smart_grid_operation_mode":2`, never `"smart_grid_operation_mode":"Recommended on"`. The twelve
-true flags retain the same numeric `0`/`1` contract plus the structural `binary:true` marker, and
-only the visual boundary prints `OFF`/`ON`.
+The named enums retain their raw integer in `homehub_format()`, `/values`, MCP, and MQTT. `/values`
+adds a structural `enum` id so the browser localises known states; undocumented numbers stay visible
+as `Unknown (N)`. Flat MQTT therefore publishes e.g. `"smart_grid_operation_mode":2`. The true
+binary flags (`12` on HomeHub/EKRHH; `11` on native Altherma 4, where holding `9` is 3-state
+`Altherma4QuietSelection`) retain numeric `0`/`1` plus `binary:true`, and only the UI prints
+`OFF`/`ON`.
 
 > **Physical correctness requires a hardware comparison.** The host tests (`test_homehub()` in
 > `test/test_logic.cpp`) verify the *decode mechanics* — scaling, the special-value guard, `Text16`,
@@ -206,7 +195,7 @@ What that buys, concretely:
 | Task | `hp_poll` (8192) | `hp_modbus` (6144, only when an address is saved) |
 | Cache | `hp_values_snapshot()` | `mb_values_snapshot()` |
 | State | `/status.hp` | `/status.modbus` |
-| Rows | ~100 | 37 (49 on Altherma 4) |
+| Rows | Profile-dependent (`25`–`137`) | 37 (49 on Altherma 4) |
 | Fails on | cable · pin · framing | LAN · mDNS · hub |
 
 ## What one cycle asks for
@@ -261,8 +250,9 @@ each retain the successful response's monotonic observation time and expire indi
 existing seven-second project bound. The full cache retains its separate 614-second bound, including
 bounded slow fallback requests; `/status.modbus.values` stops counting it when it expires, even if
 fast-cycle replies continue. These bounds are liveness filters, not proof of simultaneous measurements.
-A target change immediately resets the public profile to Auto/Probing, before name resolution;
-only work for that target generation can publish a new classification.
+A target change immediately resets `/status.modbus.profile` to `auto` and `profile_basis` to
+`probing` before name resolution; only work for that target generation can publish a new
+classification.
 
 The EKRHH plan averages **4.4 requests per nominal one-second tick** (~380,000 a day), or **5.2**
 (~449,000 a day) with the additional heating-diagnostics batch. This count covers ordinary cycles.
@@ -289,7 +279,7 @@ polls the EKRHH baseline before a successful native probe.
 | `66` | `Int16` | `%` | Bypass valve position | Bypass 3-way/mixing valve position |
 | `67` | `Int16` | `%` | Tank valve position | DHW tank valve position |
 | `68` | `Int16` | `%` (assumed) | Circulation pump speed | Existing interpretation retained; guide prints a conflicting L/min unit |
-| `74` | `Temp16` | `°C` | Water temperature pre-PHE outdoor | Before the outdoor plate heat exchanger |
+| `74` | `Temp16` | `°C` | Leaving water temperature pre-PHE outdoor | Before the outdoor plate heat exchanger (UI label: `"Water temperature before outdoor plate heat exchanger"`) |
 | `75` | `Temp16` | `°C` | Leaving water temp tank valve | Leaving water temperature at tank valve |
 | `76` | `Temp16` | `°C` | DHW temp upper | Dual-sensor DHW tank upper temperature |
 | `77` | `Temp16` | `°C` | DHW temp lower | Dual-sensor DHW tank lower temperature |
@@ -358,7 +348,7 @@ Detection is **100% automatic** at runtime without requiring any UI configuratio
 4. **Fallback behavior:**
    - **Affirmative `HomeHub` answer:** When connected to an Altherma 3 / EKRHH unit, register 79 returns `32767` (`MB_UNSUPPORTED`, verified on EKRHH hardware) or Modbus Exception 02 (*Illegal Data Address*). The firmware evaluates this affirmative response via `logic::evaluate_probe_result()`, definitively setting `ModbusProfile::HomeHub` without incrementing `rx_fail` or dropping the link. The UI and `/status` remain green and healthy, reporting the 37 valid base registers.
    - **Transport / transient exception fallback:** If a probe request encounters a transport error (timeout, connection closed) or a non-affirmative Modbus exception other than `0x02` (including wire exception `0x00`), it stays non-affirmative across retries. Transport failures drop the socket (`link_ok = false`) without incrementing `rx_fail`; exceptions keep the socket open (`link_ok = true`). Once `MODBUS_PROBE_MAX_RETRIES` (3) consecutive failures are reached, it falls back to `ModbusProfile::HomeHub` (`profile_basis: fallback`). During probe-cycle transport drops, `/values` remains unrefreshed (`connected = false`).
-   - **Sweep-bound Input 49 qualification (`flow_scale_unverified`):** Right after the probe step, each committed Input 49 row records whether `/100` EKRHH scaling was established for that sweep (`flow_scale_unverified: true` whenever the sweep resolved to `Altherma4`, `Auto/Probing`, or `Fallback`, and omitted only when affirmatively confirmed as `HomeHub`). Previously committed snapshots retain their own qualification when a later re-probe resolves.
+   - **Sweep-bound Input 49 qualification (`flow_scale_unverified`):** Right after the probe step, each committed Input 49 row records whether `/100` EKRHH scaling was established for that sweep (`flow_scale_unverified: true` whenever `profile` is `altherma4` or `profile_basis` is `probing` or `fallback`, and omitted only when `profile: "homehub"` with `profile_basis: "affirmative"`). Previously committed snapshots retain their own qualification when a later re-probe resolves.
    - **Invalid value branch:** If probe register 79 returns an implausible value (`0` or `> 6.0 bar`), the connection remains open, but after 3 consecutive invalid readings it exhausts the probe retry budget and falls back to `ModbusProfile::HomeHub` (`profile_basis: fallback`).
    - **Unavailable (`MB_UNAVAILABLE`):** Unavailable is not capability evidence; it follows the non-affirmative retry/fallback path.
    - **Hub syncing (`MB_WAIT`):** While register 79 returns `32765` (`MB_WAIT`, hub syncing/booting), the probe continues to run on every full cycle, but does not consume the retry budget and leaves the profile in `Auto` without counting as a failure.
@@ -450,8 +440,8 @@ row stays available in Settings.
 [homehub-ekrhh-guide]: https://www.daikin.nl/content/dam/document-library/Installer-reference-guide/heat/accessories/ekrhh/EKRHH_Installer%20reference%20guide_4PEN744838-1E_English.pdf#page=43
 
 **Electrical input and COP.** HomeHub input register **51** reports heat-pump power consumption in
-`kW`. The [Daikin EKRHH guide, 4P744838-1E, §9.2.2, p. 43][homehub-ekrhh-guide] leaves the
-measurement point and heater inclusion unspecified. The dashboard displays that input and
+`kW`. The [Daikin EKRHH guide, 4P744838-1E (English PDF 4PEN744838-1E), §9.2.2, p. 43][homehub-ekrhh-guide]
+leaves the measurement point and heater inclusion unspecified. The dashboard displays that input and
 withholds COP in the HomeHub-only view because the electrical and heat-exchanger boundaries
 cannot be matched. Separately, when Plant diagnostics is enabled, HomeHub (`EKRHH`) runs the
 rolling 24-hour [Performance factor](DIAGNOSTICS.md#working-figure-observation) (`working_figure`)
@@ -484,18 +474,18 @@ Everything is runtime — no reflash, and no reboot.
 | `mb_unit_id` | Modbus unit id, default `1` (validated 1–247) |
 | *(retired)* | The v9 `actuation_enabled` consent bit is no longer a config field. It is still present in the blob layout as a permanently-zero bit and is discarded on decode |
 
-The host, port, unit and discovery latch are persisted in the atomic CRC-checked NVS config blob
-(`main/logic/config_store.hpp`). Normal writes belong to httpd (`POST /set_hp`); the one automatic
-write happens synchronously before httpd starts. Older blobs still decode without losing
-credentials. A pre-v18 blob that already carries the HomeHub block migrates to searched=true because
-its empty host may have been an explicit delete; only fresh/pre-HomeHub state auto-searches. The v9
-actuation-consent bit is discarded on decode. HomeHub polling remains derived solely from a
-non-empty `mb_host`.
+The host, port, unit, and discovery latch persist in the atomic CRC-checked NVS config blob
+(`main/logic/config_store.hpp`, `CONFIG_BLOB_VERSION = 21`; `v5` added the HomeHub block, `v6`
+retired the compatibility enable bit, `v9` retired actuation consent, and `v18` added
+`mb_discovery_done`). Normal writes belong to httpd (`POST /set_hp`); the one automatic write runs
+synchronously before httpd starts. Older blobs still decode without losing credentials; pre-`v18`
+blobs with a HomeHub block migrate to `searched = true` because an empty host may be an explicit
+delete, while fresh/pre-HomeHub state auto-searches. HomeHub polling derives solely from a non-empty
+`mb_host`.
 
-> **Why v5 and not v4.** This block and the UI-language byte were developed in parallel and both
-> claimed v4. main's language byte landed first and is already on published builds, so this took the
-> later number. A second, different "v4" would have decoded that language byte as a HomeHub setting
-> and switched a board onto a link it does not have, silently, on upgrade.
+> **Why v5 and not v4.** The HomeHub block and UI-language byte were developed in parallel claiming
+> `v4`; `main`'s language byte landed first, so HomeHub took `v5` to avoid decoding the language
+> byte as a HomeHub setting on upgrade.
 
 **Applied live.** `POST /set_hp` accepts `mb_host`, marks discovery complete and stages the target
 fingerprint plus enabled bit before persistence. After the durable write it passes only that POD bit
@@ -512,13 +502,12 @@ combined link state with X10A, since either can be down alone and one merged "co
 exactly the case worth seeing. Its value is the active `host:port`, and its colour follows the shared
 connection-state vocabulary. Config and diagnostics only; there are no pump controls, by design.
 
-**API:** `/status.modbus` carries the link/config fields (including `searched` and detected `profile`:
-`auto` \| `homehub` \| `altherma4`), `task_stack_min_free_bytes` (this task's
-worst stack headroom in bytes, from the shared owner-task sampler
-— `main/stack_watch.hpp` — so this surface and the MQTT heartbeat's `modbus_stack_min_free_bytes`
-cannot answer the same question with two numbers; `null` until the Modbus task has been sampled
-during this boot, with recorded minima retained after disabling the source) and the
-plant-gate pair `plant_gate_known` / `plant_gate_active` (raw input 53).
+**API:** `/status.modbus` carries the link/config fields (including `searched`, `profile`:
+`auto` \| `homehub` \| `altherma4`, and `profile_basis`: `probing` \| `affirmative` \| `fallback`),
+`task_stack_min_free_bytes` (worst stack headroom in bytes from `main/stack_watch.hpp`, matching the
+MQTT heartbeat's `modbus_stack_min_free_bytes`; `null` until sampled this boot, with minima
+retained after disabling), and the plant-gate pair `plant_gate_known` / `plant_gate_active` (raw
+input 53).
 The independently aged `heating_mode_known` / `heating_mode_active` pair reports whether heating is
 active (input 38). Native Altherma 4 reports known and inactive for both `None` and `Cooling`.
 The input 38 row in `/values` distinguishes the decoded modes. `host` is the configured value and
@@ -534,9 +523,7 @@ The threat model is in [`SECURITY.md`](SECURITY.md); the parts specific to this 
   principle write to the hub. That is a property of Modbus/TCP, not something this firmware can fix:
   **segment or firewall the HomeHub's `:502`** so only this device reaches it. TLS `:802` is the hub's
   only on-wire protection and is out of scope here.
-* **The firmware cannot write the hub at all.** The unauthenticated
-  `HA → MQTT/HTTP/MCP → raw Modbus → pump` chain does not exist, and not merely because no route is
-  exposed: there is no write primitive to route to.
+* **The firmware cannot write the hub.** No HTTP, MQTT, MCP, or raw Modbus write primitive exists.
 * **mDNS discovery trusts LAN multicast**, so both the one initial search and the manual Search
   action accept only responders whose hostname matches `homehub-*` rather than whatever answers
   first. A manually entered address is the user's trusted-LAN choice.

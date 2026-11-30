@@ -40,27 +40,28 @@ upload. Endpoint availability is a snapshot, not a reservation or authorization.
 requested test uses the separate HTTP endpoint; [API.md](API.md#ota-operation-contract) owns its
 complete request, response and error contract.
 
-Each result also has a short text summary. Status/value JSON is emitted once, in 1 KiB chunks,
-instead of being duplicated as escaped text. X10A/HomeHub values are staged before the first byte.
-Source absence/held readings and HTTP fields follow [API.md](API.md); read-only access does not strengthen
-the physical truth of a reading. In `get_status`, `detect.model` contains only identity fields
-established by the candidate set: unestablished fields are null, or the whole object is null if
-nothing is established. `profile.id` names the table actually read; its best pick among
-indistinguishable candidates does not establish the physical unit's identity.
+Each result also has a short text summary. Status/value JSON streams once in 1 KiB chunks rather
+than as escaped text; X10A/HomeHub values are staged before the first byte. Source absence/held
+readings and HTTP fields follow [API.md](API.md); read-only access does not prove physical truth.
+In `get_status`, `detect.model` contains only candidate-established fields (unestablished fields are
+null, or the whole object if none are), whereas `profile.id` names the selected table and does not
+prove the exact physical unit among indistinguishable candidates.
 
 ## Protocol contract
 
 Transport is **stateless Streamable HTTP**, JSON-RPC 2.0, with no session id, SSE or retained request
-state. Request bodies must declare `application/json` and are bounded to **1 KiB**.
+state. Request bodies must declare `Content-Type: application/json` (other media types return
+**415**) and are bounded to **1,023 bytes** (`< 1 KiB`).
 
 - `initialize` negotiates `2025-06-18` or `2025-11-25`; missing/unsupported requested
   revision receives the latest supported revision, `2025-11-25`.
 - `tools/list` returns exactly the three tools with read-only annotations.
 - `tools/call` accepts only those names and no non-empty arguments.
 - Valid notifications return HTTP **202** with no body; supplied params must be an object.
-- Parse/request/method/parameter errors use `-32700` / `-32600` / `-32601` / `-32602`. Unknown tools use
-  `-32601`. Valid string, number or null request ids are echoed exactly. Malformed JSON or UTF-8
-  receives a parse error with a null id.
+- Parse/request errors (`-32700` / `-32600`) return HTTP **400**; method/tool/parameter errors
+  (`-32601` / `-32602`, including unknown tools) return HTTP **200** `application/json`. Valid
+  string, number or null request ids are echoed; malformed JSON or UTF-8 gets `-32700` with a null
+  id.
 - `MCP-Protocol-Version` must name a supported revision on every post-initialize message.
   Initialization may omit it. The headerless March 2025 default and explicit March headers receive
   **400** on subsequent messages: that revision has no `structuredContent` for the actual readings.
@@ -70,9 +71,10 @@ browser Origin must name the device's mDNS hostname or current WiFi/Ethernet IP,
 Cross-site Fetch Metadata is rejected with HTTP **403**.
 [SECURITY.md](SECURITY.md) owns these LAN/browser boundaries.
 
-During OTA TLS the entire MCP POST returns **503 text/plain** before parsing or snapshot allocation:
-`Network TLS operation in progress; retry shortly`. This is an HTTP transport error. Retry the
-complete read-only call later. All route invocations retain the shared allocation-failure boundary.
+While an OTA operation owns the worker (`ota_busy()`), `POST /mcp` returns **503 text/plain**
+before parsing or snapshot allocation (`Network TLS operation in progress; retry shortly`). Low
+contiguous internal heap (`< 6,144` bytes) also returns **503 text/plain** (`heap low`), and
+handler allocations retain the shared `503` OOM boundary. Retry the complete read-only call later.
 
 ## Wire example
 

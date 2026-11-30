@@ -132,15 +132,13 @@ Look at the finished GIF. Then ask:
    real profile (`main/def/altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw.hpp`). A label invented
    to make a pill appear would show a value the firmware never publishes.
 5. **Is it in English?** The harness forces `navigator.language` to English because the README is;
-   the UI otherwise follows the browser (`docs/DESIGN.md` §2). A German GIF in an English README is
+   the UI otherwise follows the browser (`docs/DESIGN.md` §1). A German GIF in an English README is
    the usual accident on a German machine.
-6. **Is the crop still right?** Capture the schematic card without the version header or adjacent
-   cards. Measure `document.querySelector("#schem").getBoundingClientRect()` on the real demo at the recorder's
-   `VIEWPORT` and `SCALE`; do not trust the old crop or its comment. Build the demo with
-   `python3 tools/uigif/build_demo.py "$PWD" /tmp/m/demo.html`, serve it and use Chrome at
-   `--window-size=1000,760 --force-device-scale-factor=2 --hide-scrollbars`. `CROP` is
-   `width:height:x:y` in device pixels (CSS × `SCALE`); allow 12 px at the sides, 8 px above and
-   about 5 px below. Update the measured recorder comment and re-record when framing changes.
+6. **Is the crop still right?** Capture `#schem` alone without the version header or adjacent cards.
+   Measure `getBoundingClientRect()` on the built demo at the recorder's `VIEWPORT` and `SCALE`
+   rather than trusting the old comment; see
+   [crop measurement](references/recording-notes.md#crop-measurement-and-prior-framing-failure) for the
+   build/Chrome command and margins, then update the recorder comment and re-record if framing moved.
 7. **Is it still a reasonable size?** ~2 MB for 135 frames. GitHub serves it on every README
    view; if a change pushes it past a couple of megabytes, drop `WIDTH`, `DWELL_FRAMES` or
    `TRANSITION_FRAMES` before dropping the frame rate — motion is the thing being paid for.
@@ -154,35 +152,27 @@ scripts/run-schematic-audit.sh # the drawing the GIF is OF must itself be sound
 node test/test_ui_bundle.mjs   # parses the exact ordered script the harness receives
 ```
 
-Then perform the mandatory all-frame and seam inspection in §3. The gate proves the GIF is current;
-only the decoded-frame review can prove that the recording contains no capture failure, and only the
-semantic review in §4 can establish that it is a good picture of the firmware.
+Then run the mandatory all-frame and loop-seam inspection in §3 (audits prove freshness; frame
+inspection proves capture quality; §4 proves physical/catalog truth).
 
 ## 5b. Self-analysis and asset self-optimization
 
 Before concluding or stamping:
-1. **Asset budget analysis:** Inspect `docs/media/dashboard.gif` size and dimensions:
-   - File size must remain reasonable (~2.0–2.5 MB). If exceeded, optimize palette or adjust `DWELL_FRAMES` before considering frame rate reductions.
-   - Frame count must match `SCENES × (DWELL_FRAMES + TRANSITION_FRAMES)` in the recorder
-     (currently 135), and frame timing must match `STEP_MS` (currently 100 ms).
-2. **Loop continuity & visual truth:**
-   - Confirm that the final frame blends seamlessly back into frame 1 with no visible restart jump.
-   - Verify that no browser error banner, scrollbar, or unwanted element from adjacent cards appears in the cropped viewport.
-3. **Review outcome:** Report visual or size defects. When fixes or a new recording are explicitly
-   authorized, refine recorder parameters, re-record and re-verify with `scripts/run-ui-gif-audit.sh`.
-   Review-only work leaves the recording and stamp unchanged.
+1. **Asset budget analysis:** Verify `docs/media/dashboard.gif` size (~2.0–2.5 MB; tune palette or
+   `DWELL_FRAMES` before frame rate), frame count (`SCENES × (DWELL_FRAMES + TRANSITION_FRAMES)`,
+   currently 135), and timing (`STEP_MS`, currently 100 ms).
+2. **Loop continuity & viewport check:** Confirm §3 seam continuity and clean `#schem` crop with no
+   error banners, scrollbars, or adjacent-card bleed.
+3. **Review outcome:** Report visual or size defects. Re-record and re-run
+   `scripts/run-ui-gif-audit.sh` only when changes are explicitly authorized; review-only runs leave
+   the recording and stamp untouched.
 
 ## 6. Keep the contract in sync
 
-`README.md` § Web UI is the copy that surrounds the recording — if a scene changes, the sentence
-describing what the dashboard states changes with it. `AGENTS.md` and `CONTRIBUTING.md`
-list the local gates; a new check here belongs in both. Since this became a merge gate, the PR
-template carries its checkbox and `tools/agent-hooks/require-pr-gates.sh` carries the runner-neutral
-enforcement. The audit itself is the only definition of when it applies, so widening what the gate
-covers means widening what `check_ui_gif.mjs` fingerprints, never a list in prose that points at it.
-If the schematic itself changed, this skill is the *second* half of that work —
-`$schematic-review` decides whether the drawing is true, and this one makes sure the README stops
-showing the old one.
+`README.md` § UI is the copy that surrounds the recording — if a scene changes, update that prose.
+`AGENTS.md` and `CONTRIBUTING.md` list the local gates; `tools/agent-hooks/require-pr-gates.sh`
+enforces the PR checkbox. Widening what this gate covers means widening `check_ui_gif.mjs`, never a
+prose file list. `$schematic-review` judges the drawing; `$ui-gif` keeps the README recording true to it.
 
 ## 7. Recording the pass (merge gate — no file marker)
 

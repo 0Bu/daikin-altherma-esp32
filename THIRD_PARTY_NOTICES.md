@@ -67,6 +67,9 @@ License:
 - `rjsmin.py` 1.2.4 and `rcssmin.py` 1.2.1 are vendored build-only minifiers, Copyright 2011-2025
   André Malo or his licensors, licensed under Apache-2.0. Their license and detailed notice are in
   [`tools/web_asset/vendor/`](tools/web_asset/vendor/README.md).
+- [`zopfli`](tools/web_asset/vendor/zopfli/COPYING) (Google Zopfli 1.0.3, Copyright 2011 Google Inc.,
+  licensed under Apache-2.0) is vendored for build-time gzip compression of embedded web assets;
+  provenance and usage details are in [`tools/web_asset/vendor/`](tools/web_asset/vendor/README.md).
 
 The names Daikin, Espressif, ESP-IDF, ESPAltherma and those of other projects remain the property of
 their respective owners. This project is not affiliated with or endorsed by Daikin.

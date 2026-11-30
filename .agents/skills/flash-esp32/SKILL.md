@@ -107,20 +107,13 @@ Before concluding the flash operation:
      Retain requested build, signing and device evidence, and preserve pre-existing user artifacts.
 
 ## Notes
-- **Unsigned = crash-loop**, not a brick: this scheme burns no eFuses and leaves ROM download mode
-  on, so a board that got an unsigned image is recovered by re-flashing a **signed** one (step 3→5).
-  The step-4 guard exists so this never happens in the first place. Boot-recovery model +
-  auto-rollback details: [docs/SECURITY.md](../../../docs/SECURITY.md) → Boot recovery.
-- A fresh board without saved WiFi configuration needs the `daikin-altherma-esp32-setup` portal.
-  The ordinary flash plan preserves NVS on both first and later flashes.
-- A full-erase recovery is destructive and outside an ordinary flash. Use `erase_flash` only after
-  separate explicit authorization, a resolved exact target and an NVS backup where applicable.
-- This skill does NOT merge or release — it works on the local tree only. The supported merge path
-  is `scripts/gh-with-git-credentials.sh api --hostname github.com --method PUT
-  repos/0Bu/daikin-altherma-esp32/pulls/<number>/merge -f sha=<full-current-head-sha> -f
-  merge_method=squash` once every applicable gate box is ticked and SHA-stamped; see
-  [`docs/AGENT_MIGRATION.md`](../../../docs/AGENT_MIGRATION.md) for the full contract and derive
-  which gates apply from
-  [`tools/agent-hooks/require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) rather
-  than a list written down here, which goes stale as gates are added. Releases are cut by CI from
-  `main` ([build.yml](../../../.github/workflows/build.yml)).
+- **Unsigned = crash-loop**, not a brick: no eFuses are burned and ROM download mode stays on, so
+  re-flash a signed image (step 3→5); step 4 prevents flashing unsigned builds. See
+  [docs/SECURITY.md#boot-recovery-anti-brick](../../../docs/SECURITY.md#boot-recovery-anti-brick).
+- Fresh boards without saved WiFi open `daikin-altherma-esp32-setup`; ordinary flashes preserve NVS.
+- `erase_flash` is destructive and requires separate explicit authorization, exact target identity,
+  and an NVS backup where applicable.
+- This skill works on the local tree only (no merging or releasing; see
+  [`docs/AGENT_MIGRATION.md`](../../../docs/AGENT_MIGRATION.md) for the CAS merge command and
+  [`tools/agent-hooks/require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) for
+  required gates). CI cuts releases from `main` ([build.yml](../../../.github/workflows/build.yml)).

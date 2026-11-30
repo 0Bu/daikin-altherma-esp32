@@ -24,10 +24,7 @@ and documentation are authoritative; open a new public issue when a present prob
 5. Fill in the [PR template](.github/pull_request_template.md). Describe the problem, resulting
    behavior and validation, including anything that needs target or hardware evidence.
 
-The host loop needs a C++17 compiler and CMake when available, Node ≥18 and Python ≥3.11.
-Coverage also needs the compiler's gcov-compatible tool. Browser rendering needs Docker for the pinned
-headless Chromium/WebKit test image; full source formatting needs exact clang-format 18.1.8.
-Individual runner requirements, commands,
+Host toolchain versions, compiler/coverage tools, Docker browser requirements, runner commands,
 selftests and evidence limits are documented once in [test/README.md](test/README.md).
 
 Agent tools use `scripts/agent-python.sh` to select installed Python ≥3.11 with `tomllib`.
@@ -190,20 +187,20 @@ patches. It never applies to local/manual merges, ESP-IDF, esptool-js or mixed c
 
 CI runs PR-controlled code under ordinary `pull_request` in `build.yml`. Forks receive no
 repository secrets and a reduced token; same-repository workflow authors are trusted CI actors.
-The separate `pr-policy.yml` supplies `gates` from the protected base without loading PR code.
-The required `build` reports the workflow's admission result. Its hosted compile is used during
-the transition to local checks. Documentation-only PRs still run both required checks. Do not replace step conditions
-with workflow path filters that leave required checks pending.
+The separate `pr-policy.yml` supplies `gates` from the protected base without loading PR code,
+verifying PR hygiene, the `daikin-local-release-checks` receipt and review records. The required
+`build` reports the workflow's `mechanical_gates` admission verdict without re-running hosted PR
+tests or compilation once local proof is accepted. Documentation-only PRs still run both required
+checks. Do not replace step conditions with workflow path filters that leave required checks
+pending.
 
 ## Releases
 
-A firmware-relevant merge publishes the development feed at `/dev/`; it creates no release tag or
-GitHub Release. A `release: true` workflow dispatch performs one signed build, publishes the release
-feed and creates the exact-source tag and GitHub Release. It skips the mechanical PR suite and
-contacts no board. In the authorized delivery chain, confirmed cumulative dev-changelog capacity
-exhaustion dispatches that workflow for the already validated main head; other failures do not.
-Hardware acceptance, exact-source publication, equal-version byte identity and production promotion
-are maintained in [MAINTENANCE.md](docs/MAINTENANCE.md).
+Firmware-relevant `main` merges publish the development feed at `dev/` without tags or Releases;
+a `release: true` dispatch publishes the root Release feed, exact-source tag and GitHub Release
+without running PR gates or contacting a board. Feed mechanics, changelog-capacity baseline
+hand-offs, exact-source publication, equal-version byte identity, hardware acceptance and
+production promotion are maintained in [MAINTENANCE.md](docs/MAINTENANCE.md).
 
 Crash decoding requires the private raw dump and its exact matching unstripped ELF. The decoder
 verifies the ELF bytes and embedded identity; matching a firmware version alone is insufficient,

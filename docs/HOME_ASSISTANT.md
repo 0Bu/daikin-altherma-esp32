@@ -11,29 +11,28 @@ command topics or writable heat-pump entities.
 2. Enable Home Assistant's MQTT integration and connect it to your broker.
 3. Open the device's **Settings → Connections → MQTT**.
 4. Enter the broker and, if required, its username/password. With credentials, use an explicit
-   **`mqtts://broker:8883`** URL and a certificate trusted by the firmware. Anonymous
-   `broker:1883` means plaintext MQTT. A rejected broker test leaves the saved configuration unchanged.
+   **`mqtts://broker:8883`** or **`wss://`** URL and a certificate trusted by the firmware.
+   Anonymous `broker:1883` means plaintext MQTT. A rejected broker test leaves the saved
+   configuration unchanged.
 5. Set a distinct **Base topic** for this installation, then save. Accepted changes reboot the board.
 6. In Home Assistant, open the MQTT integration's device list and find **Daikin Altherma**. Check a
    readable water temperature and operating flag against the device dashboard.
 
-Board diagnostics and independent accessories can appear as soon as the broker connects. X10A
-readings require the first valid reply; a later 15-second X10A outage makes those entities
-unavailable while board diagnostics continue. Recovery seeds current readings again. An OTA pause
-attempts to withdraw broker availability; a failed delivery can leave the old marker until the next
-connection. Check actual source freshness when retained data looks current, and follow the
-[availability migration](MQTT.md#migrations) for older discovery configurations.
+Board diagnostics and accessories can appear once connected; X10A entities appear after the first
+valid reply and go unavailable after a 15-second X10A outage. On OTA pause, the firmware attempts to
+withdraw availability, though retained broker markers can linger until reconnect; see
+[outbound availability](MQTT.md#outbound-availability) and [migrations](MQTT.md#migrations).
 
-Empty credential fields keep stored credentials. To switch to anonymous access, select **Remove
-stored credentials**. Clearing the broker disables MQTT. Disabling MQTT does not stop the X10A or
-HomeHub readings visible locally.
+Empty credential fields keep stored credentials; select **Remove stored credentials — connect
+anonymously** to switch to anonymous access. Clearing the broker disables MQTT without stopping
+local X10A or HomeHub readings.
 
 ## Device identity
 
 Choose the base topic **before commissioning**. It identifies the installation in both MQTT and
 Home Assistant. Keep it unchanged when replacing the ESP32 to retain the existing HA device,
 entities and statistics. Give each installation or test board a different base. Distinct accepted
-bases now produce distinct discovery identities, including punctuation differences.
+bases produce distinct discovery identities, including punctuation differences.
 
 The default is `daikin-altherma-esp32`; a suitable second base is
 `daikin-altherma-esp32-bench`. Changing a running installation's base creates a new HA identity and
@@ -54,7 +53,7 @@ id is board-specific, so the broker can accept both connections without exposing
 | X10A binary sensors | Numeric bit flags such as pump operation, thermostat state and valve output. |
 | Fault companions | Group-specific **Error Active** and **Warning Active**, suitable for numeric alerts. |
 | Diagnostics | Board memory, reset/uptime, WiFi and MQTT/X10A counters; categorized as diagnostic entities. |
-| Crash report | A pending fault/dump indication and summary, never the raw memory dump. |
+| Crash report | A **Crash Dump Waiting** diagnostic binary sensor when a dump is stored (never the raw memory dump; reset reason is in Diagnostics and the summary stays on `<base>/crash`). |
 | ENV III, when supported and enabled | Separate temperature, humidity and pressure sensors for the accessory. |
 
 HomeHub values are available to direct MQTT and metrics consumers. The firmware exposes no
@@ -142,27 +141,21 @@ not the redacted bug-report format; consider that before sharing a broker export
 <a id="two-diagnostic-entities-are-retired"></a>
 ## Upgrading an existing integration
 
-Keep Home Assistant connected to the broker during discovery migrations so it sees retained-config
-deletions before replacements. Preserve the base topic when upgrading or replacing a board.
+Keep Home Assistant connected during discovery migrations so it sees retained deletions before
+replacements, and preserve the base topic when upgrading or replacing a board:
 
-- Before the first upgrade with split availability, confirm that X10A is answering so current
-  discovery can replace old single-marker configurations. If it is not, pause consumers that rely
-  on the old marker and migrate only the confirmed old configurations before trusting availability.
-- Default and bench entity IDs remain stable. Custom bases get unambiguous entity IDs, and old
-  short-MAC aliases are no longer advertised. Export relevant entity customizations and references before this
-  migration; existing merged HA devices, old aliases and custom unique IDs need owner reconciliation.
-- Current-namespace ungrouped and renamed discovery with established ownership is deleted before
-  replacements. Unproven ownership, old broker/base and ambiguous MAC-era configurations require
-  the targeted cleanup in the migration guide; automatic discovery changes remain blocked.
-- A historical `sensor` → `binary_sensor` change requires automation/template references to use the
-  new domain; its old recorder history does not carry to that domain automatically.
-- Current-namespace retired HomeHub/weather discovery and the redundant **Device Time**, **WiFi Quality** and **Last
-  Reset Reason** diagnostics follow the same ownership rule. Update consumers of their old fields/topics.
+- Confirm X10A is online before the first split-availability upgrade (or pause consumers relying on
+  the legacy single marker until confirmed old configurations are migrated).
+- Default and bench entity IDs stay stable; custom bases use unambiguous IDs without old short-MAC
+  aliases, so export entity customizations before migrating.
+- Current-namespace ungrouped, renamed, and retired entries (including HomeHub/weather and retired
+  **Device Time**, **WiFi Quality**, and **Last Reset Reason** diagnostics) are cleared only where
+  ownership is established. A `sensor` → `binary_sensor` domain change requires updating consumers
+  and starts separate recorder history.
 
-If HA was offline during a deletion, old entries can remain and replacements can gain `…_2`.
-[MQTT.md → Migrations](MQTT.md#migrations) gives the exact namespaces and safe cleanup scopes.
-Do not sweep the current node's discovery tree to delete only stale entries: old and current
-configs can share that node.
+If HA was offline during deletion, stale entries can remain and replacements can gain `…_2`. Follow
+[MQTT.md → Migrations](MQTT.md#migrations) for exact namespaces and safe cleanup scopes; never sweep
+the current node's discovery tree because old and current configs can share it.
 
 <a id="topics"></a>
 ## MQTT and derived measurements

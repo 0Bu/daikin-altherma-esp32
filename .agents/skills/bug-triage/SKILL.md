@@ -99,7 +99,7 @@ when the backtrace in `last_crash` is genuinely not enough (step 5).
 7. **Label and comment, when explicitly authorized.** Apply the class label with
    `scripts/gh-with-git-credentials.sh --repo github.com/0Bu/daikin-altherma-esp32 issue edit`
    only when the user requested GitHub mutation (not a workflow — a labeler Action is an always-on
-   job, and `AGENTS.md` explains why every Actions job is billed
+   job, and `.github/workflows/build.yml` explains why every Actions job is billed
    rounded up to a whole minute):
 
    `value-correctness` · `detection` · `x10a` · `home-assistant` · `mqtt` · `wifi` · `ota` ·
@@ -122,8 +122,9 @@ Before drafting or submitting the triage response:
 - **No restart history without syslog.** If `Do you forward the device's log…` says "not configured",
   say that the restart history is unknowable from this report rather than inferring it from
   `uptime_s`, which is a single number and cannot show a reboot.
-- **Nothing side-effecting on someone else's device** — no `POST /detect`, no `?clear=1`, no
-  suggestion to erase anything, unless the reporter asks and understands the cost.
+- **Nothing side-effecting on someone else's device** — no `POST /detect`, no `POST /diag/clear`,
+  `POST /coredump/clear`, or `POST /crash/dismiss`, and no suggestion to erase anything, unless the
+  reporter asks and understands the cost.
 - **Never a core dump in the public issue**, in either direction: don't ask for one there, and if a
   reporter attaches one anyway, say so and ask them to delete it.
 - **Check the report was actually redacted before quoting from it.** A user on an older build may
