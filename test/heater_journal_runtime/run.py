@@ -239,7 +239,8 @@ cases = ['cohort_actual_slots', 'service_pins_across_ticks', 'protected_corrupt_
          'blocking_deferred', 'blocking_invalidate', 'lost_scan_finish',
          'unrelated_erase_no_rewrite', 'unknown_mutation_no_rewrite', 'clock_negative_jitter',
          'rotation_progress', 'ghost_no_data', 'blocking_unknown_invalidate',
-         'dispatcher_sources', 'dispatcher_future_note', 'clean_sector_protection_and_rebuild']
+         'dispatcher_sources', 'dispatcher_future_note', 'clean_sector_protection_and_rebuild',
+         'scan_survives_approved_future_erase']
 if args.case and set(args.case) - set(cases):
     parser.error('unknown --case')
 results = []

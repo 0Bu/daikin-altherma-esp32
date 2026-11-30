@@ -1107,7 +1107,7 @@ void dhw_trace_case(const std::string& name) {
                 name == "dhw_trace_forget_during_snapshot" ||
                 name == "dhw_trace_reset_during_snapshot" || name == "dhw_trace_unavailable" ||
                 name == "dhw_trace_restore_forward" || name == "dhw_trace_restore_backward" ||
-                name == "dhw_trace_checkpoint_clock_step",
+                name == "dhw_trace_checkpoint_clock_step" || name == "dhw_trace_clock_jitter",
             "unknown_case");
     auto take = [](DiagnosticsSource source, DhwLossTimeline& out) {
         return checkup_report(nullptr, nullptr, nullptr, source, nullptr, &out);
@@ -1209,6 +1209,68 @@ void dhw_trace_case(const std::string& name) {
         require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) &&
                     dhw_loss_trace_page_valid(checkpoint, true),
                 "expired_tank_checkpoint_clock_step_commits_barrier");
+    } else if (name == "dhw_trace_clock_jitter") {
+        constexpr auto source = DiagnosticsSource::X10a;
+        using Result          = CheckupFlashRestoreResult;
+        DhwLossTracePage saved{};
+        saved.model_fp               = s_x10a.model_fp;
+        saved.source_fp              = s_x10a.source_fp;
+        saved.dhw_source_fp          = s_x10a.dhw_source_fp;
+        saved.diagnostics_generation = 23;
+        saved.unix_s                 = static_cast<uint32_t>(adapter::unix_origin - 30);
+        saved.count                  = 1;
+        require(dhw_loss_trace_pack(saved.records[0], {1, 3601, 21, 3591, true, true}, 3601),
+                "dhw_jitter_record_encodes");
+        auto future_page   = saved;
+        future_page.unix_s = static_cast<uint32_t>(adapter::unix_origin + 60);
+        require(checkup_dhw_trace_restore(future_page, 0, source) == Result::TryOlder,
+                "dhw_restore_future_page_returns_try_older");
+        auto expired_page   = saved;
+        expired_page.unix_s = static_cast<uint32_t>(adapter::unix_origin + sdk::now_us / 1000000 -
+                                                    DHW_LOSS_TRACE_WINDOW_S);
+        require(checkup_dhw_trace_restore(expired_page, 0, source) == Result::TryOlder,
+                "dhw_restore_expired_page_returns_try_older");
+        auto wrong_gen = saved;
+        ++wrong_gen.diagnostics_generation;
+        require(checkup_dhw_trace_restore(wrong_gen, 0, source) == Result::Ignored,
+                "dhw_restore_generation_mismatch_ignored");
+
+        require(checkup_dhw_trace_restore(saved, 0, source) == Result::Restored,
+                "dhw_jitter_restore_admits_valid_page");
+        take(source, x);
+        require(x.count == 2, "dhw_jitter_restore_includes_preboot_and_live_window");
+
+        // Tolerate +2 s and -2 s jitter relative to the anchor without discarding or arming a
+        // barrier.
+        adapter::unix_origin += 2;
+        take(source, x);
+        require(x.count == 2 && !checkup_dhw_trace_reset_pending(source),
+                "dhw_positive_2s_jitter_preserves_restored_prefix");
+        DhwLossTracePage checkpoint{};
+        uint32_t         token = 0;
+        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) &&
+                    checkpoint.count == 2 && !dhw_loss_trace_page_valid(checkpoint, true),
+                "dhw_positive_2s_jitter_does_not_arm_barrier");
+
+        adapter::unix_origin -= 4; // -2 s relative to original anchor
+        take(source, x);
+        require(x.count == 2 && !checkup_dhw_trace_reset_pending(source),
+                "dhw_negative_2s_jitter_preserves_restored_prefix");
+        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) &&
+                    checkpoint.count == 2 && !dhw_loss_trace_page_valid(checkpoint, true),
+                "dhw_negative_2s_jitter_does_not_arm_barrier");
+
+        // Exceeding +-2 s (±120 s step) withdraws restored prefix and commits barrier.
+        adapter::unix_origin += 120;
+        take(source, x);
+        require(x.count == 1 && x.windows[0].rate_tenths == 0 &&
+                    checkup_dhw_trace_reset_pending(source),
+                "dhw_120s_step_withdraws_restored_prefix_and_arms_barrier");
+        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) && token &&
+                    dhw_loss_trace_page_valid(checkpoint, true),
+                "dhw_120s_step_emits_barrier");
+        checkup_dhw_trace_checkpoint_appended(token, source);
+        require(!checkup_dhw_trace_reset_pending(source), "dhw_120s_step_barrier_acked");
     } else if (name == "dhw_trace_restore_forward" || name == "dhw_trace_restore_backward") {
         constexpr auto source = DiagnosticsSource::X10a;
         using Result          = CheckupFlashRestoreResult;
@@ -2273,6 +2335,416 @@ void x10a_cycling_run_context_restart() {
     require(!checkup_cycling_run_contexts(snap, 10, DiagnosticsSource::X10a, wall + 10),
             "cycling_context_reset_withdraws_restored_evidence");
 }
+
+void working_figure_ct_unwired_restore() {
+    auto wf_rows = [](const char* rps, const char* ct, const char* inv) {
+        std::vector<CachedValue> v{
+            row(CHECKUP_LOC_BUH1, "0"),    row(CHECKUP_LOC_BUH2, "0"),
+            row(CHECKUP_LOC_BSH, "0"),     row(CHECKUP_LOC_DEFROST, "0"),
+            row(CHECKUP_LOC_VALVE, "0"),   row(CHECKUP_LOC_IU_MODE, "Heating"),
+            row(CHECKUP_LOC_FLOW, "15.0"), row({0x63, 14, 161}, ct),
+            row({0x63, 15, 161}, "0"),     row({0x63, 16, 161}, "0"),
+        };
+        CachedValue rps_v = row({0x30, 0, 152}, rps);
+        rps_v.label       = "INV frequency (rps)";
+        v.push_back(rps_v);
+        CachedValue inv_v = row({0x21, 0, 105}, inv);
+        inv_v.unit        = "A";
+        v.push_back(inv_v);
+        CachedValue lwt = row({0x61, 2, 105}, "35.0");
+        lwt.label       = "Leaving water temp. before BUH (R1T)";
+        v.push_back(lwt);
+        CachedValue pbuh = row({0x61, 4, 105}, "35.0");
+        pbuh.label       = "Leaving water temp. after BUH (R2T)";
+        v.push_back(pbuh);
+        CachedValue rwt = row({0x61, 8, 105}, "30.0");
+        rwt.label       = "Inlet water temp.(R4T)";
+        v.push_back(rwt);
+        return v;
+    };
+
+    const char* profile = "altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw";
+    auto        cov     = coverage();
+    cov.rps             = true;
+    const auto idle     = wf_rows("5.0", "0", "3.0");
+    const auto running  = wf_rows("25.0", "0", "5.0");
+
+    // 1. Warm .noinit reboot + idle (<10 rps) pre-restore + X10aInv flash restore seeds
+    //    ct_state=Unwired, clears spurious X10aCt pending, and preserves energy_carried_span_us.
+    boot();
+    sample(10, idle, cov, true, true);
+    sample(20, idle, cov, true, true);
+    checkup_reboot_save();
+
+    sdk::reset_reason = static_cast<int>(CrashReason::SW);
+    sdk::now_us       = 0;
+    adapter::unix_origin += 100;
+    checkup_start(true, 23);
+    require(s_x10a.persist_verdict == CheckupRestore::FlashPending,
+            "wf_warm_noinit_retires_to_flash_pending");
+    reset_detect(profile, 0x12345678);
+    require(s_x10a.energy_cov.supported() && s_x10a.energy_cov.ct_rows == 3 &&
+                s_x10a.energy_cov.has_inv && s_x10a.energy_cov.has_rps,
+            "wf_dual_ct_inv_rps_coverage");
+
+    sample(10, idle, cov, true, true);
+    sample(20, idle, cov, true, true);
+    require(s_x10a.energy_acc.ct_state == CtWireState::Unknown &&
+                s_x10a.energy_acc.pending.pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aCt),
+            "wf_idle_boot_stages_ct_pending_before_restore");
+
+    CheckupFlashRecord inv_rec{};
+    const int64_t      now_warm            = adapter::unix_origin + 20;
+    inv_rec.payload.model_fp               = s_x10a.model_fp;
+    inv_rec.payload.source_fp              = s_x10a.source_fp;
+    inv_rec.payload.diagnostics_generation = 23;
+    inv_rec.payload.pel_source_fp          = s_x10a.pel_source_fp;
+    inv_rec.payload.end_unix_s             = now_warm - 3600;
+    inv_rec.bucket                         = checkup_journal_bucket(inv_rec.payload.end_unix_s);
+    inv_rec.payload.checkup.covered_s      = 3600;
+    inv_rec.payload.energy.observed_s      = 3600;
+    inv_rec.payload.energy.heat_ws         = 10'000'000;
+    inv_rec.payload.energy.elec_ws         = 3'000'000;
+    inv_rec.payload.energy.pel_kind        = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+    require(checkup_flash_restore(&inv_rec, 1, now_warm) == CheckupFlashRestoreResult::Restored,
+            "wf_warm_flash_restore_succeeds");
+    require(s_x10a.energy_acc.ct_state == CtWireState::Unwired &&
+                s_x10a.energy_acc.pending.observed_s == 0 && s_x10a.energy_carried_span_us > 0,
+            "wf_flash_restore_seeds_ct_unwired_clears_ct_pending_and_keeps_span");
+
+    sample(30, running, cov, true, true);
+    sample(40, running, cov, true, true);
+    const auto wf_warm = checkup_working_figure_status(adapter::cfg);
+    require(wf_warm.pel_kind == EnergyPelKind::X10aInv &&
+                (wf_warm.flags & ENERGY_F_CT_UNWIRED) != 0 && wf_warm.observed_s == 3620 &&
+                wf_warm.span_s >= 7200 && s_x10a.energy_carried_span_us > 0,
+            "wf_warm_post_restore_run_uses_inv_and_keeps_carried_span");
+
+    // 2. Cold boot: idle (<10 rps) commits a spurious X10aCt bucket, then flash restores an older
+    //    X10aInv bucket; later >10 rps switch clears ONLY the X10aCt bucket and keeps
+    //    energy_carried_span_us intact because restored X10aInv buckets exist.
+    sdk::reset_reason = 1;
+    sdk::now_us       = 0;
+    adapter::unix_origin += 10000;
+    boot();
+    sample(3580, idle, cov, true, true);
+    sample(3590, idle, cov, true, true);
+    sample(3600, idle, cov, true, true);
+    require(s_x10a.P().energy.count == 1 &&
+                s_x10a.P().energy.buf[0].pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aCt),
+            "wf_cold_idle_commits_spurious_ct_bucket");
+
+    const int64_t now_cold     = adapter::unix_origin + 3600;
+    inv_rec.payload.end_unix_s = now_cold - 7200;
+    inv_rec.bucket             = checkup_journal_bucket(inv_rec.payload.end_unix_s);
+    require(checkup_flash_restore(&inv_rec, 1, now_cold) == CheckupFlashRestoreResult::Restored,
+            "wf_cold_flash_restore_succeeds_alongside_live_ct_bucket");
+    require(s_x10a.energy_acc.ct_state == CtWireState::Unknown && s_x10a.energy_carried_span_us > 0,
+            "wf_mixed_ring_keeps_unknown_until_confirm");
+    const int64_t carried_before_switch = s_x10a.energy_carried_span_us;
+
+    for (int t = 3610; t <= 3650; t += 10) sample(t, running, cov, true, true);
+    require(s_x10a.energy_acc.ct_state == CtWireState::Unwired &&
+                s_x10a.energy_carried_span_us == carried_before_switch &&
+                !s_x10a.energy_restart_armed,
+            "wf_ct_switch_preserves_carried_span_when_restored_inv_exists");
+    const auto wf_cold = checkup_working_figure_status(adapter::cfg);
+    require(wf_cold.pel_kind == EnergyPelKind::X10aInv && wf_cold.observed_s == 3620 &&
+                wf_cold.span_s >= 7200,
+            "wf_cold_retains_restored_inv_and_new_inv");
+
+    // 3. Negative contrast: if only X10aCt buckets exist (no X10aInv), switching to Unwired clears
+    //    energy_carried_span_us and arms energy_restart_armed.
+    sdk::now_us = 0;
+    adapter::unix_origin += 10000;
+    boot();
+    CheckupFlashRecord ct_rec      = inv_rec;
+    ct_rec.payload.end_unix_s      = adapter::unix_origin - 3600;
+    ct_rec.bucket                  = checkup_journal_bucket(ct_rec.payload.end_unix_s);
+    ct_rec.payload.energy.pel_kind = static_cast<uint8_t>(EnergyPelKind::X10aCt);
+    require(checkup_flash_restore(&ct_rec, 1, adapter::unix_origin + 10) ==
+                    CheckupFlashRestoreResult::Restored &&
+                s_x10a.energy_carried_span_us > 0,
+            "wf_ct_only_restore_sets_carried_span");
+    for (int t = 10; t <= 50; t += 10) sample(t, running, cov, true, true);
+    require(s_x10a.energy_acc.ct_state == CtWireState::Unwired &&
+                s_x10a.energy_carried_span_us == 0 && s_x10a.energy_restart_armed,
+            "wf_ct_switch_clears_carried_span_when_no_inv_exists");
+}
+
+void fault_and_modbus_cycling_restore_guards() {
+    using Result            = CheckupFlashRestoreResult;
+    const char*    profile  = "altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw";
+    const uint32_t wall     = static_cast<uint32_t>(adapter::unix_origin + 10);
+    const uint32_t mb_src   = 0x22334455U;
+    const uint32_t x_model  = checkup_model_fingerprint(profile, def::lookup_view(profile));
+    const uint32_t mb_model = checkup_modbus_model_fingerprint(
+        ModbusProfile::HomeHub, def::HOMEHUB_REGS, def::HOMEHUB_REG_COUNT);
+
+    boot();
+    checkup_modbus_confirm_source(ModbusProfile::HomeHub, mb_src);
+
+    // X10A & Modbus fault_trace TryOlder vs Ignored
+    CheckupFaultTrace ftrace;
+    ftrace.unix_s       = wall - 600;
+    ftrace.window_end_s = CHECKUP_FAULT_WINDOW_S;
+    ftrace.end_s        = 86390;
+    ftrace.push(86000, {FaultTraceKind::Normal});
+    ftrace.push(86010, {FaultTraceKind::Error, FaultUnitOrigin::Indoor, fault_code_pack("7H"), 0});
+    CyclingTraceIdentity x_id{x_model, 0x12345678, 23};
+    CyclingTraceIdentity mb_id{mb_model, mb_src, 23};
+
+    auto bad_id = x_id;
+    ++bad_id.model_fp;
+    require(checkup_fault_restore(ftrace, bad_id, wall, 0) == Result::Ignored,
+            "x10a_fault_model_mismatch_ignored");
+    bad_id = x_id;
+    ++bad_id.source_fp;
+    require(checkup_fault_restore(ftrace, bad_id, wall, 0) == Result::Ignored,
+            "x10a_fault_source_mismatch_ignored");
+    bad_id = x_id;
+    ++bad_id.diagnostics_generation;
+    require(checkup_fault_restore(ftrace, bad_id, wall, 0) == Result::Ignored,
+            "x10a_fault_generation_mismatch_ignored");
+
+    auto f_future   = ftrace;
+    f_future.unix_s = wall + 1;
+    require(checkup_fault_restore(f_future, x_id, wall, 0) == Result::TryOlder,
+            "x10a_fault_future_returns_try_older");
+    auto f_expired   = ftrace;
+    f_expired.unix_s = wall - CHECKUP_FAULT_WINDOW_S;
+    require(checkup_fault_restore(f_expired, x_id, wall, 0) == Result::TryOlder,
+            "x10a_fault_expired_returns_try_older");
+
+    bad_id = mb_id;
+    ++bad_id.source_fp;
+    require(checkup_fault_restore(ftrace, bad_id, wall, 0, DiagnosticsSource::Modbus) ==
+                Result::Ignored,
+            "modbus_fault_identity_mismatch_ignored");
+    require(checkup_fault_restore(f_future, mb_id, wall, 0, DiagnosticsSource::Modbus) ==
+                Result::TryOlder,
+            "modbus_fault_future_returns_try_older");
+    require(checkup_fault_restore(f_expired, mb_id, wall, 0, DiagnosticsSource::Modbus) ==
+                Result::TryOlder,
+            "modbus_fault_expired_returns_try_older");
+
+    // Modbus cycling_trace TryOlder vs Ignored
+    CheckupCyclingTrace ctrace;
+    ctrace.unix_s       = wall - 600;
+    ctrace.window_end_s = CHECKUP_WINDOW_S;
+    ctrace.end_s        = 86390;
+    ctrace.push(86000, CheckupCyclingTrace::Off);
+    ctrace.push(86010, CheckupCyclingTrace::Start);
+
+    bad_id = mb_id;
+    ++bad_id.model_fp;
+    require(checkup_cycling_restore(ctrace, bad_id, wall, 0, DiagnosticsSource::Modbus) ==
+                Result::Ignored,
+            "modbus_cycling_model_mismatch_ignored");
+    bad_id = mb_id;
+    ++bad_id.source_fp;
+    require(checkup_cycling_restore(ctrace, bad_id, wall, 0, DiagnosticsSource::Modbus) ==
+                Result::Ignored,
+            "modbus_cycling_source_mismatch_ignored");
+    bad_id = mb_id;
+    ++bad_id.diagnostics_generation;
+    require(checkup_cycling_restore(ctrace, bad_id, wall, 0, DiagnosticsSource::Modbus) ==
+                Result::Ignored,
+            "modbus_cycling_generation_mismatch_ignored");
+
+    auto c_future   = ctrace;
+    c_future.unix_s = wall + 1;
+    require(checkup_cycling_restore(c_future, mb_id, wall, 0, DiagnosticsSource::Modbus) ==
+                Result::TryOlder,
+            "modbus_cycling_future_returns_try_older");
+    auto c_expired   = ctrace;
+    c_expired.unix_s = wall - CHECKUP_WINDOW_S;
+    require(checkup_cycling_restore(c_expired, mb_id, wall, 0, DiagnosticsSource::Modbus) ==
+                Result::TryOlder,
+            "modbus_cycling_expired_returns_try_older");
+    require(checkup_cycling_restore(ctrace, mb_id, wall, 0, DiagnosticsSource::Modbus) ==
+                Result::Restored,
+            "modbus_cycling_valid_restores");
+}
+
+void modbus_heating_lifecycle() {
+    using Result = CheckupFlashRestoreResult;
+    boot();
+    require(!checkup_modbus_heating_restore_ready(), "mb_heating_not_ready_before_confirm");
+    checkup_modbus_confirm_source(ModbusProfile::HomeHub, 0x22334455U);
+    require(checkup_modbus_heating_restore_ready(), "mb_heating_ready_after_confirm");
+
+    const uint32_t                 epoch = checkup_consent_epoch();
+    const std::vector<CachedValue> rows{
+        mb_row(21, "0"),    mb_row(30, "1"),   mb_row(31, "1"),    mb_row(32, "0"),
+        mb_row(35, "0"),    mb_row(36, "0"),   mb_row(37, "0"),    mb_row(38, "1"),
+        mb_row(43, "48.0"), mb_row(44, "5.0"), mb_row(49, "12.0"), mb_row(53, "1"),
+    };
+    for (int t = 10; t <= 620; t += 10) {
+        sdk::now_us = static_cast<int64_t>(t) * 1000000LL;
+        checkup_record_modbus(rows.data(), rows.size(), ModbusProfile::HomeHub,
+                              adapter::mb_target_generation, epoch, true,
+                              ModbusProfileBasis::Affirmative, sdk::now_us - 1000000LL, 1);
+    }
+    require(checkup_modbus_heating_report().minimum_tenths == 120,
+            "mb_heating_live_settle_produces_12_0");
+
+    ModbusHeatingFlowPage page{}, scratch{};
+    uint32_t              token = 0;
+    require(!checkup_modbus_heating_checkpoint(scratch, token, 0, false, false),
+            "mb_heating_checkpoint_requires_periodic_or_shutdown");
+    require(checkup_modbus_heating_checkpoint(page, token, 0, true, false) && token == 0 &&
+                modbus_heating_flow_page_valid(page, false),
+            "mb_heating_periodic_checkpoint_succeeds");
+    require(!checkup_modbus_heating_checkpoint(scratch, token, 0, true, false),
+            "mb_heating_checkpoint_clears_dirty");
+
+    // Reboot and test restore lifecycle
+    sdk::now_us = 0;
+    adapter::unix_origin += 700;
+    boot();
+    require(!checkup_modbus_heating_restore_ready(), "mb_heating_reboot_not_ready_before_confirm");
+    require(checkup_modbus_heating_restore(page, 0) == Result::Deferred,
+            "mb_heating_restore_deferred_before_confirm");
+    checkup_modbus_confirm_source(ModbusProfile::HomeHub, 0x22334455U);
+    require(checkup_modbus_heating_restore_ready(), "mb_heating_reboot_ready_after_confirm");
+
+    auto wrong_id = page;
+    ++wrong_id.source_fp;
+    require(checkup_modbus_heating_restore(wrong_id, 0) == Result::Ignored,
+            "mb_heating_restore_identity_mismatch_ignored");
+    adapter::clock_synced = false;
+    require(checkup_modbus_heating_restore(page, 0) == Result::Deferred,
+            "mb_heating_restore_deferred_without_clock");
+    adapter::clock_synced = true;
+
+    auto future_page          = page;
+    future_page.unix_s        = static_cast<uint32_t>(adapter::unix_origin + 3600);
+    future_page.base_utc_hour = future_page.unix_s / 3600;
+    require(checkup_modbus_heating_restore(future_page, 0) == Result::TryOlder,
+            "mb_heating_restore_future_returns_try_older");
+
+    require(checkup_modbus_heating_restore(page, 0) == Result::Restored,
+            "mb_heating_restore_succeeds");
+    require(checkup_modbus_heating_report().minimum_tenths == 120,
+            "mb_heating_restored_report_preserves_minimum");
+
+    // Clock step while holding data triggers barrier and clears report
+    sdk::now_us = 10'000'000LL;
+    checkup_record_modbus(rows.data(), rows.size(), ModbusProfile::HomeHub,
+                          adapter::mb_target_generation, checkup_consent_epoch(), true,
+                          ModbusProfileBasis::Affirmative, sdk::now_us - 1000000LL, 1);
+    adapter::unix_origin += 120;
+    sdk::now_us = 20'000'000LL;
+    checkup_record_modbus(rows.data(), rows.size(), ModbusProfile::HomeHub,
+                          adapter::mb_target_generation, checkup_consent_epoch(), true,
+                          ModbusProfileBasis::Affirmative, sdk::now_us - 1000000LL, 1);
+    require(checkup_modbus_heating_reset_pending(), "mb_heating_clock_step_arms_barrier");
+    require(checkup_modbus_heating_report().minimum_tenths == 0,
+            "mb_heating_clock_step_clears_report");
+    ModbusHeatingFlowPage barrier{};
+    require(checkup_modbus_heating_checkpoint(barrier, token, 0, false, false) && token != 0 &&
+                modbus_heating_flow_page_valid(barrier, true),
+            "mb_heating_emits_valid_barrier");
+    checkup_modbus_heating_checkpoint_appended(token);
+    require(!checkup_modbus_heating_reset_pending(), "mb_heating_barrier_acked");
+
+    // Modbus reset also arms barrier; forget suppresses checkpoint & restore
+    checkup_modbus_reset();
+    require(checkup_modbus_heating_reset_pending(), "mb_heating_reset_arms_barrier");
+    require(checkup_modbus_heating_checkpoint(barrier, token, 0, false, false) && token != 0,
+            "mb_heating_reset_emits_barrier");
+    checkup_modbus_heating_checkpoint_appended(token);
+    require(!checkup_modbus_heating_reset_pending(), "mb_heating_reset_barrier_acked");
+
+    checkup_modbus_heating_forget();
+    require(!checkup_modbus_heating_checkpoint(page, token, 0, true, true) &&
+                checkup_modbus_heating_restore(page, 0) == Result::Ignored,
+            "mb_heating_forget_suppresses_checkpoint_and_restore");
+}
+
+void defrost_start_lifecycle() {
+    using Result          = CheckupFlashRestoreResult;
+    const auto read_start = [] {
+        DefrostStartReport r;
+        checkup_report(nullptr, nullptr, nullptr, DiagnosticsSource::X10a, &r);
+        return r;
+    };
+    boot();
+    const auto cov = coverage();
+    auto       off = stop_rows(true);
+    off.push_back(row(CHECKUP_LOC_OUTDOOR, "8"));
+    auto on         = off;
+    on[3].value     = "1";
+    on.back().value = "0";
+    sample(1, off, cov, true, true);
+    sample(2, on, cov, true, true);
+    require(read_start().observed_us == 2000000 && read_start().outdoor_tenths == 0,
+            "defrost_lifecycle_live_edge_captured");
+
+    DefrostStartPage page{}, scratch{};
+    uint32_t         token = 0;
+    require(checkup_defrost_start_checkpoint(page, token, 0, false) && token == 0 &&
+                defrost_start_page_valid(page, false) &&
+                page.observed_unix_s == static_cast<uint32_t>(adapter::unix_origin + 2),
+            "defrost_lifecycle_checkpoint_emits_valid_page");
+    require(!checkup_defrost_start_checkpoint(scratch, token, 0, true),
+            "defrost_lifecycle_checkpoint_clears_dirty");
+
+    // Cold reboot and restore
+    sdk::now_us = 0;
+    adapter::unix_origin += 100;
+    checkup_start(true, 23);
+    require(!checkup_defrost_start_restore_ready(), "defrost_lifecycle_not_ready_before_confirm");
+    require(checkup_defrost_start_restore(page, 0) == Result::Deferred,
+            "defrost_lifecycle_restore_deferred_before_confirm");
+    reset_detect("altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw", 0x12345678);
+    require(checkup_defrost_start_restore_ready(), "defrost_lifecycle_ready_after_confirm");
+
+    auto wrong_id = page;
+    ++wrong_id.model_fp;
+    require(checkup_defrost_start_restore(wrong_id, 0) == Result::Ignored,
+            "defrost_lifecycle_identity_mismatch_ignored");
+    adapter::clock_synced = false;
+    require(checkup_defrost_start_restore(page, 0) == Result::Deferred,
+            "defrost_lifecycle_deferred_without_clock");
+    adapter::clock_synced = true;
+
+    auto future_page   = page;
+    future_page.unix_s = static_cast<uint32_t>(adapter::unix_origin + 10);
+    require(checkup_defrost_start_restore(future_page, 0) == Result::TryOlder,
+            "defrost_lifecycle_future_returns_try_older");
+
+    sdk::now_us = 5'000'000LL;
+    require(checkup_defrost_start_restore(page, 0) == Result::Restored,
+            "defrost_lifecycle_restore_succeeds");
+    const auto restored = read_start();
+    require(restored.observed_us == 0 && restored.unix_s == page.observed_unix_s &&
+                restored.route == DefrostStartRoute::SpaceHeating && restored.outdoor_tenths == 0,
+            "defrost_lifecycle_restored_report_clamps_preboot_time");
+
+    // Exact 24h expiry from observed_unix_s
+    const int64_t age_at_boot_s = adapter::unix_origin + 5 - page.observed_unix_s;
+    sdk::now_us                 = (5 + CHECKUP_WINDOW_S - age_at_boot_s - 1) * 1000000LL;
+    require(read_start().observed_us == 0, "defrost_lifecycle_visible_before_24h");
+    sdk::now_us = (5 + CHECKUP_WINDOW_S - age_at_boot_s) * 1000000LL;
+    require(read_start().observed_us < 0, "defrost_lifecycle_expires_at_24h");
+
+    // Barrier & forget
+    checkup_reset();
+    require(checkup_defrost_start_reset_pending(), "defrost_lifecycle_reset_arms_barrier");
+    DefrostStartPage barrier{};
+    require(checkup_defrost_start_checkpoint(barrier, token, 0, false) && token != 0 &&
+                defrost_start_page_valid(barrier, true),
+            "defrost_lifecycle_emits_valid_barrier");
+    checkup_defrost_start_checkpoint_appended(token);
+    require(!checkup_defrost_start_reset_pending(), "defrost_lifecycle_barrier_acked");
+
+    checkup_defrost_start_forget();
+    require(!checkup_defrost_start_checkpoint(page, token, 0, true) &&
+                checkup_defrost_start_restore(page, 0) == Result::Ignored,
+            "defrost_lifecycle_forget_suppresses_checkpoint_and_restore");
+}
 } // namespace
 int main(int argc, char** argv) {
     std::string name = argc == 2 ? argv[1] : "";
@@ -2288,6 +2760,8 @@ int main(int argc, char** argv) {
             heater_case(name);
         else if (name == "independent_heaters")
             independent_heaters();
+        else if (name == "fault_and_modbus_cycling_restore_guards")
+            fault_and_modbus_cycling_restore_guards();
         else if (name.rfind("fault_", 0) == 0)
             fault_case(name);
         else if (name.rfind("dhw_trace_", 0) == 0)
@@ -2334,6 +2808,12 @@ int main(int argc, char** argv) {
             x10a_cycling_run_contexts();
         else if (name == "x10a_cycling_run_context_restart")
             x10a_cycling_run_context_restart();
+        else if (name == "working_figure_ct_unwired_restore")
+            working_figure_ct_unwired_restore();
+        else if (name == "modbus_heating_lifecycle")
+            modbus_heating_lifecycle();
+        else if (name == "defrost_start_lifecycle")
+            defrost_start_lifecycle();
         else if (name.rfind("consent_lock_", 0) == 0 || name.rfind("consent_sampling_", 0) == 0 ||
                  name.rfind("consent_caller_", 0) == 0)
             consent_staged_sample(name);

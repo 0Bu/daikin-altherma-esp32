@@ -2881,7 +2881,7 @@
     },
     "modbus_heating_locked": {
       "pattern": "^daik::record_modbus_heating_locked\\(daik::ModbusCheckupReadings const&, unsigned long, bool, unsigned long, long long\\)$",
-      "max_bytes": 48
+      "max_bytes": 64
     },
     "modbus_heating_clock": {
       "pattern": "^daik::modbus_heating_wall_us\\(\\)$",
@@ -3558,7 +3558,7 @@
     "heater_063": {"max_bytes": 48, "pattern": "^daik::heater_context_flash_scan_begin\\(\\)$"},
     "heater_064": {"max_bytes": 48, "pattern": "^daik::heater_context_flash_scan_finish\\(\\)$"},
     "heater_065": {"max_bytes": 64, "pattern": "^daik::heater_context_flash_scan_slot\\(unsigned\\ short,\\ daik::logic::heater_cohort::View\\ const\\&,\\ bool\\)$"},
-    "heater_066": {"max_bytes": 48, "pattern": "^daik::heater_context_flash_sector_erased\\(unsigned\\ short\\)$"},
+    "heater_066": {"max_bytes": 64, "pattern": "^daik::heater_context_flash_sector_erased\\(unsigned\\ short\\)$"},
     "heater_067": {"max_bytes": 128, "pattern": "^daik::heater_context_flash_service\\(bool\\ \\(\\*\\)\\(unsigned\\ short,\\ daik::logic::heater_cohort::View\\&\\),\\ unsigned\\ int\\)$"},
     "heater_068": {"max_bytes": 48, "pattern": "^daik::heater_context_forget\\(\\)$"},
     "heater_069": {"max_bytes": 48, "pattern": "^daik::heater_context_pause\\(\\)$"},

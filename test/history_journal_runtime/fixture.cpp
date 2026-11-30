@@ -71,7 +71,35 @@ bool               dhw_forgotten          = false;
 constexpr unsigned dhw_seed_uptime_s      = 7230;
 constexpr unsigned dhw_reboot_delay_s     = 600;
 constexpr uint32_t dhw_circulation_fps[2] = {505, 606};
-}
+
+struct ModbusHeatingJournalPort {
+    daik::logic::ModbusHeatingFlowPage offer{};
+    daik::logic::ModbusHeatingFlowPage restored{};
+    bool                               has_offer     = false;
+    uint32_t                           reset_token   = 0;
+    uint32_t                           ack           = 0;
+    unsigned                           restore_calls = 0;
+    bool                               restore_ready = true;
+    bool                               restore_busy  = false;
+    bool                               scope_matches = true;
+    bool                               forgotten     = false;
+};
+ModbusHeatingJournalPort mb_heating_port;
+
+struct DefrostStartJournalPort {
+    daik::logic::DefrostStartPage offer{};
+    daik::logic::DefrostStartPage restored{};
+    bool                          has_offer     = false;
+    uint32_t                      reset_token   = 0;
+    uint32_t                      ack           = 0;
+    unsigned                      restore_calls = 0;
+    bool                          restore_ready = true;
+    bool                          restore_busy  = false;
+    bool                          scope_matches = true;
+    bool                          forgotten     = false;
+};
+DefrostStartJournalPort defrost_start_port;
+} // namespace
 const esp_partition_t* esp_partition_find_first(int, int, const char* label) {
     if (auto hook = std::exchange(journal_sdk::during_find, nullptr)) hook();
     return std::strcmp(label, "history") == 0 ? lookup_partition : nullptr;
@@ -191,12 +219,12 @@ bool checkup_flash_next(int64_t, int64_t, int64_t& bucket, logic::CheckupJournal
     if (source == DiagnosticsSource::Modbus) {
         if (!mb_core_pending) return false;
         bucket  = mb_core_bucket;
-        payload = {mb_cycling_model, mb_cycling_source, 0, 11, bucket * 3600, {}, {}};
+        payload = {mb_cycling_model, mb_cycling_source, 0, 11, bucket * 3600, {}, {}, 0, {}};
         return true;
     }
     if (!journal_sdk::core_pending) return false;
     bucket  = journal_sdk::core_bucket;
-    payload = {202, 101, 0, 11, bucket * 3600, {}, {}};
+    payload = {202, 101, 0, 11, bucket * 3600, {}, {}, 0, {}};
     return true;
 }
 void checkup_flash_appended(int64_t, DiagnosticsSource source) {
@@ -364,8 +392,9 @@ void checkup_fault_checkpoint_appended(uint32_t reset_token, DiagnosticsSource s
     fault_reset_token = 0;
 }
 CheckupFlashRestoreResult checkup_fault_restore(const logic::CheckupFaultTrace&    trace,
-                                                const logic::CyclingTraceIdentity& id, int64_t,
-                                                TickType_t, DiagnosticsSource source) {
+                                                const logic::CyclingTraceIdentity& id,
+                                                int64_t           now_unix_s, TickType_t,
+                                                DiagnosticsSource source) {
     const bool     is_mb = source == DiagnosticsSource::Modbus;
     const uint32_t exp_m = is_mb ? mb_cycling_model : cycling_model;
     const uint32_t exp_s = is_mb ? mb_cycling_source : cycling_source;
@@ -373,6 +402,10 @@ CheckupFlashRestoreResult checkup_fault_restore(const logic::CheckupFaultTrace& 
         return CheckupFlashRestoreResult::Ignored;
     if (id.source_fp != exp_s || id.diagnostics_generation != cycling_generation)
         throw std::runtime_error("fault adapter received foreign physical source or consent");
+    const int64_t observed_unix_s =
+        static_cast<int64_t>(trace.unix_s) + trace.end_s - trace.window_end_s;
+    if (trace.unix_s > now_unix_s || observed_unix_s <= now_unix_s - logic::CHECKUP_FAULT_WINDOW_S)
+        return CheckupFlashRestoreResult::TryOlder;
     if (is_mb)
         mb_fault_restored = trace;
     else
@@ -419,11 +452,90 @@ CheckupFlashRestoreResult checkup_dhw_trace_restore(const logic::DhwLossTracePag
         throw std::runtime_error("tank-cooling port received another logical source");
     const auto uptime = static_cast<uint32_t>(sdk::now_us / 1000000);
     const auto unix_s = static_cast<uint32_t>(journal_sdk::unix_origin) + uptime;
+    if (logic::dhw_loss_trace_page_future_or_expired(page, uptime, unix_s))
+        return CheckupFlashRestoreResult::TryOlder;
     return logic::dhw_loss_trace_restore(port.restored, page, uptime, unix_s)
                ? CheckupFlashRestoreResult::Restored
                : CheckupFlashRestoreResult::Ignored;
 }
 void checkup_dhw_trace_forget() { dhw_forgotten = true; }
+
+bool checkup_modbus_heating_checkpoint(logic::ModbusHeatingFlowPage& page, uint32_t& token,
+                                       TickType_t, bool periodic_due, bool shutdown) {
+    if (mb_heating_port.forgotten || hydronic_forgotten) return false;
+    if (mb_heating_port.reset_token) {
+        token = mb_heating_port.reset_token;
+        page  = {};
+        return true;
+    }
+    if (!(periodic_due || shutdown) || !mb_heating_port.has_offer) return false;
+    token                     = 0;
+    page                      = mb_heating_port.offer;
+    mb_heating_port.has_offer = false;
+    return true;
+}
+bool checkup_modbus_heating_reset_pending() { return mb_heating_port.reset_token != 0; }
+void checkup_modbus_heating_checkpoint_appended(uint32_t reset_token) {
+    mb_heating_port.ack = reset_token;
+    if (reset_token == mb_heating_port.reset_token) mb_heating_port.reset_token = 0;
+}
+bool checkup_modbus_heating_restore_ready() { return mb_heating_port.restore_ready; }
+CheckupFlashRestoreResult checkup_modbus_heating_restore(const logic::ModbusHeatingFlowPage& page,
+                                                         TickType_t) {
+    ++mb_heating_port.restore_calls;
+    if (mb_heating_port.forgotten || hydronic_forgotten || !mb_heating_port.scope_matches)
+        return CheckupFlashRestoreResult::Ignored;
+    if (!mb_heating_port.restore_ready || !journal_sdk::synced || mb_heating_port.restore_busy)
+        return CheckupFlashRestoreResult::Deferred;
+    if (page.model_fp != mb_cycling_model || page.source_fp != mb_cycling_source ||
+        page.diagnostics_generation != cycling_generation)
+        return CheckupFlashRestoreResult::Ignored;
+    const auto now_unix_s = static_cast<uint32_t>(journal_sdk::unix_origin + sdk::now_us / 1000000);
+    if (page.unix_s > now_unix_s || page.base_utc_hour > now_unix_s / 3600)
+        return CheckupFlashRestoreResult::TryOlder;
+    mb_heating_port.restored = page;
+    return CheckupFlashRestoreResult::Restored;
+}
+void checkup_modbus_heating_forget() { mb_heating_port.forgotten = true; }
+
+bool checkup_defrost_start_checkpoint(logic::DefrostStartPage& page, uint32_t& token, TickType_t,
+                                      bool) {
+    if (defrost_start_port.forgotten) return false;
+    if (defrost_start_port.reset_token) {
+        token = defrost_start_port.reset_token;
+        page  = {};
+        return true;
+    }
+    if (!defrost_start_port.has_offer) return false;
+    token                        = 0;
+    page                         = defrost_start_port.offer;
+    defrost_start_port.has_offer = false;
+    return true;
+}
+bool checkup_defrost_start_reset_pending() { return defrost_start_port.reset_token != 0; }
+void checkup_defrost_start_checkpoint_appended(uint32_t reset_token) {
+    defrost_start_port.ack = reset_token;
+    if (reset_token == defrost_start_port.reset_token) defrost_start_port.reset_token = 0;
+}
+bool checkup_defrost_start_restore_ready() { return defrost_start_port.restore_ready; }
+CheckupFlashRestoreResult checkup_defrost_start_restore(const logic::DefrostStartPage& page,
+                                                        TickType_t) {
+    ++defrost_start_port.restore_calls;
+    if (defrost_start_port.forgotten || !defrost_start_port.scope_matches)
+        return CheckupFlashRestoreResult::Ignored;
+    if (!defrost_start_port.restore_ready || !journal_sdk::synced ||
+        defrost_start_port.restore_busy)
+        return CheckupFlashRestoreResult::Deferred;
+    if (page.model_fp != cycling_model || page.source_fp != cycling_source ||
+        page.diagnostics_generation != cycling_generation)
+        return CheckupFlashRestoreResult::Ignored;
+    const auto now_unix_s = static_cast<uint32_t>(journal_sdk::unix_origin + sdk::now_us / 1000000);
+    if (page.unix_s > now_unix_s || now_unix_s - page.observed_unix_s >= logic::CHECKUP_WINDOW_S)
+        return CheckupFlashRestoreResult::TryOlder;
+    defrost_start_port.restored = page;
+    return CheckupFlashRestoreResult::Restored;
+}
+void checkup_defrost_start_forget() { defrost_start_port.forgotten = true; }
 } // namespace daik
 namespace {
 using namespace daik;
@@ -1272,6 +1384,7 @@ void seed_fault_journal(const char* nor_path) {
 }
 void restore_fault_journal(const char* nor_path) {
     read_nor_file(nor_path);
+    sdk::now_us = 10'000'000LL;
     boot(false);
     require(fault_restored.count == 3 && fault_restored.at(1).code == fault_code_pack("7H") &&
                 fault_restored.unix_s == static_cast<uint32_t>(journal_sdk::unix_origin) &&
@@ -1285,6 +1398,7 @@ void restore_fault_journal(const char* nor_path) {
 }
 void verify_fault_barrier_journal(const char* nor_path) {
     read_nor_file(nor_path);
+    sdk::now_us = 10'000'000LL;
     boot(false);
     require(fault_restored.count == 0 && mb_fault_restored.count == 3,
             "fault_barrier_retires_x10a_while_modbus_survives");
@@ -1552,6 +1666,285 @@ void verify_dhw_incompatible_journal(const char* nor_path) {
             "tank_cooling_incompatible_scope_stops_restore_without_splicing");
     require_dhw_restored_window(true, 17);
 }
+
+void write_raw_dhw_v1_record(uint16_t slot, uint64_t sequence, bool is_mb, bool barrier,
+                             uint32_t unix_s, uint16_t rate, DhwCircState circ) {
+    FlashJournalRecord rec{};
+    std::memset(&rec, 0xff, sizeof(rec));
+    DhwLossTracePage page{};
+    if (!barrier) {
+        page.model_fp                  = is_mb ? mb_cycling_model : cycling_model;
+        page.source_fp                 = is_mb ? mb_cycling_source : cycling_source;
+        page.dhw_source_fp             = dhw_circulation_fps[is_mb];
+        page.diagnostics_generation    = cycling_generation;
+        page.unix_s                    = unix_s;
+        page.count                     = 1;
+        const uint32_t           frame = DHW_LOSS_TRACE_RESTORE_OFFSET_S;
+        const DhwLossTraceWindow w{frame - 3630, frame - 30, rate, 3595, !is_mb, is_mb, circ};
+        require(dhw_loss_trace_pack(page.records[0], w, frame), "dhw_v1_fixture_encodes_window");
+    }
+    auto& h       = rec.header;
+    h.magic       = HISTORY_JOURNAL_MAGIC;
+    h.version     = HISTORY_JOURNAL_VERSION;
+    h.source      = static_cast<uint8_t>(HistoryJournalSource::Checkup);
+    h.flags       = 0;
+    h.catalog_fp  = dhw_loss_trace_schema_v1(is_mb, barrier);
+    h.crc         = 0;
+    h.commit      = HISTORY_JOURNAL_COMMITTED;
+    h.value_count = sizeof(page) / sizeof(HistorySample);
+    h.slot_bytes  = HISTORY_JOURNAL_SLOT_BYTES;
+    h.sequence    = sequence;
+    h.bucket      = page.unix_s / CHECKUP_DT_S;
+    h.dt_s        = 3600;
+    h.rings[0]    = TREND_COUNT;
+    h.rings[1]    = HOMEHUB_HISTORY_COUNT;
+    h.rings[2]    = ENV3_HISTORY_COUNT;
+    std::memcpy(rec.payload, &page, sizeof(page));
+    h.crc = history_journal_crc_bytes(h, rec.payload, sizeof(page));
+    std::memcpy(journal_sdk::flash.data() + history_journal_slot_offset(slot), &rec, sizeof(rec));
+}
+
+void seed_dhw_future_fallback(const char* nor_path) {
+    boot();
+    sdk::now_us = dhw_seed_uptime_s * 1000000LL;
+    offer_dhw_window(false, 7, 21);
+    require(history_flash_service_journal(1, 0) == 1 && dhw_ports[0].ack == 7,
+            "dhw_future_fallback_commits_older_valid_page");
+    sdk::now_us += 60 * 1000000LL;
+    offer_dhw_window(false, 9, 44);
+    dhw_ports[0].offer.unix_s += 7200;
+    require(history_flash_service_journal(1, 0) == 1 && dhw_ports[0].ack == 9,
+            "dhw_future_fallback_commits_future_newer_page");
+    write_nor_file(nor_path);
+}
+
+void restore_dhw_future_fallback(const char* nor_path) {
+    read_nor_file(nor_path);
+    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    stop_observation_start(true, 11);
+    history_start();
+    stop_observation_bind(101, 202, 404, 7);
+    require(s_flash_scan_ok, "dhw_future_fallback_scans_nor");
+    history_service_flash_restore();
+    require(!s_flash_dhw[0].restore_done && s_flash_dhw[0].restore_index == 1 &&
+                dhw_ports[0].restore_calls == 1 && !dhw_ports[0].restored.count,
+            "dhw_future_newest_defers_to_predecessor");
+    history_service_flash_restore();
+    require(s_flash_dhw[0].restore_done && dhw_ports[0].restore_calls == 2,
+            "dhw_older_valid_page_restores_after_future_fallback");
+    require_dhw_restored_window(false, 21);
+}
+
+void seed_dhw_v1_upgrade(const char* nor_path, const std::string& phase) {
+    boot();
+    const uint32_t wall_s = static_cast<uint32_t>(journal_sdk::unix_origin) + dhw_seed_uptime_s;
+    write_raw_dhw_v1_record(0, 1, false, false, wall_s, 19, DhwCircState::Unknown);
+    write_raw_dhw_v1_record(1, 2, true, false, wall_s, 27, DhwCircState::Unknown);
+    if (phase == "upgrade") {
+        // A DXT1 record with non-zero v2 circ bits must fail v1 validation and fall back to slot 0.
+        write_raw_dhw_v1_record(2, 3, false, false, wall_s + 60, 55, DhwCircState::On);
+    } else if (phase == "dxr1-barrier") {
+        write_raw_dhw_v1_record(2, 3, false, true, 0, 0, DhwCircState::Unknown);
+    } else {
+        throw std::runtime_error("unknown_case");
+    }
+    write_nor_file(nor_path);
+}
+
+void restore_dhw_v1_upgrade(const char* nor_path, const std::string& phase) {
+    read_nor_file(nor_path);
+    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    boot(false);
+    if (phase == "dxr1-barrier") {
+        require(s_flash_dhw[0].restore_done && s_flash_dhw[0].fence == 3 &&
+                    !dhw_ports[0].restore_calls && !dhw_ports[0].restored.count,
+                "dxr1_barrier_blocks_older_dxt1_data");
+        require_dhw_restored_window(true, 27);
+        return;
+    }
+    require(phase == "upgrade", "unknown_case");
+    require(s_flash_dhw[0].restore_done && s_flash_dhw[1].restore_done &&
+                dhw_ports[0].restored.windows[0].circ == DhwCircState::Unknown &&
+                dhw_ports[1].restored.windows[0].circ == DhwCircState::Unknown,
+            "dxt1_and_dmt1_restore_losslessly");
+    require_dhw_restored_window(false, 19);
+    require_dhw_restored_window(true, 27);
+
+    sdk::now_us = dhw_seed_uptime_s * 1000000LL;
+    offer_dhw_window(false, 20, 33);
+    const uint16_t slot_written = static_cast<uint16_t>(s_flash_next_slot);
+    require(history_flash_service_journal(1, 0) == 1 && dhw_ports[0].ack == 20,
+            "v1_upgrade_writes_new_checkpoint");
+    FlashJournalRecord written;
+    require(flash_read_record(slot_written, written) == ESP_OK &&
+                written.header.catalog_fp == dhw_loss_trace_schema(false, false),
+            "v1_upgrade_emits_v2_dxt2_schema");
+}
+
+void seed_fault_future_fallback(const char* nor_path) {
+    boot();
+    fault_offer_unix_s = static_cast<uint32_t>(journal_sdk::unix_origin);
+    require(history_flash_service_journal(1, 0) == 1,
+            "fault_future_fallback_commits_older_valid_page");
+    sdk::now_us += (HISTORY_FLASH_FAULT_INTERVAL_S + 10) * 1000000LL;
+    fault_offer_unix_s = static_cast<uint32_t>(journal_sdk::unix_origin + 7200);
+    require(history_flash_service_journal(1, 0) == 1,
+            "fault_future_fallback_commits_future_newer_page");
+    write_nor_file(nor_path);
+}
+
+void restore_fault_future_fallback(const char* nor_path) {
+    read_nor_file(nor_path);
+    history_start();
+    require(s_flash_scan_ok, "fault_future_fallback_scans_nor");
+    history_restore_fault_flash(0);
+    require(!s_flash_fault.restore_done && s_flash_fault.restore_index == 1 &&
+                fault_restored.count == 0,
+            "fault_future_newest_defers_to_predecessor");
+    history_restore_fault_flash(0);
+    require(s_flash_fault.restore_done && s_flash_fault.restore_index == 1 &&
+                fault_restored.count == 3 &&
+                fault_restored.unix_s == static_cast<uint32_t>(journal_sdk::unix_origin),
+            "fault_older_valid_page_restores_on_next_tick");
+}
+
+void seed_modbus_heating_journal(const char* nor_path) {
+    boot();
+    sdk::now_us          = dhw_seed_uptime_s * 1000000LL;
+    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + dhw_seed_uptime_s;
+    auto&          offer = mb_heating_port.offer;
+    offer                = {};
+    offer.model_fp       = mb_cycling_model;
+    offer.source_fp      = mb_cycling_source;
+    offer.diagnostics_generation = cycling_generation;
+    offer.unix_s                 = now_s;
+    offer.base_utc_hour          = now_s / 3600;
+    offer.minimum_tenths[23]     = 85;
+    offer.slots[23]              = 1u << 2;
+    mb_heating_port.has_offer    = true;
+    require(history_flash_service_journal(1, 0) == 1, "mb_heating_commits_valid_page");
+
+    sdk::now_us += (HISTORY_FLASH_MODBUS_HEATING_INTERVAL_S + 10) * 1000000LL;
+    offer.unix_s              = now_s + 7200;
+    offer.base_utc_hour       = offer.unix_s / 3600;
+    offer.minimum_tenths[23]  = 55;
+    offer.slots[23]           = 1u << 1;
+    mb_heating_port.has_offer = true;
+    require(history_flash_service_journal(1, 0) == 1, "mb_heating_commits_future_newer_page");
+    write_nor_file(nor_path);
+}
+
+void restore_modbus_heating_journal(const char* nor_path) {
+    read_nor_file(nor_path);
+    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    journal_sdk::synced           = false;
+    mb_heating_port.restore_ready = false;
+    stop_observation_start(true, 11);
+    history_start();
+    stop_observation_bind(101, 202, 404, 7);
+    history_service_flash_restore();
+    require(s_flash_scan_ok && !mb_heating_port.restore_calls, "mb_heating_waits_for_sync");
+
+    journal_sdk::synced = true;
+    for (unsigned i = 0; i < HISTORY_FLASH_TOTAL_RINGS / 4 + 6; ++i)
+        history_service_flash_restore();
+    require(s_flash_restore_done && !s_flash_modbus_heating.restore_done &&
+                !mb_heating_port.restore_calls,
+            "mb_heating_waits_for_source_ready");
+
+    mb_heating_port.restore_ready = true;
+    history_service_flash_restore();
+    require(!s_flash_modbus_heating.restore_done && s_flash_modbus_heating.restore_index == 1 &&
+                mb_heating_port.restore_calls == 1 && !mb_heating_port.restored.unix_s,
+            "mb_heating_future_newest_defers_to_predecessor");
+    history_service_flash_restore();
+    require(s_flash_modbus_heating.restore_done && mb_heating_port.restore_calls == 2 &&
+                mb_heating_port.restored.minimum_tenths[23] == 85,
+            "mb_heating_older_valid_page_restores");
+
+    mb_heating_port.reset_token = 5;
+    require(history_flash_service_journal(1, 0) == 1 && mb_heating_port.ack == 5 &&
+                !mb_heating_port.reset_token,
+            "mb_heating_barrier_commits");
+    write_nor_file(nor_path);
+}
+
+void verify_modbus_heating_barrier_journal(const char* nor_path) {
+    read_nor_file(nor_path);
+    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    boot(false);
+    require(s_flash_modbus_heating.restore_done && !mb_heating_port.restore_calls &&
+                !mb_heating_port.restored.unix_s,
+            "mb_heating_barrier_withdraws_older_pages");
+}
+
+void seed_defrost_start_journal(const char* nor_path) {
+    boot();
+    sdk::now_us          = dhw_seed_uptime_s * 1000000LL;
+    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + dhw_seed_uptime_s;
+    auto&          offer = defrost_start_port.offer;
+    offer                = {};
+    offer.model_fp       = cycling_model;
+    offer.source_fp      = cycling_source;
+    offer.diagnostics_generation = cycling_generation;
+    offer.unix_s                 = now_s;
+    offer.observed_unix_s        = now_s - 120;
+    offer.outdoor_tenths         = -15;
+    offer.route                  = static_cast<uint8_t>(DefrostStartRoute::SpaceHeating);
+    defrost_start_port.has_offer = true;
+    require(history_flash_service_journal(1, 0) == 1, "defrost_start_commits_valid_page");
+
+    offer.unix_s                 = now_s + 7200;
+    offer.observed_unix_s        = now_s + 7100;
+    offer.outdoor_tenths         = 50;
+    defrost_start_port.has_offer = true;
+    require(history_flash_service_journal(1, 0) == 1, "defrost_start_commits_future_newer_page");
+    write_nor_file(nor_path);
+}
+
+void restore_defrost_start_journal(const char* nor_path) {
+    read_nor_file(nor_path);
+    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    journal_sdk::synced              = false;
+    defrost_start_port.restore_ready = false;
+    stop_observation_start(true, 11);
+    history_start();
+    stop_observation_bind(101, 202, 404, 7);
+    history_service_flash_restore();
+    require(s_flash_scan_ok && !defrost_start_port.restore_calls, "defrost_start_waits_for_sync");
+
+    journal_sdk::synced = true;
+    for (unsigned i = 0; i < HISTORY_FLASH_TOTAL_RINGS / 4 + 6; ++i)
+        history_service_flash_restore();
+    require(s_flash_restore_done && !s_flash_defrost_start.restore_done &&
+                !defrost_start_port.restore_calls,
+            "defrost_start_waits_for_source_ready");
+
+    defrost_start_port.restore_ready = true;
+    history_service_flash_restore();
+    require(!s_flash_defrost_start.restore_done && s_flash_defrost_start.restore_index == 1 &&
+                defrost_start_port.restore_calls == 1 && !defrost_start_port.restored.unix_s,
+            "defrost_start_future_newest_defers_to_predecessor");
+    history_service_flash_restore();
+    require(s_flash_defrost_start.restore_done && defrost_start_port.restore_calls == 2 &&
+                defrost_start_port.restored.outdoor_tenths == -15,
+            "defrost_start_older_valid_page_restores");
+
+    defrost_start_port.reset_token = 6;
+    require(history_flash_service_journal(1, 0) == 1 && defrost_start_port.ack == 6 &&
+                !defrost_start_port.reset_token,
+            "defrost_start_barrier_commits");
+    write_nor_file(nor_path);
+}
+
+void verify_defrost_start_barrier_journal(const char* nor_path) {
+    read_nor_file(nor_path);
+    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    boot(false);
+    require(s_flash_defrost_start.restore_done && !defrost_start_port.restore_calls &&
+                !defrost_start_port.restored.unix_s,
+            "defrost_start_barrier_withdraws_older_pages");
+}
 } // namespace
 int main(int argc, char** argv) {
     const std::string name = argc >= 2 ? argv[1] : "unknown_case";
@@ -1584,6 +1977,30 @@ int main(int argc, char** argv) {
             verify_dhw_recovered_after_damage(argv[2]);
         else if (name == "verify_dhw_incompatible_journal" && argc == 3)
             verify_dhw_incompatible_journal(argv[2]);
+        else if (name == "seed_dhw_future_fallback" && argc == 3)
+            seed_dhw_future_fallback(argv[2]);
+        else if (name == "restore_dhw_future_fallback" && argc == 3)
+            restore_dhw_future_fallback(argv[2]);
+        else if (name == "seed_dhw_v1_upgrade" && argc == 4)
+            seed_dhw_v1_upgrade(argv[2], argv[3]);
+        else if (name == "restore_dhw_v1_upgrade" && argc == 4)
+            restore_dhw_v1_upgrade(argv[2], argv[3]);
+        else if (name == "seed_fault_future_fallback" && argc == 3)
+            seed_fault_future_fallback(argv[2]);
+        else if (name == "restore_fault_future_fallback" && argc == 3)
+            restore_fault_future_fallback(argv[2]);
+        else if (name == "seed_modbus_heating_journal" && argc == 3)
+            seed_modbus_heating_journal(argv[2]);
+        else if (name == "restore_modbus_heating_journal" && argc == 3)
+            restore_modbus_heating_journal(argv[2]);
+        else if (name == "verify_modbus_heating_barrier_journal" && argc == 3)
+            verify_modbus_heating_barrier_journal(argv[2]);
+        else if (name == "seed_defrost_start_journal" && argc == 3)
+            seed_defrost_start_journal(argv[2]);
+        else if (name == "restore_defrost_start_journal" && argc == 3)
+            restore_defrost_start_journal(argv[2]);
+        else if (name == "verify_defrost_start_barrier_journal" && argc == 3)
+            verify_defrost_start_barrier_journal(argv[2]);
         else if (name == "seed_cycling" && argc == 4)
             seed_cycling(argv[2], argv[3]);
         else if (name == "restore_cycling" && argc == 4)

@@ -334,8 +334,9 @@ def validate_dhw_trace_sources(sources, error):
             or not restore.startswith('constexprint64_tretry_us=10*1000000;')
             or 'if(!wait_ticks&&(esp_timer_get_time()<ds.restore_retry_us||'
                '!checkup_dhw_trace_restore_ready(source)))continue;'
+               'constauto&indexed=ds.pages[ds.restore_index];'
                'auto&r=*new(s_flash_sector)FlashJournalRecord;'
-               'constesp_err_te=flash_read_record(ds.newest.slot,r);' not in restore
+               'constesp_err_te=flash_read_record(indexed.slot,r);' not in restore
             or not restore.endswith('!=CheckupFlashRestoreResult::Deferred;'
                                     'if(!ds.restore_done)ds.restore_retry_us=esp_timer_get_time()+retry_us;}')):
         raise error('stop observation DHW restore: poll reads require readiness and deferred backoff')
@@ -415,6 +416,8 @@ def validate_sources(budgets, sources, error):
                                              'hydronic_observation_forget();'
                                              'checkup_cycling_forget();'
                                              'checkup_dhw_trace_forget();'
+                                             'checkup_modbus_heating_forget();'
+                                             'checkup_defrost_start_forget();'
                                              'heater_context_forget();'
                                              'bump_history_epoch();'
                                              'if(!s_flash_forget_ready.load(std::memory_order_acquire))returnfalse;')

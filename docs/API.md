@@ -253,7 +253,7 @@ earlier windows can adopt a new, biased uptime frame so pre-boot endpoints remai
 Use endpoint differences for durations. With `unix_s`, map coordinate `s` to
 `unix_s - window_end_s + s`. Without that anchor, use times relative to the snapshot.
 Retention advances with the monotonic clock. Restoration or first checkpoint preparation sets the
-wall anchor. A confirmed wall-clock reading within one second of the predicted time retains that
+wall anchor. A confirmed wall-clock reading within two seconds of the predicted time retains that
 anchor. A larger confirmed difference withdraws restored windows and schedules a journal barrier.
 Current-boot measurements keep their monotonic frame. See
 [reboot and persistence](PLANT.md#reboot-and-persistence) for barrier durability.
@@ -471,7 +471,8 @@ as classified from the controller's valve and mode signals. `outdoor_c` is the s
 outdoor-air temperature from the ON sample for a qualified route, or null. A valid 0 °C remains
 a measurement. Pausing diagnostics (`Off`) hides the row and prevents transitions across the
 pause while preserving a start less than 24 hours old; this optional observation ages out after
-24 hours and clears on reboot, source replacement or a new diagnostics generation.
+24 hours, persists across compatible reboots via single-page flash checkpoints (`DFS1`/`DFR1`) once
+time and source are confirmed, and clears on source replacement or a new diagnostics generation.
 When a factory reset starts forgetting history, this field becomes null and collection stops
 until reboot, including when flash erasure fails.
 Heater coverage is reported separately for each supported signal; an unread signal has null runtime.
@@ -552,9 +553,11 @@ records lack locations, every mask is zero and `locations_missing` is true.
 `flow.heating_minimum` is the source-labelled summary for the Flow rate card, independent of
 `health.source`. A qualified `x10a` result takes precedence, with a qualified `modbus` result from
 an affirmatively identified HomeHub EKRHH used when X10A has no result. The populations qualify
-and expire separately. Modbus has a RAM-only window and collects again after reboot. Its minimum
-uses tenths of a litre per minute, as shown by the chart, and excludes native Altherma 4 and readings
-with provisional scaling.
+and expire separately. Modbus persists its 24-hour heating minimum and five-minute masks across
+compatible reboots via single-page flash checkpoints (`MHF1`/`MHR1`), retiring prior records on
+target, profile, or generation changes, clock steps beyond two seconds, or factory forget. Its
+minimum uses tenths of a litre per minute, as shown by the chart, and excludes native Altherma 4
+and readings with provisional scaling.
 
 The object has `source` (`"x10a"` or `"modbus"`), `reason` (`"observed"`, `"collecting"` or
 `"unsupported"`), `min_l_min` and `minimum_windows`. Only `"observed"` carries a minimum.

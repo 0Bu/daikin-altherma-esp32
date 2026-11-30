@@ -25,26 +25,27 @@ idf_component_register(
         "env3.cpp"
         "history.cpp"
         "checkup.cpp"
-        "hydronic_observation_store.cpp"
-        "stop_observation_store.cpp"
-        "state_dwell.cpp"
-        "http_server.cpp"
-        # Place http_status.cpp, http_deadline.cpp, and heater_context_store.cpp past Xtensa's
+        # Place hydronic_observation_store.cpp, stop_observation_store.cpp, state_dwell.cpp,
+        # http_status.cpp, http_deadline.cpp, and heater_context_store.cpp past Xtensa's
         # 256 KiB l32r literal-pool island so their frames remain natively decoded by objdump
-        # while packed_config.py decodes http_config.cpp on the island boundary.
+        # while safe_mode/provisioning/http_config cross the 0x42040000 island boundary.
+        "safe_mode.cpp"
+        "provisioning.cpp"
+        "captive_dns.cpp"
+        "stack_watch.cpp"
+        "http_server.cpp"
         "http_config.cpp"
         "http_common.cpp"
         "http_client_diag.cpp"
+        "hydronic_observation_store.cpp"
         "http_status.cpp"
+        "stop_observation_store.cpp"
+        "state_dwell.cpp"
         "heater_context_store.cpp"
         "http_deadline.cpp"
         "http_ota.cpp"
         "mcp_server.cpp"
-        "provisioning.cpp"
-        "captive_dns.cpp"
-        "safe_mode.cpp"
         "heap_guard.cpp"
-        "stack_watch.cpp"
         "mqtt_ha.cpp"
         "mqtt_retirement_store.cpp"
         "ota_update.cpp"

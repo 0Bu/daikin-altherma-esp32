@@ -227,8 +227,9 @@ The journal occupies the upper 4 MiB of the official 8 MiB layout. Dense source 
 and a commit word programmed last; a torn slot is skipped without erasing older committed neighbors.
 Erase sectors rotate over the partition. Record geometry grows by powers of two to cover at least
 72 hours at the compile-time write budgets for all active sources. The tank-cooling budget allows
-one checkpoint and one reset barrier per source per hour. Repeated resets or shutdowns can shorten
-physical retention. Old records remain until rotation reaches them.
+one checkpoint and one reset barrier per source per hour, Modbus heating flow (`MHF1`/`MHR1`) adds
+one 900-second slot, and defrost start (`DFS1`/`DFR1`) reserves one slot per hour. Repeated resets
+or shutdowns can shorten physical retention. Old records remain until rotation reaches them.
 
 Per-source semantic manifests name trend identity, locator, kind, converter and unit, excluding
 labels. They allow unchanged curves to survive added or reordered rows. Duplicate ids, damaged
@@ -290,15 +291,23 @@ to completed checks. The first opt-in draws a durable non-zero generation; pausi
 bridging paused time, and hides the report while continuing 24-hour expiration, and re-enabling
 resumes within the same generation. Each poll binds a separate live consent epoch before collecting inputs and rechecks it
 under the checkup mutex. A transition rejects the old sample even if the saved generation repeats;
-X10A, Modbus, and circulation epochs remain independent. Same-boot journal creation is not proof of reboot
-restoration. `DIAGNOSTICS.md` explains
+X10A, Modbus, and circulation epochs remain independent. On dual CT/INV X10A profiles,
+`seed_ct_unwired_from_ring_locked()` seeds `ct_state` to `Unwired` on flash restore or live sweeps
+when non-expired restored `X10aInv` (or `ENERGY_F_CT_UNWIRED`) energy buckets exist without
+`X10aCt`, preserving restored span and energy buckets across idle startup windows before compressor
+run-up. Same-boot journal creation is not proof of reboot restoration. `DIAGNOSTICS.md` explains
 results; `PLANT.md` owns lifecycle.
 
 Exact completed tank-cooling windows use bounded static RAM per source and a separate
 single-page checkpoint in the history journal. That page records endpoint ages, duration, rate,
-readable time, and both markers. It binds source and profile, circulation identity, and consent.
-The existing append, CRC, and commit checks protect the page. Reset barriers withdraw older
-checkpoints. The core hourly payload and NVS layout stay compatible. The
+readable time, and both markers, using a bounded multi-page candidate index (`kDhwTracePages = 8`)
+with `TryOlder` fallback when newer matching-identity pages are future-dated or expired (while
+model, source, circulation, diagnostics-generation, or `damaged_barriers_fp` mismatches still end
+the search immediately), and a ±2 s tolerance on the restored wall-clock anchor. It binds source and
+profile, circulation identity, and consent. The existing append, CRC, and commit checks protect the
+page. Reset barriers withdraw older checkpoints, and restore retains lossless read-only compatibility
+for legacy `DXT1`/`DMT1` checkpoints (`circulation: unknown`) and `DXR1`/`DMR1` barriers. The core
+hourly payload and NVS layout stay compatible. The
 [timeline API](API.md#dhw-cooling-timeline) defines retention and client invalidation.
 
 A run completion is booked to its retained start hour. If the journal cursor has reached that
@@ -326,10 +335,9 @@ journal slots. The bounded shutdown flush can save a newer trace. Restoration ch
 bounded set of groups newer than the last committed reset fence, newest first. A damaged or
 incomplete group can fall back to an older candidate. Admission requires synchronized time, a
 matching model, link and diagnostics-consent identity, and observations eligible for the rolling
-window. A complete group with a different identity ends the search. An X10A group with matching
-identity can yield to its predecessor if it is future-dated, outside the rolling window, or overlaps
-the current boot. On Modbus, a complete group with an unusable date ends the search. A scoped reset
-withdraws restored evidence immediately. Once the
+window. A complete group with a different identity ends the search. A matching-identity group yields to its
+older indexed predecessor (`TryOlder`) if it is future-dated, outside the rolling window, or (for
+X10A) overlaps the current boot. A scoped reset withdraws restored evidence immediately. Once the
 writer sees the pending reset, it drops any unfinished data group and gives the fence the next
 eligible write for this trace. The reset becomes durable when the fence commits. Power loss
 before that commit can leave an earlier compatible group eligible. After the journal scan, an
@@ -356,10 +364,28 @@ Unit-reported fault traces ([`fault_trace.hpp`](../main/logic/fault_trace.hpp),
 [`fault_persist.hpp`](../main/logic/fault_persist.hpp)) record X10A and Modbus fault, warning,
 caution, normal, and gap transitions independently at second resolution in separate 24-hour buffers.
 Compatible warm restarts transfer the trace via `.noinit` handoff; cold boots restore from single-page
-256-byte flash checkpoints (`FLT1`/`FLM1`) after synchronized time and identity verification; scoped
+256-byte flash checkpoints (`FLT1`/`FLM1`) via a bounded 8-page index (`kFaultTracePages = 8`) with
+`TryOlder` fallback on future-dated or expired pages (while model/source/consent identity mismatches
+still end the search immediately) after synchronized time and identity verification; scoped
 source or model resets queue independent reset fences (`FLR1`/`FMB1`) without cross-source
 coupling, while factory history forgetting latches boot-local suppression on both slots and erases
 the history partition.
+
+Two additional single-page `HistoryJournalSource::Checkup` checkpoints share the same `CMIT`/CRC
+envelope without altering `CheckupBucket` or NVS:
+- **Modbus heating flow minimum (`MHF1`/`MHR1`, [`modbus_heating_persist.hpp`](../main/logic/modbus_heating_persist.hpp)):**
+  120-byte checkpoints (`kModbusHeatingPages = 8`, `TryOlder` fallback on future-dated pages)
+  persist 24-hour hourly minimums and 5-minute masks on a 900 s periodic interval and bounded
+  shutdown offer across reboots for matching model, Modbus source, and diagnostics generation.
+  Target/profile/generation changes, clock steps beyond 2 s, and loss of flow coverage/suppression
+  retire live state and queue an `MHR1` barrier; factory forget latches boot-local suppression, stops
+  collection/checkpoints for the rest of the boot, and erases the history partition.
+- **X10A defrost last-observed start (`DFS1`/`DFR1`, [`defrost_start_persist.hpp`](../main/logic/defrost_start_persist.hpp)):**
+  28-byte checkpoints (`kDefrostStartPages = 4`, `TryOlder` fallback on future-dated pages) persist
+  the latest witnessed OFF-to-ON transition within 24 hours (`CHECKUP_WINDOW_S`) for matching model,
+  X10A source, and diagnostics generation once stop inputs are configured. Source/profile/generation
+  changes retire live state and queue a `DFR1` barrier; factory forget latches boot-local suppression,
+  stops collection/checkpoints for the rest of the boot, and erases the history partition.
 
 Hourly diagnosis state grows by source, not by bucket. Each byte added to `CheckupBucket` or
 `DhwLossBucket` is held 24 times in `.noinit` (23 completed hours and the open one) and once per
@@ -423,7 +449,9 @@ flash-backed clean totals with targeted slot rebuild on expiry/reproof, `8` rese
 work staging, and a shared 192-byte read buffer; journal service validates committed CRC readbacks,
 keeps at most 256 Reader calls per 5 ms slice without holding `s_mutex` during flash reads, preserves
 lock ordering (`checkup -> heater` and `flash -> heater`), protects active clean and fence/damage
-sectors during rotation, and drains queued claims up to the bounded 12-record shutdown allowance.
+sectors during rotation, preserves active scan progress when an approved, empty-of-cells sector
+ahead of the scan cursor is erased (`first >= s_scan.next`), and drains queued claims up to the
+bounded 12-record shutdown allowance.
 HTTP `/status` emits an unconfirmed placeholder (`confirmed: false`) in Modbus mode without
 reading X10A heater state, and MQTT `<base>/heater/{buh,bsh}` publishes one non-retained QoS 0
 snapshot per heater on the 10-second heartbeat cadence.
@@ -531,7 +559,9 @@ absent SSID/slow DHCP gets 180 seconds. A successful lease retires the backup. T
 `wifi.rolled_back` flag lasts until the next credential save. The gateway watchdog separates proven
 silence from a blind probe: two silent periods or ten blind periods cause re-association.
 
-SNTP starts after configuration load and provides wall time asynchronously. The configured server
+SNTP starts after configuration load and provides wall time asynchronously with
+`cfg.smooth_sync = true` in `sntp_time.cpp` (`SNTP_SYNC_MODE_SMOOTH`: immediate step on large initial
+offsets, smooth `adjtime()` slew on small drift). The configured server
 string stays stable for lwIP's retained pointer; changing it reboots. Syslog is optional cleartext
 UDP, with boot/crash replay and bounded diagnostic lines. Recovery decisions precede syslog
 startup, so the boot record appends `cause`, `crash_boots`, `heap_restarts` and `nvs` to version,
