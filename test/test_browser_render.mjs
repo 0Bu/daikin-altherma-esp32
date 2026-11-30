@@ -717,24 +717,24 @@ async function assertUnknownCompressorActivity(page, context) {
 // Native A4 metadata belongs to each cached /values row. Use the actual Modbus card/accordions,
 // including the exact numeric enums, rather than a second renderer or an X10A fallback fixture.
 const nativeAltherma4Rows = Object.freeze([
-  { off: 9, label: "Quiet mode selection", value: 1, unit: "", enum: "altherma4_quiet_selection",
+  { off: 9, space: "holding", label: "Quiet mode selection", value: 1, unit: "", enum: "altherma4_quiet_selection",
     labelKey: "a4.quiet_selection", valueKey: "enum.automatic", helpKey: "a4.quiet_help" },
-  { off: 38, label: "Current operation mode", value: 0, unit: "", enum: "altherma4_current_operation_mode",
+  { off: 38, space: "input", label: "Current operation mode", value: 0, unit: "", enum: "altherma4_current_operation_mode",
     valueKey: "enum.none", helpKey: "a4.current_help" },
-  { off: 49, label: "Flow rate", value: 2.6, unit: "L/min", helpKey: "a4.flow_help" },
-  { off: 54, label: "Weather-dependent Main Heating offset", value: -3, unit: "K",
+  { off: 49, space: "input", label: "Flow rate", value: 2.6, unit: "L/min", helpKey: "a4.flow_help" },
+  { off: 54, space: "holding", label: "Weather-dependent Main Heating offset", value: -3, unit: "K",
     labelKey: "a4.heating_offset", helpKey: "a4.heating_offset_help" },
-  { off: 58, label: "Imposed power limit", value: 6, unit: "kW",
+  { off: 58, space: "holding", label: "Imposed power limit", value: 6, unit: "kW",
     labelKey: "a4.imposed_power_limit", helpKey: "a4.limit_help" },
-  { off: 65, label: "Demand response mode", value: 2, unit: "", enum: "altherma4_demand_response",
+  { off: 65, space: "input", label: "Demand response mode", value: 2, unit: "", enum: "altherma4_demand_response",
     labelKey: "a4.demand_response", valueKey: "enum.forced_on", helpKey: "a4.demand_help" },
-  { off: 68, label: "Circulation pump speed", value: 45, unit: "%", helpKey: "a4.pump_help" },
-  { off: 74, label: "Leaving water temperature pre-PHE outdoor", value: 7.3, unit: "°C",
+  { off: 68, space: "input", label: "Circulation pump speed", value: 45, unit: "%", helpKey: "a4.pump_help" },
+  { off: 74, space: "input", label: "Leaving water temperature pre-PHE outdoor", value: 7.3, unit: "°C",
     labelKey: "a4.pre_phe_outdoor", helpKey: "a4.pre_phe_outdoor_help" },
-  { off: 79, label: "Water pressure", value: 2, unit: "bar", helpKey: "a4.pressure_help" },
-  { off: 80, label: "Space heating/cooling target Main zone", value: 28, unit: "°C",
+  { off: 79, space: "input", label: "Water pressure", value: 2, unit: "bar", helpKey: "a4.pressure_help" },
+  { off: 80, space: "input", label: "Space heating/cooling target Main zone", value: 28, unit: "°C",
     labelKey: "a4.main_target" },
-  { off: 83, label: "Unit operation mode", value: 4, unit: "", enum: "altherma4_unit_operation_mode",
+  { off: 83, space: "input", label: "Unit operation mode", value: 4, unit: "", enum: "altherma4_unit_operation_mode",
     labelKey: "a4.unit_operation", valueKey: "enum.actuator", helpKey: "a4.operation_help" },
 ]);
 
@@ -3385,7 +3385,7 @@ async function assertNativeAltherma4(page, context, locale = "en") {
       selectionMetadata: S._modbus.find((row) => row.off === 9),
     }))()`), {
       x10aDown: true, quiet: null, active: false, namedUnknown: true, quietHistory: false,
-      selectionMetadata: { off: 9, label: "Quiet mode selection", value: 1, unit: "",
+      selectionMetadata: { off: 9, space: "holding", label: "Quiet mode selection", value: 1, unit: "",
         enum: "altherma4_quiet_selection", profile: "altherma4" },
     }, `${context}: quiet selection must not invent binary activity, a lit pill or a history source`);
 
@@ -3428,14 +3428,17 @@ async function assertNativeAltherma4(page, context, locale = "en") {
       assert.equal(reading.trend, "", `${context}/${row.off}: no unadvertised trend may be attached`);
 
       await clickDisclosure(page, selector);
+      const expectedPrefix = `${row.space === "holding" ? "Holding" : "Input"} ${row.off}:`;
       assert.deepEqual(await page.evaluate(`(() => {
         const button = document.querySelector(${JSON.stringify(selector)});
         const item = button.closest(".vitem");
         return { remembered: S.descOpen.has(${JSON.stringify(row.label)}),
+          prefix: item.querySelector(".vdesc-body .vdesc-p .vdesc-n")?.textContent,
           help: item.querySelector(".vdesc-body .vdesc-p")?.innerText,
           visibleHelp: item.querySelector(".vdesc-body").getBoundingClientRect().height > 0,
           charts: item.querySelectorAll(".vhist, [data-hist]").length };
-      })()`), { remembered: true, help: reading.expectedHelp, visibleHelp: true, charts: 0 },
+      })()`), { remembered: true, prefix: expectedPrefix,
+        help: `${expectedPrefix} ${reading.expectedHelp}`, visibleHelp: true, charts: 0 },
       `${context}/${row.off}: pointer click must expose complete localized help without a fabricated trend`);
       assertLayout(await page.evaluate(layoutAudit), `${context}/${row.off}/open`);
     }

@@ -707,7 +707,7 @@ lower bound.
 Dwell metadata must match the copied cache revision, source identity and decoded state; a mismatch
 is unknown rather than a duration borrowed from another reading.
 
-Modbus rows contain `label`, `value`, `unit`, `off`, with applicable `binary`, `enum`, `profile`, `concept`,
+Modbus rows contain `label`, `value`, `unit`, `off`, with applicable `space` (`"holding"` or `"input"`, omitted when unresolved), `binary`, `enum`, `profile`, `concept`,
 `history`, `flow_scale_unverified`. Numeric, flag and enum `value` fields are JSON numbers or null; text values are strings or
 null. `off` belongs to the selected catalog; native rows include `profile:"altherma4"` and do not
 borrow HomeHub enum meanings. Offset 49 emits `"flow_scale_unverified":true` when `/100` scaling is

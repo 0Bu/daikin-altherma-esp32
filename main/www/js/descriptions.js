@@ -1165,14 +1165,24 @@ function faultCodeMeaning(baseCode) {
   return entry ? (localePack?.values[index] || entry[LANG] || entry.en)
                : (localePack?.unknown || FAULT_CODE_UNKNOWN[LANG] || FAULT_CODE_UNKNOWN.en);
 }
-function faultCodeDetailHtml(currentValue) {
+function modbusRegisterPrefix(row) {
+  if (!row || !Number.isInteger(row.off) || row.off <= 0) return "";
+  if (row.space === "holding") return `Holding ${row.off}:`;
+  if (row.space === "input") return `Input ${row.off}:`;
+  return "";
+}
+function faultCodeDetailHtml(currentValue, prefix = "", whatText = "") {
   const raw = String(currentValue == null ? "" : currentValue).trim();
   const match = raw.match(/^([0-9A-Z]{2})(?=$|[:\s-])/i);
   const localePack = FAULT_CODE_I18N[LANG];
-  if (!match) return descParaHtml(esc(localePack?.none || FAULT_CODE_NONE[LANG] || FAULT_CODE_NONE.en));
+  const noneText = localePack?.none || FAULT_CODE_NONE[LANG] || FAULT_CODE_NONE.en;
+  if (!match) return prefix ? descNoteHtml(prefix, noneText) : descParaHtml(esc(noneText));
   const code = match[1].toUpperCase();
   const meaning = faultCodeMeaning(code);
-  return `<div class="fault-code-current"><code>${esc(code)}</code><span>${esc(meaning)}</span></div>`;
+  const detail = `<div class="${prefix ? "vdesc-p " : ""}fault-code-current"><code>${esc(code)}</code><span>${esc(meaning)}</span></div>`;
+  if (!prefix) return detail;
+  const intro = whatText ? descNoteHtml(prefix, whatText) : descParaHtml(`<span class="vdesc-n">${esc(prefix)}</span>`);
+  return intro + detail;
 }
 
 // Description body: the plain "what is it" sentence, then optional interpretation and normal-context
@@ -1185,12 +1195,12 @@ function descriptionCopy(d) {
 function modelDescriptionCopy(id) {
   return LANG === "en" ? null : MODEL_DESCRIPTION_I18N[LANG]?.[id] || null;
 }
-function descBodyHtml(d, currentValue, localized = null, normalLabelKey = "normal.label") {
+function descBodyHtml(d, currentValue, localized = null, normalLabelKey = "normal.label", prefix = "") {
   const b = (LANG === "de" && d.de) ? d.de : d;   // German copy when present, else the English row
-  if (d.faultCode) return faultCodeDetailHtml(currentValue);
   const whatText = localized ? localized[0] : b.what;
+  if (d.faultCode) return faultCodeDetailHtml(currentValue, prefix, whatText);
   const normalText = localized ? localized[1] : b.normal;
-  const intro = descParaHtml(esc(whatText));
+  const intro = prefix ? descNoteHtml(prefix, whatText) : descParaHtml(esc(whatText));
   const meaning = b.meaning ? descNoteHtml(t("meaning.label"), b.meaning) : "";
   const normal = normalText ? descNoteHtml(t(normalLabelKey), normalText) : "";
   return intro + meaning + normal;
