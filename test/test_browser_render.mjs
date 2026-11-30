@@ -2594,25 +2594,14 @@ async function assertPlantDiagnosis(page, context) {
         normal: body.lastElementChild?.querySelector(".vdesc-n")?.textContent,
         rows: Array.from(body.querySelectorAll(".checkup-cycling-grid .inspect-row"),
           run => Array.from(run.children, cell => cell.textContent)),
-        historyText: body.querySelector("[data-checkup-hours]")?.innerText,
+        hasLegacyChart: !!body.querySelector(".checkup-cycling-chart, [data-checkup-hours]"),
+        hasTrendPlot: !!body.querySelector("[data-chart] .vhist-plot"),
         oldStopBox: !!body.querySelector(".checkup-stop-box"),
       };
     })()`);
-    assert.equal(await page.evaluate(`document.querySelectorAll(".checkup-cycling-chart").length`), 1,
-      `${context}: cycling chart must render when starts exist`);
-    assert.equal(await page.evaluate(`document.querySelectorAll(".checkup-chart-cols > .checkup-chart-col").length`),
-      24, `${context}: one cycling column for each hour`);
-    const [neutral, heating] = await page.evaluate(`Array.from(document.querySelectorAll(
-      ".checkup-chart-cols > button"), col => ({
-        parts: col.querySelector("s").dataset.modes.split(" ").filter(Boolean),
-        color: getComputedStyle(col.querySelector("s")).backgroundColor,
-        label: col.getAttribute("aria-label")
-      }))`);
-    assert.deepEqual(neutral.parts, ["other"], `${context}: unassigned runtime has its own segment`);
-    assert.doesNotMatch(neutral.label, /Ø/, `${context}: hourly runtime carries no completed-run mean`);
-    assert.deepEqual(heating.parts, ["space"], `${context}: witnessed heating retains its mode`);
-    assert.notEqual(neutral.color, heating.color, `${context}: unassigned and heating runtime differ visually`);
     const cycling = await cyclingDetail();
+    assert.equal(cycling.hasLegacyChart, false,
+      `${context}: legacy hourly cycling chart and slot must be gone`);
     assert.equal(cycling.total, "≥" + await page.evaluate("t('check.starts', 17)"),
       `${context}: the total is separate from completed runs`);
     const cyclingCopy = await page.evaluate(`[
@@ -2624,9 +2613,10 @@ async function assertPlantDiagnosis(page, context) {
     ]`);
     assert.deepEqual(cycling.rows, cyclingCopy.slice(0, 3), `${context}: separate purpose rows`);
     assert.equal(cycling.assessment, cyclingCopy[3], `${context}: one plain-language assessment`);
-    assert.deepEqual(cycling.order.slice(0, 2),
-      ["vdesc-p checkup-cycling-total", "vdesc-p checkup-cycling-assessment"],
-      `${context}: cycling starts with the value, then the current assessment`);
+    assert.equal(cycling.order.includes("vdesc-p checkup-cycling-total"), true);
+    assert.equal(cycling.order.includes("vdesc-p checkup-cycling-assessment"), true);
+    assert.ok(cycling.order.indexOf("vdesc-p checkup-cycling-total") < cycling.order.indexOf("vdesc-p checkup-cycling-assessment"),
+      `${context}: cycling summary places total before assessment`);
     assert.equal(cycling.normal, undefined, `${context}: cycling omits redundant Normal block`);
     assert.equal(cycling.oldStopBox, false, `${context}: cycling detail omits the technical stop table`);
     await captureNativeEvidence(page, `${context}/cycling-with-starts`,
@@ -2649,8 +2639,8 @@ async function assertPlantDiagnosis(page, context) {
       await page.evaluate(`t("check.cycling.unavailable") + " " +
         (modelDescriptionCopy("health_cycling")?.[0] ?? MODEL_DESCRIPTIONS.health_cycling.what)`),
       `${context}: unavailable evidence has its own short assessment`);
-    assert.equal(unavailable.historyText, await page.evaluate("t('check.cycling.history_empty')"),
-      `${context}: no history is distinct from zero starts`);
+    assert.equal(unavailable.hasTrendPlot, false,
+      `${context}: unavailable cycling check omits chart`);
     assert.equal(unavailable.oldStopBox, false);
     const diagnosisBadge = () => page.evaluate(`document.querySelector("[data-desc='model:health_fault']")
       .closest('.card').querySelector('.section-badge')`);

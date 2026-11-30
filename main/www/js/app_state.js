@@ -38,12 +38,8 @@ const S = {
   flowMinSelection: null,
   dhwCoolSelection: null,
   dhwCoolHidden: false,
-  cyclingScope: null,
-  cyclingPin: null,
-  cyclingHover: null,
-  cyclingRange: null,
-  cyclingHoverRange: null,
-  cyclingUserTouched: false,
+  cyclingBurstSelection: null,
+  cyclingBandsHidden: false,
   cyclingExpandedRun: null,
   faultCodes: new Set(),
   faultSnapKeys: null,
@@ -126,7 +122,6 @@ function cancelHistoryGesture() {
   S.scrub = null;
   S.faultHoverIdx = null;
   if (S.trendPointer) scrubEnd(S.trendPointer.plot);
-  if (S.cancelCyclingDrag) S.cancelCyclingDrag();
 }
 
 function invalidateHistSources() {
@@ -142,6 +137,8 @@ function invalidateHistSources() {
   S.histPin.clear();
   S.flowMinSelection = null;
   S.dhwCoolSelection = null;
+  S.cyclingBurstSelection = null;
+  S.cyclingExpandedRun = null;
   S.faultCodes?.clear();
   S.faultSnapKeys = null;
   S.faultHoverIdx = null;
@@ -503,13 +500,6 @@ function invalidateLiveReadings(reason, busy = false) {
 async function refreshStatus(paint = true) {
   return !!(await readStatusFrame(paint));
 }
-const CYCLING_FRESH_MS = 15000;
-let cyclingStatusAt = -Infinity, cyclingExpiry;
-function markCyclingStale() {
-  if (cyclingExpiry != null) clearTimeout(cyclingExpiry);
-  cyclingExpiry = undefined;
-  globalThis.document?.getElementById?.("valueGroups")?.setAttribute?.("data-cycling-stale", "true");
-}
 // Return the accepted request id so an async observer can recheck ownership before its callback.
 async function readStatusFrame(paint = true, timeout, quiet = false) {
   const request = S.statusRequest = (S.statusRequest || 0) + 1;
@@ -554,9 +544,6 @@ async function readStatusFrame(paint = true, timeout, quiet = false) {
   // A successful status read resolves the status outage while values are still unavailable.
   if (S.transportUnavailable === "status") { S.transportUnavailable = "values"; S.transportBusy = false; }
   if (typeof expireLiveHistoryPins === "function") expireLiveHistoryPins();
-  cyclingStatusAt = requestedAt;
-  // A new frame can report a stop before the following /values request lets the chart repaint.
-  markCyclingStale();
   S.statusAcceptedRequest = request;
   const epoch = S.histEpoch;
   syncHistSources();

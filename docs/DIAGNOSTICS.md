@@ -119,35 +119,33 @@ the settling timer, while unseen charging can still affect a later window.
 <!-- user-docs: health_cycling -->
 ### Compressor cycling
 
-**In plain language:** The total counts observed starts. Separate rows show completed runs by
-purpose, average length for heating and hot water when available, and how many timed heating runs
-lasted under 5 minutes. A purpose change or missing readings can leave a run unclear. There is no
-fixed normal number of starts; with enough data, the check considers completed heating runs
-averaging at least 10 minutes long enough (heating runs only), and can show starts while waiting for
-more readings.
+**In plain language:** Open **Compressor starts** in **Plant diagnostics · 24 h** for the 24-hour
+compressor curve (compressor speed `comp_rps` on X10A, or the compressor on/off `compressor_state`
+timeline on Modbus when available; hidden when **N/A**), the observed start count, completed runs by
+purpose, and average lengths for heating and hot water when available. A purpose change or missing readings can leave a
+run unclear. There is no fixed normal number of starts; with enough data, the check considers
+completed heating runs averaging at least 10 minutes long enough (heating runs only, a project heuristic), and can show
+starts while waiting for more readings.
 
-Each step in the rolling 24-hour chart marks when the compressor was first seen running after being
-seen off; the diagnosis total uses hourly counts (including starts without a known time) and shows
-how many came from saved pre-restart hours when applicable. The caption counts timed starts across
-the chart. Each block shows its hour's count (highlighted when at least two timed heating runs under
-10 minutes started there); `≥` means at least that many, and blank marks unavailable data with no
-timed start. Colors stack Heating, Hot water, and Unknown from bottom to top by active/missing
-duration; gray marks unassigned runtime and missing readings; an hour observed entirely at rest has
-no fill; line breaks mark missing readings. A readable same-source update retains the chart and
-marks post-sample time as Unknown; an unreadable diagnosis shows **No data** and hides the chart (if
-the status request itself fails, the chart keeps the last update and open runs show unknown stop and
-duration).
+**Meaning:** Translucent amber bands highlight detected **cycling bursts** — a project grouping of
+two or more consecutive completed space-heating runs shorter than 10 minutes separated by pauses of
+at most 30 minutes without an intervening longer or non-heating run — drawn across the compressor trend. Nothing is
+pre-selected when you open the panel. Use the **Cycling bursts** legend toggle to show or hide the
+markers, and tap a highlighted band to open the burst explanation and compact run table below the
+chart (**Start**, **Duration**, and **Why it stopped** with expandable recorded temperature, target,
+and flow details on X10A when available; **Start**, **Stop**, and **Duration** on Modbus or older
+runs without cause details). Tap the selected band again or tap another spot on the chart to
+dismiss the panel; dragging or tapping outside a band scrubs the five-minute readings normally.
+Hourly run totals and completed-run traces can recover after a restart, while brief notices report
+when detected bursts fall outside the currently visible chart history or when current diagnostic
+inputs are stale.
 
-Tap an hourly block, Shift-click, or drag across blocks to select one or more contiguous hours. With
-per-run X10A details, opening selects the latest short-cycling episode (or latest recorded hour with
-details). The list shows **Start**, **Duration**, and **Why it stopped** (observed clues); tap a
-detailed row for recorded temperatures, target changes, and flow rate. Completed-run details can
-recover after a restart, though older records may lack details and sudden power loss can lose
-recent runs. In-progress runs show elapsed time through the latest reading; an intra-boot gap up to
-15 seconds keeps a run continuous, whereas a longer gap or restart interrupts it with unknown stop
-and duration. Restored charts show downtime as a gap; when the timed chart is unavailable, the view
-falls back to hourly totals with proportional mode bars (just-opened hours have no fill until time
-elapses; zero-start bars omit the count label).
+**Important limit:** Because the chart plots five-minute samples while burst bands come from
+second-resolution start/stop event records, brief off-periods inside a five-minute interval can form
+a marked burst even when the five-minute curve stays non-zero. Gaps longer than 15 seconds or a
+restart interrupt continuous run tracking, and Modbus reports only compressor on/off states without
+stop causes. Short-run counts and stop clues do not isolate a specific hydraulic or control fault
+by themselves.
 
 **Evidence and limits:** [Compressor cycling](DIAGNOSTIC_EVIDENCE.md#diagnosis-cycling)
 

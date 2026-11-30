@@ -200,18 +200,10 @@ vm.runInContext(
      dhwReport: checkupDhwReport,
      dhwBrief: checkupDhwBriefHtml,
      dhwExplain: checkupDhwCoolingExplanation,
-     chart: checkupCyclingChartHtml,
-     timeline: checkupCyclingTimelineHtml,
-     periodDetails: (trace, checkObj, from, to, source = "x10a") => {
-       checkupCyclingTimelineHtml(trace, "test-scope", checkObj, source);
-       return cyclingPeriodDetailsHtml(_cyclingModels.get("test-scope"), from, to);
-     },
-     shortRuns: checkupCyclingShortRunCount,
-     chartPeriodDetails: (c, from, to) => {
-       checkupCyclingChartHtml(c);
-       const model = _cyclingModels.values().next().value;
-       return model ? cyclingPeriodDetailsHtml(model, from, to) : "";
-     },
+     burstReport: (c, health, allowCache = false) => checkupCyclingReport(c, health, allowCache),
+     burstDetails: cyclingBurstDetailHtml,
+     extractRuns: extractCyclingRuns,
+     extractBursts: extractCyclingBursts,
      setStatus: (st) => { S.status = st; },
      setExpandedRun: (key) => { S.cyclingExpandedRun = key; },
      card: checkupCardHtml,
@@ -391,7 +383,6 @@ assert.ok(detail.includes(escapeText(ui.text("en", "check.cycling.unclear_hint")
 assert.doesNotMatch(detail, /0 runs|830|project hint|90%|&lt;10 min/i);
 assert.ok(detail.indexOf("≥18 starts") < detail.indexOf("checkup-cycling-assessment"));
 assert.ok(detail.indexOf("checkup-cycling-assessment") < detail.indexOf("checkup-cycling-grid"));
-assert.ok(detail.indexOf("checkup-cycling-grid") < detail.indexOf("data-checkup-hours"));
 assert.match(detail, /Heating runs are short on average\./);
 assert.match(detail, /Gaps in the readings can leave some starts uncounted\./);
 assert.doesNotMatch(detail, /Normal:<\/span>/);
@@ -406,23 +397,26 @@ const timedShortDetail = ui.detail({
     ],
   },
 });
-assert.match(timedShortDetail, /12 runs · avg\. 5 min · 2 &lt; 5 min/);
+assert.doesNotMatch(timedShortDetail, /&lt; 5 min/, "completed heating runs no longer print < 5 min");
+assert.match(timedShortDetail, /12 runs · avg\. 5 min/);
+assert.match(timedShortDetail, /1 cycling burst \(2 short heating runs &lt; 10 min\)/);
 
-const evictedRunHtml = ui.periodDetails(
-  {
+const evictedReport = ui.burstReport({
+  id: "cycling", verdict: "ok",
+  timeline: {
     unix_s: 1794582660, window_end_s: 86400, observed_end_s: 86400, run_edges: true,
     records: [
       1 * 8 + 1, 82810 * 8 + 5, 82810 * 8 + 3, 83000 * 8 + 1, 83000 * 8 + 6,
       83600 * 8 + 5, 83600 * 8 + 3, 83900 * 8 + 1, 83900 * 8 + 6,
     ],
   },
-  { run_contexts: [{ at: 83600, stop: 83900, mode: "space", start_kind: "request_on", stop_kind: "normal" }] },
-  23,
-  23,
-);
+  run_contexts: [{ at: 83600, stop: 83900, mode: "space", start_kind: "request_on", stop_kind: "normal" }],
+});
+assert.equal(evictedReport.bursts.length, 1);
+const evictedRunHtml = ui.burstDetails(evictedReport.bursts[0], evictedReport);
 assert.match(evictedRunHtml, /No cause details/);
 assert.match(evictedRunHtml, /Normal stop/);
-assert.doesNotMatch(evictedRunHtml.split("83600")[0], /Normal stop/);
+assert.doesNotMatch(evictedRunHtml.split("data-run-row")[0], /Normal stop/);
 
 // Pre-reboot / gap-bridging run details contracts
 {
@@ -430,29 +424,28 @@ assert.doesNotMatch(evictedRunHtml.split("83600")[0], /Normal stop/);
     unix_s: 1794582660, window_end_s: 86400, observed_end_s: 86400, boot_s: 2000, live: true, run_edges: true,
     records: [
       1 * 8 + 1, 79500 * 8 + 5, 79500 * 8 + 3, 79800 * 8 + 1, 79800 * 8 + 6,
-      80100 * 8 + 5, 80100 * 8 + 3, 80160 * 8 + 0,
+      80100 * 8 + 5, 80100 * 8 + 3, 80300 * 8 + 1, 80300 * 8 + 6,
       86000 * 8 + 5, 86000 * 8 + 3, 86010 * 8 + 0, 86015 * 8 + 3, 86120 * 8 + 1, 86120 * 8 + 6,
-      86150 * 8 + 5, 86150 * 8 + 3, 86160 * 8 + 0, 86180 * 8 + 3, 86220 * 8 + 1, 86220 * 8 + 6,
+      86140 * 8 + 5, 86140 * 8 + 3, 86240 * 8 + 1, 86240 * 8 + 6,
+      86260 * 8 + 5, 86260 * 8 + 3, 86270 * 8 + 0, 86290 * 8 + 3, 86350 * 8 + 1, 86350 * 8 + 6,
     ],
   };
-  const x10aPreBootNoCtx = ui.periodDetails(preBootTrace, {}, 22, 22, "x10a");
+  const x10aPreBootRpt = ui.burstReport({ id: "cycling", verdict: "ok", timeline: preBootTrace }, { source: "x10a" });
+  const x10aPreBootNoCtx = ui.burstDetails(x10aPreBootRpt.bursts[0], x10aPreBootRpt);
   assert.match(x10aPreBootNoCtx, /No saved start or stop details are available for these older runs\./);
-  assert.doesNotMatch(ui.periodDetails(preBootTrace, {}, 22, 22, "modbus"), /saved start or stop details/);
-  const withCtxPreBoot22 = ui.periodDetails(preBootTrace, {
+  const mbPreBootRpt = ui.burstReport({ id: "cycling", verdict: "ok", timeline: preBootTrace }, { source: "modbus" });
+  const mbPreBootHtml = ui.burstDetails(mbPreBootRpt.bursts[0], mbPreBootRpt);
+  assert.doesNotMatch(mbPreBootHtml, /saved start or stop details/);
+  assert.match(mbPreBootHtml, /Modbus reports compressor on\/off states only/);
+  const postBootRpt = ui.burstReport({
+    id: "cycling", verdict: "ok", timeline: preBootTrace,
     run_contexts: [{ at: 86000, stop: 86120, mode: "space", start_kind: "request_on", stop_kind: "normal" }],
-  }, 22, 22, "x10a");
-  assert.match(withCtxPreBoot22, /No saved start or stop details are available for these older runs\./);
-  assert.match(withCtxPreBoot22, /No cause details/);
-  assert.match(withCtxPreBoot22, /Stop unknown/);
-  assert.doesNotMatch(withCtxPreBoot22, /data-run-row/);
-  const withCtxPostBoot23 = ui.periodDetails(preBootTrace, {
-    run_contexts: [{ at: 86000, stop: 86120, mode: "space", start_kind: "request_on", stop_kind: "normal" }],
-  }, 23, 23, "x10a");
-  assert.match(withCtxPostBoot23, /2 min.*Normal stop/);
-  assert.match(withCtxPostBoot23, /Stop unknown/);
-  assert.equal(ui.shortRuns({
-    timeline: preBootTrace,
-  }), 1, "<=15s intra-boot gap bridges short run while >15s gap stays censored");
+  }, { source: "x10a" });
+  assert.equal(postBootRpt.bursts.length, 2, "<=15s intra-boot gap bridges short run while >15s gap drops interrupted run");
+  const withCtxPostBoot = ui.burstDetails(postBootRpt.bursts[1], postBootRpt);
+  assert.match(withCtxPostBoot, /2 min.*Normal stop/);
+  assert.match(withCtxPostBoot, /No cause details/);
+  assert.doesNotMatch(withCtxPostBoot, /Running|Stop unknown/, "bursts exclude unfinished runs");
 }
 
 // Restored explanations must match both edges and keep the comparison recorded for each run.
@@ -476,31 +469,36 @@ assert.doesNotMatch(evictedRunHtml.split("83600")[0], /Normal stop/);
   const lacksReference = { ...ctx, at: 79800, stop: 79980, flow_l_min: 1 };
   const mismatch = { ...ctx, at: 80000, stop: 80190, stop_kind: "request_withdrawal" };
   const missingStop = { ...ctx, at: 81000, stop: 81180, stop_kind: "request_withdrawal" };
-  const html = ui.periodDetails(timeline, {
+  const rpt = ui.burstReport({
+    id: "cycling", verdict: "ok", timeline,
     flow_typical_l_min: 30, run_contexts: [hasReference, lacksReference, mismatch, missingStop],
-  }, 22, 22, "x10a");
+  }, { source: "x10a" });
+  const html = ui.burstDetails(rpt.bursts[0], rpt);
   assert.match(html, /Short runs, low flow:<\/span>.*10\.0 L\/min.*typ\. ~20\.0 L\/min/);
   assert.match(html, /Flow temp above target · low flow/);
   assert.match(html, /Flow temp above target · low speed/);
   assert.match(html, /No cause details/);
-  assert.match(html, /Stop unknown/);
   assert.equal([...html.matchAll(/data-run-row=/g)].length, 2, "only matching restored runs are expandable");
   assert.doesNotMatch(html, /30\.0 L\/min/);
-  const withoutFixedReference = ui.periodDetails(timeline, {
-    flow_typical_l_min: 30,
+  const noFixedRpt = ui.burstReport({
+    id: "cycling", verdict: "ok", timeline, flow_typical_l_min: 30,
     run_contexts: [{ ...hasReference, flow_typical_l_min: undefined }, lacksReference],
-  }, 22, 22, "x10a");
+  }, { source: "x10a" });
+  const withoutFixedReference = ui.burstDetails(noFixedRpt.bursts[0], noFixedRpt);
   assert.match(withoutFixedReference, /Short runs, low speed/);
   assert.doesNotMatch(withoutFixedReference, /Short runs, low flow|typ\. ~30\.0 L\/min/);
-  const zeroAtStop = ui.periodDetails(timeline, {
-    flow_typical_l_min: 30,
+  const zeroStopRpt = ui.burstReport({
+    id: "cycling", verdict: "ok", timeline, flow_typical_l_min: 30,
     run_contexts: [{ ...hasReference, flow_l_min: 0 }, lacksReference],
-  }, 22, 22, "x10a");
+  }, { source: "x10a" });
+  const zeroAtStop = ui.burstDetails(zeroStopRpt.bursts[0], zeroStopRpt);
   assert.match(zeroAtStop, /Short runs, low speed/);
   assert.doesNotMatch(zeroAtStop, /Short runs, low flow|Flow temp above target · low flow/);
 }
 
 const makeRollingCheck = (shift) => ({
+  id: "cycling",
+  verdict: "ok",
   hours_epoch: 1,
   timeline: {
     boot_s: 6000 + shift,
@@ -521,32 +519,85 @@ const makeRollingCheck = (shift) => ({
   ],
 });
 try {
-  const initialCheck = makeRollingCheck(0);
-  const shiftedCheck = makeRollingCheck(8);
+  // Two runs spaced by 4160s > 1800s only merge if spacing <= 1800s; use 1000s pause in burst test:
+  const makeBurstRolling = (shift) => ({
+    ...makeRollingCheck(shift),
+    timeline: {
+      ...makeRollingCheck(shift).timeline,
+      records: [
+        [1, 1],
+        [79260 - shift, 5], [79260 - shift, 3], [79440 - shift, 1], [79440 - shift, 6],
+        [80200 - shift, 5], [80200 - shift, 3], [80500 - shift, 1], [80500 - shift, 6],
+        [83600 - shift, 5], [83600 - shift, 3], [83900 - shift, 1], [83900 - shift, 6],
+      ].map(([at, kind]) => at * 8 + kind),
+    },
+    run_contexts: [
+      { at: 79260 - shift, stop: 79440 - shift, mode: "space", start_kind: "request_on", stop_kind: "normal" },
+      { at: 80200 - shift, stop: 80500 - shift, mode: "space", start_kind: "request_on", stop_kind: "normal" },
+      { at: 83600 - shift, stop: 83900 - shift, mode: "space", start_kind: "request_on", stop_kind: "normal" },
+    ],
+  });
+  const initialCheck = makeBurstRolling(0);
+  const shiftedCheck = makeBurstRolling(8);
   const assertRowOpen = (html, rowKey, label) => {
     assert.match(html, new RegExp(`data-run-row="${rowKey}"[^>]*aria-expanded="true"`), `${label}: row ${rowKey} expanded`);
     assert.match(html, new RegExp(`data-run-sub="${rowKey}"><td`), `${label}: subrow ${rowKey} visible`);
   };
+  const renderRollingBurst = (checkObj, allowCache = false) => {
+    const rpt = ui.burstReport(checkObj, { source: "x10a" }, allowCache);
+    return ui.burstDetails(rpt.bursts[0], rpt);
+  };
+  ui.setExpandedRun("b:3100");
+  const shiftedBKey = `b:${83600 - 8 + 6008 - 86400}`;
+  // Actually 80200 + 6000 - 86400 = -200 (pre-boot), whereas 83600 is post-boot b:3200; test boot run 83600 alongside a short 84100 run:
+  assert.ok(shiftedBKey === "b:3200");
+  const bootPair = (shift) => ({
+    id: "cycling", verdict: "ok", hours_epoch: 1,
+    timeline: {
+      boot_s: 6000 + shift, live: true, unix_s: 1794582660 + shift,
+      window_end_s: 86400, observed_end_s: 86400, run_edges: true,
+      records: [
+        [1, 1],
+        [79260 - shift, 5], [79260 - shift, 3], [79440 - shift, 1], [79440 - shift, 6],
+        [79800 - shift, 5], [79800 - shift, 3], [80000 - shift, 1], [80000 - shift, 6],
+        [83600 - shift, 5], [83600 - shift, 3], [83800 - shift, 1], [83800 - shift, 6],
+        [84100 - shift, 5], [84100 - shift, 3], [84300 - shift, 1], [84300 - shift, 6],
+      ].map(([at, kind]) => at * 8 + kind),
+    },
+    run_contexts: [
+      { at: 79260 - shift, stop: 79440 - shift, mode: "space", start_kind: "request_on", stop_kind: "normal" },
+      { at: 79800 - shift, stop: 80000 - shift, mode: "space", start_kind: "request_on", stop_kind: "normal" },
+      { at: 83600 - shift, stop: 83800 - shift, mode: "space", start_kind: "request_on", stop_kind: "normal" },
+      { at: 84100 - shift, stop: 84300 - shift, mode: "space", start_kind: "request_on", stop_kind: "normal" },
+    ],
+  });
+  const initPair = bootPair(0), shiftPair = bootPair(8);
   ui.setExpandedRun("b:3200");
-  assertRowOpen(ui.periodDetails(initialCheck.timeline, initialCheck, 22, 23), "b:3200", "initial boot run");
-  assertRowOpen(ui.periodDetails(shiftedCheck.timeline, shiftedCheck, 22, 23), "b:3200", "shifted boot run");
+  let rptInit = ui.burstReport(initPair, { source: "x10a" });
+  let rptShift = ui.burstReport(shiftPair, { source: "x10a" });
+  assertRowOpen(ui.burstDetails(rptInit.bursts[1], rptInit), "b:3200", "initial boot run");
+  assertRowOpen(ui.burstDetails(rptShift.bursts[1], rptShift), "b:3200", "shifted boot run");
 
   const restoredKey = `u:${1794582660 + 79260 - 86400}`;
   ui.setExpandedRun(restoredKey);
-  assertRowOpen(ui.periodDetails(initialCheck.timeline, initialCheck, 22, 23), restoredKey, "initial restored run");
-  assertRowOpen(ui.periodDetails(shiftedCheck.timeline, shiftedCheck, 22, 23), restoredKey, "shifted restored run");
+  assertRowOpen(ui.burstDetails(rptInit.bursts[0], rptInit), restoredKey, "initial restored run");
+  assertRowOpen(ui.burstDetails(rptShift.bursts[0], rptShift), restoredKey, "shifted restored run");
 
   ui.setExpandedRun("b:3200");
   ui.setStatus({ boot_id: "rolling-omit-test", uptime_s: 6008, health: { source: "x10a" }, history: { epoch: 1 } });
-  assertRowOpen(ui.chartPeriodDetails(shiftedCheck, 22, 23), "b:3200", "live chart before omission");
+  rptShift = ui.burstReport(shiftPair, { source: "x10a" }, true);
+  assertRowOpen(ui.burstDetails(rptShift.bursts[1], rptShift), "b:3200", "live burst before omission");
   ui.setStatus({ boot_id: "rolling-omit-test", uptime_s: 6016, health: { source: "x10a" }, history: { epoch: 1 } });
-  assertRowOpen(ui.chartPeriodDetails({ hours_epoch: 1 }, 22, 23), "b:3200", "extrapolated chart during omission");
+  const rptOmit = ui.burstReport({ id: "cycling", verdict: "ok", hours_epoch: 1 }, { source: "x10a" }, true);
+  assertRowOpen(ui.burstDetails(rptOmit.bursts[1], rptOmit), "b:3200", "extrapolated burst during omission");
 } finally {
   ui.setStatus(null);
   ui.setExpandedRun(null);
 }
 
 const fluentCheck = {
+  id: "cycling",
+  verdict: "ok",
   hours_epoch: 1,
   flow_typical_l_min: 17.6,
   timeline: {
@@ -592,21 +643,25 @@ const extractRunExplains = html => [...html.matchAll(/<p class="checkup-run-expl
 try {
   for (const lang of locales) {
     ui.setLang(lang);
-    const explains = extractRunExplains(ui.periodDetails(fluentCheck.timeline, fluentCheck, 22, 23));
-    assert.equal(explains.length, fluentCheck.run_contexts.length, `${lang} renders every run explanation`);
+    const rpt = ui.burstReport(fluentCheck, { source: "x10a" });
+    assert.equal(rpt.bursts.length, 2, `${lang}: non-space run splits 2 bursts`);
+    const explains = rpt.bursts.flatMap(b => extractRunExplains(ui.burstDetails(b, rpt)));
+    assert.equal(explains.length, 7, `${lang} renders all 7 completed short heating run explanations`);
     for (const explain of explains) {
       assert.doesNotMatch(explain, /[()（）]/, `${lang} run explanation avoids parentheses: ${explain}`);
     }
   }
   ui.setLang("de");
-  const deExplains = extractRunExplains(ui.periodDetails(fluentCheck.timeline, fluentCheck, 22, 23));
+  const deRpt = ui.burstReport(fluentCheck, { source: "x10a" });
+  const deExplains = extractRunExplains(ui.burstDetails(deRpt.bursts[0], deRpt));
   assert.match(deExplains[0], /^Start \d{2}:\d{2}:\d{2}: Vorlauf 39,1 °C, Ziel 41,1 °C, Anforderung an\. Stopp \d{2}:\d{2}:\d{2}: Anforderung aus · Vorlauf 45,1 °C, Ziel 41,1 °C, Rücklauf 41,9 °C, 15,0 L\/min\.$/);
   assert.match(deExplains[1], /^Start \d{2}:\d{2}:\d{2} nach 2:52 min Pause: Ziel von 39,5 °C auf 40,0 °C erhöht · Vorlauf 38,6 °C\. Stopp \d{2}:\d{2}:\d{2}: Ziel von 40,0 °C auf 39,5 °C gesenkt · Vorlauf 43,7 °C, Rücklauf 41,0 °C, 15,4 L\/min\.$/);
   for (const text of deExplains) {
     assert.doesNotMatch(text, /; Stopp\.|Anford\.|[()（）]/, `de concise wording avoids abbreviations/parentheses: ${text}`);
   }
   ui.setLang("en");
-  const enExplains = extractRunExplains(ui.periodDetails(fluentCheck.timeline, fluentCheck, 22, 23));
+  const enRpt = ui.burstReport(fluentCheck, { source: "x10a" });
+  const enExplains = extractRunExplains(ui.burstDetails(enRpt.bursts[0], enRpt));
   assert.match(enExplains[0], /^Started \d{2}:\d{2}:\d{2}: flow 39\.1 °C, target 41\.1 °C, request on\. Stopped \d{2}:\d{2}:\d{2}: request off · flow 45\.1 °C, target 41\.1 °C, return 41\.9 °C, 15\.0 L\/min\.$/);
   assert.match(enExplains[1], /^Started \d{2}:\d{2}:\d{2} after 2:52 min pause: target raised from 39\.5 °C to 40\.0 °C · flow 38\.6 °C\. Stopped \d{2}:\d{2}:\d{2}: target lowered from 40\.0 °C to 39\.5 °C · flow 43\.7 °C, return 41\.0 °C, 15\.4 L\/min\.$/);
   for (const text of enExplains) {
@@ -685,191 +740,37 @@ assert.doesNotMatch(detail, /0 starts|0 runs|witnessed stops|Stop context|3 \/ 4
 assert.equal(detail, ui.detail({ ...stopOnlyCycling, stop_context: undefined }),
   "technical stop evidence does not add a fourth block or replace unavailable cycling data");
 
-const cyclingWithHours = { ...cycling, starts: 0, verdict: "ok", evidence: "observation",
-  reason: "class_population_incomplete", classified_runtime_s: 5400, censored_runtime_s: 600,
-  stop_context: stopContext, hours_epoch: 1, hours: [
-    { bucket: -1, starts: 0, run_s: 1800, observed_s: 3600, space_s: 600, dhw_s: 600 },
-    { bucket: 0, starts: 0, run_s: 0, observed_s: 3600 },
-    { bucket: 1, starts: 0, run_s: 600, observed_s: 1200, elapsed_s: 1800, space_s: 0, dhw_s: 0 },
-  ] };
-assert.doesNotMatch(ui.detail(cyclingWithHours), /\bcheckup-cycling-chart\b/,
-  "closed diagnosis must not build the chart");
-context.S.descOpen.add("model:health_cycling");
-assert.match(ui.detail(cyclingWithHours), /data-checkup-hours><\/div>/,
-  "the open diagnosis template leaves the chart to its dedicated slot renderer");
-context.S.descOpen.delete("model:health_cycling");
-assert.match(ui.chart(stopOnlyCycling), /No history yet\./);
-detail = ui.chart(cyclingWithHours);
-assert.match(detail, /\bcheckup-cycling-chart\b/);
-assert.match(ui.detail(cyclingWithHours), /\bcheckup-cycling-grid\b/);
-assert.match(detail, /\bcheckup-chart-cols\b/);
-assert.equal((detail.match(/class="checkup-chart-col\b/g) || []).length, 24);
-assert.doesNotMatch(detail, /type="range"/, "hour buttons own selection");
-assert.match(detail, /data-bucket="-1"/, "restored logical bucket identifiers may be negative");
-const hourMarkup = (html, bucket) => html.match(
-  new RegExp(`<button[^>]*data-bucket="${bucket}"[^>]*>.*?</button>`))?.[0] || "";
-const fillMarkup = hour => hour.match(/<s\b[^>]*><\/s>/)?.[0] || "";
-const fillModes = hour => (hour.match(/data-modes="([^"]*)"/)?.[1] || "").split(" ").filter(Boolean);
-assert.deepEqual(fillModes(hourMarkup(detail, -1)), ["space", "dhw", "other"],
-  "a mixed hour keeps each positively observed mode and its unassigned remainder");
-assert.deepEqual(fillModes(hourMarkup(detail, 0)), [],
-  "an observed zero does not invent running or missing data");
-const openHour = hourMarkup(detail, 1);
-assert.deepEqual(fillModes(openHour), ["other"], "missing and unassigned time share one Unknown fill");
-assert.doesNotMatch(openHour, /height:|<i\b/, "time lengths never size or stack the category colours");
-assert.match(openHour, /20 min of 30 min observed/, "the exact coverage remains accessible");
-hasAssessment(ui.detail(cyclingWithHours), "en", "waiting");
-assert.doesNotMatch(detail, /Incomplete classification|90% covered/);
-const qualifiedHours = ui.chart({ ...cyclingWithHours, starts: 5, hours: [
-  { bucket: 0, starts: 3, run_s: 1800, observed_s: 3600, space_s: 0, dhw_s: 0 },
-  { bucket: 1, starts: 1, run_s: 600, observed_s: 3600, space_s: 0, dhw_s: 600 },
-  { bucket: 2, starts: 1, run_s: 600, observed_s: 3600, space_s: 600, dhw_s: 0 },
-  { bucket: 3, starts: 0, run_s: 1200, observed_s: 1200, elapsed_s: 1200, space_s: null, dhw_s: 1200 },
-] });
-const unassigned = hourMarkup(qualifiedHours, 0);
-assert.match(unassigned, /≥3 starts · 30 min/);
-assert.match(qualifiedHours, /data-tip="≥5 starts · 1 h 10 min"/,
-  "the chart readout reports the sum of witnessed starts as a lower bound");
-assert.match(unassigned, /<b class="warn">3<\/b>/);
-assert.doesNotMatch(unassigned, /Ø/, "hourly runtime and starts do not establish an average");
-assert.deepEqual(fillModes(unassigned), ["other"]);
-assert.deepEqual(fillModes(hourMarkup(qualifiedHours, 1)), ["dhw"]);
-assert.deepEqual(fillModes(hourMarkup(qualifiedHours, 2)), ["space"]);
-assert.deepEqual(fillModes(hourMarkup(qualifiedHours, 3)), ["other"],
-  "a malformed mode pair leaves observed runtime unassigned");
-for (const html of [detail, qualifiedHours])
-  assert.doesNotMatch(html, /checkup-stop-box|witnessed stops|Stop context/,
-    "stop telemetry does not expand the cycling card");
-const legacyOpen = hourMarkup(ui.chart({ ...cyclingWithHours, hours_epoch: undefined,
-  hours: [{ starts: 2, run_s: 600, observed_s: 1200, space_s: 600, end_unix_s: 1792887600 }] }), 23);
-assert.deepEqual(fillModes(legacyOpen), ["other"],
-  "legacy mode fields cannot establish witnessed heating; observed runtime stays Unknown");
-assert.match(legacyOpen, /20 min observed · elapsed time unknown/,
-  "legacy open hour cannot establish elapsed unread time");
-const legacyHours = ui.chart({ ...cyclingWithHours, hours_epoch: undefined, hours: [
-  { starts: 1, run_s: 120, observed_s: 120 },
-  { starts: 0, run_s: 0, observed_s: 0 },
-] });
-const legacyClosed = hourMarkup(legacyHours, 22);
-assert.match(legacyClosed, /2 min observed · elapsed time unknown/);
-assert.deepEqual(fillModes(legacyClosed), ["other"],
-  "a legacy closed record shows its witnessed runtime without an inferred gap");
-assert.doesNotMatch(legacyHours, /checkup-gap-key/);
-const startup = ui.chart({ ...cyclingWithHours, hours_epoch: 2,
-  hours: [{ bucket: 0, starts: 0, run_s: 0, observed_s: 0, elapsed_s: 0 }] });
-assert.equal((startup.match(/<button[^>]*data-bucket=/g) || []).length, 1,
-  "an incomplete ring leaves older positions unavailable to keyboard selection");
-const startupHour = hourMarkup(startup, 0);
-assert.match(startupHour, /No data/, "zero elapsed time and no start witness establish no count");
-assert.deepEqual(fillModes(startupHour), [], "a just-opened hour has no elapsed time to mark Unknown");
-assert.match(startupHour, /0 s of 0 s observed/, "the new hour has no fabricated elapsed time");
-assert.match(startup, /data-tip="No data"/, "no readable time or start witness establishes no chart total");
-assert.equal((startup.match(/<span class="checkup-chart-col" aria-hidden="true" inert><\/span>/g) || []).length,
-  23, "positions outside the retained ring are blank and inert without tracks");
-assert.equal((startup.match(/data-modes=/g) || []).length, 1,
-  "padding never creates an Unknown fill or implies elapsed time");
-const unreadOpenHour = ui.chart({ ...cyclingWithHours, hours_epoch: 2,
-  hours: [{ bucket: 0, starts: 0, run_s: 0, observed_s: 0, elapsed_s: 1 }] });
-assert.deepEqual(fillModes(hourMarkup(unreadOpenHour, 0)), ["other"],
-  "a positive elapsed interval without readings is Unknown");
-const expiredHour = ui.chart({ ...cyclingWithHours, hours: [
-  { bucket: 0, expired: true, starts: 9, run_s: 1200, observed_s: 1800, space_s: 1200, dhw_s: 0 },
-  { bucket: 1, starts: 1, run_s: 120, observed_s: 300, elapsed_s: 300, space_s: 120, dhw_s: 0 },
-] });
-assert.equal(hourMarkup(expiredHour, 0), "", "expired slots cannot be selected");
-assert.equal((expiredHour.match(/<span class="checkup-chart-col" aria-hidden="true" inert><\/span>/g) || []).length,
-  23, "expired evidence leaves its chart position blank like unused positions");
-assert.match(hourMarkup(expiredHour, 1), /tabindex="0"/, "the open hour remains the keyboard entry");
-assert.match(expiredHour, /data-tip="≥1 start · 2 min"/, "only unexpired evidence contributes to the chart total");
-assert.equal((expiredHour.match(/data-modes=/g) || []).length, 1,
-  "expired evidence does not create an Unknown fill");
-assert.deepEqual(fillModes(hourMarkup(expiredHour, 1)), ["space"], "the current fully observed slot has no invented gap");
-const edgeOnly = { id: "cycling", verdict: "collecting", starts: 1, observed_s: 0, hours_epoch: 2,
-  hours: [{ bucket: 0, starts: 1, run_s: 0, observed_s: 0, elapsed_s: 0 }] };
-assert.match(ui.chart(edgeOnly), /data-tip="≥1 start"/,
-  "the chart reports its witnessed starts as a lower bound and omits unobserved runtime");
-assert.deepEqual(fillModes(hourMarkup(ui.chart(edgeOnly), 0)), [],
-  "a start at the hour boundary does not imply a missing interval");
-assert.equal(ui.value(edgeOnly), "≥1");
-assert.match(ui.detail(edgeOnly), /≥1 start/);
-assert.equal(ui.value({ ...edgeOnly, observed_s: 60 }), "≥1");
-assert.equal(ui.metric({ ...edgeOnly, observed_s: 60 }), "≥1 start");
-assert.equal(ui.metric({ ...edgeOnly, observed_s: undefined }), "≥1 start");
-assert.equal(ui.value({ ...edgeOnly, starts: 0 }), "0");
-assert.equal(ui.metric({ ...edgeOnly, starts: 0 }), "0 starts");
-const observedZero = ui.chart({ ...cyclingWithHours,
-  hours: [{ bucket: 0, starts: 0, run_s: 0, observed_s: 60, elapsed_s: 60 }] });
-assert.match(observedZero, /data-tip="0 starts · 0 min"/,
-  "readable time without a running sample establishes zero observed runtime");
-const restored = ui.chart({ ...cyclingWithHours, hours: [
-  { bucket: -1, starts: 0, run_s: 180, observed_s: 180, space_s: 180, dhw_s: 0,
-    restored: true, end_unix_s: 1792887600 },
-  { bucket: 0, starts: 0, run_s: 0, observed_s: 0, elapsed_s: 0 },
-] });
-const restoredHour = hourMarkup(restored, -1);
-assert.match(restoredHour, /Saved time.*3 min observed · elapsed time unknown/,
-  "a dated restore gives the saved time and readable duration but no elapsed duration");
-assert.doesNotMatch(restoredHour, /Interval end/);
-assert.deepEqual(fillModes(restoredHour), ["space"], "restoration retains positively attributed runtime");
-assert.equal(fillModes(restoredHour).includes("other"), false,
-  "a short restored record does not imply missing time before its end");
-
-// Chronological proportional segments: each active band fills bottom-to-top by duration share.
-const hourlyMix = (space, dhw, other = 0, observed = 3600) => hourMarkup(ui.chart({
-  ...cyclingWithHours, hours: [{ bucket: 0, starts: 1, run_s: space + dhw + other,
-    observed_s: observed, elapsed_s: 3600, space_s: space, dhw_s: dhw }],
-}), 0);
-const mostlyWater = hourlyMix(1, 3599), mostlyHeating = hourlyMix(3599, 1);
-assert.deepEqual(fillModes(mostlyWater), ["space", "dhw"]);
-assert.notEqual(fillMarkup(mostlyWater), fillMarkup(mostlyHeating),
-  "swapping one-second and 3599-second modes produces distinct proportional fills");
-assert.match(fillMarkup(mostlyWater),
-  /linear-gradient\(to top, var\(--flow-hot\) 0\.00%, var\(--flow-hot\) 0\.03%, var\(--brand\) 0\.03%, var\(--brand\) 100\.00%\)/);
-assert.match(fillMarkup(mostlyHeating),
-  /linear-gradient\(to top, var\(--flow-hot\) 0\.00%, var\(--flow-hot\) 99\.97%, var\(--brand\) 99\.97%, var\(--brand\) 100\.00%\)/);
-assert.notEqual(mostlyWater.match(/aria-label="([^"]*)"/)[1], mostlyHeating.match(/aria-label="([^"]*)"/)[1],
-  "actual mode durations remain distinct in accessible readouts");
-assert.deepEqual(fillModes(hourlyMix(60, 60, 60, 180)), ["space", "dhw", "other"],
-  "unassigned runtime plus a sampling gap contributes gray only once");
-assert.notEqual(fillMarkup(hourlyMix(60, 60, 60, 180)), fillMarkup(hourlyMix(1200, 1200, 1200)),
-  "gap and runtime lengths proportionally determine the category shares");
-assert.deepEqual(fillModes(hourMarkup(observedZero, 0)), [], "observed off-time stays uncolored");
-
-const timedChart = records => ui.timeline({ unix_s: 1794582660,
-  window_end_s: 86400, observed_end_s: 86400, run_edges: true,
-  records: records.map(([at, kind]) => at * 8 + kind),
-}, "presence-test");
-const heatThenWater = timedChart([[0, 1], [82800, 3], [82801, 4]]);
-const waterThenHeat = timedChart([[0, 1], [82800, 4], [86399, 3]]);
-assert.notEqual(fillMarkup(hourMarkup(heatThenWater, 23)), fillMarkup(hourMarkup(waterThenHeat, 23)),
-  "timed mode order and durations remain distinct in chronological proportional segments");
-const sandwichTimed = hourMarkup(timedChart([[0, 1], [82800, 3], [83520, 4], [84600, 3]]), 23);
-assert.match(fillMarkup(sandwichTimed),
-  /linear-gradient\(to top, var\(--flow-hot\) 0\.00%, var\(--flow-hot\) 20\.00%, var\(--brand\) 20\.00%, var\(--brand\) 50\.00%, var\(--flow-hot\) 50\.00%, var\(--flow-hot\) 100\.00%\)/,
-  "alternating 20% space -> 30% DHW -> 50% space fills chronologically in bottom-to-top order");
-const mixedTrace = timedChart([[0, 1], [82800, 3], [83400, 2], [84000, 0], [84600, 4]]);
-const mixedTimedHour = hourMarkup(mixedTrace, 23);
-assert.deepEqual(fillModes(mixedTimedHour), ["space", "dhw", "other"],
-  "the timed trace deduplicates Other and Gap before blending");
-assert.match(mixedTimedHour, /Unclear purpose.*Sampling gap/,
-  "the accessible name distinguishes observed unassigned runtime from missing samples");
-assert.doesNotMatch(mixedTimedHour, /No data/, "the hour has readable samples");
-const idleTimed = hourMarkup(heatThenWater, 0);
-assert.deepEqual(fillModes(idleTimed), []);
-assert.match(idleTimed, /0 starts/, "readable off-time retains its observed zero");
-assert.doesNotMatch(idleTimed, /No data/, "readable off-time is never turned into missing evidence");
-const missingTimed = hourMarkup(timedChart([[82800, 3]]), 0);
-assert.deepEqual(fillModes(missingTimed), ["other"]);
-assert.match(missingTimed, /No data/, "a gray unread bin retains its missing-evidence name");
-assert.match(missingTimed, /<b><\/b>/, "an unread bin cannot fabricate a zero count");
-for (const lang of locales) {
-  ui.setLang(lang);
-  const chart = ui.chart(cyclingWithHours);
-  const legend = [...chart.matchAll(/<span class="checkup-chart-key"><i[^>]*><\/i>([^<]+)<\/span>/g)]
-    .map(match => match[1]);
-  assert.deepEqual(legend, ["mode.heat", "mode.dhw", "check.fault_unknown"].map(key =>
-    escapeText(ui.text(lang, key))), `${lang}: exactly Heating, Hot water and Unknown, with no gap key`);
-}
+const cyclingWithBursts = {
+  ...cycling, starts: 5, verdict: "info", evidence: "heuristic",
+  timeline: {
+    unix_s: 1794582660, window_end_s: 86400, observed_end_s: 86400, run_edges: true,
+    records: [
+      // Burst 1: two short space runs (< 600s) with 120s pause
+      [70000, 5], [70000, 3], [70200, 1], [70200, 6],
+      [70320, 5], [70320, 3], [70500, 1], [70500, 6],
+      // Interrupting long space run (>= 600s) prevents merging across it even if close in time
+      [70600, 5], [70600, 3], [71250, 1], [71250, 6],
+      // Single short space run -> not a burst (runs.length < 2)
+      [72000, 5], [72000, 3], [72200, 1], [72200, 6],
+      // Long pause (> 1800s) separates next run into a distinct burst check
+      [75000, 5], [75000, 3], [75200, 1], [75200, 6],
+      // Two short DHW runs do NOT form a heating burst
+      [76000, 5], [76000, 4], [76200, 1], [76200, 6],
+      [76400, 5], [76400, 4], [76600, 1], [76600, 6],
+      // Ongoing space run without Stop does NOT form a burst
+      [80000, 5], [80000, 3], [80200, 1],
+    ].map(([at, kind]) => at * 8 + kind),
+  },
+};
+const burstReport = ui.burstReport(cyclingWithBursts, { source: "x10a" });
+assert.equal(burstReport.bursts.length, 1, "only consecutive completed short space runs <= 30 min pause form a burst");
+assert.equal(burstReport.shortRunCount, 2);
+detail = ui.detail(cyclingWithBursts, true, { source: "x10a", source_fresh: true });
+assert.match(detail, /\bcheckup-cycling-grid\b/);
+assert.match(detail, /\bcheckup-cycling-bursts\b/);
+assert.match(detail, /1 cycling burst \(2 short heating runs &lt; 10 min\)\./);
+assert.match(detail, /\bcheckup-cycling-note\b/);
+assert.doesNotMatch(detail, /\bcheckup-cycling-chart\b|data-checkup-hours|checkup-stop-box/);
 ui.setLang("en");
 
 // Low-level evidence remains readable by API consumers. The card shows only the completed
@@ -1413,12 +1314,10 @@ for (const lang of locales) {
           `${lang}/${id}/${verdict}: expected monitored counter chips`);
       } else if (id === "health_cycling") {
         assert.match(diagnosis, /checkup-cycling-assessment/);
-        assert.match(diagnosis, /data-checkup-hours/);
         const normal = `<span class="vdesc-n">${ui.text(lang, "normal.label")}</span>`;
         assert.ok(!body.includes(normal), `${lang}/${id}: cycling omits redundant Normal block`);
         assert.ok(body.startsWith('<div class="vdesc-p checkup-cycling-total"><span class="vdesc-n">'));
-        assert.ok(body.indexOf("checkup-cycling-assessment") < body.indexOf("data-checkup-hours"));
-        assert.doesNotMatch(diagnosis, /checkup-stop-box|checkup-cycling-chart/);
+        assert.doesNotMatch(diagnosis, /checkup-stop-box|checkup-cycling-chart|data-checkup-hours/);
       } else if (id === "health_retries") {
         assert.equal((diagnosis.match(/class="vdesc-p"/g) || []).length, 3, `${lang}/${id}/${verdict}`);
         assert.ok(body.startsWith('<div class="vdesc-p"><span class="vdesc-n">'), `${lang}/${id}: value first`);
@@ -1677,66 +1576,31 @@ assert.equal(ui.ready({
     error => error === cleanupOnly, "a lone cleanup failure must not be hidden");
 }
 
-{
-  ui.setLang("en");
-  const timelineHtml = ui.chart({
-    id: "cycling",
-    starts: 5,
-    timeline: {
-      unix_s: 1791900000, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
-      records: [
-        [0, 1], [3600, 5], [3900, 6], [7200, 5], [7500, 6],
-        [10800, 5], [11100, 6], [14400, 5], [14700, 6], [18000, 5], [18300, 6],
-      ].map(([at, kind]) => at * 8 + kind),
-    },
-  });
-  assert.match(timelineHtml, /<line class="vhist-grid"/,
-    "cycling timeline with starts must render dotted integer Y gridlines");
-  assert.match(timelineHtml, /<div class="checkup-chart-body vhist-has-y"><div class="vhist-y checkup-chart-y" aria-hidden="true">/,
-    "cycling timeline with starts must place Y-axis labels in .vhist-y.checkup-chart-y to the left of the graph");
-  assert.match(timelineHtml, /<span class="vhist-y-label num"[^>]*>\d+<\/span>/,
-    "cycling timeline with starts must render integer Y-scale labels");
-  const zeroHtml = ui.chart({
-    id: "cycling",
-    starts: 0,
-    timeline: {
-      unix_s: 1791900000, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
-      records: [0 * 8 + 1],
-    },
-  });
-  assert.doesNotMatch(zeroHtml, /vhist-has-y|vhist-y|vhist-grid|vhist-y-label/,
-    "cycling timeline with zero starts must omit Y gridlines and left Y-axis column");
-}
-
-// Checkup enum matrix: exercise all verdict/edge combinations across cycling (including cooling mode
-// label + dotMode separation), defrost (all outdoor sources, equality vs range, routes), fault,
+// Checkup enum matrix: exercise all verdict/edge combinations across cycling (heating burst
+// details & generic fallback finding), defrost (all outdoor sources, equality vs range, routes), fault,
 // dhw_loss (blocked, candidate/settling, rate, stale), heater, retries, and flow.
 {
   ui.setLang("en");
-  // cycling: cooling mode must show localized Cooling label while keeping 3-color mode-dot parity.
-  const coolTimeline = {
+  const spaceBurstTimeline = {
     unix_s: 1791900000, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true, run_edges: true,
     records: [
       [1, 1],
-      [79260, 5], [79260, 2], [79560, 1], [79560, 6],
-      [79800, 5], [79800, 4], [80100, 1], [80100, 6],
-      [82900, 5], [82900, 3], [83200, 1], [83200, 6],
+      [79260, 5], [79260, 3], [79560, 1], [79560, 6],
+      [79800, 5], [79800, 3], [80100, 1], [80100, 6],
     ].map(([at, kind]) => at * 8 + kind),
   };
-  const coolCheck = {
-    id: "cycling", verdict: "ok", evidence: "measured", starts: 3, observed_s: 86400, required_s: 86400,
-    timeline: coolTimeline,
+  const spaceBurstCheck = {
+    id: "cycling", verdict: "ok", evidence: "measured", starts: 2, observed_s: 86400, required_s: 86400,
+    timeline: spaceBurstTimeline,
     run_contexts: [
-      { at: 79260, mode: "cooling", start_kind: "normal", stop: 79560, stop_kind: "normal", start_lwt_c: 18.0 },
-      { at: 79800, mode: "dhw", start_kind: "dhw_start", stop: 80100, stop_kind: "normal" },
-      { at: 82900, mode: "space", start_kind: "normal", stop: 83200, stop_kind: "normal" },
+      { at: 79260, mode: "space", start_kind: "normal", stop: 79560, stop_kind: "normal" },
+      { at: 79800, mode: "space", start_kind: "request_on", stop: 80100, stop_kind: "normal" },
     ],
   };
-  const coolDetails = ui.periodDetails(coolTimeline, coolCheck, 22, 23);
-  assert.match(coolDetails, /mode-dot other"[^>]*title="Cooling"/,
-    "cooling run must label tooltip as Cooling while preserving mode-dot other legend class");
-  assert.match(coolDetails, /mode-dot dhw"[^>]*title="Hot water"/);
-  assert.match(coolDetails, /mode-dot space"[^>]*title="Heating"/);
+  const spaceReport = ui.burstReport(spaceBurstCheck, { source: "x10a" });
+  const spaceDetails = ui.burstDetails(spaceReport.bursts[0], spaceReport);
+  assert.match(spaceDetails, /mode-dot space"[^>]*title="Heating"/);
+  assert.match(spaceDetails, /Short heating burst:.*2 short heating runs/);
   assert.equal(ui.value({ id: "cycling", verdict: "unavailable", starts: 2 }), "N/A");
   assert.equal(ui.value({ id: "cycling", verdict: "collecting", starts: null }), "CHECKING");
   assert.equal(ui.value({ id: "cycling", verdict: "ok", starts: 0 }), "0");

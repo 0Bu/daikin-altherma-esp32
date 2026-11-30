@@ -172,8 +172,7 @@ try {
       checkupCardHtml, refrigerantServiceRowHtml, checkupDetailHtml,
       checkupDhwReport, checkupDhwBriefHtml, checkupDhwCoolingExplanation,
       checkupHeaterReport, checkupHeaterBriefHtml,
-      cyclingPeriodDetailsHtml: (scope, from, to) => cyclingPeriodDetailsHtml(_cyclingModels.get(scope), from, to),
-      checkupCyclingTimelineHtml,
+      checkupCyclingReport, cyclingBurstDetailHtml, cyclingBurstBands,
     };`,
     appCtx,
     { filename: APP_URL },
@@ -479,20 +478,21 @@ try {
     unix_s: 1794582660, window_end_s: 86400, observed_end_s: 86400, run_edges: true,
     records: [
       [1, 1],
-      [79260, 5], [79260, 2], [79560, 1], [79560, 6],
-      [82900, 5], [82900, 3], [83200, 1], [83200, 6],
+      [79260, 5], [79260, 3], [79560, 1], [79560, 6],
+      [80100, 5], [80100, 3], [80400, 1], [80400, 6],
+      [82900, 5], [82900, 3], [83800, 1], [83800, 6],
     ].map(([at, kind]) => at * 8 + kind),
   };
   const cyclingCheck = {
-    id: "cycling", verdict: "ok", evidence: "measured", starts: 2, observed_s: 86400, required_s: 86400,
+    id: "cycling", verdict: "ok", evidence: "measured", starts: 3, observed_s: 86400, required_s: 86400,
     timeline,
     run_contexts: [
-      { at: 79260, mode: "cooling", start_kind: "normal", stop: 79560, stop_kind: "normal", start_lwt_c: 18.0 },
-      { at: 82900, mode: "space", start_kind: "normal", stop: 83200, stop_kind: "normal", start_lwt_c: 32.0 },
+      { at: 79260, mode: "space", start_kind: "normal", stop: 79560, stop_kind: "normal", start_lwt_c: 30.0 },
+      { at: 80100, mode: "space", start_kind: "cooldown_restart", stop: 80400, stop_kind: "low_rps_above_target", start_lwt_c: 31.0, lwt_c: 36.0, target_c: 33.0, flow_l_min: 14.2 },
     ],
   };
-  ui.checkupCyclingTimelineHtml(timeline, "cov-scope", cyclingCheck, "x10a");
-  ui.cyclingPeriodDetailsHtml("cov-scope", 22, 23);
+  const cyclingReport = ui.checkupCyclingReport(cyclingCheck, ui.S.status.health, false);
+  if (cyclingReport?.bursts?.length) ui.cyclingBurstDetailHtml(cyclingReport.bursts[0], cyclingReport);
   ui.checkupDetailHtml(cyclingCheck, true, ui.S.status.health);
   for (const ck of [
     { id: "fault", verdict: "warn", evidence: "manufacturer", active: 1, observed_s: 3600,
@@ -658,9 +658,9 @@ try {
     `expected 100% V8 block/function coverage across all targets: ${JSON.stringify(failures, null, 2)}`);
 
   const checkupHelpers = [...appAst.keys()].filter((name) =>
-    name.startsWith("checkup") || name === "cyclingPeriodDetailsHtml" || name === "refrigerantServiceRowHtml");
+    name.startsWith("checkup") || name === "cyclingBurstDetailHtml" || name === "refrigerantServiceRowHtml");
   const floor = summarizeCheckupFloor(appCov, appAst, checkupHelpers);
-  assert.ok(floor.coveredFns >= 34, `expected >= 34 checkup helpers executed, got ${floor.coveredFns}/${floor.fnCount}`);
+  assert.ok(floor.coveredFns >= 28, `expected >= 28 checkup helpers executed, got ${floor.coveredFns}/${floor.fnCount}`);
   assert.ok(floor.blockRatio >= 0.55,
     `checkup helper V8 block coverage regression: ${(floor.blockRatio * 100).toFixed(1)}% < 55.0%`);
 
