@@ -474,9 +474,13 @@ heating conditions directly below the plot (adjacent five-minute windows share a
 legend closes the readout on the second activation and reopens it at the next recorded window,
 including windows inside curve gaps.
 
-In the `dhw_loss` diagnosis row (when Plant diagnostics is enabled and the active diagnostics source
-`X10A` or `Modbus` matches the visible `dhw_tank` series), shaded areas under the embedded `dhw_tank`
-curve mark completed 1-hour windows with `rate_k_h >= 0.8` K/h, visually distinguishing the strongest
+In the `dhw_loss` diagnosis row (when Plant diagnostics is enabled), the embedded `dhw_tank` chart
+renders only the single `dhw_tank` series matching the active diagnostics source (`X10A`, or `Modbus`
+when `X10A` is unavailable or `Modbus` is selected — never overlaying both sources together), with
+Smart Grid Boost and `BSH` auxiliary phases scoped to that same source and the standard single-source
+legend (**DHW tank cooling** toggle on `X10A`, plus the static `Modbus` badge on `Modbus`), while
+the Tank schematic inspector and value-list trend keep dual-source comparison. Shaded areas under
+the active `dhw_tank` curve mark completed 1-hour windows with `rate_k_h >= 0.8` K/h, visually distinguishing the strongest
 window(s) and the active selection. The **DHW tank cooling** legend button toggles shaded-band visibility
 (`aria-pressed="false"` crosses out the legend label, closes any open readout, and lets chart taps pin
 timestamps normally). Tapping a shaded area on the chart toggles its selection (a second tap on the

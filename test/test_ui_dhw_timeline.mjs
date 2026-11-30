@@ -67,7 +67,7 @@ vm.runInContext(
     checkupDhwCoolingExplanation, checkupDhwBriefHtml,
     dhwCoolingBands, dhwCoolingTime, selectDhwCooling,
     clearDhwCoolingSelection, toggleDhwCoolingOverlay,
-    historyView, histHtml, histCacheKey, replaceHistoryHtml,
+    historyView, histHtml, histCacheKey, replaceHistoryHtml, ensureHistPair,
     checkupCardHtml, renderInspect, syncHistSources, liveData,
   };`,
   context,
@@ -405,6 +405,141 @@ assert.match(cardHtml, /data-dhw-source="modbus"/);
 assert.equal((cardHtml.match(/class="vhist-dhw-band/g) || []).length, 3);
 S.descOpen.delete("model:health_dhw_loss");
 S.insp = null; S.inspSig = ""; S.inspHistSig = "";
+
+// 4b. Diagnosis row model:health_dhw_loss renders ONLY the single active source (no dual overlay),
+//     scopes Smart Grid / BSH aux phases to that source, and ignores Tank inspector S.histHidden.
+const auxOn = Array.from({ length: countSamples }, (_, i) => (i >= 10 && i < 20 ? 20 : 0));
+const auxBsh = Array.from({ length: countSamples }, (_, i) => (i >= 30 && i < 40 ? 10 : 0));
+const auxMbOn = Array.from({ length: countSamples }, (_, i) => (i >= 50 && i < 60 ? 20 : 0));
+const auxMbBsh = Array.from({ length: countSamples }, (_, i) => (i >= 70 && i < 80 ? 10 : 0));
+setStatus(
+  { verdict: "ok", blocked: false, max_k_h: 2.7, windows: 4, high_windows: 3, timeline: structuredClone(circTrace) },
+  { source: "x10a" },
+  { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a", "modbus"] },
+);
+S.status.hp = { connected: true, values: 1 };
+S.status.modbus = { enabled: true, connected: true, profile: "homehub", profile_basis: "affirmative" };
+S.status.history = {
+  epoch: 2,
+  rows: [
+    { id: "dhw_tank", label: "DHW tank temp. (R5T)" },
+    { id: "smart_grid_mode", label: "Smart Grid mode" },
+    { id: "bsh_state", label: "Booster heater" },
+  ],
+  modbus_rows: [
+    { id: "dhw_tank", label: "Tank temperature" },
+    { id: "smart_grid_mode", label: "Smart Grid operation" },
+    { id: "bsh_state", label: "Booster heater" },
+  ],
+};
+S.hist.set("dhw_tank", { at: nowMs, receivedAt: nowMs, gen: 1, dt: 300, unit: "°C", b0: ringB0, t0: chartStart, held: [], v: chartVals });
+S.hist.set(ui.histCacheKey("dhw_tank", "modbus"), {
+  at: nowMs, receivedAt: nowMs, gen: 1, dt: 300, unit: "°C", b0: ringB0, t0: chartStart, held: [],
+  v: chartVals.map(v => (v == null ? null : v + 10)),
+});
+S.hist.set("smart_grid_mode", { at: nowMs, receivedAt: nowMs, gen: 1, dt: 300, unit: "", b0: ringB0, t0: chartStart, held: [], v: auxOn });
+S.hist.set("bsh_state", { at: nowMs, receivedAt: nowMs, gen: 1, dt: 300, unit: "", b0: ringB0, t0: chartStart, held: [], v: auxBsh });
+S.hist.set(ui.histCacheKey("smart_grid_mode", "modbus"), { at: nowMs, receivedAt: nowMs, gen: 1, dt: 300, unit: "", b0: ringB0, t0: chartStart, held: [], v: auxMbOn });
+S.hist.set(ui.histCacheKey("bsh_state", "modbus"), { at: nowMs, receivedAt: nowMs, gen: 1, dt: 300, unit: "", b0: ringB0, t0: chartStart, held: [], v: auxMbBsh });
+S.descOpen.add("model:health_dhw_loss");
+
+// Even with S.histHidden hiding x10a for dhw_tank (e.g. from Tank inspector), X10A diagnosis row renders X10A only.
+S.histHidden.set("dhw_tank", new Set(["x10a"]));
+cardHtml = ui.checkupCardHtml(true);
+assert.match(cardHtml, /data-desc="model:health_dhw_loss"[^>]*data-trend="dhw_tank"[^>]*data-trend-source="x10a"/);
+assert.match(cardHtml, /data-hist="dhw_tank" data-source="x10a"/);
+assert.match(cardHtml, /data-dhw-source="x10a"/);
+assert.doesNotMatch(cardHtml, /vhist-(?:line|area) mb|data-hist-series="(?:x10a|modbus)"/);
+assert.match(cardHtml, /data-dhw-cool-show/);
+assert.ok(cardHtml.includes("· X10A"), "X10A aux phases rendered");
+assert.ok(!cardHtml.includes("· Modbus"), "Modbus aux phases must not appear in X10A cooling chart");
+assert.equal((cardHtml.match(/class="vhist-dhw-band/g) || []).length, 3);
+
+// Tank inspector with both rings still overlays X10A + Modbus and honours S.histHidden (no cooling bands).
+S.histHidden.clear();
+S.insp = "tank";
+S.inspSig = ""; S.inspHistSig = "";
+ui.renderInspect();
+const tankInspHtml = doc.getElementById("inspHist").innerHTML;
+assert.match(tankInspHtml, /data-hist-series="x10a"/);
+assert.match(tankInspHtml, /data-hist-series="modbus"/);
+assert.match(tankInspHtml, /vhist-area mb/);
+assert.doesNotMatch(tankInspHtml, /vhist-dhw-band|data-dhw-source/);
+S.insp = null; S.inspSig = ""; S.inspHistSig = "";
+
+// When health.source switches to "modbus" while X10A ring is still cached, dhw_loss shows Modbus only.
+setStatus(
+  { verdict: "ok", blocked: false, max_k_h: 2.7, windows: 4, high_windows: 3, timeline: structuredClone(circTrace) },
+  { source: "modbus" },
+  { enabled: true, source: "modbus", effective_source: "modbus", available_sources: ["x10a", "modbus"] },
+);
+S.status.hp = { connected: true, values: 1 };
+S.status.modbus = { enabled: true, connected: true, profile: "homehub", profile_basis: "affirmative" };
+S.status.history = {
+  epoch: 2,
+  rows: [
+    { id: "dhw_tank", label: "DHW tank temp. (R5T)" },
+    { id: "smart_grid_mode", label: "Smart Grid mode" },
+    { id: "bsh_state", label: "Booster heater" },
+  ],
+  modbus_rows: [
+    { id: "dhw_tank", label: "Tank temperature" },
+    { id: "smart_grid_mode", label: "Smart Grid operation" },
+    { id: "bsh_state", label: "Booster heater" },
+  ],
+};
+cardHtml = ui.checkupCardHtml(true);
+assert.match(cardHtml, /data-desc="model:health_dhw_loss"[^>]*data-trend="dhw_tank"[^>]*data-trend-source="modbus"/);
+assert.match(cardHtml, /data-hist="dhw_tank" data-source="modbus"/);
+assert.match(cardHtml, /data-dhw-source="modbus"/);
+assert.match(cardHtml, /class="vhist-area mb"/);
+assert.doesNotMatch(cardHtml, /class="vhist-area"(?! mb)|data-hist-series="x10a"/);
+assert.match(cardHtml, /data-hist-series="modbus"[^>]*disabled/);
+assert.match(cardHtml, /data-dhw-cool-show/);
+assert.ok(cardHtml.includes("· Modbus"), "Modbus aux phases rendered");
+assert.ok(!cardHtml.includes("· X10A"), "X10A aux phases must not appear in Modbus cooling chart");
+assert.equal((cardHtml.match(/class="vhist-dhw-band/g) || []).length, 3);
+
+// Retained status under OTA/transport error still keeps single-source chart without falling back to dual overlay.
+S.otaCached = true;
+const otaCardHtml = ui.checkupCardHtml(true);
+assert.match(otaCardHtml, /data-hist="dhw_tank" data-source="modbus"/);
+S.otaCached = false;
+
+// If Modbus is active source and Modbus dhw_tank history is absent, no chart is attached to dhw_loss.
+S.status.history = { epoch: 2, rows: [{ id: "dhw_tank", label: "DHW tank temp. (R5T)" }], modbus_rows: [] };
+const noMbHistCard = ui.checkupCardHtml(true);
+assert.doesNotMatch(noMbHistCard, /data-desc="model:health_dhw_loss"[^>]*data-trend=/);
+
+// ensureHistPair with explicit source fetches only that source's dhw_tank + aux series.
+S.hist.clear();
+S.status.history = {
+  epoch: 2,
+  rows: [{ id: "dhw_tank", label: "DHW tank temp. (R5T)" }, { id: "smart_grid_mode", label: "Smart Grid mode" }, { id: "bsh_state", label: "Booster heater" }],
+  modbus_rows: [{ id: "dhw_tank", label: "Tank temperature" }, { id: "smart_grid_mode", label: "Smart Grid operation" }, { id: "bsh_state", label: "Booster heater" }],
+};
+ui.ensureHistPair("dhw_tank", "open", "x10a");
+assert.deepEqual([...S.histBusy].sort(), ["bsh_state", "dhw_tank", "smart_grid_mode"]);
+S.histBusy.clear();
+ui.ensureHistPair("dhw_tank", "open", "modbus");
+assert.deepEqual([...S.histBusy].sort(), [
+  ui.histCacheKey("bsh_state", "modbus"),
+  ui.histCacheKey("dhw_tank", "modbus"),
+  ui.histCacheKey("smart_grid_mode", "modbus"),
+]);
+S.histBusy.clear();
+
+S.descOpen.delete("model:health_dhw_loss");
+S.hist.delete("smart_grid_mode");
+S.hist.delete("bsh_state");
+S.hist.delete(ui.histCacheKey("smart_grid_mode", "modbus"));
+S.hist.delete(ui.histCacheKey("bsh_state", "modbus"));
+S.hist.set("dhw_tank", { at: nowMs, receivedAt: nowMs, gen: 1, dt: 300, unit: "°C", b0: ringB0, t0: chartStart, held: [], v: chartVals });
+S.hist.set(ui.histCacheKey("dhw_tank", "modbus"), {
+  at: nowMs, receivedAt: nowMs, gen: 1, dt: 300, unit: "°C", b0: ringB0, t0: chartStart, held: [],
+  v: chartVals.map(v => (v == null ? null : v + 10)),
+});
+setStatus();
 
 // Single-point / all-null curves have no area under curve and omit cooling bands.
 S.hist.set("dhw_tank", {
