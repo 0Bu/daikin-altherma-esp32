@@ -98,6 +98,7 @@
 #include "logic/link_watch.hpp"
 #include "logic/feature_gate.hpp"
 #include "logic/instrument.hpp"
+#include "logic/working_figure_payload.hpp"
 #include "logic/fixed_text.hpp"
 #include "logic/history.hpp"
 #include "logic/checkup_persist.hpp"
@@ -2132,46 +2133,46 @@ static void test_config_transaction() {
     // would be silently dropped by every service save.
     {
         Config c;
-        c.wifi_ssid                      = "ExampleNet";
-        c.wifi_pass                      = "pass";
-        c.wifi_ssid_backup               = "ssid-bak";
-        c.wifi_pass_backup               = "pass-bak";
-        c.wifi_rollback_active           = true;
-        c.wifi_rolled_back               = true;
-        c.mqtt_uri                       = "mqtt://u";
-        c.mqtt_user                      = "mu";
-        c.mqtt_pass                      = "mp";
-        c.mqtt_base                      = "base/topic";
-        c.circulation_name               = "DHW circulation pump";
-        c.circulation_topic              = "t/pump";
-        c.circulation_power_path         = "$.w";
-        c.circulation_time_path          = "$.pts";
-        c.circulation_max_age_s          = 99;
-        c.circulation_on_tenths_w        = 111;
-        c.circulation_off_tenths_w       = 22;
-        c.circulation_confirm_s          = 33;
-        c.diagnostics_enabled            = true;
-        c.diagnostics_generation         = 17;
-        c.env3_enabled                   = true;
-        c.env3_sda                       = 7;
-        c.env3_scl                       = 8;
-        c.board_preset_id                = BoardPresetId::M5StackAtomS3Lite;
-        c.board_user_set                 = true;
-        c.syslog_host                    = "sl";
-        c.syslog_port                    = 1514;
-        c.ntp_server                     = "ntp";
-        c.led_gpio                       = 21;
-        c.led_type                       = 1;
-        c.led_inverted                   = true;
-        c.btn_gpio                       = 41;
-        c.btn_active_low                 = false;
-        c.ota_channel                    = OtaChannel::Dev;
-        c.ui_lang                        = UiLang::De;
-        c.mb_host                        = "hub";
-        c.mb_port                        = 1502;
-        c.mb_unit_id                     = 9;
-        c.mb_discovery_done              = true;
-        const ConfigBlob b               = config_blob_from(c);
+        c.wifi_ssid                = "ExampleNet";
+        c.wifi_pass                = "pass";
+        c.wifi_ssid_backup         = "ssid-bak";
+        c.wifi_pass_backup         = "pass-bak";
+        c.wifi_rollback_active     = true;
+        c.wifi_rolled_back         = true;
+        c.mqtt_uri                 = "mqtt://u";
+        c.mqtt_user                = "mu";
+        c.mqtt_pass                = "mp";
+        c.mqtt_base                = "base/topic";
+        c.circulation_name         = "DHW circulation pump";
+        c.circulation_topic        = "t/pump";
+        c.circulation_power_path   = "$.w";
+        c.circulation_time_path    = "$.pts";
+        c.circulation_max_age_s    = 99;
+        c.circulation_on_tenths_w  = 111;
+        c.circulation_off_tenths_w = 22;
+        c.circulation_confirm_s    = 33;
+        c.diagnostics_enabled      = true;
+        c.diagnostics_generation   = 17;
+        c.env3_enabled             = true;
+        c.env3_sda                 = 7;
+        c.env3_scl                 = 8;
+        c.board_preset_id          = BoardPresetId::M5StackAtomS3Lite;
+        c.board_user_set           = true;
+        c.syslog_host              = "sl";
+        c.syslog_port              = 1514;
+        c.ntp_server               = "ntp";
+        c.led_gpio                 = 21;
+        c.led_type                 = 1;
+        c.led_inverted             = true;
+        c.btn_gpio                 = 41;
+        c.btn_active_low           = false;
+        c.ota_channel              = OtaChannel::Dev;
+        c.ui_lang                  = UiLang::De;
+        c.mb_host                  = "hub";
+        c.mb_port                  = 1502;
+        c.mb_unit_id               = 9;
+        c.mb_discovery_done        = true;
+        const ConfigBlob b         = config_blob_from(c);
         CHECK(b.wifi_ssid == "ExampleNet" && b.wifi_pass == "pass");
         CHECK(b.wifi_ssid_backup == "ssid-bak" && b.wifi_pass_backup == "pass-bak");
         CHECK(b.wifi_rollback_active && b.wifi_rolled_back);
@@ -5734,9 +5735,9 @@ static void test_heartbeat() {
     // lower than everything after it (append_stack_bytes is the one rendering rule for all five).
     {
         HeartbeatFields sf;
-        sf.httpd_stack_min_free_bytes   = 1; // one byte: real, and the closest to the boundary
-        sf.modbus_stack_min_free_bytes  = 731;
-        const std::string sj            = build_heartbeat_json(sf);
+        sf.httpd_stack_min_free_bytes  = 1; // one byte: real, and the closest to the boundary
+        sf.modbus_stack_min_free_bytes = 731;
+        const std::string sj           = build_heartbeat_json(sf);
         CHECK(sj.find("\"httpd_stack_min_free_bytes\":1,") != std::string::npos);
         CHECK(sj.find("\"modbus_stack_min_free_bytes\":731,") != std::string::npos);
         CHECK(sj.find("\"httpd_stack_min_free_bytes\":\"") == std::string::npos);
@@ -15223,9 +15224,9 @@ static void test_dhw_loss_trace() {
     CHECK(sizeof(DhwLossTraceWindow) == 16);
     CHECK(sizeof(DhwLossTrace) <= 416 && sizeof(DhwLossTimeline) <= 416);
     CHECK(DHW_LOSS_WINDOW_S * DHW_LOSS_TRACE_CAPACITY == DHW_LOSS_TRACE_WINDOW_S);
-    // CheckupJournalPayload includes the 32 B working-figure energy bucket; the timed DHW journal
+    // CheckupJournalPayload includes the 64 B working-figure energy bucket; the timed DHW journal
     // page stays independent of aggregate and handoff layouts.
-    CHECK(sizeof(DhwLossBucket) == 20 && sizeof(CheckupJournalPayload) == 160);
+    CHECK(sizeof(DhwLossBucket) == 20 && sizeof(CheckupJournalPayload) == 192);
 
     constexpr int64_t frame_us = 100 * us;
     constexpr int64_t unix_s   = 1'700'000'100;
@@ -15606,7 +15607,7 @@ static void test_dhw_loss_restore() {
     trace.reset();
     CHECK(!dhw_loss_trace_restore(trace, page, 1, saved + 2));
     page.records[0][5] = saved_b5;
-    page.count = 2; // following old window overlaps or is out of order
+    page.count         = 2; // following old window overlaps or is out of order
     CHECK(!dhw_loss_trace_page_valid(page, false));
     for (const auto& invalid :
          {DhwLossTraceWindow{10, 9}, DhwLossTraceWindow{1, frame + 1}, DhwLossTraceWindow{0, 3600},
@@ -15666,8 +15667,8 @@ static void test_dhw_loss_restore() {
 static void test_checkup_population() {
     using namespace logic;
     CHECK(sizeof(CheckupBucket) == 80 && CHECKUP_BYTES == 1920);
-    CHECK(sizeof(CheckupJournalPayload) == 160);
-    CHECK(sizeof(CheckupJournalRecord) * CHECKUP_COMPLETED_BUCKETS == 3864);
+    CHECK(sizeof(CheckupJournalPayload) == 192);
+    CHECK(sizeof(CheckupJournalRecord) * CHECKUP_COMPLETED_BUCKETS == 4600);
     CHECK(checkup_add_hour_s(3599, 2) == 3600);
     CHECK(checkup_add_hour_s(4095, UINT32_MAX) == 3600);
     CheckupBucket clamped;
@@ -16792,8 +16793,8 @@ static void test_checkup(bool with_trace) {
     CHECK(sizeof(DhwLossBucket) == 20 && DHW_LOSS_BYTES == 480);
     // history_restore_checkup_flash() reads up to 23 stored records into the 4 KiB sector scratch
     // and static_asserts that they fit (main/history.cpp).
-    CHECK(sizeof(CheckupJournalRecord) == 168);
-    CHECK(CHECKUP_COMPLETED_BUCKETS * sizeof(CheckupJournalRecord) == 3864);
+    CHECK(sizeof(CheckupJournalRecord) == 200);
+    CHECK(CHECKUP_COMPLETED_BUCKETS * sizeof(CheckupJournalRecord) == 4600);
 
     // --- 24h cycling timeline buckets + JSON streaming ------------------------------------------
     {
@@ -23954,7 +23955,7 @@ static void test_checkup_persist() {
     // refused the adoption following a boot that completed no hour. Retain the integrity-predicate
     // controls below; current startup retires every completed RAM hour and restores only dated
     // flash.
-    CHECK(CHECKUP_PERSIST_VERSION == 5); // v2 images carry no counter and are refused as a whole
+    CHECK(CHECKUP_PERSIST_VERSION == 6); // v2 images carry no counter and are refused as a whole
     CHECK(checkup_restore_verdict(static_cast<uint32_t>(CrashReason::SW), CHECKUP_PERSIST_MAGIC, 2,
                                   fp, fp, crc, crc) == CheckupRestore::WrongVersion);
     auto cverdict = [&](uint32_t crc_actual, uint32_t stored_gen, uint32_t boots, bool safe = false,
@@ -24020,7 +24021,7 @@ static void test_checkup_persist() {
     // something else by them. The fingerprint has to be STABLE across calls and SENSITIVE to that.
     CHECK(checkup_layout_fingerprint() == fp);
     CHECK(fp != 0);
-    CHECK(fp == 0x2872c4e5u); // Moved with EnergyBucket/EnergyRing/WORKING_FIGURE_METHOD_VERSION.
+    CHECK(fp == 0x2a7a0f15u); // Moved with EnergyBucket/EnergyRing/WORKING_FIGURE_METHOD_VERSION.
 
     // The model identity is separate and is compared at detection. Different profile, different
     // window; the same profile re-detected on a fresh boot is the same unit and keeps its day.
@@ -24044,7 +24045,7 @@ static void test_checkup_persist() {
     dhw_handoff.pending.max_loss_tenths_k_h    = 7;
     const uint32_t model_fp                    = checkup_fixture_model("altherma3_r_erga");
     const uint32_t handoff_fp                  = checkup_dhw_handoff_layout_fingerprint();
-    CHECK(handoff_fp == 0x9aa34f89u); // Embeds checkup_layout_fingerprint().
+    CHECK(handoff_fp == 0xa9a0aaaau); // Embeds checkup_layout_fingerprint().
     const uint32_t handoff_crc = checkup_dhw_handoff_crc(model_fp, dhw_handoff);
     CHECK(checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
                                     handoff_fp, model_fp, model_fp, handoff_crc, dhw_handoff));
@@ -32574,7 +32575,8 @@ static void test_working_figure() {
     static constexpr int64_t kSec = 1'000'000LL;
 
     // 1. Enum names, packed bucket size, ring wrap & skip semantics
-    CHECK(sizeof(EnergyBucket) == 32 && alignof(EnergyBucket) == 4);
+    CHECK(sizeof(EnergyBucket) == 64 && alignof(EnergyBucket) == 4 &&
+          std::has_unique_object_representations_v<EnergyBucket>);
     {
         const daik::logic::WorkingFigureReport def{};
         CHECK(def.is_estimate == true);
@@ -32954,14 +32956,15 @@ static void test_working_figure() {
         CHECK(acc.pending.unpairable_s == 10 && acc.pending.elec_ws == 0 &&
               acc.pending.observed_s == 0);
 
-        // !rps_running -> integrates 0 W (X10aInv), NOT a gap
+        // !rps_running -> standstill honesty (X10aInv): records idle_unknown_s, NEVER 0 W into
+        // observed_s / elec_ws / idle_s
         in.rps_known   = true;
         in.rps_running = false;
         in.inv_known   = false; // even if inv held-over unknown while stopped
         in.now_us += 10 * kSec;
         working_figure_step(acc, inv_cov, in);
-        CHECK(acc.pending.observed_s == 10 && acc.pending.elec_ws == 0 &&
-              acc.pending.heat_ws == 0 &&
+        CHECK(acc.pending.observed_s == 0 && acc.pending.idle_unknown_s == 10 &&
+              acc.pending.elec_ws == 0 && acc.pending.heat_ws == 0 &&
               acc.pending.pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aInv));
 
         // rps_running with !inv_known or negative inv -> unpairable_s
@@ -32980,7 +32983,8 @@ static void test_working_figure() {
         in.inv_tenths = 40;
         in.now_us += 10 * kSec;
         working_figure_step(acc, inv_cov, in);
-        CHECK(acc.pending.observed_s == 20 && acc.pending.elec_ws == 9200);
+        CHECK(acc.pending.observed_s == 10 && acc.pending.idle_unknown_s == 10 &&
+              acc.pending.elec_ws == 9200);
         in.buh_on = true;
         in.now_us += 10 * kSec;
         working_figure_step(acc, inv_cov, in);
@@ -37122,6 +37126,843 @@ static void test_heater_context_hourly() {
 #include "heater_independent_hour_checks.inc"
 #include "heater_context_payload_checks.inc"
 
+static void test_working_figure_stage_ab() {
+    using namespace daik::logic;
+    static constexpr int64_t kSec = 1'000'000LL;
+
+    // 1. Storage & layout invariants
+    static_assert(sizeof(EnergyBucket) == 64 && alignof(EnergyBucket) == 4);
+    static_assert(std::has_unique_object_representations_v<EnergyBucket>);
+    static_assert(sizeof(CheckupJournalPayload) == 192);
+    static_assert(CHECKUP_JOURNAL_WORDS == 96);
+    CHECK(WORKING_FIGURE_METHOD_VERSION == 2);
+    CHECK(CHECKUP_PERSIST_VERSION == 6);
+    CHECK(CHECKUP_JOURNAL_LAYOUT_VERSION == 7);
+
+    // v5 / layout-v6 CheckupJournalRecord must be rejected by current journal fingerprint
+    {
+        CheckupJournalPayload jp{};
+        jp.pel_source_fp = 0x12345678u;
+        jp.energy.dhw_s  = 1200;
+        HistoryJournalHeader hdr{};
+        hdr.magic       = HISTORY_JOURNAL_MAGIC;
+        hdr.version     = HISTORY_JOURNAL_VERSION;
+        hdr.source      = static_cast<uint8_t>(HistoryJournalSource::Checkup);
+        hdr.slot_bytes  = HISTORY_JOURNAL_SLOT_BYTES;
+        hdr.dt_s        = CHECKUP_DT_S;
+        hdr.catalog_fp  = checkup_journal_fingerprint();
+        hdr.value_count = CHECKUP_JOURNAL_WORDS;
+        hdr.sequence    = 1;
+        hdr.bucket      = 1;
+        hdr.rings[0]    = 1;
+        hdr.rings[1]    = 1;
+        hdr.rings[2]    = 1;
+        hdr.commit      = HISTORY_JOURNAL_ERASED;
+        hdr.crc         = history_journal_crc_bytes(hdr, &jp, sizeof(jp));
+        hdr.commit      = HISTORY_JOURNAL_COMMITTED;
+        CHECK(history_journal_header_matches(hdr, checkup_journal_fingerprint(),
+                                             CHECKUP_JOURNAL_WORDS, CHECKUP_DT_S));
+        CHECK(!history_journal_header_matches(hdr, checkup_journal_fingerprint() ^ 1u,
+                                              CHECKUP_JOURNAL_WORDS, CHECKUP_DT_S));
+        CHECK(
+            !history_journal_header_matches(hdr, checkup_journal_fingerprint(), 80, CHECKUP_DT_S));
+    }
+
+    auto make_cov = [](bool has_ct, bool has_inv, LiftSourceKind kind = LiftSourceKind::Air) {
+        EnergyCoverage c{};
+        c.has_flow              = true;
+        c.has_rwt               = true;
+        c.has_lwt               = true;
+        c.has_post_buh          = has_ct;
+        c.has_iu_mode           = true;
+        c.has_valve_dhw         = true;
+        c.has_buh1              = true;
+        c.has_bsh               = true;
+        c.has_rps               = true;
+        c.has_defrost           = true;
+        c.ct_rows               = has_ct ? 3 : 0;
+        c.has_inv               = has_inv;
+        c.has_outdoor           = (kind == LiftSourceKind::Air);
+        c.has_brine_leaving_r6t = (kind == LiftSourceKind::Brine);
+        return c;
+    };
+
+    auto make_in = [](int64_t t_s, bool running = true) {
+        EnergyStepInput in{};
+        in.now_us          = t_s * kSec;
+        in.source_ok       = true;
+        in.ct_valid_count  = 3;
+        in.ct_sum_tenths   = running ? 87 : 2; // 2001 W running, 46 W standby
+        in.inv_known       = true;
+        in.inv_tenths      = running ? 80 : 0;
+        in.rps_known       = true;
+        in.rps_running     = running;
+        in.rps_tenths      = running ? 500 : 0;
+        in.flow_known      = true;
+        in.flow_tenths     = running ? 150 : 0; // 15.0 L/min
+        in.lwt_known       = true;
+        in.lwt_tenths      = 350;
+        in.post_buh_known  = true;
+        in.post_buh_tenths = 350;
+        in.rwt_known       = true;
+        in.rwt_tenths      = 293; // dT = 5.7 K -> ~5965 W
+        in.buh_known       = true;
+        in.bsh_known       = true;
+        in.defrost_known   = true;
+        in.valve_dhw_known = true;
+        in.set_iu_mode(EnergyIuMode::HeatingOrDhwOrStop);
+        in.outdoor_known   = true;
+        in.outdoor_tenths  = 50; // 5.0 C
+        in.lift_air_known  = true;
+        in.lift_air_tenths = 50;
+        return in;
+    };
+
+    // 2. Stage A: Route split (Space, DHW, signed Defrost, whole-unit Idle) & residual pump gate
+    {
+        const auto        cov = make_cov(true, false, LiftSourceKind::Air);
+        EnergyAccumulator acc;
+        EnergyRing        ring;
+        int64_t           t = 3600;
+        auto step = [&](EnergyStepInput& in) { working_figure_step(acc, cov, in, &ring); };
+
+        // Anchor
+        auto in = make_in(t, true);
+        step(in);
+        // 3600 s Space heating (5.0 C outdoor, 35.0 C LWT -> lift 30 K)
+        for (int i = 0; i < 360; ++i) {
+            t += 10;
+            in                 = make_in(t, true);
+            in.lwt_tenths      = 350;
+            in.post_buh_tenths = 350;
+            in.rwt_tenths      = 293;
+            step(in);
+        }
+        // 3600 s DHW heating (LWT 50.0 C, RWT 44.3 C -> lift 45 K)
+        for (int i = 0; i < 360; ++i) {
+            t += 10;
+            in                 = make_in(t, true);
+            in.valve_dhw_on    = true;
+            in.lwt_tenths      = 500;
+            in.post_buh_tenths = 500;
+            in.rwt_tenths      = 443;
+            in.ct_sum_tenths   = 130; // ~2990 W
+            step(in);
+        }
+        // 300 s signed Defrost (negative dT = -4.0 K -> draws ~-4186 W from hydronic loop)
+        for (int i = 0; i < 30; ++i) {
+            t += 10;
+            in                 = make_in(t, true);
+            in.defrost_on      = true;
+            in.lwt_tenths      = 250;
+            in.post_buh_tenths = 250;
+            in.rwt_tenths      = 290;
+            in.ct_sum_tenths   = 40; // ~920 W
+            step(in);
+        }
+        // 600 s whole-unit Idle (!rps_running, pump-only flow with residual dT = 2.0 K must NOT
+        // integrate heat_ws!)
+        for (int i = 0; i < 60; ++i) {
+            t += 10;
+            in                 = make_in(t, false);
+            in.flow_tenths     = 80;  // pump circulating
+            in.lwt_tenths      = 320; // warm pipe residual
+            in.post_buh_tenths = 320;
+            in.rwt_tenths      = 300;
+            step(in);
+        }
+
+        const auto rep =
+            working_figure_evaluate(ring, acc, cov, {}, true, static_cast<uint32_t>(t));
+        // Hour crossings at t=7200 & t=10800 each take dt=0 on the crossing step (-10s each).
+        CHECK(rep.space_s == 3590 && rep.dhw_s == 3590 && rep.defrost_s == 300 &&
+              rep.idle_s == 600);
+        CHECK(rep.idle_unknown_s == 0 && rep.idle_elec_known);
+        CHECK(rep.observed_s == 8080);
+        CHECK(rep.space_heat_kwh > 5.0 && rep.dhw_heat_kwh > 5.0);
+        CHECK(rep.defrost_heat_kwh < -0.2 && rep.defrost_elec_kwh > 0.05);
+        CHECK(rep.idle_elec_kwh > 0.005); // 600 s * 46 W
+        // Total heat includes signed defrost heat, while route az stays positive per route
+        const double route_heat_sum = rep.space_heat_kwh + rep.dhw_heat_kwh + rep.defrost_heat_kwh;
+        CHECK(std::fabs(rep.heat_kwh - route_heat_sum) < 0.01);
+        CHECK(rep.has_space_az && rep.space_az > 2.5);
+        CHECK(rep.has_dhw_az && rep.dhw_az > 1.8 && rep.dhw_az < rep.space_az);
+
+        // JSON serialization check
+        std::string json;
+        append_working_figure_mqtt_json(daik::detail::json_output(json), rep);
+        CHECK(json.find("\"routes\":{\"space\":{") != std::string::npos);
+        CHECK(json.find("\"defrost\":{\"s\":300") != std::string::npos);
+        CHECK(json.find("\"lift_source\":\"air\"") != std::string::npos);
+        CHECK(json.find("\"carnot_cop_raw\":") != std::string::npos);
+        CHECK(json.find("\"carnot_cop_hx\":") != std::string::npos);
+    }
+
+    // 3. Stage A: X10aInv standstill honesty + pause/resume without bridging
+    {
+        const auto        inv_cov = make_cov(false, true, LiftSourceKind::Air);
+        EnergyAccumulator acc;
+        EnergyRing        ring;
+        int64_t           t = 0;
+
+        auto in = make_in(t, true);
+        working_figure_step(acc, inv_cov, in, &ring);
+        // 7200 s running -> seals 2 hours (2 boundary steps = 7180 s admitted)
+        for (int i = 0; i < 720; ++i) {
+            t += 10;
+            in = make_in(t, true);
+            working_figure_step(acc, inv_cov, in, &ring);
+        }
+        // Pause (diagnostics_enabled=false closes open interval)
+        acc.reset_continuity();
+        t += 1800; // 30-min paused window must NOT be bridged
+        in = make_in(t, false);
+        working_figure_step(acc, inv_cov, in, &ring);
+        // 600 s standstill while compressor stopped on X10aInv
+        for (int i = 0; i < 60; ++i) {
+            t += 10;
+            in = make_in(t, false);
+            working_figure_step(acc, inv_cov, in, &ring);
+        }
+        const auto rep =
+            working_figure_evaluate(ring, acc, inv_cov, {}, true, static_cast<uint32_t>(t));
+        CHECK(rep.pel_kind == EnergyPelKind::X10aInv);
+        CHECK(rep.idle_unknown_s == 600 && rep.idle_s == 0);
+        CHECK(!rep.idle_elec_known);
+        CHECK(rep.observed_s == 7180); // standstill NOT added to observed_s!
+
+        std::string json;
+        append_working_figure_mqtt_json(daik::detail::json_output(json), rep);
+        CHECK(json.find("\"idle\":{\"s\":0,\"unknown_s\":600,\"elec_kwh\":null}") !=
+              std::string::npos);
+    }
+
+    // 4. Sub-kJ precision across 1s ticks (759 W * 3599 s = 2731.6 kJ)
+    {
+        const auto        inv_cov = make_cov(false, true, LiftSourceKind::Air);
+        EnergyAccumulator acc;
+        EnergyRing        ring;
+        int64_t           t  = 3600;
+        auto              in = make_in(t, false);
+        in.ct_sum_tenths     = 0;
+        working_figure_step(acc, inv_cov, in, &ring);
+        for (int s = 1; s <= 3599; ++s) {
+            t += 1;
+            in             = make_in(t, true);
+            in.inv_tenths  = 33; // 33 * 23 = 759 W (< 1 kJ per 1 s tick)
+            in.lwt_tenths  = 300;
+            in.rwt_tenths  = 285; // ~1.0 kW thermal
+            in.flow_tenths = 95;
+            working_figure_step(acc, inv_cov, in, &ring);
+        }
+        // Seal the open hour by moving to next bucket
+        t += 1;
+        in = make_in(t, true);
+        working_figure_step(acc, inv_cov, in, &ring);
+        const EnergyBucket* b = ring.oldest(0);
+        CHECK(b != nullptr && b->observed_s == 3599);
+        CHECK(b->elec_ws >= 2'700'000 && b->elec_ws <= 2'740'000);
+    }
+
+    // 5. Stage B: Profile brine vs air isolation (catalog profiles + held/conflict suppression)
+    {
+        auto cov_for = [](const char* id) {
+            EnergyCoverage c;
+            const auto     view = daik::def::resolved(daik::def::lookup(id));
+            for (size_t i = 0; i < view.count(); ++i) {
+                if (!row_publishable(view[i])) continue;
+                energy_cover_row(c, adjudicated(view, i));
+            }
+            return c;
+        };
+        CHECK(daik::def::has_profile("altherma_gshp2"));
+        CHECK(daik::def::has_profile("altherma_epga_d_eab_eav_eavz_d_j_series_11_16kw"));
+        CHECK(daik::def::has_profile("altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw"));
+        CHECK(energy_lift_source(cov_for("altherma_gshp2")) == LiftSourceKind::Brine);
+        CHECK(energy_lift_source(cov_for("altherma_epga_d_eab_eav_eavz_d_j_series_11_16kw")) ==
+              LiftSourceKind::Air);
+        CHECK(energy_lift_source(cov_for("altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw")) ==
+              LiftSourceKind::Air);
+
+        // Brine accumulator must NEVER use lift_air_* fallback when brine sensors are missing
+        const auto        brine_cov = make_cov(true, false, LiftSourceKind::Brine);
+        EnergyAccumulator acc;
+        EnergyRing        ring;
+        int64_t           t     = 0;
+        auto              in    = make_in(t, true);
+        in.lift_air_known       = true;
+        in.lift_air_tenths      = 100; // present air sensor must be ignored on brine unit
+        in.lift_brine_r6t_known = false;
+        working_figure_step(acc, brine_cov, in, &ring);
+        for (int i = 0; i < 800; ++i) {
+            t += 10;
+            in                      = make_in(t, true);
+            in.lift_air_known       = true;
+            in.lift_air_tenths      = 100;
+            in.lift_brine_r6t_known = false;
+            working_figure_step(acc, brine_cov, in, &ring);
+        }
+        auto rep =
+            working_figure_evaluate(ring, acc, brine_cov, {}, true, static_cast<uint32_t>(t));
+        CHECK(rep.lift_observed_s == 0 && !rep.has_lift_mean && !rep.has_carnot);
+        CHECK(rep.lift_source == LiftSourceKind::None);
+
+        // With valid brine leaving temp (2.0 C), brine uses -3.0 K source HX offset
+        for (int i = 0; i < 800; ++i) {
+            t += 10;
+            in                       = make_in(t, true);
+            in.lift_brine_r6t_known  = true;
+            in.lift_brine_r6t_tenths = 20; // 2.0 C
+            in.lwt_tenths            = 350;
+            in.post_buh_tenths       = 350;
+            in.rwt_tenths            = 300;
+            working_figure_step(acc, brine_cov, in, &ring);
+        }
+        rep = working_figure_evaluate(ring, acc, brine_cov, {}, true, static_cast<uint32_t>(t));
+        CHECK(rep.lift_source == LiftSourceKind::Brine);
+        CHECK(rep.source_hx_offset_k == -3.0 && rep.sink_hx_offset_k == 2.0);
+        CHECK(rep.has_lift_mean && rep.has_carnot);
+        CHECK(std::fabs(rep.lift_mean_k - 33.0) < 0.05);
+
+        // Conflicting / held-unknown source stops integrating lift
+        const uint32_t before_lift_s = rep.lift_observed_s;
+        for (int i = 0; i < 10; ++i) {
+            t += 10;
+            in                         = make_in(t, true);
+            in.lift_brine_r6t_known    = true;
+            in.lift_brine_r6t_conflict = true;
+            working_figure_step(acc, brine_cov, in, &ring);
+        }
+        rep = working_figure_evaluate(ring, acc, brine_cov, {}, true, static_cast<uint32_t>(t));
+        CHECK(rep.lift_observed_s == before_lift_s);
+    }
+
+    // 6. Stage B negative control: Energy-weighted Carnot vs unweighted hourly mean
+    {
+        const auto        air_cov = make_cov(true, false, LiftSourceKind::Air);
+        EnergyAccumulator acc;
+        EnergyRing        ring;
+        int64_t           t  = 0;
+        auto              in = make_in(t, true);
+        working_figure_step(acc, air_cov, in, &ring);
+
+        // Phase 1: 3650 s cold & high load (-10 C air, 55 C LWT, ~8.37 kW thermal)
+        for (int i = 0; i < 365; ++i) {
+            t += 10;
+            in                 = make_in(t, true);
+            in.flow_tenths     = 200; // 20 L/min
+            in.lwt_tenths      = 550;
+            in.post_buh_tenths = 550;
+            in.rwt_tenths      = 490; // dT = 6.0 K -> ~8372 W
+            in.lift_air_known  = true;
+            in.lift_air_tenths = -100;
+            in.outdoor_tenths  = -100;
+            working_figure_step(acc, air_cov, in, &ring);
+        }
+        // Phase 2: 3650 s mild & low load (+15 C air, 35 C LWT, ~1.395 kW thermal)
+        for (int i = 0; i < 365; ++i) {
+            t += 10;
+            in                 = make_in(t, true);
+            in.flow_tenths     = 100; // 10 L/min
+            in.lwt_tenths      = 350;
+            in.post_buh_tenths = 350;
+            in.rwt_tenths      = 330; // dT = 2.0 K -> ~1395 W
+            in.lift_air_known  = true;
+            in.lift_air_tenths = 150;
+            in.outdoor_tenths  = 150;
+            working_figure_step(acc, air_cov, in, &ring);
+        }
+        const auto rep =
+            working_figure_evaluate(ring, acc, air_cov, {}, true, static_cast<uint32_t>(t));
+        CHECK(rep.has_carnot && rep.has_lift_mean);
+        // Raw Carnot at phase1 = 328.15/65 = 5.048, phase2 = 308.15/20 = 15.408.
+        // Unweighted mean would be ~10.23; energy-weighted sum(Q)/sum(W) is ~5.6!
+        CHECK(rep.carnot_cop_raw > 5.3 && rep.carnot_cop_raw < 6.0);
+        // HX-adjusted (55+2 vs -10-5 -> 330.15/72 = 4.585; 37 vs 10 -> 310.15/27 = 11.49) is < raw
+        CHECK(rep.carnot_cop_hx < rep.carnot_cop_raw);
+    }
+
+    // 7. Coverage of LiftSourceKind variants, brine-inlet, IU mode / Modbus guards, lift bounds,
+    //    rounding/clamping helpers, completed-ring + expired-slot aggregation, and JSON escaping.
+    {
+        CHECK(std::strcmp(energy_lift_source_name(LiftSourceKind::Air), "air") == 0);
+        CHECK(std::strcmp(energy_lift_source_name(LiftSourceKind::Brine), "brine") == 0);
+        CHECK(std::strcmp(energy_lift_source_name(LiftSourceKind::None), "none") == 0);
+        CHECK(std::strcmp(energy_lift_source_name(static_cast<LiftSourceKind>(99)), "none") == 0);
+
+        CHECK(energy_parse_iu_mode("Cooling") == EnergyIuMode::CoolingOnly);
+        CHECK(energy_parse_iu_mode("Cooling + DHW") == EnergyIuMode::CoolingDhw);
+        CHECK(energy_parse_iu_mode("UnknownMode") == EnergyIuMode::Unknown);
+
+        CHECK(wf_clamp_i32_add(INT32_MAX, 100) == INT32_MAX);
+        CHECK(wf_clamp_i32_add(INT32_MIN, -100) == INT32_MIN);
+        CHECK(wf_clamp_u32_add(10, UINT32_MAX) == UINT32_MAX);
+        CHECK(wf_clamp_u32_add(UINT32_MAX - 5, 10) == UINT32_MAX);
+        CHECK(wf_round_kj_i16(-1600) == -2);
+        CHECK(wf_round_kj_u16(UINT64_MAX - 10) == UINT16_MAX);
+        CHECK(wf_round_mws_kj_u16(UINT64_MAX - 10) == UINT16_MAX);
+
+        EnergyCoverage plain = make_cov(true, false, LiftSourceKind::None);
+        plain.has_outdoor    = false;
+        CHECK(energy_lift_source(plain) == LiftSourceKind::None);
+
+        EnergyCoverage brine_inlet_cov       = make_cov(true, false, LiftSourceKind::None);
+        brine_inlet_cov.has_outdoor          = false;
+        brine_inlet_cov.has_brine_inlet_21_6 = true;
+        CHECK(energy_lift_source(brine_inlet_cov) == LiftSourceKind::Brine);
+        brine_inlet_cov.has_air_hx_or_liquid = true;
+        CHECK(energy_lift_source(brine_inlet_cov) == LiftSourceKind::None);
+        brine_inlet_cov.has_air_hx_or_liquid = false;
+
+        EnergyAccumulator acc;
+        EnergyRing        ring;
+        int64_t           t  = 0;
+        auto              in = make_in(t, true);
+        working_figure_step(acc, brine_inlet_cov, in, &ring);
+
+        // Unknown DHW 3-way valve while running counts as unpairable_s
+        t += 10;
+        in                 = make_in(t, true);
+        in.valve_dhw_known = false;
+        working_figure_step(acc, brine_inlet_cov, in, &ring);
+        CHECK(acc.pending.unpairable_s == 10);
+
+        // IU mode Cooling + DHW with valve on heating -> cooling_excluded_s;
+        // Cooling + DHW with unknown valve -> unpairable_s; non-Heating/DHW/Stop -> unpairable_s
+        t += 10;
+        in = make_in(t, true);
+        in.set_iu_mode(EnergyIuMode::CoolingDhw);
+        in.valve_dhw_known = false;
+        working_figure_step(acc, brine_inlet_cov, in, &ring);
+        CHECK(acc.pending.unpairable_s == 20);
+        t += 10;
+        in = make_in(t, true);
+        in.set_iu_mode(EnergyIuMode::CoolingDhw);
+        in.valve_dhw_on = false;
+        working_figure_step(acc, brine_inlet_cov, in, &ring);
+        CHECK(acc.pending.cooling_excluded_s == 10);
+        t += 10;
+        in = make_in(t, true);
+        in.set_iu_mode(EnergyIuMode::Unknown);
+        working_figure_step(acc, brine_inlet_cov, in, &ring);
+        CHECK(acc.pending.unpairable_s == 30);
+
+        // Brine inlet valid + invalid/unphysical temperatures (<= 200 K, inverted LWT <= T_src)
+        t += 10;
+        in                         = make_in(t, true);
+        in.lift_brine_inlet_known  = true;
+        in.lift_brine_inlet_tenths = 20; // 2.0 C
+        working_figure_step(acc, brine_inlet_cov, in, &ring);
+        CHECK(acc.pending.lift_s == 10);
+
+        // Conflicted brine inlet -> skipped
+        t += 10;
+        in                           = make_in(t, true);
+        in.lift_brine_inlet_known    = true;
+        in.lift_brine_inlet_conflict = true;
+        working_figure_step(acc, brine_inlet_cov, in, &ring);
+        CHECK(acc.pending.lift_s == 10);
+
+        // Unknown brine inlet -> skipped
+        t += 10;
+        in                        = make_in(t, true);
+        in.lift_brine_inlet_known = false;
+        working_figure_step(acc, brine_inlet_cov, in, &ring);
+        CHECK(acc.pending.lift_s == 10);
+
+        // Extreme/inverted LWT & source temps -> skipped
+        for (int case_i = 0; case_i < 3; ++case_i) {
+            t += 10;
+            in                        = make_in(t, true);
+            in.lift_brine_inlet_known = true;
+            if (case_i == 0) {
+                in.lwt_tenths      = -900; // < 200 K
+                in.post_buh_tenths = -900;
+                in.rwt_tenths      = -950;
+            } else if (case_i == 1) {
+                in.lift_brine_inlet_tenths = -900; // < 200 K
+            } else {
+                in.lwt_tenths              = 200; // 20 C <= 25 C brine
+                in.post_buh_tenths         = 200;
+                in.rwt_tenths              = 180;
+                in.lift_brine_inlet_tenths = 250;
+            }
+            working_figure_step(acc, brine_inlet_cov, in, &ring);
+        }
+        CHECK(acc.pending.lift_s == 10);
+
+        // Modbus coverage without power flag or with non-finite power -> guarded cleanly
+        EnergyCoverage mb_cov   = make_cov(false, false, LiftSourceKind::Air);
+        mb_cov.is_modbus        = true;
+        mb_cov.has_modbus_power = false;
+        EnergyAccumulator mb_acc;
+        auto              mb_in = make_in(0, true);
+        working_figure_step(mb_acc, mb_cov, mb_in, nullptr);
+        mb_in.now_us = 10 * kSec;
+        working_figure_step(mb_acc, mb_cov, mb_in, nullptr);
+        mb_cov.has_modbus_power  = true;
+        mb_in.now_us             = 20 * kSec;
+        mb_in.modbus_power_known = true;
+        mb_in.modbus_power_w     = NAN;
+        working_figure_step(mb_acc, mb_cov, mb_in, nullptr);
+        CHECK(mb_acc.pending.unpairable_s == 10);
+
+        // Completed buckets (one valid, one expired) + open hour with zero Carnot heat -> lift mean
+        // without Carnot, and zero-elec route guards
+        EnergyRing              mix_ring;
+        CheckupJournalSlotTimes times;
+        EnergyBucket            done;
+        done.observed_s         = 3600;
+        done.dhw_s              = 3600;
+        done.dhw_heat_ws        = 360000; // 100 Wh
+        done.dhw_elec_ws        = 0;
+        done.heat_ws            = 360000;
+        done.elec_ws            = 120000;
+        done.lift_s             = 3600;
+        done.lift_tenths_s      = 3600 * 300;
+        done.lift_source_kind   = static_cast<uint8_t>(LiftSourceKind::Brine);
+        done.carnot_heat_kj     = 100;
+        done.carnot_raw_work_kj = 20;
+        done.carnot_hx_work_kj  = 25;
+        mix_ring.push(done);
+        times.expiry_us[0] = 0;
+        mix_ring.push(done);
+        times.expiry_us[1] = -1; // expired slot skipped cleanly
+
+        EnergyAccumulator small_acc;
+        small_acc.first_sample_us            = 0;
+        small_acc.pending.observed_s         = 4000;
+        small_acc.pending.heat_ws            = 100000;
+        small_acc.pending.elec_ws            = 50000;
+        small_acc.pending.lift_s             = 4000;
+        small_acc.pending.lift_tenths_s      = 4000 * 250;
+        small_acc.pending.lift_source_kind   = static_cast<uint8_t>(LiftSourceKind::Brine);
+        small_acc.pending.carnot_heat_kj     = 50;
+        small_acc.pending.carnot_raw_work_kj = 10;
+        small_acc.pending.carnot_hx_work_kj  = 12;
+
+        WorkingFigureTariffs tcfg{};
+        std::strcpy(tcfg.currency, "A\"\\"); // invalid -> falls back to EUR in evaluate
+        tcfg.elec_price_tenth_mill = 3000;
+        tcfg.gas_price_tenth_mill  = 1000;
+        const auto mix_rep = working_figure_evaluate(mix_ring, small_acc, brine_inlet_cov, tcfg,
+                                                     true, 7200U, times.expiry_us, 8000000000LL);
+        CHECK(!mix_rep.has_lift_mean && !mix_rep.has_carnot);
+        CHECK(mix_rep.lift_source == LiftSourceKind::Brine);
+        CHECK(!mix_rep.has_dhw_az);
+        CHECK(std::strcmp(mix_rep.currency, "EUR") == 0);
+
+        // Serializer coverage: Collecting state + escaping + null non-finite values
+        WorkingFigureReport col;
+        col.supported = true;
+        col.state     = WorkingFigureState::Collecting;
+        std::string js;
+        auto        out = daik::detail::json_output(js);
+        append_working_figure_mqtt_json(out, col);
+        CHECK(js.find("\"state\":\"collecting\"") != std::string::npos);
+
+        WorkingFigureReport ready = mix_rep;
+        std::strcpy(ready.currency, "A\"\\");
+        ready.az = NAN;
+        std::string js2;
+        auto        out2 = daik::detail::json_output(js2);
+        append_working_figure_mqtt_json(out2, ready);
+        CHECK(js2.find("\"currency\":\"A\\\"\\\\\"") != std::string::npos);
+        CHECK(js2.find("\"az\":null") != std::string::npos);
+    }
+
+    // 8. Additional coverage for energy_cover_row duplicates/conflicts, exclusion flags,
+    //    BUH/BSH exclusion, backward timestamp reset, and Unsupported MQTT serialization.
+    {
+        EnergyCoverage dup_cov{};
+        energy_cover_row(dup_cov, 0x63u, 14u, 161, "CT1", "A");
+        energy_cover_row(dup_cov, 0x63u, 14u, 161, "CT1", "A"); // duplicate offset -> seen=true
+        energy_cover_row(dup_cov, 0x63u, 15u, 161, "CT2", "A");
+        energy_cover_row(dup_cov, 0x63u, 16u, 161, "CT3", "A");
+        energy_cover_row(dup_cov, 0x63u, 16u, 162, "CT3b", "A"); // 4th distinct when ct_rows == 3
+        CHECK(dup_cov.ct_rows == 3);
+        energy_cover_row(dup_cov, 0x62u, 9u, 200, "Flow", "l/min");
+        CHECK(dup_cov.has_flow);
+        energy_cover_row(dup_cov, CHECKUP_LOC_BUH2.reg, CHECKUP_LOC_BUH2.off, CHECKUP_LOC_BUH2.conv,
+                         "BUH2");
+        CHECK(dup_cov.has_buh());
+        energy_cover_row(dup_cov, 0x20u, 2u, 105, "Outdoor heat exch. temp.");
+        energy_cover_row(dup_cov, 0x20u, 10u, 105, "Liquid pipe temp.(R3T)");
+        CHECK(dup_cov.has_air_hx_or_liquid);
+
+        EnergyCoverage c1{};
+        energy_cover_row(c1, CHECKUP_LOC_OUTDOOR.reg, CHECKUP_LOC_OUTDOOR.off,
+                         CHECKUP_LOC_OUTDOOR.conv, "Outdoor");
+        energy_cover_row(c1, CHECKUP_LOC_OUTDOOR.reg, CHECKUP_LOC_OUTDOOR.off,
+                         CHECKUP_LOC_OUTDOOR.conv, "Outdoor");
+        CHECK(c1.lift_conflict);
+
+        EnergyCoverage c2{};
+        energy_cover_row(c2, 0x20u, 10u, 105, "Leaving brine temp.(R6T)");
+        energy_cover_row(c2, 0x20u, 10u, 105, "Leaving brine temp.(R6T)");
+        CHECK(c2.lift_conflict);
+
+        EnergyCoverage c3{};
+        energy_cover_row(c3, 0x21u, 6u, 105, "Brine inlet temp.");
+        energy_cover_row(c3, 0x21u, 6u, 105, "Brine inlet temp.");
+        CHECK(c3.lift_conflict);
+        CHECK(energy_lift_source(c3) == LiftSourceKind::None);
+
+        const auto        cov = make_cov(true, false, LiftSourceKind::Air);
+        EnergyAccumulator acc;
+        int64_t           t  = 100;
+        auto              in = make_in(t, true);
+        working_figure_step(acc, cov, in, nullptr);
+
+        // Cooling only -> cooling_excluded_s
+        t += 10;
+        in = make_in(t, true);
+        in.set_iu_mode(EnergyIuMode::CoolingOnly);
+        working_figure_step(acc, cov, in, nullptr);
+        CHECK(acc.pending.cooling_excluded_s == 10);
+
+        // CT count incomplete -> unpairable_s
+        t += 10;
+        in                = make_in(t, true);
+        in.ct_valid_count = 1;
+        working_figure_step(acc, cov, in, nullptr);
+        CHECK(acc.pending.unpairable_s == 10);
+
+        // BSH active -> bsh_excluded_s
+        t += 10;
+        in        = make_in(t, true);
+        in.bsh_on = true;
+        working_figure_step(acc, cov, in, nullptr);
+        CHECK(acc.pending.bsh_excluded_s == 10);
+
+        // BUH active on X10A with post_buh -> buh_s
+        t += 10;
+        in        = make_in(t, true);
+        in.buh_on = true;
+        working_figure_step(acc, cov, in, nullptr);
+        CHECK(acc.pending.buh_s == 10);
+
+        // Unknown flow / post_buh / outdoor -> flow + post_buh hit unpairable_s; outdoor skipped
+        t += 10;
+        in               = make_in(t, true);
+        in.defrost_known = false;
+        working_figure_step(acc, cov, in, nullptr);
+        t += 10;
+        in            = make_in(t, true);
+        in.flow_known = false;
+        working_figure_step(acc, cov, in, nullptr);
+        t += 10;
+        in                = make_in(t, true);
+        in.post_buh_known = false;
+        working_figure_step(acc, cov, in, nullptr);
+        t += 10;
+        in               = make_in(t, true);
+        in.outdoor_known = false;
+        working_figure_step(acc, cov, in, nullptr);
+        CHECK(acc.pending.unpairable_s == 30);
+
+        // Unpaired BUH flags + compressor-only BUH/BSH flags + no-RPS standby pump exclusion
+        t += 10;
+        in                = make_in(t, true);
+        in.post_buh_known = false;
+        in.buh_on         = true;
+        working_figure_step(acc, cov, in, nullptr);
+        CHECK((acc.pending.flags & ENERGY_F_UNPAIRED_BUH) != 0);
+
+        EnergyCoverage no_post_cov = cov;
+        no_post_cov.has_post_buh   = false;
+        t += 10;
+        in        = make_in(t, true);
+        in.buh_on = true;
+        working_figure_step(acc, no_post_cov, in, nullptr);
+
+        EnergyCoverage no_rps_cov = cov;
+        no_rps_cov.has_rps        = false;
+        EnergyAccumulator nr_acc;
+        auto              nr_in = make_in(0, false);
+        working_figure_step(nr_acc, no_rps_cov, nr_in, nullptr);
+        nr_in.now_us        = 10 * kSec;
+        nr_in.rps_known     = false;
+        nr_in.ct_sum_tenths = 10; // ~230 W >= 150 W without RPS -> heat_active
+        working_figure_step(nr_acc, no_rps_cov, nr_in, nullptr);
+        CHECK(nr_acc.pending.observed_s == 10 && nr_acc.pending.idle_s == 0);
+
+        EnergyCoverage    inv_only_cov = make_cov(false, true, LiftSourceKind::Air);
+        EnergyAccumulator inv_acc;
+        auto              inv_in = make_in(0, true);
+        working_figure_step(inv_acc, inv_only_cov, inv_in, nullptr);
+        inv_in.now_us = 10 * kSec;
+        inv_in.buh_on = true;
+        inv_in.bsh_on = true;
+        working_figure_step(inv_acc, inv_only_cov, inv_in, nullptr);
+        CHECK((inv_acc.pending.flags & ENERGY_F_LIMITED_BUH) != 0);
+
+        // Backward timestamp jump resets continuity cleanly without adding dt
+        in = make_in(5, true);
+        working_figure_step(acc, cov, in, nullptr);
+        CHECK(acc.last_us == 5 * kSec);
+
+        WorkingFigureReport unsup;
+        unsup.supported = false;
+        unsup.state     = WorkingFigureState::Unsupported;
+        std::string js3;
+        auto        out3 = daik::detail::json_output(js3);
+        append_working_figure_mqtt_json(out3, unsup);
+        CHECK(js3.find("\"supported\":false") != std::string::npos);
+    }
+
+    // 9. dt==0, negative CT, Modbus BUH delta, lift_air_conflict, inv/rps missing, outdoor min,
+    //    defrost with unknown valve, and ct_unwired_dead evaluation states.
+    {
+        EnergyCoverage mb_cov   = make_cov(false, false, LiftSourceKind::Air);
+        mb_cov.is_modbus        = true;
+        mb_cov.has_modbus_power = true;
+        mb_cov.has_post_buh     = true;
+        EnergyAccumulator mb_acc;
+        auto              mb_in  = make_in(10, true);
+        mb_in.modbus_power_known = true;
+        mb_in.modbus_power_w     = 2000.0;
+        working_figure_step(mb_acc, mb_cov, mb_in, nullptr);
+        // Same timestamp -> dt == 0 (no energy added)
+        working_figure_step(mb_acc, mb_cov, mb_in, nullptr);
+        CHECK(mb_acc.pending.observed_s == 0);
+        // Negative modbus power -> unpairable
+        mb_in.now_us         = 20 * kSec;
+        mb_in.modbus_power_w = -5.0;
+        working_figure_step(mb_acc, mb_cov, mb_in, nullptr);
+        CHECK(mb_acc.pending.unpairable_s == 10);
+        // Modbus active with post-BUH delta > threshold -> ENERGY_F_LIMITED_BUH + outdoor min
+        // update
+        mb_in.now_us          = 30 * kSec;
+        mb_in.modbus_power_w  = 2000.0;
+        mb_in.lwt_tenths      = 350;
+        mb_in.post_buh_tenths = 430;
+        mb_in.outdoor_tenths  = -40;
+        working_figure_step(mb_acc, mb_cov, mb_in, nullptr);
+        CHECK((mb_acc.pending.flags & ENERGY_F_LIMITED_BUH) != 0);
+        CHECK(mb_acc.pending.outdoor_min_tenths == -40);
+        // Conflicted outdoor air lift -> lift_s stays 10
+        mb_in.now_us            = 40 * kSec;
+        mb_in.lift_air_conflict = true;
+        mb_in.outdoor_tenths    = -60;
+        working_figure_step(mb_acc, mb_cov, mb_in, nullptr);
+        CHECK(mb_acc.pending.lift_s == 10);
+        CHECK(mb_acc.pending.outdoor_min_tenths == -60);
+
+        const auto        ct_cov = make_cov(true, false, LiftSourceKind::None);
+        EnergyAccumulator ct_acc;
+        auto              ct_in = make_in(10, true);
+        working_figure_step(ct_acc, ct_cov, ct_in, nullptr);
+        ct_in.now_us        = 20 * kSec;
+        ct_in.ct_sum_tenths = -1;
+        working_figure_step(ct_acc, ct_cov, ct_in, nullptr);
+        CHECK(ct_acc.pending.unpairable_s == 10);
+        // Defrost with unknown valve is still admitted as Defrost
+        ct_in.now_us          = 30 * kSec;
+        ct_in.ct_sum_tenths   = 40;
+        ct_in.defrost_on      = true;
+        ct_in.valve_dhw_known = false;
+        ct_in.lwt_tenths      = 250;
+        ct_in.post_buh_tenths = 250;
+        ct_in.rwt_tenths      = 290;
+        working_figure_step(ct_acc, ct_cov, ct_in, nullptr);
+        CHECK(ct_acc.pending.defrost_s == 10);
+
+        // Inverter-only missing inv / negative inv / missing rps -> unpairable_s
+        EnergyCoverage    inv_cov = make_cov(false, true, LiftSourceKind::Air);
+        EnergyAccumulator inv_acc;
+        auto              inv_in = make_in(10, true);
+        working_figure_step(inv_acc, inv_cov, inv_in, nullptr);
+        inv_in.now_us    = 20 * kSec;
+        inv_in.inv_known = false;
+        working_figure_step(inv_acc, inv_cov, inv_in, nullptr);
+        inv_in.now_us     = 30 * kSec;
+        inv_in.inv_known  = true;
+        inv_in.inv_tenths = -5;
+        working_figure_step(inv_acc, inv_cov, inv_in, nullptr);
+        inv_in.now_us     = 40 * kSec;
+        inv_in.inv_tenths = 50;
+        inv_in.rps_known  = false;
+        working_figure_step(inv_acc, inv_cov, inv_in, nullptr);
+        CHECK(inv_acc.pending.unpairable_s == 30);
+
+        // ct_unwired_dead -> Unsupported
+        ct_acc.ct_state = CtWireState::Unwired;
+        EnergyRing empty;
+        const auto dead_rep = working_figure_evaluate(empty, ct_acc, ct_cov, {}, true, 3600U);
+        CHECK(!dead_rep.supported && dead_rep.state == WorkingFigureState::Unsupported);
+    }
+
+    // 10. Span clamping, unsupported/fallback evaluate paths, expiry timestamps, zero space elec,
+    //     and Standby payload formatting.
+    {
+        EnergyAccumulator s_acc;
+        CHECK(energy_span_s(s_acc, -500LL, 1000000LL) == 0);
+        s_acc.first_sample_us = 1000000000LL;
+        CHECK(energy_span_s(s_acc, 0, 500LL) == 0);
+        CHECK(energy_span_s(s_acc, 0, 200000000000LL) == CHECKUP_WINDOW_S);
+
+        // CT unwired WITH inverter + RPS falls back to X10aInv evaluation
+        const auto        both_cov = make_cov(true, true, LiftSourceKind::Air);
+        EnergyAccumulator fb_acc;
+        fb_acc.ct_state                 = CtWireState::Unwired;
+        fb_acc.pending.observed_s       = 4000;
+        fb_acc.pending.heat_ws          = 4000000;
+        fb_acc.pending.elec_ws          = 0; // az == 0 while lift_s > 0
+        fb_acc.pending.dhw_s            = 1000;
+        fb_acc.pending.dhw_heat_ws      = 0;
+        fb_acc.pending.dhw_elec_ws      = 100000;
+        fb_acc.pending.lift_s           = 4000;
+        fb_acc.pending.lift_tenths_s    = 4000 * 300;
+        fb_acc.pending.lift_source_kind = static_cast<uint8_t>(LiftSourceKind::Air);
+
+        EnergyRing   fb_ring;
+        EnergyBucket slot_b{};
+        slot_b.observed_s         = 3600;
+        slot_b.heat_ws            = 4000000;
+        slot_b.elec_ws            = 1000000;
+        slot_b.outdoor_samples    = 1;
+        slot_b.outdoor_min_tenths = 50;
+        fb_ring.push(slot_b);
+        slot_b.outdoor_min_tenths = -20;
+        fb_ring.push(slot_b);
+        int64_t exp_arr[CHECKUP_COMPLETED_BUCKETS]{};
+        exp_arr[0] = 5000000000LL;  // expired at now_us = 9e9
+        exp_arr[1] = 15000000000LL; // still valid at now_us = 9e9
+
+        WorkingFigureTariffs half_t{};
+        half_t.elec_price_tenth_mill = 3000;
+        half_t.gas_price_tenth_mill  = 0;
+        const auto fb_rep = working_figure_evaluate(fb_ring, fb_acc, both_cov, half_t, true,
+                                                    CHECKUP_WINDOW_S + 500U, exp_arr, 9000000000LL);
+        CHECK(fb_rep.supported && fb_rep.pel_kind == EnergyPelKind::X10aInv);
+        CHECK(fb_rep.span_s == CHECKUP_WINDOW_S);
+        CHECK(fb_rep.outdoor_min_c < -1.5);
+        CHECK(!fb_rep.tariffs_configured);
+        CHECK(!fb_rep.has_dhw_az);
+
+        // Zero space elec with heat -> !has_space_az; plus zero carnot_raw_work with full heat
+        fb_acc.pending.elec_ws        = 0;
+        fb_acc.pending.dhw_s          = 0;
+        fb_acc.pending.dhw_elec_ws    = 0;
+        fb_acc.pending.carnot_heat_kj = 5000;
+        fb_ring                       = EnergyRing{};
+        fb_acc.pending.elec_ws        = 100000;
+        fb_acc.pending.dhw_elec_ws    = 100000; // space_elec_ws == 0 while space_s == 4000
+        const auto no_sp_rep = working_figure_evaluate(fb_ring, fb_acc, both_cov, {}, true, 4000U);
+        CHECK(!no_sp_rep.has_space_az && !no_sp_rep.has_carnot);
+
+        // Standby payload JSON serialization
+        WorkingFigureReport stby;
+        stby.supported = true;
+        stby.state     = WorkingFigureState::Standby;
+        std::string js4;
+        auto        out4 = daik::detail::json_output(js4);
+        append_working_figure_mqtt_json(out4, stby);
+        CHECK(js4.find("\"state\":\"standby\"") != std::string::npos);
+    }
+}
+
 int main() {
     test_heater_context_cohort();
     test_heater_independent_hour();
@@ -37287,6 +38128,7 @@ int main() {
     test_checkup_scoped_flash_age();
     test_history_restore_guards();
     test_history_adoption_booking();
+    test_working_figure_stage_ab();
     if (g_failures == 0) {
         std::printf("all logic tests passed\n");
         return 0;

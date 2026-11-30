@@ -2643,6 +2643,26 @@
       },
       "test_source_sha256": "7969ebdf43b3274fef8200d4356a015fb1b26fe5f5cda1f6183062b50cb8a9f9",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs and all 45 catalog profiles; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26 (aarch64) receives the identical measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Stage A+B working-figure route split (space/DHW/defrost/standstill), X10aInv standstill honesty, 64 B EnergyBucket / 192 B CheckupJournalPayload, lift proxy and dual Carnot indices: working_figure.hpp 439/525->653/775 (Clang 17 Darwin) and 429/503->656/755 (GCC 13/15); checkup_persist.hpp 361/361->371/371 (Clang) and 443/443->453/453 (GCC); new working_figure_payload.hpp 19/22 (Clang) and 51/82 (GCC).",
+      "sources": {
+        "main/logic/checkup_persist.hpp": "794e6b4501d8ec9db4cddf824c92bdd341e457e7f35955264db6bce5f79c3f5b",
+        "main/logic/working_figure.hpp": "2051ed910fb8f38ac898fe392c54780eaec4f5f8aa1620a725153570fe0336ac",
+        "main/logic/working_figure_payload.hpp": "a945732e94f75fba4a790a3d22a79f895d85c0c9b709f55dabf320369559ffbe"
+      },
+      "test_source_sha256": "aaf2339ff7bf0bf7f11a63c4e36063127e86c4b9697f365cad68e1104f80b631",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version and platform; hosted profiles additionally bind the runner image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2685,8 +2705,8 @@
         "taken": 1326
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 361,
-        "taken": 361
+        "outcomes": 371,
+        "taken": 371
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 272,
@@ -3145,8 +3165,12 @@
         "taken": 10
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 525,
-        "taken": 439
+        "outcomes": 775,
+        "taken": 653
+      },
+      "main/logic/working_figure_payload.hpp": {
+        "outcomes": 22,
+        "taken": 19
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -3191,8 +3215,8 @@
         "taken": 1509
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 443,
-        "taken": 443
+        "outcomes": 453,
+        "taken": 453
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -3651,8 +3675,12 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 503,
-        "taken": 429
+        "outcomes": 755,
+        "taken": 656
+      },
+      "main/logic/working_figure_payload.hpp": {
+        "outcomes": 82,
+        "taken": 51
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -3697,8 +3725,8 @@
         "taken": 1509
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 443,
-        "taken": 443
+        "outcomes": 453,
+        "taken": 453
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -4157,8 +4185,12 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 503,
-        "taken": 429
+        "outcomes": 755,
+        "taken": 656
+      },
+      "main/logic/working_figure_payload.hpp": {
+        "outcomes": 82,
+        "taken": 51
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -4203,8 +4235,8 @@
         "taken": 1509
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 443,
-        "taken": 443
+        "outcomes": 453,
+        "taken": 453
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -4663,8 +4695,12 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 503,
-        "taken": 429
+        "outcomes": 755,
+        "taken": 656
+      },
+      "main/logic/working_figure_payload.hpp": {
+        "outcomes": 82,
+        "taken": 51
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,

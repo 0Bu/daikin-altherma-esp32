@@ -14,22 +14,26 @@
 #include "convert.hpp"
 #include "cop_scope.hpp"
 #include "gas_comparison.hpp"
+#include "label_override.hpp"
 #include "lwt_select.hpp"
 #include "ou_stale.hpp"
 #include "rwt_select.hpp"
 
 namespace daik::logic {
 
-inline constexpr uint32_t WORKING_FIGURE_METHOD_VERSION          = 1;
-inline constexpr uint32_t WORKING_FIGURE_MIN_OBSERVED_S          = 7200; // 2 h minimum
-inline constexpr uint32_t WORKING_FIGURE_MIN_HEAT_WH             = 1000; // 1.0 kWh
-inline constexpr uint32_t WORKING_FIGURE_MIN_ELEC_WH             = 200;  // 0.2 kWh
-inline constexpr uint8_t  WORKING_FIGURE_FULL_COVERAGE_PCT       = 90;
-inline constexpr uint32_t WORKING_FIGURE_FULL_OBSERVED_S         = 77760; // 90% of 86400 s
-inline constexpr int32_t  WORKING_FIGURE_CT_UNWIRED_RPS_TENTHS   = 100;   // > 10.0 rps
-inline constexpr uint32_t WORKING_FIGURE_CT_UNWIRED_CONFIRM_S    = 30;
-inline constexpr int32_t  WORKING_FIGURE_MODBUS_BUH_DELTA_TENTHS = 15; // 1.5 K LWT BUH - PHE rise
-inline constexpr double   WORKING_FIGURE_MODBUS_POWER_MAX_W      = 50000.0;
+inline constexpr uint32_t WORKING_FIGURE_METHOD_VERSION           = 2;
+inline constexpr uint32_t WORKING_FIGURE_MIN_OBSERVED_S           = 7200; // 2 h minimum
+inline constexpr uint32_t WORKING_FIGURE_MIN_HEAT_WH              = 1000; // 1.0 kWh
+inline constexpr uint32_t WORKING_FIGURE_MIN_ELEC_WH              = 200;  // 0.2 kWh
+inline constexpr uint8_t  WORKING_FIGURE_FULL_COVERAGE_PCT        = 90;
+inline constexpr uint32_t WORKING_FIGURE_FULL_OBSERVED_S          = 77760; // 90% of 86400 s
+inline constexpr int32_t  WORKING_FIGURE_CT_UNWIRED_RPS_TENTHS    = 100;   // > 10.0 rps
+inline constexpr uint32_t WORKING_FIGURE_CT_UNWIRED_CONFIRM_S     = 30;
+inline constexpr int32_t  WORKING_FIGURE_MODBUS_BUH_DELTA_TENTHS  = 15; // 1.5 K LWT BUH - PHE rise
+inline constexpr double   WORKING_FIGURE_MODBUS_POWER_MAX_W       = 50000.0;
+inline constexpr double   WORKING_FIGURE_SINK_HX_OFFSET_K         = 2.0;
+inline constexpr double   WORKING_FIGURE_AIR_SOURCE_HX_OFFSET_K   = -5.0;
+inline constexpr double   WORKING_FIGURE_BRINE_SOURCE_HX_OFFSET_K = -3.0;
 
 enum class EnergyPelKind : uint8_t {
     None    = 0,
@@ -52,6 +56,24 @@ inline constexpr const char* energy_pel_kind_name(EnergyPelKind k) noexcept {
     return "none";
 }
 
+enum class LiftSourceKind : uint8_t {
+    None  = 0,
+    Air   = 1,
+    Brine = 2,
+};
+
+inline constexpr const char* energy_lift_source_name(LiftSourceKind k) noexcept {
+    switch (k) {
+    case LiftSourceKind::Air:
+        return "air";
+    case LiftSourceKind::Brine:
+        return "brine";
+    case LiftSourceKind::None:
+        return "none";
+    }
+    return "none";
+}
+
 enum class CtWireState : uint8_t {
     Unknown = 0,
     Wired   = 1,
@@ -64,12 +86,15 @@ enum EnergyFlags : uint8_t {
     ENERGY_F_CT_UNWIRED   = 1u << 2, // CT clamps read 0 A while compressor ran > 10 rps for >= 30 s
 };
 
-// One hour of energy evidence, packed to exactly 32 bytes with zero implicit padding so flash
+// One hour of energy evidence, packed to exactly 64 bytes with zero implicit padding so flash
 // journal CRCs over raw bytes never observe uninitialized padding bits.
 struct EnergyBucket {
     int32_t  heat_ws            = 0;
     uint32_t elec_ws            = 0;
     int32_t  outdoor_sum_tenths = 0;
+    int32_t  dhw_heat_ws        = 0;
+    uint32_t dhw_elec_ws        = 0;
+    int32_t  lift_tenths_s      = 0;
     uint16_t observed_s         = 0;
     uint16_t unpairable_s       = 0;
     uint16_t defrost_s          = 0;
@@ -77,12 +102,23 @@ struct EnergyBucket {
     uint16_t bsh_excluded_s     = 0;
     uint16_t cooling_excluded_s = 0;
     uint16_t outdoor_samples    = 0;
-    int16_t  outdoor_min_tenths = INT16_MAX;
+    int16_t  outdoor_min_tenths = 0; // meaningful only when outdoor_samples > 0; keeps zero-init
+    uint16_t dhw_s              = 0;
+    uint16_t idle_s             = 0;
+    uint16_t idle_unknown_s     = 0;
+    uint16_t lift_s             = 0;
+    int16_t  defrost_heat_kj    = 0;
+    uint16_t defrost_elec_kj    = 0;
+    uint16_t idle_elec_kj       = 0;
+    uint16_t carnot_heat_kj     = 0;
+    uint16_t carnot_raw_work_kj = 0;
+    uint16_t carnot_hx_work_kj  = 0;
     uint8_t  pel_kind           = 0;
     uint8_t  flags              = 0;
-    uint16_t reserved           = 0;
+    uint8_t  lift_source_kind   = 0;
+    uint8_t  reserved           = 0;
 };
-static_assert(sizeof(EnergyBucket) == 32, "EnergyBucket must remain 32 bytes");
+static_assert(sizeof(EnergyBucket) == 64, "EnergyBucket must remain 64 bytes");
 static_assert(alignof(EnergyBucket) == 4, "EnergyBucket must remain 4-byte aligned");
 static_assert(std::has_unique_object_representations_v<EnergyBucket>,
               "EnergyBucket must have zero padding bytes");
@@ -127,18 +163,22 @@ struct EnergyCoverage {
     bool           has_modbus_power = false;
     bool           has_inv          = false;
     CheckupLocator inv_loc{};
-    bool           has_rps       = false;
-    bool           has_flow      = false;
-    bool           has_lwt       = false;
-    bool           has_rwt       = false;
-    bool           has_post_buh  = false;
-    bool           has_buh1      = false;
-    bool           has_buh2      = false;
-    bool           has_bsh       = false;
-    bool           has_defrost   = false;
-    bool           has_valve_dhw = false;
-    bool           has_iu_mode   = false;
-    bool           has_outdoor   = false;
+    bool           has_rps               = false;
+    bool           has_flow              = false;
+    bool           has_lwt               = false;
+    bool           has_rwt               = false;
+    bool           has_post_buh          = false;
+    bool           has_buh1              = false;
+    bool           has_buh2              = false;
+    bool           has_bsh               = false;
+    bool           has_defrost           = false;
+    bool           has_valve_dhw         = false;
+    bool           has_iu_mode           = false;
+    bool           has_outdoor           = false;
+    bool           has_brine_leaving_r6t = false;
+    bool           has_brine_inlet_21_6  = false;
+    bool           has_air_hx_or_liquid  = false;
+    bool           lift_conflict         = false;
 
     constexpr bool has_buh() const noexcept { return has_buh1 || has_buh2; }
     constexpr bool has_x10a_pel() const noexcept { return ct_rows > 0 || (has_inv && has_rps); }
@@ -151,6 +191,18 @@ struct EnergyCoverage {
                has_x10a_pel();
     }
 };
+
+inline constexpr LiftSourceKind energy_lift_source(const EnergyCoverage& cov) noexcept {
+    if (!cov.supported() || cov.lift_conflict) return LiftSourceKind::None;
+    if (cov.is_modbus) return cov.has_outdoor ? LiftSourceKind::Air : LiftSourceKind::None;
+    if (cov.has_brine_leaving_r6t) {
+        if (cov.has_air_hx_or_liquid || cov.has_brine_inlet_21_6) return LiftSourceKind::None;
+        return LiftSourceKind::Brine;
+    }
+    if (cov.has_brine_inlet_21_6 && !cov.has_air_hx_or_liquid) return LiftSourceKind::Brine;
+    if (cov.has_outdoor) return LiftSourceKind::Air;
+    return LiftSourceKind::None;
+}
 
 // HomeHub (EKRHH) Modbus carries verified flow, PHE/post-BUH LWT, RWT, BSH, mode, valve and
 // electrical power when probe-confirmed affirmatively. Probing/Fallback and native Altherma 4
@@ -211,7 +263,26 @@ inline void energy_cover_row(EnergyCoverage& cov, unsigned reg, unsigned off, in
     if (checkup_row_matches(CHECKUP_LOC_DEFROST, reg, off, conv)) cov.has_defrost = true;
     if (checkup_row_matches(CHECKUP_LOC_VALVE, reg, off, conv)) cov.has_valve_dhw = true;
     if (checkup_row_matches(CHECKUP_LOC_IU_MODE, reg, off, conv)) cov.has_iu_mode = true;
-    if (checkup_row_matches(CHECKUP_LOC_OUTDOOR, reg, off, conv)) cov.has_outdoor = true;
+    if (checkup_row_matches(CHECKUP_LOC_OUTDOOR, reg, off, conv)) {
+        if (cov.has_outdoor) cov.lift_conflict = true;
+        cov.has_outdoor = true;
+    }
+    if (reg == 0x20u && off == 2u && conv == 105 && label &&
+        (lwt_ci_contains(label, "heat exch") || lwt_ci_contains(label, "deicer")))
+        cov.has_air_hx_or_liquid = true;
+    if (reg == 0x20u && off == 10u && conv == 105 && label) {
+        if (label_str_eq(label, "Leaving brine temp.(R6T)")) {
+            if (cov.has_brine_leaving_r6t) cov.lift_conflict = true;
+            cov.has_brine_leaving_r6t = true;
+        } else if (lwt_ci_contains(label, "liquid")) {
+            cov.has_air_hx_or_liquid = true;
+        }
+    }
+    if (reg == 0x21u && off == 6u && conv == 105 && label &&
+        label_str_eq(label, "Brine inlet temp.")) {
+        if (cov.has_brine_inlet_21_6) cov.lift_conflict = true;
+        cov.has_brine_inlet_21_6 = true;
+    }
 }
 
 inline void energy_cover_row(EnergyCoverage& cov, const ValueDef& row) noexcept {
@@ -228,6 +299,16 @@ struct EnergyAccumulator {
     int64_t      last_us                 = -1;
     int64_t      first_sample_us         = -1;
     int64_t      latest_sample_us        = -1;
+    // Exact open-hour accumulators so 1-second sub-kJ intervals round cleanly into EnergyBucket
+    // without losing standby/defrost/Carnot fractions.
+    int64_t  open_defrost_heat_ws     = 0;
+    uint64_t open_defrost_elec_ws     = 0;
+    uint64_t open_idle_elec_ws        = 0;
+    int64_t  open_lift_tenths_s       = 0;
+    uint64_t open_carnot_heat_ws      = 0;
+    uint64_t open_carnot_raw_work_mws = 0;
+    uint64_t open_carnot_hx_work_mws  = 0;
+    bool     open_has_subhour         = false;
 
     void reset_continuity() noexcept {
         last_us       = -1;
@@ -236,10 +317,25 @@ struct EnergyAccumulator {
 
     void reset() noexcept { *this = EnergyAccumulator{}; }
 
-    void reset_pending() noexcept { pending = EnergyBucket{}; }
+    void clear_open_accumulators() noexcept {
+        open_defrost_heat_ws     = 0;
+        open_defrost_elec_ws     = 0;
+        open_idle_elec_ws        = 0;
+        open_lift_tenths_s       = 0;
+        open_carnot_heat_ws      = 0;
+        open_carnot_raw_work_mws = 0;
+        open_carnot_hx_work_mws  = 0;
+        open_has_subhour         = false;
+    }
+
+    void reset_pending() noexcept {
+        pending = EnergyBucket{};
+        clear_open_accumulators();
+    }
 
     void reset_pending(uint32_t new_bucket, int64_t continuous_now_us) noexcept {
-        pending     = EnergyBucket{};
+        pending = EnergyBucket{};
+        clear_open_accumulators();
         bucket      = new_bucket;
         have_bucket = true;
         if (continuous_now_us >= 0) last_us = continuous_now_us;
@@ -260,7 +356,7 @@ struct EnergyAccumulator {
                 cleared_ring = true;
             }
         }
-        pending                 = EnergyBucket{};
+        reset_pending();
         ct_switch_reset_pending = false;
         return cleared_ring;
     }
@@ -290,24 +386,28 @@ constexpr EnergyIuMode energy_parse_iu_mode(const char* text) noexcept {
 
 struct EnergyStepInput {
     int64_t now_us                    = -1;
+    double  modbus_power_w            = 0.0;
+    int32_t flow_tenths               = 0;
+    int32_t lwt_tenths                = 0;
+    int32_t post_buh_tenths           = 0;
+    int32_t rwt_tenths                = 0;
+    int16_t ct_sum_tenths             = 0;
+    int16_t inv_tenths                = 0;
+    int16_t rps_tenths                = 0;
+    int16_t outdoor_tenths            = 0;
+    int16_t lift_air_tenths           = 0;
+    int16_t lift_brine_r6t_tenths     = 0;
+    int16_t lift_brine_inlet_tenths   = 0;
+    uint8_t ct_valid_count            = 0;
     bool    source_ok                 = false;
     bool    modbus_power_known        = false;
-    double  modbus_power_w            = 0.0;
-    uint8_t ct_valid_count            = 0;
-    int32_t ct_sum_tenths             = 0;
     bool    inv_known                 = false;
-    int32_t inv_tenths                = 0;
     bool    rps_known                 = false;
     bool    rps_running               = false;
-    int32_t rps_tenths                = 0;
     bool    flow_known                = false;
-    int32_t flow_tenths               = 0;
     bool    lwt_known                 = false;
-    int32_t lwt_tenths                = 0;
     bool    post_buh_known            = false;
-    int32_t post_buh_tenths           = 0;
     bool    rwt_known                 = false;
-    int32_t rwt_tenths                = 0;
     bool    buh_known                 = false;
     bool    buh_on                    = false;
     bool    bsh_known                 = false;
@@ -320,7 +420,12 @@ struct EnergyStepInput {
     bool    iu_cooling_dhw            = false;
     bool    iu_heating_or_dhw_or_stop = false;
     bool    outdoor_known             = false;
-    int32_t outdoor_tenths            = 0;
+    bool    lift_air_known            = false;
+    bool    lift_air_conflict         = false;
+    bool    lift_brine_r6t_known      = false;
+    bool    lift_brine_r6t_conflict   = false;
+    bool    lift_brine_inlet_known    = false;
+    bool    lift_brine_inlet_conflict = false;
 
     void set_iu_mode(EnergyIuMode m) noexcept {
         iu_cooling_only           = (m == EnergyIuMode::CoolingOnly);
@@ -330,6 +435,32 @@ struct EnergyStepInput {
 
     void set_iu_mode(const char* text) noexcept { set_iu_mode(energy_parse_iu_mode(text)); }
 };
+
+inline int32_t wf_clamp_i32_add(int32_t base, int64_t delta) noexcept {
+    const int64_t sum = static_cast<int64_t>(base) + delta;
+    return static_cast<int32_t>(std::clamp<int64_t>(sum, INT32_MIN, INT32_MAX));
+}
+
+inline uint32_t wf_clamp_u32_add(uint32_t base, uint64_t delta) noexcept {
+    if (delta >= UINT32_MAX || base > UINT32_MAX - delta) return UINT32_MAX;
+    return static_cast<uint32_t>(base + delta);
+}
+
+inline int16_t wf_round_kj_i16(int64_t ws) noexcept {
+    const int64_t kj = (ws >= 0) ? ((ws + 500LL) / 1000LL) : ((ws - 500LL) / 1000LL);
+    return static_cast<int16_t>(std::clamp<int64_t>(kj, INT16_MIN, INT16_MAX));
+}
+
+inline uint16_t wf_round_kj_u16(uint64_t ws) noexcept {
+    const uint64_t kj = (ws > UINT64_MAX - 500ULL) ? (ws / 1000ULL) : ((ws + 500ULL) / 1000ULL);
+    return static_cast<uint16_t>(kj > UINT16_MAX ? UINT16_MAX : kj);
+}
+
+inline uint16_t wf_round_mws_kj_u16(uint64_t mws) noexcept {
+    const uint64_t kj =
+        (mws > UINT64_MAX - 500000ULL) ? (mws / 1000000ULL) : ((mws + 500000ULL) / 1000000ULL);
+    return static_cast<uint16_t>(kj > UINT16_MAX ? UINT16_MAX : kj);
+}
 
 inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& cov,
                                 const EnergyStepInput& in, EnergyRing* ring = nullptr) noexcept {
@@ -365,8 +496,7 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         } else if (current_bucket != acc.bucket) {
             const uint32_t skipped = checkup_skipped(acc.bucket, current_bucket);
             ring->commit(acc.pending, skipped);
-            acc.pending = EnergyBucket{};
-            acc.bucket  = current_bucket;
+            acc.reset_pending(current_bucket, -1);
             if (continuous) dt = 0;
         }
     }
@@ -441,15 +571,21 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
             return;
         }
         if (!in.rps_running) {
-            pel_w    = 0.0;
-            pel_kind = EnergyPelKind::X10aInv;
-        } else if (!in.inv_known || in.inv_tenths < 0) {
+            // Standstill honesty: inverter primary current cannot measure standby/pump/control/
+            // heater power when the compressor is stopped. Never credit 0 W into
+            // observed_s/elec_ws.
+            acc.pending.pel_kind       = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+            acc.pending.idle_unknown_s = checkup_add_u16(acc.pending.idle_unknown_s, dt);
+            if (in.buh_known && in.buh_on) acc.pending.flags |= ENERGY_F_LIMITED_BUH;
+            if (in.bsh_known && in.bsh_on) acc.pending.flags |= ENERGY_F_LIMITED_BUH;
+            return;
+        }
+        if (!in.inv_known || in.inv_tenths < 0) {
             acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
             return;
-        } else {
-            pel_w    = static_cast<double>(in.inv_tenths) * 23.0;
-            pel_kind = EnergyPelKind::X10aInv;
         }
+        pel_w    = static_cast<double>(in.inv_tenths) * 23.0;
+        pel_kind = EnergyPelKind::X10aInv;
     } else {
         return;
     }
@@ -509,15 +645,25 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
     // When an X10A profile lacks an RPS witness (e.g., 17 X10A tables with CT metering), pump-only
     // standby can draw ~10-80 W; require >= 150 W (above pump/PCB draw) or active BUH to treat
     // flow as active thermal generation instead of standby drift. Modbus always requires RPS.
+    const bool compressor_running = in.rps_known && in.rps_running;
+    const bool buh_active         = !is_compressor_only && in.buh_known && in.buh_on;
     const bool heat_active =
-        cov.is_modbus ? (in.rps_known && in.rps_running)
-                      : ((cov.has_rps ? (in.rps_known && in.rps_running)
+        cov.is_modbus ? compressor_running
+                      : ((cov.has_rps ? compressor_running
                                       : (in.rps_known ? in.rps_running : (pel_w >= 150.0))) ||
-                         (!is_compressor_only && in.buh_known && in.buh_on));
+                         buh_active);
+    const bool defrost_active = in.defrost_known && in.defrost_on;
+    const bool is_standstill =
+        !defrost_active && !compressor_running && !buh_active && !heat_active;
+    if (!defrost_active && !is_standstill && cov.has_valve_dhw && !in.valve_dhw_known) {
+        acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
+        return;
+    }
 
-    // 6. Accumulate energy, auxiliary runtime & outdoor context.
+    // 6. Accumulate energy, routes, auxiliary runtime, outdoor context & Stage B lift/Carnot.
     acc.pending.pel_kind   = static_cast<uint8_t>(pel_kind);
     acc.pending.observed_s = checkup_add_u16(acc.pending.observed_s, dt);
+    acc.open_has_subhour   = true;
 
     if (is_compressor_only) {
         if (in.buh_known && in.buh_on) acc.pending.flags |= ENERGY_F_LIMITED_BUH;
@@ -528,6 +674,7 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         acc.pending.flags |= ENERGY_F_LIMITED_BUH;
     }
 
+    int64_t delta_ws = 0;
     if (heat_active && in.flow_tenths > 5 && dt > 0) {
         const int64_t dt_tenths =
             static_cast<int64_t>(selected_lwt_tenths) - static_cast<int64_t>(in.rwt_tenths);
@@ -535,7 +682,6 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         const int64_t flow_k =
             static_cast<int64_t>(in.flow_tenths) * 4186LL * static_cast<int64_t>(dt);
         // Guard against signed int64 overflow on malformed/extreme synthetic test inputs.
-        int64_t delta_ws = 0;
         if (abs_dt > 0) {
             if (flow_k > (INT64_MAX - 3000LL) / abs_dt) {
                 delta_ws = dt_tenths > 0 ? INT32_MAX : INT32_MIN;
@@ -544,25 +690,38 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
                 delta_ws = (num >= 0) ? ((num + 3000LL) / 6000LL) : ((num - 3000LL) / 6000LL);
             }
         }
-        const int64_t sum   = static_cast<int64_t>(acc.pending.heat_ws) + delta_ws;
-        acc.pending.heat_ws = static_cast<int32_t>(std::clamp<int64_t>(sum, INT32_MIN, INT32_MAX));
+        acc.pending.heat_ws = wf_clamp_i32_add(acc.pending.heat_ws, delta_ws);
     }
 
-    const double elec_delta_d = pel_w * static_cast<double>(dt);
+    uint64_t     elec_delta_u64 = 0;
+    const double elec_delta_d   = pel_w * static_cast<double>(dt);
     if (std::isfinite(elec_delta_d) && elec_delta_d >= 0.0) {
         if (elec_delta_d >= static_cast<double>(UINT32_MAX)) {
+            elec_delta_u64      = UINT32_MAX;
             acc.pending.elec_ws = UINT32_MAX;
         } else {
-            const uint64_t delta_u64 = static_cast<uint64_t>(elec_delta_d + 0.5);
-            if (delta_u64 > 0) {
-                const uint64_t sum  = static_cast<uint64_t>(acc.pending.elec_ws) + delta_u64;
-                acc.pending.elec_ws = sum > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(sum);
-            }
+            elec_delta_u64 = static_cast<uint64_t>(elec_delta_d + 0.5);
+            if (elec_delta_u64 > 0)
+                acc.pending.elec_ws = wf_clamp_u32_add(acc.pending.elec_ws, elec_delta_u64);
         }
     }
 
-    if (in.defrost_known && in.defrost_on)
+    if (defrost_active) {
         acc.pending.defrost_s = checkup_add_u16(acc.pending.defrost_s, dt);
+        acc.open_defrost_heat_ws += delta_ws;
+        acc.open_defrost_elec_ws += elec_delta_u64;
+        acc.pending.defrost_heat_kj = wf_round_kj_i16(acc.open_defrost_heat_ws);
+        acc.pending.defrost_elec_kj = wf_round_kj_u16(acc.open_defrost_elec_ws);
+    } else if (is_standstill) {
+        acc.pending.idle_s = checkup_add_u16(acc.pending.idle_s, dt);
+        acc.open_idle_elec_ws += elec_delta_u64;
+        acc.pending.idle_elec_kj = wf_round_kj_u16(acc.open_idle_elec_ws);
+    } else if (in.valve_dhw_known && in.valve_dhw_on) {
+        acc.pending.dhw_s       = checkup_add_u16(acc.pending.dhw_s, dt);
+        acc.pending.dhw_heat_ws = wf_clamp_i32_add(acc.pending.dhw_heat_ws, delta_ws);
+        acc.pending.dhw_elec_ws = wf_clamp_u32_add(acc.pending.dhw_elec_ws, elec_delta_u64);
+    }
+
     if (!cov.is_modbus && in.buh_known && in.buh_on)
         acc.pending.buh_s = checkup_add_u16(acc.pending.buh_s, dt);
 
@@ -574,6 +733,81 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         acc.pending.outdoor_samples++;
         if (acc.pending.outdoor_samples == 1 || ot < acc.pending.outdoor_min_tenths)
             acc.pending.outdoor_min_tenths = ot;
+    }
+
+    // Stage B: Temperature-Lift Proxy & Dual Carnot Comparison Index on admitted heating/DHW
+    // running intervals with positive thermal production (dQ > 0) and fresh model-family source.
+    const LiftSourceKind lift_kind = energy_lift_source(cov);
+    if (lift_kind != LiftSourceKind::None && heat_active && !defrost_active && delta_ws > 0 &&
+        dt > 0) {
+        bool    src_ok     = false;
+        int32_t src_tenths = 0;
+        if (lift_kind == LiftSourceKind::Air) {
+            if (!in.lift_air_conflict && in.lift_air_known) {
+                src_ok     = true;
+                src_tenths = in.lift_air_tenths;
+            }
+        } else if (cov.has_brine_leaving_r6t) {
+            if (!in.lift_brine_r6t_conflict && in.lift_brine_r6t_known) {
+                src_ok     = true;
+                src_tenths = in.lift_brine_r6t_tenths;
+            }
+        } else if (cov.has_brine_inlet_21_6) {
+            if (!in.lift_brine_inlet_conflict && in.lift_brine_inlet_known) {
+                src_ok     = true;
+                src_tenths = in.lift_brine_inlet_tenths;
+            }
+        }
+        if (src_ok) {
+            const int64_t lwt_k_centi = static_cast<int64_t>(selected_lwt_tenths) * 10LL + 27315LL;
+            const int64_t src_k_centi = static_cast<int64_t>(src_tenths) * 10LL + 27315LL;
+            const int64_t sink_off_centi = 200LL; // +2.0 K
+            const int64_t src_off_centi =
+                (lift_kind == LiftSourceKind::Brine) ? -300LL : -500LL; // -3.0 K / -5.0 K
+            const int64_t lwt_hx_centi = lwt_k_centi + sink_off_centi;
+            const int64_t src_hx_centi = src_k_centi + src_off_centi;
+            if (lwt_k_centi > 20000LL && src_k_centi > 20000LL && lwt_k_centi > src_k_centi &&
+                lwt_hx_centi > src_hx_centi) {
+                acc.pending.lift_source_kind = static_cast<uint8_t>(lift_kind);
+                acc.pending.lift_s           = checkup_add_u16(acc.pending.lift_s, dt);
+                const int64_t lift_tenths =
+                    static_cast<int64_t>(selected_lwt_tenths) - static_cast<int64_t>(src_tenths);
+                acc.open_lift_tenths_s += lift_tenths * static_cast<int64_t>(dt);
+                acc.pending.lift_tenths_s = static_cast<int32_t>(
+                    std::clamp<int64_t>(acc.open_lift_tenths_s, INT32_MIN, INT32_MAX));
+
+                const uint64_t dq_ws    = static_cast<uint64_t>(delta_ws);
+                acc.open_carnot_heat_ws = (acc.open_carnot_heat_ws > UINT64_MAX - dq_ws)
+                                              ? UINT64_MAX
+                                              : acc.open_carnot_heat_ws + dq_ws;
+                auto add_carnot_mws     = [](uint64_t& acc_mws, uint64_t q_ws, int64_t num_centi,
+                                         int64_t den_centi) noexcept {
+                    const uint64_t unum      = static_cast<uint64_t>(num_centi);
+                    const uint64_t uden      = static_cast<uint64_t>(den_centi);
+                    uint64_t       delta_mws = 0;
+                    if (q_ws <= (UINT64_MAX - uden / 2ULL) / (1000ULL * unum)) {
+                        delta_mws = (q_ws * 1000ULL * unum + uden / 2ULL) / uden;
+                    } else {
+                        const double d =
+                            (static_cast<double>(q_ws) * 1000.0 * static_cast<double>(unum)) /
+                            static_cast<double>(uden);
+                        delta_mws = (std::isfinite(d) && d > 0.0)
+                                            ? (d >= static_cast<double>(UINT64_MAX)
+                                                   ? UINT64_MAX
+                                                   : static_cast<uint64_t>(d + 0.5))
+                                            : 0ULL;
+                    }
+                    acc_mws = (acc_mws > UINT64_MAX - delta_mws) ? UINT64_MAX : acc_mws + delta_mws;
+                };
+                add_carnot_mws(acc.open_carnot_raw_work_mws, dq_ws, lwt_k_centi - src_k_centi,
+                               lwt_k_centi);
+                add_carnot_mws(acc.open_carnot_hx_work_mws, dq_ws, lwt_hx_centi - src_hx_centi,
+                               lwt_hx_centi);
+                acc.pending.carnot_heat_kj     = wf_round_kj_u16(acc.open_carnot_heat_ws);
+                acc.pending.carnot_raw_work_kj = wf_round_mws_kj_u16(acc.open_carnot_raw_work_mws);
+                acc.pending.carnot_hx_work_kj  = wf_round_mws_kj_u16(acc.open_carnot_hx_work_mws);
+            }
+        }
     }
 }
 
@@ -656,6 +890,36 @@ struct WorkingFigureReport {
     double             outdoor_mean_c        = 0.0;
     double             outdoor_min_c         = 0.0;
     uint8_t            flags                 = 0;
+    // Stage A: Route Split & Standstill Honesty
+    uint32_t space_s          = 0;
+    double   space_heat_kwh   = 0.0;
+    double   space_elec_kwh   = 0.0;
+    bool     has_space_az     = false;
+    double   space_az         = 0.0;
+    uint32_t dhw_s            = 0;
+    double   dhw_heat_kwh     = 0.0;
+    double   dhw_elec_kwh     = 0.0;
+    bool     has_dhw_az       = false;
+    double   dhw_az           = 0.0;
+    double   defrost_heat_kwh = 0.0;
+    double   defrost_elec_kwh = 0.0;
+    uint32_t idle_s           = 0;
+    uint32_t idle_unknown_s   = 0;
+    bool     idle_elec_known  = false;
+    double   idle_elec_kwh    = 0.0;
+    // Stage B: Temperature-Lift Proxy & Dual Carnot Comparison Index
+    LiftSourceKind lift_source          = LiftSourceKind::None;
+    uint32_t       lift_observed_s      = 0;
+    uint8_t        lift_coverage_pct    = 0;
+    bool           has_lift_mean        = false;
+    double         lift_mean_k          = 0.0;
+    bool           has_carnot           = false;
+    double         sink_hx_offset_k     = 0.0;
+    double         source_hx_offset_k   = 0.0;
+    double         carnot_cop_raw       = 0.0;
+    double         carnot_cop_hx        = 0.0;
+    double         carnot_ratio_raw_pct = 0.0;
+    double         carnot_ratio_hx_pct  = 0.0;
 };
 
 inline uint32_t energy_span_s(const EnergyAccumulator& acc, int64_t carried_span_us,
@@ -694,27 +958,93 @@ working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
     r.is_compressor_only = (r.pel_kind == EnergyPelKind::X10aInv);
     r.neutral_band_pct   = 20;
 
-    int64_t  heat_ws_sum     = 0;
-    uint64_t elec_ws_sum     = 0;
-    int64_t  outdoor_sum     = 0;
-    uint32_t outdoor_samples = 0;
-    int16_t  outdoor_min     = INT16_MAX;
+    const LiftSourceKind expected_lift_kind = energy_lift_source(cov);
 
-    auto fold = [&](const EnergyBucket& b) {
+    int64_t  heat_ws_sum         = 0;
+    uint64_t elec_ws_sum         = 0;
+    int64_t  dhw_heat_ws_sum     = 0;
+    uint64_t dhw_elec_ws_sum     = 0;
+    int64_t  defrost_heat_ws_sum = 0;
+    uint64_t defrost_elec_ws_sum = 0;
+    uint64_t idle_elec_ws_sum    = 0;
+    int64_t  space_heat_ws_sum   = 0;
+    uint64_t space_elec_ws_sum   = 0;
+    int64_t  outdoor_sum         = 0;
+    uint32_t outdoor_samples     = 0;
+    int16_t  outdoor_min         = INT16_MAX;
+    int64_t  lift_tenths_s_sum   = 0;
+    uint64_t carnot_heat_mws     = 0;
+    uint64_t carnot_raw_mws      = 0;
+    uint64_t carnot_hx_mws       = 0;
+
+    auto fold = [&](const EnergyBucket& b, bool is_open) {
         heat_ws_sum += static_cast<int64_t>(b.heat_ws);
         elec_ws_sum += static_cast<uint64_t>(b.elec_ws);
         r.observed_s += b.observed_s;
         r.unpairable_s += b.unpairable_s;
         r.defrost_s += b.defrost_s;
+        r.dhw_s += b.dhw_s;
+        r.idle_s += b.idle_s;
+        r.idle_unknown_s += b.idle_unknown_s;
         r.buh_s += b.buh_s;
         r.bsh_excluded_s += b.bsh_excluded_s;
         r.cooling_excluded_s += b.cooling_excluded_s;
         r.flags = static_cast<uint8_t>(r.flags | b.flags);
+
+        const uint32_t b_other_s = static_cast<uint32_t>(b.dhw_s) +
+                                   static_cast<uint32_t>(b.defrost_s) +
+                                   static_cast<uint32_t>(b.idle_s);
+        const uint32_t b_space_s = b.observed_s > b_other_s ? (b.observed_s - b_other_s) : 0u;
+        r.space_s += b_space_s;
+
+        const int64_t  b_defrost_heat_ws = (is_open && acc.open_has_subhour)
+                                               ? acc.open_defrost_heat_ws
+                                               : static_cast<int64_t>(b.defrost_heat_kj) * 1000LL;
+        const uint64_t b_defrost_elec_ws = (is_open && acc.open_has_subhour)
+                                               ? acc.open_defrost_elec_ws
+                                               : static_cast<uint64_t>(b.defrost_elec_kj) * 1000ULL;
+        const uint64_t b_idle_elec_ws    = (is_open && acc.open_has_subhour)
+                                               ? acc.open_idle_elec_ws
+                                               : static_cast<uint64_t>(b.idle_elec_kj) * 1000ULL;
+
+        dhw_heat_ws_sum += static_cast<int64_t>(b.dhw_heat_ws);
+        dhw_elec_ws_sum += static_cast<uint64_t>(b.dhw_elec_ws);
+        defrost_heat_ws_sum += b_defrost_heat_ws;
+        defrost_elec_ws_sum += b_defrost_elec_ws;
+        idle_elec_ws_sum += b_idle_elec_ws;
+
+        if (b_space_s > 0) {
+            const int64_t b_space_heat_ws = static_cast<int64_t>(b.heat_ws) -
+                                            static_cast<int64_t>(b.dhw_heat_ws) - b_defrost_heat_ws;
+            space_heat_ws_sum += b_space_heat_ws;
+            const uint64_t non_space_elec_ws =
+                static_cast<uint64_t>(b.dhw_elec_ws) + b_defrost_elec_ws + b_idle_elec_ws;
+            if (static_cast<uint64_t>(b.elec_ws) > non_space_elec_ws)
+                space_elec_ws_sum += static_cast<uint64_t>(b.elec_ws) - non_space_elec_ws;
+        }
+
         if (b.outdoor_samples > 0) {
             outdoor_sum += static_cast<int64_t>(b.outdoor_sum_tenths);
             outdoor_samples += b.outdoor_samples;
             if (outdoor_min == INT16_MAX || b.outdoor_min_tenths < outdoor_min)
                 outdoor_min = b.outdoor_min_tenths;
+        }
+
+        if (expected_lift_kind != LiftSourceKind::None &&
+            b.lift_source_kind == static_cast<uint8_t>(expected_lift_kind) && b.lift_s > 0) {
+            r.lift_observed_s += b.lift_s;
+            lift_tenths_s_sum += (is_open && acc.open_has_subhour)
+                                     ? acc.open_lift_tenths_s
+                                     : static_cast<int64_t>(b.lift_tenths_s);
+            if (is_open && acc.open_has_subhour) {
+                carnot_heat_mws += acc.open_carnot_heat_ws * 1000ULL;
+                carnot_raw_mws += acc.open_carnot_raw_work_mws;
+                carnot_hx_mws += acc.open_carnot_hx_work_mws;
+            } else {
+                carnot_heat_mws += static_cast<uint64_t>(b.carnot_heat_kj) * 1000000ULL;
+                carnot_raw_mws += static_cast<uint64_t>(b.carnot_raw_work_kj) * 1000000ULL;
+                carnot_hx_mws += static_cast<uint64_t>(b.carnot_hx_work_kj) * 1000000ULL;
+            }
         }
     };
 
@@ -725,9 +1055,9 @@ working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
             const int64_t exp = slot_expiry_us[idx];
             if (exp < 0 || (exp > 0 && now_us >= 0 && now_us >= exp)) continue;
         }
-        fold(ring.buf[idx]);
+        fold(ring.buf[idx], false);
     }
-    fold(acc.pending);
+    fold(acc.pending, true);
     if (acc.ct_state == CtWireState::Unwired) r.flags |= ENERGY_F_CT_UNWIRED;
 
     r.coverage_pct = static_cast<uint8_t>(
@@ -736,11 +1066,22 @@ working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
     r.full_window =
         (r.span_s >= CHECKUP_WINDOW_S && r.observed_s >= WORKING_FIGURE_FULL_OBSERVED_S);
 
-    r.heat_kwh = static_cast<double>(heat_ws_sum) / 3600000.0;
-    r.elec_kwh = static_cast<double>(elec_ws_sum) / 3600000.0;
-    r.az       = (elec_ws_sum > 0 && heat_ws_sum > 0)
-                     ? (static_cast<double>(heat_ws_sum) / static_cast<double>(elec_ws_sum))
-                     : 0.0;
+    r.heat_kwh         = static_cast<double>(heat_ws_sum) / 3600000.0;
+    r.elec_kwh         = static_cast<double>(elec_ws_sum) / 3600000.0;
+    r.az               = (elec_ws_sum > 0 && heat_ws_sum > 0)
+                             ? (static_cast<double>(heat_ws_sum) / static_cast<double>(elec_ws_sum))
+                             : 0.0;
+    r.space_heat_kwh   = static_cast<double>(space_heat_ws_sum) / 3600000.0;
+    r.space_elec_kwh   = static_cast<double>(space_elec_ws_sum) / 3600000.0;
+    r.dhw_heat_kwh     = static_cast<double>(dhw_heat_ws_sum) / 3600000.0;
+    r.dhw_elec_kwh     = static_cast<double>(dhw_elec_ws_sum) / 3600000.0;
+    r.defrost_heat_kwh = static_cast<double>(defrost_heat_ws_sum) / 3600000.0;
+    r.defrost_elec_kwh = static_cast<double>(defrost_elec_ws_sum) / 3600000.0;
+    r.idle_elec_known =
+        r.supported &&
+        (r.pel_kind == EnergyPelKind::X10aCt || r.pel_kind == EnergyPelKind::Modbus) &&
+        r.idle_unknown_s == 0;
+    r.idle_elec_kwh = r.idle_elec_known ? (static_cast<double>(idle_elec_ws_sum) / 3600000.0) : 0.0;
 
     if (outdoor_samples > 0) {
         r.has_outdoor = true;
@@ -798,6 +1139,51 @@ working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
             r.state = WorkingFigureState::MoreExpensive;
         } else {
             r.state = WorkingFigureState::Similar;
+        }
+    }
+
+    const bool have_metrics = r.supported && r.state != WorkingFigureState::Collecting &&
+                              r.state != WorkingFigureState::Standby;
+    if (have_metrics && r.space_s > 0 && space_elec_ws_sum > 0 && space_heat_ws_sum > 0) {
+        r.has_space_az = true;
+        r.space_az =
+            static_cast<double>(space_heat_ws_sum) / static_cast<double>(space_elec_ws_sum);
+    }
+    if (have_metrics && r.dhw_s > 0 && dhw_elec_ws_sum > 0 && dhw_heat_ws_sum > 0) {
+        r.has_dhw_az = true;
+        r.dhw_az     = static_cast<double>(dhw_heat_ws_sum) / static_cast<double>(dhw_elec_ws_sum);
+    }
+
+    // Stage B evaluation
+    if (r.supported && expected_lift_kind != LiftSourceKind::None && r.lift_observed_s > 0) {
+        r.lift_source                = expected_lift_kind;
+        r.sink_hx_offset_k           = WORKING_FIGURE_SINK_HX_OFFSET_K;
+        r.source_hx_offset_k         = (expected_lift_kind == LiftSourceKind::Brine)
+                                           ? WORKING_FIGURE_BRINE_SOURCE_HX_OFFSET_K
+                                           : WORKING_FIGURE_AIR_SOURCE_HX_OFFSET_K;
+        const uint32_t active_prod_s = r.space_s + r.dhw_s;
+        if (active_prod_s > 0) {
+            r.lift_coverage_pct = static_cast<uint8_t>(std::min<uint64_t>(
+                100ULL,
+                (static_cast<uint64_t>(r.lift_observed_s) * 100ULL + (active_prod_s / 2ULL)) /
+                    static_cast<uint64_t>(active_prod_s)));
+        }
+        // 1 Wh = 3600 Ws = 3,600,000 mWs -> 1000 Wh = 3.6e9 mWs (1.0 kWh).
+        const uint64_t min_carnot_mws =
+            static_cast<uint64_t>(WORKING_FIGURE_MIN_HEAT_WH) * 3600000ULL;
+        if (have_metrics && r.az > 0.0 && r.lift_observed_s >= WORKING_FIGURE_MIN_OBSERVED_S &&
+            carnot_heat_mws >= min_carnot_mws && carnot_raw_mws > 0 && carnot_hx_mws > 0) {
+            r.has_lift_mean = true;
+            r.lift_mean_k =
+                (static_cast<double>(lift_tenths_s_sum) / static_cast<double>(r.lift_observed_s)) *
+                0.1;
+            r.has_carnot = true;
+            r.carnot_cop_raw =
+                static_cast<double>(carnot_heat_mws) / static_cast<double>(carnot_raw_mws);
+            r.carnot_cop_hx =
+                static_cast<double>(carnot_heat_mws) / static_cast<double>(carnot_hx_mws);
+            if (r.carnot_cop_raw > 0.0) r.carnot_ratio_raw_pct = (r.az / r.carnot_cop_raw) * 100.0;
+            if (r.carnot_cop_hx > 0.0) r.carnot_ratio_hx_pct = (r.az / r.carnot_cop_hx) * 100.0;
         }
     }
     return r;

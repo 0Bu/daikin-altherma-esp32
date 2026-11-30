@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 6aaf35e53be2dd99db5938c17e051326abd51bdd3eec6b5d703f5a99917e56fe -->
+<!-- user-docs-contract: 8cc9214a90dec5b4d76216eb05edcfaa46b2e881a8b141d314e687c22d79b28c -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -394,6 +394,21 @@ collected history.
 On **X10A**, electrical input comes either from X10A CT current sensors (`0x63/14–16`, `0.5 A` steps
 assuming `~230 V`, whole-unit scope) or, when unavailable or latched unwired, X10A inverter primary
 current (`0x21/0`, assuming `~230 V`, compressor-only scope gated by fresh compressor speed).
+When using inverter primary current (`x10a_inv`), standstill intervals with the compressor off do
+not fabricate `0 W` electrical energy or count toward observed coverage; they are tracked separately
+as unmeasured standstill time so standstill draw remains honestly unknown (`null`). Whole-unit CT
+clamps and HomeHub Modbus include standstill draw in the `idle` breakdown while keeping passive
+pump-only residual heat out of heat-pump thermal production.
+
+The expanded panel also splits 24-hour totals into **Space heating**, **Hot water (DHW)**,
+**Defrost** (including signed heat withdrawal from the water circuit), and **Standstill**, and —
+when the active model provides a fresh, unambiguous outdoor-air or geothermal brine temperature and
+at least 2 hours (`7200 s`) and `1.0 kWh` of positive heating/DHW production are observed — shows
+mean **temperature lift** ($\Delta T_{\text{lift}} = T_{\text{LWT}} - T_{\text{src}}$) beside two
+energy-weighted **Carnot comparison indices**: ideal (`0 K / 0 K`) and heat-exchanger adjusted
+(`+2 K` sink, `−5 K` air or `−3 K` brine source proxy). Carnot indices are physical lift
+references, not universal good/poor ratings.
+
 On **HomeHub (`EKRHH`) Modbus**, the firmware pairs plate-heat-exchanger leaving/return
 temperatures (`LWT PHE 40 − RWT 42`) and water flow (`49` `/100`) with Input `51` electrical power
 (whose measurement boundary and heater inclusion are left unspecified in Daikin's EKRHH guide),

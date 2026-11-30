@@ -1,4 +1,4 @@
-// translation-source: 0ece85e2d96a1c776c291690d38fdc906897d3a10d441a280a36f852f5e4575e
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -984,6 +984,21 @@ I18N.cs = localeValues([
   /* wf.src.x10a_inv */ "Invertor · jen kompresor",
   /* wf.foot.base */ "24 h vytápění a TUV · čistá voda · odhad.",
   /* wf.foot.gas */ "24 h vytápění a TUV · čistá voda · plyn 88 % kondenzační kotel bez paušálů · odhad.",
+  /* wf.routes.title */ "Rozdělení",
+  /* wf.route.space */ "Vytápění",
+  /* wf.route.dhw */ "Teplá voda",
+  /* wf.route.defrost */ "Odtávání",
+  /* wf.route.idle */ "Klidový stav",
+  /* wf.route.idle_unknown */ (d) => `${d} · neměřeno (inv.)`,
+  /* wf.route.idle_note */ "Snímač měniče neměří klidový odběr, čerpadlo ani elektrokotel při vypnutém kompresoru.",
+  /* wf.lift.title */ "Teplotní zdvih a Carnot",
+  /* wf.lift.air */ "Vzduch",
+  /* wf.lift.brine */ "Solanka",
+  /* wf.lift.mean */ "Průměrný zdvih",
+  /* wf.lift.carnot_raw */ "Ideální Carnot (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Carnot vým. (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Carnotův index je fyzikální srovnání teplotního zdvihu, nikoli univerzální hodnocení.",
   /* wf.gas.row */ "Porovnání s plynem",
   /* wf.gas.title */ "Tarify plynu",
   /* wf.not_configured */ "Bez tarifů",

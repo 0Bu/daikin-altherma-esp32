@@ -1,4 +1,4 @@
-// translation-source: 0ece85e2d96a1c776c291690d38fdc906897d3a10d441a280a36f852f5e4575e
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -984,6 +984,21 @@ I18N.zh = localeValues([
   /* wf.src.x10a_inv */ "变频 · 仅压缩机",
   /* wf.foot.base */ "24h 供暖与热水 · 纯水 · 估算。",
   /* wf.foot.gas */ "24h 供暖与热水 · 纯水 · 88% 冷凝燃气炉，不含固定费 · 估算。",
+  /* wf.routes.title */ "分项统计",
+  /* wf.route.space */ "供暖",
+  /* wf.route.dhw */ "生活热水",
+  /* wf.route.defrost */ "化霜",
+  /* wf.route.idle */ "待机",
+  /* wf.route.idle_unknown */ (d) => `${d} · 未计量（变频）`,
+  /* wf.route.idle_note */ "压缩机停机时，变频传感器无法测量待机、水泵或电加热功耗。",
+  /* wf.lift.title */ "温升与卡诺",
+  /* wf.lift.air */ "空气",
+  /* wf.lift.brine */ "地源盐水",
+  /* wf.lift.mean */ "平均温升",
+  /* wf.lift.carnot_raw */ "理想卡诺 (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `换热卡诺 (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "卡诺指数是基于温升的物理参考值，并非通用优劣评级。",
   /* wf.gas.row */ "燃气费用对比",
   /* wf.gas.title */ "燃气与电价",
   /* wf.not_configured */ "未设置费率",

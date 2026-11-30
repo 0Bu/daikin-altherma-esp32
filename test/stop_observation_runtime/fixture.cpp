@@ -418,8 +418,8 @@ void compatibility() {
             "core fingerprint refuses observation payload");
     require(HISTORY_JOURNAL_SOURCE_COUNT == 5 && HISTORY_JOURNAL_SLOT_BYTES == 256,
             "wire source count and physical slot unchanged");
-    require(sizeof(CheckupBucket) == 80 && sizeof(CheckupJournalPayload) == 160,
-            "core RAM and payload untouched");
+    require(sizeof(CheckupBucket) == 80 && sizeof(CheckupJournalPayload) == 192,
+            "core RAM and payload updated cleanly");
     auto             clean        = payload(bucket);
     auto             poisoned     = clean;
     constexpr size_t counter_tail = offsetof(StopContextCounters, saturated) + sizeof(bool);

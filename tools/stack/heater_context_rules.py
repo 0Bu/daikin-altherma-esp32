@@ -2,9 +2,9 @@
 """
 FINALIZED = True
 
-FINAL_ELF_SHA256 = '1615399401bee888898d2e08c3ca4cc502d7f8f882634c89dc91182d62c3de35'
+FINAL_ELF_SHA256 = '3a432794c164911f55c21afab3633ab355b933e56082d4f0857d90697ea3dc48'
 
-FINAL_MAP_SHA256 = '4ded6bd7bfd9946ff49b87dda23f0031eaf3ae88e60027da0dd87f7ff85d41b5'
+FINAL_MAP_SHA256 = '1a98725e97a775daeae87bfed74368ea002b50a3062aa5122717d6e6ef69a466'
 
 SCHEMA_CHAIN = ('heater_profile_layout',)
 
@@ -34,6 +34,7 @@ EXTRA_SOURCES = ('main/heater_context_store.cpp',
  'main/logic/heater_context_cohort.hpp',
  'main/logic/heater_context_payload.hpp',
  'main/logic/heater_independent_hour.hpp',
+ 'main/logic/working_figure_payload.hpp',
  'main/checkup.cpp',
  'main/checkup.hpp',
  'main/history.cpp',
@@ -51833,7 +51834,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                             'movi a11, 2',
                                             'l32r a8, <std::atomic<bool>::load(std::memory_order) const>',
                                             'callx8 a8'],
-                                           ['l32r a10, <daik::(anonymous namespace)::s_x10a+0x1068>',
+                                           ['l32r a10, <daik::(anonymous namespace)::s_x10a+0x10d0>',
                                             'movi a11, 5',
                                             'l32r a8, <std::atomic<bool>::load(std::memory_order) const>',
                                             'callx8 a8'],
@@ -51860,11 +51861,11 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
  'daik::checkup_record(daik::CachedValue const*, unsigned int, bool, bool, daik::logic::CheckupCoverage const&, unsigned long, unsigned long, bool, bool, long long)': [['s32i '
                                                                                                                                                                          'a6, '
                                                                                                                                                                          'a1, '
-                                                                                                                                                                         '0x1c4',
+                                                                                                                                                                         '0x1b4',
                                                                                                                                                                          's32i '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          'a1, '
-                                                                                                                                                                         '0x1dc',
+                                                                                                                                                                         '0x1cc',
                                                                                                                                                                          'l32r '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          '<std::atomic<bool>::load(std::memory_order) '
@@ -51877,7 +51878,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                                                                          'addi '
                                                                                                                                                                          'a10, '
                                                                                                                                                                          'a4, '
-                                                                                                                                                                         '32',
+                                                                                                                                                                         '16',
                                                                                                                                                                          'l32r '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          '<memset>',
@@ -51905,7 +51906,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                                                                          'l32i '
                                                                                                                                                                          'a10, '
                                                                                                                                                                          'a1, '
-                                                                                                                                                                         '0x1a8',
+                                                                                                                                                                         '0x198',
                                                                                                                                                                          'l32r '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          '<__floatsidf>',
@@ -51959,11 +51960,11 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                                                                         ['s16i '
                                                                                                                                                                          'a10, '
                                                                                                                                                                          'a5, '
-                                                                                                                                                                         '0x192',
+                                                                                                                                                                         '0x182',
                                                                                                                                                                          's16i '
                                                                                                                                                                          'a11, '
                                                                                                                                                                          'a5, '
-                                                                                                                                                                         '0x194',
+                                                                                                                                                                         '0x184',
                                                                                                                                                                          'l32r '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          '<esp_timer_get_time>',
@@ -52024,7 +52025,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                                                                          's32i '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          'a1, '
-                                                                                                                                                                         '0x1f0',
+                                                                                                                                                                         '0x1dc',
                                                                                                                                                                          'l32r '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          '<memcpy>',
@@ -52080,9 +52081,10 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                                                                         ['mov.n '
                                                                                                                                                                          'a11, '
                                                                                                                                                                          'a10',
-                                                                                                                                                                         'mov.n '
+                                                                                                                                                                         'l32r '
                                                                                                                                                                          'a10, '
-                                                                                                                                                                         'a3',
+                                                                                                                                                                         '<daik::(anonymous '
+                                                                                                                                                                         'namespace)::s_x10a+0x8a8>',
                                                                                                                                                                          'l32r '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          '<daik::logic::CheckupFaultTrace::observe_window(unsigned '
@@ -54658,9 +54660,9 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                             'l32r a8, <memchr>',
                                                                                             'callx8 a8']],
  'std::basic_string_view<char, std::char_traits<char> >::substr(unsigned int, unsigned int) const': [['l32r a11, '
-                                                                                                      '<_esp_libc_clock_array_end+0xc440>',
+                                                                                                      '<_esp_libc_clock_array_end+0xc46d>',
                                                                                                       'l32r a10, '
-                                                                                                      '<_esp_libc_clock_array_end+0xc45a>',
+                                                                                                      '<_esp_libc_clock_array_end+0xc487>',
                                                                                                       'l32r a8, '
                                                                                                       '<std::__throw_out_of_range_fmt(char '
                                                                                                       'const*, ...)>',
@@ -55823,21 +55825,28 @@ CALLBACK_REFERENCES = {'daik::(anonymous namespace)::flash_read_heater_context(u
                                                                                                  'daik::detail::HydronicJsonWriter::key(char const*, char const*, char const*)': 9,
                                                                                                  'daik::detail::HydronicJsonWriter::range(char const*, char const*, char const*, daik::logic::HydronicRange const&, unsigned long long, bool)': 4,
                                                                                                  'daik::detail::append_hydronic_agreement_json_impl<daik::CheckupHydronicReport>(daik::detail::JsonOutput&, daik::CheckupHydronicReport const&)::{lambda(char const*, bool, unsigned long long, unsigned long long, unsigned long long, daik::logic::HydronicRange const&)\x231}::operator()(char const*, bool, unsigned long long, unsigned long long, unsigned long long, daik::logic::HydronicRange const&) const': 2,
+                                                                                                 'daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)': 2,
                                                                                                  'daik::logic::detail::append_heater_context_json_impl(daik::detail::JsonOutput&, daik::logic::HeaterContextPayloadFields const&, bool, int)': 12,
                                                                                                  'daik::logic::detail::append_heater_context_json_impl(daik::detail::JsonOutput&, daik::logic::HeaterContextPayloadFields const&, bool, int)::{lambda(bool, bool)\x233}::operator()(bool, bool) const': 1,
                                                                                                  'daik::logic::detail::append_heater_context_json_impl(daik::detail::JsonOutput&, daik::logic::HeaterContextPayloadFields const&, bool, int)::{lambda(char const*, char const*)\x231}::operator()(char const*, char const*) const': 6,
                                                                                                  'daik::logic::detail::append_heater_context_json_impl(daik::detail::JsonOutput&, daik::logic::HeaterContextPayloadFields const&, bool, int)::{lambda(unsigned long, bool)\x232}::operator()(unsigned long, bool) const': 1,
+                                                                                                 'daik::logic::detail::wf_emit_bool(daik::detail::JsonOutput&, char const*, bool)': 2,
+                                                                                                 'daik::logic::detail::wf_emit_g6(daik::detail::JsonOutput&, char const*, bool, double)': 2,
+                                                                                                 'daik::logic::detail::wf_emit_quoted(daik::detail::JsonOutput&, char const*, std::basic_string_view<char, std::char_traits<char> >)': 5,
+                                                                                                 'daik::logic::detail::wf_emit_u64(daik::detail::JsonOutput&, char const*, unsigned long long)': 2,
                                                                                                  'void daik::detail::append_hydronic_agreement_json_impl<daik::CheckupHydronicReport>(daik::detail::JsonOutput&, daik::CheckupHydronicReport const&)': 5,
                                                                                                  'void daik::detail::append_hydronic_json_impl<daik::CheckupHydronicReport>(daik::detail::JsonOutput&, daik::CheckupHydronicReport const&, bool)': 8,
                                                                                                  'void daik::hydronic_json_decimal<daik::detail::JsonOutput>(daik::detail::JsonOutput&, long long, unsigned long long, bool)': 2,
                                                                                                  'void daik::hydronic_json_seconds<daik::detail::JsonOutput>(daik::detail::JsonOutput&, unsigned long long, bool)': 2,
-                                                                                                 'void daik::hydronic_json_unsigned<daik::detail::JsonOutput>(daik::detail::JsonOutput&, unsigned long long, bool)': 1},
+                                                                                                 'void daik::hydronic_json_unsigned<daik::detail::JsonOutput>(daik::detail::JsonOutput&, unsigned long long, bool)': 1,
+                                                                                                 'void daik::logic::append_working_figure_object_fields<daik::detail::JsonOutput, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, bool, double)\x231}, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, unsigned long long)\x232}, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, bool)\x233}, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, std::basic_string_view<char, std::char_traits<char> >)\x234}>(daik::detail::JsonOutput&, daik::logic::WorkingFigureReport const&, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, bool, double)\x231}&&, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, unsigned long long)\x232}&&, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, bool)\x233}&&, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, std::basic_string_view<char, std::char_traits<char> >)\x234}&&)': 6},
  'daik::detail::json_output<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&)::{lambda(void*, std::basic_string_view<char, std::char_traits<char> >)\x231}::_FUN(void*, std::basic_string_view<char, std::char_traits<char> >)': {'void daik::append_heating_minimum<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::CheckupHydronicReport const&, bool, bool)': 1,
                                                                                                                                                                                                                                                                                              'void daik::append_hydronic_agreement_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>, daik::CheckupHydronicReport>(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::CheckupHydronicReport const&)': 1,
                                                                                                                                                                                                                                                                                              'void daik::append_hydronic_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>, daik::CheckupHydronicReport>(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::CheckupHydronicReport const&, bool)': 1,
                                                                                                                                                                                                                                                                                              'void daik::append_hydronic_status<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool)': 1,
                                                                                                                                                                                                                                                                                              'void daik::logic::append_heater_context_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::logic::HeaterContextPayloadFields const&, bool, int)': 1},
- 'daik::detail::json_output<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&)::{lambda(void*, std::basic_string_view<char, std::char_traits<char> >)\x231}::_FUN(void*, std::basic_string_view<char, std::char_traits<char> >)': {'void daik::append_hydronic_json<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, daik::CheckupHydronicReport>(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&, daik::CheckupHydronicReport const&, bool)': 1,
+ 'daik::detail::json_output<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&)::{lambda(void*, std::basic_string_view<char, std::char_traits<char> >)\x231}::_FUN(void*, std::basic_string_view<char, std::char_traits<char> >)': {'daik::publish_working_figure(daik::Config const&)': 2,
+                                                                                                                                                                                                                                                                                                                                                 'void daik::append_hydronic_json<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, daik::CheckupHydronicReport>(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&, daik::CheckupHydronicReport const&, bool)': 1,
                                                                                                                                                                                                                                                                                                                                                  'void daik::logic::append_heater_context_json<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&, daik::logic::HeaterContextPayloadFields const&, bool, int)': 1},
  'daik::heater_context_bind(unsigned long, unsigned long, unsigned long, unsigned long, unsigned short, unsigned char, bool)': {'daik::(anonymous namespace)::bind_heater_locked(daik::logic::heater_context_input::Layout const&, unsigned long, bool, bool)': 1},
  'daik::heater_context_expire()': {'daik::checkup_heater_context_expire()': 1},
@@ -55868,16 +55877,16 @@ CALLBACK_REFERENCES = {'daik::(anonymous namespace)::flash_read_heater_context(u
  'daik::heater_context_set_enabled(bool)': {'daik::checkup_set_diagnostics(bool, unsigned long)': 1},
  'daik::heater_context_start(bool, unsigned long)': {'daik::checkup_start(bool, unsigned long)': 1}}
 
-SOURCE_DIGESTS = {'main/checkup.cpp': 'e3b3b0c6a96fb6c4a6ab2231702ea21d842d3aef372d807c17e97d039004a95c',
+SOURCE_DIGESTS = {'main/checkup.cpp': 'ade5c885ddd3bde1e615b6afc44599fc2eceb8c294342477c7996f18bb7dd123',
  'main/checkup.hpp': 'fe82a1260f657b69c08b4c2a9b96a50ad5fb17c5d16d7a37950e580eea07f67b',
  'main/heater_context_store.cpp': 'c24f9efcd275fb858bf953494c6dabf16182c55dae30acd8c73ae4bd836eb1d6',
  'main/heater_context_store.hpp': '7dec3f17fadc3aca2964bff60d201fc9e14412e0b5be34e92f7c67da3b9d62fb',
- 'main/history.cpp': 'b7f2519db49bb419c8479858333f619bffa7fabb7737551e83a7b2012bdf3116',
+ 'main/history.cpp': '6e838e98bdd518ded7e2ccacca5af3a5b355855ba0fdc68106b524b3ffbee655',
  'main/history.hpp': 'a6c05a8b70ee1321ea20eff0cfd6b9ce634b8545cd794a2fc5a56286f518c181',
  'main/hp_poll.cpp': '808d21daf039bb55554955d45377e5a0be7509a3a0b08335002e07329103a633',
  'main/http_chunks.hpp': 'a9f2edd8067bf3764eabf6a92558fcdf8114f1d57de79d53b239f88d0eaf3b35',
  'main/http_config.cpp': 'c1c53984eb146ef5c1923c07d53a36da63c96f3bf215d2917972d3f82ebd3514',
- 'main/http_status.cpp': '5b21b6944216edb5f0beaee3bbcd01ff833c3cd496bdf21566ed0bc436338bc2',
+ 'main/http_status.cpp': '78d0ffc2c2221239cdf0e23017609e2ee6ea86193a57358bfcece1c9e01d91b8',
  'main/logic/chunk_sink.hpp': 'd6a9ad61d443ddd95c948177c7a0fd7522f463dd09876e0bc28b4d960e90568f',
  'main/logic/heartbeat.hpp': '97754bc8a363a9002fd3995ab4ba5cb3eff8ddce15392e94ac9f62a9e74403d4',
  'main/logic/heater_context.hpp': '7291eb5ac0cbb2235260b497a0c4574938691da1e17e24c7067d24387b6e1646',
@@ -55889,7 +55898,8 @@ SOURCE_DIGESTS = {'main/checkup.cpp': 'e3b3b0c6a96fb6c4a6ab2231702ea21d842d3aef3
  'main/logic/history_persist.hpp': 'bdb6b8030ce143faafc940638b8dd3a293a22c4026e3cca942334848e3760999',
  'main/logic/json_integer.hpp': '3d4a90cc5be1c04650f8aa1202a58e3cc41903c779a371bccdc8a55c7acd218a',
  'main/logic/json_output.hpp': '731118084215007efa34a97490df6dededb21817b93234276165a0a01589cf84',
- 'main/mqtt_ha.cpp': '91308618f4ca8e2c1f782a842319a2891ee65325acc07c99ee4c2baa403b22aa',
+ 'main/logic/working_figure_payload.hpp': '03a296247d280331e055bebbddc68c9e1916ce45278831d4a2304d1b8b79f150',
+ 'main/mqtt_ha.cpp': '77e17dc7f21e42c9e6961970a7a3a9d30345a5a7a4c5f9df4ae976976953d2ee',
  'main/net.cpp': 'dc2d9f88bb80e1c64dff55ac401c5342e209ce14f7b67aa86e73ded11c76ddd2',
  'main/rtos_guard.hpp': '53a064d451e42c43f2b883e113db9cc7877b1f1f4814a4431af8b102ee63d5d7'}
 
@@ -55950,7 +55960,13 @@ CALLERS = {'JsonOutput': {'main/logic/heater_context_payload.hpp:append_heater_c
                 'main/logic/hydronic_payload.hpp:<declaration>': 1,
                 'main/logic/hydronic_payload.hpp:append_hydronic_agreement_json_impl': 1,
                 'main/logic/hydronic_payload.hpp:append_hydronic_json_impl': 1,
-                'main/logic/json_output.hpp:<declaration>': 2},
+                'main/logic/json_output.hpp:<declaration>': 2,
+                'main/logic/working_figure_payload.hpp:append_working_figure_mqtt_json': 5,
+                'main/logic/working_figure_payload.hpp:wf_emit_bool': 1,
+                'main/logic/working_figure_payload.hpp:wf_emit_g6': 1,
+                'main/logic/working_figure_payload.hpp:wf_emit_quoted': 1,
+                'main/logic/working_figure_payload.hpp:wf_emit_raw': 1,
+                'main/logic/working_figure_payload.hpp:wf_emit_u64': 1},
  'append_heater_context_json': {'main/http_status.cpp:append_heater_context_status': 1,
                                 'main/logic/heater_context_payload.hpp:<definition>': 1,
                                 'main/mqtt_ha.cpp:publish_heater_context': 1},
@@ -56062,7 +56078,8 @@ CALLERS = {'JsonOutput': {'main/logic/heater_context_payload.hpp:append_heater_c
                  'main/logic/heater_context_payload.hpp:append_heater_context_json': 1,
                  'main/logic/hydronic_payload.hpp:append_hydronic_agreement_json': 1,
                  'main/logic/hydronic_payload.hpp:append_hydronic_json': 1,
-                 'main/logic/json_output.hpp:<definition>': 1},
+                 'main/logic/json_output.hpp:<definition>': 1,
+                 'main/mqtt_ha.cpp:publish_working_figure': 2},
  'publish_heater_context': {'main/mqtt_ha.cpp:<definition>': 1, 'main/mqtt_ha.cpp:mqtt_task': 1},
  'record_heater_locked': {'main/checkup.cpp:<definition>': 1, 'main/checkup.cpp:checkup_record': 1},
  's_cells': {'main/heater_context_store.cpp:<declaration>': 2,

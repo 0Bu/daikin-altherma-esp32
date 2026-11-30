@@ -1,4 +1,4 @@
-// translation-source: 0ece85e2d96a1c776c291690d38fdc906897d3a10d441a280a36f852f5e4575e
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -984,6 +984,21 @@ I18N.de = localeValues([
   /* wf.src.x10a_inv */ "Inverter · nur Verdichter",
   /* wf.foot.base */ "24 h Heizen & Warmwasser · Reinwasser · Schätzwert.",
   /* wf.foot.gas */ "24 h Heizen & Warmwasser · Reinwasser · Gas 88 % Brennwert ohne Grundgebühren · Schätzwert.",
+  /* wf.routes.title */ "Aufschlüsselung",
+  /* wf.route.space */ "Raumheizung",
+  /* wf.route.dhw */ "Warmwasser",
+  /* wf.route.defrost */ "Abtauen",
+  /* wf.route.idle */ "Stillstand",
+  /* wf.route.idle_unknown */ (d) => `${d} · ungemessen (Inv.)`,
+  /* wf.route.idle_note */ "Der Inverter-Sensor misst Standby-, Pumpen- und Heizstableistung bei stehendem Verdichter nicht.",
+  /* wf.lift.title */ "Temperaturhub & Carnot",
+  /* wf.lift.air */ "Luft",
+  /* wf.lift.brine */ "Sole",
+  /* wf.lift.mean */ "Mittlerer Hub",
+  /* wf.lift.carnot_raw */ "Idealer Carnot (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `WT-Carnot (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "Der Carnot-Index ist ein physikalischer Temperaturhub-Vergleich, keine pauschale Güteklasse.",
   /* wf.gas.row */ "Gasvergleich",
   /* wf.gas.title */ "Gastarife",
   /* wf.not_configured */ "Keine Tarife",

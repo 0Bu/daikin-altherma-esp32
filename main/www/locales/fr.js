@@ -1,4 +1,4 @@
-// translation-source: 0ece85e2d96a1c776c291690d38fdc906897d3a10d441a280a36f852f5e4575e
+// translation-source: d9087759fc5f7f028bdf9477a0069a37fe6a49e11d5d7265b238d50e0d8249f8
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -984,6 +984,21 @@ I18N.fr = localeValues([
   /* wf.src.x10a_inv */ "Onduleur · comp. seul",
   /* wf.foot.base */ "24 h chauffage & ECS · eau pure · estimation.",
   /* wf.foot.gas */ "24 h chauffage & ECS · eau pure · chaudière gaz condensation 88 %, hors abonnements · estimation.",
+  /* wf.routes.title */ "Répartition",
+  /* wf.route.space */ "Chauffage",
+  /* wf.route.dhw */ "Eau chaude",
+  /* wf.route.defrost */ "Dégivrage",
+  /* wf.route.idle */ "Arrêt",
+  /* wf.route.idle_unknown */ (d) => `${d} · non mesuré (inv.)`,
+  /* wf.route.idle_note */ "Le capteur onduleur ne mesure ni la veille, ni la pompe ni les appoints lorsque le compresseur est arrêté.",
+  /* wf.lift.title */ "Écart T° & Carnot",
+  /* wf.lift.air */ "Air",
+  /* wf.lift.brine */ "Saumure",
+  /* wf.lift.mean */ "Écart moyen",
+  /* wf.lift.carnot_raw */ "Carnot idéal (0 K / 0 K)",
+  /* wf.lift.carnot_hx */ (s, r) => `Carnot Éch. (${s} / ${r})`,
+  /* wf.lift.ratio */ (cop, pct) => `${cop} · ${pct}%`,
+  /* wf.foot.carnot */ "L’indice de Carnot est une référence physique d’écart thermique, pas une note universelle.",
   /* wf.gas.row */ "Comparaison gaz",
   /* wf.gas.title */ "Tarifs gaz",
   /* wf.not_configured */ "Aucun tarif",
