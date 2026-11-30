@@ -3,11 +3,22 @@
 #include "logic/dhw_loss_trace.hpp"
 #include "logic/history_persist.hpp"
 
+#ifdef __OPTIMIZE__
+#define DAIK_OPT_INLINE [[gnu::always_inline]]
+#else
+#define DAIK_OPT_INLINE
+#endif
+
 namespace daik::logic {
 
 constexpr uint32_t dhw_loss_trace_schema(bool is_modbus, bool barrier) {
     if (is_modbus) return barrier ? 0x32524d44u : 0x32544d44u; // DMR2 / DMT2
     return barrier ? 0x32525844u : 0x32545844u;                // DXR2 / DXT2
+}
+
+constexpr uint32_t dhw_loss_trace_schema_v1(bool is_modbus, bool barrier) {
+    if (is_modbus) return barrier ? 0x31524d44u : 0x31544d44u; // DMR1 / DMT1
+    return barrier ? 0x31525844u : 0x31545844u;                // DXR1 / DXT1
 }
 
 struct DhwLossTracePage {
@@ -25,12 +36,30 @@ static_assert(sizeof(DhwLossTracePage) == 172 &&
               sizeof(DhwLossTracePage) <= HISTORY_JOURNAL_PAYLOAD_BYTES &&
               sizeof(DhwLossTracePage) % sizeof(HistorySample) == 0);
 
-inline bool dhw_loss_trace_header_matches(const HistoryJournalHeader& h, bool is_modbus) {
+DAIK_OPT_INLINE inline bool dhw_loss_trace_header_matches_schemas(const HistoryJournalHeader& h,
+                                                                  uint32_t data_schema,
+                                                                  uint32_t barrier_schema) {
     return h.source == static_cast<uint8_t>(HistoryJournalSource::Checkup) &&
-           (h.catalog_fp == dhw_loss_trace_schema(is_modbus, false) ||
-            h.catalog_fp == dhw_loss_trace_schema(is_modbus, true)) &&
+           (h.catalog_fp == data_schema || h.catalog_fp == barrier_schema) &&
            history_journal_header_matches(h, h.catalog_fp,
                                           sizeof(DhwLossTracePage) / sizeof(HistorySample), 3600);
+}
+
+inline bool dhw_loss_trace_header_matches(const HistoryJournalHeader& h, bool is_modbus) {
+    return dhw_loss_trace_header_matches_schemas(h, dhw_loss_trace_schema(is_modbus, false),
+                                                 dhw_loss_trace_schema(is_modbus, true));
+}
+
+DAIK_OPT_INLINE inline bool dhw_loss_trace_header_matches_v1(const HistoryJournalHeader& h,
+                                                             bool is_modbus) {
+    return dhw_loss_trace_header_matches_schemas(h, dhw_loss_trace_schema_v1(is_modbus, false),
+                                                 dhw_loss_trace_schema_v1(is_modbus, true));
+}
+
+DAIK_OPT_INLINE inline bool dhw_loss_trace_header_matches_any(const HistoryJournalHeader& h,
+                                                              bool is_modbus) {
+    return dhw_loss_trace_header_matches(h, is_modbus) ||
+           dhw_loss_trace_header_matches_v1(h, is_modbus);
 }
 
 inline bool dhw_loss_trace_pack(uint8_t (&bytes)[6], const DhwLossTraceWindow& w,
@@ -96,6 +125,23 @@ inline bool dhw_loss_trace_page_valid(const DhwLossTracePage& page, bool barrier
     return true;
 }
 
+DAIK_OPT_INLINE inline bool dhw_loss_trace_page_valid_v1(const DhwLossTracePage& page,
+                                                         bool                    barrier) {
+    if (!dhw_loss_trace_page_valid(page, barrier)) return false;
+    if (!barrier) {
+        for (size_t i = 0; i < page.count; ++i) {
+            if ((page.records[i][5] & 0xc0u) != 0) return false;
+        }
+    }
+    return true;
+}
+
+DAIK_OPT_INLINE inline bool dhw_loss_trace_page_future_or_expired(const DhwLossTracePage& page,
+                                                                  uint32_t now_s, uint32_t unix_s) {
+    return unix_s < now_s || page.unix_s > unix_s - now_s ||
+           (unix_s - page.unix_s) >= DHW_LOSS_TRACE_WINDOW_S;
+}
+
 inline bool dhw_loss_trace_restore(DhwLossTrace& trace, const DhwLossTracePage& page,
                                    uint32_t now_s, uint32_t unix_s) {
     constexpr uint32_t offset = DHW_LOSS_TRACE_RESTORE_OFFSET_S;
@@ -118,3 +164,5 @@ inline bool dhw_loss_trace_restore(DhwLossTrace& trace, const DhwLossTracePage& 
 }
 
 } // namespace daik::logic
+
+#undef DAIK_OPT_INLINE

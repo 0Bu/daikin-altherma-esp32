@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: c13a5c8942fc28c75e80bf826ea21434968b3604b18d58ed0d3e3147d35a2a59 -->
+<!-- user-docs-contract: 6d4efb978649db76a71b97bbd3cfc87a72a0f8770eeac285a3835daeaa405421 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -178,11 +178,11 @@ observed activity in five-minute blocks. Below the chart, rows show observed sta
 of compressor running time spent defrosting while both states were readable, followed by status
 interpretation and **Normal** context. A dash marks a missing value when the other is available.
 
-The API can report the last start observed this boot,
-including the heating or hot-water route and outdoor air temperature when qualified. This detail
-expires after 24 hours. Pausing diagnostics (`Off`) clears the start transition across the pause.
-When a factory reset starts forgetting history, the board hides the detail for the rest of that
-boot, including if erasure fails.
+The API can report the last start observed within the last 24 hours (including compatible saved
+records restored after a restart), including the heating or hot-water route and outdoor air
+temperature when qualified. This detail expires after 24 hours. Pausing diagnostics (`Off`) clears
+the start transition across the pause. When a factory reset starts forgetting history, the board
+hides the detail for the rest of that boot, including if erasure fails.
 
 **Meaning:** The displayed count includes all observed starts. A start qualifies for the assessment
 when the compressor state is readable immediately before and at the start. The project rule
@@ -238,7 +238,8 @@ windows containing the minimum. Select a shaded area or the legend to see the wi
 Select the legend again to close the explanation. Reopening it shows the next window. The legend also
 reaches windows inside gaps when the source has a visible reading elsewhere on the chart.
 The summary below the chart can show the minimum even
-if older X10A records lack a time. Modbus observations accumulate again after a restart.
+if older X10A records lack a time. Both X10A and compatible HomeHub Modbus minimum records can
+restore across a restart.
 
 With X10A active for Plant diagnostics, the row also shows water-temperature agreement
 during settled pump-only circulation. It reports 24-hour ranges, qualified duration, episode

@@ -2682,6 +2682,29 @@
       },
       "test_source_sha256": "5c312a26536580a7e267b58697fa847c34a632d8a006442e436bc3cb86170083",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the identical measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "24h diagnostic restart/OTA persistence across working_figure CT-unwired seeding, DHW v1/v2 trace migration and TryOlder bounded restore, Modbus heating flow MHF1/MHR1 page persistence, and defrost start context DFS1/DFR1 page persistence: all changed branch ratios stay 100% or increase across Clang 17, GCC 13, and GCC 15.",
+      "sources": {
+        "main/logic/defrost_start.hpp": "46ea805ca0f23199315bcf77c74ace195fcbd701efd9b719be6268f24dd64aa6",
+        "main/logic/defrost_start_persist.hpp": "2c0321fc6e751649005ec1cf0febbeff87ce4aaf00f5f65defbadac3ae31e5b7",
+        "main/logic/dhw_loss_persist.hpp": "6d1acb2bcf68405c0cfe8cb06d14a0aa8f70f8b44b5f0e7ed052b6d06e4e7601",
+        "main/logic/modbus_heating_flow.hpp": "cbefa947cb0b5a2916dbf3c17be13789ffffa30a831445fe706cdcf429c77499",
+        "main/logic/modbus_heating_persist.hpp": "6ba1f3c2e130243760d62887b058de69cba26264a2c65d2ea0227719af30022b",
+        "main/logic/working_figure.hpp": "9ecbb83b26632309589cab0f928424b82447b2c61dd2f04d43849c2e8d890e37"
+      },
+      "test_source_sha256": "f9b7b53d32c9765d15f87ff080534d81a697db31aab1abc14cd4c56fe532a231",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2780,8 +2803,12 @@
         "taken": 50
       },
       "main/logic/defrost_start.hpp": {
-        "outcomes": 28,
-        "taken": 28
+        "outcomes": 70,
+        "taken": 70
+      },
+      "main/logic/defrost_start_persist.hpp": {
+        "outcomes": 50,
+        "taken": 41
       },
       "main/logic/detect.hpp": {
         "outcomes": 149,
@@ -2796,8 +2823,8 @@
         "taken": 29
       },
       "main/logic/dhw_loss_persist.hpp": {
-        "outcomes": 90,
-        "taken": 78
+        "outcomes": 106,
+        "taken": 94
       },
       "main/logic/dhw_loss_trace.hpp": {
         "outcomes": 103,
@@ -2992,8 +3019,12 @@
         "taken": 14
       },
       "main/logic/modbus_heating_flow.hpp": {
-        "outcomes": 64,
-        "taken": 49
+        "outcomes": 116,
+        "taken": 99
+      },
+      "main/logic/modbus_heating_persist.hpp": {
+        "outcomes": 48,
+        "taken": 46
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 86,
@@ -3184,8 +3215,8 @@
         "taken": 10
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 775,
-        "taken": 653
+        "outcomes": 837,
+        "taken": 715
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 22,
@@ -3290,8 +3321,12 @@
         "taken": 56
       },
       "main/logic/defrost_start.hpp": {
-        "outcomes": 48,
-        "taken": 48
+        "outcomes": 94,
+        "taken": 94
+      },
+      "main/logic/defrost_start_persist.hpp": {
+        "outcomes": 58,
+        "taken": 49
       },
       "main/logic/detect.hpp": {
         "outcomes": 177,
@@ -3306,8 +3341,8 @@
         "taken": 31
       },
       "main/logic/dhw_loss_persist.hpp": {
-        "outcomes": 106,
-        "taken": 91
+        "outcomes": 130,
+        "taken": 115
       },
       "main/logic/dhw_loss_trace.hpp": {
         "outcomes": 104,
@@ -3502,8 +3537,12 @@
         "taken": 27
       },
       "main/logic/modbus_heating_flow.hpp": {
-        "outcomes": 72,
-        "taken": 56
+        "outcomes": 150,
+        "taken": 127
+      },
+      "main/logic/modbus_heating_persist.hpp": {
+        "outcomes": 50,
+        "taken": 48
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 104,
@@ -3694,8 +3733,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 755,
-        "taken": 656
+        "outcomes": 825,
+        "taken": 723
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 82,
@@ -3800,8 +3839,12 @@
         "taken": 56
       },
       "main/logic/defrost_start.hpp": {
-        "outcomes": 48,
-        "taken": 48
+        "outcomes": 94,
+        "taken": 94
+      },
+      "main/logic/defrost_start_persist.hpp": {
+        "outcomes": 58,
+        "taken": 49
       },
       "main/logic/detect.hpp": {
         "outcomes": 177,
@@ -3816,8 +3859,8 @@
         "taken": 31
       },
       "main/logic/dhw_loss_persist.hpp": {
-        "outcomes": 106,
-        "taken": 91
+        "outcomes": 130,
+        "taken": 115
       },
       "main/logic/dhw_loss_trace.hpp": {
         "outcomes": 104,
@@ -4012,8 +4055,12 @@
         "taken": 27
       },
       "main/logic/modbus_heating_flow.hpp": {
-        "outcomes": 72,
-        "taken": 56
+        "outcomes": 150,
+        "taken": 127
+      },
+      "main/logic/modbus_heating_persist.hpp": {
+        "outcomes": 50,
+        "taken": 48
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 104,
@@ -4204,8 +4251,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 755,
-        "taken": 656
+        "outcomes": 825,
+        "taken": 723
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 82,
@@ -4310,8 +4357,12 @@
         "taken": 56
       },
       "main/logic/defrost_start.hpp": {
-        "outcomes": 48,
-        "taken": 48
+        "outcomes": 94,
+        "taken": 94
+      },
+      "main/logic/defrost_start_persist.hpp": {
+        "outcomes": 58,
+        "taken": 49
       },
       "main/logic/detect.hpp": {
         "outcomes": 177,
@@ -4326,8 +4377,8 @@
         "taken": 31
       },
       "main/logic/dhw_loss_persist.hpp": {
-        "outcomes": 106,
-        "taken": 91
+        "outcomes": 130,
+        "taken": 115
       },
       "main/logic/dhw_loss_trace.hpp": {
         "outcomes": 104,
@@ -4522,8 +4573,12 @@
         "taken": 27
       },
       "main/logic/modbus_heating_flow.hpp": {
-        "outcomes": 72,
-        "taken": 56
+        "outcomes": 150,
+        "taken": 127
+      },
+      "main/logic/modbus_heating_persist.hpp": {
+        "outcomes": 50,
+        "taken": 48
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 104,
@@ -4714,8 +4769,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 755,
-        "taken": 656
+        "outcomes": 825,
+        "taken": 723
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 82,

@@ -23,6 +23,7 @@
 #include "logic/cycling_persist.hpp"
 #include "logic/cycling_run_context.hpp"
 #include "logic/cycling_run_persist.hpp"
+#include "logic/defrost_start_persist.hpp"
 #include "logic/dhw_loss_persist.hpp"
 #include "logic/fault_persist.hpp"
 #include "logic/fault_trace.hpp"
@@ -55,6 +56,24 @@ CheckupFlashRestoreResult checkup_dhw_trace_restore(const logic::DhwLossTracePag
                                                     TickType_t                     wait_ticks,
                                                     DiagnosticsSource              source);
 void                      checkup_dhw_trace_forget();
+
+bool checkup_modbus_heating_checkpoint(logic::ModbusHeatingFlowPage& page, uint32_t& token,
+                                       TickType_t wait_ticks, bool periodic_due, bool shutdown);
+bool checkup_modbus_heating_reset_pending();
+void checkup_modbus_heating_checkpoint_appended(uint32_t reset_token);
+bool checkup_modbus_heating_restore_ready();
+CheckupFlashRestoreResult checkup_modbus_heating_restore(const logic::ModbusHeatingFlowPage& page,
+                                                         TickType_t wait_ticks);
+void                      checkup_modbus_heating_forget();
+
+bool checkup_defrost_start_checkpoint(logic::DefrostStartPage& page, uint32_t& token,
+                                      TickType_t wait_ticks, bool force_due);
+bool checkup_defrost_start_reset_pending();
+void checkup_defrost_start_checkpoint_appended(uint32_t reset_token);
+bool checkup_defrost_start_restore_ready();
+CheckupFlashRestoreResult checkup_defrost_start_restore(const logic::DefrostStartPage& page,
+                                                        TickType_t                     wait_ticks);
+void                      checkup_defrost_start_forget();
 
 bool checkup_cycling_checkpoint(logic::CheckupCyclingTrace&  trace,
                                 logic::CyclingTraceIdentity& identity, uint32_t& reset_token,

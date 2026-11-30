@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: eb6376be0de0ab2bd85e40e0360d4b039d3da3c093f742ea37422d31b3779633 -->
+<!-- diagnostic-evidence-contract: 1f295d75f7285e45bfbb55c63e58fd7a1fc324edf1608a1db64e248788755464 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -304,8 +304,13 @@ Electrical sources select strictly from the active diagnostic bus (`diagnostics.
 2. **X10A CT clamps (`x10a_ct`, `0x63/14–16`, conv `161`):** partial phase reads book `unpairable_s`.
    If all valid CT phases read `0 A` continuously for `>= 30 s` with `rps > 10.0 rps`, `ct_state`
    latches `Unwired` (`ENERGY_F_CT_UNWIRED`), clears only `X10aCt` ring buckets via
-   `acknowledge_ct_unwired_switch()` (preserving restored `X10aInv` hours), and falls back to
-   `x10a_inv` if supported. Whole-unit CT standstill admits measured power into `idle_s` / `idle_elec_kj`.
+   `acknowledge_ct_unwired_switch()` (preserving restored `X10aInv` hours and carried span), and
+   falls back to `x10a_inv` if supported. Whole-unit CT standstill admits measured power into
+   `idle_s` / `idle_elec_kj`. On flash restore or live sweeps after a reboot on dual CT/INV profiles
+   (`!cov.is_modbus && cov.ct_rows > 0 && cov.has_inv && cov.has_rps`),
+   `energy_ring_implies_ct_unwired()` seeds `ct_state` to `Unwired` whenever non-expired restored
+   `X10aInv` (or `ENERGY_F_CT_UNWIRED`) buckets exist without `X10aCt`, preserving restored span and
+   energy buckets across idle startup windows before compressor run-up.
 3. **X10A INV primary current (`x10a_inv`, `0x21/0`, unit `A`):** gated by `rps` freshness
    (`ou_stale.hpp`); unknown `rps` books `unpairable_s`, `rps_running == true` integrates fresh
    non-negative `inv_tenths * 23 W`, and `!rps_running` during standstill **never credits `0 W`** into
@@ -415,7 +420,11 @@ across a restart whose exact original start was unavailable for plotting. Each t
 `timeline.windows` pairs an accepted window's `start_s`/`end_s`, `rate_k_h`, `observed_s`,
 `pump_marker`, `draw_marker`, and per-window `circulation` state (`unknown`, `on`, `off`, or
 `off_settled`, packed into two bits of each 6-byte persisted window slot in schema `DXT2`/`DMT2`
-without increasing RAM or flash size). In the **DHW tank cooling** row under **Plant diagnostics · 24 h**, completed
+without increasing RAM or flash size; restore also retains lossless read-only compatibility for
+legacy `DXT1`/`DMT1` checkpoints with `circulation: unknown` and `DXR1`/`DMR1` barriers, bounded
+multi-page `TryOlder` fallback across up to eight indexed candidates when newer matching-identity
+pages are future-dated or expired, and ±2 s monotonic/wall clock drift tolerance on the timeline
+anchor). In the **DHW tank cooling** row under **Plant diagnostics · 24 h**, completed
 windows with `rate_k_h >= 0.8` K/h are shaded under the active source's `dhw_tank` curve (visually
 distinguishing peak window(s) and selection), and the **DHW tank cooling** legend button toggles band
 visibility (`aria-pressed`). Tapping a shaded window toggles its selection (a second tap on the
@@ -635,8 +644,12 @@ Unreadable route or air evidence stays unknown. Outdoor coil context uses `Instr
 `2 phase thermistor (R4T)` shares on `0x20/2` and leaves outdoor-to-coil spread and post-defrost
 recovery unevaluated. The report exposes only starts less than 24 hours old in the current source
 and diagnostics generation; pausing (`Off`) resets edge tracking without bridging paused time.
-The latest record remains in RAM until replacement or reset. A history-forget request hides
-the detail and stops collection for the rest of the boot, even if clearing the journal fails.
+The latest witnessed start within 24 hours persists across compatible reboots via single-page
+flash checkpoints and reset barriers (`DFS1`/`DFR1`, 4-slot candidate index with `TryOlder` fallback
+on future-dated pages) for the same model, X10A source, and diagnostics generation once stop
+inputs are configured and time is synchronized. Source, profile, or generation changes retire the
+saved start and queue a `DFR1` barrier. A history-forget request hides the detail, queues
+suppression, and stops collection for the rest of the boot, even if clearing the journal fails.
 
 **Field observation:** On 14 November 2026 at 18:55–19:02 UTC, official dev firmware 1.0.16-dev.8
 with the EBLA/EDLA D-series 4–8 kW profile recorded one defrost event on the hot-water route. The
@@ -756,14 +769,20 @@ reading from a completed Modbus sweep. Each eligible sweep must show the pump an
 heating mode (38) and active normal space operation (53). The intervening fast sweeps must confirm
 all seven operating witnesses (30, 31, 35–38 and 53). Missing or invalid inputs, a sweep or gap longer
 than 15 seconds, or a link or consent interruption breaks continuity. After 600 continuous eligible
-seconds, dated readings in tenths of a litre per minute contribute to independent RAM-only hour
-buckets and five-minute minimum masks. The first dated sweep anchors the UTC projection from
-monotonic time. Wall time is checked to millisecond precision against that fixed projection.
-The report withholds the minimum when the deviation exceeds two seconds. A dated sweep outside that
-tolerance clears the accumulated hours and restarts qualification, including when smaller successive
-corrections add up to the deviation. Previously qualified hours can still report dated evidence
-after a link interruption. Reboot, a target or profile change, or a new diagnostics generation
-clears the Modbus window.
+seconds, dated readings in tenths of a litre per minute contribute to independent hour
+buckets and five-minute minimum masks persisted across compatible reboots via single-page flash
+checkpoints and reset barriers (`MHF1`/`MHR1` under `HistoryJournalSource::Checkup`, 8-slot
+candidate index with `TryOlder` fallback on future-dated pages, 900 s periodic interval and
+bounded shutdown offer) for the same model, Modbus source, and diagnostics generation. The first
+dated sweep anchors the UTC projection from monotonic time. Wall time is checked to millisecond
+precision against that fixed projection. The report withholds the minimum when the deviation exceeds
+two seconds. A dated sweep outside that tolerance clears the accumulated hours, schedules an `MHR1`
+barrier, and restarts qualification, including when smaller successive corrections add up to the
+deviation. Previously qualified hours can still report dated evidence after a link interruption or
+compatible reboot. A target, profile, or diagnostics-generation change, loss of flow coverage, or
+suppression clears the Modbus window and schedules an `MHR1` barrier to retire older records; a
+factory-forget request clears live state, latches suppression for the rest of the boot, and erases
+the history partition even if clearing the journal fails.
 
 The **Min. flow rate** diagnosis row prefers a qualified X10A minimum and uses the qualified HomeHub Modbus minimum when
 X10A has none. The two sources contribute separately, and the recorded windows can shade only the

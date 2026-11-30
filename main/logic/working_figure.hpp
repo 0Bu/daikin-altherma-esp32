@@ -933,6 +933,52 @@ inline uint32_t energy_span_s(const EnergyAccumulator& acc, int64_t carried_span
         std::min<int64_t>(CHECKUP_WINDOW_S, std::max<int64_t>(0, total_s)));
 }
 
+inline bool energy_bucket_non_empty(const EnergyBucket& b) noexcept {
+    return b.observed_s > 0 || b.heat_ws != 0 || b.elec_ws != 0 || b.unpairable_s > 0 ||
+           b.bsh_excluded_s > 0 || b.cooling_excluded_s > 0 || b.idle_s > 0 ||
+           b.idle_unknown_s > 0 || b.dhw_s > 0 || b.lift_s > 0;
+}
+
+inline bool energy_slot_expired(const int64_t* slot_expiry_us, size_t idx,
+                                int64_t now_us) noexcept {
+    if (!slot_expiry_us) return false;
+    const int64_t exp = slot_expiry_us[idx];
+    return exp < 0 || (exp > 0 && now_us >= 0 && now_us >= exp);
+}
+
+inline bool energy_ring_has_pel_kind(const EnergyRing& ring, EnergyPelKind kind,
+                                     const int64_t* slot_expiry_us = nullptr,
+                                     int64_t        now_us         = -1) noexcept {
+    const size_t oldest = ring.count < CHECKUP_COMPLETED_BUCKETS ? 0 : ring.head;
+    for (size_t i = 0; i < ring.count && i < CHECKUP_COMPLETED_BUCKETS; ++i) {
+        const size_t idx = (oldest + i) % CHECKUP_COMPLETED_BUCKETS;
+        if (energy_slot_expired(slot_expiry_us, idx, now_us)) continue;
+        const EnergyBucket& b = ring.buf[idx];
+        if (energy_bucket_non_empty(b) && b.pel_kind == static_cast<uint8_t>(kind)) return true;
+    }
+    return false;
+}
+
+inline bool energy_ring_implies_ct_unwired(const EnergyRing& ring, const EnergyCoverage& cov,
+                                           const int64_t* slot_expiry_us = nullptr,
+                                           int64_t        now_us         = -1) noexcept {
+    if (cov.is_modbus || cov.ct_rows == 0 || !cov.has_inv || !cov.has_rps) return false;
+    bool         saw_inv = false;
+    const size_t oldest  = ring.count < CHECKUP_COMPLETED_BUCKETS ? 0 : ring.head;
+    for (size_t i = 0; i < ring.count && i < CHECKUP_COMPLETED_BUCKETS; ++i) {
+        const size_t idx = (oldest + i) % CHECKUP_COMPLETED_BUCKETS;
+        if (energy_slot_expired(slot_expiry_us, idx, now_us)) continue;
+        const EnergyBucket& b         = ring.buf[idx];
+        const bool          non_empty = energy_bucket_non_empty(b);
+        if (non_empty && b.pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aCt)) return false;
+        if ((non_empty && b.pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aInv)) ||
+            (b.flags & ENERGY_F_CT_UNWIRED) != 0) {
+            saw_inv = true;
+        }
+    }
+    return saw_inv;
+}
+
 inline WorkingFigureReport
 working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
                         const EnergyCoverage& cov, const WorkingFigureTariffs& tariffs,

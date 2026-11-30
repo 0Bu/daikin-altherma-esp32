@@ -146,6 +146,8 @@ void checkup_flash_appended(int64_t, DiagnosticsSource) { ++fixture::core_acks; 
 bool checkup_cycling_reset_pending(DiagnosticsSource) { return false; }
 bool checkup_fault_reset_pending(DiagnosticsSource) { return false; }
 bool checkup_dhw_trace_reset_pending(DiagnosticsSource) { return false; }
+bool checkup_modbus_heating_reset_pending() { return false; }
+bool checkup_defrost_start_reset_pending() { return false; }
 void stop_observation_flash_appended(int64_t, uint64_t, uint16_t,
                                      const logic::ObservationHourlyPayload&) {
     ++fixture::stop_acks;
@@ -191,14 +193,20 @@ void flash_hydronic_appended(const FlashJournalRecord&, uint16_t) {}
 void flash_cycling_appended(uint16_t, uint64_t, bool) {}
 void flash_fault_appended(bool) {}
 void flash_dhw_appended(const HistoryJournalHeader&, bool) {}
+void flash_modbus_heating_appended(const HistoryJournalHeader&) {}
+void flash_defrost_start_appended(const HistoryJournalHeader&) {}
 bool flash_build_next_hydronic_observation(FlashJournalRecord&) { return false; }
 bool flash_build_next_cycling_runs(FlashJournalRecord&, TickType_t, bool) { return false; }
 bool flash_build_next_cycling(FlashJournalRecord&, TickType_t, bool, bool) { return false; }
 bool flash_build_next_fault(FlashJournalRecord&, TickType_t, bool, bool) { return false; }
 bool flash_build_next_dhw(FlashJournalRecord&, TickType_t, bool) { return false; }
+bool flash_build_next_modbus_heating(FlashJournalRecord&, TickType_t, bool) { return false; }
+bool flash_build_next_defrost_start(FlashJournalRecord&, TickType_t, bool) { return false; }
 void history_restore_cycling_flash(TickType_t) {}
 void history_restore_fault_flash(TickType_t) {}
 void history_restore_dhw_flash(TickType_t) {}
+void history_restore_modbus_heating_flash(TickType_t) {}
+void history_restore_defrost_start_flash(TickType_t) {}
 struct ProviderObservation {
     unsigned provider;
     ProviderObservation(unsigned which, size_t source, TickType_t wait) : provider(which) {
@@ -1584,6 +1592,59 @@ void lost_scan_finish() {
     require(!status.restore_pending && status.on_us[0] == 1000000 && status.on_us[1] == 1000000,
             "retried finalization materializes real independent leaves without restarting or loss");
 }
+
+void scan_survives_approved_future_erase() {
+    boot_store(true, false);
+    sdk::now_us = 10000000;
+    seed_hours(0, 1, wall_bucket() - 1);
+    seed_ordinary(16, 3);
+    seed_ordinary(256, 4);
+    heater_context_flash_index_invalidate();
+    clear_read_measurement();
+
+    // Advance s_scan partway through the journal (slots 0..255).
+    heater_context_flash_service(flash_read_heater_context, 256);
+    require(reads_by_slot[0] == 1 && record_reads == 256 && heater_context_status().restore_pending,
+            "partial_scan_reads_first_256_slots");
+
+    // Erase an approved unrelated sector ahead of the cursor (first=256 >= s_scan.next=256).
+    s_flash_next_slot      = 256;
+    s_flash_next_sequence  = 5;
+    s_flash_service_source = size_t(HistoryJournalSource::X10a);
+    offer_legacy           = true;
+    clear_read_measurement();
+    require(history_flash_service_journal(1, 0) == 1 && erases == 1 && programs == 2,
+            "approved_ahead_sector_erased_and_written");
+    offer_legacy = false;
+    clear_read_measurement();
+    heater_context_flash_service(flash_read_heater_context, 256);
+    require(reads_by_slot[0] == 0 && reads_by_slot[256] == 1 && record_reads == 256,
+            "approved_ahead_erase_preserves_scan_cursor_without_restarting_at_slot_0");
+
+    // Erasing an already-scanned sector (first=16 < s_scan.next=512) restarts from slot 0.
+    s_flash_next_slot      = 16;
+    s_flash_service_source = size_t(HistoryJournalSource::X10a);
+    offer_legacy           = true;
+    require(history_flash_service_journal(1, 0) == 1 && erases == 2,
+            "approved_scanned_sector_erased");
+    offer_legacy = false;
+    clear_read_measurement();
+    heater_context_flash_service(flash_read_heater_context, 256);
+    require(reads_by_slot[0] == 1 && record_reads == 256,
+            "erasing_already_scanned_sector_restarts_from_slot_0");
+
+    // Calling heater_context_flash_index_invalidate() mid-scan still restarts from slot 0.
+    heater_context_flash_index_invalidate();
+    clear_read_measurement();
+    heater_context_flash_service(flash_read_heater_context, 256);
+    require(reads_by_slot[0] == 1 && record_reads == 256,
+            "explicit_invalidate_mid_scan_restarts_from_slot_0");
+
+    settle_store();
+    const auto status = heater_context_status();
+    require(!status.restore_pending && status.on_us[0] == 1000000 && status.on_us[1] == 1000000,
+            "scan_completes_and_restores_seeded_hours");
+}
 } // namespace fixture
 
 int main(int argc, char** argv) {
@@ -1672,6 +1733,8 @@ int main(int argc, char** argv) {
             callback_contention(name);
         else if (name == "lost_scan_finish")
             lost_scan_finish();
+        else if (name == "scan_survives_approved_future_erase")
+            scan_survives_approved_future_erase();
         else
             throw std::runtime_error("known_case");
         require(sdk::lock_depth == 0 && sdk::takes == sdk::gives && !sdk::flash_mutex.owned,
