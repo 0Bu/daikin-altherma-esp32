@@ -424,39 +424,36 @@ assessment limits. The fault expander shows a summary header of the latest episo
 per fault code), filter chips and bar tap (`±20 px`) revealing a newest-first episode table on
 demand, and one description paragraph below without a generic Normal target.
 
-The compressor-start expander gives the observed start count and completed runs by purpose, one
-short assessment of average heating-run duration, and the 24-hour rolling cycling chart (faint
-dotted horizontal gridlines with a right-aligned integer Y-axis column to the left of the 96 px
-plot when starts are observed). Keep the observed start count available when classification inputs
-are unsupported, distinguish unsupported inputs from temporarily insufficient readings, label elapsed
-time as the observation window and reserve event timestamps for recorded events:
+The `cycling` diagnosis row uses the same chart-first disclosure structure as `dhw_loss` and `flow`
+while leaving the schematic compressor inspector (`INSPECT.comp`) unchanged. Keep the observed start
+count available when classification inputs are unsupported and distinguish unsupported inputs from
+temporarily insufficient readings:
 
-- **Plot & categories**: Omit the separate `Normal:` footer and append a `< 5 min` count to
-  completed heating runs when timed short runs exist. Render a step line for each directly observed
-  start above one row of hourly blocks with `.34`-opacity full-height vertical fills (`linear-gradient(to top, ...)`,
-  orange heating, blue DHW, gray unknown for unassigned/missing readings, no fill for observed off-only
-  hours) and start counts below (amber `.warn` on hours with `>= 2` short heating runs `< 10 min`,
-  blank when trace time is missing with no timed start, `≥` prefix on positive totals/readouts).
-  Timed charts order categories chronologically (`<= 15 s` intra-boot gaps bridged, `> 15 s` and
-  reboots severed) with the opaque step line in front; hourly fallback stacks heating, DHW, then
-  unknown proportionally (omitting missing/unknown on restored/legacy slots without elapsed duration
-  unless observed time is zero). Gaps break the step line.
-- **Selection & `run_contexts`**: Each full-height block is selectable (caption above selection
-  highlight). Timed charts with `run_contexts` matches auto-select the latest contiguous episode of
-  short heating runs (or latest matched hour) on open unless overridden; Shift-click or pointer drag
-  selects a contiguous span (hourly fallback previews hovered hour on drag, keeping pinned hour on
-  release). Selection replaces time labels with the span, a period summary and a 3-column table
-  (`Start`, `Duration`, `Why it stopped` — or `Start`, `Stop`, `Duration` without matches) with
-  tap-to-expand rows keyed by poll-invariant boot-relative or wall-clock run start (**No cause
-  details** for unmatched stopped runs, **Stop unknown** for interrupted runs). Earlier runs show
-  saved details when both observed edges match.
-- **Retention & fallbacks**: If a readable snapshot omits the trace, retain the chart while source,
-  `boot_id`, `history.epoch` and `cycling.hours_epoch` match (marking time after the last sample
-  missing); unreadable snapshots show **No data**, and transport failures mark open runs unknown
-  while stale ([API.md](API.md#history-and-24-hour-checks)). Without a fresh or cached trace, fall
-  back to hourly totals (**No history yet** if absent; leave leading/expired/zero-elapsed slots
-  empty, label restored timestamps as saved time, keep restored/legacy elapsed duration unknown, and
-  omit runtime without readable compressor seconds). Update in-slot and defer while hidden.
+- **Embedded 24-hour compressor history**: When `verdict !== "unavailable"` and the active
+  diagnostics source's history is offered, embed the real 24-hour `comp_rps` curve (`source="x10a"`)
+  or `compressor_state` categorical state track (`source="modbus"`) via the shared `histHtml` /
+  `stateHistHtml` chart host; omit the chart when `verdict === "unavailable"`.
+- **Cycling-burst bands & toggle**: Extract short completed space-heating runs (`< 600 s`) strictly
+  from `cycling.timeline.records` (`run_edges: true`, bridging `<= 15 s` intra-boot poll blips while
+  severing longer gaps and reboots) merged with `run_contexts`, group consecutive short runs
+  separated by pauses `<= 1800 s` into bursts of `>= 2` runs when uninterrupted by non-short-heating
+  runs, and render full-height translucent amber bands behind the `comp_rps` curve (without clipping
+  under the curve so zero-speed drops stay visible, min width `10` SVG units) or overlaid across
+  `.vhist-state-plot` (`z-index: 2`, `pointer-events: none`, min width `2.5%`). Add a **Cycling bursts**
+  legend button (`[data-cycling-bands-show]`, `aria-pressed`) to hide or show bands and keep chart
+  alignment bound strictly to real wall-clock timestamps (`view.t0` + `trace.unix_s`) or live relative
+  ticks.
+- **Interaction & burst readout**: Nothing is pre-selected on open. Tapping a burst band toggles its
+  selection (`S.cyclingBurstSelection`) and shows `.vhist-cycling-readout` directly beneath the
+  chart with the burst time window, short-run count, a concise burst finding sentence (using
+  `run_contexts` clues on X10A or the state-only note on Modbus), and the run table (`Start`,
+  `Duration`, `Why it stopped` with expandable `[data-run-row]` explanation rows surviving 2 s polls on
+  X10A when contexts match, or `Start`, `Stop`, `Duration` without contexts). Tapping the same band
+  again, tapping elsewhere on the plot, or pressing Escape clears the selection; taps and drags
+  outside bands scrub and pin timestamps normally. Below the chart, keep only the 24-hour
+  completed-run totals by purpose (with saved-starts provenance when restored), followed by a dedicated burst
+  summary line and concise notices when burst markers fall outside visible history or diagnostic
+  inputs are stale.
 
 The `defrost` diagnosis row embeds the 24-hour `defrost_state` timeline above observed starts, runtime
 share, status interpretation, and **Normal** context. The outdoor unit's **Defrost** inspector keeps
@@ -786,9 +783,9 @@ label and value no longer fit, keep plant diagnosis headers on one line with ful
 disclosure, wrap inspector headings by content, keep value labels within their defined share, and
 ensure split Settings actions cannot overlap when stacked. Measure every shipped locale at 320 px.
 
-Timed cycling hour buttons distinguish missing readings from unassigned runtime in their accessible
-names; Shift-click and pointer drag work across timed charts (§5.3), while touch/hover scrub guards
-cannot freeze updates indefinitely.
+The cycling-burst overlay legend button toggles band visibility via keyboard and pointer, while
+expandable run-cause rows (`tr[data-run-row]`) toggle with Enter/Space and Escape dismisses active
+burst selections alongside plot scrubbing (§5.3), without leaving scrub locks active indefinitely.
 
 Use logical keyboard order, visible focus, Enter/Space activation, Escape at the innermost layer,
 modal focus return and scroll lock. Background controls are unavailable while a dialog is open.
