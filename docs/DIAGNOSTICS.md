@@ -70,9 +70,10 @@ second resolution across a rolling 24-hour timeline, together with each episode'
 origin when reported, start time, stop status and duration. When no active or recent fault is
 present, the collapsed row stays quiet; when an active or past fault is retained, the collapsed
 row shows its code with active duration or time since clearing (`Unknown` when stale, falling back to status text without a code). Expanding the row shows
-a hero summary of the latest episode, the 24-hour categorical pill bar (fault-free time in grey,
-unmeasured intervals hatched, and distinct colors per fault code), filter chips and a newest-first
-episode table revealed when you tap a chip or nearby bar segment.
+a hero summary of the status or latest episode and, only when at least one fault, warning, or
+caution episode occurred in the recorded 24-hour window, the 24-hour categorical pill bar
+(fault-free time in grey, unmeasured intervals hatched, and distinct colors per fault code), filter
+chips and a newest-first episode table revealed when you tap a chip or nearby bar segment.
 
 **Meaning:** A current fault produces **WARNING**. Active warnings/cautions and earlier retained
 episodes produce **NOTE**. If current fault rows are unreadable, the board cannot establish that an

@@ -1755,7 +1755,7 @@ function checkupFaultDetailHtml(c, report = {}) {
 
   let chartHtml = "";
   let tableHtml = "";
-  if (parsed && parsed.spans.length) {
+  if (parsed && parsed.episodes.length && parsed.spans.length) {
     const validCodes = new Set(parsed.toneMap.keys());
     for (const active of [...S.faultCodes]) if (!validCodes.has(active)) S.faultCodes.delete(active);
     const validEpSet = new Set(parsed.episodes.map(ep => String(ep.idx)));
@@ -1796,39 +1796,39 @@ function checkupFaultDetailHtml(c, report = {}) {
         }).join("") + `</div>`
       : "";
     const axisHtml = `<div class="vhist-axis"><span>${esc(t("check.hour.earlier", 24))}</span><span>${esc(t("check.hour.latest"))}</span></div>`;
-    const defaultTip = parsed.episodes.length ? "" : t("check.fault_none");
     chartHtml = `<div class="checkup-fault-chart${hasFilter ? " is-filtered" : ""}" role="group" aria-label="${esc(t("hist.aria", t("check.fault")))}">` +
       `<div class="vhist-state-track checkup-fault-track" tabindex="0">${segsHtml}</div>` +
       axisHtml +
-      `<div class="checkup-fault-readout num" data-fault-default="${esc(defaultTip)}">${esc(defaultTip)}</div>` +
+      `<div class="checkup-fault-readout num" data-fault-default=""></div>` +
       chipsHtml + `</div>`;
 
-    if (parsed.episodes.length) {
-      const rows = parsed.episodes.slice().reverse().map((ep) => {
-        const show = hasFilter && (S.faultCodes.has(ep.code) || S.faultSnapKeys?.has(String(ep.idx)));
-        const snapped = S.faultSnapKeys?.has(String(ep.idx));
-        const startStr = checkupFaultClock(ep.startUnixS, ep.startAgeS);
-        const stopStr = ep.ongoing ? t("check.fault_stop_ongoing")
-                      : ep.stopUnknown ? t("check.fault_stop_unknown")
-                      : checkupFaultClock(ep.endUnixS, ep.stopAgeS);
-        const sub = ep.sc ? `<span class="checkup-fault-sub">${esc(faultSecNoteHtml(ep.sc, ep.sk))}</span>` : "";
-        return `<tr data-fault-row-ep="${ep.idx}" data-fault-code="${esc(ep.code)}"` +
-          `${snapped ? ' class="is-snapped"' : ""}${show ? "" : " hidden"}>` +
-          `<td class="mono"><span class="fault-tone-${ep.tone}"><i class="fault-dot" aria-hidden="true"></i> ${esc(ep.code)}</span></td>` +
-          `<td>${esc(ep.meaning)}${sub}</td>` +
-          `<td class="num">${esc(startStr)}</td>` +
-          `<td class="num">${esc(stopStr)}</td>` +
-          `<td class="num">${esc(checkupFaultExactDuration(ep.durationS))}</td></tr>`;
-      }).join("");
-      tableHtml = `<div class="checkup-fault-table-wrap"${hasFilter ? "" : " hidden"}>` +
-        `<table class="checkup-fault-table"><thead><tr>` +
-        `<th>${esc(t("check.fault_col_code"))}</th>` +
-        `<th>${esc(t("check.fault_col_meaning"))}</th>` +
-        `<th>${esc(t("check.cycling.run_start"))}</th>` +
-        `<th>${esc(t("check.cycling.run_stop"))}</th>` +
-        `<th>${esc(t("check.cycling.run_duration"))}</th>` +
-        `</tr></thead><tbody>${rows}</tbody></table></div>`;
-    }
+    const rows = parsed.episodes.slice().reverse().map((ep) => {
+      const show = hasFilter && (S.faultCodes.has(ep.code) || S.faultSnapKeys?.has(String(ep.idx)));
+      const snapped = S.faultSnapKeys?.has(String(ep.idx));
+      const startStr = checkupFaultClock(ep.startUnixS, ep.startAgeS);
+      const stopStr = ep.ongoing ? t("check.fault_stop_ongoing")
+                    : ep.stopUnknown ? t("check.fault_stop_unknown")
+                    : checkupFaultClock(ep.endUnixS, ep.stopAgeS);
+      const sub = ep.sc ? `<span class="checkup-fault-sub">${esc(faultSecNoteHtml(ep.sc, ep.sk))}</span>` : "";
+      return `<tr data-fault-row-ep="${ep.idx}" data-fault-code="${esc(ep.code)}"` +
+        `${snapped ? ' class="is-snapped"' : ""}${show ? "" : " hidden"}>` +
+        `<td class="mono"><span class="fault-tone-${ep.tone}"><i class="fault-dot" aria-hidden="true"></i> ${esc(ep.code)}</span></td>` +
+        `<td>${esc(ep.meaning)}${sub}</td>` +
+        `<td class="num">${esc(startStr)}</td>` +
+        `<td class="num">${esc(stopStr)}</td>` +
+        `<td class="num">${esc(checkupFaultExactDuration(ep.durationS))}</td></tr>`;
+    }).join("");
+    tableHtml = `<div class="checkup-fault-table-wrap"${hasFilter ? "" : " hidden"}>` +
+      `<table class="checkup-fault-table"><thead><tr>` +
+      `<th>${esc(t("check.fault_col_code"))}</th>` +
+      `<th>${esc(t("check.fault_col_meaning"))}</th>` +
+      `<th>${esc(t("check.cycling.run_start"))}</th>` +
+      `<th>${esc(t("check.cycling.run_stop"))}</th>` +
+      `<th>${esc(t("check.cycling.run_duration"))}</th>` +
+      `</tr></thead><tbody>${rows}</tbody></table></div>`;
+  } else {
+    S.faultCodes?.clear();
+    S.faultSnapKeys = null;
   }
   const copy = modelDescriptionCopy("health_fault");
   const what = copy ? copy[0] : MODEL_DESCRIPTIONS.health_fault.what;
@@ -2661,6 +2661,16 @@ function checkupValue(c, report = S.status?.health) {
   return checkupMetricValue(c, report) || st;
 }
 
+function checkupSingleSource(id, preferred = "") {
+  const down = typeof histX10aDown === "function" ? histX10aDown() : S.status?.hp?.connected === false;
+  if (preferred === "modbus" && hasModbusHist(id)) return "modbus";
+  if (preferred === "x10a" && hasHist(id)) return "x10a";
+  if (!down && hasHist(id)) return "x10a";
+  if (hasModbusHist(id)) return "modbus";
+  if (hasHist(id)) return "x10a";
+  return "";
+}
+
 function checkupRowHistoryHtml(descKey, id, unit, label) {
   if (descKey === "model:health_cycling") {
     const cycling = checkupCyclingReport();
@@ -2686,7 +2696,8 @@ function checkupRowHistoryHtml(descKey, id, unit, label) {
   }
   if (descKey === "model:health_flow") {
     const flow = checkupFlowReport();
-    return histHtml("flow", "l/min", label, "", false, flow);
+    const source = checkupSingleSource("flow", flow?.source);
+    return source ? histHtml("flow", "l/min", label, source, false, flow) : "";
   }
   return histHtml(id, unit, label);
 }
@@ -2730,9 +2741,11 @@ function checkupCardHtml(includeHealth = true) {
           trendId = "defrost_state";
         } else if (c.id === "pressure" && hasHist("water_pressure")) {
           trendId = "water_pressure"; histUnit = "bar";
-        } else if (c.id === "flow" && (hasHist("flow") || hasModbusHist("flow")) &&
-                   !checkupFlowReport(c, h)?.unsupported) {
-          trendId = "flow"; histUnit = "l/min";
+        } else if (c.id === "flow" && !checkupFlowReport(c, h)?.unsupported) {
+          const flowSource = checkupSingleSource("flow", checkupFlowReport(c, h)?.source);
+          if (flowSource) {
+            trendId = "flow"; histUnit = "l/min"; trendSource = flowSource;
+          }
         }
       }
       const descKey = `model:health_${c.id}`;
