@@ -173,8 +173,9 @@ In `"modbus"` mode:
 - X10A-only objects (`cycling.stop_context`, `heater.context`, `flow.hydronic`,
   `retries.limit_deficit`) emit unconfirmed placeholder objects (`confirmed:false`, `dated:false`,
   `null` metrics, plus `reason_code:0`/`reason:"none"` on `flow.hydronic` and `epoch:null` on
-  `heater.context`), and `flow.secondary_supply` / `flow.water_agreement` / `flow.minimum_windows`
-  stay `null` (whereas `flow.heating_minimum` can report either source).
+  `heater.context` and `retries.limit_deficit`), and `flow.secondary_supply` /
+  `flow.water_agreement` / `flow.minimum_windows` stay `null` (whereas `flow.heating_minimum` can
+  report either source).
 
 `health.persist` values: `flash_pending` (waiting on clock/source confirmation), `fresh` (no flash
 hours selected), `flash` (dated hourly flash reconstruction with live precedence; RAM hours are
@@ -452,8 +453,10 @@ Heater coverage is reported separately for each supported signal; an unread sign
 `overlap_deficit_samples`, `overlap_notice`). `retries_supported` and `deficit_supported` are
 independent: missing retry counters keep `retries.seen` as `null` without suppressing
 `limit_deficit`. Project constants `max_gap_s:15`, `settle_s:900`,
-`deficit_threshold_tenths_c:-20` (`−2.0 K`), and `notice_s:1800` are serialized verbatim. In
-Modbus mode, `limit_deficit` emits a `confirmed:false` placeholder with null metrics.
+`deficit_threshold_tenths_c:-20` (`−2.0 K`), and `notice_s:1800` are serialized verbatim even on
+unconfirmed/Modbus placeholders (while `epoch`, capability/coverage metadata, metrics, and
+per-channel `supported` flags stay `null`). In Modbus mode, `limit_deficit` emits a
+`confirmed:false` placeholder with null metrics.
 
 `heater.context` is an independent rolling-hour observation of reported X10A heater flags (see
 Modbus placeholder behavior above). It does not replace the legacy heater clocks or change their

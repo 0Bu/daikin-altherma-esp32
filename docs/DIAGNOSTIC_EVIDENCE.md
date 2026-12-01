@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 390485bb98d1965677e0e6dd178c456eb14a7d2f25878625f047d33f272fd4bc -->
+<!-- diagnostic-evidence-contract: abd46f6b5a16d74ad9d5766c58c99b5a6238ebc0d674186b287d85d977b6b461 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -221,7 +221,7 @@ density (`1 kg/L`); it is not calibrated calorimetry and overestimates water–g
   yielding period `carnot_cop_hx = sum(Q) / sum(W_hx)`. Neither OpenEnergyMonitor nor Daikin specifies a
   universal "good"/"poor" Carnot threshold or universal "% per K" degradation rule across all
   Daikin models and emitter systems.
-- **Daikin operating-envelope context ([4PEN629085-1E §6.5.1–6.5.4][stop-guide-en]):** Defines
+- **Daikin operating-envelope context ([4P629085-1E §6.5.1–6.5.4][D5-pdf], [D5]):** Defines
   model-specific ambient and leaving-water operation ranges for air-to-water systems; lift proxy
   values near low ambient / high LWT reflect the thermodynamic effect of temperature lift rather
   than proving a compressor or refrigerant fault on their own.
@@ -889,10 +889,10 @@ every heater supply.
 temperature, compressor inverter current, high pressure, low pressure, and inverter-fin temperature,
 plus reported limiter flags (`drop_discharge`, `drop_inv_current`, `drop_hp`, `drop_lp`, `drop_fin`,
 `drop_other`, `silent_mode`, `low_noise`, `power_limit_1..4`) across pages `0x10`, `0x60`, and `0x62`
-([register 0x10](REGISTERS.md#register-0x10)). Daikin documents related fault and protection classes,
+([register 0x10](REGISTERS.md#register-0x10), [register 0x60](REGISTERS.md#register-0x60), [register 0x62](REGISTERS.md#register-0x62)). Daikin documents related fault and protection classes,
 including high pressure, compressor overheating, and inverter overcurrent, in its error-code table
-([D1], section 12.4), and Daikin's Altherma 3 R W guide (**4P629085-1E, 2024.04**,
-[English guide][stop-guide-en], sections 6.6 (p.56), "Quiet" (p.198), and 16.2) describes system
+([D1], section 12.4), and Daikin's Altherma 3 R W guide ([D5], **4P629085-1E**, 2024-04:
+[official English PDF][D5-pdf], sections 6.6 (p.56), "Quiet" (p.198), and 16.2) describes system
 power limitation and reduced Quiet capacity without establishing proprietary Drop-bit semantics or
 proving a binding limit, and distinguishes pre-BUH leaving-water R1T from
 post-BUH R2T.
@@ -978,9 +978,10 @@ remain unknown.
 
 - **[D5]** Daikin, *Daikin Altherma 3 R W – Installer reference guide*, models
   ERGA04–08EVA/EV7/EVH/EVH7 + EHBH/X04–08E(6V/9W), document **4P629085-1E**, revision 2024-04:
-  [official English PDF][D5-pdf] and [official German PDF][D5-de-pdf]. Sections used: 6.5.1
-  leaving/return water ΔT; 10.6.3 space-heating control; 10.6.5 compressor-stop `[4.B]/[9-04]`
-  overshoot allowance; 16.2 indoor R1T/R2T/R4T piping diagram (checked 5 and 14 November 2026).
+  [official English PDF][D5-pdf] and [official German PDF][D5-de-pdf]. Sections used: 6.5.1–6.5.4
+  leaving/return water ΔT and operating envelope; 6.6 (p.56) power limitation; "Quiet" (p.198)
+  capacity reduction; 10.6.3 space-heating control; 10.6.5 compressor-stop `[4.B]/[9-04]` overshoot
+  allowance; 16.2 indoor R1T/R2T/R4T piping diagram (checked 5 and 14 November 2026).
 
 <a id="source-d6"></a>
 
