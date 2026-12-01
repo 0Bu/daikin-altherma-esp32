@@ -87,7 +87,8 @@ OTA_STATUS_REQUEST_TIMEOUT_S = 1.0
 OTA_STATUS_MAX_BYTES = 4096
 HTTP_HEADER_MAX_BYTES = 4096
 HTTP_CHUNK_LINE_MAX_BYTES = 64
-STATUS_MAX_BYTES = 32 * 1024
+# Full X10A + Modbus + ENV3 + 24h checkup + limit_deficit streamed /status exceeds 32 KiB.
+STATUS_MAX_BYTES = 64 * 1024
 VALUES_MAX_BYTES = 128 * 1024
 DIAG_MAX_BYTES = 8 * 1024
 MQTT_RECOVERY_TIMEOUT_S = 15
@@ -5089,7 +5090,7 @@ def self_test() -> None:
 
     # /status and /values are deliberately streamed by the firmware. Prove a body larger than the
     # compact 4 KiB observer cap survives multiple HTTP chunks and fragmented socket receives.
-    streamed_value = {"padding": "x" * 9000, "uptime_s": 7}
+    streamed_value = {"padding": "x" * 34000, "uptime_s": 7}
     streamed_body = json.dumps(streamed_value, separators=(",", ":")).encode()
     streamed_chunks = (streamed_body[:17], streamed_body[17:4099], streamed_body[4099:])
     streamed_wire = bytearray(

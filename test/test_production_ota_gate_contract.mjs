@@ -1703,7 +1703,7 @@ assert.match(boundedTransport, /chunk_size\s*>\s*max_body_bytes\s*-\s*len\(body\
 assert.match(boundedTransport, /trailers or bytes after its terminator/);
 assert.match(boundedTransport, /CompactTransportError/);
 assert.match(boundedTransport, /deadline\s*-\s*time\.monotonic\(\)/);
-assert.match(gate, /STATUS_MAX_BYTES\s*=\s*32\s*\*\s*1024/);
+assert.match(gate, /STATUS_MAX_BYTES\s*=\s*64\s*\*\s*1024/);
 assert.match(gate, /VALUES_MAX_BYTES\s*=\s*128\s*\*\s*1024/);
 
 const stress = section(gate, "def stress_board(", "\ndef verify_retained_x10a(");
