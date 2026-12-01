@@ -1,4 +1,4 @@
-// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
+// translation-source: 899853231a5b7bc387a535a0606122dcb9433afc35ce56989c74386320066121
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -439,12 +439,20 @@ I18N.fr = localeValues([
   /* enum.manual */ "Manuel",
   /* enum.actuator */ "Actionneur",
   /* enum.tank_heat_up */ "Chauffage du ballon",
+  /* enum.fixed */ "Fixe",
+  /* enum.weather_dependent */ "Loi d’eau",
+  /* enum.fixed_scheduled */ "Fixe + programmé",
+  /* enum.weather_dependent_scheduled */ "Loi d’eau + programmé",
   /* a4.quiet_selection */ "Sélection du mode silencieux",
+  /* a4.quiet_active */ "Mode silencieux actif",
+  /* a4.holiday_active */ "Mode vacances actif",
   /* a4.heating_offset */ "Décalage du chauffage selon la température extérieure, zone principale",
   /* a4.imposed_power_limit */ "Limite de puissance imposée",
   /* a4.pre_phe_outdoor */ "Température de l’eau avant l’échangeur à plaques extérieur",
   /* a4.main_target */ "Consigne de chauffage/rafraîchissement, zone principale",
   /* a4.quiet_help */ "Sélectionne Arrêt, Automatique ou Manuel pour le fonctionnement silencieux. Cela n’indique pas si le mode silencieux est actuellement actif ; le niveau ou la programmation sélectionnés peuvent toujours prévoir Arrêt.",
+  /* a4.quiet_active_help */ "Bit discret FC02 indiquant si le mode silencieux est actif maintenant. Choisir Automatique ou Manuel ne prouve pas une activité en cours.",
+  /* a4.holiday_active_help */ "Bit discret FC02 indiquant si le mode vacances est actuellement actif sur l’unité.",
   /* a4.current_help */ "Indique Aucun, Chauffage ou Rafraîchissement pour la climatisation des locaux. À lire avec l’indicateur de fonctionnement normal ; cela ne prouve pas que le compresseur fonctionne.",
   /* a4.limit_help */ "La limite de puissance électrique imposée, pas la consommation mesurée. Le fonctionnement de protection peut dépasser ce réglage.",
   /* a4.demand_help */ "Indique Fonctionnement libre, Arrêt forcé, Marche forcée, Marche recommandée ou Réduit comme réponse à la demande énergétique. Ces codes numériques diffèrent de la sélection Smart Grid configurée.",
@@ -1128,43 +1136,44 @@ INSPECT_I18N.fr = inspectValues(
 );
 
 HOMEHUB_LABEL_I18N.fr = homeHubValues([
-  "Consigne de départ chauffage · zone principale", // 1
-  "Consigne de départ froid · zone principale", // 2
-  "Mode chauffage ou froid", // 3
-  "Chauffage ou froid des locaux autorisé", // 4
-  "Consigne chauffage · zone principale", // 6
-  "Consigne froid · zone principale", // 7
-  "Mode silencieux", // 9
-  "Consigne de réchauffage ECS", // 10
-  "Réchauffage ECS autorisé", // 12
-  "Mode boost ECS demandé", // 13
-  "État de diagnostic de l’unité", // 21
-  "Code défaut de l’unité", // 22
-  "Sous-code défaut de l’unité", // 23
-  "Circulateur actif", // 30
-  "Compresseur actif", // 31
-  "Résistance du ballon active", // 32
-  "Désinfection du ballon active", // 33
-  "Dégivrage ou redémarrage", // 35
-  "Démarrage à chaud", // 36
-  "Position de la vanne 3 voies", // 37
-  "Mode chauffage ou froid actuel", // 38
-  "Départ à la sortie du PHE", // 40
-  "Départ après BUH", // 41
-  "Température de retour", // 42
-  "Température du ballon ECS", // 43
-  "Température extérieure", // 44
-  "Température du liquide frigorigène", // 45
-  "Débit", // 49
-  "Température ambiante de la zone principale", // 50
-  "Puissance électrique absorbée", // 51
-  "Fonctionnement ECS", // 52
-  "Fonctionnement des locaux", // 53
-  "Correction de départ · zone principale", // 54
-  "Correction froid · zone principale", // 55
-  "Mode Smart Grid", // 56
-  "Limite de puissance pour stockage", // 57
-  "Limite générale de puissance", // 58
+"Consigne de départ chauffage · zone principale", // h1
+  "Consigne de départ froid · zone principale", // h2
+  "Mode chauffage ou froid", // h3
+  "Chauffage ou froid des locaux autorisé", // h4
+  "Consigne chauffage · zone principale", // h6
+  "Consigne froid · zone principale", // h7
+  "Mode silencieux", // h9
+  "Consigne de réchauffage ECS", // h10
+  "Réchauffage ECS autorisé", // h12
+  "Mode boost ECS demandé", // h13
+  "État de diagnostic de l’unité", // i21
+  "Code défaut de l’unité", // i22
+  "Sous-code défaut de l’unité", // i23
+  "Circulateur actif", // i30
+  "Compresseur actif", // i31
+  "Résistance du ballon active", // i32
+  "Désinfection du ballon active", // i33
+  "Dégivrage ou redémarrage", // i35
+  "Démarrage à chaud", // i36
+  "Position de la vanne 3 voies", // i37
+  "Mode chauffage ou froid actuel", // i38
+  "Départ à la sortie du PHE", // i40
+  "Départ après BUH", // i41
+  "Température de retour", // i42
+  "Température du ballon ECS", // i43
+  "Température extérieure", // i44
+  "Température du liquide frigorigène", // i45
+  "Débit", // i49
+  "Température ambiante de la zone principale", // i50
+  "Puissance électrique absorbée", // i51
+  "Fonctionnement ECS", // i52
+  "Fonctionnement des locaux", // i53
+  "Mode climatique zone principale", // h53
+  "Correction de départ · zone principale", // h54
+  "Correction froid · zone principale", // h55
+  "Mode Smart Grid", // h56
+  "Limite de puissance pour stockage", // h57
+  "Limite générale de puissance", // h58
 ]);
 
 DESCRIPTION_I18N.fr = descriptionValues([
@@ -1298,6 +1307,7 @@ DESCRIPTION_I18N.fr = descriptionValues([
   ["Correction −10…+10 K de la cible froid ; elle ne prouve aucun froid sans fonctionnement des locaux et mode froid actifs."], // 127
   ["Limite de stockage en Marche recommandée ; la plus basse avec la générale prévaut, sans être la consommation."], // 128
   ["Plafond général HomeHub, pas consommation ; le baisser restreint tous les modes Smart Grid."], // 129
+  ["Choisit pour la zone principale une consigne d’eau fixe ou climatique, avec programmation optionnelle."], // 130
 ]);
 
 MODEL_DESCRIPTION_I18N.fr = modelDescriptionValues([

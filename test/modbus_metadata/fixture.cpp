@@ -47,9 +47,9 @@ size_t mb_values_snapshot(CachedValue* out, size_t max, bool& live) {
 #include HUB_HTTP_CONSUMERS
 #include HUB_MQTT_CONSUMER
 
-static CachedValue row(bool native, uint16_t offset, uint16_t raw) {
+static CachedValue row(bool native, MbFunc space, uint16_t offset, uint16_t raw) {
     const def::HomeHubReg* definition =
-        native ? def::altherma4_find(offset) : def::homehub_find(offset);
+        native ? def::altherma4_find(space, offset) : def::homehub_find(space, offset);
     if (!definition) throw std::runtime_error("fixture requested an absent definition");
     CachedValue value;
     value.label             = definition->label;
@@ -61,6 +61,12 @@ static CachedValue row(bool native, uint16_t offset, uint16_t raw) {
     if (def::homehub_format(*definition, raw, formatted, sizeof(formatted)))
         value.value = formatted;
     return value;
+}
+
+static CachedValue row(bool native, uint16_t offset, uint16_t raw) {
+    const MbFunc space =
+        (offset <= 13 || (offset >= 54 && offset <= 58)) ? MbFunc::ReadHolding : MbFunc::ReadInput;
+    return row(native, space, offset, raw);
 }
 
 static void emit(const char* name, const std::string& json) {
@@ -121,6 +127,13 @@ static std::vector<CachedValue> timeline_rows() {
 
 static void http_cases() {
     http("http-same-offset", same_offset_rows());
+    http("http-composite-keys", {
+                                    row(false, MbFunc::ReadHolding, 53, 2),
+                                    row(false, MbFunc::ReadInput, 53, 1),
+                                    row(true, MbFunc::ReadDiscrete, 12, 1),
+                                    row(true, MbFunc::ReadDiscrete, 13, 0),
+                                    row(true, MbFunc::ReadHolding, 12, 1),
+                                });
     http("http-timeline-history", timeline_rows());
     // Each source is tested separately for MQTT because its flat key namespace intentionally
     // replaces repeated keys. HTTP can observe both exact defining rows in one array.
@@ -148,6 +161,12 @@ static void http_cases() {
 
 static void mqtt_cases() {
     mqtt("mqtt-base", {row(false, 38, 1), row(false, 9, 1), row(false, 58, 250)});
+    mqtt("mqtt-composite-keys", {
+                                    row(false, MbFunc::ReadHolding, 53, 2),
+                                    row(false, MbFunc::ReadInput, 53, 1),
+                                    row(true, MbFunc::ReadDiscrete, 12, 1),
+                                    row(true, MbFunc::ReadDiscrete, 13, 0),
+                                });
     mqtt("mqtt-native", native_rows());
     // Avoid repeated Text16 or mode keys in the flat JSON: their types must be observable without
     // JSON.parse's last-key replacement masking the first value.

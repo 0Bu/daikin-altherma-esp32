@@ -1,4 +1,4 @@
-// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
+// translation-source: 899853231a5b7bc387a535a0606122dcb9433afc35ce56989c74386320066121
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -439,12 +439,20 @@ I18N.de = localeValues([
   /* enum.manual */ "Manuell",
   /* enum.actuator */ "Stellantrieb",
   /* enum.tank_heat_up */ "Speicheraufheizung",
+  /* enum.fixed */ "Fest",
+  /* enum.weather_dependent */ "Witterungsgeführt",
+  /* enum.fixed_scheduled */ "Fest + Zeitplan",
+  /* enum.weather_dependent_scheduled */ "Witterungsgeführt + Zeitplan",
   /* a4.quiet_selection */ "Auswahl des leisen Betriebs",
+  /* a4.quiet_active */ "Leiser Betrieb aktiv",
+  /* a4.holiday_active */ "Urlaubsmodus aktiv",
   /* a4.heating_offset */ "Witterungsabhängige Heizkorrektur, Hauptzone",
   /* a4.imposed_power_limit */ "Vorgegebene Leistungsgrenze",
   /* a4.pre_phe_outdoor */ "Wassertemperatur vor dem Plattenwärmetauscher der Außeneinheit",
   /* a4.main_target */ "Zielwert für Heizung/Kühlung, Hauptzone",
   /* a4.quiet_help */ "Wählt Aus, Automatisch oder Manuell für den leisen Betrieb. Dies meldet nicht, ob der leise Betrieb gerade aktiv ist; die ausgewählte Stufe oder der Zeitplan kann weiterhin Aus vorgeben.",
+  /* a4.quiet_active_help */ "Diskretes FC02-Bit, ob der leise Betrieb gerade läuft. Automatisch oder Manuell allein belegt noch keine laufende Geräuschreduzierung.",
+  /* a4.holiday_active_help */ "Diskretes FC02-Bit, ob der Urlaubsmodus an der Anlage aktuell aktiv ist.",
   /* a4.current_help */ "Meldet Keine, Heizen oder Kühlen für die Raumklimatisierung. Zusammen mit dem Kennzeichen für Normalbetrieb lesen; dies beweist nicht, dass der Kompressor läuft.",
   /* a4.limit_help */ "Die vorgegebene Grenze für die elektrische Leistung, kein gemessener Verbrauch. Schutzbetrieb kann diese Einstellung überschreiten.",
   /* a4.demand_help */ "Meldet Freier Betrieb, Zwangsabschaltung, Erzwungen ein, Empfehlung ein oder Reduziert als Reaktion auf eine externe Energieanforderung. Diese Zahlencodes unterscheiden sich von der konfigurierten Smart-Grid-Auswahl.",

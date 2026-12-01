@@ -79,7 +79,8 @@ inline constexpr HomeHubReg ALTHERMA4_REGS[] = {
     {75, MbFunc::ReadInput, MbType::Temp16, 1, "°C", "Leaving water temperature tank valve"},
     {76, MbFunc::ReadInput, MbType::Temp16, 1, "°C", "Domestic Hot Water temperature upper"},
     {77, MbFunc::ReadInput, MbType::Temp16, 1, "°C", "Domestic Hot Water temperature lower"},
-    // Retained assumption: 10..600 is printed with bar; the centibar interpretation needs a capture.
+    // Retained assumption: 10..600 is printed with bar; the centibar interpretation needs a
+    // capture.
     {79, MbFunc::ReadInput, MbType::Int16, 100, "bar", "Water pressure"},
     {80, MbFunc::ReadInput, MbType::Temp16, 1, "°C", "Space heating/cooling target Main zone"},
     {81, MbFunc::ReadInput, MbType::Temp16, 1, "°C",
@@ -87,17 +88,20 @@ inline constexpr HomeHubReg ALTHERMA4_REGS[] = {
     {82, MbFunc::ReadInput, MbType::Int16, 1, "", "User abnormality counter"},
     {83, MbFunc::ReadInput, MbType::Int16, 1, "", "Unit operation mode",
      HomeHubValueKind::Altherma4UnitOperationMode},
+    // ── Discrete inputs (FC02, 4P773396-1C §7.2.3) ──────────────────────────────────────────────
+    {12, MbFunc::ReadDiscrete, MbType::Discrete, 1, "", "Quiet mode active",
+     HomeHubValueKind::Binary},
+    {13, MbFunc::ReadDiscrete, MbType::Discrete, 1, "", "Holiday active", HomeHubValueKind::Binary},
 };
 inline constexpr int ALTHERMA4_REG_COUNT = sizeof(ALTHERMA4_REGS) / sizeof(ALTHERMA4_REGS[0]);
-static_assert(logic::modbus_offsets_unique(ALTHERMA4_REGS), "Altherma 4 public offsets must be unique");
+static_assert(logic::modbus_keys_unique(ALTHERMA4_REGS),
+              "Altherma 4 (space, offset) keys must be unique");
 
-inline constexpr const HomeHubReg* altherma4_find(uint16_t offset) {
-    for (int i = 0; i < ALTHERMA4_REG_COUNT; i++)
-        if (ALTHERMA4_REGS[i].offset == offset) return &ALTHERMA4_REGS[i];
-    return nullptr;
+inline constexpr const HomeHubReg* altherma4_find(MbFunc space, uint16_t offset) {
+    return logic::modbus_find(ALTHERMA4_REGS, space, offset);
 }
 
-}  // namespace daik::def
+} // namespace daik::def
 
 namespace daik::def {
 inline constexpr uint8_t homehub_definition_id(const HomeHubReg& row) {
@@ -110,6 +114,7 @@ inline constexpr bool homehub_definition_is_altherma4(uint8_t token) {
     return token > HOMEHUB_REG_COUNT && homehub_definition(token) != nullptr;
 }
 inline constexpr bool homehub_has_quiet_activity(const HomeHubReg& row) {
-    return row.offset != 9 || row.kind == HomeHubValueKind::Binary;
+    return row.space != MbFunc::ReadHolding || row.offset != 9 ||
+           row.kind == HomeHubValueKind::Binary;
 }
 } // namespace daik::def

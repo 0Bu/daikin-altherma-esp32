@@ -61,28 +61,28 @@ constexpr int64_t history_t0(int64_t now_unix, uint32_t age, size_t n, uint32_t 
 #include "logic/mcp.hpp"
 
 namespace fixture {
-inline std::string                            oracle;
-inline daik::Config                           current;
-inline std::vector<daik::CachedValue>         rows, modbus_rows;
-inline daik::HpValuesIdentity                 identity{"generic", 0x1234, 7, 11};
-inline bool                                   ota = false, modbus_live = false;
-inline bool                                   ota_brief_busy       = false;
-inline const char*                            ota_brief_state      = "idle";
-inline bool                                   clock_synced         = true;
-inline httpd_req_t*                           active_request       = nullptr;
-inline bool                                   config_unreadable    = false;
-inline bool                                   change_history_epoch = false;
-inline bool                                   history_restored     = false;
-inline bool                                   hp_connected         = false;
-inline uint32_t                               epoch                = 42;
-inline int                                    failure = 0, stage_race = 0;
-inline unsigned                               stack_samples = 0;
-inline unsigned                               wifi_calls    = 0;
-inline daik::WifiScanEntry                    scan_rows[20]{};
-inline int                                    scan_count = 0, scan_failure = 0;
-inline unsigned                               scan_calls             = 0;
-inline size_t                                 scan_first_allocations = 0;
-inline daik::CheckupStopContextReport         stop_report{};
+inline std::string                    oracle;
+inline daik::Config                   current;
+inline std::vector<daik::CachedValue> rows, modbus_rows;
+inline daik::HpValuesIdentity         identity{"generic", 0x1234, 7, 11};
+inline bool                           ota = false, modbus_live = false;
+inline bool                           ota_brief_busy       = false;
+inline const char*                    ota_brief_state      = "idle";
+inline bool                           clock_synced         = true;
+inline httpd_req_t*                   active_request       = nullptr;
+inline bool                           config_unreadable    = false;
+inline bool                           change_history_epoch = false;
+inline bool                           history_restored     = false;
+inline bool                           hp_connected         = false;
+inline uint32_t                       epoch                = 42;
+inline int                            failure = 0, stage_race = 0;
+inline unsigned                       stack_samples = 0;
+inline unsigned                       wifi_calls    = 0;
+inline daik::WifiScanEntry            scan_rows[20]{};
+inline int                            scan_count = 0, scan_failure = 0;
+inline unsigned                       scan_calls             = 0;
+inline size_t                         scan_first_allocations = 0;
+inline daik::CheckupStopContextReport stop_report{};
 inline std::decay_t<decltype(daik::logic::CheckupReport{}.checks[0])> heater_legacy{};
 inline bool                                                           heater_legacy_active = false;
 inline daik::logic::heater_context::Totals                            heater_totals[2];
@@ -149,26 +149,26 @@ void reset() {
     epoch                                                                      = 42;
     failure = stage_race = 0;
     stack_samples = wifi_calls = 0;
-    scan_count = scan_failure    = 0;
-    scan_calls                   = 0;
-    scan_first_allocations       = 0;
-    stop_report                  = {};
-    heater_legacy                = {};
-    heater_legacy_active         = false;
+    scan_count = scan_failure = 0;
+    scan_calls                = 0;
+    scan_first_allocations    = 0;
+    stop_report               = {};
+    heater_legacy             = {};
+    heater_legacy_active      = false;
     for (auto& totals : heater_totals) totals = {};
     heater_meta           = {};
     heater_snapshot_calls = heater_expire_calls = 0;
     heater_expire_retires = heater_snapshot_before_expire = false;
     heater_snapshot_mutates = heater_snapshot_throws = false;
-    hydronic_report              = {};
-    modbus_heating_report        = {};
-    flow_min_tenths              = -1;
-    defrost_start                = {};
-    defrost_outdoor              = {};
-    cycling_hours                = {};
-    cycling_trace                = {};
-    cycling_run_contexts         = {};
-    cycling_run_contexts_present = false;
+    hydronic_report                                  = {};
+    modbus_heating_report                            = {};
+    flow_min_tenths                                  = -1;
+    defrost_start                                    = {};
+    defrost_outdoor                                  = {};
+    cycling_hours                                    = {};
+    cycling_trace                                    = {};
+    cycling_run_contexts                             = {};
+    cycling_run_contexts_present                     = false;
     for (auto& timeline : dhw_timelines) timeline.clear();
     dhw_snapshot_calls[0] = dhw_snapshot_calls[1] = checkup_report_calls = 0;
     dhw_evidence_case                                                    = false;
@@ -660,9 +660,9 @@ logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours,
         defrost.c              = 151;
         defrost.d              = 1000;
         if (fixture::defrost_outdoor.samples > 0) {
-            defrost.verdict    = logic::CheckupVerdict::Info;
-            defrost.reason     = logic::CheckupReason::None;
-            defrost.observed_s = 86400;
+            defrost.verdict     = logic::CheckupVerdict::Info;
+            defrost.reason      = logic::CheckupReason::None;
+            defrost.observed_s  = 86400;
             report.source_fresh = true;
             report.source_age_s = 1;
         }
@@ -1664,8 +1664,12 @@ int main(int argc, char** argv) {
     });
     run("modbus_independent_types", [] {
         modbus_live = true;
-        for (const auto offset : {22, 40, 4}) {
-            const auto* definition = daik::def::homehub_find(offset);
+        for (const auto& [space, offset] : std::initializer_list<std::pair<daik::MbFunc, uint16_t>>{
+                 {daik::MbFunc::ReadInput, 22},
+                 {daik::MbFunc::ReadInput, 40},
+                 {daik::MbFunc::ReadHolding, 4},
+             }) {
+            const auto* definition = daik::def::homehub_find(space, offset);
             check(definition != nullptr, "fixture must use a real Modbus definition");
             daik::CachedValue row;
             row.label             = definition->label;
@@ -1676,10 +1680,11 @@ int main(int argc, char** argv) {
             modbus_rows.push_back(row);
         }
         daik::CachedValue invalid;
-        invalid.label             = "Broken numeric";
-        invalid.off               = 40;
-        invalid.modbus_definition = daik::def::homehub_definition_id(*daik::def::homehub_find(40));
-        invalid.value             = "not-a-number";
+        invalid.label = "Broken numeric";
+        invalid.off   = 40;
+        invalid.modbus_definition =
+            daik::def::homehub_definition_id(*daik::def::homehub_find(daik::MbFunc::ReadInput, 40));
+        invalid.value = "not-a-number";
         modbus_rows.push_back(invalid);
         auto req = request();
         check(invoke(req, "/values", daik::h_values) == ESP_OK,
@@ -1775,12 +1780,12 @@ int main(int argc, char** argv) {
               "OTA admission reached the scan service");
     });
     run("status_modbus_diagnostics", [] {
-        current.mb_host                 = "192.0.2.50";
-        current.diagnostics_enabled     = true;
-        current.diagnostics_source      = daik::DiagnosticsSource::X10a;
-        current.elec_price_tenth_mill   = 3000;
-        current.gas_price_tenth_mill    = 1000;
-        current.tariff_currency         = "CHF";
+        current.mb_host                            = "192.0.2.50";
+        current.diagnostics_enabled                = true;
+        current.diagnostics_source                 = daik::DiagnosticsSource::X10a;
+        current.elec_price_tenth_mill              = 3000;
+        current.gas_price_tenth_mill               = 1000;
+        current.tariff_currency                    = "CHF";
         working_figure_modbus.supported            = true;
         working_figure_modbus.pel_kind             = daik::logic::EnergyPelKind::Modbus;
         working_figure_modbus.state                = daik::logic::WorkingFigureState::Limited;
@@ -1813,12 +1818,12 @@ int main(int argc, char** argv) {
         working_figure_modbus.carnot_cop_hx        = 7.42;
         working_figure_modbus.carnot_ratio_raw_pct = 44.7;
         working_figure_modbus.carnot_ratio_hx_pct  = 53.9;
-        working_figure_x10a.supported   = true;
-        working_figure_x10a.pel_kind    = daik::logic::EnergyPelKind::X10aCt;
-        working_figure_x10a.state       = daik::logic::WorkingFigureState::Measured;
-        working_figure_x10a.heat_kwh    = 8.0;
-        working_figure_x10a.elec_kwh    = 2.0;
-        working_figure_x10a.az          = 4.0;
+        working_figure_x10a.supported              = true;
+        working_figure_x10a.pel_kind               = daik::logic::EnergyPelKind::X10aCt;
+        working_figure_x10a.state                  = daik::logic::WorkingFigureState::Measured;
+        working_figure_x10a.heat_kwh               = 8.0;
+        working_figure_x10a.elec_kwh               = 2.0;
+        working_figure_x10a.az                     = 4.0;
         rows.clear();
         checkup_x10a_has_data                                     = false;
         checkup_modbus_has_data                                   = true;

@@ -745,6 +745,11 @@ const DESCRIPTIONS = [
     normal: "It is a configured ceiling, not measured consumption. A lower value intentionally restricts the power available to the unit across the Smart-Grid operating modes.",
     de: { what: "Die allgemeine elektrische Leistungsgrenze des HomeHub, die auch im Modus „Freier Betrieb“ gilt.",
           normal: "Sie ist eine konfigurierte Obergrenze und keine gemessene Leistungsaufnahme. Ein niedrigerer Wert begrenzt die für die Anlage verfügbare Leistung über die Smart-Grid-Betriebsarten hinweg." } },
+  { exact: true, re: /^weather dependent mode main$/i, source: "modbus",
+    what: "Selects whether the main-zone flow target is fixed or weather-dependent, optionally following a schedule.",
+    normal: "Reported from the HomeHub; it does not prove active flow or compressor operation.",
+    de: { what: "Wählt für die Hauptzone zwischen festem und witterungsgeführtem Vorlaufziel, optional mit Zeitplan.",
+          normal: "Vom HomeHub gemeldete Einstellung; sie belegt weder aktiven Durchfluss noch Verdichterbetrieb." } },
 ];
 
 // ── The two sources ─────────────────────────────────────────────────────────────────────────────
@@ -852,7 +857,7 @@ const mbForInspect = (key) => {
   // Smart Grid is a Modbus-ONLY fact, not a fallback for an X10A reading. It therefore remains the
   // inspector's source while both stacks are live — precisely the normal case in which the drawing
   // needs to prove that an external energy manager's request reached the HomeHub.
-  if (key === "sgrequest") return mbRow(MB_OFF_SMART_GRID);
+  if (key === "sgrequest") return mbRow(MB_OFF_SMART_GRID, "holding");
   if (!mbLive()) return null;
   // Quiet is not a numeric pill in MB_PAIRS. Its inspector still needs the matching HomeHub row as
   // a named source, including while X10A is live as the second opinion. The BSH inspector is
@@ -868,8 +873,8 @@ const mbForInspect = (key) => {
   // X10A is down, so the inspector needs the real register row for its label and Modbus badge rather
   // than treating the measured headline as an untraceable derived value.
   if (key === "pel") return mbPower();
-  if (key === "comp") return mbRow(31);
-  if (key === "pump") return mbRow(30);
+  if (key === "comp") return mbRow(31, "input");
+  if (key === "pump") return mbRow(30, "input");
   if (key === "spaceh") return mbByConcept("space_op");
   return p ? mbByConcept(p.cid) : null;
 };
@@ -905,27 +910,27 @@ const mbBinaryValue = (r) => {
 // A HomeHub STATE register by its EKRHH offset, as a tri-state boolean (null = the gateway did not
 // answer it either). State is not a reading: it carries no unit and no trend, so it rides the offset
 // rather than the concept vocabulary logic/homehub_map.hpp reserves for paired MEASUREMENTS.
-const mbBool = (off) => mbBinaryValue(mbRow(off));
+const mbBool = (off, space = null) => mbBinaryValue(mbRow(off, space));
 // EKRHH input 21 is a three-state enum, not a flag. Preserve the raw constant while ensuring the
 // status header never treats an unknown future value as a known Fault or Warning.
-const mbUnitAbnormality = () => modbusEnumNumber(mbRow(21), "unit_abnormality", 2);
+const mbUnitAbnormality = () => modbusEnumNumber(mbRow(21, "input"), "unit_abnormality", 2);
 const mbCurrentSpaceMode = () => {
-  const r = mbRow(38);
+  const r = mbRow(38, "input");
   const v = modbusEnumNumber(r, "current_operation_mode", 3) ??
             modbusEnumNumber(r, "altherma4_current_operation_mode", 2);
   return v === 1 ? "heat" : v === 2 ? "cool" : null;
 };
 const mbConfiguredSpaceMode = () => {
-  const v = modbusEnumNumber(mbRow(3), "operation_mode", 2);
+  const v = modbusEnumNumber(mbRow(3, "holding"), "operation_mode", 2);
   return v === 1 ? "heat" : v === 2 ? "cool" : null;
 };
 const mbRoomSetpointRow = (live = S.live) => {
   if (!mbLive() || live?.room == null) return null;
   const m = live?.spaceMode || mbConfiguredSpaceMode();
-  return m === "heat" ? mbRow(6) : m === "cool" ? mbRow(7) : null;
+  return m === "heat" ? mbRow(6, "holding") : m === "cool" ? mbRow(7, "holding") : null;
 };
 // The same register as raw TEXT — the error code is a Text16, not a flag.
-const mbVal = (off) => { const r = mbRow(off); return r ? String(r.value) : null; };
+const mbVal = (off, space = null) => { const r = mbRow(off, space); return r ? String(r.value) : null; };
 // The MEASURED power consumption (EKRHH input register 51, def/homehub.hpp). Named because the map
 // carries three "kW" rows and the other two are the power-LIMIT setpoints (holding 57/58): anything
 // selecting this reading by its UNIT will sooner or later select an installer's ceiling instead.
@@ -939,17 +944,21 @@ const MB_OFF_SMART_GRID = 56;
 // where the next reader sees a `find()` and a unit and has no way to know which of the three kW rows
 // was meant. Null when the gateway did not answer 51 — a missing measurement, never the nearest
 // number that shares its unit.
-const mbPower = () => mbRow(MB_OFF_POWER);
+const mbPower = () => mbRow(MB_OFF_POWER, "input");
 const SMART_GRID_MODE_VALUE = Object.freeze([
   "Free running", "Forced off", "Recommended on", "Forced on",
 ]);
 // The HomeHub boundary exposes the raw 0..3 constant. The enum id makes the number structural;
 // unknown future/corrupt values must not become a plausible-looking Smart-Grid request.
 const mbSmartGridMode = () =>
-  modbusEnumNumber(mbRow(MB_OFF_SMART_GRID), "smart_grid_mode", 3);
+  modbusEnumNumber(mbRow(MB_OFF_SMART_GRID, "holding"), "smart_grid_mode", 3);
 // One lookup both go through. Gated on mbLive() for mbByConcept's reason: correct on its own.
-const mbRow = (off) =>
-  mbLive() ? (S._modbus || []).find((m) => m && m.off === off && m.value != null) || null : null;
+const mbRow = (off, space = null) =>
+  mbLive()
+    ? (S._modbus || []).find(
+        (m) => m && m.off === off && m.value != null && (!space || !m.space || m.space === space)
+      ) || null
+    : null;
 
 // X10A exposes the Smart-Grid interface as two independent contact bits. Neither contact alone is
 // a user-facing operating mode; their documented combination is. Resolve the rows by the structural
@@ -1013,12 +1022,12 @@ const sgInspectIsX10a = (d) => (d && d.sgSrc) ? d.sgSrc === "X10A" : !mbConfigur
 // The X10A cache is deliberately KEPT when its link drops (the trend rings need it), so "the row
 // exists" is not the same question as "the row is current". Every consumer has to ask the second
 // one, and asking it once is the only way they cannot disagree.
-const stateOf = (re, mbOffset) => {
+const stateOf = (re, mbOffset, mbSpace = null) => {
   const x = x10aDown() ? null : vOn(re);
   if (x != null) return x;
   // Not gated on x10aDown: a profile can lack the X10A row while the bus is perfectly healthy, and
   // the gateway knowing something X10A never carried is not a fallback, it is just the answer.
-  return mbBool(mbOffset);
+  return mbBool(mbOffset, mbSpace);
 };
 
 // First matching description for a value label and source, or null (→ a plain, non-expandable row).
@@ -1026,11 +1035,13 @@ const stateOf = (re, mbOffset) => {
 // happen to be identical in both protocols from inheriting the other protocol's meaning.
 function descFor(label, row = null) {
   if (row?.profile === "altherma4") {
-    const key = ({9: "a4.quiet_help", 38: "a4.current_help", 49: "a4.flow_help",
-      54: "a4.heating_offset_help", 55: "a4.cooling_offset_help",
-      58: "a4.limit_help", 65: "a4.demand_help", 68: "a4.pump_help",
-      74: "a4.pre_phe_outdoor_help", 79: "a4.pressure_help", 82: "a4.abnormality_help",
-      83: "a4.operation_help"})[row.off];
+    const key = row.space === "discrete"
+      ? ({12: "a4.quiet_active_help", 13: "a4.holiday_active_help"})[row.off]
+      : ({9: "a4.quiet_help", 38: "a4.current_help", 49: "a4.flow_help",
+          54: "a4.heating_offset_help", 55: "a4.cooling_offset_help",
+          58: "a4.limit_help", 65: "a4.demand_help", 68: "a4.pump_help",
+          74: "a4.pre_phe_outdoor_help", 79: "a4.pressure_help", 82: "a4.abnormality_help",
+          83: "a4.operation_help"})[row.off];
     if (key) return { what: t(key), sourceQualified: true };
   }
   if (row?.off === 49 && row?.flow_scale_unverified === true) {
@@ -1172,6 +1183,7 @@ function modbusRegisterPrefix(row) {
   if (!row || !Number.isInteger(row.off) || row.off <= 0) return "";
   if (row.space === "holding") return `Holding ${row.off}:`;
   if (row.space === "input") return `Input ${row.off}:`;
+  if (row.space === "discrete") return `Discrete ${row.off}:`;
   return "";
 }
 function faultCodeDetailHtml(currentValue, prefix = "", whatText = "") {

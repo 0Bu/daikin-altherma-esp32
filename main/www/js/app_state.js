@@ -633,7 +633,7 @@ function renderApp() {
       // one direction a status headline must never fail in. Without this the card read a calm green
       // "Warmwasser" over a live error.
       const abnormality = mbUnitAbnormality();
-      const code = mbVal(22);
+      const code = mbVal(22, "input");
       if (abnormality === 1) {
         sysSet(t("sys.fault"), code && !/^-*$/.test(code.trim())
                                  ? t("sys.fault_line", code) : t("sys.mb_only"), "err");

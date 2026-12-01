@@ -1,4 +1,4 @@
-// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
+// translation-source: 899853231a5b7bc387a535a0606122dcb9433afc35ce56989c74386320066121
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -439,12 +439,20 @@ I18N.cs = localeValues([
   /* enum.manual */ "Ruční",
   /* enum.actuator */ "Pohon",
   /* enum.tank_heat_up */ "Ohřev zásobníku",
+  /* enum.fixed */ "Pevný",
+  /* enum.weather_dependent */ "Ekvitermní",
+  /* enum.fixed_scheduled */ "Pevný + plán",
+  /* enum.weather_dependent_scheduled */ "Ekvitermní + plán",
   /* a4.quiet_selection */ "Volba tichého režimu",
+  /* a4.quiet_active */ "Tichý režim aktivní",
+  /* a4.holiday_active */ "Režim dovolené aktivní",
   /* a4.heating_offset */ "Korekce vytápění podle venkovní teploty, hlavní zóna",
   /* a4.imposed_power_limit */ "Vynucený limit výkonu",
   /* a4.pre_phe_outdoor */ "Teplota vody před venkovním deskovým výměníkem",
   /* a4.main_target */ "Cílová teplota vytápění/chlazení, hlavní zóna",
   /* a4.quiet_help */ "Volí Vypnuto, Automatický nebo Ruční tichý provoz. Nehlásí, zda je tichý režim právě aktivní; vybraná úroveň nebo časový plán mohou stále určovat Vypnuto.",
+  /* a4.quiet_active_help */ "Diskrétní bit FC02 udávající, zda tichý provoz právě běží. Výběr Automatický nebo Ruční sám o sobě aktivitu nedokládá.",
+  /* a4.holiday_active_help */ "Diskrétní bit FC02 udávající, zda je u jednotky právě aktivní režim dovolené.",
   /* a4.current_help */ "Hlásí Žádný, Vytápění nebo Chlazení pro úpravu teploty prostoru. Čtěte společně s příznakem normálního provozu; nedokazuje to, že běží kompresor.",
   /* a4.limit_help */ "Vynucený limit elektrického výkonu, nikoli změřená spotřeba. Ochranný provoz může toto nastavení překročit.",
   /* a4.demand_help */ "Hlásí Volný provoz, Vynuceně vypnuto, Vynuceně zapnuto, Doporučeno zapnout nebo Omezený jako reakci na energetický požadavek. Tyto číselné kódy se liší od nastavené volby Smart Grid.",
@@ -1097,43 +1105,44 @@ INSPECT_I18N.cs = inspectValues(
 );
 
 HOMEHUB_LABEL_I18N.cs = homeHubValues([
-  "Nastavení výstupní vody vytápění hlavní zóny", // 1
-  "Nastavení výstupní vody chlazení hlavní zóny", // 2
-  "Režim vytápění/chlazení", // 3
-  "Vytápění/chlazení domu povoleno", // 4
-  "Nastavení vytápění hlavní zóny", // 6
-  "Nastavení chlazení hlavní zóny", // 7
-  "Tichý režim", // 9
-  "Nastavení dohřevu TUV", // 10
-  "Dohřev TUV povolen", // 12
-  "Booster režim TUV zapnut", // 13
-  "Diagnostický stav jednotky", // 21
-  "Kód chyby jednotky", // 22
-  "Podkód chyby jednotky", // 23
-  "Oběhové čerpadlo aktivní", // 30
-  "Kompresor aktivní", // 31
-  "Těleso zásobníku aktivní", // 32
-  "Dezinfekce zásobníku aktivní", // 33
-  "Odtávání nebo restart", // 35
-  "Teplý start", // 36
-  "Poloha trojcestného ventilu", // 37
-  "Aktuální režim vytápění/chlazení", // 38
-  "Teplota výstupu PHE", // 40
-  "Teplota výstupu za BUH", // 41
-  "Teplota vratné vody", // 42
-  "Teplota zásobníku TUV", // 43
-  "Venkovní teplota", // 44
-  "Teplota kapalného chladiva", // 45
-  "Průtok vody", // 49
-  "Pokojová teplota hlavní zóny", // 50
-  "Elektrický příkon", // 51
-  "Provoz TUV", // 52
-  "Provoz vytápění/chlazení domu", // 53
-  "Korekce výstupu hlavní topné zóny", // 54
-  "Korekce výstupu hlavní chladicí zóny", // 55
-  "Režim Smart Grid", // 56
-  "Limit výkonu akumulace", // 57
-  "Celkový limit výkonu", // 58
+"Nastavení výstupní vody vytápění hlavní zóny", // h1
+  "Nastavení výstupní vody chlazení hlavní zóny", // h2
+  "Režim vytápění/chlazení", // h3
+  "Vytápění/chlazení domu povoleno", // h4
+  "Nastavení vytápění hlavní zóny", // h6
+  "Nastavení chlazení hlavní zóny", // h7
+  "Tichý režim", // h9
+  "Nastavení dohřevu TUV", // h10
+  "Dohřev TUV povolen", // h12
+  "Booster režim TUV zapnut", // h13
+  "Diagnostický stav jednotky", // i21
+  "Kód chyby jednotky", // i22
+  "Podkód chyby jednotky", // i23
+  "Oběhové čerpadlo aktivní", // i30
+  "Kompresor aktivní", // i31
+  "Těleso zásobníku aktivní", // i32
+  "Dezinfekce zásobníku aktivní", // i33
+  "Odtávání nebo restart", // i35
+  "Teplý start", // i36
+  "Poloha trojcestného ventilu", // i37
+  "Aktuální režim vytápění/chlazení", // i38
+  "Teplota výstupu PHE", // i40
+  "Teplota výstupu za BUH", // i41
+  "Teplota vratné vody", // i42
+  "Teplota zásobníku TUV", // i43
+  "Venkovní teplota", // i44
+  "Teplota kapalného chladiva", // i45
+  "Průtok vody", // i49
+  "Pokojová teplota hlavní zóny", // i50
+  "Elektrický příkon", // i51
+  "Provoz TUV", // i52
+  "Provoz vytápění/chlazení domu", // i53
+  "Ekvitermní režim hlavní zóny", // h53
+  "Korekce výstupu hlavní topné zóny", // h54
+  "Korekce výstupu hlavní chladicí zóny", // h55
+  "Režim Smart Grid", // h56
+  "Limit výkonu akumulace", // h57
+  "Celkový limit výkonu", // h58
 ]);
 
 DESCRIPTION_I18N.cs = descriptionValues([
@@ -1267,6 +1276,7 @@ DESCRIPTION_I18N.cs = descriptionValues([
   ["Čtená korekce cíle chlazení −10…+10 K; nenulová hodnota nedokazuje aktivní chlazení."], // 127
   ["Limit Smart Grid „doporučené zapnutí“; platí nižší z něj a obecného limitu, nejde o aktuální příkon."], // 128
   ["Obecný limit HomeHub i při volném provozu; je to nastavený strop, ne měřený příkon."], // 129
+  ["Volí pro hlavní zónu pevný nebo ekvitermní cíl výstupní vody, volitelně s časovým plánem."], // 130
 ]);
 
 MODEL_DESCRIPTION_I18N.cs = modelDescriptionValues([

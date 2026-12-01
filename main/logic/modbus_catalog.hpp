@@ -3,15 +3,23 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "modbus.hpp"
+
 namespace daik::logic {
 
-// Public row selectors currently use offsets. Reject FC-space collisions rather than silently
-// letting table order choose what the browser's offset-based selectors mean.
-template <typename Reg, size_t N> constexpr bool modbus_offsets_unique(const Reg (&rows)[N]) {
+// Composite (space, offset) key uniqueness across FC02/FC03/FC04 spaces.
+template <typename Reg, size_t N> constexpr bool modbus_keys_unique(const Reg (&rows)[N]) {
     for (size_t i = 0; i < N; ++i)
         for (size_t j = i + 1; j < N; ++j)
-            if (rows[i].offset == rows[j].offset) return false;
+            if (rows[i].space == rows[j].space && rows[i].offset == rows[j].offset) return false;
     return true;
+}
+
+template <typename Reg, size_t N>
+constexpr const Reg* modbus_find(const Reg (&rows)[N], MbFunc space, uint16_t offset) {
+    for (size_t i = 0; i < N; ++i)
+        if (rows[i].space == space && rows[i].offset == offset) return &rows[i];
+    return nullptr;
 }
 
 template <typename Reg, size_t N, size_t M>

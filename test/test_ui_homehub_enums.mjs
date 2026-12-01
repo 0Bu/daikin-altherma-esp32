@@ -59,6 +59,10 @@ const modes = [
   ["unit_abnormality", 2, "Warning", "Warnung"],
   ["three_way_valve", 0, "Space heating", "Raumheizung"],
   ["three_way_valve", 1, "DHW", "Brauchwarmwasser"],
+  ["weather_dependent_mode", 0, "Fixed", "Fest"],
+  ["weather_dependent_mode", 1, "Weather dependent", "Witterungsgeführt"],
+  ["weather_dependent_mode", 2, "Fixed + scheduled", "Fest + Zeitplan"],
+  ["weather_dependent_mode", 3, "Weather dependent + scheduled", "Witterungsgeführt + Zeitplan"],
   ["smart_grid_mode", 0, "Free running", "Freier Betrieb"],
   ["smart_grid_mode", 1, "Forced off", "Zwangsabschaltung"],
   ["smart_grid_mode", 2, "Recommended on", "Empfehlung ein"],
@@ -95,16 +99,29 @@ for (const [semantic, value, english, german] of nativeModes) {
 }
 for (const lang of ["en", "de", "es", "fr", "it", "pl", "cs", "uk", "zh", "ja", "nb", "sv", "fi"]) {
   const ui = renderer(lang);
-  for (const [off, key] of [[9, "quiet_selection"], [54, "heating_offset"], [58, "imposed_power_limit"],
-    [65, "demand_response"], [74, "pre_phe_outdoor"], [80, "main_target"], [83, "unit_operation"]]) {
-    assert.equal(ui.displayHomeHubLabel({off, label: "obsolete label", profile: "altherma4"}),
-      ui.labels[`a4.${key}`], `${lang}/${off}: native label uses its reviewed translation`);
+  for (const [off, space, key] of [
+    [9, "holding", "quiet_selection"], [12, "discrete", "quiet_active"],
+    [13, "discrete", "holiday_active"], [54, "holding", "heating_offset"],
+    [58, "holding", "imposed_power_limit"], [65, "input", "demand_response"],
+    [74, "input", "pre_phe_outdoor"], [80, "input", "main_target"],
+    [83, "input", "unit_operation"],
+  ]) {
+    assert.equal(ui.displayHomeHubLabel({off, space, label: "obsolete label", profile: "altherma4"}),
+      ui.labels[`a4.${key}`], `${lang}/${space}:${off}: native label uses its reviewed translation`);
   }
-  for (const [off, key] of [[9, "quiet_help"], [38, "current_help"], [49, "flow_help"],
-    [54, "heating_offset_help"], [58, "limit_help"], [65, "demand_help"], [68, "pump_help"],
-    [74, "pre_phe_outdoor_help"], [79, "pressure_help"], [83, "operation_help"]]) {
-    assert.equal(ui.descFor("obsolete base label", {off, profile: "altherma4"}).what,
-      ui.labels[`a4.${key}`], `${lang}/${off}: native explanation cannot inherit base semantics`);
+  assert.notEqual(
+    ui.displayHomeHubLabel({off: 12, space: "holding", label: "DHW reheat ON/OFF", profile: "altherma4"}),
+    ui.labels["a4.quiet_active"], `${lang}: holding 12 must not inherit discrete 12 native label`);
+  for (const [off, space, key] of [
+    [9, "holding", "quiet_help"], [12, "discrete", "quiet_active_help"],
+    [13, "discrete", "holiday_active_help"], [38, "input", "current_help"],
+    [49, "input", "flow_help"], [54, "holding", "heating_offset_help"],
+    [58, "holding", "limit_help"], [65, "input", "demand_help"],
+    [68, "input", "pump_help"], [74, "input", "pre_phe_outdoor_help"],
+    [79, "input", "pressure_help"], [83, "input", "operation_help"],
+  ]) {
+    assert.equal(ui.descFor("obsolete base label", {off, space, profile: "altherma4"}).what,
+      ui.labels[`a4.${key}`], `${lang}/${space}:${off}: native explanation cannot inherit base semantics`);
   }
   for (const [semantic, value] of nativeModes)
     assert.doesNotMatch(ui.displayValue({value, enum: semantic}), /^(?:enum\.|a4\.)/);

@@ -157,6 +157,37 @@ const oracles = {
     assert.equal(rows[5].value, 2.5);
     assert.equal(rows[5].profile, "altherma4");
   },
+  "http-composite-keys": (rows) => {
+    assert.equal(rows.length, 5);
+    assert.equal(rows[0].space, "holding");
+    assert.equal(rows[0].off, 53);
+    assert.equal(rows[0].enum, "weather_dependent_mode");
+    assert.equal(rows[0].value, 2);
+    absent(rows[0], "binary", "concept", "history", "profile");
+    assert.equal(rows[1].space, "input");
+    assert.equal(rows[1].off, 53);
+    assert.equal(rows[1].binary, true);
+    assert.equal(rows[1].concept, "space_op");
+    assert.equal(rows[1].history, "modbus_space_state");
+    assert.equal(rows[1].value, 1);
+    assert.equal(rows[2].space, "discrete");
+    assert.equal(rows[2].off, 12);
+    assert.equal(rows[2].binary, true);
+    assert.equal(rows[2].profile, "altherma4");
+    assert.equal(rows[2].value, 1);
+    absent(rows[2], "concept", "history", "enum");
+    assert.equal(rows[3].space, "discrete");
+    assert.equal(rows[3].off, 13);
+    assert.equal(rows[3].binary, true);
+    assert.equal(rows[3].profile, "altherma4");
+    assert.equal(rows[3].value, 0);
+    absent(rows[3], "concept", "history", "enum");
+    assert.equal(rows[4].space, "holding");
+    assert.equal(rows[4].off, 12);
+    assert.equal(rows[4].binary, true);
+    assert.equal(rows[4].profile, "altherma4");
+    assert.equal(rows[4].history, "modbus_dhw_reheat_state");
+  },
   "http-timeline-history": (rows) => {
     assert.deepEqual(rows.slice(0, 4).map((row) => row.history), [
       "modbus_op_mode", "modbus_space_enable_state", "modbus_dhw_reheat_state",
@@ -215,6 +246,12 @@ const oracles = {
   "mqtt-base": (value) => assert.deepEqual(value, {
     current_operation_mode: 1, quiet_mode_operation: 1, general_power_limit: 2.5,
   }),
+  "mqtt-composite-keys": (value) => assert.deepEqual(value, {
+    weather_dependent_mode_main: 2,
+    space_heating_cooling_normal_operation: 1,
+    quiet_mode_active: 1,
+    holiday_active: 0,
+  }),
   "mqtt-native": (value) => assert.deepEqual(value, nativeMqtt),
   "mqtt-typed": (value) => assert.deepEqual(value, {
     current_operation_mode: 7, demand_response_mode: 3, unit_operation_mode: 7,
@@ -257,15 +294,17 @@ try {
 
   const controls = [
     { name: "http-offset-lookup", consumer: "http", oracle: "http-same-offset",
-      before: "def::homehub_definition(v[i].modbus_definition)", after: "def::homehub_find(v[i].off)" },
+      before: "def::homehub_definition(v[i].modbus_definition)",
+      after: "def::homehub_find((v[i].off == 9 || v[i].off == 58) ? MbFunc::ReadHolding : MbFunc::ReadInput, v[i].off)" },
     { name: "mqtt-offset-lookup", consumer: "mqtt", oracle: "mqtt-native",
-      before: "def::homehub_definition(cache[i].modbus_definition)", after: "def::homehub_find(cache[i].off)" },
+      before: "def::homehub_definition(cache[i].modbus_definition)",
+      after: "def::homehub_find((cache[i].off == 9 || cache[i].off == 58) ? MbFunc::ReadHolding : MbFunc::ReadInput, cache[i].off)" },
     { name: "http-quiet-reassignment", consumer: "http", oracle: "http-same-offset",
       before: "if (reg && reg->offset != v[i].off) reg = nullptr;",
-      after: "if (reg && reg->offset != v[i].off) reg = nullptr;\n        if (reg && reg->offset == 9) reg = def::homehub_find(9);" },
+      after: "if (reg && reg->offset != v[i].off) reg = nullptr;\n        if (reg && reg->offset == 9) reg = def::homehub_find(MbFunc::ReadHolding, 9);" },
     { name: "mqtt-quiet-reassignment", consumer: "mqtt", oracle: "mqtt-native",
       before: "if (reg && reg->offset != cache[i].off) reg = nullptr;",
-      after: "if (reg && reg->offset != cache[i].off) reg = nullptr;\n        if (reg && reg->offset == 9) reg = def::homehub_find(9);" },
+      after: "if (reg && reg->offset != cache[i].off) reg = nullptr;\n        if (reg && reg->offset == 9) reg = def::homehub_find(MbFunc::ReadHolding, 9);" },
     { name: "http-offset-guard", consumer: "http", oracle: "http-invalid",
       before: "if (reg && reg->offset != v[i].off) reg = nullptr;", after: "/* mutation: no offset guard */" },
     { name: "mqtt-offset-guard", consumer: "mqtt", oracle: "mqtt-invalid",
@@ -275,7 +314,7 @@ try {
       after: "(mb_active_profile() == ModbusProfile::Altherma4)" },
     { name: "mqtt-current-profile", consumer: "mqtt", oracle: "mqtt-owned-snapshot",
       before: "def::homehub_definition(cache[i].modbus_definition)",
-      after: "(mb_active_profile() == ModbusProfile::Altherma4 ? def::altherma4_find(cache[i].off) : def::homehub_find(cache[i].off))" },
+      after: "((mb_active_profile() == ModbusProfile::Altherma4) ? def::altherma4_find((cache[i].off == 9 || cache[i].off == 58) ? MbFunc::ReadHolding : MbFunc::ReadInput, cache[i].off) : def::homehub_find((cache[i].off == 9 || cache[i].off == 58) ? MbFunc::ReadHolding : MbFunc::ReadInput, cache[i].off))" },
     { name: "http-flow-scale-unverified-omitted", consumer: "http", oracle: "http-flow-scale",
       before: "if (reg && reg->offset == 49 && v[i].modbus_flow_scale_unverified)",
       after: "if (false && reg && reg->offset == 49 && v[i].modbus_flow_scale_unverified)" },

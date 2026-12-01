@@ -11,20 +11,20 @@ export const semanticMutations = [
   {
     name: "offset-only-native-definition", scenario: "native_definition_rows",
     before: definitionAssignment,
-    after: "cv.modbus_definition = def::homehub_definition_id(*def::homehub_find(r.offset));",
+    after: "cv.modbus_definition = def::homehub_definition_id(*def::homehub_find(r.space, r.offset));",
   },
   ...[
-    { offset: 38, base: 38, scenario: "native_current_mode" },
-    { offset: 65, base: 56, scenario: "native_demand_response" },
-    { offset: 83, base: 3, scenario: "native_unit_mode" },
-    { offset: 9, base: 9, scenario: "native_quiet_selection" },
-    { offset: 58, base: 58, scenario: "native_power_label" },
-  ].map(({ offset, base, scenario }) => ({
+    { offset: 38, baseSpace: "ReadInput", base: 38, scenario: "native_current_mode" },
+    { offset: 65, baseSpace: "ReadHolding", base: 56, scenario: "native_demand_response" },
+    { offset: 83, baseSpace: "ReadHolding", base: 3, scenario: "native_unit_mode" },
+    { offset: 9, baseSpace: "ReadHolding", base: 9, scenario: "native_quiet_selection" },
+    { offset: 58, baseSpace: "ReadHolding", base: 58, scenario: "native_power_label" },
+  ].map(({ offset, baseSpace, base, scenario }) => ({
     name: `native-semantic-${offset}`, scenario,
     before: definitionAssignment,
     // The chosen base row recreates the obsolete public kind/name while leaving raw decoding
     // and the rest of the poll intact. The semantic oracle checks the kind/name before offset.
-    after: `cv.modbus_definition = def::homehub_definition_id(r.offset == ${offset} ? *def::homehub_find(${base}) : r);`,
+    after: `cv.modbus_definition = def::homehub_definition_id(r.offset == ${offset} ? *def::homehub_find(MbFunc::${baseSpace}, ${base}) : r);`,
   })),
   {
     name: "snapshot-drops-definition", scenario: "definition_snapshot_cutover",
@@ -47,7 +47,7 @@ export const semanticMutations = [
         if (mb_read(MbFunc::ReadHolding, 56, 1, io, inherited_failure)) {
             uint16_t inherited_raw = 0;
             if (mb_reg_at(io.resp, 0, inherited_raw))
-                take_row(*def::homehub_find(57), inherited_raw, io.observed_ms);
+                take_row(*def::homehub_find(MbFunc::ReadHolding, 57), inherited_raw, io.observed_ms);
         }
     }`,
   },

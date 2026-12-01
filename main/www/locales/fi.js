@@ -1,4 +1,4 @@
-// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
+// translation-source: 899853231a5b7bc387a535a0606122dcb9433afc35ce56989c74386320066121
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -439,12 +439,20 @@ I18N.fi = localeValues([
   /* enum.manual */ "Manuaalinen",
   /* enum.actuator */ "Toimilaite",
   /* enum.tank_heat_up */ "Säiliön lämmitys",
+  /* enum.fixed */ "Kiinteä",
+  /* enum.weather_dependent */ "Sääriippuvainen",
+  /* enum.fixed_scheduled */ "Kiinteä + ajastus",
+  /* enum.weather_dependent_scheduled */ "Sääohjattu + ajastus",
   /* a4.quiet_selection */ "Hiljaisen tilan valinta",
+  /* a4.quiet_active */ "Hiljainen tila aktiivinen",
+  /* a4.holiday_active */ "Lomatila aktiivinen",
   /* a4.heating_offset */ "Sääkompensoidun lämmityksen korjaus, pääalue",
   /* a4.imposed_power_limit */ "Asetettu tehoraja",
   /* a4.pre_phe_outdoor */ "Veden lämpötila ennen ulkoyksikön levylämmönvaihdinta",
   /* a4.main_target */ "Lämmitys-/jäähdytystavoite, pääalue",
   /* a4.quiet_help */ "Valitsee hiljaisen käytön tilaksi Pois, Automaattinen tai Manuaalinen. Se ei kerro, onko hiljainen tila juuri nyt aktiivinen; valittu taso tai aikataulu voi edelleen määrittää tilaksi Pois.",
+  /* a4.quiet_active_help */ "FC02-bitti, joka kertoo onko hiljainen käyttö juuri nyt käynnissä. Pelkkä Automaattinen- tai Manuaalinen-valinta ei todista aktiivisuutta.",
+  /* a4.holiday_active_help */ "FC02-bitti, joka kertoo onko lomatila juuri nyt aktiivinen laitteessa.",
   /* a4.current_help */ "Ilmoittaa tilojen lämpötilansäädön tilaksi Ei mitään, Lämmitys tai Jäähdytys. Lue yhdessä normaalin toiminnan lipun kanssa; tämä ei todista kompressorin käyntiä.",
   /* a4.limit_help */ "Asetettu sähkötehon raja, ei mitattu kulutus. Suojaustoiminta voi ylittää tämän asetuksen.",
   /* a4.demand_help */ "Ilmoittaa energian kysyntäohjauksen vasteeksi Vapaa käyttö, Pakotettu pois, Pakotettu päälle, Käyttöä suositellaan tai Rajoitettu. Nämä numerokoodit eroavat määritetystä Smart Grid -valinnasta.",
@@ -1154,6 +1162,7 @@ DESCRIPTION_I18N.fi = descriptionValues([
   ["Jäähdytysmenoveden vain luku -korjaus −10…+10 K; muu kuin 0 ei todista käynnissä olevaa jäähdytystä."], // 127
   ["Smart Gridin suositeltu päällä -varauksen tehoraja; pienempi tästä ja yleisrajasta pätee, eikä arvo ole nykykulutus."], // 128
   ["HomeHubin yleinen tehoraja, voimassa myös vapaassa käytössä; asetusraja, ei mitattu sähkönkulutus."], // 129
+  ["Valitsee pääalueen menovesitavoitteeksi kiinteän tai sääohjatun tilan, halutessa ajastuksella."], // 130
 ]);
 
 MODEL_DESCRIPTION_I18N.fi = modelDescriptionValues([
@@ -1320,41 +1329,42 @@ INSPECT_I18N.fi = inspectValues(
 );
 
 HOMEHUB_LABEL_I18N.fi = homeHubValues([
-  "Pääalueen lämmityksen menovesitavoite", // 1
-  "Pääalueen jäähdytyksen menovesitavoite", // 2
-  "Lämmitys-/jäähdytystila", // 3
-  "Tilalämmitys/-jäähdytys sallittu", // 4
-  "Pääalueen lämmitystavoite", // 6
-  "Pääalueen jäähdytystavoite", // 7
-  "Hiljainen tila", // 9
-  "Käyttöveden uudelleenlämmitystavoite", // 10
-  "Käyttöveden uudelleenlämmitys päällä", // 12
-  "Käyttöveden teholämmitystila", // 13
-  "Yksikön diagnostiikkatila", // 21
-  "Yksikön vikakoodi", // 22
-  "Yksikön vian alikoodi", // 23
-  "Kiertovesipumppu aktiivinen", // 30
-  "Kompressori aktiivinen", // 31
-  "Säiliövastus aktiivinen", // 32
-  "Säiliön desinfiointi aktiivinen", // 33
-  "Sulatus tai uudelleenkäynnistys", // 35
-  "Kuumakäynnistys", // 36
-  "3-tieventtiilin asento", // 37
-  "Nykyinen lämmitys-/jäähdytystila", // 38
-  "PHE:n lähtölämpötila", // 40
-  "Menovesi BUH:n jälkeen", // 41
-  "Paluuveden lämpötila", // 42
-  "Käyttövesisäiliön lämpötila", // 43
-  "Ulkolämpötila", // 44
-  "Nestepuolen kylmäaineen lämpötila", // 45
-  "Vesivirtaama", // 49
-  "Pääalueen huonelämpötila", // 50
-  "Sähköteho", // 51
-  "Käyttövesitoiminta", // 52
-  "Tilalämmitys/-jäähdytys", // 53
-  "Pääalueen lämmitysmenoveden korjaus", // 54
-  "Pääalueen jäähdytysmenoveden korjaus", // 55
-  "Smart Grid -tila", // 56
-  "Varaajan tehoraja", // 57
-  "Kokonaistehoraja", // 58
+"Pääalueen lämmityksen menovesitavoite", // h1
+  "Pääalueen jäähdytyksen menovesitavoite", // h2
+  "Lämmitys-/jäähdytystila", // h3
+  "Tilalämmitys/-jäähdytys sallittu", // h4
+  "Pääalueen lämmitystavoite", // h6
+  "Pääalueen jäähdytystavoite", // h7
+  "Hiljainen tila", // h9
+  "Käyttöveden uudelleenlämmitystavoite", // h10
+  "Käyttöveden uudelleenlämmitys päällä", // h12
+  "Käyttöveden teholämmitystila", // h13
+  "Yksikön diagnostiikkatila", // i21
+  "Yksikön vikakoodi", // i22
+  "Yksikön vian alikoodi", // i23
+  "Kiertovesipumppu aktiivinen", // i30
+  "Kompressori aktiivinen", // i31
+  "Säiliövastus aktiivinen", // i32
+  "Säiliön desinfiointi aktiivinen", // i33
+  "Sulatus tai uudelleenkäynnistys", // i35
+  "Kuumakäynnistys", // i36
+  "3-tieventtiilin asento", // i37
+  "Nykyinen lämmitys-/jäähdytystila", // i38
+  "PHE:n lähtölämpötila", // i40
+  "Menovesi BUH:n jälkeen", // i41
+  "Paluuveden lämpötila", // i42
+  "Käyttövesisäiliön lämpötila", // i43
+  "Ulkolämpötila", // i44
+  "Nestepuolen kylmäaineen lämpötila", // i45
+  "Vesivirtaama", // i49
+  "Pääalueen huonelämpötila", // i50
+  "Sähköteho", // i51
+  "Käyttövesitoiminta", // i52
+  "Tilalämmitys/-jäähdytys", // i53
+  "Pääalueen sääkäyrätila", // h53
+  "Pääalueen lämmitysmenoveden korjaus", // h54
+  "Pääalueen jäähdytysmenoveden korjaus", // h55
+  "Smart Grid -tila", // h56
+  "Varaajan tehoraja", // h57
+  "Kokonaistehoraja", // h58
 ]);

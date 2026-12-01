@@ -1,4 +1,4 @@
-// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
+// translation-source: 899853231a5b7bc387a535a0606122dcb9433afc35ce56989c74386320066121
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -439,12 +439,20 @@ I18N.sv = localeValues([
   /* enum.manual */ "Manuell",
   /* enum.actuator */ "Ställdon",
   /* enum.tank_heat_up */ "Tankuppvärmning",
+  /* enum.fixed */ "Fast",
+  /* enum.weather_dependent */ "Väderkompenserad",
+  /* enum.fixed_scheduled */ "Fast + schema",
+  /* enum.weather_dependent_scheduled */ "Väderkompenserad + schema",
   /* a4.quiet_selection */ "Val av tyst läge",
+  /* a4.quiet_active */ "Tyst läge aktivt",
+  /* a4.holiday_active */ "Semesterläge aktivt",
   /* a4.heating_offset */ "Väderberoende värmekorrigering, huvudzon",
   /* a4.imposed_power_limit */ "Pålagd effektgräns",
   /* a4.pre_phe_outdoor */ "Vattentemperatur före utomhusdelens plattvärmeväxlare",
   /* a4.main_target */ "Värme-/kylmål, huvudzon",
   /* a4.quiet_help */ "Väljer Av, Automatisk eller Manuell tyst drift. Detta visar inte om tyst läge är aktivt nu; vald nivå eller valt schema kan fortfarande ange Av.",
+  /* a4.quiet_active_help */ "Diskret FC02-bit som visar om tyst drift är aktiv nu. Val av Automatiskt eller Manuellt styrker inte pågående drift.",
+  /* a4.holiday_active_help */ "Diskret FC02-bit som visar om semesterläget är aktivt på enheten nu.",
   /* a4.current_help */ "Rapporterar Ingen, Uppvärmning eller Kylning för rumsklimatisering. Läs tillsammans med flaggan för normal drift; detta bevisar inte att kompressorn går.",
   /* a4.limit_help */ "Den pålagda gränsen för elektrisk effekt, inte uppmätt förbrukning. Skyddsdrift kan överskrida denna inställning.",
   /* a4.demand_help */ "Rapporterar Fri drift, Tvingad av, Tvingad på, Rekommenderad på eller Reducerad som svar på energibehov. Dessa sifferkoder skiljer sig från det konfigurerade Smart Grid-valet.",
@@ -1143,43 +1151,44 @@ INSPECT_I18N.sv = inspectValues(
 );
 
 HOMEHUB_LABEL_I18N.sv = homeHubValues([
-  "Framledningsmål värme · huvudzon", // 1
-  "Framledningsmål kyla · huvudzon", // 2
-  "Värme-/kylläge", // 3
-  "Rumsdrift aktiverad", // 4
-  "Värmemål · huvudzon", // 6
-  "Kylmål · huvudzon", // 7
-  "Tyst läge", // 9
-  "Återvärmningsmål varmvatten", // 10
-  "Återvärmning varmvatten på", // 12
-  "Boosterläge varmvatten", // 13
-  "Enhetens diagnosstatus", // 21
-  "Enhetens felkod", // 22
-  "Enhetens felunderkod", // 23
-  "Cirkulationspump aktiv", // 30
-  "Kompressor aktiv", // 31
-  "Tankvärmare aktiv", // 32
-  "Tankdesinfektion aktiv", // 33
-  "Avfrostning eller omstart", // 35
-  "Varmstart", // 36
-  "3-vägsventilens läge", // 37
-  "Aktuellt värme-/kylläge", // 38
-  "Framledning från PHE", // 40
-  "Framledning efter BUH", // 41
-  "Returtemperatur", // 42
-  "Tanktemperatur", // 43
-  "Utetemperatur", // 44
-  "Temperatur på flytande köldmedium", // 45
-  "Vattenflöde", // 49
-  "Rumstemperatur · huvudzon", // 50
-  "Elförbrukning", // 51
-  "Varmvattendrift", // 52
-  "Rumsdrift", // 53
-  "Framledningskorr. · huvudzon", // 54
-  "Kylkorrigering · huvudzon", // 55
-  "Smart Grid-läge", // 56
-  "Effektgräns för lagring", // 57
-  "Allmän effektgräns", // 58
+"Framledningsmål värme · huvudzon", // h1
+  "Framledningsmål kyla · huvudzon", // h2
+  "Värme-/kylläge", // h3
+  "Rumsdrift aktiverad", // h4
+  "Värmemål · huvudzon", // h6
+  "Kylmål · huvudzon", // h7
+  "Tyst läge", // h9
+  "Återvärmningsmål varmvatten", // h10
+  "Återvärmning varmvatten på", // h12
+  "Boosterläge varmvatten", // h13
+  "Enhetens diagnosstatus", // i21
+  "Enhetens felkod", // i22
+  "Enhetens felunderkod", // i23
+  "Cirkulationspump aktiv", // i30
+  "Kompressor aktiv", // i31
+  "Tankvärmare aktiv", // i32
+  "Tankdesinfektion aktiv", // i33
+  "Avfrostning eller omstart", // i35
+  "Varmstart", // i36
+  "3-vägsventilens läge", // i37
+  "Aktuellt värme-/kylläge", // i38
+  "Framledning från PHE", // i40
+  "Framledning efter BUH", // i41
+  "Returtemperatur", // i42
+  "Tanktemperatur", // i43
+  "Utetemperatur", // i44
+  "Temperatur på flytande köldmedium", // i45
+  "Vattenflöde", // i49
+  "Rumstemperatur · huvudzon", // i50
+  "Elförbrukning", // i51
+  "Varmvattendrift", // i52
+  "Rumsdrift", // i53
+  "Väderkurveläge huvudzon", // h53
+  "Framledningskorr. · huvudzon", // h54
+  "Kylkorrigering · huvudzon", // h55
+  "Smart Grid-läge", // h56
+  "Effektgräns för lagring", // h57
+  "Allmän effektgräns", // h58
 ]);
 
 DESCRIPTION_I18N.sv = descriptionValues([
@@ -1313,6 +1322,7 @@ DESCRIPTION_I18N.sv = descriptionValues([
   ["Korrigering −10…+10 K av kylmålet; bevisar inte kyla utan aktiv rumsdrift och kylläge."], // 127
   ["Lagringsgräns vid Rekommenderad på; lägsta av denna och allmän gräns gäller. Inte förbrukning."], // 128
   ["Allmän HomeHub-gräns: ett tak, inte förbrukning; lägre värde begränsar effekt i Smart Grid-läge."], // 129
+  ["Väljer fast eller väderkompenserat framledningsmål för huvudzonen, valfritt med schema."], // 130
 ]);
 
 MODEL_DESCRIPTION_I18N.sv = modelDescriptionValues([

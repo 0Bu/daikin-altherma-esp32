@@ -1,4 +1,4 @@
-// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
+// translation-source: 899853231a5b7bc387a535a0606122dcb9433afc35ce56989c74386320066121
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -444,12 +444,20 @@ I18N.pl = localeValues([
   /* enum.manual */ "Ręczny",
   /* enum.actuator */ "Siłownik",
   /* enum.tank_heat_up */ "Podgrzewanie zbiornika",
+  /* enum.fixed */ "Stały",
+  /* enum.weather_dependent */ "Pogodowy",
+  /* enum.fixed_scheduled */ "Stały + harmonogram",
+  /* enum.weather_dependent_scheduled */ "Pogodowy + harmonogram",
   /* a4.quiet_selection */ "Wybór trybu cichego",
+  /* a4.quiet_active */ "Tryb cichy aktywny",
+  /* a4.holiday_active */ "Tryb urlopowy aktywny",
   /* a4.heating_offset */ "Korekta ogrzewania zależnego od pogody, główna strefa",
   /* a4.imposed_power_limit */ "Narzucony limit mocy",
   /* a4.pre_phe_outdoor */ "Temperatura wody przed zewnętrznym wymiennikiem płytowym",
   /* a4.main_target */ "Nastawa ogrzewania/chłodzenia, główna strefa",
   /* a4.quiet_help */ "Wybiera Wyłączony, Automatyczny lub Ręczny tryb cichy. Nie informuje, czy tryb cichy jest teraz aktywny; wybrany poziom lub harmonogram może nadal przewidywać Wyłączony.",
+  /* a4.quiet_active_help */ "Binarny bit FC02 wskazujący, czy tryb cichy działa teraz. Wybór Automatyczny lub Ręczny sam nie potwierdza aktywności.",
+  /* a4.holiday_active_help */ "Binarny bit FC02 wskazujący, czy tryb urlopowy jest obecnie aktywny w jednostce.",
   /* a4.current_help */ "Zgłasza Brak, Ogrzewanie lub Chłodzenie dla klimatyzacji pomieszczeń. Odczytuj razem z flagą normalnej pracy; nie dowodzi to, że sprężarka pracuje.",
   /* a4.limit_help */ "Narzucony limit mocy elektrycznej, a nie zmierzony pobór. Praca ochronna może przekroczyć to ustawienie.",
   /* a4.demand_help */ "Zgłasza Praca swobodna, Wymuszone wyłączenie, Wymuszone włączenie, Zalecane włączenie lub Ograniczone jako reakcję na zapotrzebowanie energetyczne. Te kody liczbowe różnią się od skonfigurowanego wyboru Smart Grid.",
@@ -1136,43 +1144,44 @@ INSPECT_I18N.pl = inspectValues(
 );
 
 HOMEHUB_LABEL_I18N.pl = homeHubValues([
-  "Nastawa zasilania ogrzewania głównej strefy", // 1
-  "Nastawa zasilania chłodzenia głównej strefy", // 2
-  "Tryb ogrzewania/chłodzenia", // 3
-  "Ogrzewanie/chłodzenie domu włączone", // 4
-  "Nastawa ogrzewania głównej strefy", // 6
-  "Nastawa chłodzenia głównej strefy", // 7
-  "Tryb cichy", // 9
-  "Nastawa dogrzewania CWU", // 10
-  "Dogrzewanie CWU włączone", // 12
-  "Tryb szybki CWU aktywny", // 13
-  "Stan diagnostyczny jednostki", // 21
-  "Kod błędu jednostki", // 22
-  "Podkod błędu jednostki", // 23
-  "Pompa obiegowa aktywna", // 30
-  "Sprężarka aktywna", // 31
-  "Grzałka zbiornika aktywna", // 32
-  "Dezynfekcja zbiornika aktywna", // 33
-  "Odszranianie lub restart", // 35
-  "Gorący start", // 36
-  "Pozycja zaworu 3-drogowego", // 37
-  "Bieżący tryb ogrzewania/chłodzenia", // 38
-  "Temperatura wyjścia PHE", // 40
-  "Temperatura zasilania za BUH", // 41
-  "Temperatura powrotu", // 42
-  "Temperatura zbiornika CWU", // 43
-  "Temperatura zewnętrzna", // 44
-  "Temperatura ciekłego czynnika", // 45
-  "Przepływ wody", // 49
-  "Temperatura pomieszczenia głównej strefy", // 50
-  "Pobór mocy elektrycznej", // 51
-  "Praca CWU", // 52
-  "Praca ogrzewania/chłodzenia domu", // 53
-  "Korekta zasilania głównej strefy grzewczej", // 54
-  "Korekta zasilania głównej strefy chłodzenia", // 55
-  "Tryb Smart Grid", // 56
-  "Limit mocy buforowania", // 57
-  "Ogólny limit mocy", // 58
+"Nastawa zasilania ogrzewania głównej strefy", // h1
+  "Nastawa zasilania chłodzenia głównej strefy", // h2
+  "Tryb ogrzewania/chłodzenia", // h3
+  "Ogrzewanie/chłodzenie domu włączone", // h4
+  "Nastawa ogrzewania głównej strefy", // h6
+  "Nastawa chłodzenia głównej strefy", // h7
+  "Tryb cichy", // h9
+  "Nastawa dogrzewania CWU", // h10
+  "Dogrzewanie CWU włączone", // h12
+  "Tryb szybki CWU aktywny", // h13
+  "Stan diagnostyczny jednostki", // i21
+  "Kod błędu jednostki", // i22
+  "Podkod błędu jednostki", // i23
+  "Pompa obiegowa aktywna", // i30
+  "Sprężarka aktywna", // i31
+  "Grzałka zbiornika aktywna", // i32
+  "Dezynfekcja zbiornika aktywna", // i33
+  "Odszranianie lub restart", // i35
+  "Gorący start", // i36
+  "Pozycja zaworu 3-drogowego", // i37
+  "Bieżący tryb ogrzewania/chłodzenia", // i38
+  "Temperatura wyjścia PHE", // i40
+  "Temperatura zasilania za BUH", // i41
+  "Temperatura powrotu", // i42
+  "Temperatura zbiornika CWU", // i43
+  "Temperatura zewnętrzna", // i44
+  "Temperatura ciekłego czynnika", // i45
+  "Przepływ wody", // i49
+  "Temperatura pomieszczenia głównej strefy", // i50
+  "Pobór mocy elektrycznej", // i51
+  "Praca CWU", // i52
+  "Praca ogrzewania/chłodzenia domu", // i53
+  "Tryb pogodowy strefy głównej", // h53
+  "Korekta zasilania głównej strefy grzewczej", // h54
+  "Korekta zasilania głównej strefy chłodzenia", // h55
+  "Tryb Smart Grid", // h56
+  "Limit mocy buforowania", // h57
+  "Ogólny limit mocy", // h58
 ]);
 
 DESCRIPTION_I18N.pl = descriptionValues([
@@ -1306,6 +1315,7 @@ DESCRIPTION_I18N.pl = descriptionValues([
   ["Odczytywana korekta celu chłodzenia −10…+10 K; niezerowa wartość nie dowodzi aktywnego chłodzenia."], // 127
   ["Limit Smart Grid „zalecane włączenie”; działa niższy z nim i limitem ogólnym, to nie bieżący pobór."], // 128
   ["Ogólny limit HomeHub, także przy swobodnej pracy; to ustawiony sufit, nie zmierzony pobór."], // 129
+  ["Wybiera dla strefy głównej stałą lub pogodową temperaturę zasilania, opcjonalnie z harmonogramem."], // 130
 ]);
 
 MODEL_DESCRIPTION_I18N.pl = modelDescriptionValues([
