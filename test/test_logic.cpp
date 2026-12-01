@@ -62,6 +62,9 @@
 #include "logic/heater_context_input.hpp"
 #include "logic/heater_context_hourly.hpp"
 #include "logic/heater_context_payload.hpp"
+#include "logic/limit_deficit_input.hpp"
+#include "logic/limit_deficit_hourly.hpp"
+#include "logic/limit_deficit_payload.hpp"
 #include "logic/observation_hourly.hpp"
 #include "checkup_population_fixture.hpp"
 #include "logic/health_gate.hpp"
@@ -37174,6 +37177,7 @@ static void test_heater_context_hourly() {
 #include "heater_context_cohort_checks.inc"
 #include "heater_independent_hour_checks.inc"
 #include "heater_context_payload_checks.inc"
+#include "limit_deficit_checks.inc"
 
 static void test_working_figure_stage_ab() {
     using namespace daik::logic;
@@ -37718,6 +37722,17 @@ static void test_working_figure_stage_ab() {
         append_working_figure_mqtt_json(out2, ready);
         CHECK(js2.find("\"currency\":\"A\\\"\\\\\"") != std::string::npos);
         CHECK(js2.find("\"az\":null") != std::string::npos);
+
+        WorkingFigureReport with_tar = mix_rep;
+        with_tar.supported           = true;
+        with_tar.state               = WorkingFigureState::Measured;
+        with_tar.tariffs_configured  = true;
+        with_tar.cost_wp             = 12.5;
+        with_tar.heat_kwh            = std::numeric_limits<double>::infinity();
+        std::string js2b;
+        append_working_figure_mqtt_json(daik::detail::json_output(js2b), with_tar);
+        CHECK(js2b.find("\"heat_kwh\":null") != std::string::npos);
+        CHECK(js2b.find("\"cost_wp\":12.5") != std::string::npos);
     }
 
     // 8. Additional coverage for energy_cover_row duplicates/conflicts, exclusion flags,
@@ -38159,6 +38174,65 @@ static void test_working_figure_ct_unwired_and_pel_kind() {
             CHECK(energy_bucket_non_empty(b));
             CHECK(energy_ring_has_pel_kind(r3, EnergyPelKind::X10aInv, exp, -1));
             CHECK(energy_ring_implies_ct_unwired(r3, dual, exp, 50));
+        }
+        // Non-empty None-kind buckets (both with and without ENERGY_F_CT_UNWIRED), negative now_us
+        // in implies_ct_unwired, and oversized ring.count bounded at CHECKUP_COMPLETED_BUCKETS.
+        {
+            EnergyRing   r4;
+            EnergyBucket none_plain{};
+            none_plain.observed_s = 60;
+            r4.push(none_plain);
+            CHECK(!energy_ring_implies_ct_unwired(r4, dual));
+
+            EnergyBucket none_flagged{};
+            none_flagged.observed_s = 60;
+            none_flagged.flags      = ENERGY_F_CT_UNWIRED;
+            r4.push(none_flagged);
+            int64_t exp4[CHECKUP_COMPLETED_BUCKETS]{100, 100};
+            CHECK(energy_ring_implies_ct_unwired(r4, dual, exp4, -1));
+
+            r4.count = CHECKUP_COMPLETED_BUCKETS + 1;
+            CHECK(!energy_ring_has_pel_kind(r4, EnergyPelKind::X10aCt));
+            CHECK(energy_ring_implies_ct_unwired(r4, dual));
+
+            CHECK(std::string(energy_lift_source_name(::rt(LiftSourceKind::None))) == "none");
+            CHECK(std::string(energy_lift_source_name(::rt(LiftSourceKind::Air))) == "air");
+            CHECK(std::string(energy_lift_source_name(::rt(LiftSourceKind::Brine))) == "brine");
+            CHECK(std::string(energy_lift_source_name(::rt(static_cast<LiftSourceKind>(99)))) ==
+                  "none");
+            CHECK(wf_round_kj_i16(::rt(-2'400LL)) == -2);
+            CHECK(wf_round_kj_i16(::rt(40'000'000LL)) == INT16_MAX);
+            EnergyAccumulator span_acc{};
+            CHECK(energy_span_s(span_acc, -1'000'000LL, 0) == 0);
+            CHECK(energy_span_s(span_acc, static_cast<int64_t>(CHECKUP_WINDOW_S + 60) * 1'000'000LL,
+                                0) == CHECKUP_WINDOW_S);
+            WorkingFigureTariffs wf_tariffs{};
+            const auto wf_clamped = working_figure_evaluate(nullptr, span_acc, dual, wf_tariffs,
+                                                            false, CHECKUP_WINDOW_S + 60);
+            CHECK(wf_clamped.span_s == CHECKUP_WINDOW_S);
+
+            uint64_t mws = 100ULL;
+            daik::logic::detail::wf_add_carnot_mws(mws, ::rt(UINT64_MAX / 2000ULL), ::rt(1000),
+                                                   ::rt(2000));
+            CHECK(mws > 100ULL);
+            daik::logic::detail::wf_add_carnot_mws(mws, ::rt(UINT64_MAX / 2ULL), ::rt(50000),
+                                                   ::rt(10));
+            CHECK(mws == UINT64_MAX);
+            EnergyCoverage cov_hx        = dual;
+            cov_hx.has_lwt               = true;
+            cov_hx.has_rwt               = true;
+            cov_hx.has_flow              = true;
+            cov_hx.has_iu_mode           = true;
+            cov_hx.has_brine_leaving_r6t = true;
+            energy_cover_row(cov_hx, 0x20u, 10u, 105, "Liquid pipe temp.");
+            CHECK(cov_hx.has_air_hx_or_liquid);
+            CHECK(energy_lift_source(cov_hx) == LiftSourceKind::None);
+            cov_hx.has_air_hx_or_liquid = false;
+            energy_cover_row(cov_hx, 0x21u, 6u, 105, "Brine inlet temp.");
+            CHECK(cov_hx.has_brine_inlet_21_6);
+            CHECK(energy_lift_source(cov_hx) == LiftSourceKind::None);
+            cov_hx.lift_conflict = true;
+            CHECK(energy_lift_source(cov_hx) == LiftSourceKind::None);
         }
     }
 }
@@ -38806,6 +38880,9 @@ int main() {
     test_checkup_scoped_flash_age();
     test_history_restore_guards();
     test_history_adoption_booking();
+    test_limit_deficit_core();
+    test_limit_deficit_inputs();
+    test_limit_deficit_hourly_and_payload();
     test_working_figure_stage_ab();
     test_working_figure_ct_unwired_and_pel_kind();
     test_dhw_loss_v1_migration_and_future_expired();

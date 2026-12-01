@@ -1,4 +1,4 @@
-// translation-source: 4331ceb4477235769f855e6e7b310752ebfb449ec318ad9c4c046b4dbec1757f
+// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -287,6 +287,7 @@ I18N.fr = localeValues([
   /* check.cycling.cause_unavailable */ "Sans détails",
   /* check.cycling.cause_older_unavailable */ "Aucun détail enregistré sur le démarrage ou l’arrêt n’est disponible pour ces anciens cycles.",
   /* check.heater_context.categories */ "indicateur de secours|état d’erreur|dégivrage/récupération|circuit d’eau chaude|indicateur Silent Mode|extérieur ≤+2°C|extérieur >+2°C|compresseur signalé arrêté|Silent Mode + chauffage par temps doux",
+  /* check.heater_context.states */ "Source non confirmée|Observations non datées|24 h incomplètes|Archive non encore validée|Stockage en attente|Archive indisponible : enregistrements endommagés ou non lus|Horloge incertaine|Saturation : bornes inférieures|Non pris en charge",
   /* check.heater_context.notice */ "Au moins 15 minutes de chauffage électrique signalé avec Silent Mode, chauffage et temps doux : indication provisoire du projet.",
   /* check.heater_insp.runtime */ "Durée ON signalée (24 h)",
   /* check.heater_insp.zero */ "Aucune durée ON signalée au cours des dernières 24 h.",
@@ -301,6 +302,13 @@ I18N.fr = localeValues([
   /* check.heater_insp.limit */ "La durée d’indicateur n’est pas une énergie électrique et n’établit ni cause ni nécessité ; les signaux manquants ou entre échantillons restent inconnus.",
   /* check.heater_insp.waiting */ "En attente d’observations sur 24 h pour le chauffage électrique.",
   /* check.heater_insp.unavailable */ "Le diagnostic sur 24 h du chauffage électrique n’est pas disponible pour cette source.",
+  /* check.limit_deficit.title */ "Indicateurs de limitation observés et déficit stabilisé par rapport à la consigne",
+  /* check.limit_deficit.columns */ "Mesure / limiteur|Actif / durée|Chevauchement déficit",
+  /* check.limit_deficit.channels */ "Limite refoulement|Limite courant onduleur|Limite haute pression|Limite basse pression|Limite ailettes|Autre limite|Silent Mode|Low noise|Limite de puissance",
+  /* check.limit_deficit.totals */ "Chauffage|Stabilisé (≥900 s)|Déficit stabilisé (≤−2.0 K)|Série max de déficit|Déficit avec limiteur|Déficit sans bridage|État limiteur inconnu|Écart minimal|Temps limiteur lisible|Paliers de puissance",
+  /* check.limit_deficit.notices */ "Note provisoire : ≥30 min de déficit stabilisé continu.|Note provisoire : ≥30 min de déficit stabilisé avec un limiteur actif.",
+  /* check.limit_deficit.rule */ "Observations provisoires du projet : trous ≤15 s ; 900 s continus de chauffage pré-BUH confirmé à consigne principale stable ; seuil ≤−2.0 K ; alertes à 1 800 s.",
+  /* check.limit_deficit.limits */ "Ne prouve ni capacité, ni dimensionnement, ni causalité. Les extrémités manquantes ou figées restent inconnues. La limite de puissance ne couvre que les paliers déclarés.",
   /* check.min */ (m) => `${m} min`,
   /* check.hour.latest */ "Dernier intervalle",
   /* check.hour.earlier */ (h) => `${h} h plus tôt`,

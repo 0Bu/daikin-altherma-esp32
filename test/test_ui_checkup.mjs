@@ -195,6 +195,7 @@ vm.runInContext(
      detail: checkupDetailHtml,
      heaterReport: checkupHeaterReport,
      heaterBrief: checkupHeaterBriefHtml,
+     limitDeficit: checkupLimitDeficitHtml,
      flowReport: checkupFlowReport,
      flowBrief: checkupFlowBriefHtml,
      dhwReport: checkupDhwReport,
@@ -2019,6 +2020,73 @@ assert.equal(ui.ready({
     context.S.transportUnavailable = savedState.transportUnavailable;
     ui.setLang("en");
   }
+
+  // Observed limit flags and settled LWT target deficit inspector on retries card.
+  const limitPayloadSource = fs.readFileSync(
+    new URL("../main/logic/limit_deficit_payload.hpp", import.meta.url), "utf8");
+  const limIds = ["drop_discharge", "drop_inv_current", "drop_hp", "drop_lp", "drop_fin",
+    "drop_other", "silent_mode", "low_noise", "power_limit"];
+  for (const id of limIds) assert.ok(limitPayloadSource.includes(`"${id}"`), id);
+  const limCh = (sup = true, act = 0, ev = 120, actS = 0, ov = 0, ed = 60, ovS = 0) => ({
+    supported: sup, evaluable_s: ev, active_s: act, active_samples: actS,
+    evaluable_deficit_s: ed, overlap_deficit_s: ov, overlap_deficit_samples: ovS,
+    overlap_notice: ov >= 1800,
+  });
+  const limitDeficit = {
+    confirmed: true, dated: true, coverage_partial: true, restore_pending: false,
+    persistence_pending: false, archive_incomplete: false, clock_uncertain: false,
+    storage_loss: false, dropped: 0, samples: 120, saturated: false,
+    retries_supported: false, deficit_supported: true,
+    limiter_observed_s: 3000, limiter_complete_s: 2800, power_limit_steps_mask: 0x05,
+    space_heating_s: 2700, settled_s: 1800, settled_samples: 180, deficit_s: 1800,
+    deficit_samples: 180, max_consecutive_deficit_s: 1800,
+    any_limiter_deficit_s: 1, unthrottled_deficit_s: 1799, unknown_limiter_deficit_s: 0,
+    min_deviation_c: -3.2, deficit_notice: true, limited_deficit_notice: false,
+    channels: {
+      drop_discharge: limCh(false, null, null, null, null, null, null),
+      drop_inv_current: limCh(true, 0, 1800, 0, 0, 1800, 0),
+      drop_hp: limCh(true, 0, 1800, 0, 0, 1800, 0),
+      drop_lp: limCh(true, 0, 1800, 0, 0, 1800, 0),
+      drop_fin: limCh(true, 0, 1800, 0, 0, 1800, 0),
+      drop_other: limCh(true, 0, 1800, 0, 0, 1800, 0),
+      silent_mode: limCh(true, 1, 1800, 1, 1, 1800, 1),
+      low_noise: limCh(true, 0, 1800, 0, 0, 1800, 0),
+      power_limit: limCh(true, 2, 1800, 1, 0, 1800, 0),
+    },
+  };
+  const retriesRow = { id: "retries", verdict: "unavailable", evidence: "experimental",
+    seen: null, limit_deficit: limitDeficit };
+  assert.equal(ui.limitDeficit({}), "", "older firmware without limit_deficit keeps empty detail");
+  const limHtml = ui.limitDeficit(retriesRow);
+  assert.match(limHtml, /class="heater-context"/);
+  assert.match(limHtml, /1,799 s/, "1799 s unthrottled deficit must display");
+  assert.match(limHtml, /S1\+S3/, "power limit steps S1+S3 rendered");
+  assert.ok(limHtml.includes(ui.text("en", "check.limit_deficit.notices").split("|")[0]),
+    "deficit notice shown when deficit_notice=true");
+  assert.ok(!limHtml.includes(ui.text("en", "check.limit_deficit.notices").split("|")[1]),
+    "limited deficit notice MUST stay hidden when 1799+1 has limited_deficit_notice=false");
+  assert.match(ui.detail(retriesRow, false, { source: "x10a" }), /class="heater-context"/,
+    "missing retry counters (seen=null) cannot hide confirmed X10A limiters/deficit");
+  assert.doesNotMatch(ui.detail(retriesRow, false, { source: "modbus" }), /class="heater-context"/,
+    "Modbus diagnostics must hide X10A limit_deficit");
+  assert.doesNotMatch(ui.limitDeficit({ ...retriesRow, limit_deficit: { ...limitDeficit, confirmed: false } }),
+    /<table|1,799 s/, "unconfirmed placeholder cannot leak cached metrics");
+  for (const lang of locales) {
+    ui.setLang(lang);
+    const body = ui.limitDeficit({ ...retriesRow, limit_deficit: { ...limitDeficit,
+      deficit_notice: true, limited_deficit_notice: true, archive_incomplete: true, dropped: 2 } });
+    for (const segKey of ["channels", "totals", "notices"]) {
+      for (const seg of ui.text(lang, `check.limit_deficit.${segKey}`).split("|"))
+        assert.ok(body.includes(escapeText(seg)), `${lang}: ${segKey}:${seg}`);
+    }
+    for (const key of ["title", "rule", "limits"]) {
+      const text = ui.text(lang, `check.limit_deficit.${key}`);
+      assert.ok(body.includes(escapeText(text)), `${lang}: ${key}`);
+      if (lang !== "en") assert.notEqual(text, ui.copy.en[`check.limit_deficit.${key}`]);
+    }
+    assert.doesNotMatch(body, /check\.limit_deficit\.|undefined|NaN|Infinity/);
+  }
+  ui.setLang("en");
 }
 
 console.log("plant-diagnostics UI contract: evidence, lifecycle, localized claims and counterexamples verified");

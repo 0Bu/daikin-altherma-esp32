@@ -59,7 +59,7 @@ assert.doesNotMatch(configRoutes, /build_request\(|uart_write_bytes\(/,
 // unresolved/stale, and escape ValueDef labels rather than growing /status or owning the response.
 const activeModels = status.slice(status.indexOf("static esp_err_t h_active_model_values("),
                                   status.indexOf("static esp_err_t h_models("));
-assert.match(activeModels, /const Config c = config\(\)[\s\S]*HttpJsonChunks j/,
+assert.match(activeModels, /const Config c =\s*config\(\)[\s\S]*HttpJsonChunks j/,
   "the active-profile snapshot must allocate before streaming starts so OOM remains a clean 503");
 assert.match(activeModels, /probe_catalog_profile\(def::profiles, c\.profile, fallback\)[\s\S]*\\"definition\\"[\s\S]*\\"fallback\\"[\s\S]*def::resolved\(\*profile\)/,
   "auto or stale ids may use generic rows only with explicit definition/fallback provenance");

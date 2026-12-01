@@ -1,4 +1,4 @@
-// translation-source: 4331ceb4477235769f855e6e7b310752ebfb449ec318ad9c4c046b4dbec1757f
+// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -287,6 +287,7 @@ I18N.zh = localeValues([
   /* check.cycling.cause_unavailable */ "无详情",
   /* check.cycling.cause_older_unavailable */ "这些较早的运行没有可用的已保存启停详情。",
   /* check.heater_context.categories */ "应急运行标志|错误状态|除霜/恢复|热水流路|Silent Mode 标志|室外 ≤+2°C|室外 >+2°C|上报压缩机已停止|Silent Mode + 温和室外条件下供暖",
+  /* check.heater_context.states */ "来源未确认|未标定日期的观测|24 小时覆盖不完整|存档尚未验证|等待存储|存档不可用：记录损坏或未读取|时间不确定|计数饱和：仅为下界|不支持",
   /* check.heater_context.notice */ "在 Silent Mode、供暖和温和室外条件下，上报加热器时长至少 15 分钟：项目暂定提示。",
   /* check.heater_insp.runtime */ "上报 ON 时长 (24 小时)",
   /* check.heater_insp.zero */ "过去 24 小时内未上报 ON 时长。",
@@ -301,6 +302,13 @@ I18N.zh = localeValues([
   /* check.heater_insp.limit */ "标志时长不是电能消耗，也不能确立原因或必要性；缺失信号和采样点之间的状态仍为未知。",
   /* check.heater_insp.waiting */ "正在等待 24 小时加热器观测数据。",
   /* check.heater_insp.unavailable */ "此来源不可用 24 小时加热器诊断。",
+  /* check.limit_deficit.title */ "观测到的限制标志与稳定后目标温差不足",
+  /* check.limit_deficit.columns */ "指标 / 限制器|有效 / 时长|与不足重叠",
+  /* check.limit_deficit.channels */ "排气保护降频|变频器电流降频|高压限制|低压限制|散热片温度限制|其他限制|Silent Mode|Low noise|功率限制",
+  /* check.limit_deficit.totals */ "采暖运行|已稳定 (≥900 秒)|稳定后不足 (≤−2.0 K)|最长连续不足|带限制不足|无限制不足|限制状态未知|最小偏差|可读限制时长|功率限制档位",
+  /* check.limit_deficit.notices */ "暂定提示：连续稳定后不足 ≥30 分钟。|暂定提示：存在任意激活限制时的稳定后不足 ≥30 分钟。",
+  /* check.limit_deficit.rule */ "项目暂定观测规则：间隔 ≤15 秒；主目标水温不变且确认处于 BUH 前采暖满 900 秒视为稳定；阈值 ≤−2.0 K；1,800 秒触发提示。",
+  /* check.limit_deficit.limits */ "不证明制热能力、选型或因果关系。缺失或保持值端点仍为未知。功率限制仅覆盖已声明的档位。",
   /* check.min */ (m) => `${m} 分钟`,
   /* check.hour.latest */ "最近时段",
   /* check.hour.earlier */ (h) => `早 ${h} 小时`,

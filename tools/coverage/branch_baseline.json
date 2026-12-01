@@ -2667,6 +2667,30 @@
     {
       "compilers": {
         "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26 (aarch64) receives the identical measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Flash size compaction across working_figure.hpp, working_figure_payload.hpp, limit_deficit.hpp, limit_deficit_hourly.hpp, limit_deficit_input.hpp, and limit_deficit_payload.hpp plus boundary checks in test/limit_deficit_checks.inc and test/test_logic.cpp; every updated header preserves or raises its branch coverage ratio.",
+      "sources": {
+        "main/logic/checkup.hpp": "21d1ecd7311d3fc3e9a3132a0897776e6093f64bed093ff87661d3bd71150b9f",
+        "main/logic/limit_deficit.hpp": "e4d176e72746537b4a66979d2d6d1a80b6fdd3cf16c302e8491592fdc3582c4a",
+        "main/logic/limit_deficit_hourly.hpp": "f1344b35aca82eb8bf3e4e52f44740ad41883d8c2bf81908453b56a8598df1fc",
+        "main/logic/limit_deficit_input.hpp": "0101ca2a44fc0e8d982df111d00b2aa36bfe7d70da9bf59e576aa4915fc1bb47",
+        "main/logic/limit_deficit_payload.hpp": "d1c2baf595efa8aab285cf4aaa4ba4e8c52fbf1ffbb082e6bced706ae974e199",
+        "main/logic/working_figure.hpp": "c99c72d6439e9709a2bd08cb16a35c14c3ca32f5c7c91028cef8e8e79f7e31b1",
+        "main/logic/working_figure_payload.hpp": "4c2b84a0962a3f78303a2d508f43e827f06c5cd8c44a64845457fb5cea9e4c6b"
+      },
+      "test_source_sha256": "2398f4c8e498ddcd302977e298ad9b4216ea5cf82b100b7fcee72079cf6bf02a",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
         "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
         "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
       },
@@ -2701,9 +2725,9 @@
         "main/logic/dhw_loss_persist.hpp": "6d1acb2bcf68405c0cfe8cb06d14a0aa8f70f8b44b5f0e7ed052b6d06e4e7601",
         "main/logic/modbus_heating_flow.hpp": "cbefa947cb0b5a2916dbf3c17be13789ffffa30a831445fe706cdcf429c77499",
         "main/logic/modbus_heating_persist.hpp": "6ba1f3c2e130243760d62887b058de69cba26264a2c65d2ea0227719af30022b",
-        "main/logic/working_figure.hpp": "9ecbb83b26632309589cab0f928424b82447b2c61dd2f04d43849c2e8d890e37"
+        "main/logic/working_figure.hpp": "f4db70fb1b375ee8b950a02e796feeaeb795e508754bacc573bb4967d41154ae"
       },
-      "test_source_sha256": "f9b7b53d32c9765d15f87ff080534d81a697db31aab1abc14cd4c56fe532a231",
+      "test_source_sha256": "6fc80ad251651a6df000aa2b51f78123bbc4cf1fcae6f6568332d1eedbec6c77",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
@@ -2744,7 +2768,7 @@
       },
       "main/logic/checkup.hpp": {
         "outcomes": 1389,
-        "taken": 1326
+        "taken": 1327
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 371,
@@ -2998,6 +3022,22 @@
         "outcomes": 35,
         "taken": 33
       },
+      "main/logic/limit_deficit.hpp": {
+        "outcomes": 144,
+        "taken": 111
+      },
+      "main/logic/limit_deficit_hourly.hpp": {
+        "outcomes": 452,
+        "taken": 262
+      },
+      "main/logic/limit_deficit_input.hpp": {
+        "outcomes": 198,
+        "taken": 144
+      },
+      "main/logic/limit_deficit_payload.hpp": {
+        "outcomes": 122,
+        "taken": 107
+      },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
         "taken": 13
@@ -3215,12 +3255,12 @@
         "taken": 10
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 837,
-        "taken": 715
+        "outcomes": 811,
+        "taken": 718
       },
       "main/logic/working_figure_payload.hpp": {
-        "outcomes": 22,
-        "taken": 19
+        "outcomes": 32,
+        "taken": 30
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -3516,6 +3556,22 @@
         "outcomes": 40,
         "taken": 38
       },
+      "main/logic/limit_deficit.hpp": {
+        "outcomes": 152,
+        "taken": 115
+      },
+      "main/logic/limit_deficit_hourly.hpp": {
+        "outcomes": 496,
+        "taken": 280
+      },
+      "main/logic/limit_deficit_input.hpp": {
+        "outcomes": 240,
+        "taken": 171
+      },
+      "main/logic/limit_deficit_payload.hpp": {
+        "outcomes": 264,
+        "taken": 179
+      },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
         "taken": 13
@@ -3733,12 +3789,12 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 825,
-        "taken": 723
+        "outcomes": 829,
+        "taken": 748
       },
       "main/logic/working_figure_payload.hpp": {
-        "outcomes": 82,
-        "taken": 51
+        "outcomes": 134,
+        "taken": 84
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -4034,6 +4090,22 @@
         "outcomes": 40,
         "taken": 38
       },
+      "main/logic/limit_deficit.hpp": {
+        "outcomes": 152,
+        "taken": 115
+      },
+      "main/logic/limit_deficit_hourly.hpp": {
+        "outcomes": 496,
+        "taken": 280
+      },
+      "main/logic/limit_deficit_input.hpp": {
+        "outcomes": 240,
+        "taken": 171
+      },
+      "main/logic/limit_deficit_payload.hpp": {
+        "outcomes": 264,
+        "taken": 179
+      },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
         "taken": 13
@@ -4251,12 +4323,12 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 825,
-        "taken": 723
+        "outcomes": 829,
+        "taken": 748
       },
       "main/logic/working_figure_payload.hpp": {
-        "outcomes": 82,
-        "taken": 51
+        "outcomes": 134,
+        "taken": 84
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -4552,6 +4624,22 @@
         "outcomes": 40,
         "taken": 38
       },
+      "main/logic/limit_deficit.hpp": {
+        "outcomes": 152,
+        "taken": 115
+      },
+      "main/logic/limit_deficit_hourly.hpp": {
+        "outcomes": 496,
+        "taken": 280
+      },
+      "main/logic/limit_deficit_input.hpp": {
+        "outcomes": 240,
+        "taken": 171
+      },
+      "main/logic/limit_deficit_payload.hpp": {
+        "outcomes": 264,
+        "taken": 179
+      },
       "main/logic/link_watch.hpp": {
         "outcomes": 14,
         "taken": 13
@@ -4769,12 +4857,12 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 825,
-        "taken": 723
+        "outcomes": 829,
+        "taken": 748
       },
       "main/logic/working_figure_payload.hpp": {
-        "outcomes": 82,
-        "taken": 51
+        "outcomes": 134,
+        "taken": 84
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,

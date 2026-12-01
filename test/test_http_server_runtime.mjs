@@ -26,7 +26,7 @@ function execute(command, args, requireSuccess = true) {
   return result;
 }
 function registration(source, name) {
-  const match = source.match(new RegExp(`void ${name}\\([^]*?\\n}`, "m"));
+  const match = source.match(new RegExp(`void ${name}\\([^\\n]*\\)\\s*(?:\\{[^\\n]*\\}|\\{[^]*?\\n\\})`, "m"));
   assert.ok(match, `production registration function ${name} missing`);
   // These registration bodies are copied verbatim; only service bodies are mocked below.
   return match[0];

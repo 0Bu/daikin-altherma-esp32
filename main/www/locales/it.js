@@ -1,4 +1,4 @@
-// translation-source: 4331ceb4477235769f855e6e7b310752ebfb449ec318ad9c4c046b4dbec1757f
+// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -287,6 +287,7 @@ I18N.it = localeValues([
   /* check.cycling.cause_unavailable */ "Nessun dettaglio",
   /* check.cycling.cause_older_unavailable */ "Per questi cicli precedenti non sono disponibili dettagli salvati sull’avvio e sull’arresto.",
   /* check.heater_context.categories */ "flag di emergenza|stato di errore|sbrinamento/recupero|circuito acqua calda|flag Silent Mode|esterno ≤+2°C|esterno >+2°C|compressore segnalato fermo|Silent Mode + riscaldamento con clima mite",
+  /* check.heater_context.states */ "Fonte non confermata|Osservazioni senza data|24 h incomplete|Archivio non ancora validato|Salvataggio in attesa|Archivio non disponibile: record danneggiati o non letti|Ora incerta|Saturazione: limiti inferiori|Non supportato",
   /* check.heater_context.notice */ "Almeno 15 minuti di riscaldatore segnalato con Silent Mode, riscaldamento e clima mite: avviso provvisorio del progetto.",
   /* check.heater_insp.runtime */ "Tempo ON segnalato (24 h)",
   /* check.heater_insp.zero */ "Nessun tempo ON segnalato nelle ultime 24 h.",
@@ -301,6 +302,13 @@ I18N.it = localeValues([
   /* check.heater_insp.limit */ "La durata del flag non è energia elettrica e non dimostra causa né necessità; i segnali mancanti o tra i campioni restano sconosciuti.",
   /* check.heater_insp.waiting */ "In attesa di osservazioni di 24 h sul riscaldatore.",
   /* check.heater_insp.unavailable */ "La diagnosi di 24 h del riscaldatore non è disponibile per questa fonte.",
+  /* check.limit_deficit.title */ "Flag di limitazione osservati e deficit stabilizzato rispetto al target",
+  /* check.limit_deficit.columns */ "Metrica / limitatore|Attivo / durata|Sovrapposizione deficit",
+  /* check.limit_deficit.channels */ "Limite scarico|Limite corrente inv.|Limite alta pressione|Limite bassa pressione|Limite aletta|Altro limite|Silent Mode|Low noise|Limite di potenza",
+  /* check.limit_deficit.totals */ "Riscaldamento|Stabilizzato (≥900 s)|Deficit stabilizzato (≤−2.0 K)|Serie max di deficit|Deficit con limitatore|Deficit non limitato|Stato limitatore sconosciuto|Scostamento minimo|Tempo limitatore leggibile|Livelli di potenza",
+  /* check.limit_deficit.notices */ "Nota provvisoria: ≥30 min di deficit stabilizzato continuo.|Nota provvisoria: ≥30 min di deficit stabilizzato con almeno un limitatore attivo.",
+  /* check.limit_deficit.rule */ "Osservazioni provvisorie del progetto: interruzioni ≤15 s; 900 s continui di riscaldamento pre-BUH confermato con target principale stabile; soglia ≤−2.0 K; avvisi a 1.800 s.",
+  /* check.limit_deficit.limits */ "Non dimostra capacità, dimensionamento né causalità. I punti mancanti o bloccati restano sconosciuti. Il limite di potenza riguarda solo i livelli dichiarati.",
   /* check.min */ (m) => `${m} min`,
   /* check.hour.latest */ "Ultimo intervallo",
   /* check.hour.earlier */ (h) => `${h} h prima`,

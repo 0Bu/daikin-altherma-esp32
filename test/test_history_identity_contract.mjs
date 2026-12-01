@@ -109,6 +109,8 @@ assert.match(checkupBuilder, /note\.bound\s*=\s*wall_bucket/,
 const forService = functionBody("bool flash_build_for_service(", "} // namespace");
 assert.match(forService, /if \(src_i == kHeaterContextSource\) return flash_build_next_heater_context\(r\);/,
   "heater context journal stream must use its own dispatcher");
+assert.match(forService, /if \(src_i == kLimitDeficitSource\) return flash_build_next_limit_deficit\(r\);/,
+  "limit deficit journal stream must use its own dispatcher");
 assert.match(forService, /flash_build_next_checkup_record\(r,\s*wait_ticks,\s*note,\s*src_i\s*==\s*kCheckupModbusSource\)/);
 assert.match(forService, /kCyclingModbusTraceSource/,
   "independent Modbus cycling stream must use its own journal dispatcher");
@@ -168,8 +170,8 @@ assert.match(appendFn,
   /flash_append_record_at\(r, slot\);[\s\S]*const bool\s+stop_owned\s*=\s*logic::observation_append_owned\(r\.header\);[\s\S]*const bool\s+hydronic_owned\s*=\s*logic::hydronic_append_owned\(r\.header\);/,
   "append dispatch captures builder ownership after the flash write transaction");
 assert.match(appendFn,
-  /flash_note_append_success\(slot\);[\s\S]*if \(!flash_is_heater_owned\(r\.header\)\)\s*\{\s*if \(!flash_is_manifest\(r\.header\) && !stop_owned && !hydronic_owned &&\s+!flash_cycling_owned\(r\.header\)\)\s*\{\s*if \(!flash_fault_owned\(r\.header\) && !flash_dhw_owned\(r\.header, false\) &&\s+!flash_dhw_owned\(r\.header, true\)\)\s+s_flash_ahead_logged\[flash_modbus_checkup_owned\(r\.header\)\s*\?\s*kCheckupModbusSource\s*:\s*r\.header\.source\]\s*=\s*false;/,
-  "only appending a source's own data releases its ahead-of-clock latch; manifests, observations and both heater formats cannot");
+  /flash_note_append_success\(slot\);[\s\S]*if \(!flash_is_heater_owned\(r\.header\) && !ld_owned\)\s*\{\s*if \(!flash_is_manifest\(r\.header\) && !stop_owned && !hydronic_owned &&\s+!flash_cycling_owned\(r\.header\)\)\s*\{\s*if \(!flash_fault_owned\(r\.header\) && !flash_dhw_owned\(r\.header, false\) &&\s+!flash_dhw_owned\(r\.header, true\)\)\s+s_flash_ahead_logged\[flash_modbus_checkup_owned\(r\.header\)\s*\?\s*kCheckupModbusSource\s*:\s*r\.header\.source\]\s*=\s*false;/,
+  "only appending a source's own data releases its ahead-of-clock latch; manifests, observations and both heater/limit formats cannot");
 assert.match(appendFn, /if \(flash_is_heater_owned\(r\.header\)\) flash_heater_append_outcome\(true\);/,
   "retention yield defers a pinned heater piece cleanly");
 assert.match(appendFn, /if \(flash_is_heater_owned\(r\.header\)\) flash_heater_append_outcome\(false\);/,

@@ -261,6 +261,8 @@ void heater_context_payload(logic::HeaterContextPayloadFields& out) {
     logic::heater_context_payload_project(out, adapter::heater_totals, adapter::heater_meta);
     adapter::heater_last_snapshot = out;
 }
+void checkup_limit_deficit_expire() {}
+void limit_deficit_payload(logic::LimitDeficitPayloadFields& out) { out = {}; }
 CheckupHydronicReport      checkup_hydronic_report() { return {}; }
 logic::WorkingFigureReport checkup_working_figure_status(const Config&, DiagnosticsSource source) {
     return source == DiagnosticsSource::Modbus ? adapter::working_figure_modbus

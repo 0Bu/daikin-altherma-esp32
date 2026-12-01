@@ -19,6 +19,7 @@ under the base with no node segment. `<node>` is the installation identity descr
 | `<base>/heartbeat` | No | Flat board/link diagnostics and rolling cycling/hydronic evidence, every 10 s while connected. |
 | `<base>/heater/buh` | No | Flat X10A BUH heater-context snapshot (`heater: 0`), every 10 s while diagnostics is enabled (QoS 0). |
 | `<base>/heater/bsh` | No | Flat X10A BSH heater-context snapshot (`heater: 1`), every 10 s while diagnostics is enabled (QoS 0). |
+| `<base>/retries/limits` | No | Flat X10A limiter and settled target-deficit snapshot, every 10 s while diagnostics is enabled (QoS 0). |
 | `<base>/crash` | Yes | Pending fault/dump summary; only while a notable record exists. |
 | `<prefix>/<component>/<node>/[<group>_]<object_id>/config` | Yes | Discovery config; `<group>_` applies to X10A (`binary_sensor` for converter 300–307, `sensor` otherwise) and is omitted for board, ENV III, heartbeat, and crash configs. |
 
@@ -60,6 +61,14 @@ leaves (e.g. `emergency_positive_s`, `emergency_evaluable_on_s`, `emergency_posi
 `emergency_supported`), and `null` where unestablished. Each message covers one heater's retained
 hourly buckets (not present plant states or metered energy) and does not renew an old reading;
 disabling diagnostics stops only this publication, leaving `<base>/heartbeat` intact.
+
+With diagnostics enabled, `<base>/retries/limits` likewise publishes a **non-retained, QoS 0**
+X10A limit-and-deficit snapshot on the ten-second heartbeat cadence using flat fields matching
+[`retries.limit_deficit`](API.md#history-and-24-hour-checks) (`confirmed`, `epoch`,
+`space_heating_s`, `settled_s`, `deficit_s`, `any_limiter_deficit_s`, `unthrottled_deficit_s`,
+`min_deviation_c`, `deficit_notice`, `limited_deficit_notice`, and flat `<channel>_*` metrics with
+numeric 0/1 booleans and preserved nulls). In Modbus-only configurations (`confirmed: 0`), metrics
+stay null. Disabling diagnostics stops publication.
 
 With diagnostics enabled, `<base>/working_figure` (X10A, when `fp_valid`) and
 `<base>/modbus/working_figure` (HomeHub Modbus, when a Modbus host is configured) publish separate

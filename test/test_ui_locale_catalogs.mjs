@@ -63,7 +63,7 @@ const faultCodePackCodes = ["de", ...lazyDomainCodes];
 const annotatedDomainCodes = ["zh", "ja", "nb", "sv", "fi"];
 const englishKeys = Object.keys(catalog.en).sort();
 const englishKeyOrder = Object.keys(catalog.en);
-assert.equal(englishKeys.length, 1011, "the test must track the complete current UI catalog");
+assert.equal(englishKeys.length, 1019, "the test must track the complete current UI catalog");
 for (const [code, source] of localeSources) {
   const sections = [`INSPECT_I18N.${code}`, `MODEL_DESCRIPTION_I18N.${code}`]
     .map(marker => source.indexOf(marker)).filter(index => index >= 0);
@@ -128,6 +128,11 @@ for (const code of codes) {
     ["check.hydronic.agree_limits", 2],
     ["check.hydronic.agree_meta", 3],
     ["check.heater_context.categories", 9],
+    ["check.heater_context.states", 9],
+    ["check.limit_deficit.columns", 3],
+    ["check.limit_deficit.channels", 9],
+    ["check.limit_deficit.totals", 10],
+    ["check.limit_deficit.notices", 2],
   ]) {
     const parts = dict[key].split("|");
     assert.equal(parts.length, segments, `${code}/${key} segment count`);

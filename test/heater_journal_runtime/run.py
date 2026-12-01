@@ -267,15 +267,18 @@ if not args.case and all(not result['returncode'] for result in results):
     build_body = (OUT / 'body_7.hpp').read_text()
     service_body = (OUT / 'body_14.hpp').read_text()
     unpinned = replace_one(service_body,
-        r'const\s+size_t\s+attempts\s*=\s*s_flash_heater_pinned\s*\?\s*1\s*:\s*kJournalServiceSources;',
+        r'const\s+bool\s+any_pinned\s*=\s*s_flash_heater_pinned\s*\|\|\s*s_flash_limit_deficit_pinned;\s*'
+        r'const\s+size_t\s+attempts\s*=\s*any_pinned\s*\?\s*1\s*:\s*kJournalServiceSources;',
         'const size_t attempts = kJournalServiceSources;')
     unpinned = replace_one(unpinned,
         r'const\s+size_t\s+src_i\s*=\s*s_flash_heater_pinned\s*\?\s*kHeaterContextSource\s*:\s*'
-        r'\(s_flash_service_source \+ try_src\) % kJournalServiceSources;',
+        r'\(s_flash_limit_deficit_pinned\s*\?\s*kLimitDeficitSource\s*:\s*'
+        r'\(s_flash_service_source \+ try_src\) % kJournalServiceSources\);',
         'const size_t src_i = (s_flash_service_source + try_src) % kJournalServiceSources;')
     unpinned = replace_one(unpinned,
         r's_flash_service_source\s*=\s*s_flash_heater_pinned\s*\?\s*kHeaterContextSource\s*:\s*'
-        r'\(src_i \+ 1\) % kJournalServiceSources;',
+        r'\(s_flash_limit_deficit_pinned\s*\?\s*kLimitDeficitSource\s*:\s*'
+        r'\(src_i \+ 1\) % kJournalServiceSources\);',
         's_flash_service_source = (src_i + 1) % kJournalServiceSources;')
     mutations = [
         ('omit_dispatch_future_log', 'body_13.hpp', replace_one((OUT / 'body_13.hpp').read_text(),

@@ -156,10 +156,10 @@ mutation("skip_damaged_recognizable_hydronic",
          "    if (!logic::hydronic_header_matches(h)) return;",
          "corrupt_source", "recognizable_damaged_envelope_withholds_restored_population")
 mutation("trust_write_error_instead_of_readback",
-         "    const bool committed = read_e == ESP_OK && flash_record_physically_valid(verify) &&\n"
+         "    const bool      committed = read_e == ESP_OK && flash_record_physically_valid(verify) &&\n"
          "                           verify.header.sequence == r.header.sequence &&\n"
          "                           verify.header.bucket == r.header.bucket;",
-         "    const bool committed = e == ESP_OK;",
+         "    const bool      committed = e == ESP_OK;",
          "commit_error_after_accept", "readback_decides_commit_success")
 mutation("skip_hydronic_round_robin_source",
          "if (src_i == kHydronicObservationSource) return flash_build_next_hydronic_observation(r);",

@@ -63,6 +63,7 @@ STORES = [
     ("stop", (ROOT / "main/stop_observation_store.cpp").resolve()),
     ("hydronic", (ROOT / "main/hydronic_observation_store.cpp").resolve()),
     ("heater", (ROOT / "main/heater_context_store.cpp").resolve()),
+    ("limit_deficit", (ROOT / "main/limit_deficit_store.cpp").resolve()),
 ]
 FIXTURE = (HERE / "fixture.cpp").resolve()
 if not SOURCE.is_file():
@@ -448,15 +449,15 @@ mutations += [
 # Exercise the actual production trace wiring and privacy fences, not a parallel implementation.
 for name, needle, replacement, occurrences, case, oracle in [
     ("omit_dhw_trace_producer", "dhw_loss_step_traced(slot.dhw_state, slot.P().dhw.pending, s, dhw_trace, now);",
-     "dhw_loss_step_traced(slot.dhw_state, slot.P().dhw.pending, s, nullptr, now);", 2,
+     "dhw_loss_step_traced(slot.dhw_state, slot.P().dhw.pending, s, nullptr, now);", 1,
      "dhw_trace_capture", "dhw_trace_both_real_source_windows"),
     ("omit_dhw_trace_circulation_reset",
      "    slot.P().dhw.reset();\n    retire_dhw_trace_locked(slot);\n    // The independent reset",
      "    slot.P().dhw.reset();\n    // The independent reset", 1,
      "dhw_trace_circulation_reset", "dhw_trace_dhw_reset_discards_consuming_sample"),
     ("omit_dhw_trace_producer_forget",
-     "auto* const dhw_trace = slot.dhw_trace_forgotten.load(std::memory_order_acquire)",
-     "auto* const dhw_trace = false", 2,
+     "auto* const dhw_trace =\n            slot.dhw_trace_forgotten.load(std::memory_order_acquire)",
+     "auto* const dhw_trace =\n            false", 1,
      "dhw_trace_forget_before_start", "dhw_trace_forget_before_start_suppresses_both_producers"),
     ("omit_dhw_trace_initial_output_clear", "    if (dhw_trace) dhw_trace->clear();\n", "", 1,
      "dhw_trace_unavailable", "dhw_trace_absent_mutex_clears_output"),

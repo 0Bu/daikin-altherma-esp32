@@ -40,6 +40,10 @@ reset() {
        main/logic/json_output.hpp "$WORK/main/logic/"
     cp main/heater_context_store.hpp main/heater_context_store.cpp \
        main/mqtt_ha.cpp "$WORK/main/"
+    cp main/logic/limit_deficit.hpp main/logic/limit_deficit_input.hpp \
+       main/logic/limit_deficit_hourly.hpp main/logic/limit_deficit_payload.hpp \
+       "$WORK/main/logic/"
+    cp main/limit_deficit_store.hpp main/limit_deficit_store.cpp "$WORK/main/"
     cp main/hp_poll.cpp "$WORK/main/hp_poll.cpp"
     cp main/hp_modbus.cpp "$WORK/main/hp_modbus.cpp"
     cp main/http_status.cpp "$WORK/main/http_status.cpp"
@@ -187,9 +191,10 @@ echo "== 12. published evidence fields changed without review =="
 reset
 patch_file "$WORK/main/http_status.cpp" <<'PY'
 import sys
-p = sys.argv[1]; s = open(p).read(); old = '        j += ",\\\"full_span\\\":";\n'
-if old not in s: sys.exit(1)
-open(p, 'w').write(s.replace(old, '        j += ",\\\"full_window\\\":";\n', 1))
+p = sys.argv[1]; s = open(p).read()
+old = '        append_status_k_bool(j, "full_span", hr.full_span);\n'
+if s.count(old) != 1: sys.exit(1)
+open(p, 'w').write(s.replace(old, '        append_status_k_bool(j, "full_window", hr.full_span);\n', 1))
 PY
 run_case "changed status evidence contract is caught" 1 "E010 docs/DIAGNOSTIC_EVIDENCE.md"
 
@@ -251,6 +256,26 @@ for component in main/logic/heater_context.hpp main/logic/heater_context_input.h
     reset
     printf '\n// selftest: changed heater evidence contract\n' >> "$WORK/$component"
     run_case "changed heater source $component is caught" 1 "E010 docs/DIAGNOSTIC_EVIDENCE.md"
+done
+
+echo "== Limit-deficit rules, store, and payload are part of the evidence =="
+reset
+patch_file "$WORK/main/logic/limit_deficit.hpp" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+old = "900000000LL"
+assert s.count(old) == 1
+p.write_text(s.replace(old, "1200000000LL"))
+PY
+run_case "changed limit-deficit settling rule is caught" 1 "E010 docs/DIAGNOSTIC_EVIDENCE.md"
+
+for component in main/logic/limit_deficit_input.hpp main/logic/limit_deficit_hourly.hpp \
+    main/logic/limit_deficit_payload.hpp main/limit_deficit_store.hpp main/limit_deficit_store.cpp; do
+    reset
+    printf '\n// selftest: changed limit-deficit evidence contract\n' >> "$WORK/$component"
+    run_case "changed limit-deficit source $component is caught" 1 "E010 docs/DIAGNOSTIC_EVIDENCE.md"
 done
 
 echo "== 13. reviewed implementation can be deliberately re-stamped =="

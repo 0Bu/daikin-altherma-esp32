@@ -4,7 +4,9 @@
 #include "checkup.hpp"
 #include "heater_context_store.hpp"
 #include "hydronic_observation_store.hpp"
+#include "limit_deficit_store.hpp"
 #include "stop_observation_store.hpp"
+#include "logic/limit_deficit_hourly.hpp"
 #include "logic/checkup_persist.hpp"
 #include "logic/cycling_persist.hpp"
 #include "logic/cycling_run_persist.hpp"
@@ -158,6 +160,21 @@ void hydronic_observation_flash_appended(int64_t, uint64_t, uint16_t,
                                          const logic::HydronicHourlyPayload&) {}
 void hydronic_observation_flash_failed() {}
 void hydronic_observation_flash_service(HydronicObservationReader) {}
+void limit_deficit_flash_service(LimitDeficitReader, size_t) {}
+bool limit_deficit_flash_next(LimitDeficitReader, uint64_t, LimitDeficitFlashPiece&, uint8_t*,
+                              size_t) {
+    return false;
+}
+void                        limit_deficit_flash_appended(const LimitDeficitFlashPiece&, uint16_t,
+                                                         const logic::limit_deficit_hourly::View&) {}
+void                        limit_deficit_flash_failed(const LimitDeficitFlashPiece&) {}
+void                        limit_deficit_flash_deferred(const LimitDeficitFlashPiece&) {}
+bool                        limit_deficit_flash_claim_pending() { return false; }
+void                        limit_deficit_flash_sector_erased(uint16_t) {}
+void                        limit_deficit_flash_index_invalidate() {}
+LimitDeficitErasePermission limit_deficit_flash_erase_permission(LimitDeficitReader, uint16_t) {
+    return LimitDeficitErasePermission::Allowed;
+}
 } // namespace daik
 
 namespace journal {
@@ -205,6 +222,10 @@ bool flash_build_next_defrost_start(FlashJournalRecord&, TickType_t, bool) { ret
 void history_restore_cycling_flash(TickType_t) {}
 void history_restore_fault_flash(TickType_t) {}
 void history_restore_dhw_flash(TickType_t) {}
+bool flash_read_limit_deficit(uint16_t, logic::limit_deficit_hourly::View&) { return false; }
+bool flash_build_next_limit_deficit(FlashJournalRecord&) { return false; }
+bool flash_is_limit_deficit_owned(const HistoryJournalHeader&) noexcept { return false; }
+void flash_limit_deficit_append_outcome(bool) {}
 void history_restore_modbus_heating_flash(TickType_t) {}
 void history_restore_defrost_start_flash(TickType_t) {}
 struct ProviderObservation {

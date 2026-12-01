@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 9efff2708204cdaeca0ec5d0cd005821b8f7cd62f3318853592bfc46bf000663 -->
+<!-- diagnostic-evidence-contract: abd46f6b5a16d74ad9d5766c58c99b5a6238ebc0d674186b287d85d977b6b461 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -221,7 +221,7 @@ density (`1 kg/L`); it is not calibrated calorimetry and overestimates water–g
   yielding period `carnot_cop_hx = sum(Q) / sum(W_hx)`. Neither OpenEnergyMonitor nor Daikin specifies a
   universal "good"/"poor" Carnot threshold or universal "% per K" degradation rule across all
   Daikin models and emitter systems.
-- **Daikin operating-envelope context ([4PEN629085-1E §6.5.1–6.5.4][stop-guide-en]):** Defines
+- **Daikin operating-envelope context ([4P629085-1E §6.5.1–6.5.4][D5-pdf], [D5]):** Defines
   model-specific ambient and leaving-water operation ranges for air-to-water systems; lift proxy
   values near low ambient / high LWT reflect the thermodynamic effect of temperature lift rather
   than proving a compressor or refrigerant fault on their own.
@@ -886,10 +886,16 @@ every heater supply.
 ### 8. Protection-limit counter changes (`retries`)
 
 **External evidence:** The project register map contains five separate X10A counters for discharge
-temperature, compressor inverter current, high pressure, low pressure, and inverter-fin temperature
-([register 0x10](REGISTERS.md#register-0x10)). Daikin documents related fault and protection classes,
+temperature, compressor inverter current, high pressure, low pressure, and inverter-fin temperature,
+plus reported limiter flags (`drop_discharge`, `drop_inv_current`, `drop_hp`, `drop_lp`, `drop_fin`,
+`drop_other`, `silent_mode`, `low_noise`, `power_limit_1..4`) across pages `0x10`, `0x60`, and `0x62`
+([register 0x10](REGISTERS.md#register-0x10), [register 0x60](REGISTERS.md#register-0x60), [register 0x62](REGISTERS.md#register-0x62)). Daikin documents related fault and protection classes,
 including high pressure, compressor overheating, and inverter overcurrent, in its error-code table
-([D1], section 12.4).
+([D1], section 12.4), and Daikin's Altherma 3 R W guide ([D5], **4P629085-1E**, 2024-04:
+[official English PDF][D5-pdf], sections 6.6 (p.56), "Quiet" (p.198), and 16.2) describes system
+power limitation and reduced Quiet capacity without establishing proprietary Drop-bit semantics or
+proving a binding limit, and distinguishes pre-BUH leaving-water R1T from
+post-BUH R2T.
 
 **Firmware rule:** Each counter must strictly increase between comparable readable endpoints.
 All profile-declared counters and the compressor state must be readable at both endpoints. A
@@ -903,16 +909,34 @@ via `checkup_retry_counter_name()`. Neither HomeHub EKRHH nor native Altherma 4 
 page-0x10 protection-limit counters, so `checkup_modbus_coverage` leaves `retries` unsupported
 (`unavailable`, hidden in Modbus UI mode). See `checkup_retry_index()`,
 `checkup_retry_counter_name()`, `CHECKUP_RETRY_COUNT`, and the Retries branch in
-[checkup.hpp](../main/logic/checkup.hpp).
+[checkup.hpp](../main/logic/checkup.hpp). Independently of `CAP_RETRIES`,
+[`limit_deficit.hpp`](../main/logic/limit_deficit.hpp),
+[`limit_deficit_input.hpp`](../main/logic/limit_deficit_input.hpp),
+[`limit_deficit_hourly.hpp`](../main/logic/limit_deficit_hourly.hpp), and
+[`limit_deficit_store.cpp`](../main/limit_deficit_store.cpp) track nine X10A limiter channels
+(`PowerLimit` aggregates declared `PowerLimit1..4` steps: `On` if any is `On`, `Off` only when all
+declared steps are readable `Off`, `Unknown` otherwise) and settled LWT target deficit (`CAP_DEFICIT`
+requiring exact `CompressorRps`, `DhwValve`, `IuOperationMode`, `Defrost`, `LeavingWaterPreBuh` R1T,
+and `LwSetpointMain` without R2T/`LwSetpointAdd` substitution). Project constants are `MAX_GAP_US =
+15 s`, `SETTLE_US = 900 s` continuous confirmed space heating at steady `LwSetpointMain`,
+`DEFICIT_THRESHOLD_TENTHS = -20` (`-2.0 K`), and `NOTICE_US = 1800 s` separately for
+`max_consecutive_deficit_us` and `any_limiter_deficit_us` (`1,799 s` unthrottled + `1 s` limited
+sets `deficit_notice = true` and `limited_deficit_notice = false`). Modbus inputs never enter the
+store and serialize an unconfirmed placeholder (`confirmed: false`).
 
 **Experimental boundary:** Public Daikin documentation does not establish complete semantics for
-the five X10A counters: reset/wrap behaviour, guaranteed event counting and causal assignment are
-unknown. No manufacturer threshold or health verdict is derived from their values.
+the five X10A counters (reset/wrap behaviour, guaranteed event counting, and causal assignment are
+unknown), nor do Daikin manuals specify `900 s` settling, `−2.0 K` deficit, or `1,800 s` notice
+durations — those timing and delta thresholds are provisional project heuristics bound into the
+hourly journal rule fingerprint.
 
 **Not established:** An increase is not a specific fault, and no observed increase does not prove
 that protection limiting never occurred. The retained 5-bit mask identifies which of the five
 counters strictly increased within the 24-hour window, but exact timestamps, increment counts,
-operating causes, and limiting intensity cannot be reconstructed from it.
+operating causes, and limiting intensity cannot be reconstructed from it. Observed limiter and
+deficit durations likewise do not identify a compressor capacity shortfall, sizing flaw, electrical
+meter reading, or cause-and-effect link; missing or held endpoints and between-sample intervals
+remain unknown.
 
 ## Sources
 
@@ -954,9 +978,10 @@ operating causes, and limiting intensity cannot be reconstructed from it.
 
 - **[D5]** Daikin, *Daikin Altherma 3 R W – Installer reference guide*, models
   ERGA04–08EVA/EV7/EVH/EVH7 + EHBH/X04–08E(6V/9W), document **4P629085-1E**, revision 2024-04:
-  [official English PDF][D5-pdf] and [official German PDF][D5-de-pdf]. Sections used: 6.5.1
-  leaving/return water ΔT; 10.6.3 space-heating control; 10.6.5 compressor-stop `[4.B]/[9-04]`
-  overshoot allowance; 16.2 indoor R1T/R2T/R4T piping diagram (checked 5 and 14 November 2026).
+  [official English PDF][D5-pdf] and [official German PDF][D5-de-pdf]. Sections used: 6.5.1–6.5.4
+  leaving/return water ΔT and operating envelope; 6.6 (p.56) power limitation; "Quiet" (p.198)
+  capacity reduction; 10.6.3 space-heating control; 10.6.5 compressor-stop `[4.B]/[9-04]` overshoot
+  allowance; 16.2 indoor R1T/R2T/R4T piping diagram (checked 5 and 14 November 2026).
 
 <a id="source-d6"></a>
 

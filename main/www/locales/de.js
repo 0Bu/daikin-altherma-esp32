@@ -1,4 +1,4 @@
-// translation-source: 4331ceb4477235769f855e6e7b310752ebfb449ec318ad9c4c046b4dbec1757f
+// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -287,6 +287,7 @@ I18N.de = localeValues([
   /* check.cycling.cause_unavailable */ "Keine Details",
   /* check.cycling.cause_older_unavailable */ "Für diese älteren Läufe sind keine gespeicherten Details zu Start und Stopp verfügbar.",
   /* check.heater_context.categories */ "Notbetrieb-Flag|Fehlerstatus|Abtauen/Nachlauf|Warmwasserweg|Silent-Mode-Flag|Außenluft ≤+2°C|Außenluft >+2°C|Verdichter als gestoppt gemeldet|Silent Mode + mildes Heizen",
+  /* check.heater_context.states */ "Quelle nicht bestätigt|Undatierte Beobachtungen|24 h unvollständig|Archiv noch nicht geprüft|Speicherung ausstehend|Archiv nicht verfügbar: beschädigte oder ungelesene Datensätze|Uhrzeit unsicher|Zähler gesättigt: Untergrenzen|Nicht unterstützt",
   /* check.heater_context.notice */ "Mindestens 15 Minuten gemeldete Heizerzeit bei Silent Mode, Heizen und milder Außenluft: vorläufiger Projekthinweis.",
   /* check.heater_insp.runtime */ "Gemeldete Laufzeit (24 h)",
   /* check.heater_insp.zero */ "In den letzten 24 h wurde keine Einschaltzeit gemeldet.",
@@ -301,6 +302,13 @@ I18N.de = localeValues([
   /* check.heater_insp.limit */ "Die Flag-Dauer ist kein Stromverbrauch und belegt weder Ursache noch Notwendigkeit; fehlende Signale und Zustände dazwischen bleiben unbekannt.",
   /* check.heater_insp.waiting */ "Warten auf 24-h-Beobachtungen zum Heizer.",
   /* check.heater_insp.unavailable */ "Die 24-h-Heizerdiagnose ist für diese Quelle nicht verfügbar.",
+  /* check.limit_deficit.title */ "Beobachtete Begrenzungsflags und eingeschwungenes Sollwertdefizit",
+  /* check.limit_deficit.columns */ "Messwert / Begrenzer|Aktiv / Dauer|Defizit-Überlappung",
+  /* check.limit_deficit.channels */ "Begrenzung Heißgas|Begrenzung Inverterstrom|Begrenzung Hochdruck|Begrenzung Niederdruck|Begrenzung Kühlkörper|Sonstige Begrenzung|Silent Mode|Low noise|Leistungsbegrenzung",
+  /* check.limit_deficit.totals */ "Raumheizung|Eingeschwungen (≥900 s)|Eingeschwungenes Defizit (≤−2.0 K)|Längste Defizitserie|Defizit mit Begrenzer|Ungebremstes Defizit|Unbekannter Begrenzerstatus|Minimale Abweichung|Lesbare Begrenzerzeit|Leistungsstufen",
+  /* check.limit_deficit.notices */ "Vorläufiger Hinweis: ≥30 min durchgehendes eingeschwungenes Defizit.|Vorläufiger Hinweis: ≥30 min eingeschwungenes Defizit mit aktivem Begrenzer.",
+  /* check.limit_deficit.rule */ "Vorläufige Projektbeobachtungen: Lücken ≤15 s; 900 s bestätigtes Vor-BUH-Raumheizen bei stabilem Hauptsollwert; Schwelle ≤−2.0 K; Hinweise ab 1.800 s.",
+  /* check.limit_deficit.limits */ "Kein Nachweis für Leistung, Auslegung oder Ursache. Fehlende oder gehaltene Endpunkte bleiben unbekannt. Leistungsbegrenzung erfasst nur deklarierte Stufen.",
   /* check.min */ (m) => `${m} min`,
   /* check.hour.latest */ "Letztes Intervall",
   /* check.hour.earlier */ (h) => `${h} h früher`,

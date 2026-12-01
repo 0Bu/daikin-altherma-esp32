@@ -1503,7 +1503,7 @@ const activeModels = httpStatus.slice(activeModelsStart, activeModelsEnd);
 assert.ok(activeModelsStart >= 0 && activeModelsEnd > activeModelsStart,
   "the allocation-rich active model catalog must remain identifiable");
 assert.match(activeModels,
-  /if\s*\(ota_download_active\(\)\)\s*return network_tls_busy\(req\);[\s\S]{0,220}?const Config c = config\(\)/,
+  /if\s*\(ota_download_active\(\)\)\s*return network_tls_busy\(req\);[\s\S]{0,220}?const Config c\s*=\s*config\(\)/,
   "the active model catalog must refuse OTA before copying Config or building its response");
 const historyStart = httpStatus.indexOf("static esp_err_t h_history(");
 const historyEnd = httpStatus.indexOf("static esp_err_t h_diag(", historyStart);
