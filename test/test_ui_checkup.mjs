@@ -1280,14 +1280,20 @@ assert.doesNotMatch(JSON.stringify(model.health_retries), /with the compressor r
 // Execute the real card/body builders. Generic diagnoses retain three ordered blocks in each
 // locale. Cycling adds completed runs and its lazy 24-hour chart around the same explanation.
 const renderedContext = vm.createContext({
-  S: { descOpen: new Set(), faultCodes: new Set(), faultSnapKeys: null, faultHoverIdx: null, hist: new Map() },
+  S: {
+    descOpen: new Set(), faultCodes: new Set(), faultSnapKeys: null, faultHoverIdx: null,
+    hist: new Map(), histPin: new Map(), histHidden: new Map(), histEpoch: 0,
+  },
   document: { getElementById: () => null },
   localStorage: { getItem: () => "en", setItem: () => {} }, navigator: { language: "en" },
 });
 vm.runInContext(`${i18nSource}${dashboardSource}${explanationSource}
   this.rendered = {
     model: modelDescRow,
+    card: checkupCardHtml,
     detail: checkupDetailHtml,
+    rowHistory: checkupRowHistoryHtml,
+    histCacheKey,
     value: () => descBodyHtml(DESCRIPTIONS.find(d => d.normal)),
     lang: (value) => { LANG = value; },
   };`, renderedContext);
@@ -1499,13 +1505,111 @@ assert.equal(ui.ready({
   assert.equal((detailEn.match(/checkup-fault-table-wrap" hidden/g) || []).length, 1,
     "fault table must remain hidden until filtered or bar-tapped");
 
+  const okWithoutFaults = {
+    id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 3600,
+    timeline: {
+      unix_s: unixEnd, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
+      segments: [{ t: 0, k: "gap" }, { t: 82800, k: "ok" }],
+    },
+  };
   context.S.status.health = {
     source: "x10a", status: "ok", persist: "fresh", source_fresh: true,
-    checks: [{ id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 3600 }],
+    checks: [okWithoutFaults],
   };
   const cardOk = ui.card();
   assert.match(cardOk, /data-desc="model:health_fault"[^>]*aria-label="[^"]*None active"/);
   assert.match(cardOk, /<span class="vrow-val checkup-val ok"><\/span>/);
+
+  renderedContext.S.faultCodes.add("U4");
+  renderedContext.S.faultSnapKeys = new Set(["0"]);
+  const detailOk = renderedContext.rendered.detail(okWithoutFaults, true, { source: "x10a", source_fresh: true });
+  assert.match(detailOk, /checkup-fault-hero/);
+  assert.match(detailOk, /checkup-fault-boundary/);
+  assert.doesNotMatch(detailOk, /checkup-fault-chart|checkup-fault-track|checkup-fault-table-wrap/);
+  assert.equal(renderedContext.S.faultCodes.size, 0, "stale fault chip filter clears when 24h has no fault");
+  assert.equal(renderedContext.S.faultSnapKeys, null, "stale bar snap selection clears when 24h has no fault");
+
+  const latchedOnly = {
+    id: "fault", verdict: "info", evidence: "manufacturer", active: 0, saved: 1, observed_s: 3600,
+    timeline: {
+      unix_s: unixEnd, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
+      segments: [{ t: 0, k: "gap" }, { t: 82800, k: "ok" }],
+    },
+  };
+  const detailLatched = renderedContext.rendered.detail(latchedOnly, true, { source: "x10a", source_fresh: true });
+  assert.match(detailLatched, /Stored fault flag reported by the heat pump/);
+  assert.doesNotMatch(detailLatched, /checkup-fault-chart|checkup-fault-track|checkup-fault-table-wrap/);
+
+  const pastFaultCheck = {
+    id: "fault", verdict: "info", evidence: "manufacturer", active: 0, observed_s: 86400,
+    latest: {
+      code: "U4", base_code: "U4", state: "warning", unit: "outdoor",
+      ongoing: false, stop_unknown: false, age_s: 3600, duration_s: 300,
+      start_unix_s: unixEnd - 3900, end_unix_s: unixEnd - 3600,
+    },
+    timeline: {
+      unix_s: unixEnd, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
+      segments: [
+        { t: 0, k: "ok" },
+        { t: 82500, k: "warn", c: "U4", b: "U4", u: "outdoor" },
+        { t: 82800, k: "ok" },
+      ],
+    },
+  };
+  const detailPast = renderedContext.rendered.detail(pastFaultCheck, true, { source: "x10a", source_fresh: true });
+  assert.match(detailPast, /checkup-fault-chart/);
+  assert.match(detailPast, /checkup-fault-table-wrap/);
+
+  // Diagnosis-card 24h flow chart (model:health_flow): single source only (active diagnosis
+  // source first, otherwise X10A with Modbus fallback), keeping value-list / schematic dual-source
+  // comparisons unchanged.
+  const prevStatus = renderedContext.S.status;
+  try {
+    const now = Date.now();
+    const ring = (unit, v) => ({ at: now, gen: 1, dt: 300, unit, b0: 1, held: [], v });
+    renderedContext.S.status = {
+      hp: { connected: true },
+      modbus: { enabled: true, connected: true, host: "hub", port: 502, unit_id: 1 },
+      diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a", "modbus"] },
+      history: {
+        epoch: 1,
+        rows: [{ id: "flow", label: "Flow sensor" }],
+        modbus_rows: [{ id: "flow", label: "Flow rate" }],
+      },
+      health: {
+        status: "ok", source: "x10a", source_fresh: true, persist: "fresh",
+        checks: [{ id: "flow", verdict: "ok", heating_minimum: { source: "x10a", reason: "observed", min_l_min: 11 } }],
+      },
+    };
+    renderedContext.S.hist.set("flow", ring("l/min", [110, 120]));
+    renderedContext.S.hist.set(renderedContext.rendered.histCacheKey("flow", "modbus"), ring("L/min", [105, 115]));
+
+    const flowX10a = renderedContext.rendered.rowHistory("model:health_flow", "flow", "l/min", "Min. flow");
+    assert.match(flowX10a, /vhist-line"/);
+    assert.doesNotMatch(flowX10a, /vhist-line mb|data-hist-series=/);
+    const cardX10a = renderedContext.rendered.card();
+    assert.match(cardX10a, /data-desc="model:health_flow"[^>]*data-trend="flow"[^>]*data-trend-source="x10a"/);
+
+    renderedContext.S.status.health.source = "modbus";
+    renderedContext.S.status.diagnostics.effective_source = "modbus";
+    renderedContext.S.status.health.checks[0].heating_minimum.source = "modbus";
+    const flowMb = renderedContext.rendered.rowHistory("model:health_flow", "flow", "l/min", "Min. flow");
+    assert.match(flowMb, /vhist-line mb/);
+    assert.doesNotMatch(flowMb, /vhist-line"/);
+    const cardMb = renderedContext.rendered.card();
+    assert.match(cardMb, /data-desc="model:health_flow"[^>]*data-trend="flow"[^>]*data-trend-source="modbus"/);
+
+    // X10A down falls back to Modbus even when diagnosis source prefers x10a or heating_minimum is unset.
+    renderedContext.S.status.hp.connected = false;
+    renderedContext.S.status.health.source = "x10a";
+    renderedContext.S.status.diagnostics.effective_source = "x10a";
+    renderedContext.S.status.health.checks[0].heating_minimum = null;
+    assert.match(renderedContext.rendered.rowHistory("model:health_flow", "flow", "l/min", "Min. flow"), /vhist-line mb/);
+    assert.match(renderedContext.rendered.card(), /data-desc="model:health_flow"[^>]*data-trend="flow"[^>]*data-trend-source="modbus"/);
+  } finally {
+    renderedContext.S.status = prevStatus;
+    renderedContext.S.hist.clear();
+  }
 
   for (const lang of locales) {
     renderedContext.rendered.lang(lang);

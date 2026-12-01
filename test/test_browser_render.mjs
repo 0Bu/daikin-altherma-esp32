@@ -1697,12 +1697,15 @@ async function assertFlowInspector(page, context, missingDay) {
   await assertLayout(await page.evaluate(layoutAudit), `${context}/measured`);
   await captureNativeEvidence(page, `${context}/measured`, flowItem, "#valueGroups");
 
-  const x10aLegend = `${flowHost} [data-hist-series="x10a"]`;
-  await clickElement(page, x10aLegend);
-  assert.equal(await bandCount(), 0, `${context}: hiding the diagnosis source removes its bands from the other curve`);
-  assert.ok((await diagnosisText()).includes("X10A"), `${context}: source toggles keep the independent textual observation`);
-  await clickElement(page, x10aLegend);
-  assert.equal(await bandCount(), intervals.length, `${context}: showing the diagnosis source restores its bands`);
+  assert.deepEqual(await page.evaluate(`(() => {
+    const host = document.querySelector(${JSON.stringify(flowHost)});
+    return {
+      hasX10a: Boolean(host.querySelector(".vhist-line:not(.mb)")),
+      hasModbus: Boolean(host.querySelector(".vhist-line.mb")),
+      hasSourceToggle: Boolean(host.querySelector("[data-hist-series='x10a'], [data-hist-series='modbus']")),
+    };
+  })()`), { hasX10a: true, hasModbus: false, hasSourceToggle: false },
+  `${context}: flow diagnosis row plots only the active X10A curve without dual-source series toggles`);
 
   assert.equal(await page.evaluate(`(() => {
     return document.querySelector(${JSON.stringify(flowItem)}).innerText.includes(t("service.metric.range", "11", "12", "13", "l/min"));
@@ -1834,10 +1837,11 @@ async function assertFlowInspector(page, context, missingDay) {
     const plot = document.querySelector(${JSON.stringify(flowHost + " [data-hist=flow]")});
     const clip = [...plot.querySelectorAll("#flowObservationClip path")];
     const areas = [...plot.querySelectorAll("svg > .vhist-area.mb")];
-    return plot.dataset.flowMinSource === "modbus" && clip.length > 0 &&
+    const x10aLines = plot.querySelectorAll("svg > .vhist-line:not(.mb)").length;
+    return plot.dataset.flowMinSource === "modbus" && x10aLines === 0 && clip.length > 0 &&
       clip.map(p => p.getAttribute("d")).join() === areas.map(p => p.getAttribute("d")).join() &&
       !clip.some(p => p.isPointInFill(new DOMPoint(3 * HIST_W / 7, HIST_H - 1)));
-  })()`), true, `${context}: the violet area is clipped to the Modbus curve and leaves its gap clear`);
+  })()`), true, `${context}: Modbus flow plots only the Modbus curve and clips the violet area to it`);
   assert.ok((await diagnosisText()).includes(" · Modbus"), `${context}: the fallback minimum names Modbus`);
   await clickElement(page, lastMinimumArea, { touch: context.startsWith("phone/"), yFraction: .85 });
   assert.equal(await selectedInterval(intervals[2]), true,

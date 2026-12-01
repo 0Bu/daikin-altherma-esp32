@@ -187,12 +187,18 @@ export async function assertFaultChart(page, context, viewportName) {
     assert.equal(await page.evaluate(`!!document.querySelector(".checkup-fault-table-wrap")?.hidden`), true,
       `${context}: clicking ok span >20px from any fault pill must clear bar snap and hide table`);
 
-    // 3. Collapsed healthy state -> empty .vrow-val (display:none) + non-empty aria-label.
+    // 3. Healthy state with gap/ok timeline -> quiet collapsed row + no timeline graphic when expanded.
     await page.waitFor("!S.clickHold");
     await page.evaluate(`(() => {
       S.status.health = {
         status: "ok", source: "x10a", source_fresh: true, full_span: true, span_s: 86400,
-        persist: "fresh", checks: [{ id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 86400 }],
+        persist: "fresh", checks: [{
+          id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 86400,
+          timeline: {
+            unix_s: ${unixEnd}, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
+            segments: [{ t: 0, k: "gap" }, { t: 43200, k: "ok" }],
+          },
+        }],
       };
       S.descOpen.clear();
       renderApp();
@@ -212,6 +218,26 @@ export async function assertFaultChart(page, context, viewportName) {
     assert.equal(okRow.display, "none", `${context}: empty healthy fault value must hide .vrow-val`);
     assert.ok(okRow.aria.includes(await page.evaluate(`t("check.fault_none")`)),
       `${context}: healthy fault row must preserve accessible state label (${okRow.aria})`);
+
+    const okRowPos = await point(page, "[data-desc='model:health_fault']");
+    await page.nativeClick(okRowPos.x, okRowPos.y);
+    await page.waitFor(`document.querySelector("[data-desc='model:health_fault']")?.getAttribute("aria-expanded") === "true" && !S.clickHold`);
+    await page.frame();
+    const okExpanded = await page.evaluate(`(() => {
+      const body = document.querySelector("[data-desc='model:health_fault']")?.closest(".vitem")?.querySelector(".vdesc-body");
+      return {
+        hasHero: !!body?.querySelector(".checkup-fault-hero"),
+        hasBoundary: !!body?.querySelector(".checkup-fault-boundary"),
+        hasChart: !!body?.querySelector(".checkup-fault-chart"),
+        hasTable: !!body?.querySelector(".checkup-fault-table-wrap"),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    })()`);
+    assert.equal(okExpanded.hasHero, true, `${context}: healthy expanded fault must keep hero summary`);
+    assert.equal(okExpanded.hasBoundary, true, `${context}: healthy expanded fault must keep boundary paragraph`);
+    assert.equal(okExpanded.hasChart, false, `${context}: healthy expanded fault must omit 24h timeline graphic`);
+    assert.equal(okExpanded.hasTable, false, `${context}: healthy expanded fault must omit episode table`);
+    assert.equal(okExpanded.overflow <= 0, true, `${context}: healthy expanded fault overflows (${okExpanded.overflow}px)`);
     assert.deepEqual(page.diagnostics, [], `${context}: fault chart must emit no unexpected browser errors`);
   } finally {
     await page.evaluate(`(() => {
