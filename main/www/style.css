@@ -863,60 +863,7 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 .vdesc-p { margin-top: 11px; }
 .vdesc-p:first-child { margin-top: 0; }
 .vdesc-n { color: var(--fg); font-weight: 600; }
-.checkup-cycling-chart .vhist-range { margin-top: 4px; font-size: 11px; white-space: normal; }
-.checkup-chart-cols { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; height: 110px; touch-action: pan-y; }
-.checkup-chart-col { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; padding: 0; border: 0; border-radius: 2px; background: none; }
-button.checkup-chart-col { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-button.checkup-chart-col:hover, button.checkup-chart-col:focus-visible { background: color-mix(in srgb, var(--brand-sky) 14%, transparent); }
-.checkup-chart-col.active { background: color-mix(in srgb, var(--brand-sky) 26%, transparent); outline: 1.5px solid var(--brand); outline-offset: -1px; }
-button.checkup-chart-col:focus-visible { outline: 2px solid var(--brand-strong); outline-offset: -1px; }
-.checkup-chart-col b { font-size: 10px; line-height: 12px; height: 12px; color: var(--fg); font-weight: 600; text-align: center; }
-.checkup-chart-col b.warn { color: var(--warn); font-weight: 700; }
-/* Full-height chronological mode bands in the background: each active segment fills proportionally
-   from bottom to top over active time, leaving readable off-time clear while keeping the foreground
-   step line readable above. */
-.checkup-chart-fill { position: absolute; top: 0; bottom: 16px; width: 100%; border-radius: 2px;
-  background: var(--cycling-a, transparent); opacity: .34; pointer-events: none; }
-.checkup-chart-fill.segmented { background: var(--cycling-fill, transparent); }
-.checkup-cycling-chart i.space { background: var(--flow-hot); }
-.checkup-cycling-chart i.dhw { background: var(--brand); }
-.checkup-chart-legend i.other { background: var(--muted); }
-.checkup-chart-legend { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 4px; font-size: 11px; }
-.checkup-chart-key { display: inline-flex; align-items: center; gap: 4px; }
-.checkup-chart-key i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
-.checkup-chart-body { display: grid; grid-template-columns: minmax(0, 1fr); }
-.checkup-chart-body.vhist-has-y { grid-template-columns: max-content minmax(0, 1fr); column-gap: 8px; }
-.checkup-chart-body.vhist-has-y .checkup-chart-graph,
-.checkup-chart-body.vhist-has-y .checkup-chart-axis { grid-column: 2; }
-.checkup-chart-graph { position: relative; isolation: isolate; }
-.has-selected-hour .checkup-chart-graph::before {
-  content: ""; position: absolute; top: 0; bottom: 0; z-index: 1; pointer-events: none;
-  left: calc(var(--checkup-hour-start, var(--checkup-hour, 0)) * 100% / 24);
-  width: calc(var(--checkup-hour-span, 1) * 100% / 24);
-  background: color-mix(in srgb, var(--brand-sky) 22%, transparent);
-  box-shadow: inset 0 0 0 1px var(--brand); border-radius: 2px;
-}
-.checkup-chart-total { margin-bottom: 4px; text-align: right; font-size: 10px; color: var(--muted); }
-.checkup-chart-plot { position: relative; z-index: 2; width: 100%; height: 96px; display: block; pointer-events: none; }
-.checkup-chart-plot path { fill: none; stroke: var(--brand); stroke-width: 2px; vector-effect: non-scaling-stroke; }
-.checkup-cycling-timeline .checkup-chart-graph { padding-bottom: 29px; }
-.checkup-cycling-timeline .checkup-chart-cols { position: absolute; inset: 0; z-index: 0; height: auto; gap: 0; }
-.checkup-cycling-timeline .checkup-chart-col.active { background: none; outline: none; }
-.checkup-cycling-timeline .checkup-chart-col:focus-visible { outline: 2px solid var(--brand-strong); }
-.checkup-cycling-timeline .checkup-chart-fill { bottom: 29px; width: calc(100% - 1px); }
-.checkup-cycling-timeline .checkup-chart-col b { margin-bottom: 5px; }
-.checkup-chart-axis.vhist-axis { display: grid; grid-template-columns: minmax(0, 1fr); line-height: 1.35; }
-.checkup-chart-ticks, .checkup-chart-span { grid-area: 1 / 1; }
-.checkup-chart-ticks { display: flex; justify-content: space-between; }
-.has-selected-hour .checkup-chart-ticks { visibility: hidden; }
-.checkup-chart-span {
-  position: relative; justify-self: start; white-space: nowrap; transform: translateX(-50%);
-  left: clamp(4em, calc((var(--checkup-hour-start, var(--checkup-hour, 0)) + var(--checkup-hour-span, 1) / 2) * 100% / 24), calc(100% - 4em));
-}
-.checkup-chart-span.wide { left: 50%; }
-.checkup-run-details { margin-top: 8px; font-size: 12px; }
-.checkup-run-stale, [data-cycling-stale="true"] .checkup-run-live { display: none; }
-[data-cycling-stale="true"] .checkup-run-stale { display: inline; }
+.checkup-cycling-note { font-size: 12px; color: var(--muted); }
 .checkup-period-finding { margin: 0 0 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .checkup-period-finding .vdesc-n { color: var(--fg); font-weight: 600; }
 .checkup-run-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -1165,9 +1112,19 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-dhw-band { fill: var(--dhw-cooling); fill-opacity: .22; pointer-events: none; }
 .vhist-dhw-band.is-peak { fill-opacity: .34; }
 .vhist-dhw-band.selected { fill-opacity: .52; }
+.vhist-cycling-band { fill: var(--warn); fill-opacity: .18; stroke: var(--warn);
+  stroke-opacity: .42; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.vhist-cycling-band.selected { fill-opacity: .34; stroke-opacity: .88; stroke-width: 1.5; }
+.vhist-cycling-state-band { position: absolute; top: 0; bottom: 0; z-index: 2; pointer-events: none;
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+  border-inline: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); box-sizing: border-box; }
+.vhist-cycling-state-band.selected { background: color-mix(in srgb, var(--warn) 36%, transparent);
+  border-inline-color: var(--warn); }
 .vhist-flow-readout { margin-top: 5px; padding: 6px 8px; border-inline-start: 2px solid var(--flow-observation);
   color: var(--fg); font-size: 12px; line-height: 1.45; }
 .vhist-flow-readout.vhist-dhw-readout { border-inline-start-color: var(--dhw-cooling); }
+.vhist-flow-readout.vhist-cycling-readout { border-inline-start-color: var(--warn); }
+.vhist-cycling-detail { margin-top: 6px; }
 .vhist-flow-readout strong { display: block; }
 .vhist-thresh-label { position: absolute; right: 4px; transform: translateY(-100%);
   font-size: 9.5px; line-height: 1.1; pointer-events: none; opacity: .78; padding: 0 2px; }
@@ -1178,7 +1135,6 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-y { grid-area: 1 / 1; position: relative; height: 88px;
   display: grid; grid-template-rows: 100%; align-items: start; justify-items: end;
   pointer-events: none; }
-.vhist-y.checkup-chart-y { height: 96px; }
 .vhist-y-label { grid-area: 1 / 1; position: relative; transform: translateY(-50%);
   white-space: nowrap; font-size: 11.5px; line-height: 1; color: var(--muted); pointer-events: none; }
 .vhist-y-label.env-temperature { color: var(--flow-hot); }
@@ -1208,8 +1164,13 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
   --vhist-colour: var(--dhw-cooling);
   overflow-wrap: anywhere;
 }
+.vhist-source.vhist-legend-cycling {
+  --vhist-colour: var(--warn);
+  overflow-wrap: anywhere;
+}
 .vhist-source.vhist-legend-flow-min i,
-.vhist-source.vhist-legend-dhw-cool i {
+.vhist-source.vhist-legend-dhw-cool i,
+.vhist-source.vhist-legend-cycling i {
   flex: 0 0 16px; border: 0;
   background: color-mix(in srgb, var(--vhist-colour) 42%, transparent);
 }

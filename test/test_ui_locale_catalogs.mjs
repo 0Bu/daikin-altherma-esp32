@@ -63,7 +63,7 @@ const faultCodePackCodes = ["de", ...lazyDomainCodes];
 const annotatedDomainCodes = ["zh", "ja", "nb", "sv", "fi"];
 const englishKeys = Object.keys(catalog.en).sort();
 const englishKeyOrder = Object.keys(catalog.en);
-assert.equal(englishKeys.length, 1024, "the test must track the complete current UI catalog");
+assert.equal(englishKeys.length, 1019, "the test must track the complete current UI catalog");
 for (const [code, source] of localeSources) {
   const sections = [`INSPECT_I18N.${code}`, `MODEL_DESCRIPTION_I18N.${code}`]
     .map(marker => source.indexOf(marker)).filter(index => index >= 0);
@@ -91,10 +91,11 @@ for (const code of codes) {
     }
   }
   assert.equal(dict[`lang.${code}`], nativeNames[code], `${code} must name itself in its own tongue`);
-  const savedTime = dict["check.hour.saved"]("12:34");
-  assert.equal(savedTime.match(/12:34/g)?.length, 1, `${code} preserves the supplied saved time`);
-  assert.notEqual(savedTime, dict["check.hour.ending"]("12:34"),
-    `${code} distinguishes saved times from interval ends`);
+  const burstSummary = dict["check.cycling.summary_bursts"](2, 5);
+  assert.deepEqual(burstSummary.match(/\d+/g)?.filter(d => d !== "10"), ["2", "5"],
+    `${code} preserves burst count and short-run count`);
+  assert.deepEqual(dict["check.cycling.short_burst_runs"](3).match(/\d+/g), ["3"],
+    `${code} preserves short-run count in burst header`);
   assert.ok(dict["check.defrost.normal"].toLocaleLowerCase(code)
     .includes(dict["check.defrost.share"].toLocaleLowerCase(code)),
     `${code} Normal wording must explain the defrost share`);

@@ -93,7 +93,6 @@ function wire() {
     for (const ev of ["pointerup", "pointercancel"]) el.addEventListener(ev, () => clickHold(CLICK_HOLD_UP_MS));
   }
   for (const host of ["valueGroups", "inspCard", "settingsCards"]) wireTrendScrub($(host));
-  wireCyclingChart($("valueGroups"));
   wireFaultChart($("valueGroups"));
 
   // Schematic inspector: the SVG hit targets are <g> elements, so Enter/Space need handling by hand
@@ -122,324 +121,6 @@ function trendPlotFromTarget(target) {
   if (!target || typeof target.closest !== "function") return null;
   return target.closest("[data-hist]") ||
     target.closest(".vhist-graph")?.querySelector("[data-hist]") || null;
-}
-
-// The hour readout changes without touching the chart markup used by the poll reconciler.
-function paintCyclingChart(chart, focus = document.activeElement) {
-  const scope = chart.dataset.cycling;
-  const isTimeline = chart.classList.contains("checkup-cycling-timeline");
-  const model = isTimeline ? _cyclingModels.get(scope) : null;
-  const defaultRange = () => {
-    if (!isTimeline || !model?.hasContext) return null;
-    if (model.episodes.length) {
-      const latest = model.episodes[model.episodes.length - 1];
-      return [latest.from, latest.to];
-    }
-    return model.latestContextHour != null ? [model.latestContextHour, model.latestContextHour] : null;
-  };
-  if (S.cyclingScope !== scope) {
-    S.cyclingScope = scope;
-    S.cyclingPin = S.cyclingHover = null;
-    S.cyclingHoverRange = null;
-    S.cyclingExpandedRun = null;
-    S.cyclingUserTouched = false;
-    S.cyclingRange = defaultRange();
-  } else if (isTimeline && model?.hasContext && !S.cyclingUserTouched) {
-    S.cyclingRange = defaultRange();
-  }
-  const focusInside = focus?.matches?.("[data-bucket]") && chart.contains(focus);
-  if (!isTimeline) {
-    let pin, hover, selected;
-    for (const button of chart.querySelectorAll("[data-bucket]")) {
-      const pressed = button.dataset.bucket === S.cyclingPin;
-      if (pressed) pin = button;
-      if (button.dataset.bucket === S.cyclingHover) hover = button;
-      if (focusInside) {
-        const tab = button === focus ? 0 : -1;
-        if (button.tabIndex !== tab) button.tabIndex = tab;
-        if (!tab) selected = button;
-      }
-      if (button.getAttribute("aria-pressed") !== String(pressed)) {
-        button.classList.toggle("active", pressed);
-        button.setAttribute("aria-pressed", String(pressed));
-      }
-    }
-    if (!pin) S.cyclingPin = null;
-    if (!hover) S.cyclingHover = null;
-    const details = chart.querySelector(".checkup-run-details");
-    if (details) {
-      details.hidden = !pin;
-      const next = pin ? t("check.cycling.run_details_unavailable") : "";
-      if (details.textContent !== next) details.textContent = next;
-    }
-    const range = chart.querySelector(".vhist-range");
-    const tip = (hover || selected || pin)?.getAttribute("aria-label") || chart.dataset.tip;
-    if (range && range.textContent !== tip) range.textContent = tip;
-    return;
-  }
-
-  const activeRange = (S.scrub === "checkup-cycling" && S.cyclingHoverRange) || S.cyclingRange;
-  const pinnedRange = S.cyclingRange;
-  for (const button of chart.querySelectorAll("[data-bucket]")) {
-    const idx = Number(button.dataset.bucket);
-    const pressed = !!pinnedRange && idx >= pinnedRange[0] && idx <= pinnedRange[1];
-    if (focusInside) {
-      const tab = button === focus ? 0 : -1;
-      if (button.tabIndex !== tab) button.tabIndex = tab;
-    }
-    if (button.getAttribute("aria-pressed") !== String(pressed)) {
-      button.classList.toggle("active", pressed);
-      button.setAttribute("aria-pressed", String(pressed));
-    }
-  }
-  const details = chart.querySelector(".checkup-run-details");
-  if (details) {
-    // Keep the list at its pinned height while a drag previews other hours.
-    details.hidden = !pinnedRange;
-    if (pinnedRange && model) {
-      const key = JSON.stringify([scope, LANG, pinnedRange[0], pinnedRange[1], model.rev]);
-      if (details._rangeKey !== key) {
-        details._rangeKey = key;
-        const focusedRow = details.contains(document.activeElement)
-          ? document.activeElement.closest?.("tr[data-run-row]")?.dataset.runRow : null;
-        details.innerHTML = cyclingPeriodDetailsHtml(model, pinnedRange[0], pinnedRange[1]);
-        if (focusedRow) {
-          details.querySelector(`tr[data-run-row="${focusedRow}"]`)?.focus({ preventScroll: true });
-        }
-      }
-    } else {
-      details._rangeKey = "";
-      if (details.textContent) details.textContent = "";
-    }
-  }
-  const span = chart.querySelector(".checkup-chart-span");
-  const hourRange = activeRange || pinnedRange;
-  if (span) {
-    span.hidden = !hourRange;
-    chart.classList.toggle("has-selected-hour", !!hourRange);
-    if (hourRange && model) {
-      const [from, to] = hourRange;
-      const fromSec = model.hours[from].fromSec, toSec = model.hours[to].toSec;
-      const offsetChange = new Date(model.wall(fromSec)).getTimezoneOffset() !==
-        new Date(model.wall(toSec)).getTimezoneOffset();
-      const label = offsetChange
-        ? `${model.offsetStamp.format(model.wall(fromSec))}–${model.offsetStamp.format(model.wall(toSec))}`
-        : `${model.clock(fromSec)}–${model.clock(toSec)}`;
-      if (span.textContent !== label) span.textContent = label;
-      chart.style.setProperty("--checkup-hour-start", String(from));
-      chart.style.setProperty("--checkup-hour-span", String(to - from + 1));
-      chart.style.setProperty("--checkup-hour", String(from));
-      span.classList.toggle("wide", offsetChange || to - from >= 6);
-    } else if (span.textContent) {
-      span.textContent = "";
-    }
-  }
-}
-
-function wireCyclingChart(host) {
-  const chartFrom = target => target.closest?.(".checkup-cycling-chart");
-  const isTimelineChart = chart => chart?.classList.contains("checkup-cycling-timeline");
-  const toggleSingle = (chart, button, shiftKey) => {
-    if (isTimelineChart(chart)) {
-      const b = Number(button.dataset.bucket);
-      S.cyclingHoverRange = null;
-      S.cyclingUserTouched = true;
-      if (shiftKey && S.cyclingRange) {
-        S.cyclingRange = [Math.min(S.cyclingRange[0], b), Math.max(S.cyclingRange[1], b)];
-      } else if (S.cyclingRange && S.cyclingRange[0] === b && S.cyclingRange[1] === b) {
-        S.cyclingRange = null;
-      } else {
-        S.cyclingRange = [b, b];
-      }
-    } else {
-      S.cyclingHover = null;
-      S.cyclingPin = S.cyclingPin === button.dataset.bucket ? null : button.dataset.bucket;
-    }
-    paintCyclingChart(chart);
-  };
-  const toggleRunRow = (chart, row) => {
-    const runKey = row.dataset.runRow;
-    const sub = runKey && chart.querySelector(`[data-run-sub="${runKey}"]`);
-    if (!sub) return;
-    S.cyclingExpandedRun = S.cyclingExpandedRun === runKey ? null : runKey;
-    for (const tr of chart.querySelectorAll("tr[data-run-row]")) {
-      const open = tr.dataset.runRow === S.cyclingExpandedRun;
-      tr.setAttribute("aria-expanded", String(open));
-      const s = chart.querySelector(`[data-run-sub="${tr.dataset.runRow}"]`);
-      if (s) s.hidden = !open;
-    }
-  };
-  let drag, watchdog, skipOutsideClick = false;
-  const finish = (e) => {
-    if (!drag || (e && e.pointerId !== drag.id)) return;
-    const { chart, timeline, button, startBucket, currentBucket, id, x, y, moved } = drag;
-    drag = null;
-    clearTimeout(watchdog);
-    const active = S.scrub === "checkup-cycling";
-    if (active) S.scrub = null;
-    try { chart.releasePointerCapture(id); } catch {}
-    S.cyclingHover = null;
-    S.cyclingHoverRange = null;
-    if (moved && e?.type === "pointerup") {
-      skipOutsideClick = true;
-      setTimeout(() => { skipOutsideClick = false; }, 100);
-    }
-    if (chart.isConnected && !chart.closest("[hidden]")) {
-      const tapHit = active && e?.type === "pointerup" && !moved &&
-        Math.hypot(e.clientX - x, e.clientY - y) <= 4;
-      if (timeline) {
-        if (active && (!e || e.type === "pointerup")) {
-          if (tapHit) {
-            if (document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-bucket]") === button)
-              toggleSingle(chart, button, e.shiftKey);
-            else paintCyclingChart(chart);
-          } else if (moved) {
-            S.cyclingUserTouched = true;
-            S.cyclingRange = [Math.min(startBucket, currentBucket), Math.max(startBucket, currentBucket)];
-            paintCyclingChart(chart);
-          } else paintCyclingChart(chart);
-        } else paintCyclingChart(chart);
-      } else {
-        if (tapHit && document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-bucket]") === button)
-          toggleSingle(chart, button, false);
-        else paintCyclingChart(chart);
-      }
-    }
-  };
-  S.cancelCyclingDrag = () => finish();
-  const arm = () => {
-    clearTimeout(watchdog);
-    watchdog = setTimeout(finish, SCRUB_MAX_MS);
-  };
-
-  host.addEventListener("pointerdown", (e) => {
-    const chart = chartFrom(e.target), button = e.target.closest("[data-bucket]");
-    if (!chart || !button || drag || S.scrub || e.button !== 0) return;
-    e.preventDefault();
-    const timeline = isTimelineChart(chart);
-    const startBucket = Number(button.dataset.bucket);
-    drag = { chart, timeline, button, startBucket, currentBucket: startBucket,
-      id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-    S.scrub = "checkup-cycling";
-    if (timeline) S.cyclingHoverRange = [startBucket, startBucket];
-    else S.cyclingHover = button.dataset.bucket;
-    try { chart.setPointerCapture(e.pointerId); } catch {}
-    paintCyclingChart(chart);
-    arm();
-  });
-  host.addEventListener("pointermove", (e) => {
-    let chart, button, colIdx = null;
-    if (drag) {
-      if (e.pointerId !== drag.id) return;
-      if (S.scrub !== "checkup-cycling") return finish(e);
-      chart = drag.chart;
-      const grid = chart.querySelector(".checkup-chart-cols"), r = grid.getBoundingClientRect();
-      if (drag.timeline) {
-        if (r.width) {
-          colIdx = Math.max(0, Math.min(23, Math.floor((e.clientX - r.left) * 24 / r.width)));
-          drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4 || colIdx !== drag.startBucket;
-          drag.currentBucket = colIdx;
-          const next = [Math.min(drag.startBucket, colIdx), Math.max(drag.startBucket, colIdx)];
-          if (S.cyclingHoverRange?.[0] !== next[0] || S.cyclingHoverRange?.[1] !== next[1]) {
-            S.cyclingHoverRange = next;
-            paintCyclingChart(chart);
-          }
-        }
-        arm();
-        return;
-      }
-      drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4;
-      if (r.width && e.clientX >= r.left && e.clientX <= r.right)
-        button = grid.children[Math.min(23, Math.floor((e.clientX - r.left) * 24 / r.width))];
-      arm();
-    } else {
-      if (e.pointerType !== "mouse") return;
-      chart = chartFrom(e.target);
-      button = e.target.closest("[data-bucket]");
-    }
-    if (chart && isTimelineChart(chart)) {
-      return;
-    }
-    const key = button?.dataset.bucket || null;
-    if (chart && key !== S.cyclingHover) {
-      S.cyclingHover = key;
-      paintCyclingChart(chart);
-    }
-  });
-  host.addEventListener("pointerout", (e) => {
-    const chart = chartFrom(e.target);
-    if (!drag && !S.trendRebuilding && chart && !chart.contains(e.relatedTarget) &&
-        (S.cyclingHover != null || S.cyclingHoverRange != null)) {
-      S.cyclingHover = null;
-      S.cyclingHoverRange = null;
-      paintCyclingChart(chart);
-    }
-  });
-  // Also observe releases outside the card if the browser declined pointer capture.
-  for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
-    document.addEventListener(event, finish);
-  document.addEventListener("click", (e) => {
-    const suppressOutside = skipOutsideClick;
-    skipOutsideClick = false;
-    const chart = chartFrom(e.target);
-    if (chart) {
-      const runRow = e.target.closest("tr[data-run-row]");
-      if (runRow) { toggleRunRow(chart, runRow); return; }
-      const button = e.target.closest("[data-bucket]");
-      if (button && e.detail === 0) toggleSingle(chart, button, e.shiftKey);
-      return;
-    }
-    if (!suppressOutside && (S.cyclingPin != null || S.cyclingRange != null)) {
-      S.cyclingPin = S.cyclingHover = null;
-      if (S.cyclingRange != null) S.cyclingUserTouched = true;
-      S.cyclingRange = S.cyclingHoverRange = null;
-      const current = host.querySelector("[data-cycling]");
-      if (current) paintCyclingChart(current);
-    }
-  });
-  host.addEventListener("keydown", (e) => {
-    const chart = chartFrom(e.target);
-    if (!chart) return;
-    if (e.target.matches("tr[data-run-row]")) {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        toggleRunRow(chart, e.target);
-      }
-      return;
-    }
-    if (!e.target.matches("[data-bucket]")) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      S.cyclingPin = S.cyclingHover = null;
-      S.cyclingRange = S.cyclingHoverRange = null;
-      S.cyclingUserTouched = true;
-      return paintCyclingChart(chart);
-    }
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      if (!e.repeat) toggleSingle(chart, e.target, e.shiftKey);
-      return;
-    }
-    const buttons = [...chart.querySelectorAll("[data-bucket]")], i = buttons.indexOf(e.target);
-    const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: buttons.length - 1 }[e.key];
-    if (!Number.isInteger(next)) return;
-    e.preventDefault();
-    buttons[Math.max(0, Math.min(buttons.length - 1, next))]?.focus({ preventScroll: true });
-  });
-  host.addEventListener("focusin", (e) => {
-    const chart = chartFrom(e.target);
-    if (chart) {
-      S.cyclingHover = null;
-      S.cyclingHoverRange = null;
-      paintCyclingChart(chart, e.target);
-    }
-  });
-  host.addEventListener("focusout", (e) => {
-    const chart = chartFrom(e.target);
-    if (chart && !S.trendRebuilding && !chart.contains(e.relatedTarget))
-      paintCyclingChart(chart, e.relatedTarget);
-  });
 }
 
 function wireFaultChart(host) {
@@ -551,6 +232,21 @@ function wireTrendScrub(gv) {
       toggleDhwCoolingOverlay();
       return;
     }
+    const cyclingShow = e.target.closest("[data-cycling-bands-show]");
+    if (cyclingShow) {
+      e.stopPropagation();
+      toggleCyclingBandsOverlay();
+      return;
+    }
+    const runRow = e.target.closest(".vhist-cycling-readout tr[data-run-row]");
+    if (runRow) {
+      e.stopPropagation();
+      const runKey = runRow.dataset.runRow;
+      S.cyclingExpandedRun = S.cyclingExpandedRun === runKey ? null : runKey;
+      S.clickHold = false;
+      renderTrendHosts();
+      return;
+    }
     const button = e.target.closest("[data-hist-series]");
     if (!button) return;
     e.stopPropagation();
@@ -612,8 +308,14 @@ function wireTrendScrub(gv) {
       const dhwTap = label === "dhw_tank" && i >= 0 && Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8;
       const dhwBand = dhwTap && selectDhwCooling(plot, e.clientX, e.clientY, e.pointerType === "touch" ? 18 : 4);
       if (dhwTap && !dhwBand && S.dhwCoolSelection) clearDhwCoolingSelection(plot);
+      const cyclingTap = !!plot.dataset.cyclingScope && i >= 0 &&
+        Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8;
+      const cyclingBand = cyclingTap && selectCyclingBurst(plot, e.clientX, e.pointerType === "touch" ? 18 : 6);
+      const cyclingCleared = cyclingTap && !cyclingBand && !!S.cyclingBurstSelection;
+      if (cyclingCleared) clearCyclingBurstSelection(plot);
+      if (cyclingBand || cyclingCleared) S.clickHold = false;
       scrubEnd(plot);
-      if (i >= 0 && !low && !dhwBand)
+      if (i >= 0 && !low && !dhwBand && !cyclingBand)
         histPinToggle(label, i, plot.dataset.source || "", undefined, plot.dataset.pressureAssessment !== undefined);
     });
   }
@@ -621,6 +323,32 @@ function wireTrendScrub(gv) {
   // readout. Without this the trend would be mouse/touch-only — the one control on the dashboard
   // that a keyboard couldn't reach.
   gv.addEventListener("keydown", (e) => {
+    if (e.target.matches?.(".vhist-cycling-readout tr[data-run-row]") &&
+        (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      e.stopPropagation();
+      const runKey = e.target.dataset.runRow;
+      S.cyclingExpandedRun = S.cyclingExpandedRun === runKey ? null : runKey;
+      S.clickHold = false;
+      return renderTrendHosts();
+    }
+    if (e.key === "Escape") {
+      const cyclingPlot = e.target.closest?.(".vhist")?.querySelector?.("[data-cycling-scope]");
+      if (cyclingPlot && !cyclingPlot.closest("[hidden], [inert]") &&
+          (e.target.closest?.(".vhist-cycling-readout") || e.target.closest?.("[data-cycling-bands-show]"))) {
+        const scope = cyclingPlot.dataset.cyclingScope;
+        if (S.cyclingBurstSelection != null || S.cyclingExpandedRun != null) {
+          e.preventDefault();
+          e.stopPropagation();
+          S.cyclingBurstSelection = null;
+          S.cyclingExpandedRun = null;
+          S.clickHold = false;
+          renderTrendHosts();
+          [...document.querySelectorAll("[data-cycling-scope]")].find(el => el.dataset.cyclingScope === scope)?.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
     const plot = trendPlotFromTarget(e.target);
     if (!plot || plot.closest("[hidden], [inert]")) return;
     const n = scrubCount(plot);
@@ -629,7 +357,14 @@ function wireTrendScrub(gv) {
     e.preventDefault();                       // arrows would otherwise scroll the page
     if (e.key === "Escape") {
       e.stopPropagation();
-      S.histPin.delete(plot.dataset.hist); scrubEnd(plot); return renderTrendHosts();
+      S.histPin.delete(plot.dataset.hist);
+      if (plot.dataset.cyclingScope) {
+        S.cyclingBurstSelection = null;
+        S.cyclingExpandedRun = null;
+      }
+      S.clickHold = false;
+      scrubEnd(plot);
+      return renderTrendHosts();
     }
     if (e.key === "Enter" || e.key === " ") {   // pin what the arrow keys are reading out
       const view = scrubView(plot);

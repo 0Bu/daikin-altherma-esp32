@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 0196bbe5f5767fffd2d0eba49379991690f909f786179fb409762c7d1ef14c96 -->
+<!-- diagnostic-evidence-contract: 390485bb98d1965677e0e6dd178c456eb14a7d2f25878625f047d33f272fd4bc -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -518,18 +518,26 @@ also running, and changes no threshold.
 The hourly fallback counts compressor running intervals of at most 15 seconds separately from completed
 runs. Both endpoints must show the compressor running in the same heating or DHW class to assign
 that interval. The DHW route identifies DHW. Space heating requires the room circuit and reported
-heating mode. Other runtime, including confirmed defrost, stays unassigned. The chart can include
-parts of runs that start or finish outside the slot. The
+heating mode. Other runtime, including confirmed defrost, stays unassigned. Hourly slot totals can
+include parts of runs that start or finish outside the slot, whereas the 24-hour trend plots the
+underlying compressor curve (`comp_rps` or `compressor_state`) with burst markers derived from
+completed-run timestamps. The
 [hourly API contract](API.md#history-and-24-hour-checks) defines how starts are assigned and which
 slots establish elapsed duration. See the [core journal upgrade rules](PLANT.md#reboot-and-persistence)
 for restore compatibility.
 
 X10A and Modbus track separate 24 h cycling rings and traces without merging; switching the
-displayed card source preserves both, while `stop_context` remains X10A-only (`confirmed: false` in
-Modbus mode).
+displayed card source preserves both, while `stop_context` and `run_contexts` remain X10A-only
+(`confirmed: false` in Modbus mode). In the dashboard disclosure, **cycling bursts** are grouped in
+the browser strictly from `cycling.timeline.records` (`run_edges: true`, never inferred from 5-minute
+`comp_rps` samples): two or more consecutive completed space-heating runs (`stop != null`, duration
+`< 600` seconds) separated by pauses `<= 1800` seconds with no intervening longer or non-heating run
+form one burst band overlaid on the active source's 24 h compressor trend (`comp_rps` on X10A,
+`compressor_state` state track on Modbus-only).
 
-**Project boundary:** Twelve heating runs, ten minutes and the 90% evidence requirements are
-project heuristics, not limits copied from R1 or specified by Daikin. R1 studied different,
+**Project boundary:** Twelve heating runs, ten minutes, the 30-minute max burst-pause / minimum
+2-run UI burst grouping, and the 90% evidence requirements are project heuristics, not limits copied
+from R1 or specified by Daikin. R1 studied different,
 non-modulating units and supports only the general relevance of short runs and system hydraulics.
 The page-0x20 mapping and positive-compressor freshness pairing are project protocol evidence.
 The 15-second gap allowance, 30-second DHW tail allowance, handover exclusion and both 90% gates
@@ -591,10 +599,10 @@ drop after the stop clears `low_rps_above_target` if it takes over stop attribut
 
 An individual run row shows low flow when `stop_kind` is `low_rps_above_target` and a positive flow
 is `<= 0.65 × flow_typical_l_min`. A zero stop sample cannot satisfy this comparison.
-The dashboard identifies short cycling from a flagged hour or at
-least two completed heating runs shorter than ten minutes in the selection. The low-flow
-explanation additionally requires at least two `low_rps_above_target`
-stops and a completed heating run with that stop kind whose positive flow satisfies the same comparison.
+The dashboard groups at least two consecutive completed space-heating runs shorter than ten
+minutes with pauses of at most thirty minutes into a burst selection. Within a selected burst, the
+low-flow finding requires at least two `low_rps_above_target` stops and at least one run with that
+stop kind whose positive flow satisfies the same comparison.
 The summary uses the lowest qualifying flow and its own reference. A finalized run uses its saved
 reference, which can be unavailable. Pausing resets the active tracker and ends pending refinement.
 These summaries cannot establish the physical root cause of a stop, minimum modulation,

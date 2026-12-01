@@ -38,6 +38,10 @@ reset() {
        main/logic/json_output.hpp "$WORK/main/logic/"
     cp main/heater_context_store.hpp main/heater_context_store.cpp \
        main/hp_poll.cpp main/http_status.cpp main/mqtt_ha.cpp "$WORK/main/"
+    cp main/logic/limit_deficit.hpp main/logic/limit_deficit_input.hpp \
+       main/logic/limit_deficit_hourly.hpp main/logic/limit_deficit_payload.hpp \
+       "$WORK/main/logic/"
+    cp main/limit_deficit_store.hpp main/limit_deficit_store.cpp "$WORK/main/"
     cp docs/DIAGNOSTICS.md "$WORK/docs/DIAGNOSTICS.md"
     cp docs/DIAGNOSTIC_EVIDENCE.md "$WORK/docs/DIAGNOSTIC_EVIDENCE.md"
 }
@@ -230,6 +234,15 @@ new = old + '    normal: "No increase recorded.",\n'
 open(p, 'w').write(s.replace(old, new, 1))
 PY
 run_case "generic Normal paragraph on health_retries is caught" 1 "U016 health_retries.en.normal"
+
+echo "== 17. every limit-deficit component binds the guide =="
+for component in main/logic/limit_deficit.hpp main/logic/limit_deficit_input.hpp \
+    main/logic/limit_deficit_hourly.hpp main/logic/limit_deficit_payload.hpp \
+    main/limit_deficit_store.hpp main/limit_deficit_store.cpp; do
+    reset
+    printf '\n// selftest: changed limit-deficit owner-facing contract\n' >> "$WORK/$component"
+    run_case "limit-deficit guide fingerprint covers $component" 1 "U010 docs/DIAGNOSTICS.md"
+done
 
 echo
 if [ "$fail" -eq 0 ]; then
