@@ -1,4 +1,4 @@
-// translation-source: 4331ceb4477235769f855e6e7b310752ebfb449ec318ad9c4c046b4dbec1757f
+// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -292,6 +292,7 @@ I18N.pl = localeValues([
   /* check.cycling.cause_unavailable */ "Brak szczegółów",
   /* check.cycling.cause_older_unavailable */ "Brak zapisanych szczegółów uruchomienia i zatrzymania dla tych wcześniejszych cykli.",
   /* check.heater_context.categories */ "flaga pracy awaryjnej|stan błędu|odszranianie/powrót|obieg ciepłej wody|flaga Silent Mode|na zewnątrz ≤+2°C|na zewnątrz >+2°C|sprężarka zgłoszona jako zatrzymana|Silent Mode + grzanie przy łagodnej pogodzie",
+  /* check.heater_context.states */ "Źródło niepotwierdzone|Obserwacje bez daty|Niepełne 24 h|Archiwum jeszcze niezweryfikowane|Zapis oczekuje|Archiwum niedostępne: uszkodzone lub nieodczytane rekordy|Niepewny czas|Nasycenie: dolne granice|Nieobsługiwane",
   /* check.heater_context.notice */ "Co najmniej 15 minut zgłoszonej pracy grzałki z Silent Mode, grzaniem i łagodną temperaturą zewnętrzną: wstępna wskazówka projektu.",
   /* check.heater_insp.runtime */ "Zgłoszony czas ON (24 h)",
   /* check.heater_insp.zero */ "Brak zgłoszonego czasu ON w ciągu ostatnich 24 h.",
@@ -306,6 +307,13 @@ I18N.pl = localeValues([
   /* check.heater_insp.limit */ "Czas trwania flagi nie jest energią elektryczną i nie dowodzi przyczyny ani konieczności; brakujące sygnały oraz stany między próbkami pozostają nieznane.",
   /* check.heater_insp.waiting */ "Oczekiwanie na 24-godzinne obserwacje grzałki.",
   /* check.heater_insp.unavailable */ "24-godzinna diagnostyka grzałki jest niedostępna dla tego źródła.",
+  /* check.limit_deficit.title */ "Zaobserwowane flagi ograniczeń i ustalony deficyt celu",
+  /* check.limit_deficit.columns */ "Wskaźnik / ogranicznik|Aktywne / czas|Nakładanie z deficytem",
+  /* check.limit_deficit.channels */ "Ograniczenie tłoczenia|Ograniczenie prądu falownika|Ograniczenie wysokiego ciśnienia|Ograniczenie niskiego ciśnienia|Ograniczenie radiatora|Inne ograniczenie|Silent Mode|Low noise|Ograniczenie mocy",
+  /* check.limit_deficit.totals */ "Ogrzewanie|Ustalone (≥900 s)|Ustalony deficyt (≤−2.0 K)|Najdłuższy ciąg deficytu|Deficyt z ogranicznikiem|Deficyt bez ograniczeń|Nieznany stan ogranicznika|Minimalne odchylenie|Czas czytelnych ograniczeń|Stopnie mocy",
+  /* check.limit_deficit.notices */ "Wstępna uwaga: ≥30 min ciągłego ustalonego deficytu.|Wstępna uwaga: ≥30 min ustalonego deficytu z aktywnym ogranicznikiem.",
+  /* check.limit_deficit.rule */ "Wstępne obserwacje projektu: luki ≤15 s; 900 s ciągłego potwierdzonego ogrzewania przed BUH przy stałej nastawie głównej; próg ≤−2.0 K; uwagi 1 800 s.",
+  /* check.limit_deficit.limits */ "Nie dowodzi mocy, doboru ani przyczyny. Brakujące lub wstrzymane punkty pozostają nieznane. Ograniczenie mocy obejmuje tylko zadeklarowane stopnie.",
   /* check.min */ (m) => `${m} min`,
   /* check.hour.latest */ "Ostatni przedział",
   /* check.hour.earlier */ (h) => `${h} godz. wcześniej`,

@@ -16,20 +16,20 @@
 namespace {
 const esp_partition_t  partition{daik::logic::HISTORY_FLASH_PARTITION_OFFSET,
                                 daik::logic::HISTORY_FLASH_PARTITION_BYTES};
-const esp_partition_t* lookup_partition = &partition;
-bool                   refuse_erases    = false;
-unsigned                         core_backlog         = 0;
-constexpr uint32_t               cycling_model        = 202;
-constexpr uint32_t               cycling_source       = 101;
-constexpr uint32_t               cycling_generation   = 11;
-constexpr uint32_t               kCyclingOfferEndS    = 86000;
-constexpr uint32_t kCyclingOfferLagS = daik::logic::CHECKUP_WINDOW_S - kCyclingOfferEndS;
-uint32_t                         cycling_offer_unix_s = 0;
-uint32_t                         cycling_offer_through_s = 300;
-uint32_t                         cycling_reset_token  = 0;
-uint32_t                         cycling_ack          = 0;
-uint32_t                         cycling_offer_model  = cycling_model;
-bool                             cycling_forgotten    = false;
+const esp_partition_t* lookup_partition        = &partition;
+bool                   refuse_erases           = false;
+unsigned               core_backlog            = 0;
+constexpr uint32_t     cycling_model           = 202;
+constexpr uint32_t     cycling_source          = 101;
+constexpr uint32_t     cycling_generation      = 11;
+constexpr uint32_t     kCyclingOfferEndS       = 86000;
+constexpr uint32_t     kCyclingOfferLagS       = daik::logic::CHECKUP_WINDOW_S - kCyclingOfferEndS;
+uint32_t               cycling_offer_unix_s    = 0;
+uint32_t               cycling_offer_through_s = 300;
+uint32_t               cycling_reset_token     = 0;
+uint32_t               cycling_ack             = 0;
+uint32_t               cycling_offer_model     = cycling_model;
+bool                   cycling_forgotten       = false;
 daik::logic::CheckupCyclingTrace cycling_restored;
 unsigned                         cycling_run_offers  = 0;
 bool                             tear_run_checkpoint = false;
@@ -71,7 +71,6 @@ bool               dhw_forgotten          = false;
 constexpr unsigned dhw_seed_uptime_s      = 7230;
 constexpr unsigned dhw_reboot_delay_s     = 600;
 constexpr uint32_t dhw_circulation_fps[2] = {505, 606};
-
 struct ModbusHeatingJournalPort {
     daik::logic::ModbusHeatingFlowPage offer{};
     daik::logic::ModbusHeatingFlowPage restored{};
@@ -214,6 +213,26 @@ HeaterContextErasePermission heater_context_flash_erase_permission(HeaterContext
     return HeaterContextErasePermission::Allowed;
 }
 void heater_context_forget() {}
+void checkup_limit_deficit_expire() {}
+bool limit_deficit_flash_scan_begin() { return false; }
+void limit_deficit_flash_scan_slot(uint16_t, const logic::limit_deficit_hourly::View&, bool) {}
+void limit_deficit_flash_scan_finish() {}
+void limit_deficit_flash_index_invalidate() {}
+void limit_deficit_flash_sector_erased(uint16_t) {}
+void limit_deficit_flash_service(LimitDeficitReader, size_t) {}
+bool limit_deficit_flash_next(LimitDeficitReader, uint64_t, LimitDeficitFlashPiece&, uint8_t*,
+                              size_t) {
+    return false;
+}
+void                        limit_deficit_flash_appended(const LimitDeficitFlashPiece&, uint16_t,
+                                                         const logic::limit_deficit_hourly::View&) {}
+void                        limit_deficit_flash_failed(const LimitDeficitFlashPiece&) {}
+void                        limit_deficit_flash_deferred(const LimitDeficitFlashPiece&) {}
+bool                        limit_deficit_flash_claim_pending() { return false; }
+LimitDeficitErasePermission limit_deficit_flash_erase_permission(LimitDeficitReader, uint16_t) {
+    return LimitDeficitErasePermission::Allowed;
+}
+void limit_deficit_forget() {}
 bool checkup_flash_next(int64_t, int64_t, int64_t& bucket, logic::CheckupJournalPayload& payload,
                         DiagnosticsSource source) {
     if (source == DiagnosticsSource::Modbus) {
@@ -273,9 +292,9 @@ bool checkup_cycling_checkpoint(logic::CheckupCyclingTrace& trace, logic::Cyclin
             trace.push(80000 + 31 * i, static_cast<logic::CheckupCyclingTrace::Kind>(i % 7));
         trace.end_s  = kCyclingOfferEndS;
         trace.boot_s = kCyclingOfferLagS + cycling_offer_through_s;
-        id          = is_mb ? logic::CyclingTraceIdentity{mb_cycling_model, mb_cycling_source,
+        id           = is_mb ? logic::CyclingTraceIdentity{mb_cycling_model, mb_cycling_source,
                                                  cycling_generation}
-                            : logic::CyclingTraceIdentity{cycling_offer_model, cycling_source,
+                             : logic::CyclingTraceIdentity{cycling_offer_model, cycling_source,
                                                  cycling_generation};
     }
     return true;

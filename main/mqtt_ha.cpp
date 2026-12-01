@@ -48,6 +48,7 @@
 #include "logic/mqtt_uri.hpp"
 #include "checkup.hpp"
 #include "heater_context_store.hpp"
+#include "limit_deficit_store.hpp"
 #include "def/homehub.hpp"
 #include "def/overlay.hpp"
 #include "def/registry.hpp"
@@ -71,6 +72,7 @@
 #include "logic/heartbeat.hpp"
 #include "logic/heater_context_payload.hpp"
 #include "logic/hydronic_payload.hpp"
+#include "logic/limit_deficit_payload.hpp"
 #include "logic/working_figure_payload.hpp"
 #include "logic/mqtt_base.hpp"   // mqtt_base_effective — the installation's base topic, host-tested
 #include "logic/mqtt_cleanup.hpp"
@@ -237,7 +239,7 @@ static size_t                s_inbound_rx_received       = 0;
 // synchronising nothing, and taking a lock on the event task is what this hand-off exists to avoid.
 static std::atomic<uint32_t>       s_inbound_dropped{0};
 static uint32_t                    s_inbound_dropped_reported = 0;
-static std::array<std::string, 33> s_mqtt_strings;
+static std::array<std::string, 34> s_mqtt_strings;
 static CirculationSourceStatus  s_circulation_status;
 static CirculationPowerTracker s_circulation_tracker;
 static SourceTimestampHighWater s_circulation_source_time; // guarded by s_mtx
@@ -301,6 +303,7 @@ static std::string& s_heater_buh_topic      = s_mqtt_strings[29];
 static std::string& s_heater_bsh_topic      = s_mqtt_strings[30];
 static std::string& s_wf_x10a_topic         = s_mqtt_strings[31];
 static std::string& s_wf_modbus_topic       = s_mqtt_strings[32];
+static std::string& s_limit_deficit_topic   = s_mqtt_strings[33];
 static std::string& s_announced_profile =
     s_mqtt_strings[23]; // profile we last published discovery for (mqtt_task only)
 static std::string& s_discovered_profile =
@@ -1913,6 +1916,16 @@ static __attribute__((noinline)) void append_heartbeat_hydronic(std::string& js)
     }
 }
 
+[[gnu::noinline]] static void publish_limit_deficit() {
+    checkup_limit_deficit_expire();
+    logic::LimitDeficitPayloadFields fields{};
+    limit_deficit_payload(fields);
+    std::string payload;
+    payload.reserve(3584);
+    append_limit_deficit_json(payload, fields, true);
+    mqtt_publish(s_limit_deficit_topic, payload.c_str(), static_cast<int>(payload.size()), 0, 0);
+}
+
 [[gnu::noinline]] static void publish_working_figure(const Config& c) {
     if (c.fp_valid) {
         const logic::WorkingFigureReport wf =
@@ -2166,8 +2179,17 @@ static bool circulation_request_current_locked(uint32_t epoch, const Config& c) 
            c.circulation_confirm_s == s_circulation_confirm_s;
 }
 
+[[gnu::noinline]] static void set_circulation_sub_state_locked(uint32_t epoch, bool subscribed,
+                                                               const char* err, bool count_err) {
+    Lock lk(s_mtx);
+    if (!circulation_epoch_current_locked(epoch)) return;
+    s_circulation_status.subscribed = subscribed;
+    if (err) s_circulation_status.error = err;
+    if (count_err) s_circulation_status.errors++;
+}
+
 static void service_circulation_subscription(const Config& c, uint32_t epoch) {
-    const bool configured = !c.circulation_topic.empty();
+    const bool configured      = !c.circulation_topic.empty();
     const bool capture_enabled = c.diagnostics_enabled && configured;
     bool       changed         = false;
     {
@@ -2211,24 +2233,18 @@ static void service_circulation_subscription(const Config& c, uint32_t epoch) {
             esp_mqtt_client_unsubscribe(s_client, s_circulation_subscribed_topic.c_str()) >= 0;
         if (retired) s_circulation_subscribed_topic.clear();
         s_circulation_subscription_retry = !retired;
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        s_circulation_status.subscribed = false;
-        if (!retired) s_circulation_status.error = "MQTT unsubscribe failed";
+        set_circulation_sub_state_locked(epoch, false,
+                                         retired ? nullptr : "MQTT unsubscribe failed", false);
         return;
     }
 
     const char* invalid = nullptr;
     if (!circulation_source_config_valid(
             c.circulation_name, c.circulation_topic, c.circulation_power_path,
-            c.circulation_time_path, c.circulation_max_age_s,
-            c.circulation_on_tenths_w, c.circulation_off_tenths_w,
-            c.circulation_confirm_s, &invalid)) {
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        s_circulation_status.subscribed = false;
-        s_circulation_status.error = invalid ? invalid : "invalid circulation source config";
-        s_circulation_status.errors++;
+            c.circulation_time_path, c.circulation_max_age_s, c.circulation_on_tenths_w,
+            c.circulation_off_tenths_w, c.circulation_confirm_s, &invalid)) {
+        set_circulation_sub_state_locked(
+            epoch, false, invalid ? invalid : "invalid circulation source config", true);
         return;
     }
 
@@ -2244,9 +2260,7 @@ static void service_circulation_subscription(const Config& c, uint32_t epoch) {
         reset_circulation_status_locked(configured);
     }
     if (!s_connected) {
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        s_circulation_status.subscribed = false;
+        set_circulation_sub_state_locked(epoch, false, nullptr, false);
         return;
     }
     if (!force && !s_circulation_subscription_retry &&
@@ -2258,11 +2272,7 @@ static void service_circulation_subscription(const Config& c, uint32_t epoch) {
         if (s_circulation_subscribed_topic != s_circulation_probe_subscribed_topic &&
             esp_mqtt_client_unsubscribe(s_client, s_circulation_subscribed_topic.c_str()) < 0) {
             s_circulation_subscription_retry = true;
-            Lock lk(s_mtx);
-            if (!circulation_epoch_current_locked(epoch)) return;
-            s_circulation_status.subscribed = false;
-            s_circulation_status.error      = "MQTT unsubscribe failed";
-            s_circulation_status.errors++;
+            set_circulation_sub_state_locked(epoch, false, "MQTT unsubscribe failed", true);
             return;
         }
         s_circulation_subscribed_topic.clear();
@@ -2271,16 +2281,20 @@ static void service_circulation_subscription(const Config& c, uint32_t epoch) {
     const int id = esp_mqtt_client_subscribe(s_client, c.circulation_topic.c_str(), 0);
     if (id >= 0) s_circulation_subscribed_topic.swap(prepared_owner);
     s_circulation_subscription_retry = id < 0;
-    {
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        s_circulation_status.subscribed = id >= 0;
-        s_circulation_status.error = id >= 0 ? "" : "MQTT subscribe failed";
-        if (id < 0) s_circulation_status.errors++;
-    }
+    set_circulation_sub_state_locked(epoch, id >= 0, id >= 0 ? "" : "MQTT subscribe failed",
+                                     id < 0);
     if (id >= 0) {
         diag_printf("mqtt: circulation power subscription active\n");
     }
+}
+
+[[gnu::noinline]] static bool retire_circulation_probe_subscription() {
+    const bool retired =
+        s_circulation_probe_subscribed_topic.empty() || !s_connected ||
+        s_circulation_probe_subscribed_topic == s_circulation_subscribed_topic ||
+        esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) >= 0;
+    if (retired) s_circulation_probe_subscribed_topic.clear();
+    return retired;
 }
 
 static void service_circulation_probe_subscription(const Config& saved) {
@@ -2288,40 +2302,29 @@ static void service_circulation_probe_subscription(const Config& saved) {
         bool signal = false;
         {
             Lock lk(s_mtx);
-            signal = s_circulation_probe.active;
+            signal                     = s_circulation_probe.active;
             s_circulation_probe.active = false;
             s_circulation_probe.passed = false;
-            s_circulation_probe.error = "Plant diagnostics are disabled";
+            s_circulation_probe.error  = "Plant diagnostics are disabled";
         }
-        const bool retired =
-            s_circulation_probe_subscribed_topic.empty() || !s_connected ||
-            s_circulation_probe_subscribed_topic == s_circulation_subscribed_topic ||
-            esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) >=
-                0;
-        if (retired) s_circulation_probe_subscribed_topic.clear();
+        retire_circulation_probe_subscription();
         s_circulation_probe_task_generation = 0;
         if (signal && s_circulation_probe_sem) xSemaphoreGive(s_circulation_probe_sem);
         return;
     }
     if (!s_connected) return;
-    if (s_circulation_probe_reconfigure.exchange(false))
-        s_circulation_probe_task_generation = 0;
-    bool active = false;
-    uint32_t generation = 0;
+    if (s_circulation_probe_reconfigure.exchange(false)) s_circulation_probe_task_generation = 0;
+    bool                        active     = false;
+    uint32_t                    generation = 0;
     CirculationSourceTestConfig candidate;
     {
         Lock lk(s_mtx);
-        active = s_circulation_probe.active;
+        active     = s_circulation_probe.active;
         generation = s_circulation_probe.generation;
         if (active) candidate = s_circulation_probe.config;
     }
     if (!active) {
-        const bool retired =
-            s_circulation_probe_subscribed_topic.empty() ||
-            s_circulation_probe_subscribed_topic == s_circulation_subscribed_topic ||
-            esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) >=
-                0;
-        if (retired) s_circulation_probe_subscribed_topic.clear();
+        retire_circulation_probe_subscription();
         s_circulation_probe_task_generation = 0;
         return;
     }
@@ -2330,9 +2333,7 @@ static void service_circulation_probe_subscription(const Config& saved) {
     // owner before replacing it; a rejected SDK unsubscribe keeps the identity for the next tick.
     if (!s_circulation_probe_subscribed_topic.empty() &&
         s_circulation_probe_subscribed_topic != candidate.topic) {
-        if (s_circulation_probe_subscribed_topic != s_circulation_subscribed_topic &&
-            esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) <
-                0) {
+        if (!retire_circulation_probe_subscription()) {
             Lock lk(s_mtx);
             if (s_circulation_probe.active && s_circulation_probe.generation == generation) {
                 s_circulation_probe.subscribed = false;
@@ -2340,7 +2341,6 @@ static void service_circulation_probe_subscription(const Config& saved) {
             }
             return;
         }
-        s_circulation_probe_subscribed_topic.clear();
     }
     // Re-subscribe UNCONDITIONALLY, including when this exact topic is already the saved source's.
     // This asks the broker to deliver the retained value again, so pressing Test has a bounded
@@ -2965,6 +2965,7 @@ static void mqtt_task(void*) {
                 if (heartbeat_elapsed_s >= HEARTBEAT_INTERVAL_S) {
                     publish_heartbeat();
                     if (cycle_config.diagnostics_enabled) publish_heater_context();
+                    if (cycle_config.diagnostics_enabled) publish_limit_deficit();
                     if (cycle_config.diagnostics_enabled) publish_working_figure(cycle_config);
                     // The crash topic is RETAINED but otherwise only published once per connect, so a
                     // dump pulled + cleared (POST /coredump/clear) mid-session would leave HA's "Crash
@@ -3184,6 +3185,7 @@ void mqtt_ha_start() {
         {30, "/heater/bsh"},                 // s_heater_bsh_topic
         {31, "/working_figure"},             // s_wf_x10a_topic
         {32, "/modbus/working_figure"},      // s_wf_modbus_topic
+        {33, "/retries/limits"},             // s_limit_deficit_topic
     };
     for (const auto& t : kBaseTopics) {
         std::string& dst = s_mqtt_strings[t.slot];

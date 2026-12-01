@@ -732,6 +732,8 @@ void heater_context_payload(logic::HeaterContextPayloadFields& out) {
         fixture::heater_totals[1].on_us = 99000000;
     }
 }
+void checkup_limit_deficit_expire() {}
+void limit_deficit_payload(logic::LimitDeficitPayloadFields& out) { out = {}; }
 bool checkup_has_cycling_run_contexts(DiagnosticsSource source, uint32_t, uint32_t) {
     return source == DiagnosticsSource::X10a && fixture::current.diagnostics_enabled &&
            fixture::cycling_run_contexts_present && fixture::cycling_run_contexts.count > 0;

@@ -13,7 +13,7 @@ const sink = read("main/logic/chunk_sink.hpp");
 const heartbeat = read("main/logic/heartbeat.hpp");
 
 assert.match(status,
-  /template <typename JsonOut>\s*\nstatic void append_status_json\(JsonOut& j, bool redact\)/,
+  /template <typename JsonOut>\s+static void append_status_json\(JsonOut& j, bool redact\)/,
   "the status serializer must accept both owning and bounded output sinks");
 assert.match(chunks,
   /using HttpJsonChunks = BoundedChunkSink<HttpChunkEmitter, 1024>;/,

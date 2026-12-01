@@ -30,7 +30,7 @@ assert.equal(productionInputs.get(mqttPath), mqttSource);
 function extract(source, anchor) {
   const start = source.indexOf(anchor);
   assert(start >= 0 && source.indexOf(anchor, start + 1) < 0, `unique extraction anchor: ${anchor}`);
-  const opening = source.indexOf("{", start + anchor.length);
+  const opening = source.indexOf("{", start + anchor.length - (anchor.endsWith("{") ? 1 : 0));
   assert(opening >= 0, `function body: ${anchor}`);
   let depth = 0;
   for (let i = opening; i < source.length; i++) {
@@ -58,7 +58,10 @@ function extract(source, anchor) {
   assert.fail(`unbalanced function: ${anchor}`);
 }
 
-const uintBody = extract(httpSource, "template <typename JsonOut>\nstatic void append_json_uint(");
+const uintAnchor = httpSource.includes("template <typename JsonOut>\nstatic void append_json_uint(")
+  ? "template <typename JsonOut>\nstatic void append_json_uint("
+  : "template <typename JsonOut> static void append_json_uint(JsonOut& out, uint64_t value) {";
+const uintBody = extract(httpSource, uintAnchor);
 const optUintBody = extract(httpSource, "template <typename JsonOut>\n[[gnu::noinline]] static void append_status_opt_uint(");
 const optQuotedBody = extract(httpSource, "template <typename JsonOut>\n[[gnu::noinline]] static void append_status_opt_quoted(");
 const httpBody = extract(httpSource, "template <typename JsonOut>\nstatic void append_modbus_values_array(");

@@ -94,6 +94,26 @@ HeaterContextErasePermission heater_context_flash_erase_permission(HeaterContext
     return HeaterContextErasePermission::Allowed;
 }
 void heater_context_forget() {}
+void checkup_limit_deficit_expire() {}
+bool limit_deficit_flash_scan_begin() { return false; }
+void limit_deficit_flash_scan_slot(uint16_t, const logic::limit_deficit_hourly::View&, bool) {}
+void limit_deficit_flash_scan_finish() {}
+void limit_deficit_flash_index_invalidate() {}
+void limit_deficit_flash_sector_erased(uint16_t) {}
+void limit_deficit_flash_service(LimitDeficitReader, size_t) {}
+bool limit_deficit_flash_next(LimitDeficitReader, uint64_t, LimitDeficitFlashPiece&, uint8_t*,
+                              size_t) {
+    return false;
+}
+void                        limit_deficit_flash_appended(const LimitDeficitFlashPiece&, uint16_t,
+                                                         const logic::limit_deficit_hourly::View&) {}
+void                        limit_deficit_flash_failed(const LimitDeficitFlashPiece&) {}
+void                        limit_deficit_flash_deferred(const LimitDeficitFlashPiece&) {}
+bool                        limit_deficit_flash_claim_pending() { return false; }
+LimitDeficitErasePermission limit_deficit_flash_erase_permission(LimitDeficitReader, uint16_t) {
+    return LimitDeficitErasePermission::Allowed;
+}
+void limit_deficit_forget() {}
 bool checkup_flash_next(int64_t, int64_t, int64_t& bucket, logic::CheckupJournalPayload& payload,
                         DiagnosticsSource source) {
     if (source == DiagnosticsSource::Modbus || !journal_sdk::core_pending) return false;

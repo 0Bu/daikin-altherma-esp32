@@ -59,110 +59,140 @@ namespace detail {
         j += "null";
 }
 
+[[gnu::noinline]] inline void wf_emit_route(daik::detail::JsonOutput& j, const char* hdr,
+                                            uint32_t sec, bool sup, double heat, double elec,
+                                            bool has_az, double az, bool emit_az) {
+    j += hdr;
+    wf_emit_u64(j, "\"s\":", sec);
+    wf_emit_g6(j, ",\"heat_kwh\":", sup, heat);
+    wf_emit_g6(j, ",\"elec_kwh\":", sup, elec);
+    if (emit_az) wf_emit_g6(j, ",\"az\":", has_az, az);
+}
+
 } // namespace detail
 
-template <typename JsonOut, typename EmitG6, typename EmitU64, typename EmitBool,
-          typename EmitQuoted>
-inline void append_working_figure_object_fields(JsonOut& j, const WorkingFigureReport& wf,
-                                                EmitG6&& emit_g6, EmitU64&& emit_u64,
-                                                EmitBool&& emit_bool, EmitQuoted&& emit_quoted) {
+[[gnu::noinline]] inline void append_working_figure_object_fields(daik::detail::JsonOutput&  j,
+                                                                  const WorkingFigureReport& wf) {
     const bool have_metrics = wf.supported && wf.state != WorkingFigureState::Collecting &&
                               wf.state != WorkingFigureState::Standby;
     const bool have_tariffs = wf.tariffs_configured;
     const bool have_costs   = have_metrics && have_tariffs;
     const bool have_lift    = wf.lift_source != LiftSourceKind::None;
 
+    enum Cond : uint8_t {
+        CondAlways,
+        CondSupported,
+        CondHaveMetrics,
+        CondHaveTariffs,
+        CondHaveCosts,
+        CondHasOutdoor,
+        CondHaveLift,
+        CondHasLiftMean,
+        CondHasCarnot,
+    };
+    const bool conds[] = {
+        true,           wf.supported, have_metrics,     have_tariffs,  have_costs,
+        wf.has_outdoor, have_lift,    wf.has_lift_mean, wf.has_carnot,
+    };
+
+    struct WfBoolDesc {
+        const char* prefix;
+        bool WorkingFigureReport::*field;
+    };
+    static constexpr WfBoolDesc kBoolFields[] = {
+        {",\"tariffs_configured\":", &WorkingFigureReport::tariffs_configured},
+        {",\"full_window\":", &WorkingFigureReport::full_window},
+        {",\"source_fresh\":", &WorkingFigureReport::source_fresh},
+        {",\"is_estimate\":", &WorkingFigureReport::is_estimate},
+        {",\"is_compressor_only\":", &WorkingFigureReport::is_compressor_only},
+    };
+    struct WfU32Desc {
+        const char* prefix;
+        uint32_t WorkingFigureReport::*field;
+    };
+    static constexpr WfU32Desc kU32Fields[] = {
+        {",\"span_s\":", &WorkingFigureReport::span_s},
+        {",\"observed_s\":", &WorkingFigureReport::observed_s},
+        {",\"unpairable_s\":", &WorkingFigureReport::unpairable_s},
+        {",\"defrost_s\":", &WorkingFigureReport::defrost_s},
+        {",\"buh_s\":", &WorkingFigureReport::buh_s},
+        {",\"bsh_excluded_s\":", &WorkingFigureReport::bsh_excluded_s},
+        {",\"cooling_excluded_s\":", &WorkingFigureReport::cooling_excluded_s},
+        {",\"idle_unknown_s\":", &WorkingFigureReport::idle_unknown_s},
+    };
+    struct WfG6Desc {
+        const char* prefix;
+        double WorkingFigureReport::*field;
+        Cond                         cond;
+    };
+    static constexpr WfG6Desc kMidG6Fields[] = {
+        {",\"break_even_az\":", &WorkingFigureReport::break_even_az, CondHaveTariffs},
+        {",\"gas_equiv_kwh\":", &WorkingFigureReport::gas_equiv_kwh, CondHaveCosts},
+        {",\"cost_wp\":", &WorkingFigureReport::cost_wp, CondHaveCosts},
+        {",\"cost_gas\":", &WorkingFigureReport::cost_gas, CondHaveCosts},
+        {",\"cost_delta\":", &WorkingFigureReport::cost_delta, CondHaveCosts},
+        {",\"cost_delta_pct\":", &WorkingFigureReport::cost_delta_pct, CondHaveCosts},
+        {",\"outdoor_mean_c\":", &WorkingFigureReport::outdoor_mean_c, CondHasOutdoor},
+        {",\"outdoor_min_c\":", &WorkingFigureReport::outdoor_min_c, CondHasOutdoor},
+    };
+    static constexpr WfG6Desc kLiftG6Fields[] = {
+        {",\"lift_mean_k\":", &WorkingFigureReport::lift_mean_k, CondHasLiftMean},
+        {",\"sink_hx_offset_k\":", &WorkingFigureReport::sink_hx_offset_k, CondHaveLift},
+        {",\"source_hx_offset_k\":", &WorkingFigureReport::source_hx_offset_k, CondHaveLift},
+        {",\"carnot_cop_raw\":", &WorkingFigureReport::carnot_cop_raw, CondHasCarnot},
+        {",\"carnot_cop_hx\":", &WorkingFigureReport::carnot_cop_hx, CondHasCarnot},
+        {",\"carnot_ratio_raw_pct\":", &WorkingFigureReport::carnot_ratio_raw_pct, CondHasCarnot},
+        {",\"carnot_ratio_hx_pct\":", &WorkingFigureReport::carnot_ratio_hx_pct, CondHasCarnot},
+    };
+
     j += "\"kind\":\"observation\"";
-    emit_bool(j, ",\"supported\":", wf.supported);
-    emit_quoted(j, ",\"state\":", working_figure_state_name(wf.state));
-    emit_bool(j, ",\"tariffs_configured\":", wf.tariffs_configured);
-    emit_bool(j, ",\"full_window\":", wf.full_window);
-    emit_bool(j, ",\"source_fresh\":", wf.source_fresh);
-    emit_bool(j, ",\"is_estimate\":", wf.is_estimate);
-    emit_bool(j, ",\"is_compressor_only\":", wf.is_compressor_only);
-    emit_quoted(j, ",\"pel_source\":", energy_pel_kind_name(wf.pel_kind));
-    emit_u64(j, ",\"span_s\":", wf.span_s);
-    emit_u64(j, ",\"observed_s\":", wf.observed_s);
-    emit_u64(j, ",\"unpairable_s\":", wf.unpairable_s);
-    emit_u64(j, ",\"defrost_s\":", wf.defrost_s);
-    emit_u64(j, ",\"buh_s\":", wf.buh_s);
-    emit_u64(j, ",\"bsh_excluded_s\":", wf.bsh_excluded_s);
-    emit_u64(j, ",\"cooling_excluded_s\":", wf.cooling_excluded_s);
-    emit_u64(j, ",\"idle_unknown_s\":", wf.idle_unknown_s);
-    emit_u64(j, ",\"coverage_pct\":", wf.coverage_pct);
-    emit_u64(j, ",\"neutral_band_pct\":", wf.neutral_band_pct);
-    emit_g6(j, ",\"heat_kwh\":", wf.supported, wf.heat_kwh);
-    emit_g6(j, ",\"elec_kwh\":", wf.supported, wf.elec_kwh);
-    emit_g6(j, ",\"az\":", have_metrics, wf.az);
-    emit_u64(j, ",\"gas_efficiency_pct\":", wf.gas_efficiency_pct);
-    emit_quoted(j, ",\"currency\":", std::string_view(wf.currency));
-    emit_g6(j, ",\"elec_price\":", have_tariffs,
-            static_cast<double>(wf.elec_price_tenth_mill) * 1e-4);
-    emit_g6(j, ",\"gas_price\":", have_tariffs,
-            static_cast<double>(wf.gas_price_tenth_mill) * 1e-4);
-    emit_g6(j, ",\"break_even_az\":", have_tariffs, wf.break_even_az);
-    emit_g6(j, ",\"gas_equiv_kwh\":", have_costs, wf.gas_equiv_kwh);
-    emit_g6(j, ",\"cost_wp\":", have_costs, wf.cost_wp);
-    emit_g6(j, ",\"cost_gas\":", have_costs, wf.cost_gas);
-    emit_g6(j, ",\"cost_delta\":", have_costs, wf.cost_delta);
-    emit_g6(j, ",\"cost_delta_pct\":", have_costs, wf.cost_delta_pct);
-    emit_g6(j, ",\"outdoor_mean_c\":", wf.has_outdoor, wf.outdoor_mean_c);
-    emit_g6(j, ",\"outdoor_min_c\":", wf.has_outdoor, wf.outdoor_min_c);
-    emit_bool(j, ",\"limited_buh\":", (wf.flags & ENERGY_F_LIMITED_BUH) != 0);
-    emit_bool(j, ",\"unpaired_buh\":", (wf.flags & ENERGY_F_UNPAIRED_BUH) != 0);
-    emit_bool(j, ",\"ct_unwired\":", (wf.flags & ENERGY_F_CT_UNWIRED) != 0);
+    detail::wf_emit_bool(j, ",\"supported\":", wf.supported);
+    detail::wf_emit_quoted(j, ",\"state\":", working_figure_state_name(wf.state));
+    for (const auto& fd : kBoolFields) detail::wf_emit_bool(j, fd.prefix, wf.*fd.field);
+    detail::wf_emit_quoted(j, ",\"pel_source\":", energy_pel_kind_name(wf.pel_kind));
+    for (const auto& fd : kU32Fields) detail::wf_emit_u64(j, fd.prefix, wf.*fd.field);
+    detail::wf_emit_u64(j, ",\"coverage_pct\":", wf.coverage_pct);
+    detail::wf_emit_u64(j, ",\"neutral_band_pct\":", wf.neutral_band_pct);
+    detail::wf_emit_g6(j, ",\"heat_kwh\":", wf.supported, wf.heat_kwh);
+    detail::wf_emit_g6(j, ",\"elec_kwh\":", wf.supported, wf.elec_kwh);
+    detail::wf_emit_g6(j, ",\"az\":", have_metrics, wf.az);
+    detail::wf_emit_u64(j, ",\"gas_efficiency_pct\":", wf.gas_efficiency_pct);
+    detail::wf_emit_quoted(j, ",\"currency\":", std::string_view(wf.currency));
+    detail::wf_emit_g6(j, ",\"elec_price\":", have_tariffs,
+                       static_cast<double>(wf.elec_price_tenth_mill) * 1e-4);
+    detail::wf_emit_g6(j, ",\"gas_price\":", have_tariffs,
+                       static_cast<double>(wf.gas_price_tenth_mill) * 1e-4);
+    for (const auto& fd : kMidG6Fields)
+        detail::wf_emit_g6(j, fd.prefix, conds[fd.cond], wf.*fd.field);
+    detail::wf_emit_bool(j, ",\"limited_buh\":", (wf.flags & ENERGY_F_LIMITED_BUH) != 0);
+    detail::wf_emit_bool(j, ",\"unpaired_buh\":", (wf.flags & ENERGY_F_UNPAIRED_BUH) != 0);
+    detail::wf_emit_bool(j, ",\"ct_unwired\":", (wf.flags & ENERGY_F_CT_UNWIRED) != 0);
 
     // Stage A: per-route breakdown
-    j += ",\"routes\":{\"space\":{";
-    emit_u64(j, "\"s\":", wf.space_s);
-    emit_g6(j, ",\"heat_kwh\":", wf.supported, wf.space_heat_kwh);
-    emit_g6(j, ",\"elec_kwh\":", wf.supported, wf.space_elec_kwh);
-    emit_g6(j, ",\"az\":", wf.has_space_az, wf.space_az);
-    j += "},\"dhw\":{";
-    emit_u64(j, "\"s\":", wf.dhw_s);
-    emit_g6(j, ",\"heat_kwh\":", wf.supported, wf.dhw_heat_kwh);
-    emit_g6(j, ",\"elec_kwh\":", wf.supported, wf.dhw_elec_kwh);
-    emit_g6(j, ",\"az\":", wf.has_dhw_az, wf.dhw_az);
-    j += "},\"defrost\":{";
-    emit_u64(j, "\"s\":", wf.defrost_s);
-    emit_g6(j, ",\"heat_kwh\":", wf.supported, wf.defrost_heat_kwh);
-    emit_g6(j, ",\"elec_kwh\":", wf.supported, wf.defrost_elec_kwh);
+    detail::wf_emit_route(j, ",\"routes\":{\"space\":{", wf.space_s, wf.supported,
+                          wf.space_heat_kwh, wf.space_elec_kwh, wf.has_space_az, wf.space_az, true);
+    detail::wf_emit_route(j, "},\"dhw\":{", wf.dhw_s, wf.supported, wf.dhw_heat_kwh,
+                          wf.dhw_elec_kwh, wf.has_dhw_az, wf.dhw_az, true);
+    detail::wf_emit_route(j, "},\"defrost\":{", wf.defrost_s, wf.supported, wf.defrost_heat_kwh,
+                          wf.defrost_elec_kwh, false, 0.0, false);
     j += "},\"idle\":{";
-    emit_u64(j, "\"s\":", wf.idle_s);
-    emit_u64(j, ",\"unknown_s\":", wf.idle_unknown_s);
-    emit_g6(j, ",\"elec_kwh\":", wf.idle_elec_known, wf.idle_elec_kwh);
+    detail::wf_emit_u64(j, "\"s\":", wf.idle_s);
+    detail::wf_emit_u64(j, ",\"unknown_s\":", wf.idle_unknown_s);
+    detail::wf_emit_g6(j, ",\"elec_kwh\":", wf.idle_elec_known, wf.idle_elec_kwh);
     j += "}}";
 
     // Stage B: temperature lift & dual Carnot indices
-    emit_quoted(j, ",\"lift_source\":", energy_lift_source_name(wf.lift_source));
-    emit_u64(j, ",\"lift_observed_s\":", wf.lift_observed_s);
-    emit_u64(j, ",\"lift_coverage_pct\":", wf.lift_coverage_pct);
-    emit_g6(j, ",\"lift_mean_k\":", wf.has_lift_mean, wf.lift_mean_k);
-    emit_g6(j, ",\"sink_hx_offset_k\":", have_lift, wf.sink_hx_offset_k);
-    emit_g6(j, ",\"source_hx_offset_k\":", have_lift, wf.source_hx_offset_k);
-    emit_g6(j, ",\"carnot_cop_raw\":", wf.has_carnot, wf.carnot_cop_raw);
-    emit_g6(j, ",\"carnot_cop_hx\":", wf.has_carnot, wf.carnot_cop_hx);
-    emit_g6(j, ",\"carnot_ratio_raw_pct\":", wf.has_carnot, wf.carnot_ratio_raw_pct);
-    emit_g6(j, ",\"carnot_ratio_hx_pct\":", wf.has_carnot, wf.carnot_ratio_hx_pct);
+    detail::wf_emit_quoted(j, ",\"lift_source\":", energy_lift_source_name(wf.lift_source));
+    detail::wf_emit_u64(j, ",\"lift_observed_s\":", wf.lift_observed_s);
+    detail::wf_emit_u64(j, ",\"lift_coverage_pct\":", wf.lift_coverage_pct);
+    for (const auto& fd : kLiftG6Fields)
+        detail::wf_emit_g6(j, fd.prefix, conds[fd.cond], wf.*fd.field);
 }
 
 [[gnu::noinline]] inline void append_working_figure_mqtt_json(daik::detail::JsonOutput   j,
                                                               const WorkingFigureReport& wf) {
     j += "{";
-    append_working_figure_object_fields(
-        j, wf,
-        [](daik::detail::JsonOutput& out, const char* p, bool pres, double v) {
-            detail::wf_emit_g6(out, p, pres, v);
-        },
-        [](daik::detail::JsonOutput& out, const char* p, uint64_t v) {
-            detail::wf_emit_u64(out, p, v);
-        },
-        [](daik::detail::JsonOutput& out, const char* p, bool v) {
-            detail::wf_emit_bool(out, p, v);
-        },
-        [](daik::detail::JsonOutput& out, const char* p, std::string_view v) {
-            detail::wf_emit_quoted(out, p, v);
-        });
+    append_working_figure_object_fields(j, wf);
     j += "}";
 }
 

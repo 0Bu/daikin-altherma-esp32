@@ -3,6 +3,7 @@
 #include "http_chunks.hpp"
 #include "checkup.hpp"
 #include "heater_context_store.hpp"
+#include "limit_deficit_store.hpp"
 #include "config.hpp"
 #include "env3.hpp"
 #include "logic/board_pins.hpp"
@@ -30,7 +31,7 @@
 #include "logic/history_persist.hpp"
 #include "logic/hp_probe.hpp" // active-profile rows accepted by POST /hp/query
 #include "logic/http_cache.hpp"
-#include "logic/convert.hpp"   // conv_is_binary — /values marks a bit-flag row from its converter id
+#include "logic/convert.hpp" // conv_is_binary — /values marks a bit-flag row from its converter id
 #include "logic/discovery.hpp" // ambiguous X10A labels need their existing MQTT page scope in the UI
 #include "logic/mqtt_base.hpp"  // mqtt_base_effective — report the base actually published under
 #include "logic/mqtt_group.hpp" // is_json_number — keep numeric HomeHub values numeric in /values
@@ -46,6 +47,7 @@
 #include "logic/heartbeat.hpp" // append_stack_bytes — ONE never-sampled rendering rule
 #include "logic/heater_context_payload.hpp"
 #include "logic/hydronic_payload.hpp"
+#include "logic/limit_deficit_payload.hpp"
 #include "logic/reset_reason.hpp"
 #include "logic/timestamp.hpp"
 #include "mqtt_ha.hpp"
@@ -82,13 +84,13 @@
 #include <vector>
 
 extern const unsigned char index_html_gz_start[] asm("_binary_index_html_gz_start");
-extern const unsigned char index_html_gz_end[]   asm("_binary_index_html_gz_end");
+extern const unsigned char index_html_gz_end[] asm("_binary_index_html_gz_end");
 extern const unsigned char setup_html_gz_start[] asm("_binary_setup_html_gz_start");
-extern const unsigned char setup_html_gz_end[]   asm("_binary_setup_html_gz_end");
+extern const unsigned char setup_html_gz_end[] asm("_binary_setup_html_gz_end");
 extern const unsigned char favicon_ico_gz_start[] asm("_binary_favicon_ico_gz_start");
 extern const unsigned char favicon_ico_gz_end[] asm("_binary_favicon_ico_gz_end");
 extern const unsigned char heat_pump_icon_png_start[] asm("_binary_heat_pump_icon_png_start");
-extern const unsigned char heat_pump_icon_png_end[]   asm("_binary_heat_pump_icon_png_end");
+extern const unsigned char heat_pump_icon_png_end[] asm("_binary_heat_pump_icon_png_end");
 extern const unsigned char locale_de_js_gz_start[] asm("_binary_locale_de_js_gz_start");
 extern const unsigned char locale_de_js_gz_end[] asm("_binary_locale_de_js_gz_end");
 extern const unsigned char locale_romance_js_gz_start[] asm("_binary_locale_romance_js_gz_start");
@@ -182,8 +184,8 @@ static esp_err_t static_asset_cache(httpd_req_t* req, const char* asset, char* e
                        immutable ? "private, max-age=31536000, immutable" : "no-cache");
     httpd_resp_set_hdr(req, "ETag", etag);
 
-    char candidate[192] = {0};
-    const size_t len = httpd_req_get_hdr_value_len(req, "If-None-Match");
+    char         candidate[192] = {0};
+    const size_t len            = httpd_req_get_hdr_value_len(req, "If-None-Match");
     if (len == 0 || len >= sizeof(candidate) ||
         httpd_req_get_hdr_value_str(req, "If-None-Match", candidate, sizeof(candidate)) != ESP_OK ||
         !http_if_none_match(candidate, etag)) {
@@ -202,9 +204,10 @@ static esp_err_t static_asset_cache(httpd_req_t* req, const char* asset, char* e
 static esp_err_t h_index(httpd_req_t* req) {
     if (provisioning_ap_active())
         return http_send_gzip(req, "text/html", setup_html_gz_start, setup_html_gz_end);
-    char etag[80] = {0};
-    bool not_modified = false;
-    const esp_err_t cache_err = static_asset_cache(req, "dashboard", etag, sizeof(etag), not_modified);
+    char            etag[80]     = {0};
+    bool            not_modified = false;
+    const esp_err_t cache_err =
+        static_asset_cache(req, "dashboard", etag, sizeof(etag), not_modified);
     if (cache_err != ESP_OK || not_modified) return cache_err;
     httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
     httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
@@ -213,18 +216,20 @@ static esp_err_t h_index(httpd_req_t* req) {
 }
 
 static esp_err_t h_favicon(httpd_req_t* req) {
-    char etag[80] = {0};
-    bool not_modified = false;
-    const esp_err_t cache_err = static_asset_cache(req, "favicon", etag, sizeof(etag), not_modified);
+    char            etag[80]     = {0};
+    bool            not_modified = false;
+    const esp_err_t cache_err =
+        static_asset_cache(req, "favicon", etag, sizeof(etag), not_modified);
     if (cache_err != ESP_OK || not_modified) return cache_err;
     return http_send_gzip(req, "image/vnd.microsoft.icon", favicon_ico_gz_start,
                           favicon_ico_gz_end);
 }
 
 static esp_err_t h_heat_pump_icon(httpd_req_t* req) {
-    char etag[80] = {0};
-    bool not_modified = false;
-    const esp_err_t cache_err = static_asset_cache(req, "heat-pump", etag, sizeof(etag), not_modified);
+    char            etag[80]     = {0};
+    bool            not_modified = false;
+    const esp_err_t cache_err =
+        static_asset_cache(req, "heat-pump", etag, sizeof(etag), not_modified);
     if (cache_err != ESP_OK || not_modified) return cache_err;
     httpd_resp_set_type(req, "image/png");
     return httpd_resp_send(req, reinterpret_cast<const char*>(heat_pump_icon_png_start),
@@ -288,7 +293,7 @@ static esp_err_t h_captive(httpd_req_t* req) {
     // cache would skip the portal on the next join, which is the same invisible failure again.
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_type(req, "text/plain");
-    return httpd_resp_send(req, nullptr, 0);   // empty body — nothing to gzip, nothing to render
+    return httpd_resp_send(req, nullptr, 0); // empty body — nothing to gzip, nothing to render
 }
 
 template <typename JsonOut> static void append_json_uint(JsonOut& out, uint64_t value);
@@ -326,16 +331,6 @@ template <typename JsonOut>
     j += prefix;
     if (present)
         json_append_quoted(j, value);
-    else
-        j += "null";
-}
-
-template <typename JsonOut>
-[[gnu::noinline]] static void append_status_redacted(JsonOut& j, const char* prefix, RedactedJson r,
-                                                     bool present = true) {
-    j += prefix;
-    if (present)
-        j += r;
     else
         j += "null";
 }
@@ -554,10 +549,10 @@ append_hydronic_status(JsonOut& j, DiagnosticsSource diag_effective, bool enable
         hydronic_json_decimal(sink, secondary.sum_milli, secondary.samples, true);
         j += ",\"duration_s\":";
         hydronic_json_seconds(sink, secondary.duration_us, true);
-        append_status_opt_uint(j, ",\"samples\":", true, secondary.samples);
-        append_status_opt_uint(j, ",\"source\":{\"reg\":", true, secondary.source.reg);
-        append_status_opt_uint(j, ",\"offset\":", true, secondary.source.off);
-        append_status_opt_uint(j, ",\"conv\":", true, secondary.source.conv);
+        append_status_k_u32(j, "samples", secondary.samples);
+        append_status_ufield(j, ",\"source\":{\"reg\":", secondary.source.reg);
+        append_status_k_u32(j, "offset", secondary.source.off);
+        append_status_k_u32(j, "conv", secondary.source.conv);
         j += "},\"zone_context\":\"unknown\"}";
     }
     j += ",\"water_agreement\":";
@@ -578,6 +573,18 @@ template <typename JsonOut>
     }
     j += std::string_view(",\"context\":");
     append_heater_context_json(j, fields);
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_limit_deficit_status(JsonOut&          j,
+                                                          DiagnosticsSource diag_effective) {
+    logic::LimitDeficitPayloadFields fields{};
+    if (diag_effective != DiagnosticsSource::Modbus) {
+        checkup_limit_deficit_expire();
+        limit_deficit_payload(fields);
+    }
+    j += std::string_view(",\"limit_deficit\":");
+    append_limit_deficit_json(j, fields);
 }
 
 template <typename JsonOut>
@@ -779,10 +786,124 @@ template <typename JsonOut>
 }
 
 template <typename JsonOut>
+[[gnu::noinline]] static void append_status_ifield(JsonOut& j, const char* prefix, int64_t v) {
+    j += prefix;
+    append_json_int(j, v);
+}
+
+template <typename JsonOut>
 [[gnu::noinline]] static void append_status_qfield(JsonOut& j, const char* prefix,
                                                    std::string_view v) {
     j += prefix;
     json_append_quoted(j, v);
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_qcstr(JsonOut& j, const char* prefix, const char* v) {
+    append_status_qfield(j, prefix, v ? std::string_view(v) : std::string_view{});
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_key(JsonOut& j, const char* key) {
+    j += ",\"";
+    j += key;
+    j += "\":";
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_k_bool(JsonOut& j, const char* key, bool v) {
+    append_status_key(j, key);
+    j += v ? "true" : "false";
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_k_u32(JsonOut& j, const char* key, uint32_t v) {
+    append_status_key(j, key);
+    append_json_uint(j, v);
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_k_i64(JsonOut& j, const char* key, int64_t v) {
+    append_status_key(j, key);
+    append_json_int(j, v);
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_k_qsv(JsonOut& j, const char* key, std::string_view v) {
+    append_status_key(j, key);
+    json_append_quoted(j, v);
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_k_qcstr(JsonOut& j, const char* key, const char* v) {
+    append_status_k_qsv(j, key, v ? std::string_view(v) : std::string_view{});
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_k_opt_u32(JsonOut& j, const char* key, bool present,
+                                                      uint32_t v) {
+    append_status_key(j, key);
+    if (present)
+        append_json_uint(j, v);
+    else
+        j += "null";
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_k_opt_qsv(JsonOut& j, const char* key, bool present,
+                                                      std::string_view v) {
+    append_status_key(j, key);
+    if (present)
+        json_append_quoted(j, v);
+    else
+        j += "null";
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_k_redacted(JsonOut& j, const char* key, RedactedJson r,
+                                                       bool present = true) {
+    append_status_key(j, key);
+    if (present)
+        j += r;
+    else
+        j += "null";
+}
+
+[[gnu::noinline]] static void format_mac_addr(char (&out)[18], const uint8_t* mac) noexcept {
+    snprintf(out, sizeof(out), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3],
+             mac[4], mac[5]);
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_board_hw(JsonOut& j, int led_gpio, int led_type,
+                                                     bool led_inverted, int btn_gpio,
+                                                     bool btn_active_low) {
+    append_status_k_i64(j, "led_gpio", led_gpio);
+    append_status_k_i64(j, "led_type", led_type);
+    append_status_k_bool(j, "led_inverted", led_inverted);
+    append_status_k_i64(j, "btn_gpio", btn_gpio);
+    append_status_k_bool(j, "btn_active_low", btn_active_low);
+}
+
+template <typename JsonOut> [[gnu::noinline]] static void append_status_stack_fields(JsonOut& j) {
+    static constexpr StackWatchField kCoreStackFields[] = {
+        {StackWatch::Httpd, "httpd"},
+        {StackWatch::Poll, "poll"},
+        {StackWatch::Mqtt, "mqtt"},
+        {StackWatch::Modbus, "modbus"},
+    };
+    j += ",\"stack_min_free_bytes\":{";
+    bool first = true;
+    auto emit  = [&](const StackWatchField& field) {
+        j += first ? "\"" : ",\"";
+        first = false;
+        j += field.name;
+        j += "\":";
+        append_stack_bytes(j, stack_watch_min_free_bytes(field.slot));
+    };
+    for (const StackWatchField& field : kCoreStackFields) emit(field);
+    for (const StackWatchField& field : STACK_WATCH_EXTRA_FIELDS) emit(field);
+    j += "}},\"ntp\":{\"server\":";
 }
 
 template <typename JsonOut>
@@ -821,14 +942,8 @@ template <typename JsonOut>
 [[gnu::noinline]] static void
 append_status_working_figure_json(JsonOut& j, const logic::WorkingFigureReport& wf) {
     j += "\"working_figure\":{";
-    logic::append_working_figure_object_fields(
-        j, wf,
-        [](JsonOut& out, const char* p, bool v, double d) { append_status_g6(out, p, v, d); },
-        [](JsonOut& out, const char* p, uint64_t v) {
-            append_status_ufield(out, p, static_cast<uint32_t>(v));
-        },
-        [](JsonOut& out, const char* p, bool v) { append_status_bfield(out, p, v); },
-        [](JsonOut& out, const char* p, std::string_view v) { append_status_qfield(out, p, v); });
+    auto sink = daik::detail::json_output(j);
+    logic::append_working_figure_object_fields(sink, wf);
     j += "},";
 }
 
@@ -851,34 +966,29 @@ template <typename JsonOut>
         return;
 
     if (buf.p->flow_typical_tenths != logic::CHECKUP_ABSENT && buf.p->flow_typical_tenths > 0) {
-        j += ",\"flow_typical_l_min\":";
+        append_status_key(j, "flow_typical_l_min");
         append_status_tenths_value(j, buf.p->flow_typical_tenths);
     }
     auto opt_signed = [&j](const char* name, int16_t v) __attribute__((noinline)) {
         if (v == logic::CHECKUP_ABSENT) return;
-        j += ",\"";
-        j += name;
-        j += "\":";
+        append_status_key(j, name);
         append_status_tenths_value(j, v);
     };
     j += ",\"run_contexts\":[";
     for (uint8_t i = 0; i < buf.p->count; ++i) {
         const auto& e = buf.p->entries[i];
         if (i) j += ",";
-        j += "{\"at\":";
-        append_json_uint(j, e.start_s);
-        j += ",\"mode\":";
-        json_append_quoted(
-            j, logic::cycling_run_mode_name(static_cast<logic::CyclingRunMode>(e.mode)));
-        j += ",\"start_kind\":";
-        json_append_quoted(
-            j, logic::cycling_start_kind_name(static_cast<logic::CyclingStartKind>(e.start_kind)));
+        append_status_ufield(j, "{\"at\":", e.start_s);
+        append_status_k_qcstr(
+            j, "mode", logic::cycling_run_mode_name(static_cast<logic::CyclingRunMode>(e.mode)));
+        append_status_k_qcstr(
+            j, "start_kind",
+            logic::cycling_start_kind_name(static_cast<logic::CyclingStartKind>(e.start_kind)));
         if (e.flags & logic::RUN_CTX_F_STOPPED) {
-            j += ",\"stop\":";
-            append_json_uint(j, e.stop_s);
-            j += ",\"stop_kind\":";
-            json_append_quoted(
-                j, logic::cycling_stop_kind_name(static_cast<logic::CyclingStopKind>(e.stop_kind)));
+            append_status_k_u32(j, "stop", e.stop_s);
+            append_status_k_qcstr(
+                j, "stop_kind",
+                logic::cycling_stop_kind_name(static_cast<logic::CyclingStopKind>(e.stop_kind)));
         }
         opt_signed("start_lwt_c", e.start_lwt_tenths);
         opt_signed("start_target_c", e.start_tgt_tenths);
@@ -888,12 +998,12 @@ template <typename JsonOut>
         opt_signed("target_c", e.stop_tgt_tenths);
         opt_signed("target_prev_c", e.stop_tgt_prev_tenths);
         if (e.flow_tenths != logic::CHECKUP_ABSENT && e.flow_tenths >= 0) {
-            j += ",\"flow_l_min\":";
+            append_status_key(j, "flow_l_min");
             append_status_tenths_value(j, e.flow_tenths);
         }
         opt_signed("outdoor_c", e.outdoor_tenths);
         if (e.min_rps_tenths > 0) {
-            j += ",\"min_rps\":";
+            append_status_key(j, "min_rps");
             append_status_tenths_value(j, static_cast<int>(e.min_rps_tenths));
         }
         if (e.flags & logic::RUN_CTX_F_LOW_RPS_ABOVE_TGT) {
@@ -915,19 +1025,18 @@ template <typename JsonOut>
     if (c.fp_valid && refrigerant_service.coverage_evaluated) {
         j += "\"refrigerant_service\":{\"kind\":\"observation\",\"state\":";
         json_append_quoted(j, logic::refrigerant_service_state_name(refrigerant_service.state));
-        append_status_ufield(j, ",\"continuous_s\":", refrigerant_service.continuous_s);
-        append_status_ufield(j, ",\"samples\":", refrigerant_service.samples);
-        append_status_ufield(j, ",\"source_generation\":", refrigerant_service.source_generation);
-        append_status_qfield(
-            j, ",\"mode\":", logic::refrigerant_service_mode_name(refrigerant_service.mode));
+        append_status_k_u32(j, "continuous_s", refrigerant_service.continuous_s);
+        append_status_k_u32(j, "samples", refrigerant_service.samples);
+        append_status_k_u32(j, "source_generation", refrigerant_service.source_generation);
+        append_status_k_qsv(j, "mode",
+                            logic::refrigerant_service_mode_name(refrigerant_service.mode));
         const bool has_blocker =
             refrigerant_service.blocker != logic::RefrigerantServiceBlocker::None;
-        append_status_opt_quoted(
-            j, ",\"blocker\":", has_blocker,
+        append_status_k_opt_qsv(
+            j, "blocker", has_blocker,
             has_blocker ? logic::refrigerant_service_blocker_name(refrigerant_service.blocker)
                         : "");
-        append_status_bfield(
-            j, ",\"special_phases_known\":", refrigerant_service.special_phases_known);
+        append_status_k_bool(j, "special_phases_known", refrigerant_service.special_phases_known);
         // These false fields are part of the truth contract, not future promises: the bridge
         // observes ordinary traffic and an EEV command.  It neither establishes a
         // settled/full-load condition nor receives independent mechanical valve feedback.
@@ -999,10 +1108,399 @@ template <typename JsonOut>
 }
 
 template <typename JsonOut>
-static void append_status_json(JsonOut& j, bool redact) {
+[[gnu::noinline]] static void append_status_board_and_env3(JsonOut& j, const Config& c,
+                                                           const BoardPreset* selected_board,
+                                                           bool               env_enabled) {
+    {
+        int                pins[BOARD_PINS_MAX];
+        const ReservedPins x10a_used = config_reserved_pins(c).plus(net_eth_reserved_pins());
+        int                npins     = selected_board
+                                           ? board_preset_x10a_pins_offerable(selected_board, pins, BOARD_PINS_MAX,
+                                                                              hw_octal_spi(), x10a_used)
+                                           : board_pins_offerable(pins, BOARD_PINS_MAX, hw_octal_spi(), x10a_used);
+        append_status_int_array(j, ",\"pins_avail\":[", pins, npins);
+    }
+    {
+        int lpins[BOARD_LOCAL_PINS_MAX];
+        int nlpins = board_pins_local(lpins, BOARD_LOCAL_PINS_MAX, hw_octal_spi(),
+                                      config_board_reserved_pins(c).plus(net_eth_reserved_pins()));
+        append_status_ufield(j, "],\"board\":{\"config_revision\":", c.runtime_revision);
+        append_status_board_hw(j, c.led_gpio, c.led_type, c.led_inverted, c.btn_gpio,
+                               c.btn_active_low);
+        append_status_k_bool(j, "user_set", c.board_user_set);
+        append_status_qcstr(
+            j, ",\"preset_id\":", c.board_user_set ? board_preset_key(c.board_preset_id) : "");
+        append_status_qcstr(j, ",\"preset_name\":", selected_board ? selected_board->name : "");
+        append_status_k_qcstr(j, "vendor", board_vendor_name(board_selected_vendor(c)));
+        append_status_int_array(j, ",\"pins_local\":[", lpins, nlpins);
+        const BoardPreset* presets[BOARD_PRESETS_MAX];
+        int npre = board_presets_offerable(presets, BOARD_PRESETS_MAX, hw_octal_spi(),
+                                           config_board_reserved_pins(c, net_eth_reserved_pins()));
+        if (selected_board) {
+            bool present = false;
+            for (int i = 0; i < npre; ++i) present = present || presets[i] == selected_board;
+            if (!present && npre < BOARD_PRESETS_MAX) presets[npre++] = selected_board;
+        }
+        j += "],\"presets\":[";
+        for (int i = 0; i < npre; i++) {
+            if (i) j += ",";
+            append_status_qcstr(j, "{\"id\":", presets[i]->key);
+            append_status_k_qcstr(j, "name", presets[i]->name);
+            append_status_k_qcstr(j, "vendor", board_vendor_name(presets[i]->vendor));
+            append_status_board_hw(j, presets[i]->led_gpio, presets[i]->led_type,
+                                   presets[i]->led_inverted, presets[i]->btn_gpio,
+                                   presets[i]->btn_active_low);
+            int       bipins[BOARD_I2C_PINS_MAX];
+            const int nbipins = board_preset_i2c_pins_offerable(
+                presets[i], bipins, BOARD_I2C_PINS_MAX, hw_octal_spi(),
+                config_link_pins(c).plus(net_eth_reserved_pins()));
+            append_status_int_array(j, ",\"i2c_pins\":[", bipins, nbipins);
+            j += "]}";
+        }
+    }
+    {
+        const Env3Status env = env3_status();
+        int              epins[BOARD_I2C_PINS_MAX];
+        const int        nepins = board_preset_i2c_pins_offerable(
+            selected_board, epins, BOARD_I2C_PINS_MAX, hw_octal_spi(),
+            config_link_pins(c).plus(net_eth_reserved_pins()));
+        const Env3Preset* epresets[ENV3_PRESETS_MAX];
+        const int         nepre =
+            env3_presets_offerable(epresets, ENV3_PRESETS_MAX, selected_board, hw_octal_spi(),
+                                   config_link_pins(c).plus(net_eth_reserved_pins()));
+        const bool env_supported = env3_board_supported(c);
+        const bool env_fresh     = env_enabled && env.fresh;
+        append_status_bfield(j, "]},\"env3\":{\"type\":\"env_iii\",\"supported\":", env_supported);
+        append_status_k_bool(j, "enabled", env_enabled);
+        append_status_k_i64(j, "sda", c.env3_sda);
+        append_status_k_i64(j, "scl", c.env3_scl);
+        append_status_k_bool(j, "connected", env_enabled && env.connected);
+        append_status_k_bool(j, "fresh", env_fresh);
+        append_status_k_opt_u32(j, "age_s", env_enabled && env.samples, env.age_s);
+        append_status_fmt_double(j, ",\"temperature_c\":", "%.2f", env_fresh, env.temperature_c);
+        append_status_fmt_double(j, ",\"humidity_pct\":", "%.2f", env_fresh, env.humidity_pct);
+        append_status_fmt_double(j, ",\"pressure_hpa\":", "%.2f", env_fresh, env.pressure_hpa);
+        append_status_k_qcstr(j, "error",
+                              !env_supported ? "unsupported_board"
+                              : env_enabled  ? env.error
+                                             : "disabled");
+        append_status_k_u32(j, "samples", env.samples);
+        append_status_k_u32(j, "errors", env.errors);
+        append_status_int_array(j, ",\"pins_avail\":[", epins, nepins);
+        j += "],\"presets\":[";
+        for (int i = 0; i < nepre; ++i) {
+            if (i) j += ",";
+            append_status_qcstr(j, "{\"name\":", epresets[i]->name);
+            append_status_k_i64(j, "sda", epresets[i]->sda);
+            append_status_k_i64(j, "scl", epresets[i]->scl);
+            j += "}";
+        }
+    }
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_wifi_and_net(JsonOut& j, const Config& c, bool redact) {
+    const WifiInfo wi            = wifi_info();
+    const bool     ap_ok         = wi.connected && wi.ap_valid;
+    char           bssid_str[18] = {0};
+    char           mac_str[18]   = {0};
+    if (ap_ok) format_mac_addr(bssid_str, wi.bssid);
+    format_mac_addr(mac_str, wi.mac);
+    j += "]},\"wifi\":{\"ssid\":";
+    j += jstr_r(c.wifi_ssid, redact);
+    append_status_k_redacted(j, "ip", jstr_r(wi.ip, redact));
+    append_status_opt_int(j, ",\"rssi\":", ap_ok, wi.rssi);
+    append_status_k_bool(j, "connected", wi.connected);
+    append_status_k_redacted(j, "bssid", jstr_r(bssid_str, redact), ap_ok);
+    append_status_k_redacted(j, "mac", jstr_r(mac_str, redact));
+    append_status_opt_quoted(j, ",\"std\":", ap_ok, wi.std);
+    append_status_k_bool(j, "rolled_back", c.wifi_rolled_back);
+
+    const EthInfo eth             = net_eth_info();
+    const EthPins eth_pins        = net_eth_pins();
+    char          eth_mac_str[18] = {0};
+    if (eth.present) format_mac_addr(eth_mac_str, eth.mac);
+    const NetLink kind = net_kind();
+    append_status_qcstr(j, "},\"net\":{\"kind\":", net_link_str(kind));
+    append_status_k_redacted(j, "ip",
+                             jstr_r(kind == NetLink::Eth    ? eth.ip
+                                    : kind == NetLink::Wifi ? wi.ip
+                                                            : "",
+                                    redact));
+    append_status_bfield(j, ",\"eth\":{\"supported\":", net_eth_pins_valid(eth_pins));
+    append_status_k_bool(j, "present", eth.present);
+    append_status_k_bool(j, "link", eth.link);
+    append_status_k_bool(j, "lease", eth.lease);
+    append_status_k_redacted(j, "ip", jstr_r(eth.ip, redact));
+    append_status_k_redacted(j, "mac", jstr_r(eth_mac_str, redact), eth.present);
+    append_status_opt_int(j, ",\"speed_mbps\":", eth.link, eth.speed_mbps);
+    j += ",\"full_duplex\":";
+    j += eth.link ? (eth.full_duplex ? "true" : "false") : "null";
+    append_status_ifield(j, ",\"pins\":{\"sclk\":", eth_pins.sclk);
+    append_status_k_i64(j, "cs", eth_pins.cs);
+    append_status_k_i64(j, "miso", eth_pins.miso);
+    append_status_k_i64(j, "mosi", eth_pins.mosi);
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_circulation_source(JsonOut& j, const Config& c,
+                                                               bool redact) {
+    const CirculationSourceStatus circulation = circulation_source_status(c);
+    j += "\"circulation_source\":{\"configured\":";
+    j += c.circulation_topic.empty() ? "false" : "true";
+    append_status_k_redacted(j, "name", jstr_r(c.circulation_name, redact));
+    append_status_k_redacted(j, "topic", jstr_r(c.circulation_topic, redact));
+    append_status_k_redacted(j, "power_path", jstr_r(c.circulation_power_path, redact));
+    append_status_k_redacted(j, "timestamp_path", jstr_r(c.circulation_time_path, redact));
+    append_status_k_u32(j, "max_age_s", c.circulation_max_age_s);
+    append_status_signed_tenths(j, "on_threshold_w", true, c.circulation_on_tenths_w);
+    append_status_signed_tenths(j, "off_threshold_w", true, c.circulation_off_tenths_w);
+    append_status_k_u32(j, "confirm_s", c.circulation_confirm_s);
+    append_status_k_bool(j, "subscribed", circulation.subscribed);
+    append_status_k_bool(j, "has_value", circulation.has_value);
+    append_status_fmt_double(j, ",\"power_w\":", "%.6g", circulation.has_value,
+                             circulation.power_w);
+    append_status_k_qcstr(j, "state", circulation_power_state_name(circulation.state));
+    append_status_rfc3339(j,
+                          ",\"source_at\":", circulation.has_value && circulation.has_source_time,
+                          circulation.source_unix_s);
+    append_status_opt_int(
+        j, ",\"source_unix_s\":", circulation.has_value && circulation.has_source_time,
+        circulation.source_unix_s);
+    append_status_opt_quoted(j, ",\"timestamp_source\":", circulation.has_value,
+                             circulation.timestamp_source);
+    append_status_k_opt_u32(j, "age_s", circulation.age_known, circulation.age_s);
+    append_status_k_bool(j, "fresh", circulation.fresh);
+    append_status_k_qsv(j, "freshness_reason", circulation.freshness_reason);
+    append_status_k_bool(j, "retained", circulation.has_value && circulation.retained);
+    append_status_k_u32(j, "messages", circulation.messages);
+    append_status_k_u32(j, "errors", circulation.errors);
+    append_status_k_u32(j, "rejections", circulation.rejections);
+    if (!circulation.error.empty()) append_status_k_qsv(j, "error", circulation.error);
+    j += "},";
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_modbus_and_history(JsonOut& j, const Config& c,
+                                                               bool env_enabled, bool redact) {
+    const ModbusStatus mb = mb_status();
+    append_status_bfield(j, "},\"modbus\":{\"enabled\":", mb.enabled);
+    append_status_k_bool(j, "connected", mb.connected);
+    append_status_k_bool(j, "discovering", mb.discovering);
+    append_status_k_bool(j, "searched", c.mb_discovery_done);
+    append_status_k_qcstr(j, "profile", modbus_profile_name(mb.profile));
+    append_status_k_qcstr(j, "profile_basis", modbus_profile_basis_name(mb.profile_basis));
+    append_status_k_redacted(j, "host", jstr_r(config_modbus_host(c), redact));
+    append_status_k_i64(j, "port", c.mb_port);
+    append_status_k_i64(j, "unit_id", c.mb_unit_id);
+    append_status_k_u32(j, "rx", mb.rx_ok);
+    append_status_k_u32(j, "fails", mb.rx_fail);
+    append_status_k_i64(j, "values", mb.values);
+    j += ",\"task_stack_min_free_bytes\":";
+    append_stack_bytes(j, stack_watch_min_free_bytes(StackWatch::Modbus));
+    append_status_k_bool(j, "plant_gate_known", mb.plant_gate_known);
+    append_status_k_bool(j, "plant_gate_active", mb.plant_gate_active);
+    append_status_k_bool(j, "heating_mode_known", mb.heating_mode_known);
+    append_status_k_bool(j, "heating_mode_active", mb.heating_mode_active);
+    if (!mb.last_error.empty()) {
+        append_status_k_qsv(j, "error", mb.last_error);
+        append_status_k_qsv(j, "error_code", mb.last_error_code);
+        if (mb.last_error_detail >= 0) append_status_k_i64(j, "error_detail", mb.last_error_detail);
+        if (mb.last_error_register > 0)
+            append_status_k_i64(j, "error_register", mb.last_error_register);
+    }
+
+    append_status_ufield(j, "},\"history\":{\"epoch\":", history_epoch());
+    append_status_k_u32(j, "dt", logic::HISTORY_DT_S);
+    append_status_k_qcstr(j, "persist", history_persist_state());
+    append_status_k_qcstr(j, "dwell_persist", dwell_persist_state());
+    j += ",\"rows\":[";
+    bool first_trend = true;
+    for (size_t t = 0; t < logic::TREND_COUNT; t++) {
+        char lbl[80];
+        if (!history_label(t, lbl, sizeof(lbl))) continue;
+        append_status_id_label(j, first_trend, logic::TRENDS[t].id, lbl);
+    }
+    j += "],\"modbus_rows\":[";
+    bool first_mb_trend = true;
+    if (mb.enabled) {
+        for (size_t mt = 0; mt < logic::HOMEHUB_HISTORY_COUNT; mt++) {
+            const auto&            hh = logic::HOMEHUB_HISTORIES[mt];
+            const def::HomeHubReg* r  = mb.profile == ModbusProfile::Altherma4
+                                            ? def::altherma4_find(hh.offset)
+                                            : def::homehub_find(hh.offset);
+            if (r && !def::homehub_has_quiet_activity(*r)) continue;
+            if (!r) continue;
+            append_status_id_label(j, first_mb_trend, hh.trend_id, r->label);
+        }
+    }
+    j += "],\"env3_rows\":[";
+    if (env_enabled) {
+        bool first_env_trend = true;
+        for (size_t et = 0; et < ENV3_HISTORY_COUNT; ++et) {
+            append_status_id_label(j, first_env_trend, ENV3_HISTORIES[et].id,
+                                   ENV3_HISTORIES[et].label);
+        }
+    }
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_dhw_timeline(JsonOut&                      j,
+                                                         const logic::DhwLossTimeline* dhw_trace) {
+    auto tenths = [&j](const char* name, int t) { append_status_tenths_field(j, name, t); };
+    auto bfield = [&j](const char* prefix, bool v) { append_status_bfield(j, prefix, v); };
+    append_status_ufield(j, ",\"timeline\":{\"epoch\":", dhw_trace->epoch);
+    append_status_k_u32(j, "window_end_s", dhw_trace->window_end_s);
+    append_status_k_u32(j, "since_s", dhw_trace->since_s);
+    append_status_opt_uint(j, ",\"observed_end_s\":", dhw_trace->observed,
+                           dhw_trace->observed_end_s);
+    if (dhw_trace->unix_s) append_status_k_u32(j, "unix_s", dhw_trace->unix_s);
+    bfield(",\"live\":", dhw_trace->live);
+    j += ",\"windows\":[";
+    for (size_t wi = 0; wi < dhw_trace->count; ++wi) {
+        if (wi) j += ",";
+        const auto& w = dhw_trace->windows[wi];
+        append_status_ufield(j, "{\"start_s\":", w.start_s);
+        append_status_k_u32(j, "end_s", w.end_s);
+        tenths("rate_k_h", w.rate_tenths);
+        append_status_k_u32(j, "observed_s", w.observed_s);
+        bfield(",\"pump_marker\":", w.pump_marker);
+        bfield(",\"draw_marker\":", w.draw_marker);
+        append_status_k_qcstr(j, "circulation", logic::dhw_circ_state_name(w.circ));
+        j += "}";
+    }
+    j += "]}";
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void
+append_status_cycling_hours_and_trace(JsonOut& j, const logic::CheckupCyclingHours& hrs,
+                                      const logic::CheckupCyclingTrace* trace) {
+    append_status_k_u32(j, "hours_epoch", hrs.epoch);
+    j += ",\"hours\":[";
+    for (size_t hi = 0; hi < hrs.count; ++hi) {
+        if (hi) j += ",";
+        const auto&   hour   = hrs.hours[hi];
+        const int64_t bucket = hrs.bucket_at(hi);
+        append_status_ifield(j, "{\"bucket\":", bucket);
+        if (hrs.end_unix_s[hi]) append_status_k_u32(j, "end_unix_s", hrs.end_unix_s[hi]);
+        if (hour.provenance == logic::CheckupCyclingSlot::Restored)
+            j += ",\"restored\":true";
+        else if (hour.provenance == logic::CheckupCyclingSlot::Expired)
+            j += ",\"expired\":true";
+        if (hi + 1 == hrs.count) {
+            append_status_k_u32(j, "elapsed_s", hrs.pending_elapsed_s);
+        }
+        append_status_k_u32(j, "starts", hour.starts);
+        append_status_k_u32(j, "run_s", hour.run_s);
+        append_status_k_u32(j, "observed_s", hour.observed_s);
+        if (hour.run_s) {
+            append_status_k_u32(j, "space_s", hour.space_s);
+            append_status_k_u32(j, "dhw_s", hour.dhw_s);
+        }
+        j += "}";
+    }
+    j += "]";
+    if (trace && trace->unix_s != 0) {
+        append_status_ufield(j, ",\"timeline\":{\"unix_s\":", trace->unix_s);
+        append_status_k_u32(j, "window_end_s", trace->window_end_s);
+        append_status_k_u32(j, "observed_end_s", trace->end_s);
+        append_status_k_u32(j, "boot_s", trace->boot_s);
+        append_status_k_bool(j, "live", trace->live);
+        j += ",\"run_edges\":true,\"records\":[";
+        for (size_t i = 0; i < trace->count; ++i) {
+            if (i) j += ",";
+            append_json_uint(j, trace->at(i));
+        }
+        j += "]}";
+    }
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void append_status_detect(JsonOut& j, const Config& c) {
+    {
+        const char proto_ch = static_cast<char>(c.proto);
+        append_status_qfield(j, ",\"detect\":{\"proto\":", std::string_view(&proto_ch, 1));
+    }
+    append_status_k_i64(j, "rx", c.rx_pin);
+    append_status_k_i64(j, "tx", c.tx_pin);
+    append_status_k_bool(j, "valid", c.fp_valid);
+    append_status_tenths_field(j, "capacity_kw", c.fp_valid ? c.fp_kw_tenths : -1);
+    append_status_tenths_field(j, "capacity_kw_iu", c.fp_valid ? c.fp_iu_kw_tenths : -1);
+    append_status_k_qsv(j, "ou_eeprom",
+                        c.fp_valid ? std::string_view(c.fp_eeprom) : std::string_view{});
+    int                      total    = 0;
+    const char*              fams[64] = {};
+    int                      nfams    = 0;
+    const def::ModelName*    wm       = def::model_name(c.profile.c_str());
+    logic::IdentityAgreement agree;
+    j += ",\"candidates\":[";
+    if (c.fp_valid) {
+        if (c.proto == Protocol::S) {
+            if (c.fp_pages != 0) {
+                total = 1;
+                json_append_quoted(j, "protocol_s");
+                fams[nfams++] = "Legacy / Protocol S";
+            }
+        } else {
+            Fingerprint fp{};
+            fp.page_mask          = c.fp_pages;
+            fp.kw_tenths          = c.fp_kw_tenths;
+            fp.iu_kw_tenths       = c.fp_iu_kw_tenths;
+            int              nsig = 0;
+            const Signature* sigs = def::signatures(nsig);
+            const char*      out[64];
+            total           = detect_candidates(sigs, nsig, fp, out,
+                                                static_cast<int>(sizeof(out) / sizeof(out[0])));
+            const int shown = total < 64 ? total : 64;
+            for (int i = 0; i < shown; i++) {
+                if (i) j += ",";
+                json_append_quoted(j, out[i]);
+                const def::ModelName* mn = def::model_name(out[i]);
+                logic::identity_agree(agree, wm ? wm->family : nullptr,
+                                      wm ? wm->marketing : nullptr, mn ? mn->family : nullptr,
+                                      mn ? mn->marketing : nullptr);
+                const char* fam  = mn ? mn->family : "Altherma";
+                bool        seen = false;
+                for (int f = 0; f < nfams; ++f) {
+                    if (std::strcmp(fams[f], fam) == 0) {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (!seen && nfams < 64) fams[nfams++] = fam;
+            }
+        }
+    }
+    j += "],\"families\":[";
+    for (int f = 0; f < nfams; ++f) {
+        if (f) j += ",";
+        json_append_quoted(j, fams[f]);
+    }
+    append_status_bfield(j, "],\"ambiguous\":", total > 1);
+    const logic::EstablishedIdentity who =
+        logic::established_identity(wm ? wm->name : nullptr, wm ? wm->family : nullptr,
+                                    wm ? wm->marketing : nullptr, agree, total);
+    if (who.any()) {
+        j += ",\"model\":{\"name\":";
+        if (who.name)
+            json_append_quoted(j, who.name);
+        else
+            j += "null";
+        append_status_k_opt_qsv(j, "family", who.family != nullptr, who.family ? who.family : "");
+        append_status_k_opt_qsv(j, "marketing", who.marketing != nullptr,
+                                who.marketing ? who.marketing : "");
+        j += "}}}";
+    } else {
+        j += ",\"model\":null}}";
+    }
+}
+
+template <typename JsonOut> static void append_status_json(JsonOut& j, bool redact) {
     const Config&      c              = config();
     const BoardPreset* selected_board = board_selected_preset(c);
-    auto               bfield         = [&j](const char* prefix, bool v) __attribute__((noinline)) {
+
+    auto bfield = [&j](const char* prefix, bool v) __attribute__((noinline)) {
         j += prefix;
         j += v ? "true" : "false";
     };
@@ -1018,440 +1516,64 @@ static void append_status_json(JsonOut& j, bool redact) {
         j += prefix;
         json_append_quoted(j, v);
     };
-    auto qcstr = [&qsv](const char* prefix, const char* v) __attribute__((noinline)) {
-        qsv(prefix, std::string_view(v));
-    };
-    auto qstr = [&qsv](const char* prefix, const std::string& v) __attribute__((noinline)) {
-        qsv(prefix, std::string_view(v));
-    };
-    struct QField {
-        decltype(qsv)&   sv;
-        decltype(qcstr)& cstr;
-        decltype(qstr)&  str;
-        void             operator()(const char* p, const char* v) const { cstr(p, v); }
-        void             operator()(const char* p, const std::string& v) const { str(p, v); }
-        void             operator()(const char* p, std::string_view v) const { sv(p, v); }
-    } qfield{qsv, qcstr, qstr};
-
     ufield("{\"status_schema_version\":", 2);
-    qfield(",\"version\":", esp_app_get_description()->version);
-    qfield(",\"platform\":", CONFIG_IDF_TARGET);
+    append_status_k_qcstr(j, "version", esp_app_get_description()->version);
+    append_status_k_qcstr(j, "platform", CONFIG_IDF_TARGET);
     ifield(",\"uptime_s\":", esp_timer_get_time() / 1000000);
     char boot_id[17];
     http_boot_id(boot_id);
-    j += ",";
-    j += "\"boot_id\":";
-    json_append_quoted(j, boot_id);
-    // Build identity: the running app's ELF sha (hex) — matches a core dump to the exact firmware
-    // that produced it (scripts/decode-coredump.sh), and pairs with last_crash below.
+    append_status_qcstr(j, ",\"boot_id\":", boot_id);
     char elf_sha[65] = {0};
     esp_app_get_elf_sha256(elf_sha, sizeof(elf_sha));
-    qfield(",\"app_elf_sha256\":", elf_sha);
-    // GPIOs the UI offers in the RX/TX pin dropdown. A concrete selected board narrows the generic
-    // ESP32-S3 chip-safe set to pads its PCB actually exposes; Custom keeps the generic list
-    // because only its owner knows that board's headers. In both cases the live reservation removes
-    // the status indicator, recovery button and enabled ENV III pair, and Ethernet removes its SPI
-    // pads. The same board table and reservations also gate /set_hp below, so the picker cannot
-    // advertise a physically absent or already occupied GPIO that the request path would
-    // nevertheless accept.
-    {
-        int                pins[BOARD_PINS_MAX];
-        const ReservedPins x10a_used = config_reserved_pins(c).plus(net_eth_reserved_pins());
-        int                npins     = selected_board
-                                           ? board_preset_x10a_pins_offerable(selected_board, pins, BOARD_PINS_MAX,
-                                                                              hw_octal_spi(), x10a_used)
-                                           : board_pins_offerable(pins, BOARD_PINS_MAX, hw_octal_spi(), x10a_used);
-        append_status_int_array(j, ",\"pins_avail\":[", pins, npins);
-    }
-    // Board-local hardware: what the indicator + recovery button are configured as, plus the pins
-    // they MAY be moved to. A separate list from pins_avail — wider by the dedicated-JTAG pads,
-    // which are legal for an onboard LED/button but withheld from the X10A picker (board_pins.hpp
-    // explains why), and narrower by the X10A link's own rx/tx, which board_hw_valid() refuses for
-    // either local pin. That second filter is the mirror of the reservation pins_avail already
-    // applies in the other direction. Drives the ESP32 card's hardware rows; /set_board writes them
-    // back.
-    {
-        int lpins[BOARD_LOCAL_PINS_MAX];
-        int nlpins = board_pins_local(lpins, BOARD_LOCAL_PINS_MAX, hw_octal_spi(),
-                                      config_board_reserved_pins(c).plus(net_eth_reserved_pins()));
-        // Appended piece by piece with `+=` rather than as one `a + b + c + …` chain. A chain has
-        // to materialise EVERY intermediate std::string at once — each one a live object in this
-        // frame — and this function overflowed the httpd task's stack doing exactly that (see
-        // http_server.cpp for the measurement and the crash it caused). `+=` holds one temporary at
-        // a time and takes a bare string literal with no std::string wrapper at all, so it drops
-        // the allocations too. Same shape below for the presets, and worth keeping if this block
-        // grows again.
-        ufield("],\"board\":{\"config_revision\":", c.runtime_revision);
-        ifield(",\"led_gpio\":", c.led_gpio);
-        ifield(",\"led_type\":", c.led_type);
-        bfield(",\"led_inverted\":", c.led_inverted);
-        ifield(",\"btn_gpio\":", c.btn_gpio);
-        bfield(",\"btn_active_low\":", c.btn_active_low);
-        // Explicit board identity, atomically persisted with the hardware values. `user_set=false`
-        // means untouched build defaults; `preset_id=custom` means the user deliberately saved
-        // manual hardware. No consumer has to infer Atom/XIAO from pins.
-        bfield(",\"user_set\":", c.board_user_set);
-        j += ",\"preset_id\":";
-        json_append_quoted(j, c.board_user_set ? board_preset_key(c.board_preset_id) : "");
-        j += ",\"preset_name\":";
-        json_append_quoted(j, selected_board ? selected_board->name : "");
-        qfield(",\"vendor\":", board_vendor_name(board_selected_vendor(c)));
-        append_status_int_array(j, ",\"pins_local\":[", lpins, nlpins);
-        // ...and the ready-made settings for the boards this project documents
-        // (logic/board_presets.hpp), so the Hardware modal can fill all five fields from one pick
-        // instead of asking the user to transcribe pin numbers out of docs/BOARDS.md. Sent HERE
-        // rather than from a route of their own because the modal already reads pins_local from
-        // this payload: one source, no second fetch to fail, and the presets cannot arrive
-        // disagreeing with the pin lists they must fit inside. Two fixed rows (~170 bytes) —
-        // bounded, unlike the per-value payloads the heap rules are about.
-        // Filtered by the same reservations as pins_local above, detected Ethernet pads included:
-        // POST /set_board refuses an indicator or button on them, so a preset that puts one there
-        // is not a pick.
-        const BoardPreset* presets[BOARD_PRESETS_MAX];
-        int npre = board_presets_offerable(presets, BOARD_PRESETS_MAX, hw_octal_spi(),
-                                           config_board_reserved_pins(c, net_eth_reserved_pins()));
-        // An explicitly selected board is identity, not a promise that its optional onboard
-        // defaults are still enabled. Keep it in the selector even when a customized LED/button or
-        // another live reservation means re-applying the factory fields would currently be
-        // rejected.
-        if (selected_board) {
-            bool present = false;
-            for (int i = 0; i < npre; ++i) present = present || presets[i] == selected_board;
-            if (!present && npre < BOARD_PRESETS_MAX) presets[npre++] = selected_board;
-        }
-        j += "],\"presets\":[";
-        for (int i = 0; i < npre; i++) {
-            if (i) j += ",";
-            qfield("{\"id\":", presets[i]->key);
-            qfield(",\"name\":", presets[i]->name);
-            qfield(",\"vendor\":", board_vendor_name(presets[i]->vendor));
-            ifield(",\"led_gpio\":", presets[i]->led_gpio);
-            ifield(",\"led_type\":", presets[i]->led_type);
-            bfield(",\"led_inverted\":", presets[i]->led_inverted);
-            ifield(",\"btn_gpio\":", presets[i]->btn_gpio);
-            bfield(",\"btn_active_low\":", presets[i]->btn_active_low);
-            // Candidate pins are board-specific and filtered by the live X10A link. The browser
-            // applies the pending LED/button reservations because those can change before this
-            // atomic form is submitted. AtomS3 Lite therefore exposes exactly 1/2/5/6/7/8/38;
-            // GPIO39 and chip-only pads stay unavailable for ENV III.
-            int       bipins[BOARD_I2C_PINS_MAX];
-            const int nbipins = board_preset_i2c_pins_offerable(
-                presets[i], bipins, BOARD_I2C_PINS_MAX, hw_octal_spi(),
-                config_link_pins(c).plus(net_eth_reserved_pins()));
-            append_status_int_array(j, ",\"i2c_pins\":[", bipins, nbipins);
-            j += "]}";
-        }
-    }
-    // Independent outdoor-climate observation. These values do not replace the Daikin R1T source:
-    // only fresh, whole ENV III samples are exposed as numbers, while stale/error state stays
-    // explicit. The integrated Board Hardware form may select AtomS3 Lite and ENV III in the same
-    // atomic save, so candidate I2C pins are available even while the currently persisted board is
-    // Custom/Seeed. They exclude the live X10A pair here; the browser filters its pending
-    // LED/button choices and the request path validates the complete proposed snapshot
-    // authoritatively.
+    append_status_k_qcstr(j, "app_elf_sha256", elf_sha);
+
     const bool env_supported = env3_board_supported(c);
     const bool env_enabled   = env_supported && c.env3_enabled;
-    {
-        const Env3Status env = env3_status();
-        int              epins[BOARD_I2C_PINS_MAX];
-        const int        nepins = board_preset_i2c_pins_offerable(
-            selected_board, epins, BOARD_I2C_PINS_MAX, hw_octal_spi(),
-            config_link_pins(c).plus(net_eth_reserved_pins()));
-        const Env3Preset* epresets[ENV3_PRESETS_MAX];
-        const int         nepre =
-            env3_presets_offerable(epresets, ENV3_PRESETS_MAX, selected_board, hw_octal_spi(),
-                                   config_link_pins(c).plus(net_eth_reserved_pins()));
-        const bool env_fresh = env_enabled && env.fresh;
-        j += "]},\"env3\":{\"type\":\"env_iii\",\"supported\":";
-        j += env_supported ? "true" : "false";
-        bfield(",\"enabled\":", env_enabled);
-        ifield(",\"sda\":", c.env3_sda);
-        ifield(",\"scl\":", c.env3_scl);
-        bfield(",\"connected\":", env_enabled && env.connected);
-        bfield(",\"fresh\":", env_fresh);
-        append_status_opt_uint(j, ",\"age_s\":", env_enabled && env.samples, env.age_s);
-        append_status_fmt_double(j, ",\"temperature_c\":", "%.2f", env_fresh, env.temperature_c);
-        append_status_fmt_double(j, ",\"humidity_pct\":", "%.2f", env_fresh, env.humidity_pct);
-        append_status_fmt_double(j, ",\"pressure_hpa\":", "%.2f", env_fresh, env.pressure_hpa);
-        qfield(",\"error\":", !env_supported ? "unsupported_board"
-                              : env_enabled  ? env.error
-                                             : "disabled");
-        ufield(",\"samples\":", env.samples);
-        ufield(",\"errors\":", env.errors);
-        append_status_int_array(j, ",\"pins_avail\":[", epins, nepins);
-        j += "],\"presets\":[";
-        for (int i = 0; i < nepre; ++i) {
-            if (i) j += ",";
-            qfield("{\"name\":", epresets[i]->name);
-            ifield(",\"sda\":", epresets[i]->sda);
-            ifield(",\"scl\":", epresets[i]->scl);
-            j += "}";
-        }
-    }
-    {
-        const WifiInfo wi            = wifi_info();
-        const bool     ap_ok         = wi.connected && wi.ap_valid;
-        char           bssid_str[18] = {0};
-        char           mac_str[18]   = {0};
-        if (ap_ok) {
-            snprintf(bssid_str, sizeof(bssid_str), "%02X:%02X:%02X:%02X:%02X:%02X", wi.bssid[0],
-                     wi.bssid[1], wi.bssid[2], wi.bssid[3], wi.bssid[4], wi.bssid[5]);
-        }
-        snprintf(mac_str, sizeof(mac_str), "%02X:%02X:%02X:%02X:%02X:%02X", wi.mac[0], wi.mac[1],
-                 wi.mac[2], wi.mac[3], wi.mac[4], wi.mac[5]);
-        append_status_redacted(j, "]},\"wifi\":{\"ssid\":", jstr_r(c.wifi_ssid, redact));
-        append_status_redacted(j, ",\"ip\":", jstr_r(wi.ip, redact));
-        append_status_opt_int(j, ",\"rssi\":", ap_ok, wi.rssi);
-        bfield(",\"connected\":", wi.connected);
-        append_status_redacted(j, ",\"bssid\":", jstr_r(bssid_str, redact), ap_ok);
-        append_status_redacted(j, ",\"mac\":", jstr_r(mac_str, redact));
-        append_status_opt_quoted(j, ",\"std\":", ap_ok, wi.std);
-        // The last credential change was undone (wifi.cpp restored the previous network).
-        // Sticky until the next POST /set_wifi, because a rollback leaves no other trace: the
-        // reboot it takes wipes the diag ring and the card just shows the old SSID again. The
-        // dashboard does not render this yet (a banner lands with the web-UI write-feedback
-        // work, PR legacy-65) — for now it is the API's answer to "did my save actually
-        // stick?".
-        bfield(",\"rolled_back\":", c.wifi_rolled_back);
-        // WHICH TRANSPORT carries the device, and what the optional wire is doing. A separate block
-        // from "wifi" rather than a widening of it, because the two describe different hardware and
-        // a reader must be able to tell "no radio configured" from "no radio because there is a
-        // cable": on a wired board the wifi block above is entirely honest — not connected, no
-        // RSSI, no BSSID — and would be indistinguishable from a broken install without this.
-        //
-        // `ip` is the ACTIVE transport's address, so a client has one field to read instead of a
-        // rule to re-derive; it is empty (never a stale one) while nothing holds a lease.
-        // `eth.supported` says whether this BUILD carries the driver at all, which is what lets the
-        // UI hide the row rather than show a permanently absent feature — the modbus_rows/env3_rows
-        // rule applied to a transport. The pins are reported even with no controller present, since
-        // "where would it go" is the question docs/BOARDS.md answers and the one a user wiring one
-        // asks.
-        const EthInfo eth             = net_eth_info();
-        const EthPins eth_pins        = net_eth_pins();
-        char          eth_mac_str[18] = {0};
-        if (eth.present)
-            snprintf(eth_mac_str, sizeof(eth_mac_str), "%02X:%02X:%02X:%02X:%02X:%02X", eth.mac[0],
-                     eth.mac[1], eth.mac[2], eth.mac[3], eth.mac[4], eth.mac[5]);
-        const NetLink kind = net_kind();
-        qfield("},\"net\":{\"kind\":", net_link_str(kind));
-        append_status_redacted(j, ",\"ip\":",
-                               jstr_r(kind == NetLink::Eth    ? eth.ip
-                                      : kind == NetLink::Wifi ? wi.ip
-                                                              : "",
-                                      redact));
-        bfield(",\"eth\":{\"supported\":", net_eth_pins_valid(eth_pins));
-        bfield(",\"present\":", eth.present);
-        bfield(",\"link\":", eth.link);
-        bfield(",\"lease\":", eth.lease);
-        append_status_redacted(j, ",\"ip\":", jstr_r(eth.ip, redact));
-        append_status_redacted(j, ",\"mac\":", jstr_r(eth_mac_str, redact), eth.present);
-        // Speed/duplex are the PHY's, so they mean something only while a cable is negotiated; null
-        // rather than a plausible-looking 10/half on an unplugged port.
-        append_status_opt_int(j, ",\"speed_mbps\":", eth.link, eth.speed_mbps);
-        j += ",\"full_duplex\":";
-        j += eth.link ? (eth.full_duplex ? "true" : "false") : "null";
-        ifield(",\"pins\":{\"sclk\":", eth_pins.sclk);
-        ifield(",\"cs\":", eth_pins.cs);
-        ifield(",\"miso\":", eth_pins.miso);
-        ifield(",\"mosi\":", eth_pins.mosi);
-    }
-    // has_creds says only WHETHER credentials are stored — never what they are (/status stays
-    // secret-free). Read from the CONFIG, not from MqttStatus: creds outlive a disabled broker, and
-    // that is exactly the state the UI must offer to clear. It drives the MQTT modal's "remove
-    // stored credentials" checkbox, which is the only way to reach /set_mqtt's clear_creds.
+    append_status_board_and_env3(j, c, selected_board, env_enabled);
+    append_status_wifi_and_net(j, c, redact);
     {
         const MqttStatus m = mqtt_status();
         bfield("}}},\"mqtt\":{\"configured\":", m.configured);
-        bfield(",\"connected\":", m.connected);
-        bfield(",\"tls\":", m.tls);
-        bfield(",\"has_creds\":", !c.mqtt_user.empty() || !c.mqtt_pass.empty());
-        append_status_redacted(j, ",\"broker\":", jstr_r(m.broker, redact));
-        if (!m.error.empty()) qfield(",\"error\":", m.error);
-        // The installation's base topic, ALWAYS the effective one — the empty stored value means
-        // "the compile-time default" (logic/mqtt_base.hpp), and reporting "" would make a default
-        // device look unconfigured to the modal that has to prefill this field. `base_custom` is
-        // the separate fact: whether the user has stated a base, which is what the UI needs to know
-        // before offering Reset. The configured base forms this installation's Home Assistant
-        // device id and must be redacted.
-        append_status_redacted(
-            j, ",\"base\":",
+        append_status_k_bool(j, "connected", m.connected);
+        append_status_k_bool(j, "tls", m.tls);
+        append_status_k_bool(j, "has_creds", !c.mqtt_user.empty() || !c.mqtt_pass.empty());
+        append_status_k_redacted(j, "broker", jstr_r(m.broker, redact));
+        if (!m.error.empty()) append_status_k_qsv(j, "error", m.error);
+        append_status_k_redacted(
+            j, "base",
             jstr_r(mqtt_base_effective(c.mqtt_base, CONFIG_DAIKIN_MQTT_BASE_TOPIC), redact));
-        bfield(",\"base_custom\":", !c.mqtt_base.empty());
+        append_status_k_bool(j, "base_custom", !c.mqtt_base.empty());
         ufield(",\"retirement_evidence\":", mqtt_retirement_evidence());
         j += "},";
     }
-    // Independent electrical witness for the potable-water circulation pump. Topic/name are
-    // identifying installation data. Power and source-time remain diagnostic evidence.
-    {
-        const CirculationSourceStatus circulation = circulation_source_status(c);
-        j += "\"circulation_source\":{\"configured\":";
-        j += c.circulation_topic.empty() ? "false" : "true";
-        append_status_redacted(j, ",\"name\":", jstr_r(c.circulation_name, redact));
-        append_status_redacted(j, ",\"topic\":", jstr_r(c.circulation_topic, redact));
-        append_status_redacted(j, ",\"power_path\":", jstr_r(c.circulation_power_path, redact));
-        append_status_redacted(j, ",\"timestamp_path\":", jstr_r(c.circulation_time_path, redact));
-        ufield(",\"max_age_s\":", c.circulation_max_age_s);
-        append_status_signed_tenths(j, "on_threshold_w", true, c.circulation_on_tenths_w);
-        append_status_signed_tenths(j, "off_threshold_w", true, c.circulation_off_tenths_w);
-        ufield(",\"confirm_s\":", c.circulation_confirm_s);
-        bfield(",\"subscribed\":", circulation.subscribed);
-        bfield(",\"has_value\":", circulation.has_value);
-        append_status_fmt_double(j, ",\"power_w\":", "%.6g", circulation.has_value,
-                                 circulation.power_w);
-        qfield(",\"state\":", circulation_power_state_name(circulation.state));
-        append_status_rfc3339(
-            j, ",\"source_at\":", circulation.has_value && circulation.has_source_time,
-            circulation.source_unix_s);
-        append_status_opt_int(
-            j, ",\"source_unix_s\":", circulation.has_value && circulation.has_source_time,
-            circulation.source_unix_s);
-        append_status_opt_quoted(j, ",\"timestamp_source\":", circulation.has_value,
-                                 circulation.timestamp_source);
-        append_status_opt_uint(j, ",\"age_s\":", circulation.age_known, circulation.age_s);
-        bfield(",\"fresh\":", circulation.fresh);
-        qfield(",\"freshness_reason\":", circulation.freshness_reason);
-        bfield(",\"retained\":", circulation.has_value && circulation.retained);
-        ufield(",\"messages\":", circulation.messages);
-        ufield(",\"errors\":", circulation.errors);
-        ufield(",\"rejections\":", circulation.rejections);
-        if (!circulation.error.empty()) qfield(",\"error\":", circulation.error);
-        j += "},";
-    }
+    append_status_circulation_source(j, c, redact);
     append_status_gas_comparison_json(j, c);
     {
         const SyslogStatus sy = syslog_status();
         bfield("\"syslog\":{\"configured\":", sy.configured);
-        bfield(",\"resolved\":", sy.resolved);
-        bfield(",\"reachable\":", sy.reachable);
-        ufield(",\"queue_dropped\":", sy.queue_dropped);
-        append_status_redacted(j, ",\"host\":", jstr_r(sy.host, redact));
+        append_status_k_bool(j, "resolved", sy.resolved);
+        append_status_k_bool(j, "reachable", sy.reachable);
+        append_status_k_u32(j, "queue_dropped", sy.queue_dropped);
+        append_status_k_redacted(j, "host", jstr_r(sy.host, redact));
         ifield(",\"port\":", sy.port);
-        if (!sy.error.empty()) qfield(",\"error\":", sy.error);
+        if (!sy.error.empty()) append_status_k_qsv(j, "error", sy.error);
     }
     const HpStats hp = hp_stats();
     {
         const char proto_ch = static_cast<char>(c.proto);
-        qfield("},\"hp\":{\"proto\":", std::string_view(&proto_ch, 1));
-        ifield(",\"rx\":", c.rx_pin);
-        ifield(",\"tx\":", c.tx_pin);
-        bfield(",\"connected\":", hp.connected);
-        ifield(",\"last_ok_s\":", hp.last_ok_s);
-        ifield(",\"registers\":", hp.registers);
-        ifield(",\"values\":", hp.values);
-        ufield(",\"crc_err\":", hp.crc_err);
-        ufield(",\"timeout_err\":", hp.timeout_err);
+        qsv("},\"hp\":{\"proto\":", std::string_view(&proto_ch, 1));
+        append_status_k_i64(j, "rx", c.rx_pin);
+        append_status_k_i64(j, "tx", c.tx_pin);
+        append_status_k_bool(j, "connected", hp.connected);
+        append_status_k_i64(j, "last_ok_s", hp.last_ok_s);
+        append_status_k_i64(j, "registers", hp.registers);
+        append_status_k_i64(j, "values", hp.values);
+        append_status_k_u32(j, "crc_err", hp.crc_err);
+        append_status_k_u32(j, "timeout_err", hp.timeout_err);
     }
 
-    qfield("},\"profile\":{\"id\":", c.profile);
-
-    // The HomeHub Modbus stack — a SECOND, INDEPENDENT source, never an alternative to the X10A
-    // link reported above (docs/MODBUS_PROTOCOL.md). `enabled` reports whether its runtime task
-    // exists; `host` is the active target; empty after `searched:true` means persistently disabled.
-    // Manual discovery is request-local and never appears here as a runtime mode. The link is
-    // READ-ONLY: there is no actuator object and no actuation flag, because the write path was
-    // removed (legacy-294). Successive += with bare literals — the httpd-stack rule the rest of
-    // this builder follows.
-    const ModbusStatus mb = mb_status();
-    bfield("},\"modbus\":{\"enabled\":", mb.enabled);
-    bfield(",\"connected\":", mb.connected);
-    bfield(",\"discovering\":", mb.discovering);
-    bfield(",\"searched\":", c.mb_discovery_done);
-    qfield(",\"profile\":", modbus_profile_name(mb.profile));
-    qfield(",\"profile_basis\":", modbus_profile_basis_name(mb.profile_basis));
-    // The ADDRESS comes from the CONFIG, the STATE from the live link.
-    // Reading the address off the link status was wrong before the first connect ever succeeded:
-    // ModbusStatus is zero-initialised, so a device that had never dialled reported port 0 and unit
-    // id 0 — settings it would itself REJECT — which the UI then prefilled into its editor.
-    append_status_redacted(j, ",\"host\":", jstr_r(config_modbus_host(c), redact));
-    ifield(",\"port\":", c.mb_port);
-    ifield(",\"unit_id\":", c.mb_unit_id);
-    ufield(",\"rx\":", mb.rx_ok);
-    ufield(",\"fails\":", mb.rx_fail);
-    ifield(",\"values\":", mb.values);
-    // The Modbus task's stack headroom, from the one sampler all five watched stacks report
-    // through (stack_watch.hpp) rather than from ModbusStatus, so this surface and the MQTT
-    // heartbeat cannot answer the same question with two numbers. Null, not 0, when the task has
-    // never run: a board with no HomeHub has no such stack, and "0 bytes free" is a reading.
-    j += ",\"task_stack_min_free_bytes\":";
-    append_stack_bytes(j, stack_watch_min_free_bytes(StackWatch::Modbus));
-    // The PLANT GATE (input register 53) is reported beside its source. `known` false includes an
-    // absent, invalid or individually expired reply — never read that as an inactive plant.
-    bfield(",\"plant_gate_known\":", mb.plant_gate_known);
-    bfield(",\"plant_gate_active\":", mb.plant_gate_active);
-    bfield(",\"heating_mode_known\":", mb.heating_mode_known);
-    bfield(",\"heating_mode_active\":", mb.heating_mode_active);
-    if (!mb.last_error.empty()) {
-        // `error` remains the complete English /diag + Syslog wording for API compatibility and
-        // fallback clients. The structured companions let the web UI localise it without parsing
-        // prose, while preserving errno/exception/parser detail and the exact EKRHH register.
-        qfield(",\"error\":", mb.last_error);
-        qfield(",\"error_code\":", mb.last_error_code);
-        if (mb.last_error_detail >= 0) ifield(",\"error_detail\":", mb.last_error_detail);
-        if (mb.last_error_register > 0) ifield(",\"error_register\":", mb.last_error_register);
-    }
-
-    // Which rows carry a 24-hour trend, and at what cadence. The ID is the CONCEPT (GET /history
-    // takes it); the LABEL is how the detected profile spells that row, which is what lets the UI
-    // attach a trend to the value row it is already rendering. Rows the profile does not carry are
-    // omitted entirely — an absent feature is stated by its absence, not by an empty chart. Built
-    // with successive += like everything else here: a `a + b + c` chain materialises every
-    // intermediate at once, all live in one frame on the httpd task's stack (AGENTS.md → Memory,
-    // concurrency, and HTTP safety; the v1.0.12 stack overflow happened on THIS task).
-    ufield("},\"history\":{\"epoch\":", history_epoch());
-    ufield(",\"dt\":", logic::HISTORY_DT_S);
-    // The .noinit-RAM adoption verdict for this boot. "accept" means a compatible reset kept the
-    // sealed bytes; every other value names why RAM started empty. This is deliberately independent
-    // of flash: after a successful journal scan and clock sync, compatible records may still splice
-    // buckets into those rings without changing this field, and "accept" may coexist with a
-    // HomeHub or ENV III ring retired alone, which only the boot log names. "stale_commit" now
-    // means the liveness record could not measure the X10A raster. (The checkup's health.persist
-    // below does report "flash" when its window was rebuilt from the journal.)
-    qfield(",\"persist\":", history_persist_state());
-    // The same question for the per-row STATE AGES (logic/state_dwell.hpp), which ride the same
-    // .noinit medium under the same integrity rules (safe mode, reset reason, magic, version,
-    // catalog, CRC). The trend rings' age guards (not_committed, stale_commit) do not apply: the
-    // dwell table books every restart as blind time itself. It sits here
-    // rather than in a block of its own for the reason this whole builder is written the way it is:
-    // every byte added to /status is paid for on the httpd task's stack (AGENTS.md → Memory,
-    // concurrency, and HTTP safety), and one more key in an existing object is the cheapest honest
-    // place to say it.
-    qfield(",\"dwell_persist\":", dwell_persist_state());
-    j += ",\"rows\":[";
-    bool first_trend = true;
-    for (size_t t = 0; t < logic::TREND_COUNT; t++) {
-        char lbl[80];
-        if (!history_label(t, lbl, sizeof(lbl))) continue;
-        append_status_id_label(j, first_trend, logic::TRENDS[t].id, lbl);
-    }
-    j += "],\"modbus_rows\":[";
-    // Paired HomeHub measurements/states get a second ring; Smart Grid plus standalone Modbus
-    // active states, modes, setpoints, offsets and power limits add independent timelines without
-    // inventing a one-row X10A twin. Fault-code rows (22, 23) remain live rows without a chart.
-    // Keep the list empty when this installation has no HomeHub stack, so old/no-gateway devices
-    // do not offer permanently empty series in the browser.
-    bool first_mb_trend = true;
-    if (mb.enabled) {
-        for (size_t mt = 0; mt < logic::HOMEHUB_HISTORY_COUNT; mt++) {
-            const auto&            hh = logic::HOMEHUB_HISTORIES[mt];
-            const def::HomeHubReg* r  = mb.profile == ModbusProfile::Altherma4
-                                            ? def::altherma4_find(hh.offset)
-                                            : def::homehub_find(hh.offset);
-            if (r && !def::homehub_has_quiet_activity(*r)) continue;
-            if (!r) continue; // compile-time table tests make this defensive
-            append_status_id_label(j, first_mb_trend, hh.trend_id, r->label);
-        }
-    }
-    j += "],\"env3_rows\":[";
-    // ENV III has its own producer task and therefore its own rings: an X10A outage must not stop
-    // outdoor-climate history. Offer the fixed vocabulary only while this board has the sensor
-    // enabled; a disabled accessory is absent rather than three permanently empty charts.
-    if (env_enabled) {
-        bool first_env_trend = true;
-        for (size_t et = 0; et < ENV3_HISTORY_COUNT; ++et) {
-            append_status_id_label(j, first_env_trend, ENV3_HISTORIES[et].id,
-                                   ENV3_HISTORIES[et].label);
-        }
-    }
+    qsv("},\"profile\":{\"id\":", c.profile);
+    append_status_modbus_and_history(j, c, env_enabled, redact);
     // ── The rolling on-board plant diagnosis (logic/checkup.hpp) ────────────────────────────────
     // `health` summarizes events and extrema that can be lost in the five-minute trend buckets.
     //
@@ -1469,7 +1591,7 @@ static void append_status_json(JsonOut& j, bool redact) {
         logic::CheckupCyclingHours hrs{};
         // The optional chart must not need exception storage under heap pressure.
         const bool trace_admitted = !redact && c.diagnostics_enabled;
-        using Trace           = logic::CheckupCyclingTrace;
+        using Trace               = logic::CheckupCyclingTrace;
         void* trace_storage =
             trace_admitted ? heap_caps_malloc(sizeof(Trace), MALLOC_CAP_8BIT) : nullptr;
         std::unique_ptr<Trace, decltype(&std::free)> trace(
@@ -1487,28 +1609,21 @@ static void append_status_json(JsonOut& j, bool redact) {
                                                        &defrost_start, dhw_trace.get());
         if (!dhw_trace || !dhw_trace->epoch) dhw_trace.reset();
         if (!trace || !trace->unix_s) trace.reset();
-        qfield("]},\"health\":{\"source\":", diagnostics_source_name(diag_effective));
-        ufield(",\"covered_s\":", hr.covered_s);
-        ufield(",\"span_s\":", hr.span_s);
-        bfield(",\"source_fresh\":", hr.source_fresh);
-        append_status_opt_uint(j, ",\"source_age_s\":", hr.source_age_s != UINT32_MAX,
-                               hr.source_age_s);
-        // How this boot's WINDOW came to be, for the reason the trends report it one block up:
-        // "flash_pending" awaits clock/source confirmation without proving stored hours exist;
-        // "fresh" means no stored intervals were selected, including live/capacity precedence,
-        // and "flash" means actual absolute-age journal reconstruction. Completed RAM hours never
-        // cross a restart. Other slugs preserve refusals and runtime resets; "unknown" means the
-        // snapshot could not be read.
-        j += ",\"persist\":";
-        json_append_quoted(j, logic::checkup_restore_slug(persist));
-        j += ",\"full_span\":";
-        j += hr.full_span ? "true" : "false";
-        ufield(",\"available\":", hr.available);
-        ufield(",\"assessable\":", hr.assessable);
-        ufield(",\"evaluated\":", hr.evaluated);
+        append_status_qcstr(j,
+                            "]},\"health\":{\"source\":", diagnostics_source_name(diag_effective));
+        append_status_k_u32(j, "covered_s", hr.covered_s);
+        append_status_k_u32(j, "span_s", hr.span_s);
+        append_status_k_bool(j, "source_fresh", hr.source_fresh);
+        append_status_k_opt_u32(j, "source_age_s", hr.source_age_s != UINT32_MAX, hr.source_age_s);
+        auto qfield = [&j](const char* prefix, const char* v) {
+            append_status_qcstr(j, prefix, v);
+        };
+        qfield(",\"persist\":", logic::checkup_restore_slug(persist));
+        append_status_k_bool(j, "full_span", hr.full_span);
+        append_status_k_u32(j, "available", hr.available);
+        append_status_k_u32(j, "assessable", hr.assessable);
+        append_status_k_u32(j, "evaluated", hr.evaluated);
         j += ",\"checks\":[";
-        // An integer field, or null when the check did not establish it.
-        // Keep one implementation of the many nullable integer fields in the compact image.
         auto num = [&j](const char* name, int v) __attribute__((noinline)) {
             j += ",\"";
             j += name;
@@ -1519,15 +1634,7 @@ static void append_status_json(JsonOut& j, bool redact) {
             }
             append_json_uint(j, static_cast<unsigned>(v));
         };
-        // The same, for a value the converters produce in TENTHS of its unit (bar, l/min) — printed
-        // with its one decimal so the browser never has to know the scale. Mirrors kw_field below.
         auto tenths = [&j](const char* name, int v) { append_status_tenths_field(j, name, v); };
-        auto outdoor_context = [&j](const logic::CheckupOutdoorReport& context) {
-            append_status_outdoor_context(j, context);
-        };
-        // Compatibility minutes cannot represent a positive sub-minute runtime without lying as
-        // zero or rounding up. Emit null for that one interval; the additive *_s fields preserve
-        // the observed seconds accumulated between completed sweeps.
         auto whole_minutes = [](int seconds) {
             if (seconds < 0 || (seconds > 0 && seconds < 60)) return -1;
             return seconds / 60;
@@ -1536,18 +1643,15 @@ static void append_status_json(JsonOut& j, bool redact) {
             const auto  id = static_cast<logic::CheckupCheck>(i);
             const auto& ck = hr.checks[i];
             if (i) j += ",";
-            qfield("{\"id\":", logic::checkup_check_id(id));
-            qfield(",\"evidence\":", logic::checkup_result_evidence_name(id, ck));
-            qfield(",\"verdict\":", logic::checkup_verdict_name(ck.verdict));
-            qfield(",\"reason\":", logic::checkup_reason_name(ck.reason));
-            ufield(",\"observed_s\":", ck.observed_s);
-            ufield(",\"required_s\":", ck.required_s);
-            // Named per check rather than a generic pair: the browser must not have to carry a
-            // table that says what `a` means for which id — that table would be a second definition
-            // of the check, free to drift from this one.
+            append_status_qcstr(j, "{\"id\":", logic::checkup_check_id(id));
+            append_status_k_qcstr(j, "evidence", logic::checkup_result_evidence_name(id, ck));
+            append_status_k_qcstr(j, "verdict", logic::checkup_verdict_name(ck.verdict));
+            append_status_k_qcstr(j, "reason", logic::checkup_reason_name(ck.reason));
+            append_status_k_u32(j, "observed_s", ck.observed_s);
+            append_status_k_u32(j, "required_s", ck.required_s);
             switch (id) {
             case logic::CheckupCheck::DhwLoss:
-                tenths("max_k_h", ck.a);
+                append_status_tenths_field(j, "max_k_h", ck.a);
                 num("windows", ck.b);
                 num("high_windows", ck.c);
                 num("high_with_pump", ck.d);
@@ -1558,15 +1662,11 @@ static void append_status_json(JsonOut& j, bool redact) {
                     ck.b < 0 ? -1 : static_cast<int>(hr.dhw_quiet_high_windows));
                 num("circulation_on_s", ck.f);
                 num("circulation_known_s", ck.g);
-                ufield(",\"candidate_s\":", hr.dhw_candidate_s);
-                ufield(",\"settle_remaining_s\":", hr.dhw_settle_remaining_s);
-                ufield(",\"aborts\":", hr.dhw_aborts);
-                ufield(",\"best_aborted_s\":", hr.dhw_best_aborted_s);
-                bfield(",\"blocked\":", hr.dhw_blocked);
-                // NAMES, not the raw mask: the browser would otherwise carry a copy of the bit
-                // meanings, which is a second definition of the rule free to drift from
-                // checkup.hpp's. Appended one literal at a time (the stack budget this builder
-                // is measured against — AGENTS.md → Memory, concurrency, and HTTP safety).
+                append_status_k_u32(j, "candidate_s", hr.dhw_candidate_s);
+                append_status_k_u32(j, "settle_remaining_s", hr.dhw_settle_remaining_s);
+                append_status_k_u32(j, "aborts", hr.dhw_aborts);
+                append_status_k_u32(j, "best_aborted_s", hr.dhw_best_aborted_s);
+                append_status_k_bool(j, "blocked", hr.dhw_blocked);
                 j += ",\"abort_reasons\":[";
                 {
                     bool first = true;
@@ -1580,33 +1680,10 @@ static void append_status_json(JsonOut& j, bool redact) {
                     }
                 }
                 j += "]";
-                if (dhw_trace && dhw_trace->epoch) {
-                    ufield(",\"timeline\":{\"epoch\":", dhw_trace->epoch);
-                    ufield(",\"window_end_s\":", dhw_trace->window_end_s);
-                    ufield(",\"since_s\":", dhw_trace->since_s);
-                    append_status_opt_uint(j, ",\"observed_end_s\":", dhw_trace->observed,
-                                           dhw_trace->observed_end_s);
-                    if (dhw_trace->unix_s) ufield(",\"unix_s\":", dhw_trace->unix_s);
-                    bfield(",\"live\":", dhw_trace->live);
-                    j += ",\"windows\":[";
-                    for (size_t wi = 0; wi < dhw_trace->count; ++wi) {
-                        if (wi) j += ",";
-                        const auto& w = dhw_trace->windows[wi];
-                        ufield("{\"start_s\":", w.start_s);
-                        ufield(",\"end_s\":", w.end_s);
-                        tenths("rate_k_h", w.rate_tenths);
-                        ufield(",\"observed_s\":", w.observed_s);
-                        bfield(",\"pump_marker\":", w.pump_marker);
-                        bfield(",\"draw_marker\":", w.draw_marker);
-                        qfield(",\"circulation\":", logic::dhw_circ_state_name(w.circ));
-                        j += "}";
-                    }
-                    j += "]}";
-                }
+                if (dhw_trace && dhw_trace->epoch) append_status_dhw_timeline(j, dhw_trace.get());
                 dhw_trace.reset();
                 break;
             case logic::CheckupCheck::Cycling: {
-                // Keep legacy names; the pooled mean is null. Only complete heating runs judge.
                 num("starts", ck.a);
                 num("mean_run_s", ck.b);
                 num("space_runs", ck.c);
@@ -1622,52 +1699,13 @@ static void append_status_json(JsonOut& j, bool redact) {
                 num("censored_start_runs", hr.cycling_censored_start_runs);
                 num("classified_runtime_s", hr.cycling_classified_runtime_s);
                 num("censored_runtime_s", hr.cycling_censored_runtime_s);
-                bfield(",\"runtime_saturated\":", hr.cycling_runtime_saturated);
-                bfield(",\"split\":", hr.cycling_split);
-                outdoor_context(hr.cycling_outdoor);
-                {
-                    ufield(",\"hours_epoch\":", hrs.epoch);
-                    j += ",\"hours\":[";
-                    for (size_t hi = 0; hi < hrs.count; ++hi) {
-                        if (hi) j += ",";
-                        const auto&   hour   = hrs.hours[hi];
-                        const int64_t bucket = hrs.bucket_at(hi);
-                        ifield("{\"bucket\":", bucket);
-                        if (hrs.end_unix_s[hi]) ufield(",\"end_unix_s\":", hrs.end_unix_s[hi]);
-                        if (hour.provenance == logic::CheckupCyclingSlot::Restored)
-                            j += ",\"restored\":true";
-                        else if (hour.provenance == logic::CheckupCyclingSlot::Expired)
-                            j += ",\"expired\":true";
-                        if (hi + 1 == hrs.count) {
-                            ufield(",\"elapsed_s\":", hrs.pending_elapsed_s);
-                        }
-                        ufield(",\"starts\":", hour.starts);
-                        ufield(",\"run_s\":", hour.run_s);
-                        ufield(",\"observed_s\":", hour.observed_s);
-                        if (hour.run_s) {
-                            ufield(",\"space_s\":", hour.space_s);
-                            ufield(",\"dhw_s\":", hour.dhw_s);
-                        }
-                        j += "}";
-                    }
-                }
-                j += "]";
+                append_status_k_bool(j, "runtime_saturated", hr.cycling_runtime_saturated);
+                append_status_k_bool(j, "split", hr.cycling_split);
+                append_status_outdoor_context(j, hr.cycling_outdoor);
                 const bool     have_trace   = trace && trace->unix_s != 0;
                 const uint32_t trace_boot_s = have_trace ? trace->boot_s : 0;
                 const uint32_t trace_unix_s = have_trace ? trace->unix_s : 0;
-                if (have_trace) {
-                    ufield(",\"timeline\":{\"unix_s\":", trace->unix_s);
-                    ufield(",\"window_end_s\":", trace->window_end_s);
-                    ufield(",\"observed_end_s\":", trace->end_s);
-                    ufield(",\"boot_s\":", trace->boot_s);
-                    bfield(",\"live\":", trace->live);
-                    j += ",\"run_edges\":true,\"records\":[";
-                    for (size_t i = 0; i < trace->count; ++i) {
-                        if (i) j += ",";
-                        append_json_uint(j, trace->at(i));
-                    }
-                    j += "]}";
-                }
+                append_status_cycling_hours_and_trace(j, hrs, have_trace ? trace.get() : nullptr);
                 trace.reset();
                 if (!redact && have_trace && diag_effective == DiagnosticsSource::X10a) {
                     append_cycling_run_contexts_json(j, trace_boot_s, trace_unix_s);
@@ -1682,20 +1720,22 @@ static void append_status_json(JsonOut& j, bool redact) {
             case logic::CheckupCheck::Defrost: {
                 num("count", ck.a);
                 num("paired_count", ck.e);
-                // The legacy whole-percent field cannot express a positive share below 1%.
                 num("share_pct", ck.c > 0 && ck.b == 0 ? -1 : ck.b);
                 num("defrost_s", ck.c);
                 num("run_s", ck.d);
-                outdoor_context(hr.defrost_outdoor);
+                append_status_outdoor_context(j, hr.defrost_outdoor);
                 const auto& start = defrost_start;
                 if (start.observed_us < 0) {
                     j += ",\"last_observed_start\":null";
                     break;
                 }
-                append_status_opt_uint(
-                    j, ",\"last_observed_start\":{\"unix_s\":", start.unix_s != 0, start.unix_s);
-                append_status_opt_quoted(
-                    j, ",\"route\":", start.route != logic::DefrostStartRoute::Unknown,
+                j += ",\"last_observed_start\":{\"unix_s\":";
+                if (start.unix_s)
+                    append_json_uint(j, start.unix_s);
+                else
+                    j += "null";
+                append_status_k_opt_qsv(
+                    j, "route", start.route != logic::DefrostStartRoute::Unknown,
                     start.route == logic::DefrostStartRoute::SpaceHeating ? "space_heating"
                                                                           : "dhw_route");
                 append_status_signed_tenths(j, "outdoor_c",
@@ -1705,12 +1745,12 @@ static void append_status_json(JsonOut& j, bool redact) {
                 break;
             }
             case logic::CheckupCheck::Pressure:
-                tenths("min_bar", ck.a);
-                tenths("current_bar", hr.pressure_current_tenths);
-                append_status_opt_uint(j, ",\"min_unix_s\":", hr.pressure_min_unix_s != 0,
-                                       hr.pressure_min_unix_s);
-                bfield(",\"confirmed_low\":", ck.b > 0);
-                bfield(",\"confirmed_critical\":", ck.c > 0);
+                append_status_tenths_field(j, "min_bar", ck.a);
+                append_status_tenths_field(j, "current_bar", hr.pressure_current_tenths);
+                append_status_k_opt_u32(j, "min_unix_s", hr.pressure_min_unix_s != 0,
+                                        hr.pressure_min_unix_s);
+                append_status_k_bool(j, "confirmed_low", ck.b > 0);
+                append_status_k_bool(j, "confirmed_critical", ck.c > 0);
                 break;
             case logic::CheckupCheck::Flow:
                 tenths("min_l_min", ck.a);
@@ -1743,6 +1783,7 @@ static void append_status_json(JsonOut& j, bool redact) {
                     }
                 }
                 j += "]";
+                append_limit_deficit_status(j, diag_effective);
                 break;
             }
             j += "}";
@@ -1750,13 +1791,7 @@ static void append_status_json(JsonOut& j, bool redact) {
         j += "]},";
     }
 
-    // A separate read-only service observation, deliberately OUTSIDE health{}: it never contributes
-    // to the eight diagnosis rows or their available/assessable/evaluated counts.  Before this
-    // boot has detected a profile AND the poll task has evaluated that profile's coverage there is
-    // no service source to describe, so omit the complete object instead of misreporting the
-    // tracker's default unsupported_profile state. Every number below is from one uninterrupted
-    // series of fresh same-sweep X10A values. There is no settling limit, completed-test state or
-    // refrigerant-charge judgement in this contract.
+    // Refrigerant-service observation sits OUTSIDE health{}, independent of the eight checks.
     append_status_refrigerant_service(j, c);
     if (c.diagnostics_enabled &&
         ((diag_effective == DiagnosticsSource::X10a && c.fp_valid) ||
@@ -1765,114 +1800,43 @@ static void append_status_json(JsonOut& j, bool redact) {
         append_status_working_figure_json(j, wf);
     }
 
-    // System health: heap headroom + why the device last booted, so both are visible from the LAN
-    // without a serial console (and without a broker — unlike the MQTT heartbeat). free_heap
-    // is the current free, min_free_heap the since-boot low-water mark (the leak indicator),
-    // max_alloc the largest CONTIGUOUS block (the true OOM ceiling on this heap-tight chip).
-    // reset_reason reuses the boot-time cached reason (diag_crash.cpp) mapped via
-    // logic/reset_reason.hpp; safe_mode is the latched boot-loop recovery flag (safe_mode.cpp —
-    // true once too many crash boots accumulated, so poll + MQTT were skipped). heap_restarts is
-    // how many heap-watchdog restarts this boot inherited (heap_guard.cpp): that restart
-    // is an esp_restart(), so reset_reason reads "sw" — the same value a config save produces — and
-    // without this field a board restarting itself every five minutes would be indistinguishable
-    // from one somebody kept saving settings on, which is exactly the unattributable reboot this
-    // block exists to prevent. 0 after a clean boot; a crash boot carries it. Small numbers + a
-    // short slug appended to the existing builder — no large contiguous allocation, and nothing
-    // here is a `+` chain.
-    //
-    // Beside them, what that headroom already COST while the board DID survive (legacy-380): cycles
-    // the two 1 s task loops produced nothing on. mqtt_skipped/poll_skipped are OOM-guard catches —
-    // a reading dropped, or (poll) never read at all; mqtt_quiesced is the publisher standing aside
-    // on purpose while an OTA TLS operation owns the heap (logic/ota_quiesce.hpp), the same
-    // gap with a stated cause. The three of them complete the sequence the two figures above start:
-    // min_free_heap says how close the board came, these say what it lost getting there, and
-    // heap_restarts says when it did not get there at all. Three atomic loads and three plain
-    // integers.
+    // System health: heap headroom + reset reason + stack watermarks + NTP state.
     {
         const MqttSkipStats skips = mqtt_skip_stats();
-        ufield("\"sys\":{\"free_heap\":", esp_get_free_heap_size());
-        ufield(",\"min_free_heap\":", esp_get_minimum_free_heap_size());
-        ufield(",\"max_alloc\":", heap_largest_internal_block());
-        ufield(",\"heap_restarts\":", heap_guard_restarts());
-        ufield(",\"mqtt_skipped\":", skips.skipped);
-        ufield(",\"mqtt_quiesced\":", skips.quiesced);
+        append_status_ufield(j, "\"sys\":{\"free_heap\":", esp_get_free_heap_size());
+        append_status_k_u32(j, "min_free_heap", esp_get_minimum_free_heap_size());
+        append_status_k_u32(j, "max_alloc", heap_largest_internal_block());
+        append_status_k_u32(j, "heap_restarts", heap_guard_restarts());
+        append_status_k_u32(j, "mqtt_skipped", skips.skipped);
+        append_status_k_u32(j, "mqtt_quiesced", skips.quiesced);
         ufield(",\"poll_skipped\":", hp_skipped_cycles());
-        qfield(",\"reset_reason\":", reset_reason_name(diag_crash_info().reason));
+        append_status_k_qcstr(j, "reset_reason", reset_reason_name(diag_crash_info().reason));
         if (config_stored_blob_unreadable()) j += ",\"config_unreadable\":true";
-        bfield(",\"safe_mode\":", safe_mode_active());
-        // WHY it is minimal, so the recovery banner can give advice that fits the cause: a
-        // crash loop points at the configuration (the RX/TX pins first), a heap give-up does
-        // not, and telling that reader to check their pins sends them to fix something that
-        // is already correct. null whenever safe_mode is false.
+        append_status_k_bool(j, "safe_mode", safe_mode_active());
         const char* cause = safe_mode_cause();
         append_status_opt_quoted(j, ",\"safe_mode_cause\":", cause != nullptr, cause ? cause : "");
-        // Owner-sampled boot minima remain available without MQTT/X10A or in safe mode.
-        // Append one field at a time; unsampled optional/retired tasks remain null.
-        j += ",\"stack_min_free_bytes\":{\"httpd\":";
-        append_stack_bytes(j, stack_watch_min_free_bytes(StackWatch::Httpd));
-        j += ",\"poll\":";
-        append_stack_bytes(j, stack_watch_min_free_bytes(StackWatch::Poll));
-        j += ",\"mqtt\":";
-        append_stack_bytes(j, stack_watch_min_free_bytes(StackWatch::Mqtt));
-        j += ",\"modbus\":";
-        append_stack_bytes(j, stack_watch_min_free_bytes(StackWatch::Modbus));
-        for (const StackWatchField& field : STACK_WATCH_EXTRA_FIELDS) {
-            j += ",\"";
-            j += field.name;
-            j += "\":";
-            append_stack_bytes(j, stack_watch_min_free_bytes(field.slot));
-        }
-        j += "}},\"ntp\":{\"server\":";
+        append_status_stack_fields(j);
     }
 
-    // NTP: its own top-level block (not folded into sys), mirroring syslog{} — it is a runtime-
-    // configurable network service like syslog/MQTT (POST /set_ntp -> NVS "ntp_server"), not a
-    // static board fact like the rest of sys{}. server is the CONFIGURED address
-    // (config().ntp_server, resolved from NVS/Kconfig at boot — sntp_time.cpp never changes it
-    // live, a server edit reboots), not necessarily who actually answered. synced/time are
-    // null/false until the first SNTP reply of this boot lands.
     {
         const TimeStatus ts = time_status();
         j += jstr_r(ts.server, redact);
-        bfield(",\"synced\":", ts.synced);
+        append_status_k_bool(j, "synced", ts.synced);
         append_status_rfc3339(j, ",\"time\":", ts.synced, ts.unix_time);
     }
 
-    // Explicit opt-in boundary for optional plant diagnostics and their external source collection.
-    // Kept separate from system/link health: X10A, HomeHub and the technical heartbeat remain
-    // active.
     bfield("},\"diagnostics\":{\"enabled\":", c.diagnostics_enabled);
-    qfield(",\"source\":", diagnostics_source_name(c.diagnostics_source));
-    qfield(",\"effective_source\":", diagnostics_source_name(diag_effective));
+    append_status_k_qcstr(j, "source", diagnostics_source_name(c.diagnostics_source));
+    append_status_k_qcstr(j, "effective_source", diagnostics_source_name(diag_effective));
     j += ",\"available_sources\":[";
     if (x10a_diag_avail) j += "\"x10a\"";
     if (x10a_diag_avail && modbus_diag_avail) j += ",";
     if (modbus_diag_avail) j += "\"modbus\"";
 
-    // Which OTA feed this device follows (logic/ota_channel.hpp; POST /set_ota). Reported HERE and
-    // not only on /ota/status because the Settings screen's ESP32 card renders the selector from
-    // /status like every other setting — reading a second endpoint on every poll just to colour one
-    // dropdown would be a second fetch to fail. `dev` is the same fact the running version already
-    // carries in its "-dev.N" suffix, but a device can be SET to a channel it is not running a
-    // build from (that is exactly the state between picking a channel and installing from it), so
-    // the setting is reported on its own rather than inferred from the version string.
-    qfield("]},\"ota\":{\"channel\":", ota_channel_name(c.ota_channel));
+    append_status_qcstr(j, "]},\"ota\":{\"channel\":", ota_channel_name(c.ota_channel));
     append_ota_brief_json(j);
+    append_status_qcstr(j, "},\"ui\":{\"lang\":", ui_lang_name(c.ui_lang));
 
-    // The web UI's manual language override (logic/ui_lang.hpp; POST /set_lang). "auto" (the
-    // default) means the browser keeps detecting the language on its own; a supported code forces
-    // one on every client. Reported here for the same reason as the channel: the ESP32 card's
-    // language selector renders from /status, and the browser applies a named language over its
-    // navigator.language guess.
-    qfield("},\"ui\":{\"lang\":", ui_lang_name(c.ui_lang));
-
-    // Current reset/fault plus optional stored-dump summary of unknown age; null on a clean boot.
-    // These distinct facts come from the boot-time CACHE (diag_crash.cpp) — never re-parsed from
-    // flash here: this builder answers a REQUEST, now up to once every 8 s per open dashboard, so
-    // keep the path cheap (no flash PARSE).
-    // `coredump` is the exception: it must reflect flash NOW, not at boot, or a dump erased via
-    // POST /coredump/clear leaves a banner with no download unless this is refreshed. Refreshing it
-    // costs one 4-byte flash read — the same read GET /coredump already does per request.
     {
         const CrashInfo crash     = diag_crash_info_live();
         const bool      has_crash = crash_is_notable(crash);
@@ -1880,119 +1844,7 @@ static void append_status_json(JsonOut& j, bool redact) {
         if (has_crash) j += build_crash_json(crash);
     }
 
-    // Auto-detection: proto/model derived from the X10A bus (hp_detect.cpp). The candidate set is
-    // recomputed cheaply from the stored fingerprint (no re-probe) via the pure logic/detect.hpp.
-    // Detection is fully automatic — the firmware applies the best-fit representative itself and
-    // the UI only DISPLAYS the outcome (the Model card); candidates[]/ambiguous are reported for
-    // diagnostics, not for a picker. There is no manual model selection anywhere in the UI.
-    {
-        {
-            const char proto_ch = static_cast<char>(c.proto);
-            qfield(",\"detect\":{\"proto\":", std::string_view(&proto_ch, 1));
-        }
-        ifield(",\"rx\":", c.rx_pin);
-        ifield(",\"tx\":", c.tx_pin);
-        bfield(",\"valid\":", c.fp_valid);
-        // TWO capacities, reported as separate fields and never merged. `capacity_kw` is the
-        // OUTDOOR unit's own report (page 0x00 offset 12), null whenever its variable-length
-        // descriptor is too short to carry offset 12. `capacity_kw_iu` is the INDOOR unit's rated
-        // code (0x60 offset 6) — the same 0.1 kW units, and what detection already falls back to
-        // for RANKING. They are NOT interchangeable: a 6 kW outdoor unit is routinely paired with
-        // an 8 kW indoor unit, so substituting one for the other under a single name would publish
-        // a figure for the wrong half of the plant. Reported side by side, the UI can say which
-        // unit a shown capacity came from. Successive += with bare literals (never one + chain) —
-        // see AGENTS.md → Memory, concurrency, and HTTP safety: the httpd task's stack is the tight
-        // one, and a chain holds every intermediate at once.
-        auto kw_field = [&j](const char* name, int tenths) {
-            append_status_tenths_field(j, name, tenths);
-        };
-        // All three unit FACTS are gated on fp_valid, like candidates[] already is. POST /detect
-        // clears the fingerprint to force a fresh pass, and until that pass lands there is nothing
-        // measured to report — emitting the previous unit's capacity/EEPROM through that window is
-        // exactly the "cached fingerprint presented as a live reading" docs/DESIGN.md §5.3 rules
-        // out, and it is the window in which a SWAPPED unit is most likely to be misreported.
-        kw_field("capacity_kw", c.fp_valid ? c.fp_kw_tenths : -1);
-        kw_field("capacity_kw_iu", c.fp_valid ? c.fp_iu_kw_tenths : -1);
-        qfield(",\"ou_eeprom\":", c.fp_valid ? std::string_view(c.fp_eeprom) : std::string_view{});
-        // Candidate ids + the DISTINCT model families among them. Detection is coarse — models that
-        // share a page_mask+capacity are register-identical on X10A — so the UI shows a single
-        // family only when all candidates agree; a mixed set is reported honestly as "not uniquely
-        // identifiable" rather than asserting the (arbitrary) best-fit's name.
-        int         total    = 0;
-        const char* fams[64] = {};
-        int         nfams    = 0;
-        // The profile actually read (best-fit representative, generic, Protocol S or a manual
-        // choice) and a running tally of whether the candidates agree with it — model{} below
-        // reports only what that agreement establishes (logic/detect_identity.hpp).
-        const def::ModelName*    wm = def::model_name(c.profile.c_str());
-        logic::IdentityAgreement agree;
-        j += ",\"candidates\":[";
-        if (c.fp_valid) {
-            if (c.proto == Protocol::S) {
-                if (c.fp_pages != 0) {
-                    total = 1;
-                    json_append_quoted(j, "protocol_s");
-                    fams[nfams++] = "Legacy / Protocol S";
-                }
-            } else {
-                Fingerprint fp{};
-                fp.page_mask = c.fp_pages;
-                fp.kw_tenths = c.fp_kw_tenths;
-                // Carried so this recomputed fingerprint stays a faithful copy of the one detection
-                // used — and since legacy-225 it is LOAD-BEARING here, not merely faithful:
-                // detect_candidates narrows by the I/U capacity when the O/U figure is absent, so
-                // omitting this field would make /status report a set the device never considered
-                // (the live unit: 8 candidates across 4 families instead of 5 across 3, which is
-                // the over-broad reading that put a wrong family into legacy-213).
-                fp.iu_kw_tenths       = c.fp_iu_kw_tenths;
-                int              nsig = 0;
-                const Signature* sigs = def::signatures(nsig);
-                const char*      out[64];
-                total           = detect_candidates(sigs, nsig, fp, out,
-                                                    static_cast<int>(sizeof(out) / sizeof(out[0])));
-                const int shown = total < 64 ? total : 64;
-                for (int i = 0; i < shown; i++) {
-                    if (i) j += ",";
-                    json_append_quoted(j, out[i]);
-                    const def::ModelName* mn = def::model_name(out[i]);
-                    logic::identity_agree(agree, wm ? wm->family : nullptr,
-                                          wm ? wm->marketing : nullptr, mn ? mn->family : nullptr,
-                                          mn ? mn->marketing : nullptr);
-                    const char* fam  = mn ? mn->family : "Altherma";
-                    bool        seen = false;
-                    for (int f = 0; f < nfams; ++f) {
-                        if (std::strcmp(fams[f], fam) == 0) {
-                            seen = true;
-                            break;
-                        }
-                    }
-                    if (!seen && nfams < 64) fams[nfams++] = fam;
-                }
-            }
-        }
-        j += "],\"families\":[";
-        for (int f = 0; f < nfams; ++f) {
-            if (f) j += ",";
-            json_append_quoted(j, fams[f]);
-        }
-        bfield("],\"ambiguous\":", total > 1);
-        // Identity as far as the candidate set establishes it — not the tie-break's guess. The
-        // profile actually read stays in the top-level `profile.id`.
-        const logic::EstablishedIdentity who =
-            logic::established_identity(wm ? wm->name : nullptr, wm ? wm->family : nullptr,
-                                        wm ? wm->marketing : nullptr, agree, total);
-        if (who.any()) {
-            append_status_opt_quoted(j, ",\"model\":{\"name\":", who.name != nullptr,
-                                     who.name ? who.name : "");
-            append_status_opt_quoted(j, ",\"family\":", who.family != nullptr,
-                                     who.family ? who.family : "");
-            append_status_opt_quoted(j, ",\"marketing\":", who.marketing != nullptr,
-                                     who.marketing ? who.marketing : "");
-            j += "}}}";
-        } else {
-            j += ",\"model\":null}}";
-        }
-    }
+    append_status_detect(j, c);
 }
 
 esp_err_t http_send_status_json(httpd_req_t* req, std::string_view prefix, std::string_view suffix,
@@ -2044,11 +1896,11 @@ static esp_err_t h_status(httpd_req_t* req) {
 }
 
 struct ValuesSnapshot {
-    std::vector<CachedValue> x10a;
-    std::vector<uint8_t> x10a_label_ambiguous;
+    std::vector<CachedValue>               x10a;
+    std::vector<uint8_t>                   x10a_label_ambiguous;
     std::unique_ptr<logic::DwellReading[]> x10a_dwell;
-    std::vector<CachedValue> modbus;
-    bool modbus_live = false;
+    std::vector<CachedValue>               modbus;
+    bool                                   modbus_live = false;
 };
 
 // Copy every source before sending the first response byte. Besides giving the two wire surfaces
@@ -2095,7 +1947,7 @@ __attribute__((noinline)) static ValuesSnapshot take_values_snapshot() {
     if (mb_status().connected) {
         const size_t modbus_cap = mb_values_capacity();
         snapshot.modbus.resize(modbus_cap ? modbus_cap : 1);
-        bool live = false;
+        bool         live = false;
         const size_t n = mb_values_snapshot(snapshot.modbus.data(), snapshot.modbus.size(), live);
         snapshot.modbus.resize(n);
         snapshot.modbus_live = live;
@@ -2106,11 +1958,10 @@ __attribute__((noinline)) static ValuesSnapshot take_values_snapshot() {
 
 // Every number emitted by /values is non-negative. Format it into a fixed stack buffer so row
 // rendering remains allocation-free after the first HTTP chunk has been sent.
-template <typename JsonOut>
-static void append_json_uint(JsonOut& out, uint64_t value) {
-    char digits[20];  // UINT64_MAX has exactly 20 decimal digits
+template <typename JsonOut> static void append_json_uint(JsonOut& out, uint64_t value) {
+    char  digits[20]; // UINT64_MAX has exactly 20 decimal digits
     char* begin = digits + sizeof(digits);
-    char* p = begin;
+    char* p     = begin;
     do {
         *--p = static_cast<char>('0' + (value % 10));
         value /= 10;
@@ -2124,11 +1975,11 @@ static void append_json_uint(JsonOut& out, uint64_t value) {
 //
 // `reg` is the X10A register PAGE the row was decoded from, and it is what makes the browser's
 // held-over rule STRUCTURAL: logic/ou_stale.hpp's ou_page_holds_over() keys on the page (0x20/0x21
-// stop being refreshed while the compressor rests), and www/js/schematic.js must apply the same rule to the
-// rows it shows. Matching those rows by LABEL instead would be a second, drifting copy of the rule —
-// the catalog spells them ~50 different ways across the 43 profiles ("Outdoor air temp.",
-// "R1T-Outdoor air temp.", "Outdoor Air Temp (R1T)", …), so a pattern list would silently stop
-// covering a row the C++ test still gates.
+// stop being refreshed while the compressor rests), and www/js/schematic.js must apply the same
+// rule to the rows it shows. Matching those rows by LABEL instead would be a second, drifting copy
+// of the rule — the catalog spells them ~50 different ways across the 43 profiles ("Outdoor air
+// temp.", "R1T-Outdoor air temp.", "Outdoor Air Temp (R1T)", …), so a pattern list would silently
+// stop covering a row the C++ test still gates.
 template <typename JsonOut>
 static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
                                 const std::vector<uint8_t>&                   ambiguous,
@@ -2139,21 +1990,21 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
     // concurrency, and HTTP safety; the v1.0.12 stack overflow).
     for (size_t i = 0; i < v.size(); i++) {
         if (i) j += ",";
-        append_status_opt_quoted(j, "{\"label\":", true, v[i].label);
-        append_status_opt_quoted(j, ",\"value\":", !v[i].value.empty(), v[i].value);
-        append_status_opt_quoted(j, ",\"unit\":", true, v[i].unit);
+        append_status_qfield(j, "{\"label\":", v[i].label);
+        append_status_k_opt_qsv(j, "value", !v[i].value.empty(), v[i].value);
+        append_status_k_qsv(j, "unit", v[i].unit);
         j += ",\"reg\":";
         append_json_uint(j, v[i].reg);
-        // A small audited set of catalog labels occurs on more than one register page. They are not duplicate
-        // measurements: for example, both the outdoor controller and the hydronic controller carry
-        // their own Error Code. Sending only one would hide a real fault; sending both under the
-        // same visible name made the dashboard look duplicated and also gave both accordions the
-        // same browser key. Reuse discovery.hpp's mechanically audited ambiguity ledger and the
-        // MQTT payload's existing page namespace, rather than maintaining another label list here.
-        // The marker is sparse (only ambiguous rows carry it), so ordinary /values frames do not
-        // pay a group-name payload cost for every reading.
+        // A small audited set of catalog labels occurs on more than one register page. They are not
+        // duplicate measurements: for example, both the outdoor controller and the hydronic
+        // controller carry their own Error Code. Sending only one would hide a real fault; sending
+        // both under the same visible name made the dashboard look duplicated and also gave both
+        // accordions the same browser key. Reuse discovery.hpp's mechanically audited ambiguity
+        // ledger and the MQTT payload's existing page namespace, rather than maintaining another
+        // label list here. The marker is sparse (only ambiguous rows carry it), so ordinary /values
+        // frames do not pay a group-name payload cost for every reading.
         if (i < ambiguous.size() && ambiguous[i]) {
-            append_status_opt_quoted(j, ",\"x10a_group\":", true, group_for_page(v[i].reg));
+            append_status_k_qsv(j, "x10a_group", group_for_page(v[i].reg));
         }
         // Keep the value itself at the firmware-wide numeric 0/1 boundary. The structural marker
         // is intentionally emitted only for binary rows: it lets the browser render ON/OFF without
@@ -2166,7 +2017,7 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
             // Emit only the four catalog identities with documented non-boolean semantics; all
             // ordinary flags retain the compact payload and the familiar ON/OFF presentation.
             if (const char* sid = logic::binary_semantic_for(v[i].reg, v[i].off, v[i].conv))
-                append_status_opt_quoted(j, ",\"binary_semantic\":", true, sid);
+                append_status_k_qcstr(j, "binary_semantic", sid);
         }
         // The DEVICE's own answer to "is this reading still current?" — logic/ou_stale.hpp applied
         // on the poll task (legacy-209 defect 5), emitted only when true so the many live rows cost
@@ -2181,8 +2032,9 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
         if (v[i].held_unknown) j += ",\"held_unknown\":true";
         // HOW LONG THIS STATE HAS STOOD (logic/state_dwell.hpp). Emitted only for the switched rows
         // the table tracks, so the ~65 measurement rows cost no bytes — the same rule `binary`,
-        // `held` and `concept` already follow. "OFF" answers what a flag is; for a flag that is most
-        // of the question, and for a temperature "time since the last change" is the poll period.
+        // `held` and `concept` already follow. "OFF" answers what a flag is; for a flag that is
+        // most of the question, and for a temperature "time since the last change" is the poll
+        // period.
         //
         // THREE fields rather than one, because the number alone is not the claim:
         //   dwell_s        seconds the current state has stood, as far as this board could tell
@@ -2194,9 +2046,9 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
         //
         // GATED ON THE ROW STATING A VALUE AT ALL, which is not the same question as `known` below.
         // The slot survives a row the sweep could not read — that is the point of it, it books the
-        // seconds as blind — but this row is then published with `"value":null`, and an age beside a
-        // value that is not there describes nothing. The browser renders such a row as "—", so the
-        // pair reads "— for 3 h 20 min": an age for a reading the device just refused to state,
+        // seconds as blind — but this row is then published with `"value":null`, and an age beside
+        // a value that is not there describes nothing. The browser renders such a row as "—", so
+        // the pair reads "— for 3 h 20 min": an age for a reading the device just refused to state,
         // which is ou_stale.hpp's inspector defect (a blanked pill restated one line below itself)
         // arriving in a new place. No value, no age — and the firmware decides that, so a consumer
         // that is not the browser cannot reach a different answer.
@@ -2210,31 +2062,30 @@ static void append_values_array(JsonOut& j, const std::vector<CachedValue>& v,
                 j += ",\"dwell_s\":";
                 append_json_uint(j, dw.since_s);
                 if (!dw.exact) j += ",\"dwell_min\":true";
-                if (dw.blind_s) append_status_opt_uint(j, ",\"dwell_blind_s\":", true, dw.blind_s);
+                if (dw.blind_s) append_status_k_u32(j, "dwell_blind_s", dw.blind_s);
             }
         }
         // The row's CONCEPT — the structural id logic/homehub_map.hpp pairs the two independent
         // sources on (logic/history.hpp's trend vocabulary, resolved through the same
-        // trend_row_matches() the rings use). It is what lets the browser put a Modbus reading beside
-        // this one, and stand in for it when the X10A bus is silent, WITHOUT matching on the label —
-        // which would be both incomplete and wrong (the catalog spells one quantity many ways and
-        // reuses tags across quantities). Emitted only where a concept exists, so the many unpaired
-        // rows cost no bytes.
-        // `conv` is part of the key because the STATE pairings need it: six flags share the single
-        // byte 0x60/12 and differ only in which bit their converter masks, so without it the diverter
-        // and the circulation pump are one row.
+        // trend_row_matches() the rings use). It is what lets the browser put a Modbus reading
+        // beside this one, and stand in for it when the X10A bus is silent, WITHOUT matching on the
+        // label — which would be both incomplete and wrong (the catalog spells one quantity many
+        // ways and reuses tags across quantities). Emitted only where a concept exists, so the many
+        // unpaired rows cost no bytes. `conv` is part of the key because the STATE pairings need
+        // it: six flags share the single byte 0x60/12 and differ only in which bit their converter
+        // masks, so without it the diverter and the circulation pump are one row.
         if (const char* cid = logic::x10a_concept_for(v[i].reg, v[i].off, v[i].unit, v[i].conv))
-            append_status_opt_quoted(j, ",\"concept\":", true, cid);
+            append_status_k_qcstr(j, "concept", cid);
         j += "}";
     }
     j += "]";
 }
 
-// The HomeHub rows, from the OTHER stack's cache (hp_modbus.cpp). A separate array rather than mixed
-// into the one above, because they are a separate source with its own liveness: merging them would
-// make "is this reading current?" a per-row question the consumer cannot answer. Each row carries the
-// concept it pairs on, or none when the HomeHub has no X10A counterpart for it (the real power
-// measurement, the Smart-Grid mode) — those are simply Modbus-only readings.
+// The HomeHub rows, from the OTHER stack's cache (hp_modbus.cpp). A separate array rather than
+// mixed into the one above, because they are a separate source with its own liveness: merging them
+// would make "is this reading current?" a per-row question the consumer cannot answer. Each row
+// carries the concept it pairs on, or none when the HomeHub has no X10A counterpart for it (the
+// real power measurement, the Smart-Grid mode) — those are simply Modbus-only readings.
 template <typename JsonOut>
 static void append_modbus_values_array(JsonOut& j, const std::vector<CachedValue>& v) {
     j += "[";
@@ -2286,17 +2137,17 @@ static void append_modbus_values_array(JsonOut& j, const std::vector<CachedValue
 }
 
 // The two sources ride ONE response but stay two arrays, mirroring the two stacks behind them:
-// `values` is X10A, `modbus` is the HomeHub. `modbus` is emitted only for a snapshot proven live, so
-// a device without one sees exactly the payload it saw before this feature existed. The one shared
-// serializer keeps GET /values and MCP structuredContent byte-for-byte equivalent.
+// `values` is X10A, `modbus` is the HomeHub. `modbus` is emitted only for a snapshot proven live,
+// so a device without one sees exactly the payload it saw before this feature existed. The one
+// shared serializer keeps GET /values and MCP structuredContent byte-for-byte equivalent.
 template <typename JsonOut>
 static void append_values_json(JsonOut& j, const ValuesSnapshot& snapshot) {
     j += "{\"values\":";
     append_values_array(j, snapshot.x10a, snapshot.x10a_label_ambiguous, snapshot.x10a_dwell);
     // Emitted only while the link is CONNECTED, not merely enabled. That is a payload invariant
-    // worth having: if the `modbus` array is present, every row in it was read this cycle. Gating on
-    // `enabled` alone served the last good cache after the link dropped, and a consumer has no way
-    // to tell — the rows look identical. The browser is not the only consumer, so the guarantee
+    // worth having: if the `modbus` array is present, every row in it was read this cycle. Gating
+    // on `enabled` alone served the last good cache after the link dropped, and a consumer has no
+    // way to tell — the rows look identical. The browser is not the only consumer, so the guarantee
     // belongs here rather than in a check each client has to remember to make.
     //
     // mb_values_snapshot() tied the cache copy and the link generations into `modbus_live` before
@@ -2312,7 +2163,8 @@ static void append_values_json(JsonOut& j, const ValuesSnapshot& snapshot) {
 // /values is the UI's largest model-dependent response. Building the complete body in one string
 // made its contiguous allocation grow beyond the 15-16 KB block a healthy target commonly has.
 // MCP get_hp_values used to repeat that defect around a JSON-RPC envelope. Both now stage their
-// snapshots before the first byte and stream the same representation through this strict 1 KiB sink.
+// snapshots before the first byte and stream the same representation through this strict 1 KiB
+// sink.
 esp_err_t http_send_values_json(httpd_req_t* req, std::string_view prefix,
                                 std::string_view suffix) {
     // Leave the sole HTTP worker available for OTA progress.
@@ -2330,9 +2182,7 @@ esp_err_t http_send_values_json(httpd_req_t* req, std::string_view prefix,
                : ESP_FAIL;
 }
 
-static esp_err_t h_values(httpd_req_t* req) {
-    return http_send_values_json(req);
-}
+static esp_err_t h_values(httpd_req_t* req) { return http_send_values_json(req); }
 
 static bool models_active_requested(httpd_req_t* req) {
     const size_t n = httpd_req_get_url_query_len(req);
@@ -2353,9 +2203,10 @@ static esp_err_t h_active_model_values(httpd_req_t* req) {
     // The static /models catalog remains cheap and reachable, but ?active=1 snapshots Config and
     // builds a model-sized response. Do not admit that allocation after OTA TLS headroom passed.
     if (ota_download_active()) return network_tls_busy(req);
-    const Config c = config(); // allocate/snapshot before response headers; handle_all maps OOM to 503
-    bool fallback = false;
-    const def::Profile* profile = probe_catalog_profile(def::profiles, c.profile, fallback);
+    const Config c =
+        config(); // allocate/snapshot before response headers; handle_all maps OOM to 503
+    bool                fallback = false;
+    const def::Profile* profile  = probe_catalog_profile(def::profiles, c.profile, fallback);
 
     HttpJsonChunks j(HttpChunkEmitter{req});
     httpd_resp_set_type(req, "application/json");
@@ -2363,9 +2214,9 @@ static esp_err_t h_active_model_values(httpd_req_t* req) {
     // same. A cached unresolved response would leave the expert picker empty after the device has
     // newer rows, so this live, installation-specific catalog must never be reused.
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    append_status_opt_quoted(j, "{\"profile\":", true, c.profile);
-    append_status_opt_quoted(j, ",\"definition\":", true,
-                             profile ? std::string_view(profile->id) : std::string_view{});
+    append_status_qfield(j, "{\"profile\":", c.profile);
+    append_status_qfield(
+        j, ",\"definition\":", profile ? std::string_view(profile->id) : std::string_view{});
     j += fallback ? ",\"fallback\":true,\"values\":[" : ",\"fallback\":false,\"values\":[";
     if (profile) {
         const auto view  = def::resolved(*profile);
@@ -2375,10 +2226,10 @@ static esp_err_t h_active_model_values(httpd_req_t* req) {
             if (!probe_catalog_row(row)) continue;
             if (comma) j += ',';
             comma = true;
-            append_status_opt_uint(j, "{\"reg\":", true, row.reg);
-            append_status_opt_uint(j, ",\"offset\":", true, row.offset);
-            append_status_opt_uint(j, ",\"conv\":", true, static_cast<uint64_t>(row.conv));
-            append_status_opt_uint(j, ",\"size\":", true, row.size);
+            append_status_ufield(j, "{\"reg\":", row.reg);
+            append_status_k_u32(j, "offset", row.offset);
+            append_status_k_u32(j, "conv", static_cast<uint32_t>(row.conv));
+            append_status_k_u32(j, "size", row.size);
             j += ",\"label\":";
             json_append_quoted(j, row.label);
             j += '}';
@@ -2437,6 +2288,28 @@ static HttpdRouteScratch s_httpd_route_scratch;
     return http_send_json(req, body);
 }
 
+template <typename JsonOut>
+[[gnu::noinline]] static void
+append_history_header(JsonOut& j, const char* id_str, const char* source_str,
+                      std::string_view epoch, const char* boot_id, const char* lbl,
+                      const char* unit_str, bool has_t0, int64_t t0, int64_t b0) {
+    append_status_qcstr(j, "{\"id\":", id_str);
+    append_status_k_qcstr(j, "source", source_str);
+    j += ",\"epoch\":";
+    j += epoch;
+    append_status_k_qcstr(j, "boot_id", boot_id);
+    j += ",\"label\":";
+    json_append_quoted(j, lbl);
+    j += ",\"dt\":";
+    static_assert(logic::HISTORY_DT_S == 300);
+    j += "300,\"unit\":";
+    json_append_quoted(j, unit_str);
+    if (has_t0) append_status_ifield(j, ",\"t0\":", t0);
+    if (b0 != logic::HISTORY_NO_BUCKET)
+        append_status_ifield(j, b0 < 0 ? ",\"boot_b0\":" : ",\"b0\":", b0);
+    j += ",\"v\":[";
+}
+
 [[gnu::noinline]] static void copy_bounded_str(char* dst, size_t max, const char* src) noexcept {
     if (!dst || !max) return;
     if (!src) {
@@ -2475,20 +2348,20 @@ static esp_err_t h_history(httpd_req_t* req) {
     if (def_) {
         while (t < logic::TREND_COUNT && &logic::TRENDS[t] != def_) t++;
     }
-    const int  mb_t            = modbus ? logic::homehub_history_index(id) : -1;
-    const bool native_modbus   = modbus && mb_active_profile() == ModbusProfile::Altherma4;
-    const uint16_t mb_offset = modbus && mb_t >= 0 ? logic::HOMEHUB_HISTORIES[mb_t].offset : 0;
+    const int      mb_t          = modbus ? logic::homehub_history_index(id) : -1;
+    const bool     native_modbus = modbus && mb_active_profile() == ModbusProfile::Altherma4;
+    const uint16_t mb_offset     = modbus && mb_t >= 0 ? logic::HOMEHUB_HISTORIES[mb_t].offset : 0;
     const def::HomeHubReg* mb_reg =
         modbus && mb_t >= 0
             ? (native_modbus ? def::altherma4_find(mb_offset) : def::homehub_find(mb_offset))
             : nullptr;
-    const int  env_t           = env3_source ? env3_history_index(id) : -1;
-    bool       env3_configured = false;
-    char       lbl[80] = {0}, unit[8] = {0};
-    {
+    const int env_t           = env3_source ? env3_history_index(id) : -1;
+    bool      env3_configured = false;
+    if (env3_source) {
         const Config active_config = config();
         env3_configured = active_config.env3_enabled && env3_board_supported(active_config);
-    } // Release the configuration snapshot before constructing the streamed history response.
+    }
+    char       lbl[80] = {0}, unit[8] = {0};
     const bool x10a_unknown = !modbus && !env3_source && (!def_ || t >= logic::TREND_COUNT);
     const bool missing_modbus_profile =
         modbus && mb_t >= 0 && (!mb_reg || !def::homehub_has_quiet_activity(*mb_reg));
@@ -2501,9 +2374,9 @@ static esp_err_t h_history(httpd_req_t* req) {
     // Shared httpd-task-only scratch rather than stack: this handler runs on the httpd task, whose
     // stack overflowed in v1.0.12, and 576 + 580 bytes of locals is not worth the risk. Safe
     // because esp_http_server dispatches requests one at a time on that single task.
-    auto(&samples)[logic::HISTORY_SAMPLES]             = s_httpd_route_scratch.history.samples;
-    auto(&runs)[logic::HISTORY_MAX_RUNS][2]            = s_httpd_route_scratch.history.runs;
-    uint32_t                    history_snapshot_epoch = 0;
+    auto(&samples)[logic::HISTORY_SAMPLES]  = s_httpd_route_scratch.history.samples;
+    auto(&runs)[logic::HISTORY_MAX_RUNS][2] = s_httpd_route_scratch.history.runs;
+    uint32_t history_snapshot_epoch         = 0;
     // The newest-sample age and sample zero's bucket come back from the SAME critical section as
     // the samples (HIST-01/e). Asked for afterwards, each took the lock again, and a bucket commit
     // between the copy and the question shifted sample zero by one bucket under the old t0/b0.
@@ -2533,34 +2406,8 @@ static esp_err_t h_history(httpd_req_t* req) {
         history_unit(t, unit, sizeof(unit));
     }
 
-    std::string j = "{\"id\":\"";
-    j += modbus        ? logic::HOMEHUB_HISTORIES[mb_t].trend_id
-         : env3_source ? ENV3_HISTORIES[env_t].id
-                       : def_->id;
-    const bool mqtt_source =
-        !modbus && !env3_source && def_->kind == logic::TrendKind::CirculationState;
-    j += "\",\"source\":\"";
-    j += modbus        ? "modbus"
-         : env3_source ? "env3"
-         : mqtt_source ? "mqtt"
-                       : "x10a";
-    // Bind the body to the lifetime captured with its samples, not a successor observed while
-    // serializing it. The per-boot token also distinguishes equal epochs on different boots.
-    j += "\",\"epoch\":";
-    j += std::to_string(history_snapshot_epoch);
-    char boot_id[17];
-    http_boot_id(boot_id);
-    j += ",\"boot_id\":\"";
-    j += boot_id;
-    j += "\",\"label\":";
-    json_append_quoted(j, lbl);
-    j += ",\"dt\":";
-    static_assert(logic::HISTORY_DT_S == 300);
-    // The ROW's unit, never a hardcoded "°C": the trends mix °C, bar and unitless rows, and the
-    // browser prints this string straight into the range readout and the crosshair. A bar row
-    // labelled °C is exactly the legacy-35–legacy-39 shape.
-    j += "300,\"unit\":";
-    json_append_quoted(j, unit_str);
+    int64_t t0     = INT64_MIN;
+    bool    has_t0 = false;
     if (n && history_meta.newest_commit_us != logic::HISTORY_NO_COMMIT_US) {
         int64_t unix_s;
         int32_t wall_ms;
@@ -2570,19 +2417,12 @@ static esp_err_t h_history(httpd_req_t* req) {
                                                         history_meta.newest_commit_us, newest)) {
             const auto oldest = logic::history_t0(newest, n, logic::HISTORY_DT_S);
             if (oldest != INT64_MIN) {
-                j += ",\"t0\":";
-                append_json_int(j, oldest);
+                t0     = oldest;
+                has_t0 = true;
             }
         }
     }
     const int64_t b0 = history_meta.oldest_bucket;
-    if (b0 != logic::HISTORY_NO_BUCKET) {
-        // Exact source alignment even before SNTP: all recorders derive this monotonic bucket from
-        // the same esp_timer clock, so a Modbus line cannot slide onto the neighbouring X10A sample.
-        j += b0 < 0 ? ",\"boot_b0\":" : ",\"b0\":";
-        append_json_int(j, b0);
-    }
-    j += ",\"v\":[";
     // Labels and raster metadata use separate bounded getters. If a reset intervened, refuse the
     // assembled header before any chunk is sent rather than mixing predecessor samples with it.
     // Epoch 0 means no snapshot identity at all (no history mutex, or its lock was not obtained);
@@ -2595,11 +2435,24 @@ static esp_err_t h_history(httpd_req_t* req) {
         return send_status_json_err(req, "503 Service Unavailable",
                                     "{\"ok\":false,\"error\":\"history changed; retry\"}");
     }
-    HttpJsonChunks chunks(HttpChunkEmitter{req});
+    const char* id_str = modbus        ? logic::HOMEHUB_HISTORIES[mb_t].trend_id
+                         : env3_source ? ENV3_HISTORIES[env_t].id
+                                       : def_->id;
+    const bool  mqtt_source =
+        !modbus && !env3_source && def_->kind == logic::TrendKind::CirculationState;
+    const char* source_str = modbus        ? "modbus"
+                             : env3_source ? "env3"
+                             : mqtt_source ? "mqtt"
+                                           : "x10a";
+    char        boot_id[17];
+    http_boot_id(boot_id);
+    const std::string epoch_str = std::to_string(history_snapshot_epoch);
+    HttpJsonChunks    chunks(HttpChunkEmitter{req});
     httpd_resp_set_type(req, "application/json");
     return finish_bounded_stream(chunks,
                                  [&](auto& out) {
-                                     out += j;
+                                     append_history_header(out, id_str, source_str, epoch_str,
+                                                           boot_id, lbl, unit_str, has_t0, t0, b0);
                                      for (size_t i = 0; i < n; i++) {
                                          if (i) out += ",";
                                          // Samples are bounded signed tenths. Format without
@@ -2703,35 +2556,35 @@ static esp_err_t h_coredump(httpd_req_t* req) {
         return httpd_resp_sendstr(req, "No reportable coredump found");
     }
 
-    size_t address = 0;
-    size_t size = 0;
-    esp_err_t err = esp_core_dump_image_get(&address, &size);
+    size_t    address = 0;
+    size_t    size    = 0;
+    esp_err_t err     = esp_core_dump_image_get(&address, &size);
     if (err == ESP_ERR_NOT_FOUND) {
         httpd_resp_set_status(req, "404 Not Found");
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_sendstr(req, "No coredump found");
     } else if (err != ESP_OK) {
-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to retrieve coredump metadata");
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Failed to retrieve coredump metadata");
     }
 
     const esp_partition_t* pt = esp_partition_find_first(
-        ESP_PARTITION_TYPE_DATA,
-        ESP_PARTITION_SUBTYPE_DATA_COREDUMP,
-        nullptr
-    );
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_COREDUMP, nullptr);
     if (!pt) {
-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Coredump partition not found");
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Coredump partition not found");
     }
 
     httpd_resp_set_type(req, "application/octet-stream");
     httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"coredump.bin\"");
 
-    char chunk[512];
+    char   chunk[512];
     size_t offset = 0;
     while (offset < size) {
         size_t to_read = (size - offset > sizeof(chunk)) ? sizeof(chunk) : (size - offset);
         if (esp_partition_read(pt, offset, chunk, to_read) != ESP_OK) {
-            // Abort chunked transfer by sending end-of-chunks with error status (though HTTP protocol allows just closing connection)
+            // Abort chunked transfer by sending end-of-chunks with error status (though HTTP
+            // protocol allows just closing connection)
             httpd_resp_send_chunk(req, nullptr, 0);
             return ESP_FAIL;
         }
@@ -2754,16 +2607,16 @@ static esp_err_t h_coredump_clear(httpd_req_t* req) {
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to erase coredump");
 }
 
-// POST /crash/dismiss — acknowledge + DELETE this boot's crash report: erase the core-dump image and
-// mark the cached CrashInfo dismissed (diag_crash_dismiss()), so /status.last_crash goes null, the
-// retained MQTT crash topic clears on the next heartbeat tick, and the UI banner is gone for good
-// rather than for one page view.
+// POST /crash/dismiss — acknowledge + DELETE this boot's crash report: erase the core-dump image
+// and mark the cached CrashInfo dismissed (diag_crash_dismiss()), so /status.last_crash goes null,
+// the retained MQTT crash topic clears on the next heartbeat tick, and the UI banner is gone for
+// good rather than for one page view.
 //
 // Separate from POST /coredump/clear rather than folded into it, because they answer different
-// questions: clearing frees the flash slot for the NEXT dump and deliberately leaves the fault reset
-// on record, while this says the crash itself has been dealt with. A fault reset carries no dump at
-// all in the common case (a stack overflow overruns the dump too), and there /coredump/clear changes
-// nothing the banner keys on.
+// questions: clearing frees the flash slot for the NEXT dump and deliberately leaves the fault
+// reset on record, while this says the crash itself has been dealt with. A fault reset carries no
+// dump at all in the common case (a stack overflow overruns the dump too), and there
+// /coredump/clear changes nothing the banner keys on.
 //
 // POST, unlike the GET it sits beside: this destroys the one piece of evidence a bug report needs
 // (docs/REPORTING.md), so it must not be reachable by a link, a prefetch or a crawler.
@@ -2833,8 +2686,6 @@ void http_register_status(httpd_handle_t s, HttpSurface surface) {
 // Captive-portal / SPA catch-all — registered LAST (after every specific route) so it only handles
 // unmatched GETs: a 302 to the portal in AP mode, the web UI in STA mode (see h_captive). This is
 // what makes an OS connectivity probe (routed here by captive_dns.cpp) open the setup portal.
-void http_register_captive(httpd_handle_t s) {
-    http_register(s, "/*", HTTP_GET, h_captive);
-}
+void http_register_captive(httpd_handle_t s) { http_register(s, "/*", HTTP_GET, h_captive); }
 
 } // namespace daik

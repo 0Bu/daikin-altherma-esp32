@@ -42,7 +42,7 @@ tasks and transport.
 | Local accessory | `env3.cpp` | `env3.hpp`, `outdoor_evidence.hpp` |
 | MQTT publishing and circulation input | `mqtt_ha.cpp`, `mqtt_retirement_store.cpp` | `ha_device.hpp`, `discovery.hpp`, `x10a_snapshot.hpp`, `mqtt_group.hpp`, `circulation_source.hpp` |
 | Plant checkup | `checkup.cpp` | `checkup.hpp`, `checkup_persist.hpp`, `fault_trace.hpp`, `fault_persist.hpp`, `dhw_loss_persist.hpp`, `cycling_persist.hpp`, `cycling_run_persist.hpp`, `instrument.hpp` |
-| Observation stores | `stop_observation_store.cpp`, `hydronic_observation_store.cpp`, `heater_context_store.cpp` | `hydronic_hourly.hpp`, `hydronic_input.hpp`, `hydronic_observation.hpp`, `heater_context*.hpp`, `heater_independent_hour.hpp`, `heater_context_payload.hpp`, `json_output.hpp` |
+| Observation stores | `stop_observation_store.cpp`, `hydronic_observation_store.cpp`, `heater_context_store.cpp`, `limit_deficit_store.cpp` | `hydronic_hourly.hpp`, `hydronic_input.hpp`, `hydronic_observation.hpp`, `heater_context*.hpp`, `heater_independent_hour.hpp`, `heater_context_payload.hpp`, `limit_deficit*.hpp`, `json_output.hpp` |
 | History and duration evidence | `history.cpp`, `state_dwell.cpp` | `history.hpp`, `history_persist.hpp`, `state_dwell.hpp` |
 | HTTP and MCP | `http_server.cpp`, `http_common.cpp`, `http_status.cpp`, `http_config.cpp`, `http_ota.cpp`, `mcp_server.cpp` | `http_surface.hpp`, `http_request.hpp`, `mcp.hpp`, `redact.hpp` |
 | OTA and absolute download deadlines | `ota_update.cpp`, `http_deadline.cpp`, `http_client_diag.cpp` | `ota_manifest.hpp`, `ota_headroom.hpp`, `ota_quiesce.hpp`, `ota_transport.hpp`, `ota_upload.hpp`, `health_gate.hpp` |
@@ -345,6 +345,12 @@ commit, replay and hour expiry without reading flash on report paths:
   sector ahead of `s_scan.next` (`first >= s_scan.next`), and a 12-record shutdown drain. HTTP
   `/status` emits `confirmed:false` in Modbus mode; MQTT publishes non-retained `<base>/heater/{buh,bsh}`
   every 10 s.
+- **Limit & deficit context (`limit_deficit_store.cpp`, `kLimitDeficitSource`)**: Independent X10A
+  owner for 9 observed limiter flags and settled pre-BUH LWT target deficit (`<= 2,800` B static
+  RAM, 24-cell metadata, 2-slot hot pool, zero dynamic allocation). Persists 174-byte UTC-hour
+  records and 32-byte retirement fences in the shared `Checkup` envelope; HTTP `/status`
+  (`retries.limit_deficit`) emits `confirmed:false` with nulls in Modbus mode, and MQTT publishes
+  non-retained `<base>/retries/limits` every 10 s.
 
 <a id="push-vs-poll-why-the-engine-polls"></a>
 <a id="the-browser-polls-too-and-that-is-a-decision-not-an-omission"></a>

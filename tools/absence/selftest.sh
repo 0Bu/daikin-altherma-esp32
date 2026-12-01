@@ -210,7 +210,7 @@ s = open(p).read()
 seed = re.sub(r"        if \(!circulation\.configured\) \{\n"
               r"            if \(tr\.label\[0\] \|\| tr\.unit\[0\]\) s_persist_dirty = true;\n"
               r"            tr\.label\[0\] = '\\0';\n"
-              r"            tr\.unit\[0\] = '\\0';\n"
+              r"            tr\.unit\[0\] += '\\0';\n"
               r"            continue;\n"
               r"        \}\n", "", s, count=1)
 assert seed != s, "seed 2 did not apply — the guard moved"
@@ -450,8 +450,8 @@ python3 - "$TMP/main/http_status.cpp" <<'PY3'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-seed = s.replace("    return http_send_values_json(req);",
-                 "    return ESP_FAIL;", 1)
+seed = s.replace("return http_send_values_json(req);",
+                 "return ESP_FAIL;", 1)
 assert seed != s, "seed 23 did not apply — the GET /values handler moved"
 open(p, "w").write(seed)
 PY3
@@ -559,12 +559,12 @@ restore
 # 31. Make the stack formatter one digit too small for UINT64_MAX. The source contract owns this
 #     width because streamed rendering must not fall back to an allocating formatter.
 python3 - "$TMP/main/http_status.cpp" <<'PY3'
-import sys
+import re, sys
 p = sys.argv[1]
 s = open(p).read()
-seed = s.replace("    char digits[20];  // UINT64_MAX has exactly 20 decimal digits",
-                 "    char digits[19];  // seeded truncation", 1)
-assert seed != s, "seed 31 did not apply — the fixed number buffer moved"
+seed, n = re.subn(r"    char +digits\[20\]; +// UINT64_MAX has exactly 20 decimal digits",
+                  "    char digits[19];  // seeded truncation", s, count=1)
+assert n == 1 and seed != s, "seed 31 did not apply — the fixed number buffer moved"
 open(p, "w").write(seed)
 PY3
 expect_red "the fixed UINT64 formatter shortened below 20 digits" run_contract

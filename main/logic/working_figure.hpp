@@ -462,6 +462,36 @@ inline uint16_t wf_round_mws_kj_u16(uint64_t mws) noexcept {
     return static_cast<uint16_t>(kj > UINT16_MAX ? UINT16_MAX : kj);
 }
 
+namespace detail {
+
+[[gnu::noinline]] inline double wf_i64_to_kwh(int64_t ws) noexcept {
+    return static_cast<double>(ws) / 3600000.0;
+}
+
+[[gnu::noinline]] inline double wf_u64_to_kwh(uint64_t ws) noexcept {
+    return static_cast<double>(ws) / 3600000.0;
+}
+
+[[gnu::noinline]] inline void wf_add_carnot_mws(uint64_t& acc_mws, uint64_t q_ws, int64_t num_centi,
+                                                int64_t den_centi) noexcept {
+    const uint64_t unum      = static_cast<uint64_t>(num_centi);
+    const uint64_t uden      = static_cast<uint64_t>(den_centi);
+    uint64_t       delta_mws = 0;
+    if (q_ws <= (UINT64_MAX - uden / 2ULL) / (1000ULL * unum)) {
+        delta_mws = (q_ws * 1000ULL * unum + uden / 2ULL) / uden;
+    } else {
+        const double d = (static_cast<double>(q_ws) * 1000.0 * static_cast<double>(unum)) /
+                         static_cast<double>(uden);
+        delta_mws = (std::isfinite(d) && d > 0.0)
+                        ? (d >= static_cast<double>(UINT64_MAX) ? UINT64_MAX
+                                                                : static_cast<uint64_t>(d + 0.5))
+                        : 0ULL;
+    }
+    acc_mws = (acc_mws > UINT64_MAX - delta_mws) ? UINT64_MAX : acc_mws + delta_mws;
+}
+
+} // namespace detail
+
 inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& cov,
                                 const EnergyStepInput& in, EnergyRing* ring = nullptr) noexcept {
     // 1. Source liveness & continuity gate: never bridge across gaps > CHECKUP_MAX_GAP_S or jumps.
@@ -506,6 +536,12 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         return;
     }
 
+    double        pel_w               = 0.0;
+    EnergyPelKind pel_kind            = EnergyPelKind::None;
+    bool          is_compressor_only  = false;
+    bool          selected_lwt_known  = false;
+    int32_t       selected_lwt_tenths = 0;
+
     // 2. Explicit IU_MODE filtering (never reject "DHW" or "Stop").
     if (in.iu_cooling_only) {
         acc.ct_zero_run_s              = 0;
@@ -514,23 +550,17 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
     }
     if (in.iu_cooling_dhw) {
         acc.ct_zero_run_s = 0;
-        if (!in.valve_dhw_known) {
-            acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-            return;
-        }
+        if (!in.valve_dhw_known) goto unpairable;
         if (!in.valve_dhw_on) {
             acc.pending.cooling_excluded_s = checkup_add_u16(acc.pending.cooling_excluded_s, dt);
             return;
         }
     } else if (cov.has_iu_mode && !in.iu_heating_or_dhw_or_stop) {
-        acc.ct_zero_run_s        = 0;
-        acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-        return;
+        acc.ct_zero_run_s = 0;
+        goto unpairable;
     }
 
     // 3. Electrical source selection & strict no-fallback.
-    double        pel_w    = 0.0;
-    EnergyPelKind pel_kind = EnergyPelKind::None;
     if (cov.is_modbus) {
         if (!cov.has_modbus_power) return;
         if (!in.modbus_power_known || !std::isfinite(in.modbus_power_w) ||
@@ -542,9 +572,8 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         pel_kind = EnergyPelKind::Modbus;
     } else if (cov.ct_rows > 0 && acc.ct_state != CtWireState::Unwired) {
         if (in.ct_valid_count < cov.ct_rows || in.ct_sum_tenths < 0) {
-            acc.ct_zero_run_s        = 0;
-            acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-            return;
+            acc.ct_zero_run_s = 0;
+            goto unpairable;
         }
         if (in.ct_sum_tenths > 0) {
             acc.ct_state      = CtWireState::Wired;
@@ -556,8 +585,7 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
                     acc.ct_state = CtWireState::Unwired;
                     acc.pending.flags |= ENERGY_F_CT_UNWIRED;
                     if (cov.has_inv && cov.has_rps) acc.ct_switch_reset_pending = true;
-                    acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-                    return;
+                    goto unpairable;
                 }
             } else {
                 acc.ct_zero_run_s = 0;
@@ -566,24 +594,18 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         pel_w    = static_cast<double>(in.ct_sum_tenths) * 23.0;
         pel_kind = EnergyPelKind::X10aCt;
     } else if (cov.has_inv && cov.has_rps) {
-        if (!in.rps_known) {
-            acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-            return;
-        }
+        if (!in.rps_known) goto unpairable;
         if (!in.rps_running) {
             // Standstill honesty: inverter primary current cannot measure standby/pump/control/
             // heater power when the compressor is stopped. Never credit 0 W into
             // observed_s/elec_ws.
             acc.pending.pel_kind       = static_cast<uint8_t>(EnergyPelKind::X10aInv);
             acc.pending.idle_unknown_s = checkup_add_u16(acc.pending.idle_unknown_s, dt);
-            if (in.buh_known && in.buh_on) acc.pending.flags |= ENERGY_F_LIMITED_BUH;
-            if (in.bsh_known && in.bsh_on) acc.pending.flags |= ENERGY_F_LIMITED_BUH;
+            if ((in.buh_known && in.buh_on) || (in.bsh_known && in.bsh_on))
+                acc.pending.flags |= ENERGY_F_LIMITED_BUH;
             return;
         }
-        if (!in.inv_known || in.inv_tenths < 0) {
-            acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-            return;
-        }
+        if (!in.inv_known || in.inv_tenths < 0) goto unpairable;
         pel_w    = static_cast<double>(in.inv_tenths) * 23.0;
         pel_kind = EnergyPelKind::X10aInv;
     } else {
@@ -591,45 +613,29 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
     }
 
     // 4. System boundary & BSH/BUH pairing.
-    const bool is_compressor_only  = (pel_kind == EnergyPelKind::X10aInv);
-    bool       selected_lwt_known  = false;
-    int32_t    selected_lwt_tenths = 0;
+    is_compressor_only = (pel_kind == EnergyPelKind::X10aInv);
 
-    if (cov.is_modbus) {
+    if (cov.is_modbus || !is_compressor_only) {
         if ((cov.has_bsh && !in.bsh_known) || (in.bsh_known && in.bsh_on)) {
             acc.pending.bsh_excluded_s = checkup_add_u16(acc.pending.bsh_excluded_s, dt);
             return;
         }
-        if (!in.lwt_known) {
-            acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-            return;
-        }
+    }
+    if (cov.is_modbus) {
+        if (!in.lwt_known) goto unpairable;
         selected_lwt_known  = true;
         selected_lwt_tenths = in.lwt_tenths;
     } else if (!is_compressor_only) {
-        if ((cov.has_bsh && !in.bsh_known) || (in.bsh_known && in.bsh_on)) {
-            acc.pending.bsh_excluded_s = checkup_add_u16(acc.pending.bsh_excluded_s, dt);
-            return;
-        }
-        if (cov.has_post_buh) {
-            if (in.post_buh_known) {
-                selected_lwt_known  = true;
-                selected_lwt_tenths = in.post_buh_tenths;
-            } else if ((in.buh_known && in.buh_on) || (cov.has_buh() && !in.buh_known)) {
-                acc.pending.flags |= ENERGY_F_UNPAIRED_BUH;
-                acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-                return;
-            }
+        if (cov.has_post_buh && in.post_buh_known) {
+            selected_lwt_known  = true;
+            selected_lwt_tenths = in.post_buh_tenths;
+        } else if (!cov.has_post_buh && in.buh_known && !in.buh_on) {
+            selected_lwt_known  = in.lwt_known;
+            selected_lwt_tenths = in.lwt_tenths;
         } else {
-            if (in.buh_known && !in.buh_on) {
-                selected_lwt_known  = in.lwt_known;
-                selected_lwt_tenths = in.lwt_tenths;
-            } else {
-                if ((in.buh_known && in.buh_on) || (cov.has_buh() && !in.buh_known))
-                    acc.pending.flags |= ENERGY_F_UNPAIRED_BUH;
-                acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-                return;
-            }
+            if ((in.buh_known && in.buh_on) || (cov.has_buh() && !in.buh_known))
+                acc.pending.flags |= ENERGY_F_UNPAIRED_BUH;
+            goto unpairable;
         }
     } else {
         selected_lwt_known  = in.lwt_known;
@@ -637,178 +643,154 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
     }
 
     // 5. Thermal standstill gate & signed dT (captures defrost withdrawal & valve transients).
-    if (!in.flow_known || !in.rwt_known || !selected_lwt_known) {
-        acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-        return;
-    }
+    if (!in.flow_known || !in.rwt_known || !selected_lwt_known) goto unpairable;
 
     // When an X10A profile lacks an RPS witness (e.g., 17 X10A tables with CT metering), pump-only
     // standby can draw ~10-80 W; require >= 150 W (above pump/PCB draw) or active BUH to treat
     // flow as active thermal generation instead of standby drift. Modbus always requires RPS.
-    const bool compressor_running = in.rps_known && in.rps_running;
-    const bool buh_active         = !is_compressor_only && in.buh_known && in.buh_on;
-    const bool heat_active =
-        cov.is_modbus ? compressor_running
-                      : ((cov.has_rps ? compressor_running
-                                      : (in.rps_known ? in.rps_running : (pel_w >= 150.0))) ||
-                         buh_active);
-    const bool defrost_active = in.defrost_known && in.defrost_on;
-    const bool is_standstill =
-        !defrost_active && !compressor_running && !buh_active && !heat_active;
-    if (!defrost_active && !is_standstill && cov.has_valve_dhw && !in.valve_dhw_known) {
-        acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
-        return;
-    }
+    {
+        const bool compressor_running = in.rps_known && in.rps_running;
+        const bool buh_active         = !is_compressor_only && in.buh_known && in.buh_on;
+        const bool heat_active =
+            cov.is_modbus ? compressor_running
+                          : ((cov.has_rps ? compressor_running
+                                          : (in.rps_known ? in.rps_running : (pel_w >= 150.0))) ||
+                             buh_active);
+        const bool defrost_active = in.defrost_known && in.defrost_on;
+        const bool is_standstill =
+            !defrost_active && !compressor_running && !buh_active && !heat_active;
+        if (!defrost_active && !is_standstill && cov.has_valve_dhw && !in.valve_dhw_known)
+            goto unpairable;
 
-    // 6. Accumulate energy, routes, auxiliary runtime, outdoor context & Stage B lift/Carnot.
-    acc.pending.pel_kind   = static_cast<uint8_t>(pel_kind);
-    acc.pending.observed_s = checkup_add_u16(acc.pending.observed_s, dt);
-    acc.open_has_subhour   = true;
+        // 6. Accumulate energy, routes, auxiliary runtime, outdoor context & Stage B lift/Carnot.
+        acc.pending.pel_kind   = static_cast<uint8_t>(pel_kind);
+        acc.pending.observed_s = checkup_add_u16(acc.pending.observed_s, dt);
+        acc.open_has_subhour   = true;
 
-    if (is_compressor_only) {
-        if (in.buh_known && in.buh_on) acc.pending.flags |= ENERGY_F_LIMITED_BUH;
-        if (in.bsh_known && in.bsh_on) acc.pending.flags |= ENERGY_F_LIMITED_BUH;
-    }
-    if (cov.is_modbus && heat_active && in.flow_tenths > 5 && in.post_buh_known &&
-        (in.post_buh_tenths - in.lwt_tenths) > WORKING_FIGURE_MODBUS_BUH_DELTA_TENTHS) {
-        acc.pending.flags |= ENERGY_F_LIMITED_BUH;
-    }
+        if (is_compressor_only && ((in.buh_known && in.buh_on) || (in.bsh_known && in.bsh_on)))
+            acc.pending.flags |= ENERGY_F_LIMITED_BUH;
+        if (cov.is_modbus && heat_active && in.flow_tenths > 5 && in.post_buh_known &&
+            (in.post_buh_tenths - in.lwt_tenths) > WORKING_FIGURE_MODBUS_BUH_DELTA_TENTHS) {
+            acc.pending.flags |= ENERGY_F_LIMITED_BUH;
+        }
 
-    int64_t delta_ws = 0;
-    if (heat_active && in.flow_tenths > 5 && dt > 0) {
-        const int64_t dt_tenths =
-            static_cast<int64_t>(selected_lwt_tenths) - static_cast<int64_t>(in.rwt_tenths);
-        const int64_t abs_dt = dt_tenths < 0 ? -dt_tenths : dt_tenths;
-        const int64_t flow_k =
-            static_cast<int64_t>(in.flow_tenths) * 4186LL * static_cast<int64_t>(dt);
-        // Guard against signed int64 overflow on malformed/extreme synthetic test inputs.
-        if (abs_dt > 0) {
-            if (flow_k > (INT64_MAX - 3000LL) / abs_dt) {
-                delta_ws = dt_tenths > 0 ? INT32_MAX : INT32_MIN;
+        int64_t delta_ws = 0;
+        if (heat_active && in.flow_tenths > 5 && dt > 0) {
+            const int64_t dt_tenths =
+                static_cast<int64_t>(selected_lwt_tenths) - static_cast<int64_t>(in.rwt_tenths);
+            const int64_t abs_dt = dt_tenths < 0 ? -dt_tenths : dt_tenths;
+            const int64_t flow_k =
+                static_cast<int64_t>(in.flow_tenths) * 4186LL * static_cast<int64_t>(dt);
+            // Guard against signed int64 overflow on malformed/extreme synthetic test inputs.
+            if (abs_dt > 0) {
+                if (flow_k > (INT64_MAX - 3000LL) / abs_dt) {
+                    delta_ws = dt_tenths > 0 ? INT32_MAX : INT32_MIN;
+                } else {
+                    const int64_t num = flow_k * dt_tenths;
+                    delta_ws = (num >= 0) ? ((num + 3000LL) / 6000LL) : ((num - 3000LL) / 6000LL);
+                }
+            }
+            acc.pending.heat_ws = wf_clamp_i32_add(acc.pending.heat_ws, delta_ws);
+        }
+
+        uint64_t     elec_delta_u64 = 0;
+        const double elec_delta_d   = pel_w * static_cast<double>(dt);
+        if (std::isfinite(elec_delta_d) && elec_delta_d >= 0.0) {
+            if (elec_delta_d >= static_cast<double>(UINT32_MAX)) {
+                elec_delta_u64      = UINT32_MAX;
+                acc.pending.elec_ws = UINT32_MAX;
             } else {
-                const int64_t num = flow_k * dt_tenths;
-                delta_ws = (num >= 0) ? ((num + 3000LL) / 6000LL) : ((num - 3000LL) / 6000LL);
+                elec_delta_u64 = static_cast<uint64_t>(elec_delta_d + 0.5);
+                if (elec_delta_u64 > 0)
+                    acc.pending.elec_ws = wf_clamp_u32_add(acc.pending.elec_ws, elec_delta_u64);
             }
         }
-        acc.pending.heat_ws = wf_clamp_i32_add(acc.pending.heat_ws, delta_ws);
-    }
 
-    uint64_t     elec_delta_u64 = 0;
-    const double elec_delta_d   = pel_w * static_cast<double>(dt);
-    if (std::isfinite(elec_delta_d) && elec_delta_d >= 0.0) {
-        if (elec_delta_d >= static_cast<double>(UINT32_MAX)) {
-            elec_delta_u64      = UINT32_MAX;
-            acc.pending.elec_ws = UINT32_MAX;
-        } else {
-            elec_delta_u64 = static_cast<uint64_t>(elec_delta_d + 0.5);
-            if (elec_delta_u64 > 0)
-                acc.pending.elec_ws = wf_clamp_u32_add(acc.pending.elec_ws, elec_delta_u64);
+        if (defrost_active) {
+            acc.pending.defrost_s = checkup_add_u16(acc.pending.defrost_s, dt);
+            acc.open_defrost_heat_ws += delta_ws;
+            acc.open_defrost_elec_ws += elec_delta_u64;
+            acc.pending.defrost_heat_kj = wf_round_kj_i16(acc.open_defrost_heat_ws);
+            acc.pending.defrost_elec_kj = wf_round_kj_u16(acc.open_defrost_elec_ws);
+        } else if (is_standstill) {
+            acc.pending.idle_s = checkup_add_u16(acc.pending.idle_s, dt);
+            acc.open_idle_elec_ws += elec_delta_u64;
+            acc.pending.idle_elec_kj = wf_round_kj_u16(acc.open_idle_elec_ws);
+        } else if (in.valve_dhw_known && in.valve_dhw_on) {
+            acc.pending.dhw_s       = checkup_add_u16(acc.pending.dhw_s, dt);
+            acc.pending.dhw_heat_ws = wf_clamp_i32_add(acc.pending.dhw_heat_ws, delta_ws);
+            acc.pending.dhw_elec_ws = wf_clamp_u32_add(acc.pending.dhw_elec_ws, elec_delta_u64);
         }
-    }
 
-    if (defrost_active) {
-        acc.pending.defrost_s = checkup_add_u16(acc.pending.defrost_s, dt);
-        acc.open_defrost_heat_ws += delta_ws;
-        acc.open_defrost_elec_ws += elec_delta_u64;
-        acc.pending.defrost_heat_kj = wf_round_kj_i16(acc.open_defrost_heat_ws);
-        acc.pending.defrost_elec_kj = wf_round_kj_u16(acc.open_defrost_elec_ws);
-    } else if (is_standstill) {
-        acc.pending.idle_s = checkup_add_u16(acc.pending.idle_s, dt);
-        acc.open_idle_elec_ws += elec_delta_u64;
-        acc.pending.idle_elec_kj = wf_round_kj_u16(acc.open_idle_elec_ws);
-    } else if (in.valve_dhw_known && in.valve_dhw_on) {
-        acc.pending.dhw_s       = checkup_add_u16(acc.pending.dhw_s, dt);
-        acc.pending.dhw_heat_ws = wf_clamp_i32_add(acc.pending.dhw_heat_ws, delta_ws);
-        acc.pending.dhw_elec_ws = wf_clamp_u32_add(acc.pending.dhw_elec_ws, elec_delta_u64);
-    }
+        if (!cov.is_modbus && in.buh_known && in.buh_on)
+            acc.pending.buh_s = checkup_add_u16(acc.pending.buh_s, dt);
 
-    if (!cov.is_modbus && in.buh_known && in.buh_on)
-        acc.pending.buh_s = checkup_add_u16(acc.pending.buh_s, dt);
-
-    if (dt > 0 && in.rps_known && in.rps_running && in.outdoor_known &&
-        in.outdoor_tenths >= -3276 && in.outdoor_tenths <= 3276 &&
-        acc.pending.outdoor_samples < UINT16_MAX) {
-        const int16_t ot = static_cast<int16_t>(in.outdoor_tenths);
-        acc.pending.outdoor_sum_tenths += in.outdoor_tenths;
-        acc.pending.outdoor_samples++;
-        if (acc.pending.outdoor_samples == 1 || ot < acc.pending.outdoor_min_tenths)
-            acc.pending.outdoor_min_tenths = ot;
-    }
-
-    // Stage B: Temperature-Lift Proxy & Dual Carnot Comparison Index on admitted heating/DHW
-    // running intervals with positive thermal production (dQ > 0) and fresh model-family source.
-    const LiftSourceKind lift_kind = energy_lift_source(cov);
-    if (lift_kind != LiftSourceKind::None && heat_active && !defrost_active && delta_ws > 0 &&
-        dt > 0) {
-        bool    src_ok     = false;
-        int32_t src_tenths = 0;
-        if (lift_kind == LiftSourceKind::Air) {
-            if (!in.lift_air_conflict && in.lift_air_known) {
-                src_ok     = true;
-                src_tenths = in.lift_air_tenths;
-            }
-        } else if (cov.has_brine_leaving_r6t) {
-            if (!in.lift_brine_r6t_conflict && in.lift_brine_r6t_known) {
-                src_ok     = true;
-                src_tenths = in.lift_brine_r6t_tenths;
-            }
-        } else if (cov.has_brine_inlet_21_6) {
-            if (!in.lift_brine_inlet_conflict && in.lift_brine_inlet_known) {
-                src_ok     = true;
-                src_tenths = in.lift_brine_inlet_tenths;
-            }
+        if (dt > 0 && in.rps_known && in.rps_running && in.outdoor_known &&
+            in.outdoor_tenths >= -3276 && in.outdoor_tenths <= 3276 &&
+            acc.pending.outdoor_samples < UINT16_MAX) {
+            const int16_t ot = static_cast<int16_t>(in.outdoor_tenths);
+            acc.pending.outdoor_sum_tenths += in.outdoor_tenths;
+            acc.pending.outdoor_samples++;
+            if (acc.pending.outdoor_samples == 1 || ot < acc.pending.outdoor_min_tenths)
+                acc.pending.outdoor_min_tenths = ot;
         }
-        if (src_ok) {
-            const int64_t lwt_k_centi = static_cast<int64_t>(selected_lwt_tenths) * 10LL + 27315LL;
-            const int64_t src_k_centi = static_cast<int64_t>(src_tenths) * 10LL + 27315LL;
-            const int64_t sink_off_centi = 200LL; // +2.0 K
-            const int64_t src_off_centi =
-                (lift_kind == LiftSourceKind::Brine) ? -300LL : -500LL; // -3.0 K / -5.0 K
-            const int64_t lwt_hx_centi = lwt_k_centi + sink_off_centi;
-            const int64_t src_hx_centi = src_k_centi + src_off_centi;
-            if (lwt_k_centi > 20000LL && src_k_centi > 20000LL && lwt_k_centi > src_k_centi &&
-                lwt_hx_centi > src_hx_centi) {
-                acc.pending.lift_source_kind = static_cast<uint8_t>(lift_kind);
-                acc.pending.lift_s           = checkup_add_u16(acc.pending.lift_s, dt);
-                const int64_t lift_tenths =
-                    static_cast<int64_t>(selected_lwt_tenths) - static_cast<int64_t>(src_tenths);
-                acc.open_lift_tenths_s += lift_tenths * static_cast<int64_t>(dt);
-                acc.pending.lift_tenths_s = static_cast<int32_t>(
-                    std::clamp<int64_t>(acc.open_lift_tenths_s, INT32_MIN, INT32_MAX));
 
-                const uint64_t dq_ws    = static_cast<uint64_t>(delta_ws);
-                acc.open_carnot_heat_ws = (acc.open_carnot_heat_ws > UINT64_MAX - dq_ws)
-                                              ? UINT64_MAX
-                                              : acc.open_carnot_heat_ws + dq_ws;
-                auto add_carnot_mws     = [](uint64_t& acc_mws, uint64_t q_ws, int64_t num_centi,
-                                         int64_t den_centi) noexcept {
-                    const uint64_t unum      = static_cast<uint64_t>(num_centi);
-                    const uint64_t uden      = static_cast<uint64_t>(den_centi);
-                    uint64_t       delta_mws = 0;
-                    if (q_ws <= (UINT64_MAX - uden / 2ULL) / (1000ULL * unum)) {
-                        delta_mws = (q_ws * 1000ULL * unum + uden / 2ULL) / uden;
-                    } else {
-                        const double d =
-                            (static_cast<double>(q_ws) * 1000.0 * static_cast<double>(unum)) /
-                            static_cast<double>(uden);
-                        delta_mws = (std::isfinite(d) && d > 0.0)
-                                            ? (d >= static_cast<double>(UINT64_MAX)
-                                                   ? UINT64_MAX
-                                                   : static_cast<uint64_t>(d + 0.5))
-                                            : 0ULL;
-                    }
-                    acc_mws = (acc_mws > UINT64_MAX - delta_mws) ? UINT64_MAX : acc_mws + delta_mws;
-                };
-                add_carnot_mws(acc.open_carnot_raw_work_mws, dq_ws, lwt_k_centi - src_k_centi,
-                               lwt_k_centi);
-                add_carnot_mws(acc.open_carnot_hx_work_mws, dq_ws, lwt_hx_centi - src_hx_centi,
-                               lwt_hx_centi);
-                acc.pending.carnot_heat_kj     = wf_round_kj_u16(acc.open_carnot_heat_ws);
-                acc.pending.carnot_raw_work_kj = wf_round_mws_kj_u16(acc.open_carnot_raw_work_mws);
-                acc.pending.carnot_hx_work_kj  = wf_round_mws_kj_u16(acc.open_carnot_hx_work_mws);
+        // Stage B: Temperature-Lift Proxy & Dual Carnot Comparison Index on admitted heating/DHW
+        // running intervals with positive thermal production (dQ > 0) and fresh model-family
+        // source.
+        const LiftSourceKind lift_kind = energy_lift_source(cov);
+        if (lift_kind != LiftSourceKind::None && heat_active && !defrost_active && delta_ws > 0 &&
+            dt > 0) {
+            const bool    use_air    = (lift_kind == LiftSourceKind::Air);
+            const bool    use_r6t    = !use_air && cov.has_brine_leaving_r6t;
+            const bool    use_inlet  = !use_air && !use_r6t && cov.has_brine_inlet_21_6;
+            const bool    src_ok     = use_air ? (!in.lift_air_conflict && in.lift_air_known)
+                                       : use_r6t ? (!in.lift_brine_r6t_conflict && in.lift_brine_r6t_known)
+                                       : use_inlet
+                                           ? (!in.lift_brine_inlet_conflict && in.lift_brine_inlet_known)
+                                           : false;
+            const int32_t src_tenths = use_air   ? in.lift_air_tenths
+                                       : use_r6t ? in.lift_brine_r6t_tenths
+                                                 : in.lift_brine_inlet_tenths;
+            if (src_ok) {
+                const int64_t lwt_k_centi =
+                    static_cast<int64_t>(selected_lwt_tenths) * 10LL + 27315LL;
+                const int64_t src_k_centi    = static_cast<int64_t>(src_tenths) * 10LL + 27315LL;
+                const int64_t sink_off_centi = 200LL; // +2.0 K
+                const int64_t src_off_centi =
+                    (lift_kind == LiftSourceKind::Brine) ? -300LL : -500LL; // -3.0 K / -5.0 K
+                const int64_t lwt_hx_centi = lwt_k_centi + sink_off_centi;
+                const int64_t src_hx_centi = src_k_centi + src_off_centi;
+                if (lwt_k_centi > 20000LL && src_k_centi > 20000LL && lwt_k_centi > src_k_centi &&
+                    lwt_hx_centi > src_hx_centi) {
+                    acc.pending.lift_source_kind = static_cast<uint8_t>(lift_kind);
+                    acc.pending.lift_s           = checkup_add_u16(acc.pending.lift_s, dt);
+                    const int64_t lift_tenths    = static_cast<int64_t>(selected_lwt_tenths) -
+                                                static_cast<int64_t>(src_tenths);
+                    acc.open_lift_tenths_s += lift_tenths * static_cast<int64_t>(dt);
+                    acc.pending.lift_tenths_s = static_cast<int32_t>(
+                        std::clamp<int64_t>(acc.open_lift_tenths_s, INT32_MIN, INT32_MAX));
+
+                    const uint64_t dq_ws    = static_cast<uint64_t>(delta_ws);
+                    acc.open_carnot_heat_ws = (acc.open_carnot_heat_ws > UINT64_MAX - dq_ws)
+                                                  ? UINT64_MAX
+                                                  : acc.open_carnot_heat_ws + dq_ws;
+                    detail::wf_add_carnot_mws(acc.open_carnot_raw_work_mws, dq_ws,
+                                              lwt_k_centi - src_k_centi, lwt_k_centi);
+                    detail::wf_add_carnot_mws(acc.open_carnot_hx_work_mws, dq_ws,
+                                              lwt_hx_centi - src_hx_centi, lwt_hx_centi);
+                    acc.pending.carnot_heat_kj = wf_round_kj_u16(acc.open_carnot_heat_ws);
+                    acc.pending.carnot_raw_work_kj =
+                        wf_round_mws_kj_u16(acc.open_carnot_raw_work_mws);
+                    acc.pending.carnot_hx_work_kj =
+                        wf_round_mws_kj_u16(acc.open_carnot_hx_work_mws);
+                }
             }
         }
     }
+    return;
+unpairable:
+    acc.pending.unpairable_s = checkup_add_u16(acc.pending.unpairable_s, dt);
 }
 
 struct WorkingFigureTariffs {
@@ -980,7 +962,7 @@ inline bool energy_ring_implies_ct_unwired(const EnergyRing& ring, const EnergyC
 }
 
 inline WorkingFigureReport
-working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
+working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
                         const EnergyCoverage& cov, const WorkingFigureTariffs& tariffs,
                         bool source_fresh, uint32_t span_s, const int64_t* slot_expiry_us = nullptr,
                         int64_t now_us = -1) noexcept {
@@ -1094,14 +1076,16 @@ working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
         }
     };
 
-    const size_t oldest = ring.count < CHECKUP_COMPLETED_BUCKETS ? 0 : ring.head;
-    for (size_t i = 0; i < ring.count && i < CHECKUP_COMPLETED_BUCKETS; ++i) {
-        const size_t idx = (oldest + i) % CHECKUP_COMPLETED_BUCKETS;
-        if (slot_expiry_us) {
-            const int64_t exp = slot_expiry_us[idx];
-            if (exp < 0 || (exp > 0 && now_us >= 0 && now_us >= exp)) continue;
+    if (ring) {
+        const size_t oldest = ring->count < CHECKUP_COMPLETED_BUCKETS ? 0 : ring->head;
+        for (size_t i = 0; i < ring->count && i < CHECKUP_COMPLETED_BUCKETS; ++i) {
+            const size_t idx = (oldest + i) % CHECKUP_COMPLETED_BUCKETS;
+            if (slot_expiry_us) {
+                const int64_t exp = slot_expiry_us[idx];
+                if (exp < 0 || (exp > 0 && now_us >= 0 && now_us >= exp)) continue;
+            }
+            fold(ring->buf[idx], false);
         }
-        fold(ring.buf[idx], false);
     }
     fold(acc.pending, true);
     if (acc.ct_state == CtWireState::Unwired) r.flags |= ENERGY_F_CT_UNWIRED;
@@ -1112,22 +1096,22 @@ working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
     r.full_window =
         (r.span_s >= CHECKUP_WINDOW_S && r.observed_s >= WORKING_FIGURE_FULL_OBSERVED_S);
 
-    r.heat_kwh         = static_cast<double>(heat_ws_sum) / 3600000.0;
-    r.elec_kwh         = static_cast<double>(elec_ws_sum) / 3600000.0;
+    r.heat_kwh         = detail::wf_i64_to_kwh(heat_ws_sum);
+    r.elec_kwh         = detail::wf_u64_to_kwh(elec_ws_sum);
     r.az               = (elec_ws_sum > 0 && heat_ws_sum > 0)
                              ? (static_cast<double>(heat_ws_sum) / static_cast<double>(elec_ws_sum))
                              : 0.0;
-    r.space_heat_kwh   = static_cast<double>(space_heat_ws_sum) / 3600000.0;
-    r.space_elec_kwh   = static_cast<double>(space_elec_ws_sum) / 3600000.0;
-    r.dhw_heat_kwh     = static_cast<double>(dhw_heat_ws_sum) / 3600000.0;
-    r.dhw_elec_kwh     = static_cast<double>(dhw_elec_ws_sum) / 3600000.0;
-    r.defrost_heat_kwh = static_cast<double>(defrost_heat_ws_sum) / 3600000.0;
-    r.defrost_elec_kwh = static_cast<double>(defrost_elec_ws_sum) / 3600000.0;
+    r.space_heat_kwh   = detail::wf_i64_to_kwh(space_heat_ws_sum);
+    r.space_elec_kwh   = detail::wf_u64_to_kwh(space_elec_ws_sum);
+    r.dhw_heat_kwh     = detail::wf_i64_to_kwh(dhw_heat_ws_sum);
+    r.dhw_elec_kwh     = detail::wf_u64_to_kwh(dhw_elec_ws_sum);
+    r.defrost_heat_kwh = detail::wf_i64_to_kwh(defrost_heat_ws_sum);
+    r.defrost_elec_kwh = detail::wf_u64_to_kwh(defrost_elec_ws_sum);
     r.idle_elec_known =
         r.supported &&
         (r.pel_kind == EnergyPelKind::X10aCt || r.pel_kind == EnergyPelKind::Modbus) &&
         r.idle_unknown_s == 0;
-    r.idle_elec_kwh = r.idle_elec_known ? (static_cast<double>(idle_elec_ws_sum) / 3600000.0) : 0.0;
+    r.idle_elec_kwh = r.idle_elec_known ? detail::wf_u64_to_kwh(idle_elec_ws_sum) : 0.0;
 
     if (outdoor_samples > 0) {
         r.has_outdoor = true;
@@ -1233,6 +1217,15 @@ working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
         }
     }
     return r;
+}
+
+inline WorkingFigureReport
+working_figure_evaluate(const EnergyRing& ring, const EnergyAccumulator& acc,
+                        const EnergyCoverage& cov, const WorkingFigureTariffs& tariffs,
+                        bool source_fresh, uint32_t span_s, const int64_t* slot_expiry_us = nullptr,
+                        int64_t now_us = -1) noexcept {
+    return working_figure_evaluate(&ring, acc, cov, tariffs, source_fresh, span_s, slot_expiry_us,
+                                   now_us);
 }
 
 } // namespace daik::logic

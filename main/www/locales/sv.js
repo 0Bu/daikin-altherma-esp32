@@ -1,4 +1,4 @@
-// translation-source: 4331ceb4477235769f855e6e7b310752ebfb449ec318ad9c4c046b4dbec1757f
+// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -287,6 +287,7 @@ I18N.sv = localeValues([
   /* check.cycling.cause_unavailable */ "Inga detaljer",
   /* check.cycling.cause_older_unavailable */ "Sparade start- och stoppuppgifter saknas för de här äldre körningarna.",
   /* check.heater_context.categories */ "nöddriftsflagga|felstatus|avfrostning/återhämtning|varmvattenväg|Silent Mode-flagga|uteluft ≤+2°C|uteluft >+2°C|kompressorn rapporterad stoppad|Silent Mode + uppvärmning vid milt väder",
+  /* check.heater_context.states */ "Källan är obekräftad|Odaterade observationer|Ofullständiga 24 h|Arkivet är ännu inte validerat|Lagring väntar|Arkivet är otillgängligt: skadade eller olästa poster|Osäker tid|Mättnad: undre gränser|Stöds inte",
   /* check.heater_context.notice */ "Minst 15 minuter rapporterad värmartid med Silent Mode, uppvärmning och mild uteluft: preliminär projektanmärkning.",
   /* check.heater_insp.runtime */ "Rapporterad ON-tid (24 h)",
   /* check.heater_insp.zero */ "Ingen ON-tid rapporterad under de senaste 24 h.",
@@ -301,6 +302,13 @@ I18N.sv = localeValues([
   /* check.heater_insp.limit */ "Flaggvaraktighet är inte elektrisk energi och fastställer varken orsak eller nödvändighet; saknade signaler eller tillstånd mellan mätpunkter förblir okända.",
   /* check.heater_insp.waiting */ "Väntar på 24-timmars värmarobservationer.",
   /* check.heater_insp.unavailable */ "24-timmars värmardiagnos är inte tillgänglig för denna källa.",
+  /* check.limit_deficit.title */ "Observerade begränsningsflaggor och stabiliserat målunderskott",
+  /* check.limit_deficit.columns */ "Mätvärde / begränsare|Aktiv / tid|Överlapp med underskott",
+  /* check.limit_deficit.channels */ "Hetgasbegränsning|Inverterströmbegränsning|Högtrycksbegränsning|Lågtrycksbegränsning|Kylflänsbegränsning|Annan begränsning|Silent Mode|Low noise|Effektbegränsning",
+  /* check.limit_deficit.totals */ "Uppvärmning|Stabiliserad (≥900 s)|Stabiliserat underskott (≤−2.0 K)|Längsta underskottsföljd|Underskott med begränsare|Obegränsat underskott|Okänt begränsarläge|Minsta avvikelse|Läsbar begränsartid|Effektsteg",
+  /* check.limit_deficit.notices */ "Preliminär notis: ≥30 min sammanhängande stabiliserat underskott.|Preliminär notis: ≥30 min stabiliserat underskott med någon begränsare aktiv.",
+  /* check.limit_deficit.rule */ "Preliminära projektobservationer: luckor ≤15 s; 900 s sammanhängande bekräftad uppvärmning före BUH vid stabilt huvudmål; gräns ≤−2.0 K; notiser vid 1 800 s.",
+  /* check.limit_deficit.limits */ "Bevisar inte kapacitet, dimensionering eller orsak. Saknade eller frysta ändpunkter förblir okända. Effektbegränsning avser endast deklarerade steg.",
   /* check.min */ (m) => `${m} min`,
   /* check.hour.latest */ "Senaste intervallet",
   /* check.hour.earlier */ (h) => `${h} t tidigare`,

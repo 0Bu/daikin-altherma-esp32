@@ -22,6 +22,9 @@ export const OBSERVATION_SOURCE_FILES = Object.freeze([
   "main/logic/cycling_run_persist.hpp", "main/logic/dhw_loss_trace.hpp",
   "main/logic/dhw_loss_persist.hpp", "main/logic/working_figure.hpp",
   "main/logic/gas_comparison.hpp",
+  "main/logic/limit_deficit.hpp", "main/logic/limit_deficit_input.hpp",
+  "main/logic/limit_deficit_hourly.hpp", "main/logic/limit_deficit_payload.hpp",
+  "main/limit_deficit_store.hpp", "main/limit_deficit_store.cpp",
 ]);
 
 export const HEATER_CONTEXT_SOURCE_FILES = Object.freeze([

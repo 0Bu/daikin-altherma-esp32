@@ -79,6 +79,7 @@ PACKED_ENTRY_SYMBOLS = frozenset({
     'daik::dwell_forget()',
     'daik::http_send_values_json(httpd_req*, std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >)',
     'daik::dns_task(void*)',
+    'daik::dwell_forget()',
     'daik::mcp_post(httpd_req*)',
     'daik::reboot_soon()',
     'daik::request_periodic_discovery_retirement()',
@@ -967,11 +968,17 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
         ],
         "httpd_mcp_status_working_figure": [
             "mcp_post", "http_send_status_json", "status_serializer",
-            "status_working_figure_json", "status_g6", *status_decimal_tail,
+            "status_working_figure_json", "working_figure_object_fields",
+            "wf_emit_route", "wf_emit_g6", "status_json_output_write",
+            "status_json_chunk_callback", "status_chunk_append",
+            "sdk_http_chunk", *status_decimal[3:],
         ],
         "httpd_direct_status_working_figure": [
             "http_send_status_json", "status_serializer",
-            "status_working_figure_json", "status_g6", *status_decimal_tail,
+            "status_working_figure_json", "working_figure_object_fields",
+            "wf_emit_route", "wf_emit_g6", "status_json_output_write",
+            "status_json_chunk_callback", "status_chunk_append",
+            "sdk_http_chunk", *status_decimal[3:],
         ],
         "httpd_mcp_status_working_figure_eval": [
             "mcp_post", "http_send_status_json", "status_serializer",
@@ -1308,7 +1315,7 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
             or not re.search(r"if \(v < 0\)\s*\{[^{}]*return;\s*\}\s*"
                              r"append_json_uint\(j, static_cast<unsigned>\(v\)\);", status)
             or not re.search(r"static void append_json_uint\(JsonOut& out, uint64_t value\)\s*\{\s*"
-                             r"char digits\[20\];", status)
+                             r"char\s+digits\[20\];", status)
             or not re.search(r"value % 10\)\);\s*value /= 10;", status)):
         raise BudgetError("diagnosis numeric source: nullable int/fixed uint64 decimal contract changed")
 
@@ -1797,6 +1804,8 @@ def validate_task_stacks(budgets: dict[str, Any], sources: dict[str, str]) -> No
                 "ota_health_shutdown_checkup_fault_handoff",
                 "ota_health_shutdown_checkup_fault_handoff_clock",
                 "ota_health_shutdown_checkup_fault_handoff_crc",
+                "ota_health_limit_deficit_restart_build",
+                "ota_health_limit_deficit_restart_erase",
                 *(f"ota_health_shutdown_cycling_{'snapshot' if phase == 'checkpoint' else phase}"
                   for phase in (*CYCLING_WRITE_STACK, *CYCLING_RESTORE_STACK)),
                 *(f"ota_health_shutdown_fault_{phase}"
@@ -2231,6 +2240,8 @@ CONFIG_DOCUMENT_PATHS = frozenset({
     "httpd_i2c_read", "httpd_i2c_write", "httpd_i2c_receive",
     "httpd_board_i2c_read", "httpd_board_i2c_write", "httpd_board_i2c_receive",
     "httpd_checkup_schema",
+    "httpd_limit_deficit_layout", "httpd_limit_deficit_detect", "httpd_limit_deficit_consent_bind",
+    "httpd_limit_deficit_restart_build", "httpd_limit_deficit_restart_erase",
     *(f"httpd_shutdown_{name}_{phase}" for name in SHUTDOWN_HTTP_CALLERS
       for phase in ("journal", "checkup",
                     "checkup_fault_handoff", "checkup_fault_handoff_clock",
@@ -2400,13 +2411,15 @@ def validate_working_figure_and_service_paths(budgets: dict[str, Any], sources: 
             ),
             "mqtt_working_figure_json_g6": (
                 ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
-                 "working_figure_object_fields", "wf_emit_g6", "status_json_output_write",
+                 "working_figure_object_fields", "wf_emit_route", "wf_emit_g6",
+                 "status_json_output_write",
                  "sdk_snprintf", "sdk_vfprintf", "sdk_dtoa", "sdk_dtoa_mul_shift", "sdk_dtoa_mul"],
                 1536, 5120,
             ),
             "mqtt_working_figure_json_u64": (
                 ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
-                 "working_figure_object_fields", "wf_emit_u64", "status_json_output_write"],
+                 "working_figure_object_fields", "wf_emit_route", "wf_emit_u64",
+                 "status_json_output_write"],
                 1536, 5120,
             ),
             "mqtt_working_figure_json_quoted": (
@@ -2416,7 +2429,8 @@ def validate_working_figure_and_service_paths(budgets: dict[str, Any], sources: 
             ),
             "mqtt_working_figure_json_bool": (
                 ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
-                 "working_figure_object_fields", "wf_emit_bool", "status_json_output_write"],
+                 "working_figure_object_fields", "wf_emit_route", "wf_emit_bool",
+                 "status_json_output_write"],
                 1536, 5120,
             ),
         },
@@ -2917,7 +2931,8 @@ def raw_detect_code(data: bytes, nm_text: str, expected_address: int) -> tuple[i
     return address, code
 
 
-def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment: bool = False) -> str:
+def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment: bool = False,
+                    allow_retw_alignment: bool = False) -> str:
     """Require byte-for-byte, gap-free decoding of the entire body, including movsp."""
     cursor = address
     headers = 0
@@ -2937,7 +2952,7 @@ def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment:
                 raise BudgetError("raw hp_detect_run: wrong or duplicate raw function entry")
         elif instruction := INSTRUCTION_RE.match(line):
             raw, mnemonic = instruction.group(2), (instruction.group(3) or "").strip()
-            alignment = allow_alignment and raw == "000000" and mnemonic == "ill"
+            alignment = (allow_alignment or allow_retw_alignment) and raw == "000000" and mnemonic == "ill"
             if (headers != 1 or int(instruction.group(1), 16) != cursor
                     or len(raw) not in (4, 6, 8, 16) or not mnemonic
                     or not re.fullmatch(r"[a-z][a-z0-9_.]*(?:\s+.*)?", mnemonic)
@@ -2949,9 +2964,16 @@ def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment:
                 raise BudgetError("raw hp_detect_run: decoded instruction bytes disagree with ELF")
             if alignment:
                 # The fault-unit serializer has one in-body zero word after an unconditional
-                # jump. It counts towards byte coverage and must have no incoming control flow.
+                # jump, and stop_observation_reset can have one after retw.n.
+                # It counts towards byte coverage and must have no incoming control flow.
+                if allow_retw_alignment and not allow_alignment:
+                    allowed_prev = r"retw(?:\.n)?$"
+                elif allow_alignment and not allow_retw_alignment:
+                    allowed_prev = r"j\s"
+                else:
+                    allowed_prev = r"(?:j\s|retw(?:\.n)?$)"
                 if padding is not None or not decoded_instructions or not re.match(
-                        r"j\s", next(reversed(decoded_instructions.values()))):
+                        allowed_prev, next(reversed(decoded_instructions.values()))):
                     raise BudgetError("raw body: zero alignment must follow an unconditional jump")
                 padding = cursor
             else:
@@ -3252,6 +3274,8 @@ def disassemble(elf: Path, objdump: str) -> str:
         text = resync_zero_alignment_padding(text, elf, objdump)
         text = restore_raw_detect(text, data, elf, objdump)
         text = restore_packed_config(text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
+        text = stop_stack.restore_packed_stop_observation(
+            text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
         heater_stack.validate_storage(data, BudgetError)
         return heater_stack.restore_packed_output(text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
     finally:
@@ -3347,6 +3371,7 @@ def raw_detect_self_test(fixture: str, budgets: dict[str, Any]) -> int:
             with (
                 patch.object(subprocess, "run", tool),
                 patch.dict(globals(), restore_packed_config=lambda text, *_args: text),
+                patch.object(stop_stack, "restore_packed_stop_observation", lambda text, *_args: text),
                 patch.object(heater_stack, "validate_storage", lambda *_args: None),
                 patch.object(heater_stack, "restore_packed_output", lambda text, *_args: text),
             ):
@@ -3686,19 +3711,23 @@ def self_test() -> None:
         'daik::logic::refrigerant_service_record_poll_gap(daik::logic::RefrigerantServiceTracker&, long long, unsigned long)': 32,
         'daik::publish_working_figure(daik::Config const&)': 64,
         'daik::checkup_working_figure_status(daik::Config const&, daik::DiagnosticsSource)': 96,
-        'daik::logic::working_figure_evaluate(daik::logic::EnergyRing const&, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const*, long long)': 272,
-        'daik::logic::working_figure_evaluate(daik::logic::EnergyRing const&, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const*, long long)::{lambda(daik::logic::EnergyBucket const&, bool)\x231}::operator()(daik::logic::EnergyBucket const&, bool) const': 48,
+        'daik::logic::working_figure_evaluate(daik::logic::EnergyRing const*, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const*, long long)': 272,
+        'daik::logic::working_figure_evaluate(daik::logic::EnergyRing const*, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const*, long long)::{lambda(daik::logic::EnergyBucket const&, bool)\x231}::operator()(daik::logic::EnergyBucket const&, bool) const': 48,
         'daik::logic::energy_lift_source(daik::logic::EnergyCoverage const&)': 32,
         'daik::tariff_currency_valid(std::basic_string_view<char, std::char_traits<char> >, char const**)': 48,
         'daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)': 64,
-        'void daik::logic::append_working_figure_object_fields<daik::detail::JsonOutput, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, bool, double)\x231}, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, unsigned long long)\x232}, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, bool)\x233}, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, std::basic_string_view<char, std::char_traits<char> >)\x234}>(daik::detail::JsonOutput&, daik::logic::WorkingFigureReport const&, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, bool, double)\x231}&&, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, unsigned long long)\x232}&&, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, bool)\x233}&&, daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)::{lambda(daik::detail::JsonOutput&, char const*, std::basic_string_view<char, std::char_traits<char> >)\x234}&&)': 64,
+        'daik::logic::append_working_figure_object_fields(daik::detail::JsonOutput&, daik::logic::WorkingFigureReport const&)': 96,
+        'daik::logic::detail::wf_emit_route(daik::detail::JsonOutput&, char const*, unsigned long, bool, double, double, bool, double, bool)': 64,
         'daik::logic::detail::wf_emit_g6(daik::detail::JsonOutput&, char const*, bool, double)': 112,
         'daik::logic::detail::wf_emit_u64(daik::detail::JsonOutput&, char const*, unsigned long long)': 80,
         'daik::logic::detail::wf_emit_quoted(daik::detail::JsonOutput&, char const*, std::basic_string_view<char, std::char_traits<char> >)': 64,
         'daik::logic::detail::wf_emit_bool(daik::detail::JsonOutput&, char const*, bool)': 48,
+        'daik::logic::detail::wf_i64_to_kwh(long long)': 32,
+        'daik::logic::detail::wf_u64_to_kwh(unsigned long long)': 32,
+        'daik::logic::wf_clamp_i32_add(long, long long)': 32,
         'daik::(anonymous namespace)::fold_energy_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::EnergyStepInput const&, unsigned long, bool)': 48,
         'daik::logic::working_figure_step(daik::logic::EnergyAccumulator&, daik::logic::EnergyCoverage const&, daik::logic::EnergyStepInput const&, daik::logic::EnergyRing*)': 96,
-        '_ZZN4daik5logic19working_figure_stepERNS0_17EnergyAccumulatorERKNS0_14EnergyCoverageERKNS0_15EnergyStepInputEPNS0_10EnergyRingEENKUlRyyxxE_clESB_yxx$isra$0': 48,
+        'daik::logic::detail::wf_add_carnot_mws(unsigned long long&, unsigned long long, long long, long long)': 48,
         'daik::logic::EnergyRing::commit(daik::logic::EnergyBucket const&, unsigned long)': 32,
         'daik::logic::EnergyAccumulator::reset_pending(unsigned long, long long)': 32,
         'daik::modbus_fold_energy_locked(daik::CachedValue const*, unsigned int, daik::ModbusProfile, daik::logic::CheckupSample const&, long long, unsigned long, bool)': 128,
@@ -4387,6 +4416,9 @@ def self_test() -> None:
     })
     for rule in heater_stack.rules.SYMBOLS.values():
         extra_frames.setdefault(exact_symbol_name(rule["pattern"]), 32)
+    for key, rule in load_budgets(DEFAULT_BUDGETS)["symbols"].items():
+        if key.startswith("limit_deficit_"):
+            extra_frames.setdefault(exact_symbol_name(rule["pattern"]), rule["max_bytes"])
     for target, callers in heater_stack.rules.CALLBACK_REFERENCES.items():
         extra_frames.setdefault(target, 32)
         for caller in callers:
@@ -4492,6 +4524,7 @@ def self_test() -> None:
     stop_sources.update({path: (REPO / path).read_text(encoding="utf-8")
                          for path in (*stop_stack.EXTRA_SOURCES, *heater_stack.EXTRA_SOURCES)})
     stop_controls = stop_stack.self_test(budgets, stop_sources, BudgetError)
+    stop_controls += stop_stack.packed_self_test(BudgetError, raw_detect_body)
     heater_controls = heater_stack.self_test(budgets, stop_sources, BudgetError)
     heater_mechanical_controls = heater_stack.mechanical_self_test(budgets, fixture, BudgetError)
     staged_stack_controls = staged_stack_self_test(budgets)
@@ -4740,7 +4773,7 @@ def self_test() -> None:
                          ("httpd_mcp_status_gas_comparison", "status_gas_comparison_json"),
                          ("httpd_direct_status_gas_comparison", "status_g6"),
                          ("httpd_mcp_status_working_figure", "status_working_figure_json"),
-                         ("httpd_direct_status_working_figure", "status_g6"),
+                         ("httpd_direct_status_working_figure", "wf_emit_g6"),
                          ("httpd_mcp_status_working_figure_eval", "checkup_working_figure_status"),
                          ("httpd_direct_status_working_figure_eval", "working_figure_evaluate"),
                          ("httpd_mcp_status_working_figure_eval", "working_figure_evaluate_fold"),
@@ -4816,7 +4849,7 @@ def self_test() -> None:
                    "refrigerant_service_low_sat_row", "refrigerant_service_unique_reading",
                    "mqtt_working_figure", "checkup_working_figure_status",
                    "working_figure_evaluate", "working_figure_evaluate_fold",
-                   "working_figure_mqtt_json", "working_figure_object_fields",
+                   "working_figure_mqtt_json", "working_figure_object_fields", "wf_emit_route",
                    "wf_emit_g6", "wf_emit_u64", "wf_emit_quoted", "wf_emit_bool",
                    "working_figure_step", "working_figure_step_fold"):
         rule = budgets["symbols"][member]
@@ -4893,7 +4926,7 @@ def self_test() -> None:
     for before, after in (
         ('__attribute__((noinline))', '__attribute__((always_inline))'),
         ('num("windows", ck.b);', 'other_number("windows", ck.b);'),
-        ('char digits[20];', 'char digits[19];'),
+        ('digits[20];', 'digits[19];'),
         ('JsonOut& out, uint64_t value', 'JsonOut& out, uint32_t value'),
         ('value /= 10;', 'value /= 16;'),
     ):
@@ -4913,6 +4946,7 @@ def self_test() -> None:
         ("mqtt", "mqtt_working_figure_tls", "mqtt_emit"),
         ("mqtt", "mqtt_working_figure_eval", "working_figure_evaluate_fold"),
         ("mqtt", "mqtt_working_figure_json_g6", "wf_emit_g6"),
+        ("mqtt", "mqtt_working_figure_json_g6", "wf_emit_route"),
         ("mqtt", "mqtt_working_figure_json_u64", "wf_emit_u64"),
         ("mqtt", "mqtt_working_figure_json_quoted", "wf_emit_quoted"),
         ("mqtt", "mqtt_working_figure_json_bool", "wf_emit_bool"),
