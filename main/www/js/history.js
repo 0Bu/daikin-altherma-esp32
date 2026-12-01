@@ -532,25 +532,25 @@ async function readHistory(id, source, key, epoch, previous, request) {
 
 // Explicit disclosure may queue independent rings together. The shared transport reads them in
 // order. A background refresh can enqueue only one request. Derived charts use X10A inputs.
-function ensureHistPair(id, mode = "open") {
+function ensureHistPair(id, mode = "open", source = "") {
   // A repaint needs no result from a request that is already running. Derived charts can still
   // await their own inputs directly through ensureHist.
   if (mode !== "open" && S.histBusy.size) return;
   const requests = [];
-  const request = (row, source, offered) => {
-    const key = histCacheKey(row, source);
+  const request = (row, src, offered) => {
+    const key = histCacheKey(row, src);
     if (!offered || S.histBusy.has(key) || (mode !== "open" && requests.length)) return;
-    const started = ensureHist(row, source, mode);
+    const started = ensureHist(row, src, mode);
     if (started) requests.push(started);
   };
   const stateX10a = STATE_HIST[id] ? stateHistX10aStatus(id) : null;
-  request(id, "x10a", hasHist(id));
-  request(id, "modbus", hasModbusHist(id) && (!stateX10a || !stateX10a.available));
-  request(id, "env3", hasEnv3Hist(id));
+  request(id, "x10a", (!source || source === "x10a") && hasHist(id));
+  request(id, "modbus", (!source || source === "modbus") && hasModbusHist(id) && (!stateX10a || !stateX10a.available));
+  request(id, "env3", (!source || source === "env3") && hasEnv3Hist(id));
   if (id === "dhw_tank") {
     for (const row of ["smart_grid_mode", "bsh_state"]) {
-      request(row, "x10a", hasHist(row));
-      request(row, "modbus", hasModbusHist(row));
+      request(row, "x10a", (!source || source === "x10a") && hasHist(row));
+      request(row, "modbus", (!source || source === "modbus") && hasModbusHist(row));
     }
   }
   if (requests.length) return Promise.all(requests);
@@ -2892,7 +2892,7 @@ function displayHomeHubLabel(row) {
 // id is derived ONCE (here, where the body was built) instead of again from the key — which for a
 // board row is not a catalog label and could not be looked up at all.
 function descAccordion(key, label, valHtml, cls, bodyHtml, trendId, unit = "", paused,
-                       renderHistory = histHtml, chartFirst = false, ariaValue = "") {
+                       renderHistory = histHtml, chartFirst = false, ariaValue = "", trendSource = "") {
   const open = S.descOpen.has(key);
   const visible = !paused && !(paused === false && S.stage === "settings");
   const chart = open && trendId && visible ? renderHistory(trendId, unit, label) : "";
@@ -2904,7 +2904,8 @@ function descAccordion(key, label, valHtml, cls, bodyHtml, trendId, unit = "", p
   const aria = ariaValue ? ` aria-label="${esc(`${label}: ${ariaValue}`)}"` : "";
   return `<div class="vitem${open ? " open" : ""}">` +
     `<button class="vrow vrow-desc" type="button" data-desc="${esc(key)}"` +
-    (trendId ? ` data-trend="${esc(trendId)}" data-unit="${esc(unit)}"` : "") +
+    (trendId ? ` data-trend="${esc(trendId)}" data-unit="${esc(unit)}"` +
+      (trendSource ? ` data-trend-source="${esc(trendSource)}"` : "") : "") +
     `${aria} aria-expanded="${open ? "true" : "false"}">` +
     `<span class="vrow-label"${diagnosisLabel ? ` title="${esc(label)}"` : ""}>${esc(label)}</span>` +
     `<span class="vrow-end"><span class="vrow-val ${cls}">${valHtml}</span>${chevIcon}</span>` +
@@ -3102,7 +3103,7 @@ function modelDescRow(id, label, value, opt = {}) {
   return descAccordion(`model:${id}`, label, val, opt.cls || "",
                        opt.bodyHtml ?? descBodyHtml(d, undefined, modelDescriptionCopy(id)),
                        opt.trendId || "", opt.histUnit || "", opt.paused, opt.renderHistory,
-                       Boolean(opt.chartFirst), opt.ariaValue || "");
+                       Boolean(opt.chartFirst), opt.ariaValue || "", opt.trendSource || "");
 }
 
 // Toggle a value row's description accordion. Only the LIVE element is flipped here (so the CSS
@@ -3151,7 +3152,7 @@ function toggleDesc(btn) {
   }
   // Fetch the trend only once the panel is actually opened — a device that buffers eleven series
   // would otherwise answer a request per row on every page load, for panels nobody looked at.
-  if (open && trend) ensureHistPair(trend);
+  if (open && trend) ensureHistPair(trend, "open", btn.dataset.trendSource || "");
 }
 
 // Heat-pump value groups (grouped by domain, §6) as card markup. Hidden entirely while the

@@ -201,7 +201,7 @@ function recoverOpenHistory() {
   const host = globalThis.document?.getElementById(dashboard ? "valueGroups" : "settingsCards");
   const rows = dashboard ? ".vgroup:not([hidden]) .vitem.open [data-trend]" : ".vitem.open [data-trend]";
   for (const button of host?.querySelectorAll(rows) || []) {
-    if (ensureHistPair(button.dataset.trend, "refresh")) break;
+    if (ensureHistPair(button.dataset.trend, "refresh", button.dataset.trendSource || "")) break;
   }
 }
 
@@ -2755,7 +2755,8 @@ function checkupRowHistoryHtml(descKey, id, unit, label) {
   }
   if (descKey === "model:health_dhw_loss") {
     const dhw = checkupDhwReport();
-    return histHtml("dhw_tank", "°C", label, "", false, null, { dhw });
+    const source = dhw?.source || S.status?.health?.source || S.status?.diagnostics?.effective_source || "x10a";
+    return histHtml("dhw_tank", "°C", label, source, false, null, { dhw });
   }
   if (descKey === "model:health_defrost") {
     return checkupDefrostCheck(S.status) ? histHtml("defrost_state", "", label, "x10a") : "";
@@ -2797,14 +2798,17 @@ function checkupCardHtml(includeHealth = true) {
       const tone = CHECKUP_TONE[checkupStatusKey(c)] || "";
       const rowVal = c.id === "fault" ? checkupFaultRow(c) : { text: checkupValue(c, h), aria: "" };
       const detail = checkupDetailHtml(c, h.full_span === true, h);
-      let trendId = "", histUnit = "";
+      let trendId = "", histUnit = "", trendSource = "";
       if (c.verdict !== "unavailable") {
         if (c.id === "cycling" &&
             (isModbus ? hasModbusHist("compressor_state") : hasHist("comp_rps"))) {
           trendId = isModbus ? "compressor_state" : "comp_rps";
           histUnit = isModbus ? "" : "rps";
-        } else if (c.id === "dhw_loss" && (hasHist("dhw_tank") || hasModbusHist("dhw_tank"))) {
-          trendId = "dhw_tank"; histUnit = "°C";
+        } else if (c.id === "dhw_loss") {
+          const dhwSource = isModbus ? "modbus" : "x10a";
+          if (isModbus ? hasModbusHist("dhw_tank") : hasHist("dhw_tank")) {
+            trendId = "dhw_tank"; histUnit = "°C"; trendSource = dhwSource;
+          }
         } else if (c.id === "defrost" && hasHist("defrost_state") && checkupDefrostCheck(S.status)) {
           trendId = "defrost_state";
         } else if (c.id === "pressure" && hasHist("water_pressure")) {
@@ -2821,6 +2825,7 @@ function checkupCardHtml(includeHealth = true) {
                                    bodyHtml: detail,
                                    trendId,
                                    histUnit,
+                                   trendSource,
                                    paused: trendId ? ("diagnosis" !== S.dashboardCard) : undefined,
                                    renderHistory: trendId
                                      ? (id, u, lbl) => checkupRowHistoryHtml(descKey, id, u, lbl)
