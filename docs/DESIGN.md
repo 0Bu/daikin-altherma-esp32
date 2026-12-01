@@ -419,10 +419,12 @@ The collapsed `fault` row retains an accessible label and stays quiet when no ac
 fault exists. It otherwise shows `<code> · <duration>` or `<code> · Unknown` when stale, with status
 text if no code is available.
 Expanders usually show the reading and its time, an interpretation, and expected conditions or
-assessment limits. The fault expander shows a summary header of the latest episode, a second-resolution
-24-hour categorical pill bar (`min-width: 3px`, fault-free grey, unmeasured hatch, distinct colors
-per fault code), filter chips and bar tap (`±20 px`) revealing a newest-first episode table on
-demand, and one description paragraph below without a generic Normal target.
+assessment limits. The fault expander shows a summary header of the latest episode and, only when
+at least one fault, warning, or caution episode occurred in the recorded 24-hour window, a
+second-resolution 24-hour categorical pill bar (`min-width: 3px`, fault-free grey, unmeasured hatch,
+distinct colors per fault code), filter chips and bar tap (`±20 px`) revealing a newest-first
+episode table on demand, followed by one description paragraph below without a generic Normal
+target.
 
 The `cycling` diagnosis row uses the same chart-first disclosure structure as `dhw_loss` and `flow`
 while leaving the schematic compressor inspector (`INSPECT.comp`) unchanged. Keep the observed start
@@ -465,14 +467,15 @@ confirmed finding marker when identified, and pinned assessment criteria (`check
 followed by the confirmed finding summary and rules below the chart. The schematic **Water pressure**
 pill and inspector show only the live pressure reading, description, and normal 24-hour curve.
 
-The `flow` diagnosis row embeds the 24-hour `flow` chart with violet-shaded heating-flow minimum
-windows wherever they overlap the visible, dated curve of the reporting source (keeping gaps clear)
-and a **Show a low point** legend toggle, followed by the lowest qualified heating flow (`X10A` or
-`Modbus` fallback), pump-only water-temperature agreement (`R1T−R4T` / `R2T−R1T`) on `X10A`, flow
-explanation, and **Normal** context. Selecting an area or opening the legend shows its time and
-heating conditions directly below the plot (adjacent five-minute windows share a readout); the
-legend closes the readout on the second activation and reopens it at the next recorded window,
-including windows inside curve gaps.
+The `flow` diagnosis row embeds a single-source 24-hour `flow` chart (following the active
+diagnosis source first, otherwise `X10A` with `Modbus` fallback when `X10A` is unavailable) with
+violet-shaded heating-flow minimum windows wherever they overlap the visible, dated curve of the
+reporting source (keeping gaps clear) and a **Show a low point** legend toggle, followed by the
+lowest qualified heating flow (`X10A` or `Modbus` fallback), pump-only water-temperature agreement
+(`R1T−R4T` / `R2T−R1T`) on `X10A`, flow explanation, and **Normal** context. Selecting an area or
+opening the legend shows its time and heating conditions directly below the plot (adjacent
+five-minute windows share a readout); the legend closes the readout on the second activation and
+reopens it at the next recorded window, including windows inside curve gaps.
 
 In the `dhw_loss` diagnosis row (when Plant diagnostics is enabled), the embedded `dhw_tank` chart
 renders only the single `dhw_tank` series matching the active diagnostics source (`X10A`, or `Modbus`
