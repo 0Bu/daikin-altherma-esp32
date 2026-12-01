@@ -719,6 +719,10 @@ async function assertUnknownCompressorActivity(page, context) {
 const nativeAltherma4Rows = Object.freeze([
   { off: 9, space: "holding", label: "Quiet mode selection", value: 1, unit: "", enum: "altherma4_quiet_selection",
     labelKey: "a4.quiet_selection", valueKey: "enum.automatic", helpKey: "a4.quiet_help" },
+  { off: 12, space: "discrete", label: "Quiet mode active", value: 1, unit: "", binary: true,
+    labelKey: "a4.quiet_active", valueKey: "state.on", helpKey: "a4.quiet_active_help" },
+  { off: 13, space: "discrete", label: "Holiday active", value: 0, unit: "", binary: true,
+    labelKey: "a4.holiday_active", valueKey: "state.off", helpKey: "a4.holiday_active_help" },
   { off: 38, space: "input", label: "Current operation mode", value: 0, unit: "", enum: "altherma4_current_operation_mode",
     valueKey: "enum.none", helpKey: "a4.current_help" },
   { off: 49, space: "input", label: "Flow rate", value: 2.6, unit: "L/min", helpKey: "a4.flow_help" },
@@ -3422,7 +3426,7 @@ async function assertNativeAltherma4(page, context, locale = "en") {
       assert.equal(reading.trend, "", `${context}/${row.off}: no unadvertised trend may be attached`);
 
       await clickDisclosure(page, selector);
-      const expectedPrefix = `${row.space === "holding" ? "Holding" : "Input"} ${row.off}:`;
+      const expectedPrefix = `${row.space === "holding" ? "Holding" : row.space === "discrete" ? "Discrete" : "Input"} ${row.off}:`;
       assert.deepEqual(await page.evaluate(`(() => {
         const button = document.querySelector(${JSON.stringify(selector)});
         const item = button.closest(".vitem");

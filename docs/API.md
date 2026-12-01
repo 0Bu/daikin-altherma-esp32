@@ -674,7 +674,7 @@ lower bound.
 Dwell metadata must match the copied cache revision, source identity and decoded state; a mismatch
 is unknown rather than a duration borrowed from another reading.
 
-Modbus rows contain `label`, `value`, `unit`, `off`, with applicable `space` (`"holding"` or `"input"`, omitted when unresolved), `binary`, `enum`, `profile`, `concept`,
+Modbus rows contain `label`, `value`, `unit`, `off`, with applicable `space` (`"discrete"`, `"holding"`, or `"input"`, omitted when unresolved), `binary`, `enum`, `profile`, `concept`,
 `history`, `flow_scale_unverified`. Numeric, flag and enum `value` fields are JSON numbers or null; text values are strings or
 null. `off` belongs to the selected catalog; native rows include `profile:"altherma4"` and do not
 borrow HomeHub enum meanings. Offset 49 emits `"flow_scale_unverified":true` when `/100` scaling is
@@ -682,7 +682,7 @@ not affirmatively verified for that snapshot (`Altherma4`, `Auto/Probing`, or `F
 checkups treat unverified Input 49 provisionally (pill and 24-hour chart caveat only; withheld from
 hydraulic animation, ΔT, thermal power, deltas, and checkup `flow`). Native quiet-policy selection
 proves no active quiet state/history.
-The full-cache limit is 614 seconds and individual reply-age limit seven seconds; these transport
+The full-cache limit is 627 seconds and individual reply-age limit seven seconds; these transport
 bounds cannot prove simultaneity. Native promotion first exposes only its pressure probe until a
 full sweep. History additionally requires matching space/offset/codec/scale/unit provenance.
 Source caches are staged before the first chunk;

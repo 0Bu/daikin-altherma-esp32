@@ -218,25 +218,40 @@ void exercise_modbus_response(const std::vector<uint8_t>& adu, uint16_t transact
     const MbParse  result = mb_parse_response(data, static_cast<int>(adu.size()), transaction, unit,
                                               function, quantity, response);
     uint16_t       value  = 0xa55a;
+    bool           bit    = false;
     if (result == MbParse::Ok) {
         REQUIRE(response.ok);
         REQUIRE(!response.exception);
         REQUIRE(response.payload != nullptr);
-        REQUIRE(response.payload_len >= 0 && response.payload_len % 2 == 0);
-        REQUIRE(response.payload_len == static_cast<int>(quantity) * 2);
         const auto begin   = reinterpret_cast<std::uintptr_t>(adu.data());
         const auto end     = begin + adu.size();
         const auto payload = reinterpret_cast<std::uintptr_t>(response.payload);
         REQUIRE(payload >= begin);
         REQUIRE(payload + static_cast<std::size_t>(response.payload_len) <= end);
-        REQUIRE(mb_reg_count(response) == static_cast<int>(quantity));
-        for (int index = 0; index < mb_reg_count(response); ++index) {
-            REQUIRE(mb_reg_at(response, index, value));
-            const uint8_t* expected = response.payload + index * 2;
-            REQUIRE(value == mb_get_u16(expected));
+        if (function == MbFunc::ReadDiscrete) {
+            REQUIRE(response.payload_len == (static_cast<int>(quantity) + 7) / 8);
+            REQUIRE(mb_reg_count(response) == 0);
+            REQUIRE(!mb_reg_at(response, 0, value));
+            for (int bit_idx = 0; bit_idx < static_cast<int>(quantity); ++bit_idx) {
+                REQUIRE(mb_discrete_at(response, bit_idx, bit));
+                const bool expect = ((response.payload[bit_idx / 8] >> (bit_idx % 8)) & 1u) != 0;
+                REQUIRE(bit == expect);
+            }
+            REQUIRE(!mb_discrete_at(response, -1, bit));
+            REQUIRE(!mb_discrete_at(response, response.payload_len * 8, bit));
+        } else {
+            REQUIRE(response.payload_len >= 0 && response.payload_len % 2 == 0);
+            REQUIRE(response.payload_len == static_cast<int>(quantity) * 2);
+            REQUIRE(mb_reg_count(response) == static_cast<int>(quantity));
+            for (int index = 0; index < mb_reg_count(response); ++index) {
+                REQUIRE(mb_reg_at(response, index, value));
+                const uint8_t* expected = response.payload + index * 2;
+                REQUIRE(value == mb_get_u16(expected));
+            }
+            REQUIRE(!mb_reg_at(response, -1, value));
+            REQUIRE(!mb_reg_at(response, mb_reg_count(response), value));
+            REQUIRE(!mb_discrete_at(response, 0, bit));
         }
-        REQUIRE(!mb_reg_at(response, -1, value));
-        REQUIRE(!mb_reg_at(response, mb_reg_count(response), value));
     } else if (result == MbParse::Exception) {
         REQUIRE(!response.ok);
         REQUIRE(response.exception);
@@ -245,12 +260,15 @@ void exercise_modbus_response(const std::vector<uint8_t>& adu, uint16_t transact
     } else {
         REQUIRE(!response.ok);
         REQUIRE(!mb_reg_at(response, 0, value));
+        REQUIRE(!mb_discrete_at(response, 0, bit));
     }
 }
 
 std::vector<uint8_t> valid_modbus_response(uint16_t transaction, uint8_t unit, MbFunc function,
                                            uint16_t quantity) {
-    const std::size_t    byte_count = static_cast<std::size_t>(quantity) * 2;
+    const std::size_t    byte_count = function == MbFunc::ReadDiscrete
+                                          ? (static_cast<std::size_t>(quantity) + 7) / 8
+                                          : static_cast<std::size_t>(quantity) * 2;
     std::vector<uint8_t> adu(MBAP_LEN + 2 + byte_count, 0);
     mb_put_u16(adu.data(), transaction);
     mb_put_u16(adu.data() + 2, 0);
@@ -279,6 +297,19 @@ void test_modbus_properties() {
             }
         }
     }
+    for (uint16_t quantity = 1; quantity <= 26; ++quantity) {
+        std::vector<uint8_t> canonical =
+            valid_modbus_response(transaction, unit, MbFunc::ReadDiscrete, quantity);
+        exercise_modbus_response(canonical, transaction, unit, MbFunc::ReadDiscrete, quantity);
+        for (std::size_t offset = 0; offset < canonical.size(); ++offset) {
+            for (const uint8_t mask : {uint8_t{0x01}, uint8_t{0x80}, uint8_t{0xff}}) {
+                canonical[offset] ^= mask;
+                exercise_modbus_response(canonical, transaction, unit, MbFunc::ReadDiscrete,
+                                         quantity);
+                canonical[offset] ^= mask;
+            }
+        }
+    }
 
     for (std::size_t length = 0; length <= static_cast<std::size_t>(MB_ADU_MAX + 8); ++length) {
         std::vector<uint8_t> bytes(length);
@@ -287,6 +318,9 @@ void test_modbus_properties() {
         exercise_modbus_response(bytes, static_cast<uint16_t>(length * 13U),
                                  static_cast<uint8_t>(length), MbFunc::ReadHolding,
                                  static_cast<uint16_t>(length % (MB_MAX_READ_REGS + 1)));
+        exercise_modbus_response(bytes, static_cast<uint16_t>(length * 13U),
+                                 static_cast<uint8_t>(length), MbFunc::ReadDiscrete,
+                                 static_cast<uint16_t>(1 + (length % 32U)));
     }
 
     std::array<uint8_t, 20> request{};

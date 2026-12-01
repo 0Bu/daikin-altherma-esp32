@@ -2740,6 +2740,9 @@ const HOMEHUB_ENUM_VALUE_I18N = Object.freeze({
   ]),
   altherma4_quiet_selection: Object.freeze(["state.off", "enum.automatic", "enum.manual"]),
   three_way_valve: Object.freeze(["enum.space_heating", "enum.dhw"]),
+  weather_dependent_mode: Object.freeze([
+    "enum.fixed", "enum.weather_dependent", "enum.fixed_scheduled", "enum.weather_dependent_scheduled",
+  ]),
   smart_grid_mode: Object.freeze([
     "enum.free_running", "enum.forced_off", "enum.recommended_on", "enum.forced_on",
   ]),
@@ -2832,56 +2835,69 @@ function displayReadingLabel(label, row = null) {
 // the same rows at the visual boundary, keyed by the documented offset rather than by prose, so a
 // label edit cannot silently attach the wrong translation to another register.
 const HOMEHUB_LABEL_DE = Object.freeze({
-  21: "Diagnosezustand der Anlage",
-  22: "Fehlercode der Anlage",
-  23: "Fehlersubcode der Anlage",
-  30: "Umwälzpumpe aktiv",
-  31: "Verdichter aktiv",
-  32: "Heizstab aktiv",
-  33: "Speicherdesinfektion aktiv",
-  35: "Abtauen oder Wiederanlauf",
-  36: "Warmstart",
-  37: "Position des 3-Wege-Ventils",
-  38: "Aktueller Heiz- oder Kühlmodus",
-  52: "Warmwasserbetrieb",
-  53: "Raumheiz- oder Kühlbetrieb",
-  40: "Vorlauftemperatur am Plattenwärmetauscher",
-  41: "Vorlauftemperatur nach dem Zusatzheizer",
-  42: "Rücklauftemperatur",
-  43: "Warmwasserspeichertemperatur",
-  44: "Außentemperatur",
-  45: "Kältemitteltemperatur der Flüssigkeitsleitung",
-  49: "Volumenstrom",
-  50: "Raumtemperatur der Hauptzone",
-  51: "Elektrische Leistungsaufnahme",
-  1: "Heiz-Vorlaufsollwert der Hauptzone",
-  2: "Kühl-Vorlaufsollwert der Hauptzone",
-  3: "Heiz- oder Kühlmodus",
-  4: "Raumheizung oder -kühlung freigegeben",
-  6: "Heiz-Solltemperatur der Hauptzone",
-  7: "Kühl-Solltemperatur der Hauptzone",
-  9: "Leisebetrieb",
-  10: "Sollwert für Warmwasser-Nachheizung",
-  12: "Warmwasser-Nachheizung freigegeben",
-  13: "Warmwasser-Booster-Modus",
-  54: "Vorlaufkorrektur der Haupt-Heizzone",
-  55: "Kühl-Vorlaufkorrektur der Hauptzone",
-  56: "Smart-Grid-Betriebsart",
-  57: "Leistungsgrenze für Pufferung",
-  58: "Allgemeine Leistungsgrenze",
+  i21: "Diagnosezustand der Anlage",
+  i22: "Fehlercode der Anlage",
+  i23: "Fehlersubcode der Anlage",
+  i30: "Umwälzpumpe aktiv",
+  i31: "Verdichter aktiv",
+  i32: "Heizstab aktiv",
+  i33: "Speicherdesinfektion aktiv",
+  i35: "Abtauen oder Wiederanlauf",
+  i36: "Warmstart",
+  i37: "Position des 3-Wege-Ventils",
+  i38: "Aktueller Heiz- oder Kühlmodus",
+  i52: "Warmwasserbetrieb",
+  i53: "Raumheiz- oder Kühlbetrieb",
+  i40: "Vorlauftemperatur am Plattenwärmetauscher",
+  i41: "Vorlauftemperatur nach dem Zusatzheizer",
+  i42: "Rücklauftemperatur",
+  i43: "Warmwasserspeichertemperatur",
+  i44: "Außentemperatur",
+  i45: "Kältemitteltemperatur der Flüssigkeitsleitung",
+  i49: "Volumenstrom",
+  i50: "Raumtemperatur der Hauptzone",
+  i51: "Elektrische Leistungsaufnahme",
+  h1: "Heiz-Vorlaufsollwert der Hauptzone",
+  h2: "Kühl-Vorlaufsollwert der Hauptzone",
+  h3: "Heiz- oder Kühlmodus",
+  h4: "Raumheizung oder -kühlung freigegeben",
+  h6: "Heiz-Solltemperatur der Hauptzone",
+  h7: "Kühl-Solltemperatur der Hauptzone",
+  h9: "Leisebetrieb",
+  h10: "Sollwert für Warmwasser-Nachheizung",
+  h12: "Warmwasser-Nachheizung freigegeben",
+  h13: "Warmwasser-Booster-Modus",
+  h53: "Witterungsgeführter Modus Hauptzone",
+  h54: "Vorlaufkorrektur der Haupt-Heizzone",
+  h55: "Kühl-Vorlaufkorrektur der Hauptzone",
+  h56: "Smart-Grid-Betriebsart",
+  h57: "Leistungsgrenze für Pufferung",
+  h58: "Allgemeine Leistungsgrenze",
 });
+const mbLocaleKey = (row) => {
+  if (!row || row.off == null) return "";
+  if (row.space === "holding") return `h${row.off}`;
+  if (row.space === "input") return `i${row.off}`;
+  if (row.space === "discrete") return `d${row.off}`;
+  const h = `h${row.off}`, i = `i${row.off}`;
+  const hasH = Object.hasOwn(HOMEHUB_LABEL_DE, h), hasI = Object.hasOwn(HOMEHUB_LABEL_DE, i);
+  return hasH !== hasI ? (hasH ? h : i) : "";
+};
 function displayHomeHubLabel(row) {
   const fallback = displayReadingLabel(row && row.label, row);
   if (!row || row.off == null) return fallback;
   if (row.profile === "altherma4") {
-    const key = ({9: "a4.quiet_selection", 54: "a4.heating_offset", 55: "a4.cooling_offset",
-      58: "a4.imposed_power_limit", 65: "a4.demand_response", 74: "a4.pre_phe_outdoor",
-      80: "a4.main_target", 81: "a4.add_target", 82: "a4.abnormality_counter",
-      83: "a4.unit_operation"})[row.off];
+    const key = row.space === "discrete"
+      ? ({12: "a4.quiet_active", 13: "a4.holiday_active"})[row.off]
+      : ({9: "a4.quiet_selection", 54: "a4.heating_offset", 55: "a4.cooling_offset",
+          58: "a4.imposed_power_limit", 65: "a4.demand_response", 74: "a4.pre_phe_outdoor",
+          80: "a4.main_target", 81: "a4.add_target", 82: "a4.abnormality_counter",
+          83: "a4.unit_operation"})[row.off];
     if (key) return t(key);
   }
-  if (LANG === "de") return HOMEHUB_LABEL_DE[row.off] || fallback;
-  return HOMEHUB_LABEL_I18N[LANG]?.[row.off] || fallback;
+  const mbKey = mbLocaleKey(row);
+  if (LANG === "de") return (mbKey && HOMEHUB_LABEL_DE[mbKey]) || fallback;
+  return (mbKey && HOMEHUB_LABEL_I18N[LANG]?.[mbKey]) || fallback;
 }
 
 // The expandable row itself — a <button> header plus the collapsible panel beneath it. Shared by

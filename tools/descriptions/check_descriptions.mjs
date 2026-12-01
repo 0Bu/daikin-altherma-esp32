@@ -238,9 +238,10 @@ function loadLabels(dir) {
       if (!bodyHits.length) die(2, `${f}: empty ${catalogs[0][1]} catalog — refusing to pass vacuously`);
       if (bodyHits.length !== hhHits.length)
         die(2, `${f}: HomeHub rows outside ${catalogs[0][1]} have ambiguous profile provenance`);
+      const keys = bodyHits.map((m) => `${m[2]}:${m[1]}`);
       const offsets = bodyHits.map((m) => Number(m[1]));
       if (offsets.some((off) => !Number.isSafeInteger(off) || off <= 0) ||
-          new Set(offsets).size !== offsets.length) die(2, `${f}: invalid or duplicate HomeHub offsets`);
+          new Set(keys).size !== keys.length) die(2, `${f}: invalid or duplicate HomeHub (space, offset) keys`);
       native = catalogs[0][1] === 'ALTHERMA4_REGS';
     }
     if (opens > 0 || hhOpens > 0) profiles++;
@@ -256,7 +257,10 @@ function loadLabels(dir) {
       rows++;
       const lab = m[6].replace(/\\(["\\])/g, '$1');
       if (!native) legacyLabels.add(lab);
-      modbusRows.push({ label: lab, off: Number(m[1]), unit: m[5].replace(/\\(["\\])/g, '$1'),
+      const space = m[2] === 'ReadHolding' ? 'holding'
+        : m[2] === 'ReadInput' ? 'input'
+        : m[2] === 'ReadDiscrete' ? 'discrete' : 'unknown';
+      modbusRows.push({ label: lab, off: Number(m[1]), space, unit: m[5].replace(/\\(["\\])/g, '$1'),
         ...(native ? { profile: 'altherma4' } : {}), file: f });
       if (!labels.has(lab)) labels.set(lab, new Set());
       labels.get(lab).add(f);

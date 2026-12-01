@@ -53,20 +53,32 @@ for (const lang of ["de", "en", "fr"]) {
   const ui = createUi(lang);
   ui.state._modbus = [
     { off: 1, space: "holding", label: "Leaving water Main Heating setpoint", value: 35, unit: "°C" },
+    { off: 53, space: "holding", label: "Weather dependent mode Main", value: 1, unit: "", enum: "weather_dependent_mode" },
+    { off: 53, space: "input", label: "Space heating/cooling normal operation", value: 1, unit: "", binary: true },
     { off: 40, space: "input", label: "Leaving water temperature PHE", value: 34.2, unit: "°C", concept: "lwt_phe" },
     { off: 65, space: "input", label: "Demand response mode", value: 2, unit: "", enum: "altherma4_demand_response", profile: "altherma4" },
     { off: 58, space: "holding", label: "Imposed power limit", value: 4.5, unit: "kW", profile: "altherma4" },
+    { off: 12, space: "discrete", label: "Quiet mode active", value: 1, unit: "", binary: true, profile: "altherma4" },
+    { off: 13, space: "discrete", label: "Holiday active", value: 0, unit: "", binary: true, profile: "altherma4" },
   ];
 
   const card = ui.modbusOnlyGroupHtml(true);
   assert.ok(card.includes('<div class="vdesc-p"><span class="vdesc-n">Holding 1:</span> '),
     `${lang}: holding register must start description with Holding 1:`);
+  assert.ok(card.includes('<div class="vdesc-p"><span class="vdesc-n">Holding 53:</span> '),
+    `${lang}: holding 53 must start description with Holding 53:`);
+  assert.ok(card.includes('<div class="vdesc-p"><span class="vdesc-n">Input 53:</span> '),
+    `${lang}: input 53 must start description with Input 53:`);
   assert.ok(card.includes('<div class="vdesc-p"><span class="vdesc-n">Input 40:</span> '),
     `${lang}: input register must start description with Input 40:`);
   assert.ok(card.includes('<div class="vdesc-p"><span class="vdesc-n">Input 65:</span> '),
     `${lang}: Altherma 4 input register must start description with Input 65:`);
   assert.ok(card.includes('<div class="vdesc-p"><span class="vdesc-n">Holding 58:</span> '),
     `${lang}: Altherma 4 holding register must start description with Holding 58:`);
+  assert.ok(card.includes('<div class="vdesc-p"><span class="vdesc-n">Discrete 12:</span> '),
+    `${lang}: Altherma 4 discrete input must start description with Discrete 12:`);
+  assert.ok(card.includes('<div class="vdesc-p"><span class="vdesc-n">Discrete 13:</span> '),
+    `${lang}: Altherma 4 discrete input must start description with Discrete 13:`);
 }
 
 // Fault code rows in the MODBUS card preserve both the prefix and fault-code detail rendering.

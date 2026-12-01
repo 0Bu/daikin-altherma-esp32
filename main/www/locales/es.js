@@ -1,4 +1,4 @@
-// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
+// translation-source: 899853231a5b7bc387a535a0606122dcb9433afc35ce56989c74386320066121
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -439,12 +439,20 @@ I18N.es = localeValues([
   /* enum.manual */ "Manual",
   /* enum.actuator */ "Actuador",
   /* enum.tank_heat_up */ "Calentamiento del depósito",
+  /* enum.fixed */ "Fijo",
+  /* enum.weather_dependent */ "Dependiente del clima",
+  /* enum.fixed_scheduled */ "Fijo + programado",
+  /* enum.weather_dependent_scheduled */ "Clima + programado",
   /* a4.quiet_selection */ "Selección del modo silencioso",
+  /* a4.quiet_active */ "Modo silencioso activo",
+  /* a4.holiday_active */ "Modo vacaciones activo",
   /* a4.heating_offset */ "Corrección de calefacción según la temperatura exterior, zona principal",
   /* a4.imposed_power_limit */ "Límite de potencia impuesto",
   /* a4.pre_phe_outdoor */ "Temperatura del agua antes del intercambiador de placas exterior",
   /* a4.main_target */ "Objetivo de calefacción/refrigeración, zona principal",
   /* a4.quiet_help */ "Selecciona Desactivado, Automático o Manual para el funcionamiento silencioso. No indica si el modo silencioso está activo ahora; el nivel o el horario seleccionado puede seguir estableciendo Desactivado.",
+  /* a4.quiet_active_help */ "Bit discreto FC02 que indica si el modo silencioso está activo ahora. Seleccionar Automático o Manual no demuestra actividad por sí solo.",
+  /* a4.holiday_active_help */ "Bit discreto FC02 que indica si el modo vacaciones está actualmente activo en la unidad.",
   /* a4.current_help */ "Indica Ninguno, Calefacción o Refrigeración para la climatización de espacios. Debe leerse junto con el indicador de funcionamiento normal; no demuestra que el compresor esté en marcha.",
   /* a4.limit_help */ "El límite de potencia eléctrica impuesto, no el consumo medido. El funcionamiento de protección puede superar este ajuste.",
   /* a4.demand_help */ "Indica Funcionamiento libre, Apagado forzado, Encendido forzado, Encendido recomendado o Reducido como respuesta a la demanda energética. Estos códigos numéricos difieren de la selección Smart Grid configurada.",
@@ -1144,43 +1152,44 @@ INSPECT_I18N.es = inspectValues(
 );
 
 HOMEHUB_LABEL_I18N.es = homeHubValues([
-  "Objetivo de impulsión en calefacción · zona principal", // 1
-  "Objetivo de impulsión en refrigeración · zona principal", // 2
-  "Modo calefacción/refrigeración", // 3
-  "Climatización habilitada", // 4
-  "Objetivo de calefacción · zona principal", // 6
-  "Objetivo de refrigeración · zona principal", // 7
-  "Modo silencioso", // 9
-  "Objetivo de recalentamiento ACS", // 10
-  "Recalentamiento ACS activado", // 12
-  "Modo rápido de ACS activado", // 13
-  "Estado de diagnóstico de la unidad", // 21
-  "Código de fallo de la unidad", // 22
-  "Subcódigo de fallo de la unidad", // 23
-  "Bomba de circulación activa", // 30
-  "Compresor activo", // 31
-  "Resistencia del depósito activa", // 32
-  "Desinfección del depósito activa", // 33
-  "Desescarche o reinicio", // 35
-  "Arranque en caliente", // 36
-  "Posición de la válvula de 3 vías", // 37
-  "Modo actual de calefacción/refrigeración", // 38
-  "Impulsión a la salida del PHE", // 40
-  "Impulsión después de BUH", // 41
-  "Temperatura de retorno", // 42
-  "Temperatura del depósito ACS", // 43
-  "Temperatura exterior", // 44
-  "Temperatura del refrigerante líquido", // 45
-  "Caudal", // 49
-  "Temperatura ambiente de la zona principal", // 50
-  "Consumo eléctrico", // 51
-  "Funcionamiento ACS", // 52
-  "Funcionamiento de climatización", // 53
-  "Corrección de impulsión · zona principal", // 54
-  "Corrección de refrigeración · zona principal", // 55
-  "Modo Smart Grid", // 56
-  "Límite de potencia para acumulación", // 57
-  "Límite general de potencia", // 58
+"Objetivo de impulsión en calefacción · zona principal", // h1
+  "Objetivo de impulsión en refrigeración · zona principal", // h2
+  "Modo calefacción/refrigeración", // h3
+  "Climatización habilitada", // h4
+  "Objetivo de calefacción · zona principal", // h6
+  "Objetivo de refrigeración · zona principal", // h7
+  "Modo silencioso", // h9
+  "Objetivo de recalentamiento ACS", // h10
+  "Recalentamiento ACS activado", // h12
+  "Modo rápido de ACS activado", // h13
+  "Estado de diagnóstico de la unidad", // i21
+  "Código de fallo de la unidad", // i22
+  "Subcódigo de fallo de la unidad", // i23
+  "Bomba de circulación activa", // i30
+  "Compresor activo", // i31
+  "Resistencia del depósito activa", // i32
+  "Desinfección del depósito activa", // i33
+  "Desescarche o reinicio", // i35
+  "Arranque en caliente", // i36
+  "Posición de la válvula de 3 vías", // i37
+  "Modo actual de calefacción/refrigeración", // i38
+  "Impulsión a la salida del PHE", // i40
+  "Impulsión después de BUH", // i41
+  "Temperatura de retorno", // i42
+  "Temperatura del depósito ACS", // i43
+  "Temperatura exterior", // i44
+  "Temperatura del refrigerante líquido", // i45
+  "Caudal", // i49
+  "Temperatura ambiente de la zona principal", // i50
+  "Consumo eléctrico", // i51
+  "Funcionamiento ACS", // i52
+  "Funcionamiento de climatización", // i53
+  "Modo climático zona principal", // h53
+  "Corrección de impulsión · zona principal", // h54
+  "Corrección de refrigeración · zona principal", // h55
+  "Modo Smart Grid", // h56
+  "Límite de potencia para acumulación", // h57
+  "Límite general de potencia", // h58
 ]);
 
 DESCRIPTION_I18N.es = descriptionValues([
@@ -1314,6 +1323,7 @@ DESCRIPTION_I18N.es = descriptionValues([
   ["Corrección −10…+10 K del objetivo de refrigeración; no demuestra frío sin funcionamiento ambiente y modo frío activos."], // 127
   ["Límite de acumulación en Marcha recomendada; rige el menor con el general y no es consumo."], // 128
   ["Límite general HomeHub: techo, no consumo; bajarlo restringe la potencia en los modos Smart Grid."], // 129
+  ["Elige para la zona principal entre consigna fija o dependiente del clima, con horario opcional."], // 130
 ]);
 
 MODEL_DESCRIPTION_I18N.es = modelDescriptionValues([

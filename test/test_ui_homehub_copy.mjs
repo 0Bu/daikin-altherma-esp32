@@ -16,11 +16,14 @@ vm.runInContext(descriptionsSource + "\nthis.__descriptions = DESCRIPTIONS;", de
   { filename: "main/www/js/descriptions.js" });
 const descriptions = descriptionContext.__descriptions;
 
-const rowRe = /\{\s*(\d+)\s*,\s*MbFunc::[^}]*?"((?:[^"\\]|\\.)*)"\s*(?:,\s*HomeHubValueKind::(\w+)\s*)?\}/g;
+const rowRe = /\{\s*(\d+)\s*,\s*MbFunc::(\w+)[^}]*?"((?:[^"\\]|\\.)*)"\s*(?:,\s*HomeHubValueKind::(\w+)\s*)?\}/g;
+const spacePrefix = { ReadHolding: "h", ReadInput: "i", ReadDiscrete: "d" };
+const spaceName = { ReadHolding: "holding", ReadInput: "input", ReadDiscrete: "discrete" };
 const rows = [...map.matchAll(rowRe)].map((m) => ({
-  off: Number(m[1]), label: m[2].replace(/\\(["\\])/g, "$1"), kind: m[3] || "Number",
+  off: Number(m[1]), space: spaceName[m[2]], key: `${spacePrefix[m[2]]}${m[1]}`,
+  label: m[3].replace(/\\(["\\])/g, "$1"), kind: m[4] || "Number",
 }));
-assert.equal(rows.length, 37, "all 37 curated HomeHub registers must be audited");
+assert.equal(rows.length, 38, "all 38 curated HomeHub registers must be audited");
 
 const firstDescription = (label) => descriptions.find((d) => {
   d.re.lastIndex = 0;
@@ -28,8 +31,8 @@ const firstDescription = (label) => descriptions.find((d) => {
 });
 
 function labels(lang) {
-  const offsets = [1, 2, 3, 4, 6, 7, 9, 10, 12, 13, 21, 22, 23, 30, 31, 32, 33, 35, 36, 37,
-    38, 40, 41, 42, 43, 44, 45, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58];
+  const offsets = ("h1 h2 h3 h4 h6 h7 h9 h10 h12 h13 i21 i22 i23 i30 i31 i32 i33 i35 i36 i37 " +
+    "i38 i40 i41 i42 i43 i44 i45 i49 i50 i51 i52 i53 h53 h54 h55 h56 h57 h58").split(" ");
   const context = {
     LANG: lang,
     I18N: Object.create(null),
@@ -62,61 +65,62 @@ const localizedLabels = Object.fromEntries(["es", "fr", "it", "pl", "cs", "uk", 
   .map((lang) => [lang, labels(lang)]));
 
 const expected = new Map([
-  [21, ["Unit abnormality", "Diagnosezustand der Anlage"]],
-  [22, ["Unit abnormality code", "Fehlercode der Anlage"]],
-  [23, ["Unit abnormality sub code", "Fehlersubcode der Anlage"]],
-  [30, ["Circulation pump running", "Umwälzpumpe aktiv"]],
-  [31, ["Compressor running", "Verdichter aktiv"]],
-  [32, ["Booster heater run", "Heizstab aktiv"]],
-  [33, ["Disinfection operation", "Speicherdesinfektion aktiv"]],
-  [35, ["Defrost / Restart", "Abtauen oder Wiederanlauf"]],
-  [36, ["Hot start", "Warmstart"]],
-  [37, ["3-way valve", "Position des 3-Wege-Ventils"]],
-  [38, ["Current operation mode", "Aktueller Heiz- oder Kühlmodus"]],
-  [52, ["DHW normal operation", "Warmwasserbetrieb"]],
-  [53, ["Space heating/cooling normal operation", "Raumheiz- oder Kühlbetrieb"]],
-  [40, ["Leaving water temperature PHE", "Vorlauftemperatur am Plattenwärmetauscher"]],
-  [41, ["Leaving water temperature BUH", "Vorlauftemperatur nach dem Zusatzheizer"]],
-  [42, ["Return water temperature", "Rücklauftemperatur"]],
-  [43, ["Domestic Hot Water temperature", "Warmwasserspeichertemperatur"]],
-  [44, ["Outside air temperature", "Außentemperatur"]],
-  [45, ["Liquid refrigerant temperature", "Kältemitteltemperatur der Flüssigkeitsleitung"]],
-  [49, ["Flow rate", "Volumenstrom"]],
-  [50, ["Remote controller room temperature Main", "Raumtemperatur der Hauptzone"]],
-  [51, ["Heat pump power consumption", "Elektrische Leistungsaufnahme"]],
-  [1, ["Leaving water Main Heating setpoint", "Heiz-Vorlaufsollwert der Hauptzone"]],
-  [2, ["Leaving water Main Cooling setpoint", "Kühl-Vorlaufsollwert der Hauptzone"]],
-  [3, ["Operation mode", "Heiz- oder Kühlmodus"]],
-  [4, ["Space heating/cooling ON/OFF", "Raumheizung oder -kühlung freigegeben"]],
-  [6, ["Room thermostat control Heating setpoint Main", "Heiz-Solltemperatur der Hauptzone"]],
-  [7, ["Room thermostat control Cooling setpoint Main", "Kühl-Solltemperatur der Hauptzone"]],
-  [9, ["Quiet mode operation", "Leisebetrieb"]],
-  [10, ["DHW reheat setpoint", "Sollwert für Warmwasser-Nachheizung"]],
-  [12, ["DHW reheat ON/OFF", "Warmwasser-Nachheizung freigegeben"]],
-  [13, ["DHW booster mode ON/OFF", "Warmwasser-Booster-Modus"]],
-  [54, ["Leaving water Main Heating offset", "Vorlaufkorrektur der Haupt-Heizzone"]],
-  [55, ["Leaving water Main Cooling offset", "Kühl-Vorlaufkorrektur der Hauptzone"]],
-  [56, ["Smart Grid operation mode", "Smart-Grid-Betriebsart"]],
-  [57, ["Power limit during Recommended on / buffering", "Leistungsgrenze für Pufferung"]],
-  [58, ["General power limit", "Allgemeine Leistungsgrenze"]],
+  ["i21", ["Unit abnormality", "Diagnosezustand der Anlage"]],
+  ["i22", ["Unit abnormality code", "Fehlercode der Anlage"]],
+  ["i23", ["Unit abnormality sub code", "Fehlersubcode der Anlage"]],
+  ["i30", ["Circulation pump running", "Umwälzpumpe aktiv"]],
+  ["i31", ["Compressor running", "Verdichter aktiv"]],
+  ["i32", ["Booster heater run", "Heizstab aktiv"]],
+  ["i33", ["Disinfection operation", "Speicherdesinfektion aktiv"]],
+  ["i35", ["Defrost / Restart", "Abtauen oder Wiederanlauf"]],
+  ["i36", ["Hot start", "Warmstart"]],
+  ["i37", ["3-way valve", "Position des 3-Wege-Ventils"]],
+  ["i38", ["Current operation mode", "Aktueller Heiz- oder Kühlmodus"]],
+  ["i52", ["DHW normal operation", "Warmwasserbetrieb"]],
+  ["i53", ["Space heating/cooling normal operation", "Raumheiz- oder Kühlbetrieb"]],
+  ["i40", ["Leaving water temperature PHE", "Vorlauftemperatur am Plattenwärmetauscher"]],
+  ["i41", ["Leaving water temperature BUH", "Vorlauftemperatur nach dem Zusatzheizer"]],
+  ["i42", ["Return water temperature", "Rücklauftemperatur"]],
+  ["i43", ["Domestic Hot Water temperature", "Warmwasserspeichertemperatur"]],
+  ["i44", ["Outside air temperature", "Außentemperatur"]],
+  ["i45", ["Liquid refrigerant temperature", "Kältemitteltemperatur der Flüssigkeitsleitung"]],
+  ["i49", ["Flow rate", "Volumenstrom"]],
+  ["i50", ["Remote controller room temperature Main", "Raumtemperatur der Hauptzone"]],
+  ["i51", ["Heat pump power consumption", "Elektrische Leistungsaufnahme"]],
+  ["h1", ["Leaving water Main Heating setpoint", "Heiz-Vorlaufsollwert der Hauptzone"]],
+  ["h2", ["Leaving water Main Cooling setpoint", "Kühl-Vorlaufsollwert der Hauptzone"]],
+  ["h3", ["Operation mode", "Heiz- oder Kühlmodus"]],
+  ["h4", ["Space heating/cooling ON/OFF", "Raumheizung oder -kühlung freigegeben"]],
+  ["h6", ["Room thermostat control Heating setpoint Main", "Heiz-Solltemperatur der Hauptzone"]],
+  ["h7", ["Room thermostat control Cooling setpoint Main", "Kühl-Solltemperatur der Hauptzone"]],
+  ["h9", ["Quiet mode operation", "Leisebetrieb"]],
+  ["h10", ["DHW reheat setpoint", "Sollwert für Warmwasser-Nachheizung"]],
+  ["h12", ["DHW reheat ON/OFF", "Warmwasser-Nachheizung freigegeben"]],
+  ["h13", ["DHW booster mode ON/OFF", "Warmwasser-Booster-Modus"]],
+  ["h53", ["Weather dependent mode Main", "Witterungsgeführter Modus Hauptzone"]],
+  ["h54", ["Leaving water Main Heating offset", "Vorlaufkorrektur der Haupt-Heizzone"]],
+  ["h55", ["Leaving water Main Cooling offset", "Kühl-Vorlaufkorrektur der Hauptzone"]],
+  ["h56", ["Smart Grid operation mode", "Smart-Grid-Betriebsart"]],
+  ["h57", ["Power limit during Recommended on / buffering", "Leistungsgrenze für Pufferung"]],
+  ["h58", ["General power limit", "Allgemeine Leistungsgrenze"]],
 ]);
 
 assert.equal(expected.size, rows.length, "the expected label contract must cover every row");
 for (const row of rows) {
-  const names = expected.get(row.off);
-  assert.ok(names, `missing expected labels for offset ${row.off}`);
-  assert.equal(row.label, names[0], `manufacturer label at offset ${row.off}`);
+  const names = expected.get(row.key);
+  assert.ok(names, `missing expected labels for key ${row.key}`);
+  assert.equal(row.label, names[0], `manufacturer label at ${row.key}`);
   assert.equal(enLabels.displayHomeHubLabel(row),
-    names[0].replace(/[\s.]+ON\/OFF\s*$/i, ""), `English visual label at offset ${row.off}`);
-  assert.equal(deLabels.displayHomeHubLabel(row), names[1], `German visual label at offset ${row.off}`);
+    names[0].replace(/[\s.]+ON\/OFF\s*$/i, ""), `English visual label at ${row.key}`);
+  assert.equal(deLabels.displayHomeHubLabel(row), names[1], `German visual label at ${row.key}`);
   for (const [lang, api] of Object.entries(localizedLabels)) {
-    assert.equal(api.displayHomeHubLabel(row), api.HOMEHUB_LABEL_I18N[lang][row.off],
-      `${lang} visual label at offset ${row.off}`);
+    assert.equal(api.displayHomeHubLabel(row), api.HOMEHUB_LABEL_I18N[lang][row.key],
+      `${lang} visual label at ${row.key}`);
     const localized = api.DESCRIPTION_I18N[lang]?.[descriptions.indexOf(firstDescription(row.label))];
     assert.ok(Array.isArray(localized) && localized[0]?.trim(),
-      `${lang} explanation at offset ${row.off}`);
+      `${lang} explanation at ${row.key}`);
     assert.notEqual(localized[0], firstDescription(row.label).what,
-      `${lang} explanation at offset ${row.off} must not fall back to English`);
+      `${lang} explanation at ${row.key} must not fall back to English`);
   }
   assert.doesNotMatch(names[1], /[()]/,
     `German visual label at offset ${row.off} should read fluently without parenthetical qualifiers`);
@@ -182,4 +186,4 @@ assert.doesNotMatch(`${indoorMode.de.what} ${indoorMode.de.normal}`,
   /Wasserseite \(|Heizen\+Warmwasser|\bWW\b/,
   "the German operation-mode explanation uses fluent copy and the visible state names");
 
-console.log("HomeHub copy: 37/37 values, labels and localized explanations are semantically pinned");
+console.log("HomeHub copy: 38/38 values, labels and localized explanations are semantically pinned");

@@ -2,6 +2,25 @@
   "measurement_records": [
     {
       "compilers": {
+        "clang-17-darwin": "Apple clang version 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "g++ 13.3.0 via ESP-IDF v6.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "g++ 15.2.0 via Ubuntu 26.04 x86-64 Coverage Docker",
+        "gcc-15-linux-ubuntu26-aarch64": "g++ 15.2.0 Ubuntu 26.04 aarch64 (carries matching GCC 15 x86-64 delta)"
+      },
+      "hosted_confirmation": "Measured locally across Clang 17 arm64, GCC 13 ESP-IDF v6.1 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
+      "runner": "scripts/run-mock-tests.sh --coverage on Darwin, ESP-IDF Docker, and Ubuntu 26.04 x86-64 Coverage Docker",
+      "scope": "Modbus FC02 discrete inputs (Altherma 4 offsets 12/13) and composite (space, offset) register addressing across catalog, plan, and HomeHub/Altherma 4 concept/history lookup: homehub_map.hpp stays at 100% (70/70 -> 82/82 Clang 17, 82/82 -> 94/94 GCC 13/15), modbus_catalog.hpp rises to 26/26 (Clang 17) and 47/50 (GCC 13/15), modbus.hpp rises from 76/108 to 101/137 (Clang 17) and 84/120 to 115/155 (GCC 13/15), and modbus_plan.hpp rises from 76/86 to 77/86 (Clang 17) and 97/104 to 98/104 (GCC 13/15). Every other header inventory and 95% executable-line floor remain unchanged.",
+      "sources": {
+        "main/logic/homehub_map.hpp": "cef42cb6803cb79664e24fff2f315f148607f64c0eb57ecadbb6492a2cc2ac55",
+        "main/logic/modbus.hpp": "f27c1e2153fd714dfed22f06db65fa2acfcd8d8b18d55f2a925e0fa373bfeb4e",
+        "main/logic/modbus_catalog.hpp": "59a3d4e89d9d76b1b15d54f5fcde433266a1ace64c64032d185a5e801cec0539",
+        "main/logic/modbus_plan.hpp": "acb0fff6b947894cb5f6140be07411efc3e54350dc2357ab91ca611c1a5c2ff7"
+      },
+      "test_source_sha256": "88ac0c7406e42b614ae30a2aba5f34933f0b6de63599b0895d56f5ade5176a95",
+      "validation_boundary": "Clang 17 arm64, GCC 13 aarch64, and GCC 15 x86-64 measured the exact same source and test revision; gcc-15-linux-ubuntu26-aarch64 carries the identical GCC 15 x86-64 / GCC 13 aarch64 inventory."
+    },
+    {
+      "compilers": {
         "clang-17-darwin": "Apple Clang 17.0.0 (clang-1700.6.4.2), arm64",
         "gcc-13-linux-ubuntu24": "Ubuntu GCC 13.3, ESP-IDF v6.1 Docker, aarch64",
         "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, Docker, x86-64",
@@ -2947,8 +2966,8 @@
         "taken": 466
       },
       "main/logic/homehub_map.hpp": {
-        "outcomes": 70,
-        "taken": 70
+        "outcomes": 82,
+        "taken": 82
       },
       "main/logic/hp_probe.hpp": {
         "outcomes": 145,
@@ -3051,12 +3070,12 @@
         "taken": 454
       },
       "main/logic/modbus.hpp": {
-        "outcomes": 108,
-        "taken": 76
+        "outcomes": 137,
+        "taken": 101
       },
       "main/logic/modbus_catalog.hpp": {
-        "outcomes": 14,
-        "taken": 14
+        "outcomes": 26,
+        "taken": 26
       },
       "main/logic/modbus_heating_flow.hpp": {
         "outcomes": 116,
@@ -3068,7 +3087,7 @@
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 86,
-        "taken": 76
+        "taken": 77
       },
       "main/logic/modbus_profile.hpp": {
         "outcomes": 82,
@@ -3481,8 +3500,8 @@
         "taken": 545
       },
       "main/logic/homehub_map.hpp": {
-        "outcomes": 82,
-        "taken": 82
+        "outcomes": 94,
+        "taken": 94
       },
       "main/logic/hp_probe.hpp": {
         "outcomes": 153,
@@ -3585,12 +3604,12 @@
         "taken": 486
       },
       "main/logic/modbus.hpp": {
-        "outcomes": 120,
-        "taken": 84
+        "outcomes": 155,
+        "taken": 115
       },
       "main/logic/modbus_catalog.hpp": {
-        "outcomes": 32,
-        "taken": 27
+        "outcomes": 50,
+        "taken": 47
       },
       "main/logic/modbus_heating_flow.hpp": {
         "outcomes": 150,
@@ -3602,7 +3621,7 @@
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 104,
-        "taken": 97
+        "taken": 98
       },
       "main/logic/modbus_profile.hpp": {
         "outcomes": 90,
@@ -4015,8 +4034,8 @@
         "taken": 543
       },
       "main/logic/homehub_map.hpp": {
-        "outcomes": 82,
-        "taken": 82
+        "outcomes": 94,
+        "taken": 94
       },
       "main/logic/hp_probe.hpp": {
         "outcomes": 153,
@@ -4119,12 +4138,12 @@
         "taken": 486
       },
       "main/logic/modbus.hpp": {
-        "outcomes": 120,
-        "taken": 84
+        "outcomes": 155,
+        "taken": 115
       },
       "main/logic/modbus_catalog.hpp": {
-        "outcomes": 32,
-        "taken": 27
+        "outcomes": 50,
+        "taken": 47
       },
       "main/logic/modbus_heating_flow.hpp": {
         "outcomes": 150,
@@ -4136,7 +4155,7 @@
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 104,
-        "taken": 97
+        "taken": 98
       },
       "main/logic/modbus_profile.hpp": {
         "outcomes": 90,
@@ -4549,8 +4568,8 @@
         "taken": 543
       },
       "main/logic/homehub_map.hpp": {
-        "outcomes": 82,
-        "taken": 82
+        "outcomes": 94,
+        "taken": 94
       },
       "main/logic/hp_probe.hpp": {
         "outcomes": 153,
@@ -4653,12 +4672,12 @@
         "taken": 486
       },
       "main/logic/modbus.hpp": {
-        "outcomes": 120,
-        "taken": 84
+        "outcomes": 155,
+        "taken": 115
       },
       "main/logic/modbus_catalog.hpp": {
-        "outcomes": 32,
-        "taken": 27
+        "outcomes": 50,
+        "taken": 47
       },
       "main/logic/modbus_heating_flow.hpp": {
         "outcomes": 150,
@@ -4670,7 +4689,7 @@
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 104,
-        "taken": 97
+        "taken": 98
       },
       "main/logic/modbus_profile.hpp": {
         "outcomes": 90,

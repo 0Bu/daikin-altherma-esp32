@@ -1327,8 +1327,8 @@ template <typename JsonOut>
         for (size_t mt = 0; mt < logic::HOMEHUB_HISTORY_COUNT; mt++) {
             const auto&            hh = logic::HOMEHUB_HISTORIES[mt];
             const def::HomeHubReg* r  = mb.profile == ModbusProfile::Altherma4
-                                            ? def::altherma4_find(hh.offset)
-                                            : def::homehub_find(hh.offset);
+                                            ? def::altherma4_find(hh.decode.space, hh.offset)
+                                            : def::homehub_find(hh.decode.space, hh.offset);
             if (r && !def::homehub_has_quiet_activity(*r)) continue;
             if (!r) continue;
             append_status_id_label(j, first_mb_trend, hh.trend_id, r->label);
@@ -2106,9 +2106,10 @@ static void append_modbus_values_array(JsonOut& j, const std::vector<CachedValue
         append_status_opt_quoted(j, ",\"unit\":", true, v[i].unit);
         append_status_opt_uint(j, ",\"off\":", true, v[i].off);
         if (reg) {
-            const char* space = reg->space == MbFunc::ReadHolding ? "holding"
-                                : reg->space == MbFunc::ReadInput ? "input"
-                                                                  : nullptr;
+            const char* space = reg->space == MbFunc::ReadHolding    ? "holding"
+                                : reg->space == MbFunc::ReadInput    ? "input"
+                                : reg->space == MbFunc::ReadDiscrete ? "discrete"
+                                                                     : nullptr;
             if (space) append_status_opt_quoted(j, ",\"space\":", true, space);
         }
         if (reg && def::homehub_is_binary(*reg)) j += ",\"binary\":true";
@@ -2122,13 +2123,15 @@ static void append_modbus_values_array(JsonOut& j, const std::vector<CachedValue
             if (const char* eid = def::homehub_enum_id(reg->kind))
                 append_status_opt_quoted(j, ",\"enum\":", true, eid);
         if (const char* cid =
-                reg ? logic::homehub_concept_for(reg->offset, def::homehub_has_quiet_activity(*reg))
+                reg ? logic::homehub_concept_for(reg->space, reg->offset,
+                                                 def::homehub_has_quiet_activity(*reg))
                     : nullptr)
             append_status_opt_quoted(j, ",\"concept\":", true, cid);
         // History metadata is wider than source pairing: a Modbus-only timeline must be attachable
         // to this row without pretending that it has an X10A `concept` twin.
         if (const char* hid =
-                reg ? logic::homehub_history_for(reg->offset, def::homehub_has_quiet_activity(*reg))
+                reg ? logic::homehub_history_for(reg->space, reg->offset,
+                                                 def::homehub_has_quiet_activity(*reg))
                     : nullptr)
             append_status_opt_quoted(j, ",\"history\":", true, hid);
         j += "}";
@@ -2353,7 +2356,9 @@ static esp_err_t h_history(httpd_req_t* req) {
     const uint16_t mb_offset     = modbus && mb_t >= 0 ? logic::HOMEHUB_HISTORIES[mb_t].offset : 0;
     const def::HomeHubReg* mb_reg =
         modbus && mb_t >= 0
-            ? (native_modbus ? def::altherma4_find(mb_offset) : def::homehub_find(mb_offset))
+            ? (native_modbus
+                   ? def::altherma4_find(logic::HOMEHUB_HISTORIES[mb_t].decode.space, mb_offset)
+                   : def::homehub_find(logic::HOMEHUB_HISTORIES[mb_t].decode.space, mb_offset))
             : nullptr;
     const int env_t           = env3_source ? env3_history_index(id) : -1;
     bool      env3_configured = false;

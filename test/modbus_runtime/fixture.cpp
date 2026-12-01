@@ -72,8 +72,8 @@ uint32_t     checkup_last_link_generation           = 0;
 int64_t      checkup_last_sweep_started_us          = -1;
 daik::ModbusProfile            checkup_last_profile = daik::ModbusProfile::Auto;
 daik::ModbusProfileBasis       checkup_last_basis   = daik::ModbusProfileBasis::Probing;
-std::function<void()>    history_hook;
-std::vector<std::string> logs;
+std::function<void()>          history_hook;
+std::vector<std::string>       logs;
 std::vector<daik::CachedValue> history_rows;
 } // namespace adapter
 namespace daik {
@@ -207,41 +207,41 @@ void reset() {
     s_probe_tracker           = logic::ModbusProbeTracker{};
     s_backoff                 = DetectBackoff{};
     for (bool& b : s_batch_split) b = false;
-    sdk::clock_us               = 1000000;
-    sdk::real_clock             = false;
-    sdk::fail_task_create       = false;
-    sdk::fail_mutex_create      = false;
-    sdk::create_calls           = 0;
-    sdk::delete_calls           = 0;
-    sdk::delays                 = 0;
-    sdk::wdt_add                = 0;
-    sdk::wdt_delete             = 0;
-    sdk::wdt_reset              = 0;
-    sdk::mdns_ptr_calls         = 0;
-    sdk::lock_depth             = 0;
-    adapter::cfg                = Config{};
-    adapter::config_throws      = false;
-    adapter::ota_active         = false;
-    adapter::net_up             = true;
-    adapter::config_reads       = 0;
-    adapter::config_saves       = 0;
-    adapter::history_calls             = 0;
-    adapter::history_gaps              = 0;
-    adapter::history_generation        = 1;
-    adapter::stack_samples             = 0;
-    adapter::checkup_calls             = 0;
-    adapter::checkup_live_calls        = 0;
-    adapter::checkup_confirm_calls     = 0;
-    adapter::checkup_resets            = 0;
-    adapter::checkup_consent_epoch_val = 1;
+    sdk::clock_us                           = 1000000;
+    sdk::real_clock                         = false;
+    sdk::fail_task_create                   = false;
+    sdk::fail_mutex_create                  = false;
+    sdk::create_calls                       = 0;
+    sdk::delete_calls                       = 0;
+    sdk::delays                             = 0;
+    sdk::wdt_add                            = 0;
+    sdk::wdt_delete                         = 0;
+    sdk::wdt_reset                          = 0;
+    sdk::mdns_ptr_calls                     = 0;
+    sdk::lock_depth                         = 0;
+    adapter::cfg                            = Config{};
+    adapter::config_throws                  = false;
+    adapter::ota_active                     = false;
+    adapter::net_up                         = true;
+    adapter::config_reads                   = 0;
+    adapter::config_saves                   = 0;
+    adapter::history_calls                  = 0;
+    adapter::history_gaps                   = 0;
+    adapter::history_generation             = 1;
+    adapter::stack_samples                  = 0;
+    adapter::checkup_calls                  = 0;
+    adapter::checkup_live_calls             = 0;
+    adapter::checkup_confirm_calls          = 0;
+    adapter::checkup_resets                 = 0;
+    adapter::checkup_consent_epoch_val      = 1;
     adapter::checkup_heating_breaks         = 0;
     adapter::checkup_last_target_generation = 0;
     adapter::checkup_last_consent_epoch     = 0;
     adapter::checkup_last_link_generation   = 0;
     adapter::checkup_last_sweep_started_us  = -1;
     adapter::checkup_last_profile           = ModbusProfile::Auto;
-    adapter::checkup_last_basis        = ModbusProfileBasis::Probing;
-    adapter::history_hook              = {};
+    adapter::checkup_last_basis             = ModbusProfileBasis::Probing;
+    adapter::history_hook                   = {};
     adapter::logs.clear();
     adapter::history_rows.clear();
     mb_start();
@@ -266,6 +266,17 @@ struct Pair {
 };
 std::vector<uint8_t> reply(uint16_t txn, uint8_t unit, uint8_t fc,
                            const std::vector<uint16_t>& words) {
+    if (fc == static_cast<uint8_t>(MbFunc::ReadDiscrete)) {
+        const size_t         byte_count = (words.size() + 7) / 8;
+        std::vector<uint8_t> r{
+            uint8_t(txn >> 8),  uint8_t(txn), 0, 0, 0, uint8_t(3 + byte_count), unit, fc,
+            uint8_t(byte_count)};
+        r.resize(r.size() + byte_count, 0);
+        for (size_t i = 0; i < words.size(); ++i) {
+            if (words[i] != 0) r[MBAP_LEN + 2 + i / 8] |= static_cast<uint8_t>(1u << (i % 8));
+        }
+        return r;
+    }
     std::vector<uint8_t> r{
         uint8_t(txn >> 8),        uint8_t(txn), 0, 0, 0, uint8_t(3 + 2 * words.size()), unit, fc,
         uint8_t(2 * words.size())};
@@ -526,7 +537,7 @@ void seed_cache() {
     s_cache.push_back(cv);
 }
 void snapshot_generation() {
-    REQUIRE(MB_CACHE_MAX_AGE_S == 614); // Derived from the current native full/fallback read plan.
+    REQUIRE(MB_CACHE_MAX_AGE_S == 627); // Derived from the current native full/fallback read plan.
     reset();
     seed_cache();
     CachedValue out[1];
@@ -621,13 +632,13 @@ struct WireRequest {
     uint16_t count;
 };
 struct Peer {
-    Pair                  pair{300};
-    std::atomic<bool>     stop{false};
-    std::thread           thread;
-    std::atomic<int>      requests{0};
-    std::atomic<uint16_t> outdoor{1200};
-    std::atomic<bool>     break_link{false};
-    std::atomic<bool>     batch_exception{false};
+    Pair                      pair{300};
+    std::atomic<bool>         stop{false};
+    std::thread               thread;
+    std::atomic<int>          requests{0};
+    std::atomic<uint16_t>     outdoor{1200};
+    std::atomic<bool>         break_link{false};
+    std::atomic<bool>         batch_exception{false};
     std::atomic<bool>         probe_exception{false};
     std::atomic<uint8_t>      probe_exception_code{2};
     std::atomic<uint16_t>     input_exception_offset{0};
@@ -654,7 +665,7 @@ struct Peer {
             s_probe_tracker.active_profile      = profile;
             s_probe_tracker.profile_basis       = ModbusProfileBasis::Affirmative;
         }
-        thread                              = std::thread([this] {
+        thread = std::thread([this] {
             while (!stop) {
                 uint8_t req[12];
                 int     n = 0;
@@ -675,7 +686,7 @@ struct Peer {
                 }
                 const uint16_t txn = (req[0] << 8) | req[1], addr = (req[8] << 8) | req[9],
                                qty = (req[10] << 8) | req[11];
-                if (req[7] != 3 && req[7] != 4) std::abort();
+                if (req[7] != 2 && req[7] != 3 && req[7] != 4) std::abort();
                 const auto space = static_cast<MbFunc>(req[7]);
                 {
                     std::lock_guard<std::mutex> lock(response_mutex);
@@ -769,6 +780,7 @@ const CatalogFixture HOMEHUB_WORDS[] = {
     {MbFunc::ReadHolding, 10, 50, "50"},
     {MbFunc::ReadHolding, 12, 1, "1"},
     {MbFunc::ReadHolding, 13, 0, "0"},
+    {MbFunc::ReadHolding, 53, 1, "1"},
     {MbFunc::ReadHolding, 54, static_cast<uint16_t>(-2), "-2"},
     {MbFunc::ReadHolding, 55, static_cast<uint16_t>(-1), "-1"},
     {MbFunc::ReadHolding, 56, 2, "2"},
@@ -782,14 +794,16 @@ const CatalogFixture NATIVE_EXTRA_WORDS[] = {
     {MbFunc::ReadInput, 76, 5200, "52.0"}, {MbFunc::ReadInput, 77, 4800, "48.0"},
     {MbFunc::ReadInput, 79, 185, "1.85"},  {MbFunc::ReadInput, 80, 3300, "33.0"},
     {MbFunc::ReadInput, 81, 2450, "24.5"}, {MbFunc::ReadInput, 82, 3, "3"},
-    {MbFunc::ReadInput, 83, 3, "3"},
+    {MbFunc::ReadInput, 83, 3, "3"},       {MbFunc::ReadDiscrete, 12, 1, "1"},
+    {MbFunc::ReadDiscrete, 13, 0, "0"},
 };
 std::vector<CatalogFixture> catalog_fixture(bool native) {
     std::vector<CatalogFixture> rows(std::begin(HOMEHUB_WORDS), std::end(HOMEHUB_WORDS));
     if (native) {
         rows.erase(std::remove_if(rows.begin(), rows.end(),
                                   [](const auto& row) {
-                                      return row.space == MbFunc::ReadHolding && row.offset == 57;
+                                      return row.space == MbFunc::ReadHolding &&
+                                             (row.offset == 53 || row.offset == 57);
                                   }),
                    rows.end());
         for (auto& row : rows)
@@ -815,29 +829,32 @@ std::vector<CachedValue> snapshot_rows(bool expected_live = true) {
     rows.resize(count);
     return rows;
 }
-const CachedValue& cached_row(const std::vector<CachedValue>& rows, uint16_t offset) {
-    const auto row = std::find_if(rows.begin(), rows.end(),
-                                  [=](const auto& value) { return value.off == offset; });
+const CachedValue& cached_row(const std::vector<CachedValue>& rows, MbFunc space, uint16_t offset) {
+    const auto matches = [=](const auto& value) {
+        const auto* def = def::homehub_definition(value.modbus_definition);
+        return def && def->space == space && value.off == offset;
+    };
+    const auto row = std::find_if(rows.begin(), rows.end(), matches);
     REQUIRE(row != rows.end());
-    REQUIRE(std::count_if(rows.begin(), rows.end(),
-                          [=](const auto& value) { return value.off == offset; }) == 1);
+    REQUIRE(std::count_if(rows.begin(), rows.end(), matches) == 1);
     return *row;
 }
 void require_catalog_rows(const std::vector<CachedValue>& rows, bool native,
                           bool expected_flow_unverified) {
     const auto fixture = catalog_fixture(native);
-    REQUIRE(rows.size() == (native ? 49u : 37u));
+    REQUIRE(rows.size() == (native ? 51u : 38u));
     REQUIRE(rows.size() == fixture.size());
     const auto* definitions = native ? def::ALTHERMA4_REGS : def::HOMEHUB_REGS;
     const int   count       = native ? def::ALTHERMA4_REG_COUNT : def::HOMEHUB_REG_COUNT;
     for (int i = 0; i < count; ++i) {
         const auto& definition = definitions[i];
-        const auto& row        = cached_row(rows, definition.offset);
+        const auto& row        = cached_row(rows, definition.space, definition.offset);
         const auto* resolved   = def::homehub_definition(row.modbus_definition);
         REQUIRE(resolved == &definition);
         REQUIRE(def::homehub_definition_is_altherma4(row.modbus_definition) == native);
         REQUIRE(row.modbus_flow_scale_unverified ==
-                (definition.offset == 49 && expected_flow_unverified));
+                (definition.space == MbFunc::ReadInput && definition.offset == 49 &&
+                 expected_flow_unverified));
         REQUIRE(row.reg == def::HOMEHUB_GROUP_REG && !row.held);
         REQUIRE(row.label == definition.label && row.unit == definition.unit);
         REQUIRE(row.conv == (definition.type == MbType::Text16                  ? 204
@@ -859,7 +876,8 @@ void require_request_spans(const std::vector<WireRequest>& requests, bool native
         {MbFunc::ReadHolding, 6, 2},
         {MbFunc::ReadHolding, 9, 2},
         {MbFunc::ReadHolding, 12, 2},
-        {MbFunc::ReadHolding, 54, native ? uint16_t{3} : uint16_t{5}},
+        {MbFunc::ReadHolding, native ? uint16_t{54} : uint16_t{53},
+         native ? uint16_t{3} : uint16_t{6}},
         {MbFunc::ReadInput, 21, 3},
         {MbFunc::ReadInput, 30, 4},
         {MbFunc::ReadInput, 35, 4},
@@ -867,6 +885,7 @@ void require_request_spans(const std::vector<WireRequest>& requests, bool native
         {MbFunc::ReadInput, 49, 5},
     };
     if (native) {
+        expected.push_back({MbFunc::ReadDiscrete, 12, 2});
         expected.push_back({MbFunc::ReadHolding, 58, 1});
         expected.push_back({MbFunc::ReadInput, 65, 4});
         expected.push_back({MbFunc::ReadInput, 74, 4});
@@ -894,22 +913,29 @@ void homehub_definition_rows() {
     require_catalog_rows(snapshot_rows(), false);
     require_catalog_rows(adapter::history_rows, false);
     require_request_spans(peer.requests_snapshot(), false);
+    for (const auto& req : peer.requests_snapshot()) REQUIRE(req.space != MbFunc::ReadDiscrete);
     REQUIRE(mb_status().profile == ModbusProfile::HomeHub);
     REQUIRE(def::homehub_definition(0) == nullptr && def::homehub_definition(255) == nullptr);
     auto foreign = def::HOMEHUB_REGS[0];
     REQUIRE(def::homehub_definition_id(foreign) == 0);
     const auto rows = snapshot_rows();
-    REQUIRE(def::homehub_definition(cached_row(rows, 9).modbus_definition)->kind ==
-            def::HomeHubValueKind::Binary);
-    REQUIRE(std::string(cached_row(rows, 57).label) ==
+    REQUIRE(
+        def::homehub_definition(cached_row(rows, MbFunc::ReadHolding, 9).modbus_definition)->kind ==
+        def::HomeHubValueKind::Binary);
+    REQUIRE(def::homehub_definition(cached_row(rows, MbFunc::ReadHolding, 53).modbus_definition)
+                ->kind == def::HomeHubValueKind::WeatherDependentMode);
+    REQUIRE(
+        def::homehub_definition(cached_row(rows, MbFunc::ReadInput, 53).modbus_definition)->kind ==
+        def::HomeHubValueKind::Binary);
+    REQUIRE(std::string(cached_row(rows, MbFunc::ReadHolding, 57).label) ==
             "Power limit during Recommended on / buffering");
-    REQUIRE(std::string(cached_row(rows, 58).label) == "General power limit");
+    REQUIRE(std::string(cached_row(rows, MbFunc::ReadHolding, 58).label) == "General power limit");
     // EKRHH input38 has no zero/None state; native's recognized inactive zero must not leak here.
     peer.set_word(MbFunc::ReadInput, 38, 0);
     s_cycle_tick = 0;
     mb_poll_once();
     const auto  zero_rows = snapshot_rows();
-    const auto& zero      = cached_row(zero_rows, 38);
+    const auto& zero      = cached_row(zero_rows, MbFunc::ReadInput, 38);
     REQUIRE(zero.value == "0");
     REQUIRE(def::homehub_definition(zero.modbus_definition)->kind ==
             def::HomeHubValueKind::CurrentOperationMode);
@@ -923,8 +949,24 @@ void native_definition_rows() {
     require_catalog_rows(adapter::history_rows, true);
     require_request_spans(peer.requests_snapshot(), true);
     REQUIRE(mb_status().profile == ModbusProfile::Altherma4);
-    REQUIRE(mb_status().values == 49 && MB_PLAN_ALTHERMA4.count == 14);
-    REQUIRE(def::altherma4_find(57) == nullptr);
+    REQUIRE(mb_status().values == 51 && MB_PLAN_ALTHERMA4.count == 15);
+    REQUIRE(def::altherma4_find(MbFunc::ReadHolding, 57) == nullptr);
+    REQUIRE(def::altherma4_find(MbFunc::ReadHolding, 53) == nullptr);
+
+    // Exercise FC02 batch exception fallback to single-bit reads (discrete 12 and 13 individually).
+    reset();
+    Peer split_peer(true, ModbusProfile::Altherma4, wire_words(true));
+    mb_poll_once();
+    require_catalog_rows(snapshot_rows(), true);
+    const auto split_reqs     = split_peer.requests_snapshot();
+    bool       saw_d12_single = false, saw_d13_single = false;
+    for (const auto& req : split_reqs) {
+        if (req.space == MbFunc::ReadDiscrete && req.count == 1 && req.offset == 12)
+            saw_d12_single = true;
+        if (req.space == MbFunc::ReadDiscrete && req.count == 1 && req.offset == 13)
+            saw_d13_single = true;
+    }
+    REQUIRE(saw_d12_single && saw_d13_single);
 }
 void native_enum_case(uint16_t offset, MbFunc space, def::HomeHubValueKind expected_kind,
                       const char* expected_enum, uint16_t max_value) {
@@ -938,7 +980,7 @@ void native_enum_case(uint16_t offset, MbFunc space, def::HomeHubValueKind expec
         s_cycle_tick = 0;
         mb_poll_once();
         const auto  rows       = snapshot_rows();
-        const auto& row        = cached_row(rows, offset);
+        const auto& row        = cached_row(rows, space, offset);
         const auto* definition = def::homehub_definition(row.modbus_definition);
         REQUIRE(definition != nullptr);
         REQUIRE(definition->kind == expected_kind);
@@ -955,8 +997,8 @@ void native_enum_case(uint16_t offset, MbFunc space, def::HomeHubValueKind expec
         if (offset == 9) {
             REQUIRE(std::string(row.label) == "Quiet mode selection");
             REQUIRE(!def::homehub_has_quiet_activity(*definition));
-            REQUIRE(logic::homehub_concept_for(9, false) == nullptr);
-            REQUIRE(logic::homehub_history_for(9, false) == nullptr);
+            REQUIRE(logic::homehub_concept_for(MbFunc::ReadHolding, 9, false) == nullptr);
+            REQUIRE(logic::homehub_history_for(MbFunc::ReadHolding, 9, false) == nullptr);
         }
     }
 }
@@ -981,7 +1023,7 @@ void native_power_label() {
     Peer peer(false, ModbusProfile::Altherma4, wire_words(true));
     mb_poll_once();
     const auto  rows       = snapshot_rows();
-    const auto& row        = cached_row(rows, 58);
+    const auto& row        = cached_row(rows, MbFunc::ReadHolding, 58);
     const auto* definition = def::homehub_definition(row.modbus_definition);
     REQUIRE(definition != nullptr && std::string(definition->label) == "Imposed power limit");
     REQUIRE(std::string(row.label) == "Imposed power limit" && row.value == "6.0" &&
@@ -993,9 +1035,11 @@ void probe_native_promotion() {
     reset();
     Peer peer(true, ModbusProfile::Auto, wire_words(true));
     mb_poll_once();
+    for (const auto& req : peer.requests_snapshot()) REQUIRE(req.space != MbFunc::ReadDiscrete);
     auto rows = snapshot_rows();
     REQUIRE(rows.size() == 1 && rows[0].off == 79 && rows[0].value == "1.85");
-    REQUIRE(def::homehub_definition(rows[0].modbus_definition) == def::altherma4_find(79));
+    REQUIRE(def::homehub_definition(rows[0].modbus_definition) ==
+            def::altherma4_find(MbFunc::ReadInput, 79));
     REQUIRE(adapter::history_rows.size() == 1 && adapter::history_rows[0].off == 79);
     REQUIRE(adapter::history_rows[0].modbus_definition == rows[0].modbus_definition);
     const auto status = mb_status();
@@ -1045,7 +1089,7 @@ void probe_homehub_rows() {
         REQUIRE(mb_status().profile_basis == ModbusProfileBasis::Probing);
         REQUIRE(peer.requests == MB_PLAN.count + 1);
         REQUIRE(adapter::checkup_confirm_calls == 0 && adapter::checkup_live_calls == 0);
-        REQUIRE(cached_row(snapshot_rows(), 49).modbus_flow_scale_unverified);
+        REQUIRE(cached_row(snapshot_rows(), MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
     }
 }
 void probe_0x00_and_flow_scale() {
@@ -1062,7 +1106,7 @@ void probe_0x00_and_flow_scale() {
         REQUIRE(mb_status().profile_basis == ModbusProfileBasis::Probing);
         REQUIRE(adapter::checkup_calls == 0);
         const auto rows = snapshot_rows();
-        REQUIRE(cached_row(rows, 49).modbus_flow_scale_unverified);
+        REQUIRE(cached_row(rows, MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
     }
 
     // Retry 3 falls back to HomeHub (Fallback, never Affirmative) and keeps Input 49 unverified.
@@ -1074,7 +1118,7 @@ void probe_0x00_and_flow_scale() {
     REQUIRE(adapter::checkup_live_calls == 1 &&
             adapter::checkup_last_basis == ModbusProfileBasis::Fallback);
     const auto fallback_snap = snapshot_rows();
-    REQUIRE(cached_row(fallback_snap, 49).modbus_flow_scale_unverified);
+    REQUIRE(cached_row(fallback_snap, MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
 
     // Periodic re-probe succeeds with Exception 02 -> Affirmative HomeHub qualifies future sweeps
     // without mutating already-committed snapshot rows.
@@ -1086,8 +1130,8 @@ void probe_0x00_and_flow_scale() {
     REQUIRE(mb_status().profile_basis == ModbusProfileBasis::Affirmative);
     REQUIRE(adapter::checkup_last_basis == ModbusProfileBasis::Affirmative);
     const auto verified_snap = snapshot_rows();
-    REQUIRE(!cached_row(verified_snap, 49).modbus_flow_scale_unverified);
-    REQUIRE(cached_row(fallback_snap, 49).modbus_flow_scale_unverified);
+    REQUIRE(!cached_row(verified_snap, MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
+    REQUIRE(cached_row(fallback_snap, MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
 }
 void definition_snapshot_cutover() {
     for (const auto profile : {ModbusProfile::HomeHub, ModbusProfile::Altherma4}) {
@@ -1284,9 +1328,9 @@ void space_route_missing() {
         for (uint32_t tick : {0u, 1u}) {
             // An exception for this one register leaves the socket and other gate replies healthy.
             // Their new replies must not renew the previously observed space-route word.
-            peer.batch_exception       = true;
+            peer.batch_exception        = true;
             peer.input_exception_offset = 37;
-            s_cycle_tick               = tick;
+            s_cycle_tick                = tick;
             sdk::clock_us.fetch_add(1000000);
             mb_poll_once();
             auto st = mb_status();
@@ -1295,7 +1339,7 @@ void space_route_missing() {
             REQUIRE(!st.space_route_known && !st.space_route_active && s_space_route_ms == -1);
             REQUIRE(st.last_error_register == 37);
             peer.input_exception_offset = 0;
-            s_cycle_tick               = tick;
+            s_cycle_tick                = tick;
             sdk::clock_us.fetch_add(1000000);
             mb_poll_once();
             st = mb_status();
@@ -1630,10 +1674,10 @@ void retiring_reenable() {
     REQUIRE(sdk::create_calls == 2 && s_task != old && mb_target_enabled());
     REQUIRE(!s_mb_task_running && !s_ota_quiesced);
     REQUIRE(mb_status().enabled);
-    const auto successor    = s_task;
-    adapter::net_up         = false;
-    bool saw_running        = false;
-    sdk::on_delay           = [&] {
+    const auto successor = s_task;
+    adapter::net_up      = false;
+    bool saw_running     = false;
+    sdk::on_delay        = [&] {
         saw_running = s_mb_task_running;
         REQUIRE(saw_running && !hp_modbus_ota_quiesced());
         mb_reconfigure(false);

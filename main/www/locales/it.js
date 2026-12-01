@@ -1,4 +1,4 @@
-// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
+// translation-source: 899853231a5b7bc387a535a0606122dcb9433afc35ce56989c74386320066121
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -439,12 +439,20 @@ I18N.it = localeValues([
   /* enum.manual */ "Manuale",
   /* enum.actuator */ "Attuatore",
   /* enum.tank_heat_up */ "Riscaldamento del serbatoio",
+  /* enum.fixed */ "Fisso",
+  /* enum.weather_dependent */ "Climatico",
+  /* enum.fixed_scheduled */ "Fisso + programmato",
+  /* enum.weather_dependent_scheduled */ "Climatico + programmato",
   /* a4.quiet_selection */ "Selezione della modalità silenziosa",
+  /* a4.quiet_active */ "Modalità silenziosa attiva",
+  /* a4.holiday_active */ "Modalità vacanza attiva",
   /* a4.heating_offset */ "Correzione del riscaldamento in base alla temperatura esterna, zona principale",
   /* a4.imposed_power_limit */ "Limite di potenza imposto",
   /* a4.pre_phe_outdoor */ "Temperatura dell’acqua prima dello scambiatore a piastre esterno",
   /* a4.main_target */ "Obiettivo di riscaldamento/raffrescamento, zona principale",
   /* a4.quiet_help */ "Seleziona Spento, Automatico o Manuale per il funzionamento silenzioso. Non indica se la modalità silenziosa è attualmente attiva; il livello o la programmazione selezionati possono ancora prevedere Spento.",
+  /* a4.quiet_active_help */ "Bit discreto FC02 che indica se la modalità silenziosa è attiva ora. Selezionare Automatico o Manuale non prova attività in corso.",
+  /* a4.holiday_active_help */ "Bit discreto FC02 che indica se la modalità vacanza è attualmente attiva sull’unità.",
   /* a4.current_help */ "Indica Nessuno, Riscaldamento o Raffrescamento per la climatizzazione degli ambienti. Va letto insieme all’indicatore di funzionamento normale; non dimostra che il compressore sia in funzione.",
   /* a4.limit_help */ "Il limite di potenza elettrica imposto, non il consumo misurato. Il funzionamento di protezione può superare questa impostazione.",
   /* a4.demand_help */ "Indica Funzionamento libero, Spegnimento forzato, Accensione forzata, Accensione consigliata o Ridotto come risposta alla domanda energetica. Questi codici numerici differiscono dalla selezione Smart Grid configurata.",
@@ -1128,43 +1136,44 @@ INSPECT_I18N.it = inspectValues(
 );
 
 HOMEHUB_LABEL_I18N.it = homeHubValues([
-  "Obiettivo mandata riscaldamento · zona principale", // 1
-  "Obiettivo mandata raffrescamento · zona principale", // 2
-  "Modalità caldo o freddo", // 3
-  "Climatizzazione abilitata", // 4
-  "Obiettivo riscaldamento · zona principale", // 6
-  "Obiettivo raffrescamento · zona principale", // 7
-  "Modalità silenziosa", // 9
-  "Obiettivo riscaldamento ACS", // 10
-  "Riscaldamento ACS abilitato", // 12
-  "Modalità booster ACS attiva", // 13
-  "Stato diagnostico dell’unità", // 21
-  "Codice guasto dell’unità", // 22
-  "Sottocodice guasto dell’unità", // 23
-  "Pompa di circolazione attiva", // 30
-  "Compressore attivo", // 31
-  "Resistenza serbatoio attiva", // 32
-  "Disinfezione serbatoio attiva", // 33
-  "Sbrinamento o riavvio", // 35
-  "Avvio a caldo", // 36
-  "Posizione valvola a 3 vie", // 37
-  "Modalità attuale caldo o freddo", // 38
-  "Mandata all’uscita PHE", // 40
-  "Mandata dopo BUH", // 41
-  "Temperatura di ritorno", // 42
-  "Temperatura serbatoio ACS", // 43
-  "Temperatura esterna", // 44
-  "Temperatura refrigerante lato liquido", // 45
-  "Portata", // 49
-  "Temperatura ambiente zona principale", // 50
-  "Assorbimento elettrico", // 51
-  "Funzionamento ACS", // 52
-  "Funzionamento ambienti", // 53
-  "Correzione mandata · zona principale", // 54
-  "Correzione raffrescamento · zona principale", // 55
-  "Modalità Smart Grid", // 56
-  "Limite potenza per accumulo", // 57
-  "Limite generale di potenza", // 58
+"Obiettivo mandata riscaldamento · zona principale", // h1
+  "Obiettivo mandata raffrescamento · zona principale", // h2
+  "Modalità caldo o freddo", // h3
+  "Climatizzazione abilitata", // h4
+  "Obiettivo riscaldamento · zona principale", // h6
+  "Obiettivo raffrescamento · zona principale", // h7
+  "Modalità silenziosa", // h9
+  "Obiettivo riscaldamento ACS", // h10
+  "Riscaldamento ACS abilitato", // h12
+  "Modalità booster ACS attiva", // h13
+  "Stato diagnostico dell’unità", // i21
+  "Codice guasto dell’unità", // i22
+  "Sottocodice guasto dell’unità", // i23
+  "Pompa di circolazione attiva", // i30
+  "Compressore attivo", // i31
+  "Resistenza serbatoio attiva", // i32
+  "Disinfezione serbatoio attiva", // i33
+  "Sbrinamento o riavvio", // i35
+  "Avvio a caldo", // i36
+  "Posizione valvola a 3 vie", // i37
+  "Modalità attuale caldo o freddo", // i38
+  "Mandata all’uscita PHE", // i40
+  "Mandata dopo BUH", // i41
+  "Temperatura di ritorno", // i42
+  "Temperatura serbatoio ACS", // i43
+  "Temperatura esterna", // i44
+  "Temperatura refrigerante lato liquido", // i45
+  "Portata", // i49
+  "Temperatura ambiente zona principale", // i50
+  "Assorbimento elettrico", // i51
+  "Funzionamento ACS", // i52
+  "Funzionamento ambienti", // i53
+  "Modo climatico zona principale", // h53
+  "Correzione mandata · zona principale", // h54
+  "Correzione raffrescamento · zona principale", // h55
+  "Modalità Smart Grid", // h56
+  "Limite potenza per accumulo", // h57
+  "Limite generale di potenza", // h58
 ]);
 
 DESCRIPTION_I18N.it = descriptionValues([
@@ -1298,6 +1307,7 @@ DESCRIPTION_I18N.it = descriptionValues([
   ["Correzione −10…+10 K dell’obiettivo mandata raffrescamento; non prova freddo senza funzionamento ambienti e modalità freddo attivi."], // 127
   ["Limite accumulo in Avvio consigliato; prevale il minore col limite generale e non è consumo."], // 128
   ["Limite elettrico generale HomeHub, anche in funzionamento libero; è un tetto, non consumo misurato."], // 129
+  ["Sceglie per la zona principale tra setpoint fisso o climatico, anche con programmazione."], // 130
 ]);
 
 MODEL_DESCRIPTION_I18N.it = modelDescriptionValues([

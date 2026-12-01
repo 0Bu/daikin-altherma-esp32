@@ -1,4 +1,4 @@
-// translation-source: 00de92842463b422b450ae87b4560ae61a37cafb7e877c971a6bb4a0338b7ae2
+// translation-source: 899853231a5b7bc387a535a0606122dcb9433afc35ce56989c74386320066121
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -439,12 +439,20 @@ I18N.nb = localeValues([
   /* enum.manual */ "Manuell",
   /* enum.actuator */ "Aktuator",
   /* enum.tank_heat_up */ "Tankoppvarming",
+  /* enum.fixed */ "Fast",
+  /* enum.weather_dependent */ "Værkompensert",
+  /* enum.fixed_scheduled */ "Fast + tidsplan",
+  /* enum.weather_dependent_scheduled */ "Værkompensert + tidsplan",
   /* a4.quiet_selection */ "Valg av stillemodus",
+  /* a4.quiet_active */ "Stillemodus aktiv",
+  /* a4.holiday_active */ "Feriemodus aktiv",
   /* a4.heating_offset */ "Væravhengig varmekorreksjon, hovedsone",
   /* a4.imposed_power_limit */ "Pålagt effektgrense",
   /* a4.pre_phe_outdoor */ "Vanntemperatur før utendørs platevarmeveksler",
   /* a4.main_target */ "Varme-/kjølemål, hovedsone",
   /* a4.quiet_help */ "Velger Av, Automatisk eller Manuell stille drift. Dette viser ikke om stillemodus er aktiv nå; valgt nivå eller tidsplan kan fortsatt angi Av.",
+  /* a4.quiet_active_help */ "Diskret FC02-bit som viser om stille drift er aktiv nå. Valgt Automatisk eller Manuell beviser ikke pågående aktivitet.",
+  /* a4.holiday_active_help */ "Diskret FC02-bit som viser om feriemodus er aktiv på enheten nå.",
   /* a4.current_help */ "Rapporterer Ingen, Oppvarming eller Kjøling for romklimatisering. Les sammen med flagget for normal drift; dette beviser ikke at kompressoren går.",
   /* a4.limit_help */ "Den pålagte grensen for elektrisk effekt, ikke målt forbruk. Beskyttelsesdrift kan overskride denne innstillingen.",
   /* a4.demand_help */ "Rapporterer Fri drift, Tvunget av, Tvunget på, Anbefalt på eller Redusert som respons på energibehov. Disse tallkodene er forskjellige fra det konfigurerte Smart Grid-valget.",
@@ -1143,43 +1151,44 @@ INSPECT_I18N.nb = inspectValues(
 );
 
 HOMEHUB_LABEL_I18N.nb = homeHubValues([
-  "Turmål varme · hovedsone", // 1
-  "Turmål kjøling · hovedsone", // 2
-  "Varme-/kjølemodus", // 3
-  "Romdrift aktivert", // 4
-  "Varmemål · hovedsone", // 6
-  "Kjølemål · hovedsone", // 7
-  "Stillemodus", // 9
-  "Ettervarmingsmål for tappevann", // 10
-  "Ettervarming tappevann på", // 12
-  "Booster-modus tappevann", // 13
-  "Enhetens diagnosestatus", // 21
-  "Enhetens feilkode", // 22
-  "Enhetens feilunderkode", // 23
-  "Sirkulasjonspumpe aktiv", // 30
-  "Kompressor aktiv", // 31
-  "Tankvarmer aktiv", // 32
-  "Tankdesinfeksjon aktiv", // 33
-  "Avriming eller omstart", // 35
-  "Varmstart", // 36
-  "3-veisventilens stilling", // 37
-  "Aktuell varme-/kjølemodus", // 38
-  "Tur ut av PHE", // 40
-  "Tur etter BUH", // 41
-  "Returtemperatur", // 42
-  "Tanktemperatur", // 43
-  "Utetemperatur", // 44
-  "Temperatur på flytende kjølemedium", // 45
-  "Vannmengde", // 49
-  "Romtemperatur · hovedsone", // 50
-  "Strømforbruk", // 51
-  "Tappevannsdrift", // 52
-  "Romdrift", // 53
-  "Turkorreksjon · hovedsone", // 54
-  "Kjølekorreksjon · hovedsone", // 55
-  "Smart Grid-modus", // 56
-  "Effektgrense for lagring", // 57
-  "Generell effektgrense", // 58
+"Turmål varme · hovedsone", // h1
+  "Turmål kjøling · hovedsone", // h2
+  "Varme-/kjølemodus", // h3
+  "Romdrift aktivert", // h4
+  "Varmemål · hovedsone", // h6
+  "Kjølemål · hovedsone", // h7
+  "Stillemodus", // h9
+  "Ettervarmingsmål for tappevann", // h10
+  "Ettervarming tappevann på", // h12
+  "Booster-modus tappevann", // h13
+  "Enhetens diagnosestatus", // i21
+  "Enhetens feilkode", // i22
+  "Enhetens feilunderkode", // i23
+  "Sirkulasjonspumpe aktiv", // i30
+  "Kompressor aktiv", // i31
+  "Tankvarmer aktiv", // i32
+  "Tankdesinfeksjon aktiv", // i33
+  "Avriming eller omstart", // i35
+  "Varmstart", // i36
+  "3-veisventilens stilling", // i37
+  "Aktuell varme-/kjølemodus", // i38
+  "Tur ut av PHE", // i40
+  "Tur etter BUH", // i41
+  "Returtemperatur", // i42
+  "Tanktemperatur", // i43
+  "Utetemperatur", // i44
+  "Temperatur på flytende kjølemedium", // i45
+  "Vannmengde", // i49
+  "Romtemperatur · hovedsone", // i50
+  "Strømforbruk", // i51
+  "Tappevannsdrift", // i52
+  "Romdrift", // i53
+  "Værkompensert modus hovedsone", // h53
+  "Turkorreksjon · hovedsone", // h54
+  "Kjølekorreksjon · hovedsone", // h55
+  "Smart Grid-modus", // h56
+  "Effektgrense for lagring", // h57
+  "Generell effektgrense", // h58
 ]);
 
 DESCRIPTION_I18N.nb = descriptionValues([
@@ -1313,6 +1322,7 @@ DESCRIPTION_I18N.nb = descriptionValues([
   ["Korreksjon −10…+10 K av kjølemålet; beviser ikke kjøling uten aktiv romdrift og kjølemodus."], // 127
   ["Lagringsgrense ved Anbefalt på; den laveste av denne og generell grense gjelder. Ikke forbruk."], // 128
   ["Generell HomeHub-grense: tak, ikke forbruk; lavere verdi begrenser effekt i Smart Grid-modus."], // 129
+  ["Velger fast eller værkompensert turtemperaturmål for hovedsonen, eventuelt med tidsplan."], // 130
 ]);
 
 MODEL_DESCRIPTION_I18N.nb = modelDescriptionValues([

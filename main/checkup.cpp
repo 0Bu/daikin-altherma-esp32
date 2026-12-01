@@ -601,10 +601,9 @@ const def::HomeHubReg* modbus_row_for_cv(const CachedValue& cv, ModbusProfile pr
         return row;
     }
     if (cv.reg != def::HOMEHUB_GROUP_REG) return nullptr;
-    if (profile == ModbusProfile::Altherma4) return def::altherma4_find(cv.off);
+    if (profile == ModbusProfile::Altherma4) return def::altherma4_find(MbFunc::ReadInput, cv.off);
     if (profile == ModbusProfile::HomeHub) {
-        for (int i = 0; i < def::HOMEHUB_REG_COUNT; ++i)
-            if (def::HOMEHUB_REGS[i].offset == cv.off) return &def::HOMEHUB_REGS[i];
+        return logic::modbus_find(def::HOMEHUB_REGS, MbFunc::ReadInput, cv.off);
     }
     return nullptr;
 }

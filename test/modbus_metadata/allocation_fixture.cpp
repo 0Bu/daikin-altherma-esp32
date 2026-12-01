@@ -22,9 +22,12 @@ void operator delete(void* p, size_t) noexcept { std::free(p); }
 int main() {
     using namespace daik;
     const std::vector<GroupedValue> sparse = {
-        {"modbus", ha_slug(def::altherma4_find(54)->label), "0", PublishedKind::Number},
-        {"modbus", ha_slug(def::altherma4_find(74)->label), "1.0", PublishedKind::Number},
-        {"modbus", ha_slug(def::altherma4_find(80)->label), "1.0", PublishedKind::Number}};
+        {"modbus", ha_slug(def::altherma4_find(MbFunc::ReadHolding, 54)->label), "0",
+         PublishedKind::Number},
+        {"modbus", ha_slug(def::altherma4_find(MbFunc::ReadInput, 74)->label), "1.0",
+         PublishedKind::Number},
+        {"modbus", ha_slug(def::altherma4_find(MbFunc::ReadInput, 80)->label), "1.0",
+         PublishedKind::Number}};
     allocation_watch   = true;
     const auto payload = build_flat_json(sparse);
     allocation_watch   = false;

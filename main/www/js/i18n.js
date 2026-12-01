@@ -51,8 +51,8 @@ const INSPECT_LOCALE_KEYS = ("status env3 sgrequest ou comp out ouhx hp disch lp
   "r2t rwt dt pth cop buh bsh valve valve2 tank heat spaceh room pump pel defrost quiet rhot " +
   "rcold wsup wtank wheat wret flow flow_switch wp").split(" ");
 const HOMEHUB_LOCALE_OFFSETS =
-  "1 2 3 4 6 7 9 10 12 13 21 22 23 30 31 32 33 35 36 37 38 40 41 42 43 44 45 49 50 51 52 53 54 55 56 57 58".split(" ");
-const DESCRIPTION_LOCALE_COUNT = 130;
+  "h1 h2 h3 h4 h6 h7 h9 h10 h12 h13 i21 i22 i23 i30 i31 i32 i33 i35 i36 i37 i38 i40 i41 i42 i43 i44 i45 i49 i50 i51 i52 i53 h53 h54 h55 h56 h57 h58".split(" ");
+const DESCRIPTION_LOCALE_COUNT = 131;
 const FAULT_CODE_LOCALE_COUNT = 63;
 const MB_DELTA_LOCALE_KEYS = ["outdoor_air", "room_temp"];
 const MODEL_DESCRIPTION_LOCALE_KEYS = ("health_fault health_dhw_loss health_cycling health_defrost " +
@@ -578,12 +578,20 @@ const I18N = {
     "enum.manual": "Manual",
     "enum.actuator": "Actuator",
     "enum.tank_heat_up": "Tank heat-up",
+    "enum.fixed": "Fixed",
+    "enum.weather_dependent": "Weather dependent",
+    "enum.fixed_scheduled": "Fixed + scheduled",
+    "enum.weather_dependent_scheduled": "Weather dependent + scheduled",
     "a4.quiet_selection": "Quiet mode selection",
+    "a4.quiet_active": "Quiet mode active",
+    "a4.holiday_active": "Holiday active",
     "a4.heating_offset": "Weather-dependent heating offset, main zone",
     "a4.imposed_power_limit": "Imposed power limit",
     "a4.pre_phe_outdoor": "Water temperature before outdoor plate heat exchanger",
     "a4.main_target": "Heating/cooling target, main zone",
     "a4.quiet_help": "Selects Off, Automatic or Manual quiet operation. It does not report current quiet activity; the selected level or schedule can still be Off.",
+    "a4.quiet_active_help": "FC02 discrete bit reporting whether quiet operation is active right now. Selecting Automatic or Manual does not prove activity when no quiet schedule or level is running.",
+    "a4.holiday_active_help": "FC02 discrete bit reporting whether holiday mode is currently active on the unit.",
     "a4.current_help": "Reports None, Heating or Cooling for space conditioning. Read it with the normal-operation flag; it does not prove that the compressor is running.",
     "a4.limit_help": "The imposed electrical power limit, not measured consumption. Protective operation can exceed this setting.",
     "a4.demand_help": "Reports Free, Forced off, Forced on, Recommended on or Reduced demand response. These numeric codes differ from the configured Smart Grid selection.",
@@ -1049,7 +1057,7 @@ function schematicOperationMode() {
                                               (x.reg !== 0x10 && /^operation mode$/i.test(x.label || "")));
     return operationModeText(row?.value);
   }
-  return mbLive() ? operationModeFromFlags(mbBool(52), mbBool(53),
+  return mbLive() ? operationModeFromFlags(mbBool(52, "input"), mbBool(53, "input"),
     typeof mbCurrentSpaceMode === "function" ? mbCurrentSpaceMode() : null) : null;
 }
 // Localise the static markup in index.html: elements tagged data-i18n get their text set from the

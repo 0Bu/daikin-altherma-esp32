@@ -4533,9 +4533,12 @@ static void test_mqtt_group() {
           "\"smart_grid_operation_mode\":2,\"broken_numeric\":null}");
     CHECK(build_flat_json({}) == "{}");
     const std::vector<GroupedValue> sparse_native = {
-        {"modbus", object_id(def::altherma4_find(54)->label), "0", PublishedKind::Number},
-        {"modbus", object_id(def::altherma4_find(74)->label), "1.0", PublishedKind::Number},
-        {"modbus", object_id(def::altherma4_find(80)->label), "1.0", PublishedKind::Number}};
+        {"modbus", object_id(def::altherma4_find(MbFunc::ReadHolding, 54)->label), "0",
+         PublishedKind::Number},
+        {"modbus", object_id(def::altherma4_find(MbFunc::ReadInput, 74)->label), "1.0",
+         PublishedKind::Number},
+        {"modbus", object_id(def::altherma4_find(MbFunc::ReadInput, 80)->label), "1.0",
+         PublishedKind::Number}};
     CHECK(flat_json_size(sparse_native) == build_flat_json(sparse_native).size());
     CHECK(flat_json_size(sparse_native) > sparse_native.size() * 32 + 16);
     CHECK(flat_json_size({{"modbus", "code", "A\"\\\n", PublishedKind::Text}}) ==
@@ -7786,6 +7789,14 @@ static void test_modbus() {
     CHECK(mb_get_u16(buf + 8) == 55 && mb_get_u16(buf + 10) == 1);
     // FC04 read-input uses the same shape with a different function code.
     CHECK(mb_build_read(buf, sizeof(buf), 1, 1, MbFunc::ReadInput, 40, 6) == 12 && buf[7] == 0x04);
+    // FC02 read-discrete supports 1..2000 discrete bits.
+    CHECK(mb_build_read(buf, sizeof(buf), 2, 1, MbFunc::ReadDiscrete, 11, 2) == 12 &&
+          buf[7] == 0x02 && mb_get_u16(buf + 8) == 11 && mb_get_u16(buf + 10) == 2);
+    CHECK(mb_build_read(buf, sizeof(buf), 2, 1, MbFunc::ReadDiscrete, 0, MB_MAX_READ_DISCRETE) ==
+          12);
+    CHECK(mb_build_read(buf, sizeof(buf), 2, 1, MbFunc::ReadDiscrete, 0,
+                        MB_MAX_READ_DISCRETE + 1) == -1);
+    CHECK(mb_build_read(buf, sizeof(buf), 2, 1, MbFunc::ReadDiscrete, 0, 0) == -1);
     // Guards: qty 0 and an undersized buffer are rejected. A write function code is not part of
     // MbFunc at all, so a caller cannot even express a write request.
     CHECK(mb_build_read(buf, sizeof(buf), 1, 1, MbFunc::ReadHolding, 1, 0) == -1);
@@ -7812,11 +7823,57 @@ static void test_modbus() {
           MbParse::Ok);
     CHECK(r.ok && !r.exception && r.txn == 7 && r.unit == 1 && r.fc == 0x03);
     CHECK(mb_reg_count(r) == 3);
-    uint16_t rv = 0;
+    uint16_t rv  = 0;
+    bool     bit = false;
     CHECK(mb_reg_at(r, 0, rv) && rv == 0x07D0); // 2000
     CHECK(mb_reg_at(r, 1, rv) && rv == 0xFB2E); // -1234
     CHECK(mb_reg_at(r, 2, rv) && rv == 0x7FFE); // 32766 (unavailable sentinel)
     CHECK(!mb_reg_at(r, 3, rv));                // out-of-range index rejected
+    CHECK(!mb_discrete_at(r, 0, bit));          // discrete accessor refuses FC03 reply
+
+    // ── FC02 read-discrete parsing: LSB-first bit unpacking, byte count, exception 0x82 ──
+    // 1 bit in 1 byte
+    uint8_t fc02_1[] = {0x00, 0x09, 0x00, 0x00, 0x00, 0x04, 0x01, 0x02, 0x01, 0x01};
+    CHECK(mb_parse_response(fc02_1, sizeof(fc02_1), 9, 1, MbFunc::ReadDiscrete, 1, r) ==
+          MbParse::Ok);
+    CHECK(mb_reg_count(r) == 0 && !mb_reg_at(r, 0, rv)); // word accessors fail closed on FC02
+    CHECK(mb_discrete_at(r, 0, bit) && bit);
+    // 9 bits in 2 bytes (byte 0 = 0x81 -> bit0=1, bit7=1; byte 1 = 0x01 -> bit8=1)
+    uint8_t fc02_9[] = {0x00, 0x0A, 0x00, 0x00, 0x00, 0x05, 0x01, 0x02, 0x02, 0x81, 0x01};
+    CHECK(mb_parse_response(fc02_9, sizeof(fc02_9), 10, 1, MbFunc::ReadDiscrete, 9, r) ==
+          MbParse::Ok);
+    CHECK(mb_discrete_at(r, 0, bit) && bit);
+    CHECK(mb_discrete_at(r, 1, bit) && !bit);
+    CHECK(mb_discrete_at(r, 7, bit) && bit);
+    CHECK(mb_discrete_at(r, 8, bit) && bit);
+    CHECK(!mb_discrete_at(r, -1, bit) && !mb_discrete_at(r, 16, bit));
+    // 26 bits in 4 bytes (bytes 0..3)
+    uint8_t fc02_26[] = {0x00, 0x0B, 0x00, 0x00, 0x00, 0x07, 0x01,
+                         0x02, 0x04, 0x02, 0x00, 0x80, 0x02};
+    CHECK(mb_parse_response(fc02_26, sizeof(fc02_26), 11, 1, MbFunc::ReadDiscrete, 26, r) ==
+          MbParse::Ok);
+    CHECK(mb_discrete_at(r, 0, bit) && !bit);
+    CHECK(mb_discrete_at(r, 1, bit) && bit);
+    CHECK(mb_discrete_at(r, 23, bit) && bit);
+    CHECK(mb_discrete_at(r, 25, bit) && bit);
+    // Byte-count mismatches & malformed FC02 replies
+    CHECK(mb_parse_response(fc02_1, sizeof(fc02_1), 9, 1, MbFunc::ReadDiscrete, 9, r) ==
+          MbParse::QtyMismatch);
+    CHECK(mb_parse_response(fc02_9, sizeof(fc02_9), 10, 1, MbFunc::ReadDiscrete, 8, r) ==
+          MbParse::QtyMismatch);
+    uint8_t fc02_zero_bc[] = {0x00, 0x0C, 0x00, 0x00, 0x00, 0x03, 0x01, 0x02, 0x00};
+    CHECK(mb_parse_response(fc02_zero_bc, sizeof(fc02_zero_bc), 12, 1, MbFunc::ReadDiscrete, 1,
+                            r) == MbParse::Malformed);
+    uint8_t fc02_exc[] = {0x00, 0x0D, 0x00, 0x00, 0x00, 0x03, 0x01, 0x82, 0x02};
+    CHECK(mb_parse_response(fc02_exc, sizeof(fc02_exc), 13, 1, MbFunc::ReadDiscrete, 2, r) ==
+              MbParse::Exception &&
+          r.exc_code == 2 && r.fc == 0x02);
+    uint8_t fc02_exc_trail[] = {0x00, 0x0D, 0x00, 0x00, 0x00, 0x04, 0x01, 0x82, 0x02, 0x00};
+    CHECK(mb_parse_response(fc02_exc_trail, sizeof(fc02_exc_trail), 13, 1, MbFunc::ReadDiscrete, 2,
+                            r) == MbParse::Malformed);
+    // Restore r with the 3-register FC03 reply for the borrow-bounds checks below.
+    CHECK(mb_parse_response(resp, sizeof(resp), 7, 1, MbFunc::ReadHolding, /*qty*/ 3, r) ==
+          MbParse::Ok);
     // The parse BORROWS: `payload` points into the caller's ADU buffer rather than copying it,
     // which is why an MbResponse may never outlive the bytes it was parsed from. Pinned because the
     // consequence of getting it wrong is not a crash but a PLAUSIBLE wrong register value read out
@@ -7879,6 +7936,13 @@ static void test_modbus() {
     // Text16: the unit error-code example from the guide — 0x5538 -> "U8".
     MbValue tx = mb_decode(MbType::Text16, 0x5538);
     CHECK(tx.ok && std::string(tx.text) == "U8");
+    // MbType::Discrete: boolean bits without 16-bit sentinel exclusion.
+    CHECK(mb_decode(MbType::Discrete, 0).ok && !mb_decode(MbType::Discrete, 0).special &&
+          approx(mb_decode(MbType::Discrete, 0).value, 0.0));
+    CHECK(mb_decode(MbType::Discrete, 1).ok && !mb_decode(MbType::Discrete, 1).special &&
+          approx(mb_decode(MbType::Discrete, 1).value, 1.0));
+    CHECK(mb_decode(MbType::Discrete, 32767).ok && !mb_decode(MbType::Discrete, 32767).special &&
+          approx(mb_decode(MbType::Discrete, 32767).value, 1.0));
 
     // ── Special-value guard: 32765/66/67 are "no value", boundaries are real ──
     CHECK(mb_is_special(32765) && mb_is_special(32766) && mb_is_special(32767));
@@ -7982,6 +8046,19 @@ static void test_modbus_plan() {
         const uint16_t off[]    = {40, 40};
         uint8_t        order[2] = {0};
         CHECK(!mb_plan_order(sp, off, 2, order));
+    }
+    // Holding sorts before input (0x03 < 0x04), and Discrete sorts before Holding (0x02 < 0x03).
+    {
+        const MbFunc   sp[]     = {MbFunc::ReadInput,    MbFunc::ReadDiscrete, MbFunc::ReadHolding,
+                                   MbFunc::ReadDiscrete, MbFunc::ReadInput,    MbFunc::ReadHolding};
+        const uint16_t off[]    = {12, 13, 12, 12, 13, 13};
+        uint8_t        order[6] = {0};
+        CHECK(mb_plan_order(sp, off, 6, order));
+        MbBatch b[6];
+        CHECK(mb_plan_build(sp, off, 6, order, b, 6) == 3);
+        CHECK(b[0].space == MbFunc::ReadDiscrete && b[0].first_offset == 12 && b[0].count == 2);
+        CHECK(b[1].space == MbFunc::ReadHolding && b[1].first_offset == 12 && b[1].count == 2);
+        CHECK(b[2].space == MbFunc::ReadInput && b[2].first_offset == 12 && b[2].count == 2);
     }
     // The same offset in the two spaces is NOT a duplicate.
     {
@@ -8166,12 +8243,18 @@ static void test_modbus_snapshot() {
 // 32765/66/67 special is refused rather than published as a large value.
 static void test_homehub() {
     using namespace daik::def;
-    CHECK(HOMEHUB_REG_COUNT > 0);
-    auto find = [](uint16_t off) -> const HomeHubReg* { return homehub_find(off); };
+    CHECK(HOMEHUB_REG_COUNT == 38);
+    auto find_in = [](MbFunc space, uint16_t off) -> const HomeHubReg* {
+        return homehub_find(space, off);
+    };
+    auto find_unique = [](uint16_t off) -> const HomeHubReg* {
+        if (const auto* r = homehub_find(MbFunc::ReadInput, off)) return r;
+        return homehub_find(MbFunc::ReadHolding, off);
+    };
     // Every register must remain independently addressable in the flat /modbus payload and HA
     // discovery namespace. A label-slug collision would silently overwrite one JSON key/entity.
     for (int i = 0; i < HOMEHUB_REG_COUNT; i++) {
-        CHECK(homehub_find(HOMEHUB_REGS[i].offset) == &HOMEHUB_REGS[i]);
+        CHECK(homehub_find(HOMEHUB_REGS[i].space, HOMEHUB_REGS[i].offset) == &HOMEHUB_REGS[i]);
         CHECK(!object_id(HOMEHUB_REGS[i].label).empty());
         for (int k = i + 1; k < HOMEHUB_REG_COUNT; k++)
             CHECK(object_id(HOMEHUB_REGS[i].label) != object_id(HOMEHUB_REGS[k].label));
@@ -8180,7 +8263,7 @@ static void test_homehub() {
     MbValue v;
     // Temperature (Temp16 = signed /100 °C) — return water at offset 42, read from an input
     // register.
-    const HomeHubReg* t = find(42);
+    const HomeHubReg* t = find_in(MbFunc::ReadInput, 42);
     CHECK(t && t->type == MbType::Temp16 && t->space == MbFunc::ReadInput);
     CHECK(homehub_decode(*t, 3550, v) && approx(v.value, 35.5));
     CHECK(homehub_format(*t, 3550, buf, sizeof(buf)) && std::string(buf) == "35.5");
@@ -8189,7 +8272,7 @@ static void test_homehub() {
     CHECK(homehub_format(*t, static_cast<uint16_t>(-500), buf, sizeof(buf)) &&
           std::string(buf) == "-5.0");
     // Flow is a plain Int16 carrying L/min x100, so the `scale` field divides the decode by 100.
-    const HomeHubReg* f = find(49);
+    const HomeHubReg* f = find_in(MbFunc::ReadInput, 49);
     CHECK(f && f->type == MbType::Int16 && f->scale == 100);
     CHECK(homehub_decode(*f, 1500, v) && approx(v.value, 15.0));
     CHECK(homehub_format(*f, 1500, buf, sizeof(buf)) && std::string(buf) == "15.0");
@@ -8199,12 +8282,12 @@ static void test_homehub() {
     CHECK(!homehub_format(*t, MB_UNSUPPORTED, buf, sizeof(buf)));
     CHECK(!homehub_format(*f, MB_WAIT, buf, sizeof(buf)));
     // Text16 error code: 0x5538 -> "U8" (the guide's own worked example).
-    const HomeHubReg* ec = find(22);
+    const HomeHubReg* ec = find_in(MbFunc::ReadInput, 22);
     CHECK(ec && ec->type == MbType::Text16);
     CHECK(homehub_format(*ec, 0x5538, buf, sizeof(buf)) && std::string(buf) == "U8");
     CHECK(homehub_is_text(*ec));
     // Dimensionless Int16 does not determine the SEMANTICS. EKRHH 4P744838-1E §9.2 uses the same
-    // numeric wire type for one real number (the error sub-code), ten binary flags and four enums.
+    // numeric wire type for one real number (the error sub-code), ten binary flags and five enums.
     // Pin the complete classification and the one true text row.
     int dimensionless = 0, statuses = 0, text_rows = 0;
     for (int i = 0; i < HOMEHUB_REG_COUNT; i++) {
@@ -8217,21 +8300,21 @@ static void test_homehub() {
         else
             statuses++;
     }
-    CHECK(dimensionless == 18 && statuses == 17 && text_rows == 1);
+    CHECK(dimensionless == 19 && statuses == 18 && text_rows == 1);
 
-    const HomeHubReg* compressor = find(31);
+    const HomeHubReg* compressor = find_in(MbFunc::ReadInput, 31);
     CHECK(compressor && compressor->kind == HomeHubValueKind::Binary &&
           compressor->space == MbFunc::ReadInput);
     CHECK(homehub_format(*compressor, 0, buf, sizeof(buf)) && std::string(buf) == "0");
     CHECK(homehub_format(*compressor, 1, buf, sizeof(buf)) && std::string(buf) == "1");
-    const HomeHubReg* tank_heater = find(32);
+    const HomeHubReg* tank_heater = find_in(MbFunc::ReadInput, 32);
     CHECK(tank_heater && tank_heater->kind == HomeHubValueKind::Binary &&
           tank_heater->space == MbFunc::ReadInput);
 
     // Enums retain the raw constants on every public wire. /values carries a separate semantic id
     // so the browser can still display the manufacturer's state names at the visual boundary.
     // Holding 3: 0 Auto, 1 Heating, 2 Cooling. Heating-only units return the unavailable sentinel.
-    const HomeHubReg* om = find(3);
+    const HomeHubReg* om = find_in(MbFunc::ReadHolding, 3);
     CHECK(om && om->kind == HomeHubValueKind::OperationMode && om->space == MbFunc::ReadHolding);
     CHECK(homehub_format(*om, 0, buf, sizeof(buf)) && std::string(buf) == "0");
     CHECK(homehub_format(*om, 1, buf, sizeof(buf)) && std::string(buf) == "1");
@@ -8239,16 +8322,29 @@ static void test_homehub() {
     CHECK(homehub_format(*om, 7, buf, sizeof(buf)) && std::string(buf) == "7");
     CHECK(!homehub_is_text(*om));
     CHECK(std::string(homehub_enum_id(om->kind)) == "operation_mode");
+    // Composite (space, offset) disambiguation: offset 53 exists in BOTH Holding and Input spaces.
+    const HomeHubReg* wd_main = find_in(MbFunc::ReadHolding, 53);
+    const HomeHubReg* sp_norm = find_in(MbFunc::ReadInput, 53);
+    CHECK(wd_main && wd_main->space == MbFunc::ReadHolding &&
+          wd_main->kind == HomeHubValueKind::WeatherDependentMode);
+    CHECK(sp_norm && sp_norm->space == MbFunc::ReadInput &&
+          sp_norm->kind == HomeHubValueKind::Binary);
+    CHECK(wd_main != sp_norm &&
+          std::string(homehub_enum_id(wd_main->kind)) == "weather_dependent_mode");
+    for (int i = 0; i <= 3; ++i) {
+        CHECK(homehub_format(*wd_main, static_cast<uint16_t>(i), buf, sizeof(buf)) &&
+              std::string(buf) == std::to_string(i));
+    }
     // Input 38 is the CURRENT operating mode used as an independent heating-vs-cooling witness;
     // holding 3 above is the requested/selected mode and cannot prove what is running now.
-    const HomeHubReg* current_mode = find(38);
+    const HomeHubReg* current_mode = find_in(MbFunc::ReadInput, 38);
     CHECK(current_mode && current_mode->kind == HomeHubValueKind::CurrentOperationMode &&
           current_mode->space == MbFunc::ReadInput);
     CHECK(homehub_format(*current_mode, 1, buf, sizeof(buf)) && std::string(buf) == "1");
     CHECK(homehub_format(*current_mode, 2, buf, sizeof(buf)) && std::string(buf) == "2");
     CHECK(std::string(homehub_enum_id(current_mode->kind)) == "current_operation_mode");
 
-    const HomeHubReg* abnormal = find(21);
+    const HomeHubReg* abnormal = find_in(MbFunc::ReadInput, 21);
     CHECK(abnormal && abnormal->kind == HomeHubValueKind::UnitAbnormality &&
           !homehub_is_binary(*abnormal));
     CHECK(homehub_format(*abnormal, 0, buf, sizeof(buf)) && std::string(buf) == "0");
@@ -8256,13 +8352,13 @@ static void test_homehub() {
     CHECK(homehub_format(*abnormal, 2, buf, sizeof(buf)) && std::string(buf) == "2");
     CHECK(std::string(homehub_enum_id(abnormal->kind)) == "unit_abnormality");
 
-    const HomeHubReg* valve = find(37);
+    const HomeHubReg* valve = find_in(MbFunc::ReadInput, 37);
     CHECK(valve && valve->kind == HomeHubValueKind::ThreeWayValve && !homehub_is_binary(*valve));
     CHECK(homehub_format(*valve, 0, buf, sizeof(buf)) && std::string(buf) == "0");
     CHECK(homehub_format(*valve, 1, buf, sizeof(buf)) && std::string(buf) == "1");
     CHECK(std::string(homehub_enum_id(valve->kind)) == "three_way_valve");
 
-    const HomeHubReg* sg = find(56);
+    const HomeHubReg* sg = find_in(MbFunc::ReadHolding, 56);
     CHECK(sg && sg->kind == HomeHubValueKind::SmartGridMode && !homehub_is_binary(*sg));
     for (int i = 0; i < 4; i++) {
         CHECK(homehub_format(*sg, static_cast<uint16_t>(i), buf, sizeof(buf)) &&
@@ -8270,14 +8366,14 @@ static void test_homehub() {
     }
     CHECK(std::string(homehub_enum_id(sg->kind)) == "smart_grid_mode");
 
-    const HomeHubReg* lwt_offset = find(54);
+    const HomeHubReg* lwt_offset = find_in(MbFunc::ReadHolding, 54);
     CHECK(lwt_offset && lwt_offset->space == MbFunc::ReadHolding &&
           lwt_offset->type == MbType::Int16 && lwt_offset->scale == 1);
     CHECK(std::string(lwt_offset->unit) == "K");
     CHECK(homehub_format(*lwt_offset, static_cast<uint16_t>(-3), buf, sizeof(buf)) &&
           std::string(buf) == "-3");
 
-    const HomeHubReg* cool_offset = find(55);
+    const HomeHubReg* cool_offset = find_in(MbFunc::ReadHolding, 55);
     CHECK(cool_offset && cool_offset->space == MbFunc::ReadHolding &&
           cool_offset->type == MbType::Int16 && cool_offset->scale == 1);
     CHECK(std::string(cool_offset->unit) == "K");
@@ -8290,8 +8386,18 @@ static void test_homehub() {
     }
 
     // Real flags keep numeric 1/0 at the API boundary and are marked structurally for ON/OFF UI.
-    for (uint16_t off : {30, 32, 33, 35, 36, 52, 53, 4, 9, 12, 13}) {
-        const HomeHubReg* flag = find(off);
+    for (const auto& [sp, off] : {std::pair{MbFunc::ReadInput, uint16_t{30}},
+                                  {MbFunc::ReadInput, uint16_t{32}},
+                                  {MbFunc::ReadInput, uint16_t{33}},
+                                  {MbFunc::ReadInput, uint16_t{35}},
+                                  {MbFunc::ReadInput, uint16_t{36}},
+                                  {MbFunc::ReadInput, uint16_t{52}},
+                                  {MbFunc::ReadInput, uint16_t{53}},
+                                  {MbFunc::ReadHolding, uint16_t{4}},
+                                  {MbFunc::ReadHolding, uint16_t{9}},
+                                  {MbFunc::ReadHolding, uint16_t{12}},
+                                  {MbFunc::ReadHolding, uint16_t{13}}}) {
+        const HomeHubReg* flag = find_in(sp, off);
         CHECK(flag && homehub_is_binary(*flag));
         CHECK(!homehub_is_text(*flag));
         CHECK(homehub_enum_id(flag->kind) == nullptr);
@@ -8302,13 +8408,14 @@ static void test_homehub() {
             CHECK(!homehub_format(*flag, special, buf, sizeof(buf)));
         }
     }
+    (void)find_unique;
     // The 1-based EKRHH offset maps to the 0-based wire PDU address.
     uint16_t pdu = 0xFFFF;
     CHECK(mb_pdu_address(t->offset, pdu) && pdu == static_cast<uint16_t>(t->offset - 1));
     // The synthetic MQTT group page resolves to "modbus" (the poll branch tags every HomeHub cache
     // row with HOMEHUB_GROUP_REG so the bridge groups them together — this pins the two in step).
     CHECK(std::string(group_for_page(HOMEHUB_GROUP_REG)) == "modbus");
-    CHECK(homehub_find(999) == nullptr);
+    CHECK(homehub_find(MbFunc::ReadInput, 999) == nullptr);
 }
 
 // The syslog replay records (logic/bootlog.hpp): the build-identity boot line + the crash rendered
@@ -8342,14 +8449,15 @@ static void test_homehub_map() {
         const auto& h          = HOMEHUB_HISTORIES[i];
         bool        reg_exists = false;
         for (int k = 0; k < daik::def::HOMEHUB_REG_COUNT; k++)
-            if (daik::def::HOMEHUB_REGS[k].offset == h.offset) {
+            if (daik::def::HOMEHUB_REGS[k].space == h.decode.space &&
+                daik::def::HOMEHUB_REGS[k].offset == h.offset) {
                 reg_exists = true;
                 break;
             }
         CHECK(reg_exists);
         CHECK((trend_by_id(h.trend_id) != nullptr) == h.has_x10a);
         CHECK(homehub_history_index(h.trend_id) == static_cast<int>(i));
-        const auto* hr = daik::def::homehub_find(h.offset);
+        const auto* hr = daik::def::homehub_find(h.decode.space, h.offset);
         CHECK(hr != nullptr);
         const bool is_bit2 = hr->kind == daik::def::HomeHubValueKind::Binary ||
                              hr->kind == daik::def::HomeHubValueKind::ThreeWayValve;
@@ -8359,7 +8467,7 @@ static void test_homehub_map() {
                              : is_enum ? HistoryRingEncoding::State8
                                        : HistoryRingEncoding::Int16));
         if (!h.base_only) {
-            const auto* a4 = daik::def::altherma4_find(h.offset);
+            const auto* a4 = daik::def::altherma4_find(h.decode.space, h.offset);
             CHECK(a4 != nullptr);
             const bool a4_bit2 = a4->kind == daik::def::HomeHubValueKind::Binary ||
                                  a4->kind == daik::def::HomeHubValueKind::ThreeWayValve;
@@ -8397,72 +8505,90 @@ static void test_homehub_map() {
     CHECK(!HOMEHUB_HISTORIES[HOMEHUB_CONCEPT_COUNT + 5].event);
     CHECK(!HOMEHUB_HISTORIES[HOMEHUB_CONCEPT_COUNT + 5].has_x10a);
     struct ExpectedModbusHist {
+        MbFunc      sp;
         uint16_t    off;
         const char* id;
         bool        event;
         bool        base_only;
     };
     const ExpectedModbusHist added_histories[] = {
-        {36, "modbus_hot_start_state", true, false},
-        {52, "modbus_dhw_state", false, false},
-        {53, "modbus_space_state", false, false},
-        {1, "modbus_lwt_heat_setpoint", false, false},
-        {2, "modbus_lwt_cool_setpoint", false, false},
-        {6, "modbus_room_heat_setpoint", false, false},
-        {7, "modbus_room_cool_setpoint", false, false},
-        {10, "modbus_dhw_setpoint", false, false},
-        {13, "modbus_dhw_booster_state", true, false},
-        {54, "modbus_lwt_heat_offset", false, false},
-        {55, "modbus_lwt_cool_offset", false, false},
-        {57, "modbus_buffering_power_limit", false, true},
-        {58, "modbus_general_power_limit", false, false},
-        {38, "modbus_current_op_mode", false, false},
-        {3, "modbus_op_mode", false, false},
-        {4, "modbus_space_enable_state", false, false},
-        {12, "modbus_dhw_reheat_state", false, false},
-        {21, "modbus_abnormality_state", true, false},
+        {MbFunc::ReadInput, 36, "modbus_hot_start_state", true, false},
+        {MbFunc::ReadInput, 52, "modbus_dhw_state", false, false},
+        {MbFunc::ReadInput, 53, "modbus_space_state", false, false},
+        {MbFunc::ReadHolding, 1, "modbus_lwt_heat_setpoint", false, false},
+        {MbFunc::ReadHolding, 2, "modbus_lwt_cool_setpoint", false, false},
+        {MbFunc::ReadHolding, 6, "modbus_room_heat_setpoint", false, false},
+        {MbFunc::ReadHolding, 7, "modbus_room_cool_setpoint", false, false},
+        {MbFunc::ReadHolding, 10, "modbus_dhw_setpoint", false, false},
+        {MbFunc::ReadHolding, 13, "modbus_dhw_booster_state", true, false},
+        {MbFunc::ReadHolding, 54, "modbus_lwt_heat_offset", false, false},
+        {MbFunc::ReadHolding, 55, "modbus_lwt_cool_offset", false, false},
+        {MbFunc::ReadHolding, 57, "modbus_buffering_power_limit", false, true},
+        {MbFunc::ReadHolding, 58, "modbus_general_power_limit", false, false},
+        {MbFunc::ReadInput, 38, "modbus_current_op_mode", false, false},
+        {MbFunc::ReadHolding, 3, "modbus_op_mode", false, false},
+        {MbFunc::ReadHolding, 4, "modbus_space_enable_state", false, false},
+        {MbFunc::ReadHolding, 12, "modbus_dhw_reheat_state", false, false},
+        {MbFunc::ReadInput, 21, "modbus_abnormality_state", true, false},
     };
     for (size_t k = 0; k < sizeof(added_histories) / sizeof(added_histories[0]); k++) {
         const auto& h = HOMEHUB_HISTORIES[HOMEHUB_CONCEPT_COUNT + 6 + k];
         CHECK(std::string(h.trend_id) == added_histories[k].id);
+        CHECK(h.decode.space == added_histories[k].sp);
         CHECK(h.offset == added_histories[k].off);
         CHECK(h.event == added_histories[k].event);
         CHECK(!h.has_x10a);
         CHECK(h.base_only == added_histories[k].base_only);
-        CHECK(std::string(homehub_history_for(added_histories[k].off)) == added_histories[k].id);
+        CHECK(std::string(homehub_history_for(added_histories[k].sp, added_histories[k].off)) ==
+              added_histories[k].id);
     }
     CHECK(homehub_history_index("valve_dhw") >= 0);
     CHECK(homehub_history_index("quiet_state") >= 0);
     CHECK(homehub_history_index("disinfection_state") >= 0);
-    CHECK(std::string(homehub_history_for(33)) == "disinfection_state");
-    CHECK(std::string(homehub_history_for(31)) == "compressor_state");
-    CHECK(std::string(homehub_history_for(51)) == "modbus_power");
-    CHECK(std::string(homehub_history_for(35)) == "modbus_defrost_state");
-    CHECK(std::string(homehub_history_for(30)) == "pump_state");
+    CHECK(std::string(homehub_history_for(MbFunc::ReadInput, 33)) == "disinfection_state");
+    CHECK(std::string(homehub_history_for(MbFunc::ReadInput, 31)) == "compressor_state");
+    CHECK(std::string(homehub_history_for(MbFunc::ReadInput, 51)) == "modbus_power");
+    CHECK(std::string(homehub_history_for(MbFunc::ReadInput, 35)) == "modbus_defrost_state");
+    CHECK(std::string(homehub_history_for(MbFunc::ReadInput, 30)) == "pump_state");
+    CHECK(homehub_history_for(MbFunc::ReadHolding, 53) == nullptr);
+    CHECK(std::string(homehub_history_for(MbFunc::ReadInput, 53)) == "modbus_space_state");
+    CHECK(homehub_history_for(MbFunc::ReadDiscrete, 12) == nullptr);
+    CHECK(homehub_history_for(MbFunc::ReadDiscrete, 13) == nullptr);
     CHECK(homehub_history_index("heat_pump_power") == -1);
     CHECK(homehub_history_index(nullptr) == -1);
     // Lookup both ways.
-    CHECK(std::string(homehub_concept_for(43)) == "dhw_tank");
-    CHECK(std::string(homehub_concept_for(40)) == "leaving_water");
-    CHECK(std::string(homehub_concept_for(41)) == "leaving_water_post_buh");
-    CHECK(std::string(homehub_concept_for(45)) == "refrigerant_liquid");
-    CHECK(std::string(homehub_concept_for(32)) == "bsh_state");
-    CHECK(std::string(homehub_concept_for(37)) == "valve_dhw");
-    CHECK(std::string(homehub_concept_for(9)) == "quiet_state");
-    CHECK(homehub_concept_for(56) == nullptr); // historied state, but not a one-row X10A pairing
-    CHECK(homehub_concept_for(33) ==
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 43)) == "dhw_tank");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 40)) == "leaving_water");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 41)) == "leaving_water_post_buh");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 45)) == "refrigerant_liquid");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 32)) == "bsh_state");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 37)) == "valve_dhw");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadHolding, 9)) == "quiet_state");
+    CHECK(homehub_concept_for(MbFunc::ReadHolding, 53) == nullptr);
+    CHECK(homehub_concept_for(MbFunc::ReadHolding, 56) == nullptr); // historied, not paired
+    CHECK(homehub_concept_for(MbFunc::ReadInput, 33) ==
           nullptr); // disinfection is HomeHub-only; preheat is not its twin
-    CHECK(homehub_concept_for(51) ==
+    CHECK(homehub_concept_for(MbFunc::ReadInput, 51) ==
           nullptr); // power: X10A has no equivalent, deliberately unpaired
-    for (uint16_t off : {31, 35, 36, 12, 13, 55}) CHECK(homehub_concept_for(off) == nullptr);
-    for (uint16_t off : {21, 22, 23, 3, 4, 12, 38}) {
-        CHECK(homehub_concept_for(off) == nullptr);
+    for (uint16_t off : {31, 35, 36}) CHECK(homehub_concept_for(MbFunc::ReadInput, off) == nullptr);
+    for (uint16_t off : {12, 13, 55})
+        CHECK(homehub_concept_for(MbFunc::ReadHolding, off) == nullptr);
+    CHECK(homehub_concept_for(MbFunc::ReadDiscrete, 12) == nullptr);
+    CHECK(homehub_concept_for(MbFunc::ReadDiscrete, 13) == nullptr);
+    for (const auto& [sp, off] : {std::pair{MbFunc::ReadInput, uint16_t{21}},
+                                  {MbFunc::ReadInput, uint16_t{22}},
+                                  {MbFunc::ReadInput, uint16_t{23}},
+                                  {MbFunc::ReadHolding, uint16_t{3}},
+                                  {MbFunc::ReadHolding, uint16_t{4}},
+                                  {MbFunc::ReadHolding, uint16_t{12}},
+                                  {MbFunc::ReadInput, uint16_t{38}}}) {
+        CHECK(homehub_concept_for(sp, off) == nullptr);
         if (off == 22 || off == 23)
-            CHECK(homehub_history_for(off) == nullptr);
+            CHECK(homehub_history_for(sp, off) == nullptr);
         else
-            CHECK(homehub_history_for(off) != nullptr);
+            CHECK(homehub_history_for(sp, off) != nullptr);
     }
-    CHECK(homehub_concept_for(999) == nullptr);
+    CHECK(homehub_concept_for(MbFunc::ReadInput, 999) == nullptr);
     std::string unk_concept = "heat_pump_power";
     CHECK(homehub_concept_index(unk_concept.c_str()) == -1);
     CHECK(homehub_concept_index(nullptr) == -1);
@@ -8529,13 +8655,13 @@ static void test_homehub_map() {
     // `BSH`, `BUH Step1`, `BUH Step2` and `Water pump operation` all sit at 0x60/12 and differ ONLY
     // by converter, so a (reg, offset, unit) locator answers "the pump" when asked for the
     // diverter.
-    CHECK(std::string(homehub_concept_for(37)) == "valve_dhw");
-    CHECK(std::string(homehub_concept_for(30)) == "pump_running");
-    CHECK(std::string(homehub_concept_for(53)) == "space_op");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 37)) == "valve_dhw");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 30)) == "pump_running");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 53)) == "space_op");
     // The refusal that matters: X10A's nearest DHW flag is the BOOST ("Powerful DHW Operation"),
     // which reads OFF through an ordinary hot-water cycle. Pairing it would put "off" beside a tank
     // being charged.
-    CHECK(homehub_concept_for(52) == nullptr);
+    CHECK(homehub_concept_for(MbFunc::ReadInput, 52) == nullptr);
 
     // THE TRAP, asserted directly: same page, same offset, different converter → different concept.
     CHECK(std::string(x10a_concept_for(0x60, 12, "", 306)) == "valve_dhw");
@@ -8621,70 +8747,99 @@ static void test_altherma4() {
     using namespace daik::def;
     using namespace daik::logic;
 
-    CHECK(ALTHERMA4_REG_COUNT == 49);
+    CHECK(ALTHERMA4_REG_COUNT == 51);
     CHECK(ALTHERMA4_REG_COUNT > HOMEHUB_REG_COUNT);
-    CHECK(homehub_find(12) != nullptr && homehub_find(13) != nullptr);
-    CHECK(homehub_find(35) != nullptr && homehub_find(36) != nullptr);
-    CHECK(homehub_find(55) != nullptr);
-    CHECK(altherma4_find(12) != nullptr && altherma4_find(13) != nullptr);
-    CHECK(altherma4_find(35) != nullptr && altherma4_find(36) != nullptr);
-    CHECK(altherma4_find(55) != nullptr);
-    CHECK(std::string(altherma4_find(81)->label) == "Space heating/cooling target Additional zone");
-    CHECK(std::string(altherma4_find(82)->label) == "User abnormality counter");
+    CHECK(homehub_find(MbFunc::ReadHolding, 12) != nullptr &&
+          homehub_find(MbFunc::ReadHolding, 13) != nullptr);
+    CHECK(homehub_find(MbFunc::ReadInput, 35) != nullptr &&
+          homehub_find(MbFunc::ReadInput, 36) != nullptr);
+    CHECK(homehub_find(MbFunc::ReadHolding, 55) != nullptr);
+    CHECK(altherma4_find(MbFunc::ReadHolding, 12) != nullptr &&
+          altherma4_find(MbFunc::ReadHolding, 13) != nullptr);
+    CHECK(altherma4_find(MbFunc::ReadDiscrete, 12) != nullptr &&
+          altherma4_find(MbFunc::ReadDiscrete, 13) != nullptr);
+    CHECK(altherma4_find(MbFunc::ReadHolding, 12) != altherma4_find(MbFunc::ReadDiscrete, 12));
+    CHECK(altherma4_find(MbFunc::ReadInput, 35) != nullptr &&
+          altherma4_find(MbFunc::ReadInput, 36) != nullptr);
+    CHECK(altherma4_find(MbFunc::ReadHolding, 55) != nullptr);
+    CHECK(std::string(altherma4_find(MbFunc::ReadInput, 81)->label) ==
+          "Space heating/cooling target Additional zone");
+    CHECK(std::string(altherma4_find(MbFunc::ReadInput, 82)->label) == "User abnormality counter");
+    const HomeHubReg* d12 = altherma4_find(MbFunc::ReadDiscrete, 12);
+    const HomeHubReg* d13 = altherma4_find(MbFunc::ReadDiscrete, 13);
+    CHECK(d12 && d12->type == MbType::Discrete && std::string(d12->label) == "Quiet mode active" &&
+          homehub_is_binary(*d12));
+    CHECK(d13 && d13->type == MbType::Discrete && std::string(d13->label) == "Holiday active" &&
+          homehub_is_binary(*d13));
+    char dbuf[16];
+    CHECK(homehub_format(*d12, 1, dbuf, sizeof(dbuf)) && std::string(dbuf) == "1");
+    CHECK(homehub_format(*d13, 0, dbuf, sizeof(dbuf)) && std::string(dbuf) == "0");
+    // FC02 discrete 12 reports live activity, unlike Holding 9 selection.
+    CHECK(homehub_has_quiet_activity(*d12));
 
     // Every register must remain independently addressable and findable
     for (int i = 0; i < ALTHERMA4_REG_COUNT; i++) {
-        CHECK(altherma4_find(ALTHERMA4_REGS[i].offset) == &ALTHERMA4_REGS[i]);
+        CHECK(altherma4_find(ALTHERMA4_REGS[i].space, ALTHERMA4_REGS[i].offset) ==
+              &ALTHERMA4_REGS[i]);
         CHECK(!object_id(ALTHERMA4_REGS[i].label).empty());
         for (int k = i + 1; k < ALTHERMA4_REG_COUNT; k++)
             CHECK(object_id(ALTHERMA4_REGS[i].label) != object_id(ALTHERMA4_REGS[k].label));
     }
 
     // Manufacturer-derived semantics must survive same-offset base/native snapshots.
-    CHECK(altherma4_find(57) == nullptr);
-    CHECK(homehub_find(57) != nullptr); // the independently documented EKRHH row remains
-    CHECK(std::string(altherma4_find(58)->label) == "Imposed power limit");
-    CHECK(std::string(altherma4_find(74)->label) == "Leaving water temperature pre-PHE outdoor");
-    CHECK(std::string(altherma4_find(80)->label) == "Space heating/cooling target Main zone");
-    const auto* current = altherma4_find(38);
-    const auto* quiet   = altherma4_find(9);
+    CHECK(altherma4_find(MbFunc::ReadHolding, 57) == nullptr);
+    CHECK(altherma4_find(MbFunc::ReadHolding, 53) == nullptr);
+    CHECK(homehub_find(MbFunc::ReadHolding, 57) != nullptr); // EKRHH-only Holding 57 remains
+    CHECK(homehub_find(MbFunc::ReadHolding, 53) != nullptr); // EKRHH-only Holding 53 remains
+    CHECK(std::string(altherma4_find(MbFunc::ReadHolding, 58)->label) == "Imposed power limit");
+    CHECK(std::string(altherma4_find(MbFunc::ReadInput, 74)->label) ==
+          "Leaving water temperature pre-PHE outdoor");
+    CHECK(std::string(altherma4_find(MbFunc::ReadInput, 80)->label) ==
+          "Space heating/cooling target Main zone");
+    const auto* current = altherma4_find(MbFunc::ReadInput, 38);
+    const auto* quiet   = altherma4_find(MbFunc::ReadHolding, 9);
     CHECK(current->kind == HomeHubValueKind::Altherma4CurrentOperationMode);
     CHECK(std::string(homehub_enum_id(current->kind)) == "altherma4_current_operation_mode");
     CHECK(quiet->kind == HomeHubValueKind::Altherma4QuietSelection && !homehub_is_binary(*quiet));
     CHECK(std::string(homehub_enum_id(quiet->kind)) == "altherma4_quiet_selection");
     CHECK(!homehub_has_quiet_activity(*quiet));
-    CHECK(homehub_concept_for(9, homehub_has_quiet_activity(*quiet)) == nullptr);
-    CHECK(homehub_history_for(9, homehub_has_quiet_activity(*quiet)) == nullptr);
+    CHECK(homehub_concept_for(MbFunc::ReadHolding, 9, homehub_has_quiet_activity(*quiet)) ==
+          nullptr);
+    CHECK(homehub_history_for(MbFunc::ReadHolding, 9, homehub_has_quiet_activity(*quiet)) ==
+          nullptr);
     const auto& quiet_history = HOMEHUB_HISTORIES[homehub_history_index("quiet_state")];
     CHECK(!homehub_history_row_matches(quiet_history, *quiet, homehub_has_quiet_activity(*quiet)));
-    CHECK(homehub_history_row_matches(quiet_history, *homehub_find(9)));
+    CHECK(homehub_history_row_matches(quiet_history, *homehub_find(MbFunc::ReadHolding, 9)));
     volatile bool base_quiet_activity = true;
     CHECK(homehub_history_decode_matches(HOMEHUB_REGS, HOMEHUB_REG_COUNT, base_quiet_activity));
-    CHECK(std::string(homehub_history_for(9, base_quiet_activity)) == "quiet_state");
+    CHECK(std::string(homehub_history_for(MbFunc::ReadHolding, 9, base_quiet_activity)) ==
+          "quiet_state");
     volatile bool native_quiet_activity = false;
     CHECK(
         homehub_history_decode_matches(ALTHERMA4_REGS, ALTHERMA4_REG_COUNT, native_quiet_activity));
     const auto& limit57_history =
         HOMEHUB_HISTORIES[homehub_history_index("modbus_buffering_power_limit")];
     CHECK(limit57_history.base_only);
-    CHECK(homehub_history_row_matches(limit57_history, *homehub_find(57), base_quiet_activity));
-    CHECK(!homehub_history_row_matches(limit57_history, *homehub_find(57), native_quiet_activity));
-    CHECK(std::string(homehub_history_for(57, base_quiet_activity)) ==
+    CHECK(homehub_history_row_matches(limit57_history, *homehub_find(MbFunc::ReadHolding, 57),
+                                      base_quiet_activity));
+    CHECK(!homehub_history_row_matches(limit57_history, *homehub_find(MbFunc::ReadHolding, 57),
+                                       native_quiet_activity));
+    CHECK(std::string(homehub_history_for(MbFunc::ReadHolding, 57, base_quiet_activity)) ==
           "modbus_buffering_power_limit");
-    CHECK(homehub_history_for(57, native_quiet_activity) == nullptr);
-    HomeHubReg incompatible = *homehub_find(9);
+    CHECK(homehub_history_for(MbFunc::ReadHolding, 57, native_quiet_activity) == nullptr);
+    HomeHubReg incompatible = *homehub_find(MbFunc::ReadHolding, 9);
     incompatible.space      = MbFunc::ReadInput;
     CHECK(!homehub_history_row_matches(quiet_history, incompatible));
-    incompatible       = *homehub_find(9);
+    incompatible       = *homehub_find(MbFunc::ReadHolding, 9);
     incompatible.scale = 100;
     CHECK(!homehub_history_row_matches(quiet_history, incompatible));
-    incompatible        = *homehub_find(9);
+    incompatible        = *homehub_find(MbFunc::ReadHolding, 9);
     incompatible.offset = 8;
     CHECK(!homehub_history_row_matches(quiet_history, incompatible));
-    incompatible      = *homehub_find(9);
+    incompatible      = *homehub_find(MbFunc::ReadHolding, 9);
     incompatible.type = MbType::Text16;
     CHECK(!homehub_history_row_matches(quiet_history, incompatible));
-    incompatible      = *homehub_find(9);
+    incompatible      = *homehub_find(MbFunc::ReadHolding, 9);
     incompatible.unit = "W";
     CHECK(!homehub_history_row_matches(quiet_history, incompatible));
 
@@ -8706,69 +8861,82 @@ static void test_altherma4() {
     CHECK(homehub_definition(invalid_token) == nullptr);
     invalid_token = 255;
     CHECK(homehub_definition(invalid_token) == nullptr);
-    CHECK(homehub_definition(homehub_definition_id(*quiet)) != homehub_find(9));
-    CHECK(homehub_definition(homehub_definition_id(*current)) != homehub_find(38));
-    CHECK(homehub_definition(homehub_definition_id(*altherma4_find(58))) != homehub_find(58));
-    const HomeHubReg collision[] = {
-        {9, MbFunc::ReadHolding, MbType::Int16, 1, "", "selection"},
-        {9, MbFunc::ReadInput, MbType::Int16, 1, "", "activity"},
+    CHECK(homehub_definition(homehub_definition_id(*quiet)) !=
+          homehub_find(MbFunc::ReadHolding, 9));
+    CHECK(homehub_definition(homehub_definition_id(*current)) !=
+          homehub_find(MbFunc::ReadInput, 38));
+    CHECK(homehub_definition(homehub_definition_id(*altherma4_find(MbFunc::ReadHolding, 58))) !=
+          homehub_find(MbFunc::ReadHolding, 58));
+    const HomeHubReg distinct_spaces[] = {
+        {53, MbFunc::ReadHolding, MbType::Int16, 1, "", "wd mode"},
+        {53, MbFunc::ReadInput, MbType::Int16, 1, "", "space op"},
     };
-    CHECK(
-        !modbus_offsets_unique(collision)); // public offset-only selectors cannot accept FC aliases
-    CHECK(modbus_offsets_unique(HOMEHUB_REGS) && modbus_offsets_unique(ALTHERMA4_REGS));
+    const HomeHubReg same_space_dup[] = {
+        {53, MbFunc::ReadHolding, MbType::Int16, 1, "", "wd mode"},
+        {53, MbFunc::ReadHolding, MbType::Int16, 1, "", "dup"},
+    };
+    CHECK(modbus_keys_unique(distinct_spaces));
+    CHECK(!modbus_keys_unique(same_space_dup));
+    CHECK(modbus_keys_unique(HOMEHUB_REGS) && modbus_keys_unique(ALTHERMA4_REGS));
+    volatile uint16_t missing_altherma4_off = 53;
+    CHECK(altherma4_find(MbFunc::ReadHolding, missing_altherma4_off) == nullptr);
+    missing_altherma4_off = 57;
+    CHECK(altherma4_find(MbFunc::ReadHolding, missing_altherma4_off) == nullptr);
+    missing_altherma4_off = 99;
+    CHECK(altherma4_find(MbFunc::ReadDiscrete, missing_altherma4_off) == nullptr);
 
     // Extended registers: 65, 66, 67, 68, 74, 75, 76, 77, 79, 80, 83
-    const HomeHubReg* r65 = altherma4_find(65);
+    const HomeHubReg* r65 = altherma4_find(MbFunc::ReadInput, 65);
     CHECK(r65 && r65->space == MbFunc::ReadInput &&
           r65->kind == HomeHubValueKind::Altherma4DemandResponse);
     CHECK(std::string(homehub_enum_id(r65->kind)) == "altherma4_demand_response");
 
-    const HomeHubReg* r66 = altherma4_find(66);
+    const HomeHubReg* r66 = altherma4_find(MbFunc::ReadInput, 66);
     CHECK(r66 && r66->space == MbFunc::ReadInput && r66->type == MbType::Int16 &&
           std::string(r66->unit) == "%");
 
-    const HomeHubReg* r67 = altherma4_find(67);
+    const HomeHubReg* r67 = altherma4_find(MbFunc::ReadInput, 67);
     CHECK(r67 && r67->space == MbFunc::ReadInput && r67->type == MbType::Int16 &&
           std::string(r67->unit) == "%");
 
-    const HomeHubReg* r68 = altherma4_find(68);
+    const HomeHubReg* r68 = altherma4_find(MbFunc::ReadInput, 68);
     CHECK(r68 && r68->space == MbFunc::ReadInput && r68->type == MbType::Int16 &&
           std::string(r68->unit) == "%");
 
-    const HomeHubReg* r74 = altherma4_find(74);
+    const HomeHubReg* r74 = altherma4_find(MbFunc::ReadInput, 74);
     CHECK(r74 && r74->space == MbFunc::ReadInput && r74->type == MbType::Temp16 &&
           std::string(r74->unit) == "°C");
 
-    const HomeHubReg* r75 = altherma4_find(75);
+    const HomeHubReg* r75 = altherma4_find(MbFunc::ReadInput, 75);
     CHECK(r75 && r75->space == MbFunc::ReadInput && r75->type == MbType::Temp16 &&
           std::string(r75->unit) == "°C");
 
-    const HomeHubReg* r76 = altherma4_find(76);
+    const HomeHubReg* r76 = altherma4_find(MbFunc::ReadInput, 76);
     CHECK(r76 && r76->space == MbFunc::ReadInput && r76->type == MbType::Temp16 &&
           std::string(r76->unit) == "°C");
 
-    const HomeHubReg* r77 = altherma4_find(77);
+    const HomeHubReg* r77 = altherma4_find(MbFunc::ReadInput, 77);
     CHECK(r77 && r77->space == MbFunc::ReadInput && r77->type == MbType::Temp16 &&
           std::string(r77->unit) == "°C");
 
-    const HomeHubReg* r79 = altherma4_find(79);
+    const HomeHubReg* r79 = altherma4_find(MbFunc::ReadInput, 79);
     CHECK(r79 && r79->space == MbFunc::ReadInput && r79->type == MbType::Int16 &&
           r79->scale == 100 && std::string(r79->unit) == "bar");
 
-    const HomeHubReg* r80 = altherma4_find(80);
+    const HomeHubReg* r80 = altherma4_find(MbFunc::ReadInput, 80);
     CHECK(r80 && r80->space == MbFunc::ReadInput && r80->type == MbType::Temp16 &&
           std::string(r80->unit) == "°C");
 
-    const HomeHubReg* r81 = altherma4_find(81);
+    const HomeHubReg* r81 = altherma4_find(MbFunc::ReadInput, 81);
     CHECK(r81 && r81->space == MbFunc::ReadInput && r81->type == MbType::Temp16 &&
           r81->scale == 1 && std::string(r81->unit) == "°C");
 
-    const HomeHubReg* r82 = altherma4_find(82);
+    const HomeHubReg* r82 = altherma4_find(MbFunc::ReadInput, 82);
     CHECK(r82 && r82->space == MbFunc::ReadInput && r82->type == MbType::Int16 && r82->scale == 1 &&
           std::string(r82->unit).empty() && r82->kind == HomeHubValueKind::Number &&
           !homehub_is_binary(*r82));
 
-    const HomeHubReg* r83 = altherma4_find(83);
+    const HomeHubReg* r83 = altherma4_find(MbFunc::ReadInput, 83);
     CHECK(r83 && r83->space == MbFunc::ReadInput &&
           r83->kind == HomeHubValueKind::Altherma4UnitOperationMode);
     CHECK(std::string(homehub_enum_id(r83->kind)) == "altherma4_unit_operation_mode");
@@ -8808,10 +8976,10 @@ static void test_altherma4() {
     // Decode and format all extended registers with typical values
     CHECK(homehub_decode(*r65, 2, val) && approx(val.value, 2.0));
     CHECK(homehub_format(*r65, 2, buf, sizeof(buf)) && std::string(buf) == "2");
-    CHECK(homehub_decode(*altherma4_find(66), 45, val) && approx(val.value, 45.0));
-    CHECK(homehub_format(*altherma4_find(66), 45, buf, sizeof(buf)) && std::string(buf) == "45");
-    CHECK(homehub_decode(*altherma4_find(67), 100, val) && approx(val.value, 100.0));
-    CHECK(homehub_format(*altherma4_find(67), 100, buf, sizeof(buf)) && std::string(buf) == "100");
+    CHECK(homehub_decode(*r66, 45, val) && approx(val.value, 45.0));
+    CHECK(homehub_format(*r66, 45, buf, sizeof(buf)) && std::string(buf) == "45");
+    CHECK(homehub_decode(*r67, 100, val) && approx(val.value, 100.0));
+    CHECK(homehub_format(*r67, 100, buf, sizeof(buf)) && std::string(buf) == "100");
     CHECK(homehub_decode(*r68, 75, val) && approx(val.value, 75.0));
     CHECK(homehub_format(*r68, 75, buf, sizeof(buf)) && std::string(buf) == "75");
     CHECK(homehub_decode(*r74, 3500, val) && approx(val.value, 35.0));
@@ -8849,17 +9017,19 @@ static void test_altherma4() {
           std::string(buf) == "-5.5");
 
     // homehub_find resolves Altherma 4 registers seamlessly
-    CHECK(homehub_find(79) == altherma4_find(79));
-    CHECK(homehub_find(79) != nullptr);
-    CHECK(std::string(homehub_find(79)->label) == "Water pressure");
-    CHECK(homehub_find(65) != nullptr &&
-          std::string(homehub_find(65)->label) == "Demand response mode");
-    CHECK(homehub_find(43) != nullptr &&
-          std::string(homehub_find(43)->label) == "Domestic Hot Water temperature");
-    CHECK(homehub_find(999) == nullptr);
+    CHECK(homehub_find(MbFunc::ReadInput, 79) == r79);
+    CHECK(homehub_find(MbFunc::ReadInput, 79) != nullptr);
+    CHECK(std::string(homehub_find(MbFunc::ReadInput, 79)->label) == "Water pressure");
+    CHECK(homehub_find(MbFunc::ReadInput, 65) != nullptr &&
+          std::string(homehub_find(MbFunc::ReadInput, 65)->label) == "Demand response mode");
+    CHECK(homehub_find(MbFunc::ReadInput, 43) != nullptr &&
+          std::string(homehub_find(MbFunc::ReadInput, 43)->label) ==
+              "Domestic Hot Water temperature");
+    CHECK(homehub_find(MbFunc::ReadDiscrete, 12) == d12);
+    CHECK(homehub_find(MbFunc::ReadInput, 999) == nullptr);
 
     // Pairing / concept for offset 79 -> water_pressure
-    CHECK(std::string(homehub_concept_for(79)) == "water_pressure");
+    CHECK(std::string(homehub_concept_for(MbFunc::ReadInput, 79)) == "water_pressure");
     const TrendDef* trend_wp = trend_by_id("water_pressure");
     CHECK(trend_wp != nullptr);
     CHECK(trend_wp->reg == 0x62 && trend_wp->off == 11);
@@ -8868,13 +9038,16 @@ static void test_altherma4() {
     // readings)
     const uint16_t non_paired_ext[] = {65, 66, 67, 68, 74, 75, 76, 77, 80, 81, 82, 83};
     for (uint16_t off : non_paired_ext) {
-        CHECK(homehub_concept_for(off) == nullptr);
+        CHECK(homehub_concept_for(MbFunc::ReadInput, off) == nullptr);
     }
     // Extended registers do not invent unbacked Modbus history rings
     for (uint16_t off : non_paired_ext) {
-        CHECK(homehub_history_for(off) == nullptr);
+        CHECK(homehub_history_for(MbFunc::ReadInput, off) == nullptr);
     }
-    CHECK(homehub_history_for(79) == nullptr);
+    CHECK(homehub_history_for(MbFunc::ReadInput, 79) == nullptr);
+
+    // Base HomeHub catalog must never contain FC02 discrete rows.
+    for (const auto& reg : HOMEHUB_REGS) CHECK(reg.space != MbFunc::ReadDiscrete);
 
     // Plan building & batch compression for Altherma 4
     MbFunc   spaces[ALTHERMA4_REG_COUNT]  = {};
@@ -8888,18 +9061,23 @@ static void test_altherma4() {
     CHECK(mb_plan_order(spaces, offsets, ALTHERMA4_REG_COUNT, order));
     int bcount =
         mb_plan_build(spaces, offsets, ALTHERMA4_REG_COUNT, order, batch, ALTHERMA4_REG_COUNT);
-    CHECK(bcount == 14); // unlisted holding 57 splits 54..56 and 58; input 81..82 merges 79..83
-    int holding_batches = 0;
-    int input_batches   = 0;
+    CHECK(bcount == 15); // +1 FC02 batch (discrete 12..13)
+    int discrete_batches = 0;
+    int holding_batches  = 0;
+    int input_batches    = 0;
     for (int i = 0; i < bcount; ++i) {
-        if (batch[i].space == MbFunc::ReadHolding) {
+        if (batch[i].space == MbFunc::ReadDiscrete) {
+            discrete_batches++;
+            CHECK(batch[i].first_offset == 12 && batch[i].count == 2);
+        } else if (batch[i].space == MbFunc::ReadHolding) {
             holding_batches++;
-            // No native request may include unlisted holding offset 57.
+            // No native request may include unlisted holding offset 57 or EKRHH-only holding 53.
             CHECK(!(batch[i].first_offset <= 57 && batch[i].first_offset + batch[i].count > 57));
+            CHECK(!(batch[i].first_offset <= 53 && batch[i].first_offset + batch[i].count > 53));
         } else
             input_batches++;
     }
-    CHECK(holding_batches == 6 && input_batches == 8);
+    CHECK(discrete_batches == 1 && holding_batches == 6 && input_batches == 8);
     constexpr uint32_t altherma4_cache_budget = []() {
         MbFunc   s[ALTHERMA4_REG_COUNT]   = {};
         uint16_t off[ALTHERMA4_REG_COUNT] = {};
@@ -8915,8 +9093,8 @@ static void test_altherma4() {
                                       mb_plan_max_requests(bat, cnt, true),
                                       mb_plan_max_requests(bat, cnt, false));
     }();
-    static_assert(altherma4_cache_budget == 614);
-    CHECK(altherma4_cache_budget == 614);
+    static_assert(altherma4_cache_budget == 627);
+    CHECK(altherma4_cache_budget == 627);
 
     // Verify ModbusProfile names including unknown fallback
     CHECK(std::string(modbus_profile_name(ModbusProfile::Auto)) == "auto");

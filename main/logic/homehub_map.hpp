@@ -1,7 +1,7 @@
 #pragma once
 // WHICH X10A ROW A HOMEHUB REGISTER IS THE SAME QUANTITY AS — the link that lets the web UI print a
-// Modbus reading beside the X10A one, and lets it stand in for that row when the X10A bus is silent.
-// IDF-free + host-tested (test/test_logic.cpp).
+// Modbus reading beside the X10A one, and lets it stand in for that row when the X10A bus is
+// silent. IDF-free + host-tested (test/test_logic.cpp).
 //
 // The two stacks are INDEPENDENT (docs/MODBUS_PROTOCOL.md): different wire, different framing,
 // different register model, different failure modes, separate tasks and separate caches. The only
@@ -14,35 +14,36 @@
 // leaving water alone, one of them with a DOUBLE space — and it also REUSES a tag for different
 // quantities ("(R1T)" is both the outdoor air sensor on 0x20 and the indoor leaving-water sensor).
 // A label match would therefore be both incomplete and wrong, and it is exactly the mistake
-// logic/lwt_select.hpp and logic/ou_stale.hpp exist to prevent. A wrong pairing here is worse than a
-// missing one: in the FALLBACK case the Modbus value stands alone under the X10A row's name, with
+// logic/lwt_select.hpp and logic/ou_stale.hpp exist to prevent. A wrong pairing here is worse than
+// a missing one: in the FALLBACK case the Modbus value stands alone under the X10A row's name, with
 // nothing beside it to look implausible against.
 //
 // ── The vocabulary is logic/history.hpp's TREND IDS, deliberately reused ────────────────────────
 // A trend is already "one physical quantity a human cares about, addressed STRUCTURALLY by
-// (register page, byte offset, unit, plus converter for a shared bit byte)" — which is precisely the
-// concept this pairing needs, and the catalog test already proves each locator resolves to exactly
-// one row on every profile. Inventing a
-// second concept vocabulary beside it would be two lists to keep in step for no gain, so a HomeHub
-// register names a TREND ID and the X10A side resolves through trend_row_matches(). The set is
-// asserted against TRENDS at compile time below, so a renamed or deleted trend is a build error
-// rather than a pairing that silently stops happening.
+// (register page, byte offset, unit, plus converter for a shared bit byte)" — which is precisely
+// the concept this pairing needs, and the catalog test already proves each locator resolves to
+// exactly one row on every profile. Inventing a second concept vocabulary beside it would be two
+// lists to keep in step for no gain, so a HomeHub register names a TREND ID and the X10A side
+// resolves through trend_row_matches(). The set is asserted against TRENDS at compile time below,
+// so a renamed or deleted trend is a build error rather than a pairing that silently stops
+// happening.
 //
 // A HomeHub register with NO counterpart (the real power measurement, the Smart-Grid mode, the
 // setpoint limits) carries a null concept and is simply never paired — it shows up as a Modbus-only
 // reading. That is the honest outcome, not a gap to be filled by loosening the rule.
 #include <cstddef>
 #include <cstdio>
-#include "history.hpp"   // TRENDS / TrendDef / trend_row_matches — the shared concept vocabulary
-#include "modbus.hpp" // MbFunc / MbType — the codec vocabulary the history decode columns reuse
+#include "history.hpp" // TRENDS / TrendDef / trend_row_matches — the shared concept vocabulary
+#include "modbus.hpp"  // MbFunc / MbType — the codec vocabulary the history decode columns reuse
 
 namespace daik::logic {
 
-// One HomeHub register ↔ X10A concept pairing. `offset` is the EKRHH 1-based data-model offset
+// One HomeHub register ↔ X10A concept pairing. `(space, offset)` is the composite Modbus key
 // (def/homehub.hpp), `concept_id` a logic/history.hpp trend id.
 struct HomeHubConcept {
+    MbFunc      space;
     uint16_t    offset;
-    const char* concept_id;   // a logic/history.hpp trend id (`concept` is a C++20 keyword)
+    const char* concept_id; // a logic/history.hpp trend id (`concept` is a C++20 keyword)
 };
 
 // The pairings. Derived from the EKRHH register semantics (guide §9.2 UC3) against what the X10A
@@ -58,17 +59,17 @@ struct HomeHubConcept {
 //                       are exact state pairs below; offset 56 is the unpaired Smart-Grid
 //                       state-timeline exception.
 inline constexpr HomeHubConcept HOMEHUB_CONCEPTS[] = {
-    { 40, "leaving_water" },   // LWT PHE     ↔ 0x61/2  pre-BUH heat-exchanger outlet
-    { 41, "leaving_water_post_buh" }, // LWT BUH ↔ 0x61/4 post-BUH outlet (R2T)
-    { 42, "return_water"  },   // return      ↔ 0x61/8  Inlet water temp. (R4T)
-    { 43, "dhw_tank"      },   // DHW tank    ↔ 0x61/10 DHW tank temp. (R5T)
-    { 44, "outdoor_air"   },   // outdoor air ↔ 0x20/0  R1T-Outdoor air temp.
-    { 45, "refrigerant_liquid" }, // liquid refrigerant ↔ 0x61/6 R3T
-    { 49, "flow"          },   // flow        ↔ 0x62/9  Flow sensor (l/min)
-    { 50, "room_temp"     },   // room        ↔ 0x61/12 Indoor ambient temp. (R1T)
-    { 32, "bsh_state"     },   // booster run ↔ 0x60/12 conv 305 BSH (DHW immersion heater)
-    { 37, "valve_dhw"     },   // 3-way valve ↔ 0x60/12 conv 306 (1 = DHW, 0 = space circuit)
-    {  9, "quiet_state"    },   // Quiet mode ↔ 0x60/2 conv 301 Silent Mode
+    {MbFunc::ReadInput, 40, "leaving_water"},          // LWT PHE ↔ 0x61/2 pre-BUH outlet
+    {MbFunc::ReadInput, 41, "leaving_water_post_buh"}, // LWT BUH ↔ 0x61/4 post-BUH outlet (R2T)
+    {MbFunc::ReadInput, 42, "return_water"}, // return      ↔ 0x61/8  Inlet water temp. (R4T)
+    {MbFunc::ReadInput, 43, "dhw_tank"},     // DHW tank    ↔ 0x61/10 DHW tank temp. (R5T)
+    {MbFunc::ReadInput, 44, "outdoor_air"},  // outdoor air ↔ 0x20/0  R1T-Outdoor air temp.
+    {MbFunc::ReadInput, 45, "refrigerant_liquid"}, // liquid refrigerant ↔ 0x61/6 R3T
+    {MbFunc::ReadInput, 49, "flow"},               // flow        ↔ 0x62/9  Flow sensor (l/min)
+    {MbFunc::ReadInput, 50, "room_temp"},    // room        ↔ 0x61/12 Indoor ambient temp. (R1T)
+    {MbFunc::ReadInput, 32, "bsh_state"},    // booster run ↔ 0x60/12 conv 305 BSH
+    {MbFunc::ReadInput, 37, "valve_dhw"},    // 3-way valve ↔ 0x60/12 conv 306 (1 = DHW)
+    {MbFunc::ReadHolding, 9, "quiet_state"}, // Quiet mode  ↔ 0x60/2 conv 301 Silent Mode
 };
 inline constexpr size_t HOMEHUB_CONCEPT_COUNT =
     sizeof(HOMEHUB_CONCEPTS) / sizeof(HOMEHUB_CONCEPTS[0]);
@@ -197,7 +198,7 @@ constexpr bool homehub_history_decode_matches(const Reg* regs, int count,
         if (h.base_only && !quiet_activity) continue;
         const Reg* r = nullptr;
         for (int i = 0; i < count; i++)
-            if (regs[i].offset == h.offset) {
+            if (regs[i].space == h.decode.space && regs[i].offset == h.offset) {
                 r = &regs[i];
                 break;
             }
@@ -207,8 +208,8 @@ constexpr bool homehub_history_decode_matches(const Reg* regs, int count,
 }
 
 // Stable ring index for one paired reading/state concept. The Modbus history recorder and
-// GET /history?source=modbus both use this, so a concept can never be written into one slot and read
-// back from another. Unknown and unpaired state concepts deliberately resolve to -1.
+// GET /history?source=modbus both use this, so a concept can never be written into one slot and
+// read back from another. Unknown and unpaired state concepts deliberately resolve to -1.
 inline constexpr int homehub_concept_index(const char* concept_id) {
     for (size_t i = 0; i < HOMEHUB_CONCEPT_COUNT; i++)
         if (trend_cstr_eq(HOMEHUB_CONCEPTS[i].concept_id, concept_id)) return static_cast<int>(i);
@@ -224,9 +225,10 @@ inline constexpr int homehub_history_index(const char* trend_id) {
 
 // History id carried by a HomeHub value row. Unlike `homehub_concept_for`, this includes honest
 // Modbus-only timelines and therefore must never be used to pair or substitute an X10A value.
-inline const char* homehub_history_for(uint16_t offset, bool quiet_activity = true) {
+inline const char* homehub_history_for(MbFunc space, uint16_t offset, bool quiet_activity = true) {
     for (const auto& h : HOMEHUB_HISTORIES)
-        if (h.offset == offset) return (h.base_only && !quiet_activity) ? nullptr : h.trend_id;
+        if (h.decode.space == space && h.offset == offset)
+            return (h.base_only && !quiet_activity) ? nullptr : h.trend_id;
     return nullptr;
 }
 
@@ -253,36 +255,36 @@ inline const char* homehub_history_for(uint16_t offset, bool quiet_activity = tr
 //                       than the empty space it replaces. The gateway's flag stays Modbus-only, and
 //                       it is what the fallback headline names the mode from.
 struct HomeHubState {
-    uint16_t    offset;      // EKRHH 1-based data-model offset (def/homehub.hpp)
-    unsigned    reg;         // X10A register page
-    unsigned    off;         // byte offset within that page
-    unsigned    conv;        // converter id — the field that separates the six flags in 0x60/12
-    const char* concept_id;  // this pairing's own id; must not collide with a trend id (asserted)
+    MbFunc      space;      // Modbus space (FC02/FC03/FC04)
+    uint16_t    offset;     // EKRHH 1-based data-model offset (def/homehub.hpp)
+    unsigned    reg;        // X10A register page
+    unsigned    off;        // byte offset within that page
+    unsigned    conv;       // converter id — the field that separates the six flags in 0x60/12
+    const char* concept_id; // this pairing's own id; must not collide with a trend id (asserted)
 };
 inline constexpr HomeHubState HOMEHUB_STATES[] = {
-    { 30, 0x60, 12, 301, "pump_running" },  // Circulation pump running ↔ "Water pump operation"
-    { 53, 0x62,  2, 303, "space_op"     },  // Space h/c normal op.     ↔ "Space heating Operation ON/OFF"
+    {MbFunc::ReadInput, 30, 0x60, 12, 301, "pump_running"}, // Circulation pump ↔ Water pump op.
+    {MbFunc::ReadInput, 53, 0x62, 2, 303, "space_op"}, // Space h/c normal ↔ Space heating op.
 };
 inline constexpr size_t HOMEHUB_STATE_COUNT = sizeof(HOMEHUB_STATES) / sizeof(HOMEHUB_STATES[0]);
 
 // Daikin Altherma 4 pairings. Extends the EKRHH/UC3 pairing catalog with native Altherma 4
-// quantities (register 79 water_pressure ↔ X10A 0x62/11).
+// quantities (input 79 water_pressure ↔ X10A 0x62/11).
 inline constexpr HomeHubConcept ALTHERMA4_CONCEPTS[] = {
-    {79, "water_pressure"}, // water pressure ↔ 0x62/11 Water pressure
+    {MbFunc::ReadInput, 79, "water_pressure"}, // water pressure ↔ 0x62/11 Water pressure
 };
 inline constexpr size_t ALTHERMA4_CONCEPT_COUNT =
     sizeof(ALTHERMA4_CONCEPTS) / sizeof(ALTHERMA4_CONCEPTS[0]);
 
-
 // The concept a HomeHub register carries, or nullptr when it has no X10A counterpart.
-inline const char* homehub_concept_for(uint16_t offset, bool quiet_activity = true) {
-    if (offset == 9 && !quiet_activity) return nullptr;
+inline const char* homehub_concept_for(MbFunc space, uint16_t offset, bool quiet_activity = true) {
+    if (space == MbFunc::ReadHolding && offset == 9 && !quiet_activity) return nullptr;
     for (const auto& c : HOMEHUB_CONCEPTS)
-        if (c.offset == offset) return c.concept_id;
+        if (c.space == space && c.offset == offset) return c.concept_id;
     for (const auto& a : ALTHERMA4_CONCEPTS)
-        if (a.offset == offset) return a.concept_id;
+        if (a.space == space && a.offset == offset) return a.concept_id;
     for (const auto& s : HOMEHUB_STATES)
-        if (s.offset == offset) return s.concept_id;
+        if (s.space == space && s.offset == offset) return s.concept_id;
     return nullptr;
 }
 
@@ -294,21 +296,25 @@ inline const char* homehub_concept_for(uint16_t offset, bool quiet_activity = tr
 // either.
 inline const char* x10a_concept_for(unsigned reg, unsigned off, const char* unit, int conv) {
     for (const auto& s : HOMEHUB_STATES)
-        if (s.reg == reg && s.off == off && s.conv == static_cast<unsigned>(conv)) return s.concept_id;
+        if (s.reg == reg && s.off == off && s.conv == static_cast<unsigned>(conv))
+            return s.concept_id;
     for (const auto& d : TRENDS)
         if (!d.high_side && trend_row_matches(d, reg, off, unit, conv)) return d.id;
     return nullptr;
 }
 
-// Compile-time proof that every concept named above is a REAL trend id. Without this a renamed trend
-// would leave a pairing pointing at nothing — the Modbus value would silently stop appearing beside
-// its X10A row, with no error anywhere and nothing in the UI to notice it by.
+// Compile-time proof that every concept named above is a REAL trend id. Without this a renamed
+// trend would leave a pairing pointing at nothing — the Modbus value would silently stop appearing
+// beside its X10A row, with no error anywhere and nothing in the UI to notice it by.
 namespace detail {
 constexpr bool homehub_concepts_are_trends() {
     for (const auto& c : HOMEHUB_CONCEPTS) {
         bool found = false;
         for (const auto& d : TRENDS)
-            if (trend_cstr_eq(c.concept_id, d.id)) { found = true; break; }
+            if (trend_cstr_eq(c.concept_id, d.id)) {
+                found = true;
+                break;
+            }
         if (!found) return false;
     }
     return true;
@@ -319,17 +325,24 @@ constexpr bool homehub_histories_are_valid() {
     // error, not a missing second line in the browser.
     if (HOMEHUB_HISTORY_COUNT < HOMEHUB_CONCEPT_COUNT) return false;
     for (size_t i = 0; i < HOMEHUB_CONCEPT_COUNT; i++) {
-        if (HOMEHUB_HISTORIES[i].offset != HOMEHUB_CONCEPTS[i].offset ||
-            !trend_cstr_eq(HOMEHUB_HISTORIES[i].trend_id, HOMEHUB_CONCEPTS[i].concept_id)) return false;
+        if (HOMEHUB_HISTORIES[i].decode.space != HOMEHUB_CONCEPTS[i].space ||
+            HOMEHUB_HISTORIES[i].offset != HOMEHUB_CONCEPTS[i].offset ||
+            !trend_cstr_eq(HOMEHUB_HISTORIES[i].trend_id, HOMEHUB_CONCEPTS[i].concept_id))
+            return false;
     }
     for (size_t i = 0; i < HOMEHUB_HISTORY_COUNT; i++) {
         bool trend = false;
         for (const auto& d : TRENDS)
-            if (trend_cstr_eq(HOMEHUB_HISTORIES[i].trend_id, d.id)) { trend = true; break; }
+            if (trend_cstr_eq(HOMEHUB_HISTORIES[i].trend_id, d.id)) {
+                trend = true;
+                break;
+            }
         if (trend != HOMEHUB_HISTORIES[i].has_x10a) return false;
         for (size_t j = i + 1; j < HOMEHUB_HISTORY_COUNT; j++)
-            if (HOMEHUB_HISTORIES[i].offset == HOMEHUB_HISTORIES[j].offset ||
-                trend_cstr_eq(HOMEHUB_HISTORIES[i].trend_id, HOMEHUB_HISTORIES[j].trend_id)) return false;
+            if ((HOMEHUB_HISTORIES[i].decode.space == HOMEHUB_HISTORIES[j].decode.space &&
+                 HOMEHUB_HISTORIES[i].offset == HOMEHUB_HISTORIES[j].offset) ||
+                trend_cstr_eq(HOMEHUB_HISTORIES[i].trend_id, HOMEHUB_HISTORIES[j].trend_id))
+                return false;
     }
     return true;
 }
@@ -342,16 +355,17 @@ constexpr bool homehub_state_ids_are_distinct() {
         for (const auto& d : TRENDS)
             if (trend_cstr_eq(HOMEHUB_STATES[i].concept_id, d.id)) return false;
         for (size_t j = i + 1; j < HOMEHUB_STATE_COUNT; j++)
-            if (trend_cstr_eq(HOMEHUB_STATES[i].concept_id, HOMEHUB_STATES[j].concept_id)) return false;
+            if (trend_cstr_eq(HOMEHUB_STATES[i].concept_id, HOMEHUB_STATES[j].concept_id))
+                return false;
     }
     return true;
 }
-// One HomeHub register may name at most one concept: the two tables are searched in order, so an
-// offset in both would make the answer depend on that order rather than on the data.
-constexpr bool homehub_offsets_are_distinct() {
+// One HomeHub (space, offset) key may name at most one concept: the two tables are searched in
+// order, so a key in both would make the answer depend on that order rather than on the data.
+constexpr bool homehub_keys_are_distinct() {
     for (const auto& c : HOMEHUB_CONCEPTS)
         for (const auto& s : HOMEHUB_STATES)
-            if (c.offset == s.offset) return false;
+            if (c.space == s.space && c.offset == s.offset) return false;
     return true;
 }
 constexpr bool altherma4_concepts_are_trends() {
@@ -366,31 +380,35 @@ constexpr bool altherma4_concepts_are_trends() {
     }
     return true;
 }
-constexpr bool altherma4_offsets_are_distinct() {
+constexpr bool altherma4_keys_are_distinct() {
     for (size_t i = 0; i < ALTHERMA4_CONCEPT_COUNT; i++) {
         for (const auto& c : HOMEHUB_CONCEPTS)
-            if (ALTHERMA4_CONCEPTS[i].offset == c.offset) return false;
+            if (ALTHERMA4_CONCEPTS[i].space == c.space && ALTHERMA4_CONCEPTS[i].offset == c.offset)
+                return false;
         for (const auto& s : HOMEHUB_STATES)
-            if (ALTHERMA4_CONCEPTS[i].offset == s.offset) return false;
+            if (ALTHERMA4_CONCEPTS[i].space == s.space && ALTHERMA4_CONCEPTS[i].offset == s.offset)
+                return false;
         for (size_t j = i + 1; j < ALTHERMA4_CONCEPT_COUNT; j++)
-            if (ALTHERMA4_CONCEPTS[i].offset == ALTHERMA4_CONCEPTS[j].offset) return false;
+            if (ALTHERMA4_CONCEPTS[i].space == ALTHERMA4_CONCEPTS[j].space &&
+                ALTHERMA4_CONCEPTS[i].offset == ALTHERMA4_CONCEPTS[j].offset)
+                return false;
     }
     return true;
 }
-}  // namespace detail
+} // namespace detail
 static_assert(detail::homehub_concepts_are_trends(),
               "a HOMEHUB_CONCEPTS entry names a trend id that logic/history.hpp does not define");
 static_assert(detail::homehub_histories_are_valid(),
               "HomeHub histories drifted from their paired concepts/X10A declarations");
 static_assert(detail::homehub_state_ids_are_distinct(),
               "a HOMEHUB_STATES id collides with a trend id or another state id");
-static_assert(detail::homehub_offsets_are_distinct(),
-              "a HomeHub offset appears in both HOMEHUB_CONCEPTS and HOMEHUB_STATES");
+static_assert(detail::homehub_keys_are_distinct(),
+              "a HomeHub (space, offset) appears in both HOMEHUB_CONCEPTS and HOMEHUB_STATES");
 static_assert(
     detail::altherma4_concepts_are_trends(),
     "an ALTHERMA4_CONCEPTS entry names a trend id that logic/history.hpp does not define");
-static_assert(
-    detail::altherma4_offsets_are_distinct(),
-    "an ALTHERMA4_CONCEPTS offset collides with HOMEHUB_CONCEPTS, HOMEHUB_STATES, or itself");
+static_assert(detail::altherma4_keys_are_distinct(),
+              "an ALTHERMA4_CONCEPTS (space, offset) collides with HOMEHUB_CONCEPTS, "
+              "HOMEHUB_STATES, or itself");
 
-}  // namespace daik::logic
+} // namespace daik::logic

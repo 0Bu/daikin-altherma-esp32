@@ -288,19 +288,19 @@ function liveData() {
     buh2: vOn(/buh step ?2/i),
     // Exact anchor is intentional: "Thermal protector BSH" is a different flag. BSH is the tank's
     // electric immersion heater and can be the only active component during an SG-Ready boost.
-    bsh: stateOf(/^bsh$/i, 32),
+    bsh: stateOf(/^bsh$/i, 32, "input"),
     defrost: vOn(/defrost operation/i),
-    disinfection: mbBool(33),
+    disinfection: mbBool(33, "input"),
     // "Space heating Operation ON/OFF" and HomeHub input 53 both mean normal SPACE heat/cool
     // OPERATION — not a thermostat demand and not heating-only. The controller can report it ON in
     // Cooling while Thermostat is OFF (live unit, 2026-08-01). Keep the exact row anchor, but name
     // the field for what Daikin documents instead of preserving the old interpretation in code.
-    spaceOp: stateOf(/^space heating operation/i, 53),
+    spaceOp: stateOf(/^space heating operation/i, 53, "input"),
     // Only the validated hydronic `Silent Mode` row is the Quiet state. The profile-specific
     // outdoor `Low noise control` bit is P2 observation telemetry whose polarity/trigger remains
     // uncorrelated; letting it fall through here would colour the pill and feed quiet history when
     // the hydronic page misses one sweep.
-    quiet: stateOf(/^silent mode$/i, 9),
+    quiet: stateOf(/^silent mode$/i, 9, "holding"),
     // HomeHub holding offset 56 is the EXTERNAL Smart-Grid request. It is intentionally independent
     // of the plant's operating mode: mode 2 proves that evcc's boost reached the controller, while
     // the DHW flag / valve / flow separately prove whether the controller acted on it.
@@ -333,7 +333,7 @@ function liveData() {
   }
   // X10A leads when it can state a speed. When its whole link is down (or a profile has no speed
   // row), the live HomeHub compressor flag supplies only the activity fact — never an invented rps.
-  d.compressorOn = !x10aDown() && d.rps != null ? d.rps > 0 : mbBool(31);
+  d.compressorOn = !x10aDown() && d.rps != null ? d.rps > 0 : mbBool(31, "input");
   d.spaceMode = spaceModeKind();
   // DHW always heats the tank-side hydronic loop, even when the simultaneous space season is Cooling.
   // Otherwise the I/U mode decides which direction across the PHE is useful output.
@@ -503,7 +503,7 @@ function liveData() {
     d.dtStale = waterMoving(d) !== true;
     d.spaceMode = mbCurrentSpaceMode();
     d.thermalMode = d.valveDhw === true ? "heat" : d.spaceMode;
-    const mbTankSet = mbRow(10);
+    const mbTankSet = mbRow(10, "holding");
     if (mbTankSet) {
       const n = parseFloat(mbTankSet.value);
       if (Number.isFinite(n)) { d.tankSet = n; d.mbFields.add("tankSet"); }
@@ -1222,7 +1222,8 @@ const INSPECT = {
     re: /dhw tank temp/i, sample: "DHW Tank Temp. (R5T)",
     // Keep the tank's own un-pilled readings (target setpoint and disinfection) below the chart
     // without repeating the tank temperature headline or the 3-way valve owned by its own pill.
-    rows: [{ sel: /dhw setpoint/i, mbFallback: () => mbRow(10) }, { mbOff: 33 }],
+    rows: [{ sel: /dhw setpoint/i, mbFallback: () => mbRow(10, "holding") },
+           { mbOff: 33, mbSpace: "input" }],
   },
   heat: {
     t: (d) => activeSpaceKind(d) === "cool"
@@ -1462,7 +1463,7 @@ const inspCurRow = (e) => {
 // decides whether the body repaints — a body that renders something the signature cannot see stops
 // updating and shows a value from whenever something else last moved, looking perfectly current.
 function inspMember(sel) {
-  if (sel && sel.mbOff != null) return { x10a: null, mb: mbRow(sel.mbOff) };
+  if (sel && sel.mbOff != null) return { x10a: null, mb: mbRow(sel.mbOff, sel.mbSpace || null) };
   const spec = sel && sel.sel ? sel : null;
   const selector = spec && spec.group ? () => vRowGroup(spec.sel, spec.group)
                  : spec ? spec.sel : sel;
