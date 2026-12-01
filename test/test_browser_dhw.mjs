@@ -263,8 +263,14 @@ export async function assertDhwTimeline(page, server, context, { locales = false
       hasBands: document.querySelectorAll("#inspHist .vhist-dhw-band").length,
       hasLegacyBox: Boolean(document.getElementById("inspFlowDiagnosis")),
       plotPresent: Boolean(document.querySelector("#inspHist [data-hist=dhw_tank] .vhist-line")),
-    })`), { hasBands: 0, hasLegacyBox: false, plotPresent: true },
-    `${context}: Tank schematic inspector renders a clean 24 h curve without diagnosis overlay`);
+      hasX10aLegend: Boolean(document.querySelector('#inspHist [data-hist-series="x10a"]')),
+      hasModbusLegend: Boolean(document.querySelector('#inspHist [data-hist-series="modbus"]')),
+      hasModbusArea: Boolean(document.querySelector("#inspHist [data-hist=dhw_tank] svg > .vhist-area.mb")),
+    })`), {
+      hasBands: 0, hasLegacyBox: false, plotPresent: true,
+      hasX10aLegend: true, hasModbusLegend: true, hasModbusArea: true,
+    },
+    `${context}: Tank schematic inspector renders a clean dual-source 24 h curve without diagnosis overlay`);
     await tap(page, "#inspClose");
     await page.waitFor("!S.insp && !S.clickHold");
 
@@ -284,6 +290,8 @@ export async function assertDhwTimeline(page, server, context, { locales = false
       const clip = plot.querySelector("#dhwCoolingClip");
       const clipPaths = [...clip.querySelectorAll("path")];
       const drawnX10a = [...plot.querySelectorAll("svg > .vhist-area:not(.mb)")];
+      const drawnMb = [...plot.querySelectorAll("svg > .vhist-line.mb, svg > .vhist-area.mb")];
+      const legendSeriesBtns = [...plot.closest(".vhist").querySelectorAll("[data-hist-series]")];
       const filled = (x, y) => clipPaths.some(p => p.isPointInFill(new DOMPoint(x, y)));
       const style = getComputedStyle(bands[0]);
       const colour = document.createElement("canvas").getContext("2d");
@@ -292,7 +300,10 @@ export async function assertDhwTimeline(page, server, context, { locales = false
       const [r, g, b] = colour.getImageData(0, 0, 1, 1).data;
       const gapX = ((gapAtS - chartStartUnix) / ((288 - 1) * 300)) * HIST_W;
       return {
+        plotSourceAttr: plot.dataset.source,
         sourceAttr: plot.dataset.dhwSource,
+        noModbusCurve: drawnMb.length === 0,
+        noSeriesButtons: legendSeriesBtns.length === 0,
         bands: bands.map(el => ({
           end: Number(el.dataset.dhwBand),
           rate: Number(el.dataset.dhwRate),
@@ -310,7 +321,10 @@ export async function assertDhwTimeline(page, server, context, { locales = false
     }, { plotSel: PLOT, bandsSel: BANDS, legendSel: LEGEND_SHOW, briefSel: DIAG_BRIEF,
          gapAtS: UNIX - (NOW - (CHART_START_S + 113 * 300)), chartStartUnix: histT0 });
 
+    assert.equal(rendered.plotSourceAttr, "x10a", `${context}: plot locks to single X10A source`);
     assert.equal(rendered.sourceAttr, "x10a", `${context}: plot binds to X10A source`);
+    assert.equal(rendered.noModbusCurve, true, `${context}: X10A diagnosis chart must not overlay Modbus curve`);
+    assert.equal(rendered.noSeriesButtons, true, `${context}: X10A single-source legend omits X10A/Modbus toggles`);
     assert.deepEqual(rendered.bands.map(b => b.end), expectedShaded.map(w => w.end_s),
       `${context}: only rate_k_h >= 0.8 windows render .vhist-dhw-band (0.4 is excluded)`);
     assert.deepEqual(rendered.bands.map(b => b.peak), [false, false, true, false],
@@ -436,31 +450,41 @@ export async function assertDhwTimeline(page, server, context, { locales = false
     assert.equal(await evaluate(page, sel => !document.querySelector(sel).querySelector(".vhist-mark.vhist-live[data-source=x10a]").hidden, PLOT), true,
       `${context}: keyboard scrub still updates live marker on numeric curve`);
 
-    // 6. Toggle X10A series visibility: hiding removes bands while keeping diagnosis brief; showing restores them.
-    await tap(page, `${HIST_HOST} [data-hist-series="x10a"]`);
-    assert.equal(await evaluate(page, sel => document.querySelectorAll(sel).length, BANDS), 0,
-      `${context}: hiding X10A series removes its cooling bands`);
-    assert.ok((await page.evaluate(`document.querySelector(${JSON.stringify(DIAG_BRIEF)}).innerText`)).includes("2.7 °C/h"),
-      `${context}: hiding series preserves DHW diagnosis brief`);
-    await tap(page, `${HIST_HOST} [data-hist-series="x10a"]`);
+    // 6. Tank inspector S.histHidden isolation: hiding X10A in Tank inspector must not hide single-source X10A curve or bands here.
+    await page.evaluate('S.histHidden.set("dhw_tank", new Set(["x10a"])); renderApp(); true');
+    await settle(page);
     assert.equal(await evaluate(page, sel => document.querySelectorAll(sel).length, BANDS), 4,
-      `${context}: restoring X10A series restores cooling bands`);
+      `${context}: Tank inspector S.histHidden must not suppress single-source cooling bands`);
+    assert.equal(await evaluate(page, sel => document.querySelector(sel)?.dataset?.source, PLOT), "x10a",
+      `${context}: single-source X10A plot stays active despite S.histHidden`);
+    await page.evaluate('S.histHidden.clear(); renderApp(); true');
+    await settle(page);
 
-    // 7. Modbus source switching: bands move onto Modbus curve and diagnosis brief labels Modbus.
+    // 7. Modbus source switching: chart switches exclusively to Modbus curve (no X10A overlay), shows disabled Modbus badge, and brief labels Modbus.
     status.health.source = status.diagnostics.source = status.diagnostics.effective_source = "modbus";
     await publish();
-    assert.deepEqual(await evaluate(page, ({ plotSel, bandsSel, briefSel }) => {
+    assert.deepEqual(await evaluate(page, ({ plotSel, bandsSel, briefSel, hostSel }) => {
       const plot = document.querySelector(plotSel);
       const clip = [...plot.querySelectorAll("#dhwCoolingClip path")].map(p => p.getAttribute("d")).join();
       const mb = [...plot.querySelectorAll("svg > .vhist-area.mb")].map(p => p.getAttribute("d")).join();
+      const x10aArea = [...plot.querySelectorAll("svg > .vhist-area:not(.mb)")];
+      const mbBtn = document.querySelector(`${hostSel} [data-hist-series="modbus"]`);
+      const x10aBtn = document.querySelector(`${hostSel} [data-hist-series="x10a"]`);
       return {
+        plotSource: plot.dataset.source,
         source: plot.dataset.dhwSource,
         bands: document.querySelectorAll(bandsSel).length,
         clipMatchesModbus: clip.length > 0 && clip === mb,
+        noX10aCurve: x10aArea.length === 0,
+        mbBadgeDisabled: Boolean(mbBtn && mbBtn.disabled),
+        noX10aBadge: !x10aBtn,
         brief: document.querySelector(briefSel).innerText.includes("Modbus"),
       };
-    }, { plotSel: PLOT, bandsSel: BANDS, briefSel: DIAG_BRIEF }), { source: "modbus", bands: 4, clipMatchesModbus: true, brief: true },
-    `${context}: Modbus diagnosis binds cooling bands strictly to the Modbus curve`);
+    }, { plotSel: PLOT, bandsSel: BANDS, briefSel: DIAG_BRIEF, hostSel: HIST_HOST }), {
+      plotSource: "modbus", source: "modbus", bands: 4, clipMatchesModbus: true,
+      noX10aCurve: true, mbBadgeDisabled: true, noX10aBadge: true, brief: true,
+    },
+    `${context}: Modbus diagnosis renders exclusively Modbus curve with static Modbus legend badge`);
 
     // 7b. Pure Modbus-only board without X10A (hp.connected: false, values: [], only modbus_rows).
     const savedHp = structuredClone(status.hp);
