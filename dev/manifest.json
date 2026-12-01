@@ -1,11 +1,11 @@
 {
   "name": "daikin-altherma-esp32",
-  "version": "1.0.24-dev.1",
+  "version": "1.0.24-dev.2",
   "provenance": {
-    "source_sha": "7b1c8e26d96452ac903f9ab68c3284778f4f8999",
+    "source_sha": "fc34d303bcac1f5d6aebcc17d478c9e660335c32",
     "idf_version": "v6.1.1",
     "dependencies_lock_sha256": "75981a05abcf3c6880cce63e18a2b10ac805f47ac13bf4544d0b7cb79f085261",
-    "app_sha256": "1c5cc436f58767641bd154fc5d08f31da99206d4c9c0567a78124b84acc695e4",
+    "app_sha256": "e1665e2531f807e60d36c613e00ac096d6fba3c5255fd5c7676bd62d8918b112",
     "signing_key_sha256": "ef1101b50965230dfb90f1bc34c9e84ab8af40c5433a63c04f08ba916ec71757"
   },
   "new_install_prompt_erase": true,
