@@ -172,7 +172,7 @@ try {
       checkupCardHtml, refrigerantServiceRowHtml, checkupDetailHtml,
       checkupDhwReport, checkupDhwBriefHtml, checkupDhwCoolingExplanation,
       checkupHeaterReport, checkupHeaterBriefHtml,
-      checkupCyclingReport, cyclingBurstDetailHtml, cyclingBurstBands,
+      checkupCyclingReport, cyclingHourSummary, cyclingHourDetailHtml, cyclingHourSlots, cyclingBurstBands,
     };`,
     appCtx,
     { filename: APP_URL },
@@ -492,7 +492,10 @@ try {
     ],
   };
   const cyclingReport = ui.checkupCyclingReport(cyclingCheck, ui.S.status.health, false);
-  if (cyclingReport?.bursts?.length) ui.cyclingBurstDetailHtml(cyclingReport.bursts[0], cyclingReport);
+  if (cyclingReport?.runs?.length) {
+    ui.cyclingHourDetailHtml({ ageH: 1, secFrom: 79200, secTo: 82800, unixFrom: null, unixTo: null }, cyclingReport);
+    ui.cyclingHourDetailHtml({ ageH: 2, secFrom: 72000, secTo: 75600, unixFrom: null, unixTo: null }, cyclingReport);
+  }
   ui.checkupDetailHtml(cyclingCheck, true, ui.S.status.health);
   for (const ck of [
     { id: "fault", verdict: "warn", evidence: "manufacturer", active: 1, observed_s: 3600,
@@ -658,7 +661,7 @@ try {
     `expected 100% V8 block/function coverage across all targets: ${JSON.stringify(failures, null, 2)}`);
 
   const checkupHelpers = [...appAst.keys()].filter((name) =>
-    name.startsWith("checkup") || name === "cyclingBurstDetailHtml" || name === "refrigerantServiceRowHtml");
+    name.startsWith("checkup") || name === "cyclingHourDetailHtml" || name === "refrigerantServiceRowHtml");
   const floor = summarizeCheckupFloor(appCov, appAst, checkupHelpers);
   assert.ok(floor.coveredFns >= 28, `expected >= 28 checkup helpers executed, got ${floor.coveredFns}/${floor.fnCount}`);
   assert.ok(floor.blockRatio >= 0.55,

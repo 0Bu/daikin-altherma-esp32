@@ -63,7 +63,7 @@ const faultCodePackCodes = ["de", ...lazyDomainCodes];
 const annotatedDomainCodes = ["zh", "ja", "nb", "sv", "fi"];
 const englishKeys = Object.keys(catalog.en).sort();
 const englishKeyOrder = Object.keys(catalog.en);
-assert.equal(englishKeys.length, 1027, "the test must track the complete current UI catalog");
+assert.equal(englishKeys.length, 1018, "the test must track the complete current UI catalog");
 for (const [code, source] of localeSources) {
   const sections = [`INSPECT_I18N.${code}`, `MODEL_DESCRIPTION_I18N.${code}`]
     .map(marker => source.indexOf(marker)).filter(index => index >= 0);
@@ -91,11 +91,9 @@ for (const code of codes) {
     }
   }
   assert.equal(dict[`lang.${code}`], nativeNames[code], `${code} must name itself in its own tongue`);
-  const burstSummary = dict["check.cycling.summary_bursts"](2, 5);
-  assert.deepEqual(burstSummary.match(/\d+/g)?.filter(d => d !== "10"), ["2", "5"],
-    `${code} preserves burst count and short-run count`);
-  assert.deepEqual(dict["check.cycling.short_burst_runs"](3).match(/\d+/g), ["3"],
-    `${code} preserves short-run count in burst header`);
+  const total24 = dict["check.cycling.total_24h"](dict["check.starts"](21));
+  assert.ok(total24.includes("21") && total24.includes("24"),
+    `${code} preserves start count and 24-hour window in cycling headline`);
   assert.ok(dict["check.defrost.normal"].toLocaleLowerCase(code)
     .includes(dict["check.defrost.share"].toLocaleLowerCase(code)),
     `${code} Normal wording must explain the defrost share`);
@@ -104,16 +102,13 @@ for (const code of codes) {
       `${code} translates too little of the catalog (${translatedStrings}/${stringCount})`);
   }
 }
-// Keep the completed-run count and its optional average independently readable in each locale.
+// Keep active-run counts, hour states, and plain-language stop labels distinct in each locale.
 for (const code of codes) {
   const dict = catalog[code];
-  const runs = dict["check.cycling.runs"];
-  for (const n of [0, 1, 12]) {
-    assert.deepEqual(runs(n).match(/\d+/g), [String(n)], `${code} keeps one run count`);
-    assert.notEqual(runs(n), dict["check.starts"](n), `${code} distinguishes runs from starts`);
+  const activeRuns = dict["check.cycling.hour_active_runs"];
+  for (const n of [1, 2, 5]) {
+    assert.deepEqual(activeRuns(n).match(/\d+/g), [String(n)], `${code} keeps one active-run count`);
   }
-  const mean = dict["check.cycling.mean"]("16 min");
-  assert.equal(mean.match(/16 min/g)?.length, 1, `${code} preserves the supplied mean duration`);
   const assessments = ["short", "normal", "few", "waiting", "class_unavailable", "unavailable", "stale"]
     .map(key => dict[`check.cycling.${key}`]);
   assert.equal(new Set(assessments).size, assessments.length, `${code} distinguishes assessment states`);
@@ -122,6 +117,9 @@ for (const code of codes) {
     if (code !== "en") assert.ok(!Object.values(catalog.en).includes(value),
       `${code} assessment falls back to English`);
   }
+  const hourStates = ["hour_idle", "hour_gap", "hour_restored_only", "hour_steady", "hour_spanning", "hour_dhw"]
+    .map(key => dict[`check.cycling.${key}`]);
+  assert.equal(new Set(hourStates).size, hourStates.length, `${code} distinguishes hourly summary states`);
   for (const [key, segments] of [
     ["check.hydronic.agree_labels", 4],
     ["check.hydronic.agree_reasons", 5],
@@ -248,52 +246,52 @@ for (const [count, start, gap] of [
 }
 
 // Count-bearing diagnosis copy must not silently keep a plural adjective/verb for a real singular
-// observation. Pin the surfaces that render completed-run populations.
-assert.equal(catalog.es["check.cycling.runs"](1), "1 ciclo");
-assert.equal(catalog.fr["check.cycling.runs"](1), "1 cycle");
-assert.equal(catalog.it["check.cycling.runs"](1), "1 ciclo");
-assert.deepEqual([1, 2, 12].map(catalog.cs["check.cycling.runs"]), ["1 cyklus", "2 cykly", "12 cyklů"]);
-assert.deepEqual([1, 2, 12].map(catalog.pl["check.cycling.runs"]), ["1 cykl", "2 cykle", "12 cykli"]);
-assert.deepEqual([1, 2, 12].map(catalog.uk["check.cycling.runs"]), ["1 цикл", "2 цикли", "12 циклів"]);
+// observation. Pin the surfaces that render hourly active-run populations and plain-language labels.
+assert.equal(catalog.es["check.cycling.hour_active_runs"](1), "1 ciclo activo");
+assert.equal(catalog.fr["check.cycling.hour_active_runs"](1), "1 cycle actif");
+assert.equal(catalog.it["check.cycling.hour_active_runs"](1), "1 ciclo attivo");
+assert.deepEqual([1, 2, 12].map(catalog.cs["check.cycling.hour_active_runs"]), ["1 aktivní běh", "2 aktivní běhy", "12 aktivních běhů"]);
+assert.deepEqual([1, 2, 12].map(catalog.pl["check.cycling.hour_active_runs"]), ["1 aktywny cykl", "2 aktywne cykle", "12 aktywnych cykli"]);
+assert.deepEqual([1, 2, 12].map(catalog.uk["check.cycling.hour_active_runs"]), ["1 активний цикл", "2 активні цикли", "12 активних циклів"]);
 
-assert.equal(catalog.sv["check.cycling.runs"](1), "1 körning");
-assert.equal(catalog.sv["check.cycling.runs"](2), "2 körningar");
-assert.equal(catalog.de["check.cycling.runs"](12), "12 Läufe");
-assert.equal(catalog.de["check.cycling.mean"]("16 min"), "Ø 16 min");
+assert.equal(catalog.sv["check.cycling.hour_active_runs"](1), "1 aktiv körning");
+assert.equal(catalog.sv["check.cycling.hour_active_runs"](2), "2 aktiva körningar");
+assert.equal(catalog.de["check.cycling.hour_active_runs"](2), "2 aktive Läufe");
+assert.equal(catalog.de["check.cycling.stop_tgt_drop"], "Vorlauf-Soll gesunken");
 assert.equal(catalog.en["check.cycling.short"], "Heating runs are short on average.");
 assert.equal(catalog.de["check.cycling.short"], "Die Heizläufe sind im Schnitt kurz.");
 assert.equal(catalog.en["check.cycling.normal"], "Heating runs are long enough on average.");
 assert.equal(catalog.de["check.cycling.normal"], "Die Heizläufe dauern im Schnitt lang genug.");
 
-const cyclingExplainSampleArgs = {
-  "check.cycling.pause_tag": ["5 min"],
+const cyclingFlowSampleArgs = {
   "check.cycling.cond_tag": ["39 °C", "41 °C"],
-  "check.cycling.from_tag": ["39 °C"],
   "check.cycling.rwt_tag": ["34 °C"],
   "check.cycling.typ_tag": ["~17 L/min"],
-  "check.cycling.s_cool": ["17:41:30", " after 5 min pause", "39 °C", "41 °C"],
-  "check.cycling.s_req": ["17:41:30", " after 5 min pause", " · 39 °C"],
-  "check.cycling.s_tgt": ["17:41:30", " after 5 min pause", " from 39 °C", "41 °C", " · 39 °C"],
-  "check.cycling.s_defrost_after": ["17:41:30", " after 5 min pause", " · 39 °C"],
-  "check.cycling.s_dhw_after": ["17:41:30", " after 5 min pause", " · 39 °C"],
-  "check.cycling.s_defrost": ["17:41:30", " after 5 min pause"],
-  "check.cycling.s_dhw": ["17:41:30", " after 5 min pause", " · 39 °C"],
-  "check.cycling.s_gen": ["17:41:30", " after 5 min pause", " · 39 °C"],
-  "check.cycling.e_low_flow": ["17:45:20", "45 °C", "41 °C", ", return 41 °C", "8 L/min", ", typ. ~17 L/min"],
-  "check.cycling.e_low_rps": ["17:45:20", "45 °C", "41 °C", ", return 41 °C", "17 L/min", "19 rps"],
-  "check.cycling.e_req": ["17:45:20", " · 45 °C"],
-  "check.cycling.e_tgt": ["17:45:20", " from 41 °C", "39 °C", " · 45 °C"],
-  "check.cycling.e_defrost_run": ["17:45:20", " · 24 °C"],
-  "check.cycling.e_defrost_pause": ["17:45:20", " · 33 °C"],
-  "check.cycling.e_dhw": ["17:45:20", " · 35 °C"],
-  "check.cycling.e_norm": ["17:45:20", " · 34 °C"],
 };
+const cyclingFlowTextKeys = [
+  "check.cycling.starts_legend",
+  "check.cycling.phase_pause",
+  "check.cycling.start_tgt",
+  "check.cycling.start_after_defrost",
+  "check.cycling.start_after_dhw",
+  "check.cycling.start_defrost",
+  "check.cycling.stop_low_flow",
+  "check.cycling.stop_low_rps",
+  "check.cycling.stop_req_off",
+  "check.cycling.stop_tgt_drop",
+  "check.cycling.stop_normal",
+  "check.cycling.running_now",
+];
 for (const code of codes) {
   const dict = catalog[code];
-  for (const [key, args] of Object.entries(cyclingExplainSampleArgs)) {
+  for (const [key, args] of Object.entries(cyclingFlowSampleArgs)) {
     const rendered = dict[key](...args);
     assert.ok(rendered.trim(), `${code}/${key} is non-empty`);
     assert.doesNotMatch(rendered, /[()（）]/, `${code}/${key} omits parentheses: ${rendered}`);
+  }
+  for (const key of cyclingFlowTextKeys) {
+    assert.ok(typeof dict[key] === "string" && dict[key].trim().length > 0, `${code}/${key} is non-empty`);
+    assert.doesNotMatch(dict[key], /[()（）]/, `${code}/${key} omits parentheses: ${dict[key]}`);
   }
   const lwtOnly = dict["check.cycling.cond_tag"]("39 °C", "");
   assert.ok(lwtOnly.includes("39 °C"), `${code} cond_tag keeps flow temperature when target is empty`);
