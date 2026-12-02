@@ -239,11 +239,20 @@ struct CheckupFaultRecord {
 struct CheckupFaultTrace {
     static constexpr size_t   capacity   = 64;
     static constexpr uint32_t max_second = UINT32_MAX >> 3;
-    CheckupFaultRecord        records[capacity]{};
-    uint32_t                  end_s = 0, window_end_s = 0, unix_s = 0, boot_s = 0;
-    uint16_t                  head = 0, count = 0;
-    FaultSampleDetail         state{};
-    bool                      live = false;
+    // Pack each ring slot into 8 bytes (vs 12-byte unpacked CheckupFaultRecord) to save static
+    // internal DRAM across persistent slots:
+    // - w0: [31..3] sec (29b <= max_second), [2..0] kind (3b, FaultTraceKind 0..4)
+    // - w1: [27..13] aux (15b FAULT_AUX_WIRE_MASK), [12..2] code (11b <= 1368), [1..0] unit (2b)
+    struct PackedRecord {
+        uint32_t w0 = 0;
+        uint32_t w1 = 0;
+    };
+    static_assert(sizeof(PackedRecord) == 8, "packed fault trace record must stay 8 bytes");
+    PackedRecord      records[capacity]{};
+    uint32_t          end_s = 0, window_end_s = 0, unix_s = 0, boot_s = 0;
+    uint16_t          head = 0, count = 0;
+    FaultSampleDetail state{};
+    bool              live = false;
 
     void reset() {
         head = count = 0;
@@ -252,8 +261,15 @@ struct CheckupFaultTrace {
         live                                   = false;
     }
 
-    const CheckupFaultRecord& at(size_t i) const {
-        return records[(head + capacity - count + i) % capacity];
+    CheckupFaultRecord at(size_t i) const {
+        const PackedRecord& p = records[(head + capacity - count + i) % capacity];
+        return CheckupFaultRecord{
+            p.w0 >> 3,
+            static_cast<FaultTraceKind>(p.w0 & 0x7u),
+            static_cast<FaultUnitOrigin>(p.w1 & 0x3u),
+            static_cast<uint16_t>((p.w1 >> 2) & 0x7FFu),
+            static_cast<uint16_t>((p.w1 >> 13) & FAULT_AUX_WIRE_MASK),
+        };
     }
 
     static bool record_valid(const CheckupFaultRecord& r, uint32_t max_sec) {
@@ -265,9 +281,13 @@ struct CheckupFaultTrace {
 
     void push(uint32_t sec, const FaultSampleDetail& d) {
         if (sec > max_second) return;
-        records[head] = CheckupFaultRecord{sec, d.kind, d.unit, d.code,
-                                           static_cast<uint16_t>(d.aux & FAULT_AUX_WIRE_MASK)};
-        head          = static_cast<uint16_t>((head + 1) % capacity);
+        records[head] = PackedRecord{
+            (sec << 3) | (static_cast<uint32_t>(d.kind) & 0x7u),
+            (static_cast<uint32_t>(d.unit) & 0x3u) |
+                ((static_cast<uint32_t>(d.code) & 0x7FFu) << 2) |
+                ((static_cast<uint32_t>(d.aux) & FAULT_AUX_WIRE_MASK) << 13),
+        };
+        head = static_cast<uint16_t>((head + 1) % capacity);
         if (count < capacity) ++count;
     }
 
@@ -311,6 +331,8 @@ struct CheckupFaultTrace {
         count = static_cast<uint16_t>(count - remove);
     }
 };
+static_assert(sizeof(CheckupFaultTrace) <= 544,
+              "CheckupFaultTrace must remain tightly packed in internal DRAM");
 
 // Traverse saved (warm .noinit or dated Flash) + current-boot fault traces onto [0..86400] without
 // template/lambda duplication so snapshot construction and .noinit shutdown handoff share one copy.

@@ -1964,6 +1964,71 @@ void verify_defrost_start_barrier_journal(const char* nor_path) {
                 !defrost_start_port.restored.unix_s,
             "defrost_start_barrier_withdraws_older_pages");
 }
+
+void flash_scratch_mutual_exclusion() {
+    boot();
+    sdk::now_us          = dhw_seed_uptime_s * 1000000LL;
+    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + dhw_seed_uptime_s;
+    cycling_offer_unix_s = now_s;
+
+    require(history_flash_service_journal(3, 0) == 3 && s_flash_cycling.pending &&
+                s_flash_cycling.part == 3 &&
+                s_flash_trace_owner == FlashTraceScratchOwner::CyclingX10a,
+            "shared_flash_scratch_guards_in_flight_cycling");
+
+    fault_offer_unix_s              = now_s;
+    auto& mb_offer                  = mb_heating_port.offer;
+    mb_offer                        = {};
+    mb_offer.model_fp               = mb_cycling_model;
+    mb_offer.source_fp              = mb_cycling_source;
+    mb_offer.diagnostics_generation = cycling_generation;
+    mb_offer.unix_s                 = now_s;
+    mb_offer.base_utc_hour          = now_s / 3600;
+    mb_offer.minimum_tenths[23]     = 85;
+    mb_offer.slots[23]              = 1u << 2;
+    mb_heating_port.has_offer       = true;
+
+    auto& ds_offer                  = defrost_start_port.offer;
+    ds_offer                        = {};
+    ds_offer.model_fp               = cycling_model;
+    ds_offer.source_fp              = cycling_source;
+    ds_offer.diagnostics_generation = cycling_generation;
+    ds_offer.unix_s                 = now_s;
+    ds_offer.observed_unix_s        = now_s - 60;
+    ds_offer.outdoor_tenths         = -10;
+    ds_offer.route                  = static_cast<uint8_t>(DefrostStartRoute::SpaceHeating);
+    defrost_start_port.has_offer    = true;
+
+    FlashJournalRecord probe;
+    require(!flash_build_next_fault(probe, 0, false, false),
+            "direct_fault_builder_yields_to_in_flight_cycling");
+    require(!flash_build_next_modbus_heating(probe, 0, false),
+            "shared_flash_scratch_guards_cycling_from_mb_heating");
+    require(!flash_build_next_defrost_start(probe, 0, false),
+            "shared_flash_scratch_guards_cycling_from_defrost");
+    require(s_flash_cycling.pending && s_flash_trace_owner == FlashTraceScratchOwner::CyclingX10a,
+            "yielding_streams_preserve_cycling_scratch_ownership");
+
+    require(history_flash_service_journal(1, 0) == 1 && !s_flash_cycling.pending &&
+                s_flash_trace_owner == FlashTraceScratchOwner::None,
+            "cycling_finishes_and_releases_shared_scratch");
+    require(history_flash_service_journal(4, 0) == 3 && !mb_heating_port.has_offer &&
+                !defrost_start_port.has_offer &&
+                s_flash_trace_owner == FlashTraceScratchOwner::None,
+            "waiting_streams_commit_once_shared_scratch_is_free");
+
+    fault_reset_token = 11;
+    require(flash_build_next_fault(probe, 0, false, false) && s_flash_fault.pending &&
+                s_flash_fault.reset_token == 11,
+            "fault_barrier_staged_pending");
+    sdk::now_us += (HISTORY_FLASH_CYCLING_INTERVAL_S + 10) * 1000000LL;
+    cycling_offer_unix_s += HISTORY_FLASH_CYCLING_INTERVAL_S + 10;
+    s_flash_cycling.shutdown_offered = false;
+    history_flash_save();
+    require(fault_ack == 11 && !s_flash_fault.pending && !s_flash_cycling.pending &&
+                s_flash_trace_owner == FlashTraceScratchOwner::None,
+            "shutdown_drains_staged_barrier_before_cycling");
+}
 } // namespace
 int main(int argc, char** argv) {
     const std::string name = argc >= 2 ? argv[1] : "unknown_case";
@@ -2057,6 +2122,8 @@ int main(int argc, char** argv) {
             cycling_reset_before_time_sync();
         else if (name == "dhw_shutdown_checkpoint_after_barrier")
             dhw_shutdown_checkpoint_after_barrier();
+        else if (name == "flash_scratch_mutual_exclusion")
+            flash_scratch_mutual_exclusion();
         else if (name == "forget_before_start")
             forget_case(ForgetPoint::BeforeStart);
         else if (name == "forget_during_lookup")
