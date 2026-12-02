@@ -220,29 +220,6 @@ try {
   }
   fs.writeFileSync(hooksFile, originalHooksText);
 
-  const mcpFile = path.join(seededRoot, ".mcp.json");
-  const originalMcp = fs.readFileSync(mcpFile, "utf8");
-  const mcpSeeds = [
-    ["floating canonical MCP dependency",
-      originalMcp.replace("@upstash/context7-mcp@4.0.2", "@upstash/context7-mcp@latest"),
-      /floating @latest dependency in \.mcp\.json/],
-    ["unpinned canonical MCP version",
-      originalMcp.replace("@upstash/context7-mcp@4.0.2", "@upstash/context7-mcp"),
-      /context7 must be pinned to one exact npm version/],
-  ];
-  for (const [name, text, expected] of mcpSeeds) {
-    fs.writeFileSync(mcpFile, text);
-    const seeded = spawnSync("/bin/bash", ["scripts/run-public-readiness-audit.sh"], {
-      cwd: seededRoot,
-      env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` },
-      encoding: "utf8",
-    });
-    assert.notEqual(seeded.status, 0, `public-readiness audit accepted MCP mutation: ${name}`);
-    assert.match(`${seeded.stdout}\n${seeded.stderr}`, expected,
-      `public-readiness audit rejected ${name} for the wrong reason`);
-  }
-  fs.writeFileSync(mcpFile, originalMcp);
-
   const apiFile = path.join(seededRoot, "docs/API.md");
   const originalApi = fs.readFileSync(apiFile, "utf8");
   fs.writeFileSync(

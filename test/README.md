@@ -225,9 +225,9 @@ device update, rollback or cold cycle.
 | `run-doc-entity-audit.sh` | Copyable Home Assistant entity IDs resolve through the real slug rule against detectable profiles; documented model alternatives remain necessary |
 | `run-redaction-audit.sh` | Wrapped status fields and identifying diagnostic lines remain covered; a newly identifying unwrapped field still needs privacy review |
 | `run-pr-hygiene-audit.sh` | Exact commit range and available PR text are scanned for personal/credential shapes and high-confidence German; names, contextual addresses and other non-English prose need human review |
-| `run-agent-instructions-budget.sh` | Canonical/generated registration budgets, inventory, reviewer safety, hook/credential dispatch and invariants; missing inputs and ignored `AGENTS.override.md` fail |
+| `run-agent-instructions-budget.sh` | Canonical instruction budgets, inventory, reviewer safety, hook/credential dispatch and invariants; missing inputs and ignored `AGENTS.override.md` fail |
 | `run-skill-audit.sh` | Canonical skills/reviewers against repository paths, partition/route/wiring facts; source correctness does not prove native runtime dispatch |
-| `run-agentic-setup-audit.sh` | Fast pre-push source/configuration and skill check; no model, network, build or extra review record. Runtime registration and execution remain separate |
+| `run-agentic-setup-audit.sh` | Fast pre-push source/configuration and skill check; no model, network, build or extra review record. Runtime hook execution remains separate evidence |
 
 All names in the table are under `scripts/`. Audits fail on defects; the appropriate skill supplies
 judgment where a mechanical match cannot. Review records must refer to the current PR head.

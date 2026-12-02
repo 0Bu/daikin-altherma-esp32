@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Parse and validate the project-local canonical agent TOML and MCP contract."""
+"""Parse and validate the project-local canonical agent reviewer TOML contract."""
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import sys
@@ -41,24 +40,6 @@ def contains_model_key(value: Any) -> bool:
         return any(contains_model_key(child) for child in value)
     return False
 
-
-mcp_path = root / ".mcp.json"
-try:
-    compatible_mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
-except OSError as exc:
-    fail(f"cannot read .mcp.json: {exc}", 2)
-except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-    fail(f".mcp.json is not valid JSON: {exc}", 2)
-if not isinstance(compatible_mcp, dict) or set(compatible_mcp) != {"mcpServers"}:
-    fail(".mcp.json must contain only mcpServers")
-compatible_servers = compatible_mcp["mcpServers"]
-if not isinstance(compatible_servers, dict) or set(compatible_servers) != {"context7"}:
-    fail(".mcp.json must configure only Context7")
-context7 = compatible_servers["context7"]
-if not isinstance(context7, dict) or context7.get("command") != "npx":
-    fail("Context7 MCP must use npx")
-if context7.get("args") != ["-y", "@upstash/context7-mcp@4.0.2"]:
-    fail("Context7 MCP must stay pinned to @upstash/context7-mcp@4.0.2")
 
 agent_root = root / ".agents" / "agents"
 try:

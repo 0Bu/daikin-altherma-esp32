@@ -193,7 +193,7 @@ class UploadTests(unittest.TestCase):
             self.assertTrue(Connection.instances[0].closed)
             self.assertEqual(Connection.instances[0].connects, 1)
 
-    def test_inventory_and_arbitrary_host_targets_work_without_codex_receipt(self):
+    def test_inventory_and_arbitrary_host_targets_work_without_source_receipt(self):
         bench = {"host": "bench.invalid", "mac": "02:11:22:33:44:66"}
         custom_mac = "02:11:22:33:44:77"
         for target, expected_host, expected_role, has_inventory, execute in (

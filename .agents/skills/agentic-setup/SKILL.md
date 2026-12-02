@@ -7,7 +7,6 @@ description: Review or modernize the repository's agent instructions, skills, re
 
 Help development run smoothly with current, effective instructions and tools. Reuse existing checks
 and review records. A review is read-only; apply corrections only within the user's authorized scope.
-The [agent runbook](../../../docs/AGENT_MIGRATION.md) owns setup, native trust and runtime procedures.
 
 ## Step 0 — pin the baseline
 
@@ -20,12 +19,12 @@ record uses only the exact committed head: `git rev-parse --short=12 HEAD` gives
 
 - **Before push or PR creation:** run `scripts/run-agentic-setup-audit.sh`. The native pre-push
   hook invokes this read-only source check after binding the actual commit and destination.
-  It reuses configuration/generated-parity and skill audits, without a model process, network,
+  It reuses configuration and skill audits, without a model process, network,
   edits, runtime trust or another PR checkbox. Existing review and hygiene requirements still apply.
-- **Setup changes:** trace the affected instructions, canonical `.agents/` sources, generated
-  `.codex/` registrations and actual callers. Check hook semantics, failure behavior and the applicable
-  development cases. During authorized implementation, run relevant existing selftests and regenerate
-  adapters with `scripts/setup-codex.sh`; read-only reviews inspect parity/results and report pending checks.
+- **Setup changes:** trace the affected instructions, canonical `.agents/` sources, `tools/agent-config/`,
+  `tools/agent-hooks/`, and actual callers. Check hook semantics, failure behavior and the applicable
+  development cases. During authorized implementation, run relevant existing selftests and
+  configuration/skill audits; read-only reviews inspect parity/results and report pending checks.
 - **Modernization:** compare recent project changes with workflow/reviewer coverage and current
   primary documentation. Prefer a concrete simplification or correction over another universal
   rule, role, stamp or dependency. Separate confirmed defects, compatibility limits and proposals.
@@ -36,11 +35,10 @@ handoff in the existing task for work spanning sessions; do not add paperwork to
 
 ## Evidence and completion
 
-Report source checks, native registration, observed hook execution and effective reviewer rights
-separately. `scripts/check-codex-setup.sh --runtime --require-registration` can require currently
-observed registration and the active Git hook; it does not prove dispatch or child isolation.
-After hook/client changes, use the runbook's harmless fresh-task controls, including a nested call.
-An unavailable native client is a reported limit, not a reason to block ordinary firmware pushes
+Report source checks, observed hook execution and effective reviewer rights
+separately. After hook/client changes, verify harmless allowed and blocked controls (without real
+secrets, device requests or destructive actions), including nested tool calls where applicable.
+An unavailable runtime harness is a reported limit, not a reason to block ordinary firmware pushes
 or to trust hooks automatically. A model-written attestation or successful process exit is not proof.
 
 For a substantial workflow/client change, use the optional [behavior scenarios](references/evaluation.md).

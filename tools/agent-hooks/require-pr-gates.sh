@@ -326,7 +326,7 @@ if [ -n "$failures" ]; then
 fi
 
 # The canonical merge path revalidates the exact pre-push evidence. The legacy path remains
-# available for pre-cutover checkouts and the standalone policy fixtures.
+# available for standalone policy fixtures.
 if [ -n "$action" ] && [ -f "$root/tools/release/verify_push_proof.py" ]; then
     "$root/scripts/agent-python.sh" "$root/tools/release/verify_push_proof.py" local-pr "$selector" "$head_sha" \
         || { echo "BLOCKED: missing current local release check evidence." >&2; exit 2; }

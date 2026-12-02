@@ -2,7 +2,7 @@
   "safety-guards": {
     "PreToolUse": [
       {
-        "matcher": "run_command|view_file|replace_file_content|write_to_file|Bash|Read|Edit|Write|(?:functions\\.)?apply_patch|(?:functions\\.)?exec_command|shell|shell_command",
+        "matcher": "run_command|read_file|edit_file|write_file|view_file|replace_file_content|write_to_file|Bash|Read|Edit|Write|(?:functions\\.)?apply_patch|(?:functions\\.)?exec_command|shell|shell_command",
         "hooks": [
           {
             "type": "command",
@@ -24,7 +24,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "replace_file_content|write_to_file|Edit|Write|(?:functions\\.)?apply_patch",
+        "matcher": "edit_file|write_file|replace_file_content|write_to_file|Edit|Write|(?:functions\\.)?apply_patch",
         "hooks": [
           {
             "type": "command",
