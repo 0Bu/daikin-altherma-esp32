@@ -771,15 +771,6 @@ function expandDynamicI18nFamilies(ast, sourceTexts) {
   if (/t\(`check\.cycling\.run_\$\{/.test(fullJs)) {
     for (const k of ["start", "stop", "duration"]) add(`check.cycling.run_${k}`);
   }
-  if (/`check\.cycling\.\$\{/.test(fullJs)) {
-    for (const k of [
-      "s_cool", "s_req", "s_tgt", "s_defrost_after", "s_dhw_after", "s_defrost", "s_dhw", "s_gen",
-      "e_low_flow", "e_low_rps", "e_req", "e_tgt", "e_defrost_run", "e_defrost_pause", "e_dhw", "e_norm",
-      "find_low_flow", "find_low_rps", "find_defrost_dhw", "find_defrost", "stop_dhw",
-    ]) {
-      if (fullJs.includes(`"${k}"`)) add(`check.cycling.${k}`);
-    }
-  }
   // check.fault_unit_<unit>
   if (/t\(`check\.fault_unit_\$\{/.test(fullJs)) {
     for (const u of ["outdoor", "indoor", "both"]) {
