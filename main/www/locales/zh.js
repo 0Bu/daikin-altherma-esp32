@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -941,6 +941,11 @@ I18N.zh = localeValues([
   /* lang.saved */ "语言已保存",
   /* check.detail.source_stale_modbus */ "无新鲜Modbus样本；当前状态未知。保留历史。",
   /* mb.flow_scale_help */ "未确认的 /100 流量换算（待定/回退）；请对照机组显示 L/min。已从流向、ΔT、热功率和 24h 检查中排除。",
+  /* mb.comp_starts.title */ "Modbus 观测压缩机启动次数",
+  /* mb.comp_starts.counts */ (s, d) => `${s} 本次 · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `已观测 ${o} · ${g} 次中断 · ${c} s 轮询（较短运行可能漏记；非机组总计）`,
+  /* mb.comp_starts.paused */ "连续性已暂停",
+  /* mb.comp_starts.waiting */ "等待输入 31 连续读数（非机组总计）",
   /* hist.modbus_flow_unverified */ "未确认的 Modbus /100 换算（待定/回退）；请对照机组显示。",
   /* wf.label */ "性能系数",
   /* wf.state.unsupported */ "不支持",

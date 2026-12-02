@@ -219,6 +219,11 @@ const context = {
     if (key === "hist.pump_active") return "Läuft";
     if (key === "hist.pump_inactive") return "Steht";
     if (key === "hist.pump_aria") return `${arg} — Umwälzpumpenverlauf. ${arg2}`;
+    if (key === "mb.comp_starts.title") return "Beobachtete Modbus-Verdichterstarts";
+    if (key === "mb.comp_starts.counts") return `${arg} Sitzung · ${arg2} (24 h)`;
+    if (key === "mb.comp_starts.coverage") return `${arg} beobachtet · ${arg2} Lücke${arg2 === 1 ? "" : "n"} · ${args[2]} s Abfrage (kürzere Läufe können fehlen; kein Gerätezähler)`;
+    if (key === "mb.comp_starts.paused") return "Kontinuität pausiert";
+    if (key === "mb.comp_starts.waiting") return "Warte auf fortlaufende Messwerte von Eingang 31 (kein Gerätezähler)";
     return labels[key] || key;
   },
   fetch: async (url) => {
@@ -2291,6 +2296,133 @@ try {
     S.status.hp = prevHp;
     S.status.modbus = prevMb;
   }
+
+  S.status = prevStatus;
+  h.syncHistSources();
+  S.hist = prevHist;
+  S._modbus = prevModbus;
+}
+
+// Standalone observed Modbus compressor start counter (`modbus.comp_starts`):
+// renders inside Modbus `compressor_state` timeline & empty/waiting states, stays hidden when
+// disabled/omitted or inside `check.cycling`, and never leaks into X10A `comp_rps`.
+{
+  const prevStatus = JSON.parse(JSON.stringify(S.status));
+  const prevHist = new Map(S.hist);
+  const prevModbus = S._modbus;
+
+  S.status.hp = { connected: false };
+  S.status.history = {
+    rows: [{ id: "comp_rps", label: "INV frequency (rps)" }],
+    modbus_rows: [{ id: "compressor_state", label: "Compressor running" }],
+  };
+  S.status.modbus = {
+    enabled: true,
+    connected: true,
+    host: "hub-1",
+    comp_starts: {
+      observed: true,
+      continuity_ok: true,
+      session: 2,
+      last_24h: 5,
+      gaps_session: 0,
+      gaps_24h: 0,
+      observed_s_24h: 43200,
+      cadence_s: 15,
+    },
+  };
+  h.syncHistSources();
+  S.hist.set(h.histCacheKey("compressor_state", "modbus"), {
+    at: Date.now(), gen: 1, dt: 300, unit: "", b0: 10, held: [], v: [10, 0, 10, 10, 0, 10],
+  });
+  S.hist.set("comp_rps", {
+    at: Date.now(), gen: 1, dt: 300, unit: "rps", b0: 10, held: [], v: [0, 250, 300],
+  });
+
+  // 1. Observed + continuous
+  const continuousHtml = h.histHtml("compressor_state", "", "Verdichter");
+  assert.match(continuousHtml, /class="vhist-mb-starts"/);
+  assert.match(continuousHtml, /Beobachtete Modbus-Verdichterstarts/);
+  assert.match(continuousHtml, /2 Sitzung · 5 \(24 h\)/);
+  assert.match(continuousHtml, /12 h beobachtet · 0 Lücken · 15 s Abfrage/);
+  assert.doesNotMatch(continuousHtml, /Kontinuität pausiert/);
+  assert.match(continuousHtml, /3 Phasen/, "keeps sampled phase count intact");
+  assert.doesNotMatch(continuousHtml, /vhist-cycling-/, "plain Modbus compressor_state keeps no cycling overlay");
+
+  // 2. Observed + paused / gapped
+  S.status.modbus.comp_starts = {
+    observed: true,
+    continuity_ok: false,
+    session: 1,
+    last_24h: 4,
+    gaps_session: 1,
+    gaps_24h: 1,
+    observed_s_24h: 3600,
+    cadence_s: 20,
+  };
+  const pausedHtml = h.histHtml("compressor_state", "", "Verdichter");
+  assert.match(pausedHtml, /1 Sitzung · 4 \(24 h\)/);
+  assert.match(pausedHtml, /1 h beobachtet · 1 Lücke · 20 s Abfrage/);
+  assert.match(pausedHtml, /· Kontinuität pausiert/);
+
+  // 3. Waiting (`observed: false`) with recorded history AND with empty/first-5-min history
+  S.status.modbus.comp_starts = {
+    observed: false,
+    continuity_ok: false,
+    session: 0,
+    last_24h: 0,
+    gaps_session: 0,
+    gaps_24h: 0,
+    observed_s_24h: 0,
+    cadence_s: 15,
+  };
+  const waitingHtml = h.histHtml("compressor_state", "", "Verdichter");
+  assert.match(waitingHtml, /class="vhist-mb-starts"/);
+  assert.match(waitingHtml, /—/);
+  assert.match(waitingHtml, /Warte auf fortlaufende Messwerte von Eingang 31/);
+
+  S.hist.delete(h.histCacheKey("compressor_state", "modbus"));
+  S._modbus = [];
+  const emptyWaitingHtml = h.histHtml("compressor_state", "", "Verdichter");
+  assert.match(emptyWaitingHtml, /class="vhist-mb-starts"/,
+    "waiting comp_starts remains visible before first 5-min bucket commits");
+  assert.match(emptyWaitingHtml, /Warte auf fortlaufende Messwerte von Eingang 31/);
+  assert.doesNotMatch(emptyWaitingHtml, /vhist-flat/,
+    "empty history with comp_starts avoids horizontal flex layout");
+
+  // Live-cap-only (first 5 min with live sample, recordedN === 0) renders comp_starts once
+  S._modbus = [{ off: 31, history: "compressor_state", label: "Compressor running", value: "1", binary: true }];
+  const liveOnlyHtml = h.histHtml("compressor_state", "", "Verdichter");
+  assert.equal((liveOnlyHtml.match(/class="vhist-mb-starts"/g) || []).length, 1,
+    "live-cap-only compressor_state renders comp_starts exactly once");
+
+  // 4. Diagnosis `check.cycling` suppresses standalone comp_starts readout
+  S.hist.set(h.histCacheKey("compressor_state", "modbus"), {
+    at: Date.now(), gen: 1, dt: 300, unit: "", b0: 10, held: [], v: [10, 0, 10],
+  });
+  const cyclingHtml = h.histHtml("compressor_state", "", "Verdichter", "modbus", false, null,
+    { cycling: { scope: "modbus", source: "modbus", bursts: [], runs: [] } });
+  assert.doesNotMatch(cyclingHtml, /vhist-mb-starts/,
+    "check.cycling must not duplicate standalone Modbus comp_starts block");
+
+  // 5. X10A `comp_rps` isolation (even when Modbus comp_starts is observed)
+  S.status.hp = { connected: true };
+  S.status.modbus.comp_starts = {
+    observed: true, continuity_ok: true, session: 3, last_24h: 7,
+    gaps_session: 0, gaps_24h: 0, observed_s_24h: 7200, cadence_s: 15,
+  };
+  const x10aHtml = h.histHtml("comp_rps", "rps", "Verdichter");
+  assert.match(x10aHtml, /data-hist="comp_rps"/);
+  assert.doesNotMatch(x10aHtml, /vhist-mb-starts|Beobachtete Modbus-Verdichterstarts/,
+    "X10A comp_rps must never display Modbus compressor starts");
+
+  // 6. Disabled Modbus / omitted comp_starts renders nothing
+  S.status.modbus = { enabled: false, connected: false, host: "" };
+  const disabledHtml = h.histHtml("compressor_state", "", "Verdichter");
+  assert.doesNotMatch(disabledHtml, /vhist-mb-starts/);
+  S.status.modbus = { enabled: true, connected: true, host: "hub-1" };
+  const omittedHtml = h.histHtml("compressor_state", "", "Verdichter");
+  assert.doesNotMatch(omittedHtml, /vhist-mb-starts/);
 
   S.status = prevStatus;
   h.syncHistSources();

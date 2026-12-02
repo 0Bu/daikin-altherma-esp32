@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -941,6 +941,11 @@ I18N.de = localeValues([
   /* lang.saved */ "Sprache gespeichert",
   /* check.detail.source_stale_modbus */ "Keine frische Modbus-Abfrage; aktueller Zustand unbekannt. Historie bleibt erhalten.",
   /* mb.flow_scale_help */ "Unbestätigte /100-Skalierung (Prüfung/Fallback); L/min am Gerät prüfen. Aus Bewegung, ΔT, Leistung und 24h-Check ausgeschlossen.",
+  /* mb.comp_starts.title */ "Beobachtete Modbus-Verdichterstarts",
+  /* mb.comp_starts.counts */ (s, d) => `${s} Sitzung · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `${o} beobachtet · ${g} Lücke${g === 1 ? "" : "n"} · ${c} s Abfrage (kürzere Läufe können fehlen; kein Gerätezähler)`,
+  /* mb.comp_starts.paused */ "Kontinuität pausiert",
+  /* mb.comp_starts.waiting */ "Warte auf fortlaufende Messwerte von Eingang 31 (kein Gerätezähler)",
   /* hist.modbus_flow_unverified */ "Unbestätigte /100-Skalierung (Prüfung/Fallback); am Gerät prüfen.",
   /* wf.label */ "Arbeitszahl",
   /* wf.state.unsupported */ "Nicht unterstützt",

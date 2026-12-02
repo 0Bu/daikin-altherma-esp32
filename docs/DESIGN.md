@@ -330,7 +330,11 @@ compressor witness omits heat-output curves and stopped-compressor pump overrun 
 current-transformer phases and inverter current retain their own histories, while HomeHub keeps
 independent 24-hour rings across its 35 buffered registers — including `modbus_power` (`51`),
 `compressor_state` (`31`, including contiguous active-phase count across the 24-hour five-minute
-raster), `modbus_defrost_state` (`35`), setpoints/offsets/power limits, and mode, abnormality and
+raster; standalone `compressor_state` views — the Modbus Input `31` value expander and Compressor schematic
+fallback inspector, including empty history, while omitted when Plant Diagnostics `cycling` context is
+supplied — also show the standalone observed Modbus compressor-start counter readout with `session` / `last_24h`
+counts, observed duration, gaps, poll cadence, continuity status, and the explicit sub-sweep/not-a-unit-total
+limit as an independent counter rather than a Plant Diagnostics verdict), `modbus_defrost_state` (`35`), setpoints/offsets/power limits, and mode, abnormality and
 binary timelines ([MODBUS_PROTOCOL.md](MODBUS_PROTOCOL.md)) — without splicing into X10A series;
 `pump_state` (`30`) and `modbus_space_state` (`53`) serve as standalone Modbus fallback timelines
 for X10A `x10a_pump_state` and `x10a_space_state` when X10A is unavailable. Because a five-minute
@@ -411,7 +415,7 @@ not establish identical readings. Translated Model rows have stable explanation 
 
 The optional 24-hour Plant diagnostics rows appear only after Firmware opt-in and while the active
 source (`X10A` or `Modbus`) is live or has retained/confirmed window state. Firmware supplies verdict, evidence class, coverage and limits; the browser adds no thresholds.
-Card rows cover all eight `/status.health` checks (`fault`, `dhw_loss`, `cycling`, `defrost`, `pressure`, `flow`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode, as well as `flow` when `unavailable`), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves without diagnosis summaries, alert triangles, or diagnostic overlays.
+Card rows cover all eight `/status.health` checks (`fault`, `dhw_loss`, `cycling`, `defrost`, `pressure`, `flow`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode, as well as `flow` when `unavailable`), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves (plus standalone non-diagnostic counter readouts such as observed Modbus compressor starts on fallback `compressor_state`) without diagnosis summaries, alert triangles, or diagnostic overlays.
 
 Collapsed rows show the primary measured value when available, or a status such as checking,
 measured, tentative or N/A.

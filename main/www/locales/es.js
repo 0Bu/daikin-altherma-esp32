@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -941,6 +941,11 @@ I18N.es = localeValues([
   /* lang.saved */ "Idioma guardado",
   /* check.detail.source_stale_modbus */ "Sin lectura Modbus reciente; estado actual desconocido. Historial conservado.",
   /* mb.flow_scale_help */ "Escala /100 sin verificar (sondeo/reserva); compare L/min con la pantalla. Excluido de animación, ΔT, potencia y 24 h.",
+  /* mb.comp_starts.title */ "Arranques del compresor observados por Modbus",
+  /* mb.comp_starts.counts */ (s, d) => `${s} sesión · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `${o} observados · ${g} ${g === 1 ? "hueco" : "huecos"} · sondeo ${c} s (ciclos más cortos pueden omitirse; no es un total del equipo)`,
+  /* mb.comp_starts.paused */ "continuidad en pausa",
+  /* mb.comp_starts.waiting */ "Esperando lecturas continuas de la entrada 31 (no es un total del equipo)",
   /* hist.modbus_flow_unverified */ "Escala Modbus /100 sin verificar (sondeo/reserva); compare con la unidad.",
   /* wf.label */ "Factor de rendimiento",
   /* wf.state.unsupported */ "No compatible",

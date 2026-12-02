@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -941,6 +941,11 @@ I18N.ja = localeValues([
   /* lang.saved */ "言語を保存しました",
   /* check.detail.source_stale_modbus */ "新鮮なModbus試料なし。現在状態不明。過去記録は保持。",
   /* mb.flow_scale_help */ "未確認の /100 換算（判別中/フォールバック）。L/min を機器表示と比較してください。動画・ΔT・熱出力・24h診断から除外。",
+  /* mb.comp_starts.title */ "Modbus で観測した圧縮機起動回数",
+  /* mb.comp_starts.counts */ (s, d) => `${s} セッション · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `観測 ${o} · 欠損 ${g} · ${c} s 周期（短い運転は見落とす場合あり；機器積算値ではありません）`,
+  /* mb.comp_starts.paused */ "連続性一時停止",
+  /* mb.comp_starts.waiting */ "入力31の連続読取待ち（機器積算値ではありません）",
   /* hist.modbus_flow_unverified */ "未確認の Modbus /100 換算（判別中/フォールバック）。機器表示と比較してください。",
   /* wf.label */ "成績係数",
   /* wf.state.unsupported */ "非対応",

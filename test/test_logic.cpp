@@ -58,6 +58,7 @@
 #include "logic/hydronic_input.hpp"
 #include "logic/hydronic_payload.hpp"
 #include "logic/modbus_heating_flow.hpp"
+#include "logic/modbus_comp_starts.hpp"
 #include "logic/stop_context_input.hpp"
 #include "logic/heater_context_input.hpp"
 #include "logic/heater_context_hourly.hpp"
@@ -5630,7 +5631,13 @@ static void test_heartbeat() {
           "\"modbus_cycling_censored_start_runs\":null,"
           "\"modbus_cycling_classified_runtime_s\":null,"
           "\"modbus_cycling_censored_runtime_s\":null,"
-          "\"modbus_cycling_runtime_saturated\":null}");
+          "\"modbus_cycling_runtime_saturated\":null,"
+          "\"modbus_observed_comp_starts_session\":null,"
+          "\"modbus_observed_comp_starts_24h\":null,"
+          "\"modbus_observed_comp_starts_gaps_session\":null,"
+          "\"modbus_observed_comp_starts_gaps_24h\":null,"
+          "\"modbus_observed_comp_starts_observed_s_24h\":null,"
+          "\"modbus_observed_comp_starts_continuity_ok\":null}");
     const std::string j_reserved = build_heartbeat_json(f, daik::HYDRONIC_FLAT_JSON_MAX_BYTES);
     CHECK(j_reserved == j);
     CHECK(j_reserved.capacity() >= j.size() + daik::HYDRONIC_FLAT_JSON_MAX_BYTES);
@@ -5679,7 +5686,9 @@ static void test_heartbeat() {
     CHECK(mb_cycling_json.find("\"modbus_cycling_classified_runtime_s\":1800,") !=
           std::string::npos);
     CHECK(mb_cycling_json.find("\"modbus_cycling_censored_runtime_s\":321,") != std::string::npos);
-    CHECK(mb_cycling_json.find("\"modbus_cycling_runtime_saturated\":1}") != std::string::npos);
+    CHECK(mb_cycling_json.find("\"modbus_cycling_runtime_saturated\":1,") != std::string::npos);
+    CHECK(mb_cycling_json.find("\"modbus_observed_comp_starts_continuity_ok\":null}") !=
+          std::string::npos);
 
     // ── legacy-215: the reset reason has to survive a NUMERIC-ONLY consumer ──
     // Telegraf's json parser keeps numeric fields and drops everything else, so the `reset_reason`
@@ -5849,9 +5858,43 @@ static void test_heartbeat() {
     CHECK(mj.find("\"modbus_connected\":1,") != std::string::npos);
     CHECK(mj.find("\"modbus_rx\":12,") != std::string::npos);
     CHECK(mj.find("\"modbus_fails\":3,") != std::string::npos);
-    // Last stack field is followed by the 8 payload-only modbus_cycling_* fields (null when empty).
+    // Last stack field is followed by the 8 payload-only modbus_cycling_* fields (null when empty)
+    // and the 6 payload-only modbus_observed_comp_starts_* fields (null when unobserved).
     CHECK(mj.find("\"modbus_stack_min_free_bytes\":731,") != std::string::npos);
-    CHECK(mj.find("\"modbus_cycling_runtime_saturated\":null}") != std::string::npos);
+    CHECK(mj.find("\"modbus_cycling_runtime_saturated\":null,") != std::string::npos);
+    CHECK(mj.find("\"modbus_observed_comp_starts_session\":null,") != std::string::npos);
+    CHECK(mj.find("\"modbus_observed_comp_starts_24h\":null,") != std::string::npos);
+    CHECK(mj.find("\"modbus_observed_comp_starts_gaps_session\":null,") != std::string::npos);
+    CHECK(mj.find("\"modbus_observed_comp_starts_gaps_24h\":null,") != std::string::npos);
+    CHECK(mj.find("\"modbus_observed_comp_starts_observed_s_24h\":null,") != std::string::npos);
+    CHECK(mj.find("\"modbus_observed_comp_starts_continuity_ok\":null}") != std::string::npos);
+
+    HeartbeatFields mb_cs_obs                   = mf;
+    mb_cs_obs.modbus_comp_starts.observed       = true;
+    mb_cs_obs.modbus_comp_starts.continuity_ok  = true;
+    mb_cs_obs.modbus_comp_starts.starts_session = 7;
+    mb_cs_obs.modbus_comp_starts.starts_24h     = 5;
+    mb_cs_obs.modbus_comp_starts.gaps_session   = 2;
+    mb_cs_obs.modbus_comp_starts.gaps_24h       = 1;
+    mb_cs_obs.modbus_comp_starts.observed_s_24h = 43200;
+    const std::string mj_obs                    = build_heartbeat_json(mb_cs_obs);
+    CHECK(mj_obs.find("\"modbus_observed_comp_starts_session\":7,") != std::string::npos);
+    CHECK(mj_obs.find("\"modbus_observed_comp_starts_24h\":5,") != std::string::npos);
+    CHECK(mj_obs.find("\"modbus_observed_comp_starts_gaps_session\":2,") != std::string::npos);
+    CHECK(mj_obs.find("\"modbus_observed_comp_starts_gaps_24h\":1,") != std::string::npos);
+    CHECK(mj_obs.find("\"modbus_observed_comp_starts_observed_s_24h\":43200,") !=
+          std::string::npos);
+    CHECK(mj_obs.find("\"modbus_observed_comp_starts_continuity_ok\":1}") != std::string::npos);
+
+    mb_cs_obs.modbus_comp_starts.continuity_ok = false;
+    CHECK(build_heartbeat_json(mb_cs_obs).find(
+              "\"modbus_observed_comp_starts_continuity_ok\":0}") != std::string::npos);
+
+    // Disabled Modbus keeps all observed comp_starts heartbeat fields null even if snapshot is set.
+    mb_cs_obs.modbus_enabled = false;
+    const std::string mj_dis = build_heartbeat_json(mb_cs_obs);
+    CHECK(mj_dis.find("\"modbus_observed_comp_starts_session\":null,") != std::string::npos);
+    CHECK(mj_dis.find("\"modbus_observed_comp_starts_continuity_ok\":null}") != std::string::npos);
 
     HeartbeatFields neg_bus;
     neg_bus.registers              = -1;
@@ -39012,6 +39055,152 @@ static void test_defrost_start_persistence() {
     }
 }
 
+void test_modbus_comp_starts() {
+    using namespace daik::logic;
+    {
+        bool running = true;
+        CHECK(mb_comp_state_from_raw(0, running) && !running);
+        CHECK(mb_comp_state_from_raw(1, running) && running);
+        running = false;
+        CHECK(!mb_comp_state_from_raw(2, running) && !running);
+        CHECK(!mb_comp_state_from_raw(65535, running) && !running);
+        CHECK(!mb_comp_state_from_raw(MB_WAIT, running));
+        CHECK(!mb_comp_state_from_raw(MB_UNAVAILABLE, running));
+        CHECK(!mb_comp_state_from_raw(MB_UNSUPPORTED, running));
+    }
+
+    ModbusCompStartsTracker tr;
+    {
+        const auto s0 = tr.snapshot(0, true, 1, 5);
+        CHECK(!s0.observed && !s0.continuity_ok && s0.starts_session == 0 && s0.starts_24h == 0 &&
+              s0.gaps_session == 0 && s0.gaps_24h == 0 && s0.observed_s_24h == 0 &&
+              s0.cadence_s == 5);
+    }
+
+    // Invalid inputs and pre-observation breaks are ignored.
+    tr.observe_missing(1, 1, 1000);
+    tr.on_link_break(1, 1000);
+    tr.observe_sample(0, 1, true, 1000);
+    tr.observe_sample(1, 0, true, 1000);
+    tr.observe_sample(1, 1, true, -1);
+    CHECK(!tr.snapshot(1000, true, 1, 5).observed);
+
+    // First valid sample with running=true never synthesizes a start.
+    tr.observe_sample(1, 1, true, 10000);
+    {
+        const auto s = tr.snapshot(10000, true, 1, 5);
+        CHECK(s.observed && s.continuity_ok && s.starts_session == 0 && s.starts_24h == 0 &&
+              s.gaps_session == 0 && s.gaps_24h == 0 && s.observed_s_24h == 0);
+    }
+
+    // Backward clock and invalid target/negative time on break/missing are ignored.
+    tr.observe_sample(1, 1, false, 9999);
+    tr.on_link_break(2, 11000);
+    tr.on_link_break(1, -5);
+    tr.observe_missing(2, 1, 11000);
+    tr.observe_missing(1, 1, -5);
+    CHECK(tr.snapshot(10000, true, 1, 5).continuity_ok);
+
+    // 1 -> 0 -> 0 -> 1 -> 1 -> 0 -> 1 at 5s cadence (2 starts, 25s observed).
+    tr.observe_sample(1, 1, false, 15000);
+    tr.observe_sample(1, 1, false, 20000);
+    tr.observe_sample(1, 1, true, 25000);
+    tr.observe_sample(1, 1, true, 30000);
+    tr.observe_sample(1, 1, false, 35000);
+    tr.observe_sample(1, 1, true, 35000); // dt == 0, still counts strict 0 -> 1
+    {
+        const auto s = tr.snapshot(35000, true, 1, 5);
+        CHECK(s.observed && s.continuity_ok && s.starts_session == 2 && s.starts_24h == 2 &&
+              s.gaps_session == 0 && s.gaps_24h == 0 && s.observed_s_24h == 25);
+    }
+
+    // Snapshot continuity_ok boundary checks.
+    CHECK(!tr.snapshot(35000, false, 1, 5).continuity_ok);
+    CHECK(!tr.snapshot(35000, true, 0, 5).continuity_ok);
+    CHECK(!tr.snapshot(35000, true, 2, 5).continuity_ok);
+    CHECK(!tr.snapshot(34999, true, 1, 5).continuity_ok);
+    CHECK(!tr.snapshot(-1, true, 1, 5).continuity_ok);
+    CHECK(tr.snapshot(35000 + MB_COMP_STARTS_MAX_GAP_MS, true, 1, 5).continuity_ok);
+    CHECK(!tr.snapshot(35000 + MB_COMP_STARTS_MAX_GAP_MS + 1, true, 1, 5).continuity_ok);
+
+    // Exact 15s gap boundary is continuous and counts 0 -> 1.
+    tr.observe_sample(1, 1, false, 40000);
+    tr.observe_sample(1, 1, true, 40000 + MB_COMP_STARTS_MAX_GAP_MS);
+    CHECK(tr.snapshot(55000, true, 1, 5).starts_session == 3);
+    CHECK(tr.snapshot(55000, true, 1, 5).gaps_session == 0);
+    CHECK(tr.snapshot(55000, true, 1, 5).observed_s_24h == 45);
+
+    // > 15s gap records exactly 1 gap and never synthesizes a start even on 0 -> 1.
+    tr.observe_sample(1, 1, false, 60000);
+    tr.observe_sample(1, 1, true, 60000 + MB_COMP_STARTS_MAX_GAP_MS + 1);
+    {
+        const auto s = tr.snapshot(75001, true, 1, 5);
+        CHECK(s.starts_session == 3 && s.gaps_session == 1 && s.gaps_24h == 1 &&
+              s.observed_s_24h == 50 && s.continuity_ok);
+    }
+
+    // Link generation change records 1 gap and does not synthesize a start.
+    tr.observe_sample(1, 1, false, 80000); // wait: link_gen 1 != tracked 1? tracked is 1
+    tr.observe_sample(1, 2, true, 85000);
+    CHECK(tr.snapshot(85000, true, 2, 5).starts_session == 3);
+    CHECK(tr.snapshot(85000, true, 2, 5).gaps_session == 2);
+
+    // observe_missing / on_link_break record at most 1 gap per lost continuity interval.
+    tr.observe_sample(1, 2, false, 90000);
+    tr.observe_missing(1, 2, 95000);
+    tr.observe_missing(1, 3, 100000); // already !prev_known -> no second gap
+    tr.on_link_break(1, 105000);      // already !prev_known -> no third gap
+    CHECK(!tr.snapshot(105000, true, 2, 5).continuity_ok);
+    CHECK(tr.snapshot(105000, true, 2, 5).gaps_session == 3);
+    tr.observe_sample(1, 2, true, 110000); // recovery after missing -> no gap, no start
+    CHECK(tr.snapshot(110000, true, 2, 5).starts_session == 3);
+    CHECK(tr.snapshot(110000, true, 2, 5).gaps_session == 3);
+    tr.on_link_break(1, 115000);
+    CHECK(tr.snapshot(115000, true, 2, 5).gaps_session == 4);
+
+    // Cross-hour observed_ms split and 24-hour rolling expiry.
+    tr.reset();
+    tr.observe_sample(1, 1, false, MB_COMP_STARTS_HOUR_MS - 1000);
+    tr.observe_sample(1, 1, true, MB_COMP_STARTS_HOUR_MS - 500);   // +500 ms + start in hour 0
+    tr.observe_sample(1, 1, false, MB_COMP_STARTS_HOUR_MS + 4000); // +500 ms in h0, +4000 ms in h1
+    tr.observe_sample(1, 1, true, MB_COMP_STARTS_HOUR_MS + 9000);  // +5000 ms + start in hour 1
+    {
+        const auto s = tr.snapshot(MB_COMP_STARTS_HOUR_MS + 9000, true, 1, 1);
+        CHECK(s.starts_session == 2 && s.starts_24h == 2 && s.observed_s_24h == 10 &&
+              s.cadence_s == 1);
+    }
+    // Non-mutating snapshot decay at hour 23 keeps hour 0, at hour 24 drops hour 0, at hour 25
+    // drops hour 1 as well.
+    CHECK(tr.snapshot(23 * MB_COMP_STARTS_HOUR_MS, true, 1, 1).starts_24h == 2);
+    CHECK(tr.snapshot(23 * MB_COMP_STARTS_HOUR_MS, true, 1, 1).observed_s_24h == 10);
+    CHECK(tr.snapshot(24 * MB_COMP_STARTS_HOUR_MS, true, 1, 1).starts_24h == 1);
+    CHECK(tr.snapshot(24 * MB_COMP_STARTS_HOUR_MS, true, 1, 1).observed_s_24h == 9);
+    CHECK(tr.snapshot(25 * MB_COMP_STARTS_HOUR_MS, true, 1, 1).starts_24h == 0);
+    CHECK(tr.snapshot(25 * MB_COMP_STARTS_HOUR_MS, true, 1, 1).observed_s_24h == 0);
+    CHECK(tr.snapshot(25 * MB_COMP_STARTS_HOUR_MS, true, 1, 1).starts_session == 2);
+
+    // Mutating advance_hours_ across 1 hour, <24 hours, and >=24 hours.
+    tr.observe_sample(1, 1, false,
+                      24 * MB_COMP_STARTS_HOUR_MS + 1000); // hour 24: h0 expired, h1 kept
+    CHECK(tr.snapshot(24 * MB_COMP_STARTS_HOUR_MS + 1000, true, 1, 5).starts_24h == 1);
+    CHECK(tr.snapshot(24 * MB_COMP_STARTS_HOUR_MS + 1000, true, 1, 5).gaps_24h == 1);
+    tr.observe_sample(1, 1, true, 50 * MB_COMP_STARTS_HOUR_MS); // >= 24h jump zeroes ring
+    {
+        const auto s = tr.snapshot(50 * MB_COMP_STARTS_HOUR_MS, true, 1, 5);
+        CHECK(s.starts_session == 2 && s.starts_24h == 0 && s.gaps_session == 2 &&
+              s.gaps_24h == 1 && s.observed_s_24h == 0);
+    }
+
+    // Target generation change resets session and 24h counters cleanly without synthesizing a
+    // start.
+    tr.observe_sample(2, 1, true, 50 * MB_COMP_STARTS_HOUR_MS + 5000);
+    {
+        const auto s = tr.snapshot(50 * MB_COMP_STARTS_HOUR_MS + 5000, true, 1, 5);
+        CHECK(s.observed && s.continuity_ok && s.starts_session == 0 && s.starts_24h == 0 &&
+              s.gaps_session == 0 && s.gaps_24h == 0 && s.observed_s_24h == 0);
+    }
+}
+
 int main() {
     test_heater_context_cohort();
     test_heater_independent_hour();
@@ -39185,6 +39374,7 @@ int main() {
     test_dhw_loss_v1_migration_and_future_expired();
     test_modbus_heating_persistence();
     test_defrost_start_persistence();
+    test_modbus_comp_starts();
     if (g_failures == 0) {
         std::printf("all logic tests passed\n");
         return 0;

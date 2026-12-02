@@ -653,7 +653,7 @@ for _name, _owner, _root in (
                   _root + ['dhw_trace_retire', 'dhw_trace_' + _leaf])
 
 
-BODIES = {'main/hp_modbus.cpp': {'mb_record_poll_gap': 'a5e1a5d49eafe388351690d41b21bb28544910530a5bdb4c136a248965348b55'},
+BODIES = {'main/hp_modbus.cpp': {'mb_record_poll_gap': '356ffdcf446942a5a23b830ac19ac946a8db122cb755b1e010225b03ae41fcf2'},
  'main/logic/checkup.hpp': {'dhw_loss_step_impl': 'c23b6611a70eaee331094f5d812ee46f726a6a5aa9588400ebc3904cfc893a1c',
                             'dhw_loss_step_traced': 'bdefa9868b8e844422e065772259d85e33cd95cc5cd7bb80e3f9ec7ee305f0a6',
                             'dhw_loss_step': '9ac61287dba7d694e31cf79c265fd78ae127f17f4f50bb14bfec027644629da4',
@@ -759,7 +759,7 @@ BODIES = {'main/hp_modbus.cpp': {'mb_record_poll_gap': 'a5e1a5d49eafe388351690d4
  'main/recovery_button.cpp': {'factory_reset': '2576aecad49c3d9a4515e6e0d8fef1697aebc5675c57a60b9ca4389936072d32',
                               'button_task': 'cbf986209f566a3f6eae80b8be629ef18911f8fa319084dd7959a4e76a7cf460'},
  'main/mqtt_ha.cpp': {'publish_heartbeat': '193884b38de1045f3380f313d487224c6ed28df9095cd516faff71db1c88f920',
-                      'build_heartbeat_payload': 'b82b68b34824b24fb59a5726c36493ef48a78e0df7bbc832f8821e3281066135',
+                      'build_heartbeat_payload': '2cc04c227a3f62ab966ea4be074f51150f4b1e519587d17c2b88f985aa1148ae',
                       'mqtt_task': 'fa6d8afdf50da7cb09c86ef26dff8283f83f14984ef45dcee6a5e16d6dc2469c'},
  'main/hp_poll.cpp': {'checkup_record_poll_gap': '593589633dc62701eedfa43cdd3451f59d7746f58ace155463247212333e041d',
                       'poll_task': 'e4b394c895743b42e63d911cbad3fc3275ba5d4d4561c177cd412e22d0b503e6',
@@ -782,7 +782,7 @@ BODIES = {'main/hp_modbus.cpp': {'mb_record_poll_gap': 'a5e1a5d49eafe388351690d4
  'main/logic/stop_context.hpp': {'stop_context_seal': '9a48078c736ae0ae40ffba75e832a62bb86fa7831b6bbff802145d35adef4cc2',
                                  'stop_context_expire': '0c9ac2546bedbcfbb950421742594ac5b6d4813a27fc6a234fc7c5a547f0312a',
                                  'stop_context_step': '1dcf7320eabb145af25dc8b04e307351d45f9ecfc161fda808227fc1e4a3c044'},
- 'main/logic/heartbeat.hpp': {'build_heartbeat_json': 'b6678bb440cf8dbeb60a18f002734df8200edbad834fe7de2db550394f94403d'},
+ 'main/logic/heartbeat.hpp': {'build_heartbeat_json': 'a6f1584e496182e5eae9eb690d4fcc0deaee063257cdc812675b6922ce6bf094'},
  'main/logic/observation_hourly.hpp': {'observation_index_fence_sequence': '4f73df97dcbbf2ebd978f7fae4d0f173298154c82f0e764a03490a9d4a7eab7c',
                                        'observation_index_add': '1e13972f684d10f4b101d7b9feccd0e2cc845dad4123c0aa7ad0b36322257b0f'}}
 
@@ -793,7 +793,7 @@ HEADERS = {'main/logic/dhw_loss_persist.hpp': '08ade1cef8a1edc6dbef4be40b3f5e19e
  'main/logic/stop_context.hpp': '67728d0cea632b4bbccec96db83af51b5d5079d19391c4144c5cf4cdb1856b5a',
  'main/logic/stop_context_input.hpp': '94b80bcd12a9d290ac4cf4da3515ed39932d721d05c9c47e44508871032ce407',
  'main/logic/observation_hourly.hpp': 'ce0b877a970eb17f1bc71f555de52010e34d1748402c7a093cb9a9b0fd0f100f',
- 'main/logic/heartbeat.hpp': '61e15320f2a2a041bbcd0833ea84b84724b594b23b7bfe98ecd7136c3759135b',
+ 'main/logic/heartbeat.hpp': '380d5c406132c6809ade28541ef187eed390e498d220d75ef436e31410dfff77',
  'main/logic/instrument.hpp': '88f6033a073102cc29094fd46767bff74ee1c5289bf20695af34e7c6687ad7b8',
  'main/stop_observation_store.hpp': 'fbf3232aa5aa6e219464d0cbb0c7d4fba6a9246fcecf79e924298733c3f46af0',
  'main/logic/history_persist.hpp': '20111c3207bf73a1985522b95d6376bd980a5daa30f4558324bb978fd4626233'}

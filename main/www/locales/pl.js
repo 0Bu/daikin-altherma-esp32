@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -946,6 +946,11 @@ I18N.pl = localeValues([
   /* lang.saved */ "Zapisano język",
   /* check.detail.source_stale_modbus */ "Brak świeżego odczytu Modbus; bieżący stan nieznany. Historia zachowana.",
   /* mb.flow_scale_help */ "Niezweryfikowana skala /100 (sonda/profil zastępczy); porównaj L/min z wyświetlaczem. Poza animacją, ΔT, mocą i testem 24 h.",
+  /* mb.comp_starts.title */ "Zaobserwowane uruchomienia sprężarki z Modbus",
+  /* mb.comp_starts.counts */ (s, d) => `${s} sesja · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `${o} obserwacji · ${g} ${plNoun(g, "przerwa", "przerwy", "przerw")} · odczyt co ${c} s (krótsze cykle mogą umknąć; to nie licznik urządzenia)`,
+  /* mb.comp_starts.paused */ "ciągłość wstrzymana",
+  /* mb.comp_starts.waiting */ "Oczekiwanie na ciągłe odczyty z wejścia 31 (to nie licznik urządzenia)",
   /* hist.modbus_flow_unverified */ "Niezweryfikowana skala Modbus /100 (sonda/profil zastępczy); porównaj z jednostką.",
   /* wf.label */ "Współczynnik efektywności",
   /* wf.state.unsupported */ "Brak obsługi",

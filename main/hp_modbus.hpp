@@ -24,6 +24,7 @@
 #include "hp_poll.hpp"      // CachedValue — the shared row shape, so /values needs no second type
 #include "logic/config_model.hpp"
 #include "logic/modbus.hpp"
+#include "logic/modbus_comp_starts.hpp"
 #include "logic/outdoor_evidence.hpp"
 
 namespace daik {
@@ -100,6 +101,10 @@ bool mb_discover_homehub(std::string& found);
 
 // Thread-safe snapshot of the link state.
 ModbusStatus mb_status();
+
+// Standalone observed compressor start snapshot (FC04 Input 31 rising edges). Kept out of
+// ModbusStatus so values/status callers do not widen unrelated snapshot stack frames.
+logic::ModbusCompStartsSnapshot mb_comp_starts_snapshot() noexcept;
 
 // Thread-safe snapshot copy of the HomeHub value cache. Returns the count written. Rows carry the
 // same CachedValue shape as the X10A cache, so /values and the browser need no second row type;

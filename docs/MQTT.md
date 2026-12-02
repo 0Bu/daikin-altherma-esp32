@@ -47,6 +47,16 @@ Eight parallel `modbus_cycling_*` flat integer fields (`modbus_cycling_censored_
 `modbus_cycling_runtime_saturated`) track the independent HomeHub/Altherma 4 Modbus cycling store
 with identical semantics, while `cycling_*` and `stop_context_*` remain X10A-only.
 
+Six nullable flat fields on `<base>/heartbeat`
+(`modbus_observed_comp_starts_session`, `modbus_observed_comp_starts_24h`,
+`modbus_observed_comp_starts_gaps_session`, `modbus_observed_comp_starts_gaps_24h`,
+`modbus_observed_comp_starts_observed_s_24h`, and `0`/`1`
+`modbus_observed_comp_starts_continuity_ok`) publish the counter and continuity fields from
+[`/status.modbus.comp_starts`](API.md#device-links-and-configuration) without requiring Plant
+Diagnostics. They remain `null` when Modbus is disabled or compressor state is unobserved, create no
+HA discovery entities, and stay separate from X10A `cycling_*` and Plant Diagnostics
+`modbus_cycling_*`.
+
 The heartbeat also carries the numeric `hydronic_*` fields from the independent
 [`flow.hydronic` observation](API.md#qualified-water-circuit-observations). Flags use 0/1 and missing
 values remain null. Range fields include `hydronic_spread_mean_k`, `hydronic_flow_min_l_min` and
@@ -230,7 +240,7 @@ with a boot unless stated otherwise.
 | Transport | `net_link` (0 none, 1 WiFi, 2 Ethernet), `eth_present`, `eth_link`. |
 | MQTT / skipped work | `mqtt_connected`, `mqtt_count`, `mqtt_fails`, `mqtt_reconnects`, `mqtt_skipped`, `mqtt_quiesced`, `poll_skipped`. |
 | X10A | `bus_connected`, text `bus_proto`, `bus_registers`, `bus_values`, `bus_last_ok_s`, `bus_rx_received`, `bus_rx_fails`, `bus_crc_err`, `bus_timeout_err`, `bus_tx_reads`, `bus_ou_held_over`. |
-| Modbus (`HomeHub` / `Altherma 4`) | `modbus_enabled`, `modbus_connected`, `modbus_rx`, `modbus_fails`. |
+| Modbus (`HomeHub` / `Altherma 4`) | `modbus_enabled`, `modbus_connected`, `modbus_rx`, `modbus_fails`, `modbus_observed_comp_starts_session`, `modbus_observed_comp_starts_24h`, `modbus_observed_comp_starts_gaps_session`, `modbus_observed_comp_starts_gaps_24h`, `modbus_observed_comp_starts_observed_s_24h`, `modbus_observed_comp_starts_continuity_ok` (the six `modbus_observed_comp_starts_*` fields are `null` when Modbus is disabled or unobserved). |
 | Plant diagnostics | `cycling_*`, `stop_context_*`, `modbus_cycling_*`, `hydronic_*` (always present; unestablished/disabled observation fields are `null`). |
 
 Stack minima are null until sampled; WiFi RSSI/BSSID are null when offline. `max_alloc` is contiguous

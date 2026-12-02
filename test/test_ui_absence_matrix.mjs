@@ -597,6 +597,64 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
   checks++;
 }
 
+// Standalone observed Modbus compressor start counter across presence/absence states and X10A isolation.
+{
+  const base = HEALTHY();
+  base.history.rows = [{ id: "comp_rps", label: "INV frequency (rps)" }];
+  base.history.modbus_rows = [{ id: "compressor_state", label: "Compressor running" }];
+  ui.S.hist = new Map([
+    ["comp_rps", { at: Date.now(), gen: 1, dt: 300, unit: "rps", b0: 10, held: [], v: [0, 200, 300] }],
+    ["modbus:compressor_state", { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 10, held: [], v: [10, 0, 10] }],
+  ]);
+
+  // Continuous observed
+  ui.S.status = {
+    ...base,
+    modbus: {
+      ...base.modbus,
+      comp_starts: {
+        observed: true, continuity_ok: true, session: 2, last_24h: 4,
+        gaps_session: 0, gaps_24h: 0, observed_s_24h: 14400, cadence_s: 15,
+      },
+    },
+  };
+  const mbContinuous = ui.histHtml("compressor_state", "", "Compressor running", "modbus");
+  assert.match(mbContinuous, /vhist-mb-starts/);
+  assert.match(mbContinuous, /2 session · 4 \(24 h\)/);
+  assert.match(mbContinuous, /4 h observed · 0 gaps · 15 s poll/);
+  assert.doesNotMatch(mbContinuous, /continuity paused/);
+
+  // Observed with paused continuity / gap
+  ui.S.status.modbus.comp_starts = {
+    observed: true, continuity_ok: false, session: 1, last_24h: 3,
+    gaps_session: 1, gaps_24h: 2, observed_s_24h: 7200, cadence_s: 15,
+  };
+  const mbPaused = ui.histHtml("compressor_state", "", "Compressor running", "modbus");
+  assert.match(mbPaused, /2 h observed · 2 gaps · 15 s poll/);
+  assert.match(mbPaused, /continuity paused/);
+
+  // Waiting (observed: false)
+  ui.S.status.modbus.comp_starts = {
+    observed: false, continuity_ok: false, session: 0, last_24h: 0,
+    gaps_session: 0, gaps_24h: 0, observed_s_24h: 0, cadence_s: 15,
+  };
+  const mbWaiting = ui.histHtml("compressor_state", "", "Compressor running", "modbus");
+  assert.match(mbWaiting, /vhist-mb-starts/);
+  assert.match(mbWaiting, /Waiting for continuous Input 31 readings/);
+
+  // X10A comp_rps isolation (never shows Modbus starts)
+  const x10aComp = ui.histHtml("comp_rps", "rps", "Compressor");
+  assert.match(x10aComp, /data-hist="comp_rps"/);
+  assert.doesNotMatch(x10aComp, /vhist-mb-starts/);
+
+  // Disabled Modbus (comp_starts omitted) renders nothing
+  const mbDisabled = REMOVE.homehub(JSON.parse(JSON.stringify(base)));
+  ui.S.status = mbDisabled;
+  assert.equal(ui.histHtml("compressor_state", "", "Compressor running", "modbus"), "",
+    "disabled Modbus must render nothing for compressor_state");
+  checks += 5;
+}
+
 console.log(`UI absence matrix: ${SCENARIOS.length} source combinations, ${checks} rules held`);
 
 // Exported so a local visual review can drive the REAL assembled UI from the same fixtures, rather

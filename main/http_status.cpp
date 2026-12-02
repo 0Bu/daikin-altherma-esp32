@@ -1281,6 +1281,20 @@ template <typename JsonOut>
 }
 
 template <typename JsonOut>
+[[gnu::noinline]] static void append_status_modbus_comp_starts(JsonOut& j) {
+    const logic::ModbusCompStartsSnapshot cs = mb_comp_starts_snapshot();
+    append_status_bfield(j, ",\"comp_starts\":{\"observed\":", cs.observed);
+    append_status_k_bool(j, "continuity_ok", cs.continuity_ok);
+    append_status_k_u32(j, "session", cs.starts_session);
+    append_status_k_u32(j, "last_24h", cs.starts_24h);
+    append_status_k_u32(j, "gaps_session", cs.gaps_session);
+    append_status_k_u32(j, "gaps_24h", cs.gaps_24h);
+    append_status_k_u32(j, "observed_s_24h", cs.observed_s_24h);
+    append_status_k_u32(j, "cadence_s", cs.cadence_s);
+    j += "}";
+}
+
+template <typename JsonOut>
 [[gnu::noinline]] static void append_status_modbus_and_history(JsonOut& j, const Config& c,
                                                                bool env_enabled, bool redact) {
     const ModbusStatus mb = mb_status();
@@ -1309,6 +1323,7 @@ template <typename JsonOut>
         if (mb.last_error_register > 0)
             append_status_k_i64(j, "error_register", mb.last_error_register);
     }
+    if (mb.enabled) append_status_modbus_comp_starts(j);
 
     append_status_ufield(j, "},\"history\":{\"epoch\":", history_epoch());
     append_status_k_u32(j, "dt", logic::HISTORY_DT_S);

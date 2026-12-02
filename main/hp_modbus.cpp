@@ -94,6 +94,9 @@ static int64_t s_space_route_ms       = -1;    // guarded by s_mtx; successful i
 static int64_t s_heating_mode_ms      = -1;    // guarded by s_mtx; successful input38 reply time
 static int64_t s_plant_outdoor_ms     = -1;    // guarded by s_mtx; successful input44 reply time
 
+static logic::ModbusCompStartsTracker s_comp_starts;              // guarded by s_mtx
+static bool                           s_comp_starts_fast = false; // guarded by s_mtx
+
 // ── Poll-task-owned socket state (no lock — single owner, exactly like hp_comm.cpp's s_rx/s_tx)
 // ─────
 static int         s_sock = -1; // open socket, or -1
@@ -929,6 +932,37 @@ ModbusStatus mb_status() {
     return s;
 }
 
+logic::ModbusCompStartsSnapshot mb_comp_starts_snapshot() noexcept {
+    if (!s_mtx) return logic::ModbusCompStartsSnapshot{};
+    Lock lk(s_mtx);
+    if (!s_status.enabled) return logic::ModbusCompStartsSnapshot{};
+    const int64_t now_ms = esp_timer_get_time() / 1000;
+    const uint8_t cadence_s =
+        s_comp_starts_fast ? 1 : static_cast<uint8_t>(logic::MB_FULL_CYCLE_TICKS * POLL_INTERVAL_S);
+    return s_comp_starts.snapshot(now_ms, s_status.connected, s_link_generation, cadence_s);
+}
+
+static void commit_comp_starts_locked(uint32_t cycle_target_generation, uint32_t cycle_generation,
+                                      bool final_current_session, bool link_broken,
+                                      bool comp_state_attempted, bool comp_state_valid,
+                                      bool comp_state_running, int64_t comp_state_ms,
+                                      int64_t commit_now_ms, bool diagnostics_enabled) noexcept {
+    if (!mb_target_generation_matches(cycle_target_generation)) return;
+    if (!final_current_session || link_broken) {
+        s_comp_starts.on_link_break(cycle_target_generation, commit_now_ms);
+    } else if (comp_state_attempted) {
+        if (comp_state_valid) {
+            s_comp_starts.observe_sample(cycle_target_generation, cycle_generation,
+                                         comp_state_running,
+                                         comp_state_ms >= 0 ? comp_state_ms : commit_now_ms);
+        } else {
+            s_comp_starts.observe_missing(cycle_target_generation, cycle_generation, commit_now_ms);
+        }
+    }
+    s_comp_starts_fast = diagnostics_enabled && s_status.profile == ModbusProfile::HomeHub &&
+                         s_status.profile_basis == ModbusProfileBasis::Affirmative;
+}
+
 // ── One poll cycle ───────────────────────────────────────────────────────────────────────────────
 // Reads the HomeHub map into this stack's own cache. Structurally the twin of hp_poll's
 // poll_once(): sized reserve up front, everything staged in locals, one non-allocating commit.
@@ -968,6 +1002,11 @@ static void mb_poll_once() {
             target.c_str(), static_cast<uint32_t>(c.mb_port), static_cast<uint32_t>(c.mb_unit_id)));
         checkup_modbus_reset();
     }
+    if (s_have_req && (target != s_req_host || c.mb_port != s_req_port || c.mb_unit_id != s_unit)) {
+        Lock lk(s_mtx);
+        s_comp_starts.reset();
+        s_comp_starts_fast = false;
+    }
     // Capture after the task-owned target correction above. Capturing before it made the first full
     // cycle for every new HomeHub self-reject as stale and left an avoidable full-cadence gap.
     const uint32_t history_generation = history_modbus_generation();
@@ -993,6 +1032,9 @@ static void mb_poll_once() {
         {
             Lock lk(s_mtx);
             s_status.values = 0;
+            if (mb_target_generation_matches(cycle_target_generation)) {
+                s_comp_starts.on_link_break(cycle_target_generation, esp_timer_get_time() / 1000);
+            }
         }
         history_record_modbus(nullptr, 0, history_generation); // advance this identity with a gap
         checkup_record_modbus(nullptr, 0, s_active_profile.load(std::memory_order_acquire),
@@ -1039,8 +1081,12 @@ static void mb_poll_once() {
         int64_t heating_mode_ms     = -1;
         int64_t plant_outdoor_ms    = -1;
     } gates;
-    bool   outdoor_row_answered  = false;
-    double outdoor_temperature_c = 0.0;
+    bool    outdoor_row_answered  = false;
+    double  outdoor_temperature_c = 0.0;
+    bool    comp_state_attempted  = full;
+    bool    comp_state_valid      = false;
+    bool    comp_state_running    = false;
+    int64_t comp_state_ms         = -1;
 
     // Preserve the first failure, but never let a harmless per-register exception hide a timeout:
     // if a later transport/protocol failure actually drops the link, that becomes the displayed
@@ -1079,7 +1125,11 @@ static void mb_poll_once() {
         if (r.space == MbFunc::ReadInput && r.offset == 35) gates.defrost_clear = raw == 0;
         if (r.space == MbFunc::ReadInput && r.offset == 36) gates.hot_start_clear = raw == 0;
         if (r.space == MbFunc::ReadInput && r.offset == 30) gates.pump_running = raw == 1;
-        if (r.space == MbFunc::ReadInput && r.offset == 31) gates.compressor_running = raw == 1;
+        if (r.space == MbFunc::ReadInput && r.offset == 31) {
+            comp_state_valid = logic::mb_comp_state_from_raw(raw, comp_state_running);
+            if (comp_state_valid) comp_state_ms = observed_ms;
+            gates.compressor_running = comp_state_valid && comp_state_running;
+        }
         // Input 44's 40..45 batch is explicitly selected on every fast cycle by modbus_plan.hpp.
         // Decode the exact reply word here; the current-session half of freshness is applied after
         // the sweep, once it is known. It remains context only — selecting the batch is not a gate.
@@ -1135,6 +1185,7 @@ static void mb_poll_once() {
         const bool          heating_observation =
             c.diagnostics_enabled && cur_prof == ModbusProfile::HomeHub &&
             s_probe_tracker.profile_basis == ModbusProfileBasis::Affirmative;
+        comp_state_attempted                = full || heating_observation;
         const bool            use_altherma4 = (cur_prof == ModbusProfile::Altherma4);
         const int             plan_count = use_altherma4 ? MB_PLAN_ALTHERMA4.count : MB_PLAN.count;
         const logic::MbBatch* plan_batches =
@@ -1400,6 +1451,10 @@ static void mb_poll_once() {
             s_space_route_ms   = final_current_session ? gates.space_route_ms : -1;
             s_heating_mode_ms  = final_current_session ? gates.heating_mode_ms : -1;
             s_plant_outdoor_ms = final_current_session ? gates.plant_outdoor_ms : -1;
+            commit_comp_starts_locked(cycle_target_generation, cycle_generation,
+                                      final_current_session, link_broken, comp_state_attempted,
+                                      comp_state_valid, comp_state_running, comp_state_ms,
+                                      esp_timer_get_time() / 1000, c.diagnostics_enabled);
         }
         // The writer itself rechecks target generation under s_mtx, closing the last window between
         // this status commit and a concurrent /set_hp.
@@ -1496,6 +1551,10 @@ static void mb_poll_once() {
         s_space_route_ms       = final_current_session ? gates.space_route_ms : -1;
         s_heating_mode_ms      = final_current_session ? gates.heating_mode_ms : -1;
         s_plant_outdoor_ms     = final_current_session ? gates.plant_outdoor_ms : -1;
+        commit_comp_starts_locked(cycle_target_generation, cycle_generation, final_current_session,
+                                  link_broken, comp_state_attempted, comp_state_valid,
+                                  comp_state_running, comp_state_ms, cache_commit_ms,
+                                  c.diagnostics_enabled);
     }
     s_cycle_tick = profile_promoted ? 0 : s_cycle_tick + 1;
     report_cycle_result(final_current_session);
@@ -1509,6 +1568,9 @@ static void mb_record_poll_gap(uint32_t target_generation, uint32_t consent_epoc
     {
         Lock lk(s_mtx);
         s_poll_observed = false;
+        if (mb_target_generation_matches(target_generation)) {
+            s_comp_starts.on_link_break(target_generation, esp_timer_get_time() / 1000);
+        }
     }
     checkup_record_modbus(nullptr, 0, s_active_profile.load(std::memory_order_acquire),
                           target_generation, consent_epoch, false);
@@ -1720,6 +1782,8 @@ void mb_reconfigure(bool enabled) noexcept {
         s_status.heating_mode_known  = false;
         s_status.heating_mode_active = false;
         s_status.plant_outdoor       = logic::OutdoorEvidence{};
+        s_comp_starts.reset();
+        s_comp_starts_fast = false;
     }
     {
         Lock lk(s_cache_mtx);

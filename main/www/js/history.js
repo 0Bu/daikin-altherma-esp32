@@ -1327,6 +1327,21 @@ function sampleRunAt(values, i, key = (v) => v) {
   while (to + 1 < values.length && key(values[to + 1]) === wanted) to++;
   return [from, to - from + 1];
 }
+function modbusCompStartsHtml() {
+  const mb = S.status?.modbus;
+  const cs = mb?.enabled ? mb.comp_starts : null;
+  if (!cs) return "";
+  const head = `<div class="vhist-mb-starts-head"><span>${esc(t("mb.comp_starts.title"))}</span>`;
+  if (!cs.observed) {
+    return `<div class="vhist-mb-starts">${head}<span class="mono num">—</span></div>` +
+      `<div>${esc(t("mb.comp_starts.waiting"))}</div></div>`;
+  }
+  const counts = t("mb.comp_starts.counts", cs.session ?? 0, cs.last_24h ?? 0);
+  const cov = t("mb.comp_starts.coverage", histDuration(cs.observed_s_24h ?? 0), cs.gaps_24h ?? 0, cs.cadence_s ?? 0) +
+    (cs.continuity_ok ? "" : ` · ${t("mb.comp_starts.paused")}`);
+  return `<div class="vhist-mb-starts">${head}<span class="mono num">${esc(counts)}</span></div>` +
+    `<div>${esc(cov)}</div></div>`;
+}
 function stateHistHtml(id, name, view, wrap, cfg, cycling = null) {
   const n = view.v.length;
   const recordedN = view.recordedN ?? n;
@@ -1419,6 +1434,7 @@ function stateHistHtml(id, name, view, wrap, cfg, cycling = null) {
         `<span class="vhist-cross vhist-live" hidden></span>` +
       `</div>` + (cyc?.step?.y2Axis || "") + axis + histTimesHtml(view, pi, pi >= 0 ? stateSampleFraction(pi, n) : 0) +
     `</div>` + (cyc?.hint || "") + (cyc?.readout || "") +
+    (id === "compressor_state" && !cycling ? modbusCompStartsHtml() : "") +
     histUnavailableHtml(view)
   , "vhist-state");
 }
@@ -1469,11 +1485,11 @@ function dhwAuxPhases(view) {
   });
 }
 
-function histEmptyHtml(cached, wrap) {
+function histEmptyHtml(cached, wrap, extra = "") {
   const status = cached.some(h => h?.err || h?.refreshFailed) ? "hist.err"
     : cached.some(h => !h) ? "hist.loading"
     : cached.some(h => expiredHistSlots(h) > 0) ? "hist.nm" : "hist.none";
-  return wrap(`<div class="vhist-note">${esc(t(status))}</div>`, "vhist-flat");
+  return wrap(`<div class="vhist-note">${esc(t(status))}</div>${extra}`, extra ? "" : "vhist-flat");
 }
 
 function histUnavailableHtml(view) {
@@ -1978,7 +1994,8 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
     offeredE && histCacheKey(id, "env3")].filter(Boolean);
   const wrap = (body, cls) => `<div class="vhist${pressureDiagnosis ? " vhist-pressure-diagnosis" : ""}${cls ? " " + cls : ""}">${body}</div>`;
   const view = historyView(id, source);
-  if (!view?.v.some(v => v != null)) return histEmptyHtml(offered.map(key => S.hist.get(key)), wrap);
+  const mbStarts = id === "compressor_state" && !cycling ? modbusCompStartsHtml() : "";
+  if (!view?.v.some(v => v != null)) return histEmptyHtml(offered.map(key => S.hist.get(key)), wrap, mbStarts);
   const visible = histVisibleSeries(view);
   const chartName = identifySource ? `${name || id} · ${visible.map(s => s.name).join(" / ")}` : name;
 

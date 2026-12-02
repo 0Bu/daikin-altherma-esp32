@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -941,6 +941,11 @@ I18N.sv = localeValues([
   /* lang.saved */ "Språk sparat",
   /* check.detail.source_stale_modbus */ "Inget färskt Modbus-prov; aktuellt tillstånd okänt. Historik behålls.",
   /* mb.flow_scale_help */ "Obekräftad /100-skalning (sökning/reserv); jämför L/min med enheten. Undantagen från flödesanimation, ΔT, effekt och 24h-test.",
+  /* mb.comp_starts.title */ "Observerade Modbus-kompressorstarter",
+  /* mb.comp_starts.counts */ (s, d) => `${s} session · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `${o} observerat · ${g} ${g === 1 ? "mätlucka" : "mätluckor"} · ${c} s poll (kortare körningar kan missas; ej enhetstotal)`,
+  /* mb.comp_starts.paused */ "kontinuitet pausad",
+  /* mb.comp_starts.waiting */ "Väntar på sammanhängande läsningar från ingång 31 (ej enhetstotal)",
   /* hist.modbus_flow_unverified */ "Obekräftad Modbus /100-skalning (väntar/reserv); jämför med enheten.",
   /* wf.label */ "Värmefaktor",
   /* wf.state.unsupported */ "Stöds ej",

@@ -57,7 +57,7 @@ try {
   const binary = compile(sourcePath, "production");
   const baseline = execute(binary, [], 20000);
   assert.equal(baseline.status, 0, `production runtime cases\n${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=38\b/);
+  assert.match(baseline.stdout, /PASS total=39\b/);
   console.log(baseline.stdout.trim());
 
   const injected = mutateOnce(
@@ -227,7 +227,7 @@ try {
       `${mutation.name}: only its specific assertion failure counts`);
     console.log(`negative control ${mutation.name}: rejected by ${mutation.scenario}`);
   }
-  console.log(`production Modbus runtime: 38 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
+  console.log(`production Modbus runtime: 39 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

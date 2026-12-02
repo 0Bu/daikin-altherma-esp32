@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -941,6 +941,11 @@ I18N.fi = localeValues([
   /* lang.saved */ "Kieli tallennettu",
   /* check.detail.source_stale_modbus */ "Ei tuoretta Modbus-näytettä; nykytila tuntematon. Historia säilyy.",
   /* mb.flow_scale_help */ "Vahvistamaton /100-skaalaus (kesken/vara); vertaa L/min näyttöön. Ei animaatioon, ΔT:hen, tehoon tai 24 h testiin.",
+  /* mb.comp_starts.title */ "Havaitut Modbus-kompressorikäynnistykset",
+  /* mb.comp_starts.counts */ (s, d) => `${s} istunto · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `${o} havaittu · ${g} katko${g === 1 ? "" : "a"} · ${c} s kysely (lyhyet käynnit voivat jäädä pois; ei laitteen kokonaismäärä)`,
+  /* mb.comp_starts.paused */ "jatkuvuus keskeytynyt",
+  /* mb.comp_starts.waiting */ "Odotetaan tulon 31 jatkuvia lukemia (ei laitteen kokonaismäärä)",
   /* hist.modbus_flow_unverified */ "Vahvistamaton Modbus /100 -skaalaus (kesken/vara); vertaa näyttöön.",
   /* wf.label */ "Lämpökerroin",
   /* wf.state.unsupported */ "Ei tuettu",

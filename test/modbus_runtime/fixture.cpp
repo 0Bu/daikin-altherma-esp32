@@ -185,6 +185,8 @@ void reset() {
     s_heating_mode_ms      = -1;
     s_space_route_ms       = -1;
     s_plant_outdoor_ms     = -1;
+    s_comp_starts.reset();
+    s_comp_starts_fast = false;
     s_req_host.clear();
     s_req_port   = 0;
     s_unit       = 0;
@@ -1717,6 +1719,110 @@ void task_oom_and_quiesce() {
     ota_task->fn(ota_task->arg);
     REQUIRE(!s_task && sdk::delete_calls == 1);
 }
+void comp_starts_standalone_contract() {
+    reset();
+    adapter::cfg.diagnostics_enabled = false;
+    mb_reconfigure(true);
+    {
+        Peer peer(false, ModbusProfile::HomeHub, {{MbFunc::ReadInput, 31, 0}});
+        // Tick 0 (full, t=1s): initial 0 sets observed without start.
+        mb_poll_once();
+        auto st = mb_status();
+        auto cs = mb_comp_starts_snapshot();
+        REQUIRE(st.enabled && st.connected && cs.observed && cs.continuity_ok &&
+                cs.starts_session == 0 && cs.starts_24h == 0 && cs.gaps_session == 0 &&
+                cs.cadence_s == 5);
+
+        // Fast ticks 1..4 with diagnostics OFF do not poll Input 31 and preserve continuity.
+        peer.set_word(MbFunc::ReadInput, 31, 1);
+        for (int t = 1; t <= 4; ++t) {
+            sdk::clock_us.fetch_add(1000000);
+            mb_poll_once();
+            cs = mb_comp_starts_snapshot();
+            REQUIRE(cs.continuity_ok && cs.starts_session == 0 && cs.gaps_session == 0);
+        }
+
+        // Tick 5 (full, t=6s): reads Input 31 == 1 -> rising edge 0 -> 1 counted.
+        sdk::clock_us.fetch_add(1000000);
+        mb_poll_once();
+        cs = mb_comp_starts_snapshot();
+        REQUIRE(cs.observed && cs.continuity_ok && cs.starts_session == 1 && cs.starts_24h == 1 &&
+                cs.gaps_session == 0 && cs.observed_s_24h == 5 && cs.cadence_s == 5);
+
+        // Next full cycle (tick 10) sees 0, then tick 15 sees 1 -> second start.
+        peer.set_word(MbFunc::ReadInput, 31, 0);
+        for (int t = 6; t <= 10; ++t) {
+            sdk::clock_us.fetch_add(1000000);
+            mb_poll_once();
+        }
+        peer.set_word(MbFunc::ReadInput, 31, 1);
+        for (int t = 11; t <= 15; ++t) {
+            sdk::clock_us.fetch_add(1000000);
+            mb_poll_once();
+        }
+        cs = mb_comp_starts_snapshot();
+        REQUIRE(cs.starts_session == 2 && cs.starts_24h == 2 && cs.gaps_session == 0 &&
+                cs.observed_s_24h == 15);
+
+        // Sentinel 32766 on full cycle creates 1 gap and never synthesizes a start on recovery.
+        peer.set_word(MbFunc::ReadInput, 31, MB_UNAVAILABLE);
+        for (int t = 16; t <= 20; ++t) {
+            sdk::clock_us.fetch_add(1000000);
+            mb_poll_once();
+        }
+        cs = mb_comp_starts_snapshot();
+        REQUIRE(!cs.continuity_ok && cs.gaps_session == 1 && cs.gaps_24h == 1 &&
+                cs.starts_session == 2);
+
+        peer.set_word(MbFunc::ReadInput, 31, 1);
+        for (int t = 21; t <= 25; ++t) {
+            sdk::clock_us.fetch_add(1000000);
+            mb_poll_once();
+        }
+        cs = mb_comp_starts_snapshot();
+        REQUIRE(cs.continuity_ok && cs.gaps_session == 1 && cs.starts_session == 2);
+
+        // Set back to 0 cleanly on tick 30, then break the TCP link.
+        peer.set_word(MbFunc::ReadInput, 31, 0);
+        for (int t = 26; t <= 30; ++t) {
+            sdk::clock_us.fetch_add(1000000);
+            mb_poll_once();
+        }
+        peer.break_link = true;
+        sdk::clock_us.fetch_add(1000000);
+        mb_poll_once();
+        st = mb_status();
+        cs = mb_comp_starts_snapshot();
+        REQUIRE(!st.connected && !cs.continuity_ok && cs.gaps_session == 2 &&
+                cs.starts_session == 2);
+    }
+
+    // Reconnect on a new socket with Input 31 == 1: no start synthesized across the link break.
+    {
+        close_sock();
+        Peer peer2(false, ModbusProfile::HomeHub, {{MbFunc::ReadInput, 31, 1}});
+        sdk::clock_us.fetch_add(1000000);
+        mb_poll_once();
+        const auto st = mb_status();
+        const auto cs = mb_comp_starts_snapshot();
+        REQUIRE(st.connected && cs.continuity_ok && cs.starts_session == 2 && cs.gaps_session == 2);
+    }
+
+    // Reconfigure resets session and 24h counters and avoids start synthesis on the new target.
+    mb_reconfigure(true);
+    {
+        const auto cs_reset = mb_comp_starts_snapshot();
+        REQUIRE(!cs_reset.observed && cs_reset.starts_session == 0 && cs_reset.gaps_session == 0);
+    }
+    {
+        close_sock();
+        Peer peer3(false, ModbusProfile::HomeHub, {{MbFunc::ReadInput, 31, 1}});
+        sdk::clock_us.fetch_add(1000000);
+        mb_poll_once();
+        const auto cs = mb_comp_starts_snapshot();
+        REQUIRE(cs.observed && cs.continuity_ok && cs.starts_session == 0 && cs.gaps_session == 0);
+    }
+}
 } // namespace test
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
@@ -1758,7 +1864,8 @@ int main(int argc, char** argv) {
                     {"gate_age", test::gate_age},
                     {"lifecycle", test::lifecycle},
                     {"retiring_reenable", test::retiring_reenable},
-                    {"task_oom_and_quiesce", test::task_oom_and_quiesce}};
+                    {"task_oom_and_quiesce", test::task_oom_and_quiesce},
+                    {"comp_starts_standalone_contract", test::comp_starts_standalone_contract}};
     std::cout.setf(std::ios::unitbuf);
     int count = 0;
     for (auto& t : tests) {
