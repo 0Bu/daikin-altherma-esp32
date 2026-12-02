@@ -150,8 +150,9 @@ function ring(row, source) {
 function reading(row, tick) {
   const { id, value, kind: _kind, ...metadata } = row;
   const vary = typeof value === "number" && row.unit && !["rps", "pls", "%", "KiB"].includes(row.unit);
+  const next = vary ? Math.round(value * 100 + (tick % 10)) / 100 : value;
   return { ...metadata, concept: row.concept || id,
-    value: String(vary ? value + (tick % 10) / 100 : value), unit: row.unit || "" };
+    value: String(next), unit: row.unit || "" };
 }
 
 export function makeHistoryMotionFixture(originalStatus, lang = "en") {
@@ -246,6 +247,13 @@ export function assertHistoryMotionFixtureInventory() {
   assert.throws(() => checkModbus(modbus.replace("HOMEHUB_HISTORIES[] = {",
     'HOMEHUB_HISTORIES[] = {\n{999, "fixture_added", false, false, HOMEHUB_DECODE_TEMP},')),
   /HomeHub history fixture inventory must match every supported id and offset/);
+  for (const row of [...HISTORY_MOTION_ROWS, ...MODBUS_HISTORY_ROWS]) {
+    if (typeof row.value !== "number") continue;
+    for (let tick = 0; tick < 10; tick++) {
+      assert.match(reading(row, tick).value, /^-?\d+(?:\.\d{1,2})?$/,
+        `fixture reading must stay bounded without float drift: ${row.id} tick=${tick}`);
+    }
+  }
   return { raw: rawIds(raw).length, modbus: modbusIds(modbus).length,
     explicitOmissions: Object.keys(OMITTED_HISTORY_MOTION_ROWS).length };
 }
