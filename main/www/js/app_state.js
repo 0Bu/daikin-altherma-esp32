@@ -38,7 +38,7 @@ const S = {
   flowMinSelection: null,
   dhwCoolSelection: null,
   dhwCoolHidden: false,
-  cyclingBurstSelection: null,
+  cyclingHourSelection: null,
   cyclingBandsHidden: false,
   cyclingExpandedRun: null,
   faultCodes: new Set(),
@@ -137,7 +137,7 @@ function invalidateHistSources() {
   S.histPin.clear();
   S.flowMinSelection = null;
   S.dhwCoolSelection = null;
-  S.cyclingBurstSelection = null;
+  S.cyclingHourSelection = null;
   S.cyclingExpandedRun = null;
   S.faultCodes?.clear();
   S.faultSnapKeys = null;

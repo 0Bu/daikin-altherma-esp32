@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 16f6a02932ae6d4c77977df403c559adf8c6e524137fe1f8840483a9e1ffed8d -->
+<!-- user-docs-contract: f0484080b064ee8154afa911eed24d8b5452104871571d7841dfd5df7f614eda -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -120,26 +120,32 @@ the settling timer, while unseen charging can still affect a later window.
 <!-- user-docs: health_cycling -->
 ### Compressor cycling
 
-**In plain language:** Open **Compressor starts** in **Plant diagnostics · 24 h** for the 24-hour
+**In plain language:** Open **Compressor starts** in **Plant diagnostics · 24 h** for the current
+headline (`≥N starts in the last 24 hours.` for positive counts, or `0 starts in the last 24 hours.`
+when none occurred) and brief state assessment (including a restored-history
+note when starts come from saved flash history before the last restart), followed by the 24-hour
 compressor curve (compressor speed `comp_rps` on X10A, or the compressor on/off `compressor_state`
-timeline on Modbus when available; hidden when **N/A**), the observed start count, completed runs by
-purpose, and average lengths for heating and hot water when available. A purpose change or missing readings can leave a
-run unclear. There is no fixed normal number of starts; with enough data, the check considers
-completed heating runs averaging at least 10 minutes long enough (heating runs only, a project heuristic), and can show
-starts while waiting for more readings.
+timeline on Modbus when available; hidden when **N/A**) with the selectable hourly table below, and
+the **Normal** context (at most two sentences). There is no fixed normal number of starts; with
+enough data, the check considers completed heating runs averaging at least 10 minutes long enough
+(heating runs only, a project heuristic), and can show starts while waiting for more readings.
 
-**Meaning:** Translucent amber bands highlight detected **cycling bursts** — a project grouping of
-two or more consecutive completed space-heating runs shorter than 10 minutes separated by pauses of
-at most 30 minutes without an intervening longer or non-heating run — drawn across the compressor trend. Nothing is
-pre-selected when you open the panel. Use the **Cycling bursts** legend toggle to show or hide the
-markers, and tap a highlighted band to open the burst explanation and compact run table below the
-chart (**Start**, **Duration**, and **Why it stopped** with expandable recorded temperature, target,
-and flow details on X10A when available; **Start**, **Stop**, and **Duration** on Modbus or older
-runs without cause details). Tap the selected band again or tap another spot on the chart to
-dismiss the panel; dragging or tapping outside a band scrubs the five-minute readings normally.
-Hourly run totals and completed-run traces can recover after a restart, while brief notices report
-when detected bursts fall outside the currently visible chart history or when current diagnostic
-inputs are stale.
+**Meaning:** A translucent light-gray cumulative step line plots recorded starts over the 24-hour compressor
+history (leaving unobserved gaps open, with a secondary start scale on the right). Translucent amber
+bands highlight detected **cycling bursts** — a project grouping of two or more consecutive completed
+space-heating runs shorter than 10 minutes separated by pauses of at most 30 minutes without an
+intervening longer or non-heating run. Nothing is pre-selected when you open the panel. Use the
+**Cycling bursts** legend toggle to show or hide burst bands, and tap any of the 24 one-hour columns
+across the chart to open that hour's one-line finding and run table below (**Start**, **Duration**,
+and **Why it stopped** in plain language on X10A when available, where expanding a row follows an open
+vertical timeline rail directly under the run dot through optional **Pause** (up to 2 hours, with its
+exact start time) → **Start** → **Stop** (or **Running** when still active) with recorded
+temperatures and flow; **Start**, **Stop**, and
+**Duration** on Modbus or older runs without cause details). Runs crossing an hour boundary show
+their full start-to-stop span and true total duration. Tap the selected hour again or press Escape
+to dismiss the panel; arrow keys step across the 24 hours. Hourly run totals and completed-run traces can recover
+after a restart, while brief notices report when detected bursts fall outside the currently visible
+chart history or when current diagnostic inputs are stale.
 
 **Important limit:** Because the chart plots five-minute samples while burst bands come from
 second-resolution start/stop event records, brief off-periods inside a five-minute interval can form

@@ -48,6 +48,12 @@ const PLOT = `${HIST_HOST} [data-hist=comp_rps]`;
 const STATE_PLOT = `${HIST_HOST} [data-hist=compressor_state]`;
 const BANDS = `${HIST_HOST} .vhist-cycling-band`;
 const STATE_BANDS = `${HIST_HOST} .vhist-cycling-state-band`;
+const HOURS = `${HIST_HOST} .vhist-cycling-hour-col`;
+const STATE_HOURS = `${HIST_HOST} .vhist-cycling-state-hour`;
+const HINT = `${HIST_HOST} .vhist-cycling-hint`;
+const STEP_LINE = `${HIST_HOST} path.vhist-cycling-step`;
+const Y2_LABELS = `${HIST_HOST} .vhist-y2 .vhist-y-label`;
+const STEPS_LEGEND = `${HIST_HOST} span.vhist-legend-cycling-steps`;
 const LEGEND_SHOW = `${HIST_HOST} button[data-cycling-bands-show]`;
 const READOUT = `${HIST_HOST} .vhist-cycling-readout`;
 const NOW = 172800; // 576 * 300s
@@ -102,7 +108,8 @@ function makeCyclingTraceAndContexts(shift = 0, unixS = UNIX) {
   const endS = 86400;
   const bootS = NOW + shift;
   const b1r1 = 14400 - shift, b1r2 = 14880 - shift, b1r3 = 15360 - shift;
-  const longR = 22400 - shift;
+  const longR = 21000 - shift;
+  const isoR = 35000 - shift;
   const b2r1 = 72000 - shift, b2r2 = 72480 - shift;
   const packed = [
     [1, 1],
@@ -110,6 +117,7 @@ function makeCyclingTraceAndContexts(shift = 0, unixS = UNIX) {
     [b1r2, 5], [b1r2, 3], [b1r2 + 240, 1], [b1r2 + 240, 6],
     [b1r3, 5], [b1r3, 3], [b1r3 + 270, 1], [b1r3 + 270, 6],
     [longR, 5], [longR, 3], [longR + 1200, 1], [longR + 1200, 6],
+    [isoR, 5], [isoR, 3], [isoR + 210, 1], [isoR + 210, 6],
     [b2r1, 5], [b2r1, 3], [b2r1 + 260, 1], [b2r1 + 260, 6],
     [b2r2, 5], [b2r2, 3], [b2r2 + 250, 1], [b2r2 + 250, 6],
   ].map(([at, kind]) => at * 8 + kind);
@@ -131,6 +139,9 @@ function makeCyclingTraceAndContexts(shift = 0, unixS = UNIX) {
       { at: longR, stop: longR + 1200, mode: "space", start_kind: "request_on",
         stop_kind: "normal", start_lwt_c: 29.0, start_target_c: 34.0,
         lwt_c: 34.0, rwt_c: 30.2, target_c: 34.0, flow_l_min: 17.5 },
+      { at: isoR, stop: isoR + 210, mode: "space", start_kind: "target_raised",
+        start_target_prev_c: 33.0, stop_kind: "request_withdrawal", start_lwt_c: 31.0,
+        start_target_c: 35.0, lwt_c: 34.8, rwt_c: 32.2, target_c: 35.0, flow_l_min: 15.8 },
       { at: b2r1, stop: b2r1 + 260, mode: "space", start_kind: "request_on",
         stop_kind: "request_withdrawal", start_lwt_c: 33.0, start_target_c: 35.0,
         lwt_c: 35.2, rwt_c: 33.1, target_c: 35.0, flow_l_min: 16.4 },
@@ -139,6 +150,7 @@ function makeCyclingTraceAndContexts(shift = 0, unixS = UNIX) {
         lwt_c: 35.6, rwt_c: 33.4, target_c: 33.0, target_prev_c: 35.0, flow_l_min: 16.2 },
     ],
     b1Id: `b:${b1r1 + bootS - endS}`,
+    b1r2Id: `b:${b1r2 + bootS - endS}`,
     b2Id: `b:${b2r1 + bootS - endS}`,
   };
 }
@@ -200,10 +212,10 @@ async function assertCyclingAppearance(parent, server, context, b1Id) {
       await page.evaluate(`S.descOpen = new Set(); S.dashboardCard = "diagnosis";
         showStage("dashboard"); renderApp(); true`);
       await tap(page, CYCLING_BTN);
-      await page.waitFor(`S.descOpen.has("model:health_cycling") && !S.histBusy.size && Boolean(document.querySelector(${JSON.stringify(BANDS)}))`);
+      await page.waitFor(`S.descOpen.has("model:health_cycling") && !S.histBusy.size && Boolean(document.querySelector(${JSON.stringify(HOURS)}))`);
       await page.evaluate("pollStop(); pollSchedule = () => {}; true");
       await page.waitFor("!_pollBusy && !S.clickHold");
-      await tap(page, `${BANDS}[data-cycling-band="${b1Id}"]`, { isPlotBand: true });
+      await tap(page, `${HOURS}[data-cycling-hour="19"]`, { isPlotBand: true });
       await page.waitFor(`!document.querySelector(${JSON.stringify(READOUT)})?.hidden`);
       const theme = scheme => page.colorScheme ? page.colorScheme(scheme) : page.send(
         "Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
@@ -260,7 +272,7 @@ export async function assertCyclingChart(page, server, context) {
   })()`);
 
   const histT0 = UNIX - (SAMPLES - 1) * 300;
-  let { timeline, run_contexts, b1Id, b2Id } = makeCyclingTraceAndContexts(0, UNIX);
+  let { timeline, run_contexts, b1Id, b1r2Id, b2Id } = makeCyclingTraceAndContexts(0, UNIX);
   const check = {
     id: "cycling", verdict: "info", evidence: "heuristic",
     starts: 9, mean_run_s: 420, space_runs: 7, space_mean_run_s: 390,
@@ -330,7 +342,8 @@ export async function assertCyclingChart(page, server, context) {
       S.histBusy = new Set(); S.histRequests = new Map(); S.histAwait = new Map();
       S.histIdentity = null; S.histUptime = null; S.descOpen = new Set();
       S.scrub = null; S.clickHold = false; S.insp = null;
-      S.cyclingBurstSelection = null; S.cyclingExpandedRun = null; S.cyclingBandsHidden = false;
+      S.cyclingHourSelection = null; S.cyclingExpandedRun = null;
+      S.cyclingBandsHidden = false;
       S.dashboardCard = "diagnosis";
       showStage("dashboard");
       return true;
@@ -344,115 +357,207 @@ export async function assertCyclingChart(page, server, context) {
     assert.deepEqual(await page.evaluate(`({
       line: Boolean(document.querySelector("#inspHist [data-hist=comp_rps] .vhist-line")),
       bands: document.querySelectorAll("#inspHist .vhist-cycling-band").length,
+      stepLine: document.querySelectorAll("#inspHist path.vhist-cycling-step").length,
+      y2: document.querySelectorAll("#inspHist .vhist-y2").length,
       legendBtn: document.querySelectorAll("#inspHist [data-cycling-bands-show]").length,
+      stepsLegend: document.querySelectorAll("#inspHist .vhist-legend-cycling-steps").length,
       readout: document.querySelectorAll("#inspHist .vhist-cycling-readout").length,
-    })`), { line: true, bands: 0, legendBtn: 0, readout: 0 },
+    })`), { line: true, bands: 0, stepLine: 0, y2: 0, legendBtn: 0, stepsLegend: 0, readout: 0 },
     `${context}: schematic Compressor inspector remains plain comp_rps without cycling overlays`);
     await tap(page, "#inspClose");
     await page.waitFor("!S.insp && !S.clickHold");
 
-    // 2. Open Diagnosis -> Compressor starts: comp_rps curve + full-height bands BEHIND curve, nothing pre-selected.
+    // 2. Open Diagnosis -> Compressor starts: comp_rps curve + overlaid step line + right Y2 axis + 24 hour columns, no vhist-head.
     await tap(page, CYCLING_BTN);
     await page.waitFor(`S.descOpen.has("model:health_cycling") && !S.histBusy.size && Boolean(document.querySelector(${JSON.stringify(PLOT)}))`);
     await settle(page);
-    const initial = await evaluate(page, ({ plotSel, bandsSel, readoutSel, rowSel }) => {
+    const initial = await evaluate(page, ({ plotSel, bandsSel, hoursSel, hintSel, stepSel, y2Sel, stepsLegendSel, readoutSel, rowSel }) => {
       const plot = document.querySelector(plotSel);
       const svg = plot.querySelector("svg");
       const children = [...svg.children].map(el => el.tagName + (el.className?.baseVal ? "." + el.className.baseVal.split(" ")[0] : ""));
       const firstBandIdx = children.findIndex(c => c.includes("vhist-cycling-band"));
       const firstAreaIdx = children.findIndex(c => c.includes("vhist-area"));
+      const lastLineIdx = children.findLastIndex(c => c.includes("vhist-line"));
+      const stepIdx = children.findIndex(c => c.includes("vhist-cycling-step"));
       const bands = [...plot.querySelectorAll(bandsSel)];
+      const hours = [...plot.querySelectorAll(hoursSel)];
+      const hint = document.querySelector(hintSel);
+      const step = svg.querySelector(stepSel);
       const readout = document.querySelector(readoutSel);
-      const gridText = document.querySelector(`${rowSel} .checkup-cycling-grid`).textContent;
-      const burstSummary = document.querySelector(`${rowSel} .checkup-cycling-bursts`)?.textContent;
+      const body = document.querySelector(`${rowSel} .vdesc-body`);
+      const order = Array.from(body.children, node => node.hasAttribute("data-chart") ? "data-chart" : node.className);
       return {
         bands: bands.length,
-        selected: bands.filter(b => b.classList.contains("selected")).length,
+        hours: hours.length,
+        selectedHours: hours.filter(h => h.classList.contains("selected")).length,
+        hasHead: Boolean(document.querySelector(`${rowSel} .vhist-head`)),
+        hintVisible: Boolean(hint && !hint.hidden && hint.textContent.trim().length > 0),
+        stepD: Boolean(step?.getAttribute("d")),
+        y2Ticks: document.querySelectorAll(y2Sel).length,
+        stepsLegend: document.querySelectorAll(stepsLegendSel).length,
+        startDots: document.querySelectorAll("[data-cycling-start]").length,
         readoutHidden: readout?.hidden,
         fullHeight: bands.every(b => Number(b.getAttribute("height")) === 88),
         behindCurve: firstBandIdx >= 0 && firstAreaIdx > firstBandIdx,
+        stepOverCurve: stepIdx > lastLineIdx && lastLineIdx >= 0,
         noClipPath: !svg.querySelector("clipPath"),
-        noPre5Min: !gridText.includes("< 5 min"),
-        burstSummary,
+        noLegacyGridOrExplain: !body.querySelector(".checkup-cycling-grid, .checkup-cycling-explain, .checkup-cycling-bursts"),
+        sections: order,
       };
-    }, { plotSel: PLOT, bandsSel: BANDS, readoutSel: READOUT, rowSel: CYCLING_ROW });
+    }, { plotSel: PLOT, bandsSel: BANDS, hoursSel: HOURS, hintSel: HINT, stepSel: STEP_LINE, y2Sel: Y2_LABELS, stepsLegendSel: STEPS_LEGEND, readoutSel: READOUT, rowSel: CYCLING_ROW });
     assert.equal(initial.bands, 2, `${context}: two cycling burst bands rendered`);
-    assert.equal(initial.selected, 0, `${context}: nothing pre-selected on opening Compressor starts`);
-    assert.equal(initial.readoutHidden, true, `${context}: burst readout hidden on initial open`);
+    assert.equal(initial.hours, 24, `${context}: 24 hourly overlay columns rendered`);
+    assert.equal(initial.selectedHours, 0, `${context}: nothing pre-selected on opening Compressor starts`);
+    assert.equal(initial.hasHead, false, `${context}: .vhist-head omitted in cycling chart`);
+    assert.equal(initial.hintVisible, true, `${context}: subtle hour selection hint shown before first selection`);
+    assert.equal(initial.stepD, true, `${context}: cumulative Starts step line rendered`);
+    assert.ok(initial.y2Ticks > 0, `${context}: right Y2 start-count ticks rendered`);
+    assert.equal(initial.stepsLegend, 1, `${context}: non-interactive Starts legend entry rendered`);
+    assert.equal(initial.startDots, 0, `${context}: no baseline start dots rendered`);
+    assert.equal(initial.readoutHidden, true, `${context}: hourly readout hidden on initial open`);
     assert.equal(initial.fullHeight, true, `${context}: burst bands are full SVG plot height`);
     assert.equal(initial.behindCurve, true, `${context}: burst bands paint behind comp_rps curve`);
+    assert.equal(initial.stepOverCurve, true, `${context}: step line paints above comp_rps curve`);
     assert.equal(initial.noClipPath, true, `${context}: burst bands are not clipped to the curve area`);
-    assert.equal(initial.noPre5Min, true, `${context}: completed-run summary omits < 5 min contradiction`);
-    assert.match(initial.burstSummary, /^2 cycling bursts \(5 short heating runs < 10 min\)\.$/);
+    assert.equal(initial.noLegacyGridOrExplain, true, `${context}: omits legacy completed-runs table and explain block`);
+    assert.deepEqual(initial.sections, [
+      "checkup-diagnosis-brief checkup-cycling-state",
+      "data-chart",
+      "vdesc-p checkup-cycling-normal",
+    ], `${context}: cycling card renders state, chart, and normal block in order`);
 
-    // 3. Tap Burst 1 band -> opens readout + low-flow finding + expandable run table; pin not set.
-    await tap(page, `${BANDS}[data-cycling-band="${b1Id}"]`, { isPlotBand: true });
+    // 3. Tap Burst 1 hour (ageH=19) -> opens readout + low-flow finding + expandable run table; pin not set.
+    await tap(page, `${HOURS}[data-cycling-hour="19"]`, { isPlotBand: true });
     await page.waitFor(`!document.querySelector(${JSON.stringify(READOUT)})?.hidden`);
     await settle(page);
-    const b1Open = await evaluate(page, ({ readoutSel, b1Id }) => {
+    const h19Open = await evaluate(page, ({ readoutSel, hintSel }) => {
       const readout = document.querySelector(readoutSel);
-      const selected = [...document.querySelectorAll(".vhist-cycling-band.selected")];
+      const selected = [...document.querySelectorAll(".vhist-cycling-hour-col.selected")];
       return {
-        selectedIds: selected.map(el => el.dataset.cyclingBand),
+        selectedAges: selected.map(el => el.dataset.cyclingHour),
+        hintHidden: document.querySelector(hintSel)?.hidden,
+        isBurst: readout.classList.contains("is-burst"),
         header: readout.querySelector("strong")?.textContent,
         finding: readout.querySelector(".checkup-period-finding")?.textContent,
         runRows: readout.querySelectorAll("tr[data-run-row]").length,
         subHidden: [...readout.querySelectorAll("tr.checkup-run-sub")].every(tr => tr.hidden),
         pinned: S.histPin.has("comp_rps"),
       };
-    }, { readoutSel: READOUT, b1Id });
-    assert.deepEqual(b1Open.selectedIds, [b1Id]);
-    assert.match(b1Open.header, /3 short heating runs/);
-    assert.match(b1Open.finding, /Short runs, low flow:/);
-    assert.equal(b1Open.runRows, 3, `${context}: Burst 1 renders 3 expandable run rows`);
-    assert.equal(b1Open.subHidden, true, `${context}: run explanations start collapsed`);
-    assert.equal(b1Open.pinned, false, `${context}: band tap does not pin cursor timestamp`);
+    }, { readoutSel: READOUT, hintSel: HINT });
+    assert.deepEqual(h19Open.selectedAges, ["19"]);
+    assert.equal(h19Open.hintHidden, true);
+    assert.equal(h19Open.isBurst, true);
+    assert.match(h19Open.header, /3 starts/);
+    assert.match(h19Open.finding, /Short runs, low flow:/);
+    assert.equal(h19Open.runRows, 3, `${context}: Burst 1 hour renders 3 expandable run rows`);
+    assert.equal(h19Open.subHidden, true, `${context}: run explanations start collapsed`);
+    assert.equal(h19Open.pinned, false, `${context}: hour tap does not pin cursor timestamp`);
 
-    // 4. Expand run row -> survives live 2-second poll without losing band selection or run expansion.
+    // 4. Expand run row -> renders borderless vertical timeline rail (.cycling-rail) and survives live 2-second poll.
     await tap(page, `${READOUT} tr[data-run-row="${b1Id}"]`);
     await page.waitFor(`document.querySelector(${JSON.stringify(READOUT + ' tr[data-run-row="' + b1Id + '"]')})?.getAttribute('aria-expanded') === 'true'`);
     await publish();
-    const afterPoll = await evaluate(page, ({ readoutSel, b1Id }) => ({
-      readoutHidden: document.querySelector(readoutSel)?.hidden,
-      selectedCount: document.querySelectorAll(".vhist-cycling-band.selected").length,
-      expanded: document.querySelector(`${readoutSel} tr[data-run-row="${b1Id}"]`)?.getAttribute("aria-expanded"),
-      subHidden: document.querySelector(`${readoutSel} tr[data-run-sub="${b1Id}"]`)?.hidden,
-    }), { readoutSel: READOUT, b1Id });
-    assert.deepEqual(afterPoll, { readoutHidden: false, selectedCount: 1, expanded: "true", subHidden: false },
-      `${context}: band selection and expanded run row survive live poll`);
+    const afterPoll = await evaluate(page, ({ readoutSel, b1Id }) => {
+      const sub = document.querySelector(`${readoutSel} tr[data-run-sub="${b1Id}"]`);
+      return {
+        readoutHidden: document.querySelector(readoutSel)?.hidden,
+        selectedCount: document.querySelectorAll(".vhist-cycling-hour-col.selected").length,
+        expanded: document.querySelector(`${readoutSel} tr[data-run-row="${b1Id}"]`)?.getAttribute("aria-expanded"),
+        subHidden: sub?.hidden,
+        steps: sub?.querySelectorAll(".cycling-rail .cycling-rail-step").length ?? 0,
+        lines: sub?.querySelectorAll(".cycling-rail .cycling-rail-line").length ?? 0,
+        legacyBoxes: sub?.querySelectorAll(".cycling-phase-box, .cycling-phase-arrow").length ?? 0,
+      };
+    }, { readoutSel: READOUT, b1Id });
+    assert.deepEqual(afterPoll, {
+      readoutHidden: false, selectedCount: 1, expanded: "true", subHidden: false,
+      steps: 2, lines: 1, legacyBoxes: 0,
+    },
+      `${context}: hour selection and expanded timeline rail survive live poll`);
     await captureCyclingEvidence(page, `${context}/x10a-burst-selected`);
 
-    // Toggle run row back via keyboard Space and re-verify Enter.
+    // Expand second run (with prior pause) -> renders Pause -> Start Heating -> Stop Heating rail with Pause exact HH:MM:SS.
+    await tap(page, `${READOUT} tr[data-run-row="${b1r2Id}"]`);
+    await page.waitFor(`document.querySelector(${JSON.stringify(READOUT + ' tr[data-run-row="' + b1r2Id + '"]')})?.getAttribute('aria-expanded') === 'true'`);
+    const rail2 = await evaluate(page, ({ readoutSel, b1r2Id }) => {
+      const sub = document.querySelector(`${readoutSel} tr[data-run-sub="${b1r2Id}"]`);
+      return {
+        heads: [...sub.querySelectorAll(".cycling-rail-head > span:first-child")].map(el => el.textContent),
+        lines: sub.querySelectorAll(".cycling-rail-line").length,
+        pauseTime: sub.querySelector(".cycling-rail-tm")?.textContent?.trim(),
+      };
+    }, { readoutSel: READOUT, b1r2Id });
+    assert.deepEqual(rail2.heads, ["Pause", "Start Heating", "Stop Heating"],
+      `${context}: subsequent burst run renders Pause -> Start Heating -> Stop Heating timeline rail`);
+    assert.equal(rail2.lines, 2);
+    assert.match(rail2.pauseTime, /^\d{2}:\d{2}:\d{2}$/, `${context}: Pause rail step shows HH:MM:SS start time`);
+
+    // Re-expand first run, toggle via keyboard Space and re-verify Enter.
+    await tap(page, `${READOUT} tr[data-run-row="${b1Id}"]`);
     await evaluate(page, sel => document.querySelector(sel).focus(), `${READOUT} tr[data-run-row="${b1Id}"]`);
     await key(page, " ", "Space", 32);
     assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(READOUT + ' tr[data-run-row="' + b1Id + '"]')})?.getAttribute('aria-expanded')`), "false");
     await key(page, "Enter", "Enter", 13);
     assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(READOUT + ' tr[data-run-row="' + b1Id + '"]')})?.getAttribute('aria-expanded')`), "true");
 
-    // 5. Tap outside bands (mid-chart between b1 and b2) -> clears band selection and pins timestamp.
-    await tap(page, PLOT, { xFraction: 0.5 });
+    // 4b. Cross-hour run (ageH=17) shows full start-stop span & total duration; idle hour (ageH=10) shows idle message only.
+    await tap(page, `${HOURS}[data-cycling-hour="17"]`, { isPlotBand: true });
+    await page.waitFor(`document.querySelector(".vhist-cycling-hour-col.selected")?.dataset.cyclingHour === "17"`);
+    await settle(page);
+    const crossHour = await evaluate(page, ({ readoutSel }) => {
+      const r = document.querySelector(readoutSel);
+      return {
+        isBurst: r.classList.contains("is-burst"),
+        header: r.querySelector("strong")?.textContent,
+        finding: r.querySelector(".checkup-period-finding")?.textContent,
+        span: r.querySelector(".checkup-run-span")?.textContent,
+        dur: r.querySelector("tbody tr td:nth-child(2)")?.textContent,
+      };
+    }, { readoutSel: READOUT });
+    assert.equal(crossHour.isBurst, false);
+    assert.match(crossHour.header, /1 active run/);
+    assert.equal(crossHour.finding, "Continuous run across the hour boundary.");
+    assert.match(crossHour.span, /^\d{2}:\d{2}–\d{2}:\d{2}$/, `${context}: cross-hour run prints full real start-stop span`);
+    assert.equal(crossHour.dur, "20 min");
+
+    await tap(page, `${HOURS}[data-cycling-hour="10"]`, { isPlotBand: true });
+    await page.waitFor(`document.querySelector(".vhist-cycling-hour-col.selected")?.dataset.cyclingHour === "10"`);
     await settle(page);
     assert.deepEqual(await evaluate(page, ({ readoutSel }) => ({
-      readoutHidden: document.querySelector(readoutSel)?.hidden,
-      selected: document.querySelectorAll(".vhist-cycling-band.selected").length,
-      pinned: S.histPin.has("comp_rps"),
-    }), { readoutSel: READOUT }), { readoutHidden: true, selected: 0, pinned: true },
-    `${context}: tapping outside burst band clears selection and pins cursor`);
+      finding: document.querySelector(`${readoutSel} .checkup-period-finding`)?.textContent,
+      tables: document.querySelectorAll(`${readoutSel} table`).length,
+    }), { readoutSel: READOUT }), { finding: "Compressor off — no starts in this hour.", tables: 0 },
+    `${context}: idle hour displays empty-hour message without run table`);
 
-    // Clear pin with Escape; tap Burst 2 band, then press Escape -> clears Burst 2 selection.
-    await evaluate(page, sel => document.querySelector(sel).focus(), PLOT);
-    await key(page, "Escape", "Escape", 27);
+    // 5. Re-tap selected hour toggles it off; keyboard arrows step across hours; Escape closes readout cleanly.
+    await tap(page, `${HOURS}[data-cycling-hour="10"]`, { isPlotBand: true });
     await settle(page);
-    await tap(page, `${BANDS}[data-cycling-band="${b2Id}"]`, { isPlotBand: true });
-    await page.waitFor(`!document.querySelector(${JSON.stringify(READOUT)})?.hidden`);
+    assert.deepEqual(await evaluate(page, ({ readoutSel, hintSel }) => ({
+      readoutHidden: document.querySelector(readoutSel)?.hidden,
+      hintHidden: document.querySelector(hintSel)?.hidden,
+      selected: document.querySelectorAll(".vhist-cycling-hour-col.selected").length,
+      pinned: S.histPin.has("comp_rps"),
+    }), { readoutSel: READOUT, hintSel: HINT }), { readoutHidden: true, hintHidden: false, selected: 0, pinned: false },
+    `${context}: tapping selected hour clears selection without pinning`);
+
     await evaluate(page, sel => document.querySelector(sel).focus(), PLOT);
+    await key(page, "ArrowLeft", "ArrowLeft", 37);
+    await settle(page);
+    assert.equal(await page.evaluate(`document.querySelector(".vhist-cycling-hour-col.selected")?.dataset.cyclingHour`), "0",
+      `${context}: ArrowLeft from unselected starts at latest hour (ageH=0)`);
+    await key(page, "ArrowLeft", "ArrowLeft", 37);
+    await settle(page);
+    assert.equal(await page.evaluate(`document.querySelector(".vhist-cycling-hour-col.selected")?.dataset.cyclingHour`), "1");
+    await key(page, "ArrowRight", "ArrowRight", 39);
+    await settle(page);
+    assert.equal(await page.evaluate(`document.querySelector(".vhist-cycling-hour-col.selected")?.dataset.cyclingHour`), "0");
     await key(page, "Escape", "Escape", 27);
     await settle(page);
     assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(READOUT)})?.hidden`), true,
-      `${context}: Escape dismisses active cycling burst selection`);
+      `${context}: Escape dismisses active hourly selection`);
 
-    // Pressing Escape while focus is inside the cycling readout table also closes the burst and moves focus to plot.
-    await tap(page, `${BANDS}[data-cycling-band="${b1Id}"]`, { isPlotBand: true });
+    // Pressing Escape while focus is inside the cycling readout table also closes selection and moves focus to plot.
+    await tap(page, `${HOURS}[data-cycling-hour="19"]`, { isPlotBand: true });
     await page.waitFor(`!document.querySelector(${JSON.stringify(READOUT)})?.hidden`);
     await tap(page, `${READOUT} tr[data-run-row="${b1Id}"]`);
     await evaluate(page, sel => document.querySelector(sel).focus(), `${READOUT} tr[data-run-row="${b1Id}"]`);
@@ -463,18 +568,21 @@ export async function assertCyclingChart(page, server, context) {
       expandedRun: S.cyclingExpandedRun,
       focusedPlot: Boolean(document.activeElement?.matches?.("[data-cycling-scope]")),
     }), { readoutSel: READOUT }), { readoutHidden: true, expandedRun: null, focusedPlot: true },
-    `${context}: Escape from cycling readout dismisses burst and returns focus to plot`);
+    `${context}: Escape from cycling readout dismisses selection and returns focus to plot`);
 
-    // 6. Toggle legend button [data-cycling-bands-show] -> hides bands, re-enables on second click.
-    await tap(page, `${BANDS}[data-cycling-band="${b2Id}"]`, { isPlotBand: true });
+    // 6. Toggle legend button [data-cycling-bands-show] hides bands while preserving selected hour readout & step line.
+    await tap(page, `${HOURS}[data-cycling-hour="3"]`, { isPlotBand: true });
+    await page.waitFor(`document.querySelector(".vhist-cycling-hour-col.selected")?.dataset.cyclingHour === "3"`);
     await tap(page, LEGEND_SHOW);
     await settle(page);
     assert.deepEqual(await page.evaluate(`({
       pressed: document.querySelector(${JSON.stringify(LEGEND_SHOW)})?.getAttribute("aria-pressed"),
       bands: document.querySelectorAll(${JSON.stringify(BANDS)}).length,
-      readout: document.querySelectorAll(${JSON.stringify(READOUT)}).length,
-    })`), { pressed: "false", bands: 0, readout: 0 },
-    `${context}: hiding cycling bands clears bands and readout`);
+      stepLine: document.querySelectorAll(${JSON.stringify(STEP_LINE)}).length,
+      selectedAge: document.querySelector(".vhist-cycling-hour-col.selected")?.dataset.cyclingHour,
+      readoutHidden: document.querySelector(${JSON.stringify(READOUT)})?.hidden,
+    })`), { pressed: "false", bands: 0, stepLine: 1, selectedAge: "3", readoutHidden: false },
+    `${context}: hiding cycling bands keeps step line and selected hourly readout`);
     await tap(page, LEGEND_SHOW);
     await settle(page);
     assert.deepEqual(await page.evaluate(`({
@@ -483,7 +591,7 @@ export async function assertCyclingChart(page, server, context) {
     })`), { pressed: "true", bands: 2 },
     `${context}: showing cycling bands restores bands`);
 
-    // 7. Modbus-only compressor_state state timeline + burst bands + modbus_no_cause 3-column table.
+    // 7. Modbus-only compressor_state state timeline + step lane + 24 hour columns + modbus_no_cause.
     const savedHp = structuredClone(status.hp);
     const savedDiag = structuredClone(status.diagnostics);
     const savedRows = structuredClone(status.history.rows);
@@ -498,7 +606,13 @@ export async function assertCyclingChart(page, server, context) {
     await settle(page);
     assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(STATE_BANDS)}).length`), 2,
       `${context}: Modbus-only compressor_state renders overlaid burst bands`);
-    await tap(page, `${STATE_BANDS}[data-cycling-band="${b2Id}"]`, { isPlotBand: true });
+    assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(STATE_HOURS)}).length`), 24,
+      `${context}: Modbus-only compressor_state renders 24 clickable hour columns`);
+    assert.equal(await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(HIST_HOST + ' .vhist-cycling-step-lane path.vhist-cycling-step')}))`), true,
+      `${context}: Modbus-only compressor_state renders cumulative Starts step lane`);
+    assert.ok(await page.evaluate(`document.querySelectorAll(${JSON.stringify(Y2_LABELS)}).length`) > 0,
+      `${context}: Modbus-only compressor_state renders right Y2 ticks`);
+    await tap(page, `${STATE_HOURS}[data-cycling-hour="3"]`, { isPlotBand: true });
     await page.waitFor(`!document.querySelector(${JSON.stringify(READOUT)})?.hidden`);
     const mbReadout = await evaluate(page, ({ readoutSel }) => {
       const r = document.querySelector(readoutSel);
@@ -510,7 +624,7 @@ export async function assertCyclingChart(page, server, context) {
     }, { readoutSel: READOUT });
     assert.match(mbReadout.finding, /Modbus reports compressor on\/off states only/);
     assert.deepEqual(mbReadout.headers, ["Start", "Stop", "Duration"]);
-    assert.equal(mbReadout.expandRows, 0, `${context}: Modbus-only burst table has no expandable X10A rows`);
+    assert.equal(mbReadout.expandRows, 0, `${context}: Modbus-only hour table has no expandable X10A rows`);
     await captureCyclingEvidence(page, `${context}/modbus-state-burst`);
 
     // Restore X10A mode and check stale notice & unavailable verdict.

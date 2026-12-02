@@ -21,6 +21,7 @@ constexpr int64_t  CYCLING_RUN_POST_REFINE_US      = STOP_CONTEXT_WINDOW_US;
 constexpr int64_t  CYCLING_RUN_DEFROST_TAIL_MAX_US = 30000000LL; // 30 s startup tail cap
 constexpr int64_t  CYCLING_RUN_DEFROST_CLEAR_US = 15000000LL; // 15 s continuous defrost-off confirm
 constexpr uint32_t CYCLING_RUN_TYPICAL_MIN_DUR_S = 600; // >=10 min heating runs for typical flow
+constexpr int32_t  CYCLING_RUN_TARGET_STEP_MIN_TENTHS = 10; // >= 1.0 C target shift within 30 s
 
 enum class CyclingRunMode : uint8_t { Unknown = 0, Space = 1, Dhw = 2, Cooling = 3, Other = 4 };
 
@@ -225,6 +226,7 @@ struct CyclingRunContextTracker {
     int64_t          run_tgt_drop_us           = 0;
     int64_t          run_req_off_us            = 0;
     int64_t          run_low_rps_us            = 0;
+    int64_t          tgt_step_us               = 0;
     uint32_t         source_generation         = 0;
     uint32_t         run_flow_sum              = 0;
     uint16_t         run_flow_cnt              = 0;
@@ -239,6 +241,7 @@ struct CyclingRunContextTracker {
     int16_t          raised_to_t               = 0;
     int16_t          drop_prev_t               = 0;
     int16_t          drop_new_t                = 0;
+    int16_t          tgt_step_base_t           = 0;
     int16_t          last_outdoor_t            = 0;
     uint8_t          last_stop_mode            = 0;
     uint8_t          last_stop_kind            = 0;
@@ -285,6 +288,7 @@ inline void cycling_run_context_init_fields(CyclingRunContextTracker& st) noexce
     st.run_tgt_drop_us    = -1;
     st.run_req_off_us     = -1;
     st.run_low_rps_us     = -1;
+    st.tgt_step_us        = -1;
     st.last_lwt_tenths    = CHECKUP_ABSENT;
     st.last_rwt_tenths    = CHECKUP_ABSENT;
     st.last_tgt_tenths    = CHECKUP_ABSENT;
@@ -292,6 +296,7 @@ inline void cycling_run_context_init_fields(CyclingRunContextTracker& st) noexce
     st.raised_to_t        = CHECKUP_ABSENT;
     st.drop_prev_t        = CHECKUP_ABSENT;
     st.drop_new_t         = CHECKUP_ABSENT;
+    st.tgt_step_base_t    = CHECKUP_ABSENT;
     st.last_outdoor_t     = CHECKUP_ABSENT;
     st.initialized        = true;
 }
@@ -421,19 +426,36 @@ inline void cycling_run_context_step(CyclingRunContextTracker& st, CheckupRunCon
     if (b.target_known && cycling_run_tenths_valid(b.target_tenths)) {
         const bool changed = st.target_us >= 0 && b.target_tenths != st.last_tgt_tenths;
         if (changed) {
-            st.run_low_rps_us = -1;
-            if (b.target_tenths > st.last_tgt_tenths) {
-                st.target_raised_us = now_us;
-                st.raised_prev_t    = st.last_tgt_tenths;
-                st.raised_to_t      = b.target_tenths;
-            } else if (st.run_active || (st.pending_stop_us >= 0 &&
-                                         stop_context_recent(st.pending_stop_us, now_us,
-                                                             CYCLING_RUN_POST_REFINE_US))) {
-                st.run_tgt_drop_us = now_us;
-                st.drop_prev_t     = st.last_tgt_tenths;
-                st.drop_new_t      = b.target_tenths;
+            const bool step_down = b.target_tenths < st.last_tgt_tenths;
+            const bool prev_down =
+                st.tgt_step_base_t != CHECKUP_ABSENT && st.last_tgt_tenths < st.tgt_step_base_t;
+            const bool reversed = st.tgt_step_base_t != CHECKUP_ABSENT &&
+                                  st.last_tgt_tenths != st.tgt_step_base_t &&
+                                  (step_down != prev_down);
+            if (st.tgt_step_us < 0 ||
+                !stop_context_recent(st.tgt_step_us, now_us, STOP_CONTEXT_WINDOW_US) || reversed) {
+                st.tgt_step_base_t = st.last_tgt_tenths;
+                st.tgt_step_us     = now_us;
             }
-            st.target_stable_us = now_us;
+            const int32_t step_delta = static_cast<int32_t>(b.target_tenths) - st.tgt_step_base_t;
+            if (step_delta >= CYCLING_RUN_TARGET_STEP_MIN_TENTHS ||
+                step_delta <= -CYCLING_RUN_TARGET_STEP_MIN_TENTHS) {
+                st.run_low_rps_us = -1;
+                if (step_delta > 0) {
+                    st.target_raised_us = now_us;
+                    st.raised_prev_t    = st.tgt_step_base_t;
+                    st.raised_to_t      = b.target_tenths;
+                } else if (st.run_active || (st.pending_stop_us >= 0 &&
+                                             stop_context_recent(st.pending_stop_us, now_us,
+                                                                 CYCLING_RUN_POST_REFINE_US))) {
+                    st.run_tgt_drop_us = now_us;
+                    st.drop_prev_t     = st.tgt_step_base_t;
+                    st.drop_new_t      = b.target_tenths;
+                }
+                st.target_stable_us = now_us;
+                st.tgt_step_us      = -1;
+                st.tgt_step_base_t  = CHECKUP_ABSENT;
+            }
         } else if (st.target_stable_us < 0) {
             st.target_stable_us = now_us;
         }
@@ -441,6 +463,8 @@ inline void cycling_run_context_step(CyclingRunContextTracker& st, CheckupRunCon
         st.last_tgt_tenths = b.target_tenths;
     } else if (!b.target_known) {
         st.target_stable_us = -1;
+        st.tgt_step_us      = -1;
+        st.tgt_step_base_t  = CHECKUP_ABSENT;
     }
 
     if (b.lwt_known && cycling_run_tenths_valid(b.lwt_tenths)) st.last_lwt_tenths = b.lwt_tenths;

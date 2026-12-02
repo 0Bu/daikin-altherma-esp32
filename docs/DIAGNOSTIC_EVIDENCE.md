@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 8a34564dd36711fb0cdaaf6563549ceec6c8fe01205a4fbb098b4e8afb1f90c5 -->
+<!-- diagnostic-evidence-contract: b6daa1882bdbc81e03f5bc1bcca4dd1e3a53456ca9096819c26520062fa9e5cf -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -586,23 +586,29 @@ pause on the hot-water route. Its timing does not establish a space-heating star
 **Per-run context (`run_contexts`):** [`cycling_run_context.hpp`](../main/logic/cycling_run_context.hpp)
 tracks X10A runs alongside the timed cycling trace. The [API](API.md#history-and-24-hour-checks)
 defines the fields, capacity and measurement fallbacks. The low-speed rule uses `22 rps`, `+2 K`
-leaving-water-minus-target, and `30 s` of target stability. The tracker refines the cause for
-up to `30 s` after the stop or until the next start. An unreadable-RPS interruption of up to
-`15 s` can bridge a run without adding measurements for the gap. A longer gap resets the run tracker.
-A startup tail whose last observed `defrost == On` is within `30 s` of run start can reclassify at
-a heating or DHW sample with `defrost == Off`. This requires at least `15 s` since the first
-`Off` without another sampled `On`. This can promote `DefrostStart` to `DhwStart`,
-`AfterDefrost` after a defrost or Other-mode stop within `10 min`, or `Unknown`. Stop
-precedence orders defrost > DHW transition > target lowered > low speed above target > request withdrawal >
-normal stop. A target change during the run clears provisional above-target evidence. A target
-drop after the stop clears `low_rps_above_target` if it takes over stop attribution.
+leaving-water-minus-target, and `30 s` of target stability. A `TargetChanged` or `TargetRaised`
+event requires a cumulative same-direction leaving-water target shift of at least `1.0 °C`
+(`CYCLING_RUN_TARGET_STEP_MIN_TENTHS = 10`) within the `30 s` window (`STOP_CONTEXT_WINDOW_US`);
+weather-curve micro-ticks smaller than `1.0 °C` accumulate without firing `TargetChanged` /
+`TargetRaised`, resetting `target_stable_us`, or suppressing `low_rps_above_target`. The tracker
+refines the cause for up to `30 s` after the stop or until the next start. An unreadable-RPS
+interruption of up to `15 s` can bridge a run without adding measurements for the gap. A longer
+gap resets the run tracker. A startup tail whose last observed `defrost == On` is within `30 s` of
+run start can reclassify at a heating or DHW sample with `defrost == Off`. This requires at least
+`15 s` since the first `Off` without another sampled `On`. This can promote `DefrostStart` to
+`DhwStart`, `AfterDefrost` after a defrost or Other-mode stop within `10 min`, or `Unknown`. Stop
+precedence orders defrost > DHW transition > target lowered > low speed above target > request
+withdrawal > normal stop. A qualified target change during the run clears provisional above-target
+evidence. A qualified target drop after the stop clears `low_rps_above_target` if it takes over
+stop attribution.
 
 An individual run row shows low flow when `stop_kind` is `low_rps_above_target` and a positive flow
 is `<= 0.65 × flow_typical_l_min`. A zero stop sample cannot satisfy this comparison.
 The dashboard groups at least two consecutive completed space-heating runs shorter than ten
-minutes with pauses of at most thirty minutes into a burst selection. Within a selected burst, the
-low-flow finding requires at least two `low_rps_above_target` stops and at least one run with that
-stop kind whose positive flow satisfies the same comparison.
+minutes with pauses of at most thirty minutes into a burst, and displays runs overlapping any
+selected 1-hour window with their full start-to-stop span. Within a selected burst or hourly burst
+finding, the low-flow finding requires at least two `low_rps_above_target` stops and at least one
+run with that stop kind whose positive flow satisfies the same comparison.
 The summary uses the lowest qualifying flow and its own reference. A finalized run uses its saved
 reference, which can be unavailable. Pausing resets the active tracker and ends pending refinement.
 These summaries cannot establish the physical root cause of a stop, minimum modulation,
