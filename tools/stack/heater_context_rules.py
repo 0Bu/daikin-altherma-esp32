@@ -2,9 +2,9 @@
 """
 FINALIZED = True
 
-FINAL_ELF_SHA256 = '8781eb809dd68cc1354e4c34585fc44b698e84d8266c11aa8bd181dffa99de6d'
+FINAL_ELF_SHA256 = '93f27a7433faabad0fdd2f84e63a2f11996a39f65444355c1c4097adb2eed51e'
 
-FINAL_MAP_SHA256 = '4bba204f438dc90a138e0c2599e9e3fa2e251d40806fdf09594f0bd0fbf42883'
+FINAL_MAP_SHA256 = '86029b7c4a78aa8a0a5830b1b4a2abddbf258e5317c0b51e5dbb62d237edf6e4'
 
 SCHEMA_CHAIN = ('heater_profile_layout',)
 
@@ -46365,7 +46365,7 @@ DISPATCH = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_cohort8I
                                                         'daik::(anonymous '
                                                         'namespace)::retire(daik::logic::heater_cohort::Identity '
                                                         'const&, unsigned char)'],
-                                                       ['call0', '_coredump_iram_end+0x1c689b4'],
+                                                       ['call0', '_coredump_iram_end+0x1c6898c'],
                                                        ['call8', 'daik::(anonymous namespace)::clear_cells()'],
                                                        ['call8', 'daik::(anonymous namespace)::loss()'],
                                                        ['callx8', 'a8'],
@@ -46496,6 +46496,10 @@ DISPATCH = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_cohort8I
                                                                                                         ['callx8',
                                                                                                          'a8'],
                                                                                                         ['call8',
+                                                                                                         'daik::(anonymous '
+                                                                                                         'namespace)::flash_trace_scratch_release(daik::(anonymous '
+                                                                                                         'namespace)::FlashTraceScratchOwner)'],
+                                                                                                        ['call8',
                                                                                                          'daik::checkup_cycling_checkpoint_appended(unsigned '
                                                                                                          'long, '
                                                                                                          'daik::DiagnosticsSource)'],
@@ -46505,6 +46509,10 @@ DISPATCH = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_cohort8I
                                                                                                          'const&)'],
                                                                                                         ['callx8',
                                                                                                          'a8'],
+                                                                                                        ['call8',
+                                                                                                         'daik::(anonymous '
+                                                                                                         'namespace)::flash_trace_scratch_release(daik::(anonymous '
+                                                                                                         'namespace)::FlashTraceScratchOwner)'],
                                                                                                         ['call8',
                                                                                                          'daik::checkup_fault_checkpoint_appended(unsigned '
                                                                                                          'long, '
@@ -46527,6 +46535,10 @@ DISPATCH = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_cohort8I
                                                                                                          'long, '
                                                                                                          'unsigned '
                                                                                                          'long long&)'],
+                                                                                                        ['call8',
+                                                                                                         'daik::(anonymous '
+                                                                                                         'namespace)::flash_trace_scratch_release(daik::(anonymous '
+                                                                                                         'namespace)::FlashTraceScratchOwner)'],
                                                                                                         ['call8',
                                                                                                          'daik::checkup_modbus_heating_checkpoint_appended(unsigned '
                                                                                                          'long)'],
@@ -46554,6 +46566,10 @@ DISPATCH = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_cohort8I
                                                                                                          'long, '
                                                                                                          'unsigned '
                                                                                                          'long long&)'],
+                                                                                                        ['call8',
+                                                                                                         'daik::(anonymous '
+                                                                                                         'namespace)::flash_trace_scratch_release(daik::(anonymous '
+                                                                                                         'namespace)::FlashTraceScratchOwner)'],
                                                                                                         ['call8',
                                                                                                          'daik::checkup_defrost_start_checkpoint_appended(unsigned '
                                                                                                          'long)'],
@@ -47196,8 +47212,9 @@ DISPATCH = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_cohort8I
                                                                                                                                                                          'const&)'],
                                                                                                                                                                         ['callx8',
                                                                                                                                                                          'a8'],
-                                                                                                                                                                        ['callx8',
-                                                                                                                                                                         'a8'],
+                                                                                                                                                                        ['call8',
+                                                                                                                                                                         'daik::logic::CheckupFaultTrace::observe_window(unsigned '
+                                                                                                                                                                         'long)'],
                                                                                                                                                                         ['call8',
                                                                                                                                                                          'daik::(anonymous '
                                                                                                                                                                          'namespace)::commit_and_fold_locked(daik::(anonymous '
@@ -50504,86 +50521,90 @@ CALL_OFFSETS = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_coho
                                                        224,
                                                        225,
                                                        248],
- 'daik::(anonymous namespace)::flash_append_record(daik::(anonymous namespace)::FlashJournalRecord&)': [39,
-                                                                                                        48,
-                                                                                                        52,
-                                                                                                        97,
-                                                                                                        106,
-                                                                                                        112,
-                                                                                                        115,
-                                                                                                        118,
-                                                                                                        120,
+ 'daik::(anonymous namespace)::flash_append_record(daik::(anonymous namespace)::FlashJournalRecord&)': [40,
+                                                                                                        49,
+                                                                                                        53,
+                                                                                                        98,
+                                                                                                        107,
+                                                                                                        113,
+                                                                                                        116,
+                                                                                                        119,
+                                                                                                        121,
                                                                                                         123,
-                                                                                                        137,
-                                                                                                        153,
-                                                                                                        157,
-                                                                                                        159,
-                                                                                                        171,
-                                                                                                        180,
-                                                                                                        186,
-                                                                                                        192,
-                                                                                                        214,
-                                                                                                        217,
+                                                                                                        136,
+                                                                                                        152,
+                                                                                                        156,
+                                                                                                        158,
+                                                                                                        170,
+                                                                                                        179,
+                                                                                                        185,
+                                                                                                        191,
+                                                                                                        213,
+                                                                                                        216,
+                                                                                                        223,
                                                                                                         224,
-                                                                                                        225,
-                                                                                                        233,
-                                                                                                        239,
-                                                                                                        250,
-                                                                                                        257,
-                                                                                                        260,
-                                                                                                        263,
-                                                                                                        271,
-                                                                                                        278,
-                                                                                                        290,
-                                                                                                        302,
-                                                                                                        324,
-                                                                                                        360,
-                                                                                                        366,
-                                                                                                        380,
-                                                                                                        390,
-                                                                                                        396,
-                                                                                                        405,
-                                                                                                        413,
-                                                                                                        419,
-                                                                                                        424,
-                                                                                                        434,
+                                                                                                        232,
+                                                                                                        238,
+                                                                                                        249,
+                                                                                                        256,
+                                                                                                        259,
+                                                                                                        262,
+                                                                                                        270,
+                                                                                                        277,
+                                                                                                        289,
+                                                                                                        300,
+                                                                                                        314,
+                                                                                                        322,
+                                                                                                        351,
+                                                                                                        357,
+                                                                                                        364,
+                                                                                                        368,
+                                                                                                        378,
+                                                                                                        384,
+                                                                                                        393,
+                                                                                                        401,
+                                                                                                        407,
+                                                                                                        412,
+                                                                                                        420,
+                                                                                                        423,
+                                                                                                        430,
                                                                                                         442,
                                                                                                         455,
-                                                                                                        468,
+                                                                                                        465,
+                                                                                                        470,
                                                                                                         478,
-                                                                                                        483,
-                                                                                                        492,
-                                                                                                        496,
-                                                                                                        499,
+                                                                                                        481,
+                                                                                                        484,
+                                                                                                        487,
+                                                                                                        490,
                                                                                                         502,
-                                                                                                        515,
-                                                                                                        528,
-                                                                                                        531,
-                                                                                                        541,
-                                                                                                        570,
+                                                                                                        514,
+                                                                                                        517,
+                                                                                                        527,
+                                                                                                        556,
+                                                                                                        582,
+                                                                                                        588,
+                                                                                                        591,
                                                                                                         596,
-                                                                                                        602,
-                                                                                                        605,
+                                                                                                        601,
+                                                                                                        604,
                                                                                                         610,
-                                                                                                        615,
-                                                                                                        618,
-                                                                                                        624,
-                                                                                                        630,
-                                                                                                        636,
-                                                                                                        642,
+                                                                                                        616,
+                                                                                                        622,
+                                                                                                        628,
+                                                                                                        631,
+                                                                                                        641,
+                                                                                                        643,
                                                                                                         645,
-                                                                                                        655,
-                                                                                                        657,
-                                                                                                        659,
-                                                                                                        662,
-                                                                                                        665,
-                                                                                                        675,
-                                                                                                        698,
-                                                                                                        703,
-                                                                                                        708,
-                                                                                                        721,
-                                                                                                        733,
-                                                                                                        757],
+                                                                                                        648,
+                                                                                                        651,
+                                                                                                        661,
+                                                                                                        684,
+                                                                                                        689,
+                                                                                                        694,
+                                                                                                        707,
+                                                                                                        719,
+                                                                                                        743],
  'daik::(anonymous namespace)::flash_build_next_heater_context(daik::(anonymous namespace)::FlashJournalRecord&)': [5,
                                                                                                                     16,
                                                                                                                     19,
@@ -50707,10 +50728,10 @@ CALL_OFFSETS = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_coho
                                                                                                                                                                         561,
                                                                                                                                                                         587,
                                                                                                                                                                         613,
-                                                                                                                                                                        617,
-                                                                                                                                                                        625,
-                                                                                                                                                                        633,
-                                                                                                                                                                        636],
+                                                                                                                                                                        616,
+                                                                                                                                                                        624,
+                                                                                                                                                                        632,
+                                                                                                                                                                        635],
  'daik::checkup_reset()': [7, 11, 17, 19, 21, 22, 27, 32, 37, 40, 41, 46, 49, 54, 58, 62, 67, 77, 78, 99],
  'daik::checkup_set_diagnostics(bool, unsigned long)': [8,
                                                         37,
@@ -51632,13 +51653,13 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                         'namespace)::has_evidence(daik::logic::heater_context::Counters<unsigned '
                                                         'long, unsigned short> const&)>',
                                                         'callx8 a8']],
- 'daik::(anonymous namespace)::flash_append_record(daik::(anonymous namespace)::FlashJournalRecord&)': [['bne a9, a6, '
+ 'daik::(anonymous namespace)::flash_append_record(daik::(anonymous namespace)::FlashJournalRecord&)': [['bne a9, a4, '
                                                                                                          '1000 '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_append_record(daik::(anonymous '
-                                                                                                         'namespace)::FlashJournalRecord&)+0x253>',
+                                                                                                         'namespace)::FlashJournalRecord&)+0x24d>',
                                                                                                          'mov.n a10, '
-                                                                                                         'a2',
+                                                                                                         'a7',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_is_manifest(daik::logic::HistoryJournalHeader '
@@ -51659,8 +51680,8 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                          'callx8 a8'],
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x314d5843>',
-                                                                                                         'or a10, a7, '
-                                                                                                         'a7',
+                                                                                                         'mov.n a10, '
+                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51670,17 +51691,17 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                          'unsigned '
                                                                                                          'long)>',
                                                                                                          'callx8 a8'],
-                                                                                                        ['l32i a8, a7, '
-                                                                                                         '0x310',
-                                                                                                         's32i a8, a7, '
-                                                                                                         '0x30c',
+                                                                                                        ['l32i a8, a4, '
+                                                                                                         '0x1f0',
+                                                                                                         's32i a8, a4, '
+                                                                                                         '0x1ec',
                                                                                                          'l32r a8, '
                                                                                                          '<esp_timer_get_time>',
                                                                                                          'callx8 a8'],
-                                                                                                        ['l32r a12, '
-                                                                                                         '<UserFrameTotalSize+0x31424c46>',
-                                                                                                         'or a10, a7, '
-                                                                                                         'a7',
+                                                                                                        ['l32r a11, '
+                                                                                                         '<UserFrameTotalSize+0x314d4b46>',
+                                                                                                         'mov.n a10, '
+                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51692,8 +51713,8 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                          'callx8 a8'],
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x32545744>',
-                                                                                                         'or a10, a7, '
-                                                                                                         'a7',
+                                                                                                         'or a10, a2, '
+                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51705,8 +51726,8 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                          'callx8 a8'],
                                                                                                         ['s32i a10, '
                                                                                                          'a1, 116',
-                                                                                                         'or a10, a7, '
-                                                                                                         'a7',
+                                                                                                         'or a10, a2, '
+                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51719,7 +51740,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                         ['s32i a10, '
                                                                                                          'a1, 116',
                                                                                                          'mov.n a10, '
-                                                                                                         'a7',
+                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51732,7 +51753,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x31544c44>',
                                                                                                          'mov.n a10, '
-                                                                                                         'a7',
+                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51745,7 +51766,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x3146474d>',
                                                                                                          'mov.n a10, '
-                                                                                                         'a7',
+                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51757,9 +51778,8 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                          'callx8 a8'],
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x31544c44>',
-                                                                                                         'l32r a10, '
-                                                                                                         '<daik::(anonymous '
-                                                                                                         'namespace)::s_flash_sector>',
+                                                                                                         'or a10, a2, '
+                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51771,8 +51791,8 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                          'callx8 a8'],
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x31534544>',
-                                                                                                         'or a10, a7, '
-                                                                                                         'a7',
+                                                                                                         'or a10, a2, '
+                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51798,7 +51818,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x31534544>',
                                                                                                          'mov.n a10, '
-                                                                                                         'a2',
+                                                                                                         'a7',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51808,13 +51828,13 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                          'unsigned '
                                                                                                          'long)>',
                                                                                                          'callx8 a8'],
-                                                                                                        ['bnez a5, '
+                                                                                                        ['bnez a2, '
                                                                                                          '1000 '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_append_record(daik::(anonymous '
-                                                                                                         'namespace)::FlashJournalRecord&)+0x146>',
+                                                                                                         'namespace)::FlashJournalRecord&)+0x143>',
                                                                                                          'mov.n a10, '
-                                                                                                         'a2',
+                                                                                                         'a7',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_is_manifest(daik::logic::HistoryJournalHeader '
@@ -51823,7 +51843,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x32545744>',
                                                                                                          'mov.n a10, '
-                                                                                                         'a2',
+                                                                                                         'a7',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51836,7 +51856,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x31545744>',
                                                                                                          'mov.n a10, '
-                                                                                                         'a2',
+                                                                                                         'a7',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51849,7 +51869,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x32544c44>',
                                                                                                          'mov.n a10, '
-                                                                                                         'a2',
+                                                                                                         'a7',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51862,7 +51882,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                         ['l32r a11, '
                                                                                                          '<UserFrameTotalSize+0x31544c44>',
                                                                                                          'mov.n a10, '
-                                                                                                         'a2',
+                                                                                                         'a7',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_checkup_schema_matches(daik::logic::HistoryJournalHeader '
@@ -51872,10 +51892,10 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                          'unsigned '
                                                                                                          'long)>',
                                                                                                          'callx8 a8'],
-                                                                                                        ['s8i a9, a8, '
+                                                                                                        ['mov.n a10, '
+                                                                                                         'a7',
+                                                                                                         's8i a9, a8, '
                                                                                                          '0',
-                                                                                                         'mov.n a10, '
-                                                                                                         'a2',
                                                                                                          'l32r a8, '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_is_manifest(daik::logic::HistoryJournalHeader '
@@ -51887,7 +51907,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                          '1000 '
                                                                                                          '<daik::(anonymous '
                                                                                                          'namespace)::flash_append_record(daik::(anonymous '
-                                                                                                         'namespace)::FlashJournalRecord&)+0x7ea>',
+                                                                                                         'namespace)::FlashJournalRecord&)+0x7b6>',
                                                                                                          'l32r a8, '
                                                                                                          '<esp_timer_get_time>',
                                                                                                          'callx8 a8']],
@@ -52345,19 +52365,6 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                                                                          'l32r '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          '<__divdi3>',
-                                                                                                                                                                         'callx8 '
-                                                                                                                                                                         'a8'],
-                                                                                                                                                                        ['mov.n '
-                                                                                                                                                                         'a11, '
-                                                                                                                                                                         'a10',
-                                                                                                                                                                         'l32r '
-                                                                                                                                                                         'a10, '
-                                                                                                                                                                         '<daik::(anonymous '
-                                                                                                                                                                         'namespace)::s_x10a+0x8a8>',
-                                                                                                                                                                         'l32r '
-                                                                                                                                                                         'a8, '
-                                                                                                                                                                         '<daik::logic::CheckupFaultTrace::observe_window(unsigned '
-                                                                                                                                                                         'long)>',
                                                                                                                                                                          'callx8 '
                                                                                                                                                                          'a8']],
  'daik::checkup_reset()': [['movi a6, 0',
@@ -56222,7 +56229,7 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '21156b341c5d4836c8ec826970c5eb7cf7a3c5375
  'main/checkup.hpp': '3cd74b5eb5988eba3cdfd6b634f5dcdb7ad94cbf027941750abe7b339c6e24e5',
  'main/heater_context_store.cpp': '59b90d0608b51e5f505ac50bf83e7408265d7c1b17ff66fd413f6bd96f1c1449',
  'main/heater_context_store.hpp': '7dec3f17fadc3aca2964bff60d201fc9e14412e0b5be34e92f7c67da3b9d62fb',
- 'main/history.cpp': '19176c2fd5e14f0cbed80cbbfad9dabe4919cd0b7d86358e24db74de035c472f',
+ 'main/history.cpp': 'd8866d175687c1738e6de83bfc6762ea848d97ec87c899cc9b286bf6bd0790df',
  'main/history.hpp': 'a6c05a8b70ee1321ea20eff0cfd6b9ce634b8545cd794a2fc5a56286f518c181',
  'main/hp_poll.cpp': '808d21daf039bb55554955d45377e5a0be7509a3a0b08335002e07329103a633',
  'main/http_chunks.hpp': 'a9f2edd8067bf3764eabf6a92558fcdf8114f1d57de79d53b239f88d0eaf3b35',

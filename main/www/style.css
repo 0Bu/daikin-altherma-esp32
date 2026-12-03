@@ -864,19 +864,22 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 .vdesc-p:first-child { margin-top: 0; }
 .vdesc-n { color: var(--fg); font-weight: 600; }
 .checkup-cycling-note { font-size: 12px; color: var(--muted); }
+.checkup-cycling-state { margin-top: 0; }
+.checkup-cycling-normal { margin-top: 13px; }
 .checkup-period-finding { margin: 0 0 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .checkup-period-finding .vdesc-n { color: var(--fg); font-weight: 600; }
 .checkup-run-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .checkup-run-table th, .checkup-run-table td {
   padding: 4px 4px 4px 0; border-top: 1px solid var(--line); text-align: start; vertical-align: top;
 }
-.checkup-run-table.has-cause th:nth-child(1) { width: 20%; }
-.checkup-run-table.has-cause th:nth-child(2) { width: 22%; }
-.checkup-run-table.has-cause th:nth-child(3) { width: 58%; }
+.checkup-run-table.has-cause th:nth-child(1) { width: 28%; }
+.checkup-run-table.has-cause th:nth-child(2) { width: 19%; }
+.checkup-run-table.has-cause th:nth-child(3) { width: 53%; }
 .checkup-run-row[data-run-row] { cursor: pointer; }
 .checkup-run-row:hover .checkup-run-chev { color: var(--brand-strong); }
 .checkup-run-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.checkup-run-start { display: inline-flex; align-items: center; gap: 6px; }
+.checkup-run-start { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.checkup-run-span { overflow-wrap: anywhere; }
 .mode-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; background: var(--muted); }
 .mode-dot.space { background: var(--flow-hot); }
 .mode-dot.dhw { background: var(--brand); }
@@ -884,9 +887,29 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 .checkup-stop-text { min-width: 0; }
 .checkup-run-chev { flex: none; color: var(--muted); font-size: 14px; line-height: 1; transition: transform .15s ease; }
 .checkup-run-row[aria-expanded="true"] .checkup-run-chev { transform: rotate(90deg); color: var(--brand-strong); }
-.checkup-run-sub td { border-top: 0; padding: 2px 0 10px 13px; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.checkup-run-explain { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.48; }
-.checkup-run-explain strong { color: var(--fg); font-weight: 600; }
+.checkup-run-sub td { border-top: 0; padding: 2px 0 11px 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.cycling-rail { display: grid; gap: 0; }
+.cycling-rail-step {
+  display: grid; grid-template-columns: 9px 62px minmax(0, 1fr); gap: 6px; align-items: stretch;
+}
+.cycling-rail-track { display: flex; flex-direction: column; align-items: center; }
+.cycling-rail-node {
+  width: 7px; height: 7px; border-radius: 50%; flex: none; margin-top: 5px;
+  border: 1.5px solid var(--muted); background: var(--brand-tint); box-sizing: border-box;
+}
+.cycling-rail-node.solid { background: var(--fg); border-color: var(--fg); }
+.cycling-rail-line { width: 1px; flex: 1; background: var(--line); margin: 2px 0; min-height: 9px; }
+.cycling-rail-tm { font-size: 11.5px; color: var(--muted); white-space: nowrap; padding-bottom: 7px; }
+.cycling-rail-body { min-width: 0; padding-bottom: 7px; }
+.cycling-rail-step:last-child .cycling-rail-tm,
+.cycling-rail-step:last-child .cycling-rail-body { padding-bottom: 0; }
+.cycling-rail-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px;
+  font-size: 12px; font-weight: 600; color: var(--fg);
+}
+.cycling-rail-dur, .cycling-rail-pm { font-size: 11.5px; color: var(--muted); }
+.cycling-rail-dur { font-weight: 400; white-space: nowrap; }
+.cycling-rail-pm { line-height: 1.4; overflow-wrap: anywhere; margin-top: 1px; }
 
 /* HOW LONG THE ROW HAS READ WHAT IT READS needs no rule of its own. Its state word reuses .vdesc-n
    above — the panel's lead-in-in-stronger-ink token — and everything after it is plain .vdesc-body
@@ -1026,7 +1049,6 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
    inside an 88 px box. */
 .vhist-plot { touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
 .vhist-plot:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 3px; }
-.vhist-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
 /* Crosshair + marker. The vertical line is deliberately quieter than the series (a --muted hairline,
    not a brand colour): it points at the data, it is not data. */
 .vhist-cross { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--muted);
@@ -1105,7 +1127,8 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-thresh { fill: none; stroke-width: 1px; stroke-dasharray: 3 3; pointer-events: none; }
 .vhist-thresh.low { stroke: var(--warn); opacity: .55; }
 .vhist-thresh.crit { stroke: var(--err); opacity: .65; }
-.vhist { --flow-observation: #6841A5; --dhw-cooling: #BE185D; }
+.vhist { --flow-observation: #6841A5; --dhw-cooling: #BE185D;
+  --cycling-steps: color-mix(in srgb, var(--muted) 55%, transparent); }
 @media (prefers-color-scheme: dark) { .vhist { --flow-observation: #B69CF2; --dhw-cooling: #F472B6; } }
 .vhist-flow-band { fill: var(--flow-observation); fill-opacity: .26; pointer-events: none; }
 .vhist-flow-band.selected { fill-opacity: .48; }
@@ -1114,27 +1137,40 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-dhw-band.selected { fill-opacity: .52; }
 .vhist-cycling-band { fill: var(--warn); fill-opacity: .18; stroke: var(--warn);
   stroke-opacity: .42; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
-.vhist-cycling-band.selected { fill-opacity: .34; stroke-opacity: .88; stroke-width: 1.5; }
-.vhist-cycling-state-band { position: absolute; top: 0; bottom: 0; z-index: 2; pointer-events: none;
+.vhist-cycling-hour-grid {
+  fill: none; stroke: color-mix(in srgb, var(--muted) 16%, transparent); stroke-width: 1px;
+  stroke-dasharray: 1 3; pointer-events: none;
+}
+.vhist-cycling-hour-col { fill: transparent; pointer-events: all; cursor: pointer; }
+.vhist-cycling-hour-col:hover { fill: color-mix(in srgb, var(--brand) 7%, transparent); }
+.vhist-cycling-hour-col.selected {
+  fill: color-mix(in srgb, var(--brand) 13%, transparent);
+  stroke: var(--brand); stroke-opacity: .55; stroke-width: 1px;
+}
+.vhist-cycling-state-band, .vhist-cycling-state-hour { position: absolute; top: 0; bottom: 0; box-sizing: border-box; }
+.vhist-cycling-state-band { z-index: 2; pointer-events: none;
   background: color-mix(in srgb, var(--warn) 22%, transparent);
-  border-inline: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); box-sizing: border-box; }
-.vhist-cycling-state-band.selected { background: color-mix(in srgb, var(--warn) 36%, transparent);
-  border-inline-color: var(--warn); }
+  border-inline: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); }
+.vhist-cycling-state-hour { z-index: 3; cursor: pointer; }
+.vhist-cycling-state-hour:hover { background: color-mix(in srgb, var(--brand) 8%, transparent); }
+.vhist-cycling-state-hour.selected {
+  background: color-mix(in srgb, var(--brand) 15%, transparent);
+  border-inline: 1px solid color-mix(in srgb, var(--brand) 60%, transparent);
+}
 .vhist-flow-readout { margin-top: 5px; padding: 6px 8px; border-inline-start: 2px solid var(--flow-observation);
   color: var(--fg); font-size: 12px; line-height: 1.45; }
 .vhist-flow-readout.vhist-dhw-readout { border-inline-start-color: var(--dhw-cooling); }
-.vhist-flow-readout.vhist-cycling-readout { border-inline-start-color: var(--warn); }
+.vhist-flow-readout.vhist-cycling-readout { border-inline-start-color: var(--brand); }
+.vhist-flow-readout.vhist-cycling-readout.is-burst { border-inline-start-color: var(--warn); }
+.vhist-cycling-hint { margin-top: 7px; font-size: 11.5px; color: var(--muted); }
 .vhist-cycling-detail { margin-top: 6px; }
-.vhist-flow-readout strong { display: block; }
+.vhist-flow-readout > strong { display: block; }
 .vhist-thresh-label { position: absolute; right: 4px; transform: translateY(-100%);
   font-size: 9.5px; line-height: 1.1; pointer-events: none; opacity: .78; padding: 0 2px; }
 .vhist-thresh-label.low { color: var(--warn); }
 .vhist-thresh-label.crit { color: var(--err); }
 .vhist-grid { fill: none; stroke: color-mix(in srgb, var(--muted) 26%, transparent); stroke-width: 1px;
   stroke-dasharray: 1 3; pointer-events: none; }
-.vhist-y { grid-area: 1 / 1; position: relative; height: 88px;
-  display: grid; grid-template-rows: 100%; align-items: start; justify-items: end;
-  pointer-events: none; }
 .vhist-y-label { grid-area: 1 / 1; position: relative; transform: translateY(-50%);
   white-space: nowrap; font-size: 11.5px; line-height: 1; color: var(--muted); pointer-events: none; }
 .vhist-y-label.env-temperature { color: var(--flow-hot); }
@@ -1164,10 +1200,34 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
   --vhist-colour: var(--dhw-cooling);
   overflow-wrap: anywhere;
 }
+.vhist-graph.vhist-has-y.vhist-has-y2 { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+.vhist-graph.vhist-has-y2:not(.vhist-has-y) { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 8px; }
+.vhist-y, .vhist-y2 { grid-area: 1 / 1; position: relative; height: 88px;
+  display: grid; grid-template-rows: 100%; align-items: start; justify-items: end;
+  pointer-events: none; }
+.vhist-y2 { grid-area: 1 / 3; justify-items: start; min-width: 16px; }
+.vhist-graph.vhist-has-y2:not(.vhist-has-y) .vhist-y2 { grid-area: 1 / 2; }
+.vhist-state-graph .vhist-y2 { height: 52px; }
+.vhist-y2 .vhist-y-label { font-size: 10.5px; color: var(--muted); }
+.vhist-cycling-step {
+  fill: none; stroke: var(--cycling-steps); stroke-width: 1.35px;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}
+.vhist-cycling-step-lane { height: 52px; pointer-events: none; }
+.vhist-plot svg, .vhist-cycling-step-lane svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .vhist-source.vhist-legend-cycling {
   --vhist-colour: var(--warn);
   overflow-wrap: anywhere;
 }
+.vhist-source.vhist-legend-cycling-steps {
+  --vhist-colour: var(--cycling-steps);
+  color: var(--muted); cursor: default; overflow-wrap: anywhere;
+}
+.vhist-source.vhist-legend-cycling-steps i {
+  border: 0; background: none; width: 16px; height: 10px; border-radius: 0;
+  display: inline-flex; align-items: center; color: color-mix(in srgb, var(--muted) 68%, transparent);
+}
+.vhist-source.vhist-legend-cycling-steps i svg { width: 16px; height: 10px; overflow: visible; }
 .vhist-source.vhist-legend-flow-min i,
 .vhist-source.vhist-legend-dhw-cool i,
 .vhist-source.vhist-legend-cycling i {

@@ -2748,6 +2748,24 @@
       },
       "test_source_sha256": "6fc80ad251651a6df000aa2b51f78123bbc4cf1fcae6f6568332d1eedbec6c77",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the identical measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Ignore <1.0 C weather-curve target micro-ticks within 30 s unless cumulative same-direction change reaches >=1.0 C in main/logic/cycling_run_context.hpp: rises from 403/473 to 420/489 on Clang 17 arm64 and from 439/519 to 462/541 on GCC 13/15.",
+      "sources": {
+        "main/logic/cycling_run_context.hpp": "204bfc722518894dac049cde38a38bfb38b747040131cf1a602f1304ab526ebe"
+      },
+      "test_source_sha256": "a7480541e280bc3fb15df4beb9e2eb08bcff28efc78e89b68995bb425e50ccfa",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2838,8 +2856,8 @@
         "taken": 60
       },
       "main/logic/cycling_run_context.hpp": {
-        "outcomes": 473,
-        "taken": 403
+        "outcomes": 489,
+        "taken": 420
       },
       "main/logic/cycling_run_persist.hpp": {
         "outcomes": 50,
@@ -2899,7 +2917,7 @@
       },
       "main/logic/fault_trace.hpp": {
         "outcomes": 330,
-        "taken": 232
+        "taken": 235
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 34,
@@ -3372,8 +3390,8 @@
         "taken": 72
       },
       "main/logic/cycling_run_context.hpp": {
-        "outcomes": 519,
-        "taken": 439
+        "outcomes": 541,
+        "taken": 462
       },
       "main/logic/cycling_run_persist.hpp": {
         "outcomes": 56,
@@ -3433,7 +3451,7 @@
       },
       "main/logic/fault_trace.hpp": {
         "outcomes": 358,
-        "taken": 248
+        "taken": 251
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -3906,8 +3924,8 @@
         "taken": 72
       },
       "main/logic/cycling_run_context.hpp": {
-        "outcomes": 519,
-        "taken": 439
+        "outcomes": 541,
+        "taken": 462
       },
       "main/logic/cycling_run_persist.hpp": {
         "outcomes": 56,
@@ -3967,7 +3985,7 @@
       },
       "main/logic/fault_trace.hpp": {
         "outcomes": 358,
-        "taken": 248
+        "taken": 251
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -4440,8 +4458,8 @@
         "taken": 72
       },
       "main/logic/cycling_run_context.hpp": {
-        "outcomes": 519,
-        "taken": 439
+        "outcomes": 541,
+        "taken": 462
       },
       "main/logic/cycling_run_persist.hpp": {
         "outcomes": 56,
@@ -4501,7 +4519,7 @@
       },
       "main/logic/fault_trace.hpp": {
         "outcomes": 358,
-        "taken": 248
+        "taken": 251
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,

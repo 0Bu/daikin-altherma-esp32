@@ -2595,14 +2595,18 @@ async function assertPlantDiagnosis(page, context) {
     const cyclingDetail = () => page.evaluate(`(() => {
       const row = document.querySelector("[data-desc='model:health_cycling']").closest(".vitem");
       const body = row.querySelector(".vdesc-body");
+      const state = body.querySelector(".checkup-cycling-state");
+      const normalEl = body.querySelector(".checkup-cycling-normal");
       return {
+        hasLegacyGridOrExplain: !!body.querySelector(".checkup-cycling-grid, .checkup-cycling-explain"),
         total: body.querySelector(".checkup-cycling-total")?.textContent,
         assessment: body.querySelector(".checkup-cycling-assessment")?.textContent,
-        order: Array.from(body.children, node => node.className),
-        normal: body.lastElementChild?.querySelector(".vdesc-n")?.textContent,
-        rows: Array.from(body.querySelectorAll(".checkup-cycling-grid .inspect-row"),
-          run => Array.from(run.children, cell => cell.textContent)),
+        order: Array.from(body.children, node => node.hasAttribute("data-chart") ? "data-chart" : node.className),
+        stateOrder: state ? Array.from(state.children, node => node.className) : [],
+        normalLabel: normalEl?.querySelector(".vdesc-n")?.textContent,
+        normalText: normalEl?.textContent,
         hasLegacyChart: !!body.querySelector(".checkup-cycling-chart, [data-checkup-hours]"),
+        hasChartSlot: !!body.querySelector("[data-chart]"),
         hasTrendPlot: !!body.querySelector("[data-chart] .vhist-plot"),
         oldStopBox: !!body.querySelector(".checkup-stop-box"),
       };
@@ -2610,22 +2614,28 @@ async function assertPlantDiagnosis(page, context) {
     const cycling = await cyclingDetail();
     assert.equal(cycling.hasLegacyChart, false,
       `${context}: legacy hourly cycling chart and slot must be gone`);
-    assert.equal(cycling.total, "≥" + await page.evaluate("t('check.starts', 17)"),
-      `${context}: the total is separate from completed runs`);
+    assert.equal(cycling.hasLegacyGridOrExplain, false,
+      `${context}: completed-runs grid and standalone explain block must be omitted`);
     const cyclingCopy = await page.evaluate(`[
-      [t("mode.heat"), t("check.cycling.runs", 12) + " · " + t("check.cycling.mean", "16 min")],
-      [t("mode.dhw"), t("check.cycling.runs", 2) + " · " + t("check.cycling.mean", "15 min")],
-      [t("check.cycling.unclear"), t("check.cycling.runs", 3)],
-      [t("check.cycling.waiting"), modelDescriptionCopy("health_cycling")?.[0] ??
-        MODEL_DESCRIPTIONS.health_cycling.what, t("check.cycling.unclear_hint")].join(" ")
+      t("check.cycling.total_24h", "≥" + t("check.starts", 17)),
+      t("check.cycling.waiting"),
+      t("normal.label"),
+      modelDescriptionCopy("health_cycling")?.[1] ?? MODEL_DESCRIPTIONS.health_cycling.normal
     ]`);
-    assert.deepEqual(cycling.rows, cyclingCopy.slice(0, 3), `${context}: separate purpose rows`);
-    assert.equal(cycling.assessment, cyclingCopy[3], `${context}: one plain-language assessment`);
-    assert.equal(cycling.order.includes("vdesc-p checkup-cycling-total"), true);
-    assert.equal(cycling.order.includes("vdesc-p checkup-cycling-assessment"), true);
-    assert.ok(cycling.order.indexOf("vdesc-p checkup-cycling-total") < cycling.order.indexOf("vdesc-p checkup-cycling-assessment"),
+    assert.equal(cycling.total, cyclingCopy[0], `${context}: headline shows total starts in 24h`);
+    assert.equal(cycling.assessment, cyclingCopy[1], `${context}: brief assessment without explain preamble`);
+    assert.deepEqual(cycling.order, cycling.hasChartSlot ? [
+      "checkup-diagnosis-brief checkup-cycling-state",
+      "data-chart",
+      "vdesc-p checkup-cycling-normal",
+    ] : [
+      "checkup-diagnosis-brief checkup-cycling-state",
+      "vdesc-p checkup-cycling-normal",
+    ], `${context}: cycling disclosure renders ordered layout`);
+    assert.ok(cycling.stateOrder.indexOf("vdesc-p checkup-cycling-total") < cycling.stateOrder.indexOf("vdesc-p checkup-cycling-assessment"),
       `${context}: cycling summary places total before assessment`);
-    assert.equal(cycling.normal, undefined, `${context}: cycling omits redundant Normal block`);
+    assert.equal(cycling.normalLabel, cyclingCopy[2], `${context}: Normal block renders localized label`);
+    assert.ok(cycling.normalText?.includes(cyclingCopy[3]), `${context}: Normal block renders normal guidance`);
     assert.equal(cycling.oldStopBox, false, `${context}: cycling detail omits the technical stop table`);
     await captureNativeEvidence(page, `${context}/cycling-with-starts`,
       "[data-desc='model:health_cycling']", ".vitem");
@@ -2642,13 +2652,19 @@ async function assertPlantDiagnosis(page, context) {
     const unavailable = await cyclingDetail();
     assert.equal(unavailable.total, await page.evaluate("t('check.status.unavailable')"),
       `${context}: lead with the status when there is no start count`);
-    assert.deepEqual(unavailable.rows, [], `${context}: no invented completed runs`);
+    assert.equal(unavailable.hasLegacyGridOrExplain, false, `${context}: no invented completed runs or explain block`);
     assert.equal(unavailable.assessment,
-      await page.evaluate(`t("check.cycling.unavailable") + " " +
-        (modelDescriptionCopy("health_cycling")?.[0] ?? MODEL_DESCRIPTIONS.health_cycling.what)`),
-      `${context}: unavailable evidence has its own short assessment`);
+      await page.evaluate(`t("check.cycling.unavailable")`),
+      `${context}: state unavailable concisely without redundant copy`);
+    assert.equal(unavailable.normalLabel, cyclingCopy[2], `${context}: unavailable keeps Normal label`);
+    assert.equal(unavailable.hasChartSlot, false,
+      `${context}: unavailable cycling check omits chart slot`);
     assert.equal(unavailable.hasTrendPlot, false,
       `${context}: unavailable cycling check omits chart`);
+    assert.deepEqual(unavailable.order, [
+      "checkup-diagnosis-brief checkup-cycling-state",
+      "vdesc-p checkup-cycling-normal",
+    ], `${context}: unavailable cycling disclosure keeps ordered layout without chart`);
     assert.equal(unavailable.oldStopBox, false);
     const diagnosisBadge = () => page.evaluate(`document.querySelector("[data-desc='model:health_fault']")
       .closest('.card').querySelector('.section-badge')`);

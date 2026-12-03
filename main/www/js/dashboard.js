@@ -1073,8 +1073,14 @@ function extractCyclingRuns(trace, checkObj) {
     return `s:${at}`;
   };
   const modes = ["", "", "other", "space", "dhw"];
-  const runs = [];
-  let run = null, gapRun = null, gapAt = -1, prior = -1, kind = 0;
+  const runs = [], readable = [];
+  let run = null, gapRun = null, gapAt = -1, prior = -1, kind = 0, cursor = start;
+  const cover = (from, until, state) => {
+    if (until <= from || state === 0) return;
+    const prev = readable.at(-1);
+    if (prev?.[1] === from) prev[1] = until;
+    else readable.push([from, until]);
+  };
   for (const record of records) {
     if (!Number.isSafeInteger(record) || record < 0 || record > 0xffffffff) return null;
     const at = record >>> 3, next = record & 7;
@@ -1097,7 +1103,6 @@ function extractCyclingRuns(trace, checkObj) {
       run = null;
       continue;
     }
-    kind = next;
     // A later stop cannot establish that the same run continued through a gap, except brief <=15s intra-boot poll blips.
     if (next === 0) {
       if (run) { gapRun = run; gapAt = at; run = null; }
@@ -1115,7 +1120,12 @@ function extractCyclingRuns(trace, checkObj) {
         else if (run.mode !== mode) run.mode = "other";
       }
     }
+    if (at > cursor) cover(cursor, at, kind);
+    cursor = Math.max(at, start);
+    kind = next;
   }
+  const last = Math.max(start, observedEnd);
+  cover(cursor, last, kind);
   if (run && trace.live !== false && end - observedEnd <= 15) run.latest = observedEnd;
   const ctxByStart = new Map();
   if (Array.isArray(checkObj?.run_contexts)) {
@@ -1133,10 +1143,10 @@ function extractCyclingRuns(trace, checkObj) {
   }
   const prevRunByStart = new Map();
   for (let i = 1; i < runs.length; ++i) prevRunByStart.set(runs[i].start, runs[i - 1]);
-  return { runs, prevRunByStart, bootStart, end, unix };
+  return { runs, readable, prevRunByStart, bootStart, end, unix };
 }
 
-function extractCyclingBursts(extracted, source = "x10a") {
+function extractCyclingBursts(extracted) {
   if (!extracted) return [];
   const wall = extracted.unix != null ? sec => (extracted.unix + sec - extracted.end) * 1000 : null;
   const bursts = [];
@@ -1151,7 +1161,6 @@ function extractCyclingBursts(extracted, source = "x10a") {
         unixFrom: wall ? Math.floor(wall(first.start) / 1000) : null,
         unixTo: wall ? Math.floor(wall(last.stop) / 1000) : null,
         runs: current,
-        hasContext: source !== "modbus" && current.some(r => !!r.ctx),
       });
     }
     current = null;
@@ -1216,7 +1225,7 @@ function checkupCyclingReport(checkOverride = null, reportOverride = null, allow
   if (!c) return null;
   const source = health?.source || S.status?.diagnostics?.effective_source || "x10a";
   const scope = JSON.stringify([S.status?.boot_id ?? null, S.status?.history?.epoch ?? null,
-    source, c.hours_epoch ?? null, "bursts"]);
+    source, c.hours_epoch ?? null, "hours"]);
   const resolved = c.verdict === "unavailable" ? null : resolveCyclingTrace(c, scope, allowCache);
   const trace = resolved?.trace || null;
   const merged = resolved?.mergedCheck || c;
@@ -1229,18 +1238,24 @@ function checkupCyclingReport(checkOverride = null, reportOverride = null, allow
       flow_typical_l_min: c.flow_typical_l_min,
     };
   }
-  const bursts = extractCyclingBursts(extracted, source);
+  const bursts = extractCyclingBursts(extracted);
   const shortRunCount = bursts.reduce((sum, b) => sum + b.runs.length, 0);
   const stale = health?.source_fresh === false || c.reason === "source_stale" ||
     (trace ? trace.live === false : false);
   const wall = extracted && extracted.unix != null
     ? sec => (extracted.unix + sec - extracted.end) * 1000 : null;
+  const runs = (extracted?.runs || []).map((r) => ({
+    ...r,
+    resolvedMode: r.ctx?.mode || r.mode || "other",
+  }));
   return {
     check: c,
     source,
     scope,
     trace,
     extracted,
+    runs,
+    readable: extracted?.readable || [],
     bursts,
     shortRunCount,
     stale,
@@ -1255,18 +1270,6 @@ function checkupCyclingReport(checkOverride = null, reportOverride = null, allow
 function checkupCyclingDetailHtml(c, report) {
   const starts = checkupMetricValue(c);
   const count = n => Number.isInteger(n) && n >= 0;
-  const runs = [
-    ["mode.heat", c.space_runs, c.space_mean_run_s],
-    ["mode.dhw", c.dhw_runs, c.dhw_mean_run_s],
-    ["mode.cool", c.cooling_runs > 0 ? c.cooling_runs : null, null],
-    ["check.cycling.unclear", c.censored_runs > 0 ? c.censored_runs : null, null],
-  ];
-  const rows = c.verdict === "unavailable" ? "" : runs.filter(([, n]) => count(n))
-    .map(([label, n, mean]) => {
-      const value = t("check.cycling.runs", n) + (n > 0 && Number.isFinite(mean) && mean >= 0
-        ? ` · ${t("check.cycling.mean", checkupDuration(mean))}` : "");
-      return `<div class="inspect-row"><span>${esc(t(label))}</span><span>${esc(value)}</span></div>`;
-    }).join("");
   let assessment = "waiting";
   if (c.verdict === "unavailable") assessment = "unavailable";
   else if (c.evidence === "heuristic" && c.verdict === "info") assessment = "short";
@@ -1276,23 +1279,19 @@ function checkupCyclingDetailHtml(c, report) {
   else if (c.reason === "heating_runs_insufficient" && starts) assessment = "few";
 
   const description = MODEL_DESCRIPTIONS.health_cycling;
-  const [what] = modelDescriptionCopy("health_cycling") || [description.what];
+  const copy = modelDescriptionCopy("health_cycling");
+  const base = LANG === "de" && description.de ? description.de : description;
+  const normal = copy ? copy[1] : base.normal;
   const saved = Array.isArray(c.hours) ? c.hours.reduce((sum, h) => sum +
     (h?.restored && !h.expired && count(h.starts) ? h.starts : 0), 0) : 0;
   const detail = [t(`check.cycling.${assessment}`)];
   if (starts && saved > 0 && saved <= c.starts)
     detail.push(t("check.cycling.saved_starts", t("check.starts", saved)));
-  else {
-    detail.push(what);
-    if (rows && c.censored_runs > 0) detail.push(t("check.cycling.unclear_hint"));
-  }
 
   const allowCache = c === S.status?.health?.checks?.find(x => x?.id === "cycling");
   const cycling = c.verdict === "unavailable" ? null : checkupCyclingReport(c, report, allowCache);
-  if (!cycling || !cycling.bursts.length ||
-      (S.cyclingBurstSelection && (S.cyclingBurstSelection.scope !== cycling.scope ||
-        !cycling.bursts.some(b => b.id === S.cyclingBurstSelection.id)))) {
-    S.cyclingBurstSelection = null;
+  if (!cycling || (S.cyclingHourSelection && S.cyclingHourSelection.scope !== cycling.scope)) {
+    S.cyclingHourSelection = null;
     S.cyclingExpandedRun = null;
   }
   const histId = cycling?.source === "modbus" ? "compressor_state" : "comp_rps";
@@ -1305,22 +1304,23 @@ function checkupCyclingDetailHtml(c, report) {
   const hasBands = cycling && view && typeof cyclingBurstBands === "function"
     ? cyclingBurstBands(view, cycling, { isState: histId === "compressor_state" }).length > 0
     : false;
-  let burstHtml = "";
+  let noteHtml = "";
   if (cycling?.bursts?.length > 0) {
-    burstHtml += `<div class="vdesc-p checkup-cycling-bursts">${esc(t("check.cycling.summary_bursts",
-      cycling.bursts.length, cycling.shortRunCount))}</div>`;
     if ((view || !offered) && !hasBands) {
-      burstHtml += `<div class="vdesc-p checkup-cycling-note">${esc(t("check.cycling.locations_missing"))}</div>`;
+      noteHtml = `<div class="vdesc-p checkup-cycling-note">${esc(t("check.cycling.locations_missing"))}</div>`;
     } else if (cycling.stale && hasBands) {
-      burstHtml += `<div class="vdesc-p checkup-cycling-note">${esc(t("check.cycling.stale_bands"))}</div>`;
+      noteHtml = `<div class="vdesc-p checkup-cycling-note">${esc(t("check.cycling.stale_bands"))}</div>`;
     }
   }
 
-  return `<div class="vdesc-p checkup-cycling-total"><span class="vdesc-n">${esc(starts || checkupStatusText(c))}</span></div>` +
-    `<div class="vdesc-p checkup-cycling-assessment">${esc(detail.join(" "))}</div>` +
-    (rows ? `<div class="vdesc-p">${esc(t("check.cycling.completed"))}</div>` +
-      `<div class="inspect-rows checkup-cycling-grid">${rows}</div>` : "") +
-    burstHtml;
+  const headline = starts ? t("check.cycling.total_24h", starts) : checkupStatusText(c);
+  return `<div class="checkup-diagnosis-brief checkup-cycling-state">` +
+      `<div class="vdesc-p checkup-cycling-total"><span class="vdesc-n">${esc(headline)}</span></div>` +
+      `<div class="vdesc-p checkup-cycling-assessment">${esc(detail.join(" "))}</div>` +
+      noteHtml +
+    `</div>` +
+    `<!--desc-chart-->` +
+    `<div class="vdesc-p checkup-cycling-normal"><span class="vdesc-n">${esc(t("normal.label"))}</span> ${esc(normal)}</div>`;
 }
 
 function checkupCyclingDuration(s) {
@@ -1333,23 +1333,69 @@ function cyclingRelTime(sec, endS) {
   return ageH < 0.05 ? t("hist.now") : t("hist.rel", histFmt1(ageH));
 }
 
-function cyclingBurstHeaderText(time, burst, report) {
-  let span;
-  if (burst.unixFrom != null && burst.unixTo != null) {
-    span = flowMinimumTime(time, burst.unixFrom, burst.unixTo);
-  } else {
-    const endS = report?.trace?.window_end_s ?? burst.stop;
-    span = `${cyclingRelTime(burst.start, endS)} – ${cyclingRelTime(burst.stop, endS)}`;
+function cyclingHourSummary(slot, report) {
+  const runs = (report?.runs || []).filter((r) => {
+    const end = r.stop ?? r.latest ?? r.start;
+    return (end > slot.secFrom && r.start < slot.secTo) ||
+      (r.start >= slot.secFrom && r.start < slot.secTo);
+  });
+  const startsInHour = runs.filter(r => r.start >= slot.secFrom && r.start < slot.secTo).length;
+  const bursts = (report?.bursts || []).filter(b => b.stop > slot.secFrom && b.start < slot.secTo);
+  const obsS = (report?.readable || []).reduce((sum, [from, until]) =>
+    sum + Math.max(0, Math.min(until, slot.secTo) - Math.max(from, slot.secFrom)), 0);
+  let restoredStarts = 0;
+  if (!runs.length && slot.unixFrom != null && slot.unixTo != null && Array.isArray(report?.check?.hours)) {
+    for (const h of report.check.hours) {
+      if (!h?.restored || h.expired || !Number.isInteger(h.starts) || h.starts <= 0) continue;
+      if (Number.isFinite(h.end_unix_s) && h.end_unix_s > slot.unixFrom &&
+          (h.end_unix_s - 3600) < slot.unixTo) {
+        restoredStarts += h.starts;
+      }
+    }
   }
-  return `${span} · ${t("check.cycling.short_burst_runs", burst.runs.length)}`;
+  return { runs, startsInHour, bursts, obsS, restoredStarts };
 }
 
-function checkupCyclingRunsHtml(runs, wall, windowEndS = 0) {
+function cyclingHourHeaderText(time, slot, summary, report) {
+  let span;
+  if (slot.unixFrom != null && slot.unixTo != null) {
+    span = flowMinimumTime(time, slot.unixFrom, slot.unixTo);
+  } else {
+    const endS = report?.trace?.window_end_s ?? slot.secTo;
+    span = `${cyclingRelTime(slot.secFrom, endS)} – ${cyclingRelTime(slot.secTo, endS)}`;
+  }
+  const countTxt = summary.startsInHour > 0
+    ? t("check.starts", summary.startsInHour)
+    : summary.runs.length > 0
+      ? t("check.cycling.hour_active_runs", summary.runs.length)
+      : summary.restoredStarts > 0
+        ? t("check.starts", summary.restoredStarts)
+        : t("check.starts", 0);
+  return `${span} · ${countTxt}`;
+}
+
+function cyclingRunSpanInfo(r, wall, windowEndS, slot, shortClock) {
+  const { start, stop } = r;
+  const ongoing = stop == null && r.latest != null;
+  const cross = slot && (start < slot.secFrom || (stop != null ? stop > slot.secTo : (ongoing && r.latest > slot.secTo)));
+  const fmtShort = wall
+    ? sec => { const d = new Date(wall(sec)); return `<time datetime="${d.toISOString()}">${esc(shortClock.format(d))}</time>`; }
+    : sec => esc(cyclingRelTime(sec, windowEndS));
+  const shortSpan = fmtShort(start) + (cross ? `–${stop != null ? fmtShort(stop) : esc(t("check.cycling.running_now"))}` : "");
+  const end = stop ?? r.latest;
+  const elapsed = end != null && end >= start ? esc(checkupCyclingDuration(end - start)) : "—";
+  return { ongoing, cross, shortSpan, elapsed };
+}
+
+function checkupCyclingRunsHtml(runs, wall, windowEndS = 0, slot = null) {
   const clockOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };
   const clock = new Intl.DateTimeFormat(LANG, clockOptions);
+  const shortClock = new Intl.DateTimeFormat(LANG, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const heads = ["start", "stop", "duration"].map(key => `<th scope="col">${esc(t(`check.cycling.run_${key}`))}</th>`);
-  const rows = runs.map(({ start, stop }) => {
-    let startCell, stopCell;
+  const rows = runs.map((r) => {
+    const { start, stop } = r;
+    const { ongoing, cross, shortSpan, elapsed } = cyclingRunSpanInfo(r, wall, windowEndS, slot, shortClock);
+    let startCell = shortSpan, stopCell;
     if (wall) {
       const from = new Date(wall(start)), to = stop == null ? null : new Date(wall(stop));
       const date = to && from.toDateString() !== to.toDateString();
@@ -1359,29 +1405,15 @@ function checkupCyclingRunsHtml(runs, wall, windowEndS = 0) {
         ...(date && { month: "short", day: "numeric" }),
         ...(offset && { timeZoneName: "shortOffset" }),
       }) : clock;
-      const time = value => `<time datetime="${value.toISOString()}">${esc(stamp.format(value))}</time>`;
-      startCell = time(from);
-      stopCell = to ? time(to) : esc(t("check.cycling.run_stop_unknown"));
+      const fmt = value => `<time datetime="${value.toISOString()}">${esc(stamp.format(value))}</time>`;
+      if (!cross) startCell = fmt(from);
+      stopCell = to ? fmt(to) : (ongoing ? esc(t("check.cycling.running_now")) : "—");
     } else {
-      startCell = esc(cyclingRelTime(start, windowEndS));
-      stopCell = stop != null ? esc(cyclingRelTime(stop, windowEndS)) : esc(t("check.cycling.run_stop_unknown"));
+      stopCell = stop != null ? esc(cyclingRelTime(stop, windowEndS)) : (ongoing ? esc(t("check.cycling.running_now")) : "—");
     }
-    const elapsed = stop != null ? esc(checkupCyclingDuration(stop - start)) : "—";
     return `<tr><td>${startCell}</td><td>${stopCell}</td><td>${elapsed}</td></tr>`;
   });
   return `<table class="checkup-run-table"><thead><tr>${heads.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
-}
-
-function cyclingRichText(fn, ...items) {
-  const tokens = items.map((item, idx) => `\u0003${idx}\u0004`);
-  let out = esc(fn(...tokens));
-  items.forEach((item, idx) => {
-    const ph = `\u0003${idx}\u0004`;
-    const repl = item && typeof item === "object" && "raw" in item
-      ? item.raw : `<strong>${esc(item == null ? "" : String(item))}</strong>`;
-    out = out.replaceAll(ph, repl);
-  });
-  return out;
 }
 
 function cyclingFlowReference(ctx, flowTypical) {
@@ -1478,93 +1510,133 @@ function cyclingBurstFindingHtml(burst, report) {
   return fmtFind("check.cycling.find_short_other", runs.length);
 }
 
-function cyclingRunExplainHtml(r, fromExact, toExact, priorPauseS, flowTypical) {
+function cyclingRunFlowHtml(r, fromExact, toExact, pauseStartExact, priorPauseS, flowTypical, modeLabel) {
   const ctx = r.ctx;
-  const rich = (k, ...a) => cyclingRichText(I18N[LANG]?.[`check.cycling.${k}`] || I18N.en[`check.cycling.${k}`], ...a);
   const f1 = (v, u) => Number.isFinite(v) ? `${histFmt1(v)} ${u}` : null;
-  const pauseStr = priorPauseS != null && priorPauseS >= 0 && priorPauseS <= 7200
-    ? t("check.cycling.pause_tag", priorPauseS < 1800 ? checkupCyclingDuration(priorPauseS) : checkupDuration(priorPauseS))
-    : "";
+  const railStep = (timeTxt, eventTxt, durTxt, paramsTxt, { solid = false, last = false } = {}) =>
+    `<div class="cycling-rail-step">` +
+      `<div class="cycling-rail-track" aria-hidden="true">` +
+        `<span class="cycling-rail-node${solid ? " solid" : ""}"></span>` +
+        (last ? "" : `<span class="cycling-rail-line"></span>`) +
+      `</div>` +
+      `<div class="cycling-rail-tm num">${esc(timeTxt)}</div>` +
+      `<div class="cycling-rail-body">` +
+        `<div class="cycling-rail-head"><span>${esc(eventTxt)}</span>` +
+          (durTxt ? `<span class="cycling-rail-dur num">${esc(durTxt)}</span>` : "") +
+        `</div>` +
+        (paramsTxt ? `<div class="cycling-rail-pm num">${esc(paramsTxt)}</div>` : "") +
+      `</div>` +
+    `</div>`;
+  const steps = [];
+
+  if (priorPauseS != null && priorPauseS >= 0 && priorPauseS <= 7200 && pauseStartExact) {
+    const pauseDur = priorPauseS < 1800 ? checkupCyclingDuration(priorPauseS) : checkupDuration(priorPauseS);
+    steps.push(railStep(pauseStartExact, t("check.cycling.phase_pause"), pauseDur, ""));
+  }
+
+  const rawMode = ctx.mode || r.mode || "space";
   const lwt = f1(ctx.lwt_c, "°C"), tgt = f1(ctx.target_c, "°C"), rwt = f1(ctx.rwt_c, "°C");
   const flow = f1(ctx.flow_l_min, "L/min");
   const typ = f1(cyclingFlowReference(ctx, flowTypical), "L/min");
-  const sep = LANG === "ja" ? "、" : LANG === "zh" ? "，" : ", ";
   const startLwt = f1(ctx.start_lwt_c, "°C");
   const startTgt = f1(ctx.start_target_c, "°C") || tgt || null;
   const startPrev = f1(ctx.start_target_prev_c, "°C");
-  const startCond = startLwt ? t("check.cycling.cond_tag", startLwt, startTgt || "") : "";
-  const startLwtOnly = startLwt ? t("check.cycling.cond_tag", startLwt, "") : "";
-  const pauseItem = { raw: esc(pauseStr) };
-  const startCondItem = { raw: startCond ? esc(` · ${startCond}`) : "" };
-  const fromPrevItem = { raw: startPrev ? esc(t("check.cycling.from_tag", startPrev)) : "" };
-  const startOpt = { raw: startLwtOnly ? esc(` · ${startLwtOnly}`) : "" };
+  const startKey = {
+    after_defrost: "check.cycling.start_after_defrost",
+    after_dhw: "check.cycling.start_after_dhw",
+    defrost_start: "check.cycling.start_defrost",
+  }[ctx.start_kind];
+  let startTrigger = startKey ? t(startKey) : "";
+  if (ctx.start_kind === "target_raised") {
+    const delta = startPrev && startTgt ? ` · ${startPrev} → ${startTgt}` : startTgt ? ` · ${startTgt}` : "";
+    startTrigger = `${t("check.cycling.start_tgt")}${delta}`;
+  }
+  const startCond = startLwt
+    ? t("check.cycling.cond_tag", startLwt, ctx.start_kind === "target_raised" ? "" : (startTgt || ""))
+    : "";
+  const startVals = [startTrigger, startCond].filter(Boolean).join(" · ");
+  const ongoing = r.stop == null && r.latest != null;
+  const runDur = r.stop != null && r.stop >= r.start ? checkupCyclingDuration(r.stop - r.start)
+    : (ongoing && r.latest >= r.start ? checkupCyclingDuration(r.latest - r.start) : "");
+  steps.push(railStep(
+    fromExact,
+    `${t("check.cycling.run_start")} ${modeLabel(rawMode)}`,
+    runDur,
+    startVals,
+    { solid: true },
+  ));
 
-  let startHtml;
-  switch (ctx.start_kind) {
-    case "cooldown_restart": startHtml = rich("s_cool", fromExact, pauseItem, startLwt || "—", startTgt || "—"); break;
-    case "request_on": startHtml = rich("s_req", fromExact, pauseItem, startCondItem); break;
-    case "target_raised": startHtml = rich("s_tgt", fromExact, pauseItem, fromPrevItem, startTgt || "—", startOpt); break;
-    case "after_defrost": startHtml = rich("s_defrost_after", fromExact, pauseItem, startCondItem); break;
-    case "after_dhw": startHtml = rich("s_dhw_after", fromExact, pauseItem, startCondItem); break;
-    case "defrost_start": startHtml = rich("s_defrost", fromExact, pauseItem); break;
-    case "dhw_start": startHtml = rich("s_dhw", fromExact, pauseItem, startOpt); break;
-    default: startHtml = rich("s_gen", fromExact, pauseItem, startCondItem); break;
+  if (ongoing && !ctx.stop_kind) {
+    steps.push(railStep("—", t("check.cycling.running_now"), "", "", { last: true }));
+  } else if (!ctx.stop_kind) {
+    steps.push(railStep(toExact || "—", `${t("check.cycling.run_stop")} ${modeLabel(rawMode)}`, "",
+      t("check.cycling.run_stop_unknown"), { last: true }));
+  } else {
+    let reasonTxt = cyclingStopSummaryText(r, flowTypical) || t("check.cycling.run_stop_unknown");
+    if (ctx.stop_kind === "target_changed") {
+      const stopPrev = f1(ctx.target_prev_c, "°C");
+      const delta = stopPrev && tgt ? `${stopPrev} → ${tgt}` : tgt ? tgt : "";
+      if (delta) reasonTxt += ` · ${delta}`;
+    }
+    const stopTemp = lwt ? t("check.cycling.cond_tag", lwt, ctx.stop_kind === "target_changed" ? "" : (tgt || "")) : null;
+    const lowFlow = ctx.stop_kind === "low_rps_above_target" && cyclingIsLowFlow(ctx, flowTypical);
+    const flowText = flow ? flow + (lowFlow && typ ? t("check.cycling.typ_tag", `~${typ}`) : "") : null;
+    const stopMetrics = [stopTemp, rwt && t("check.cycling.rwt_tag", rwt), flowText].filter(Boolean).join(", ");
+    const stopVals = [reasonTxt, stopMetrics].filter(Boolean).join(" · ");
+    steps.push(railStep(
+      toExact || "—",
+      `${t("check.cycling.run_stop")} ${modeLabel(rawMode)}`,
+      "",
+      stopVals,
+      { last: true },
+    ));
   }
 
-  if (!ctx.stop_kind) return `${startHtml} ${esc(t("check.cycling.run_stop_unknown"))}`;
-
-  const stopTemp = lwt
-    ? t("check.cycling.cond_tag", lwt, ctx.stop_kind === "target_changed" ? "" : (tgt || ""))
-    : null;
-  const metricParts = [stopTemp, rwt && t("check.cycling.rwt_tag", rwt), flow].filter(Boolean);
-  const valsItem = { raw: metricParts.length ? esc(` · ${metricParts.join(sep)}`) : "" };
-  const rwtItem = { raw: rwt ? esc(`${sep}${t("check.cycling.rwt_tag", rwt)}`) : "" };
-  const typItem = { raw: typ ? esc(t("check.cycling.typ_tag", `~${typ}`)) : "" };
-  const prevItem = { raw: Number.isFinite(ctx.target_prev_c) ? esc(t("check.cycling.from_tag", `${histFmt1(ctx.target_prev_c)} °C`)) : "" };
-
-  let stopHtml;
-  switch (ctx.stop_kind) {
-    case "low_rps_above_target":
-      stopHtml = cyclingIsLowFlow(ctx, flowTypical)
-        ? rich("e_low_flow", toExact, lwt || "—", tgt || "—", rwtItem, flow || "—", typItem)
-        : rich("e_low_rps", toExact, lwt || "—", tgt || "—", rwtItem, flow || "—", Number.isFinite(ctx.min_rps) && ctx.min_rps > 0 ? `${histFmt1(ctx.min_rps)} rps` : "—");
-      break;
-    case "request_withdrawal": stopHtml = rich("e_req", toExact, valsItem); break;
-    case "target_changed": stopHtml = rich("e_tgt", toExact, prevItem, tgt || "—", valsItem); break;
-    case "defrost": stopHtml = rich(ctx.mode === "other" ? "e_defrost_run" : "e_defrost_pause", toExact, valsItem); break;
-    case "dhw_transition": stopHtml = rich("e_dhw", toExact, valsItem); break;
-    default: stopHtml = rich("e_norm", toExact, valsItem); break;
-  }
-  return `${startHtml} ${stopHtml}`;
+  return `<div class="cycling-rail">${steps.join("")}</div>`;
 }
 
-function cyclingBurstDetailHtml(burst, report) {
-  const runs = burst?.runs || [];
-  if (!runs.length) return "";
-  const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingBurstFindingHtml(burst, report)}</p>`;
-  const windowEndS = report?.trace?.window_end_s ?? burst.stop;
-
-  if (!runs.some(r => r.ctx)) {
-    return findingHtml + checkupCyclingRunsHtml(runs, report?.wall || null, windowEndS);
+function cyclingHourFindingHtml(slot, summary, report) {
+  if (!summary.runs.length) {
+    if (summary.restoredStarts > 0) return esc(t("check.cycling.hour_restored_only"));
+    return esc(t(summary.obsS <= 0 ? "check.cycling.hour_gap" : "check.cycling.hour_idle"));
   }
+  if (summary.bursts.length) {
+    const merged = summary.bursts.length === 1
+      ? summary.bursts[0]
+      : { runs: summary.bursts.flatMap(b => b.runs) };
+    return cyclingBurstFindingHtml(merged, report);
+  }
+  if (report?.source === "modbus") return esc(t("check.cycling.modbus_no_cause"));
+  const spanning = summary.runs.some(r => r.start < slot.secFrom ||
+    (r.stop != null ? r.stop > slot.secTo : (r.latest != null && r.latest > slot.secTo)));
+  if (spanning) return esc(t("check.cycling.hour_spanning"));
+  const allDhw = summary.runs.every(r => (r.ctx?.mode || r.mode) === "dhw");
+  return esc(t(allDhw ? "check.cycling.hour_dhw" : "check.cycling.hour_steady"));
+}
 
-  const clockOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };
-  const fullClock = new Intl.DateTimeFormat(LANG, clockOptions);
+function cyclingHourDetailHtml(slot, report) {
+  const summary = cyclingHourSummary(slot, report);
+  const runs = summary.runs;
+  const windowEndS = report?.trace?.window_end_s ?? slot.secTo ?? 0;
+  const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingHourFindingHtml(slot, summary, report)}</p>`;
+  if (!runs.length) return findingHtml;
+  const hasCauses = report?.source !== "modbus" && runs.some(r => !!r.ctx);
+  if (!hasCauses) {
+    return findingHtml + checkupCyclingRunsHtml(runs, report?.wall || null, windowEndS, slot);
+  }
+  const fullClock = new Intl.DateTimeFormat(LANG, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
   const shortClock = new Intl.DateTimeFormat(LANG, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const exactFmt = sec => report?.wall ? fullClock.format(new Date(report.wall(sec))) : cyclingRelTime(sec, windowEndS);
   const modeLabel = m => t({ space: "mode.heat", dhw: "mode.dhw", cooling: "mode.cool" }[m] || "check.fault_unknown");
 
   const rowsHtml = runs.map((r) => {
     const ctx = r.ctx;
     const rawMode = ctx?.mode || r.mode || "space";
     const dotMode = rawMode === "space" || rawMode === "dhw" ? rawMode : "other";
-    const startHtml = report?.wall
-      ? (() => {
-          const fromD = new Date(report.wall(r.start));
-          return `<time datetime="${fromD.toISOString()}">${esc(shortClock.format(fromD))}</time>`;
-        })()
-      : esc(cyclingRelTime(r.start, windowEndS));
-    const durHtml = esc(checkupCyclingDuration(r.stop - r.start));
-    const stopTxt = ctx ? cyclingStopSummaryText(r, report.flowTypical) : null;
+    const { ongoing, shortSpan: startHtml, elapsed: durHtml } = cyclingRunSpanInfo(r, report?.wall || null, windowEndS, slot, shortClock);
+    const stopTxt = ongoing && !ctx?.stop_kind
+      ? t("check.cycling.running_now")
+      : (ctx ? cyclingStopSummaryText(r, report.flowTypical) : null);
     const stopCellHtml = esc(stopTxt || t("check.cycling.cause_unavailable"));
     const rowKey = r.key ?? `s:${r.start}`;
     const isOpen = !!ctx && S.cyclingExpandedRun === rowKey;
@@ -1572,15 +1644,13 @@ function cyclingBurstDetailHtml(burst, report) {
     if (ctx) {
       const prev = report.prevRunByStart?.get(r.start);
       const priorPauseS = prev && prev.stop != null && r.start > prev.stop ? r.start - prev.stop : null;
-      const fromExact = report?.wall ? fullClock.format(new Date(report.wall(r.start))) : cyclingRelTime(r.start, windowEndS);
-      const toExact = report?.wall ? fullClock.format(new Date(report.wall(r.stop))) : cyclingRelTime(r.stop, windowEndS);
-      const explain = cyclingRunExplainHtml(r, fromExact, toExact, priorPauseS, report.flowTypical);
-      subHtml = `<tr class="checkup-run-sub" data-run-sub="${esc(rowKey)}"${isOpen ? "" : " hidden"}><td colspan="3">` +
-        `<p class="checkup-run-explain">${explain}</p></td></tr>`;
+      const pauseStartExact = prev && prev.stop != null ? exactFmt(prev.stop) : "";
+      const flowHtml = cyclingRunFlowHtml(r, exactFmt(r.start), r.stop != null ? exactFmt(r.stop) : "", pauseStartExact, priorPauseS, report.flowTypical, modeLabel);
+      subHtml = `<tr class="checkup-run-sub" data-run-sub="${esc(rowKey)}"${isOpen ? "" : " hidden"}><td colspan="3">${flowHtml}</td></tr>`;
     }
     return `<tr class="checkup-run-row"${ctx ? ` data-run-row="${esc(rowKey)}" tabindex="0" aria-expanded="${isOpen}"` : ""}>` +
       `<td><span class="checkup-run-start"><i class="mode-dot ${dotMode}" aria-hidden="true" title="${esc(modeLabel(rawMode))}"></i>` +
-      `${startHtml}</span></td>` +
+      `<span class="checkup-run-span">${startHtml}</span></span></td>` +
       `<td>${durHtml}</td>` +
       `<td><div class="checkup-stop-cell"><span class="checkup-stop-text">${stopCellHtml}</span>` +
       (ctx ? `<span class="checkup-run-chev" aria-hidden="true">›</span>` : "") +
@@ -2843,7 +2913,7 @@ function checkupCardHtml(includeHealth = true) {
                                    renderHistory: trendId
                                      ? (id, u, lbl) => checkupRowHistoryHtml(descKey, id, u, lbl)
                                      : undefined,
-                                   chartFirst: !!trendId });
+                                   chartFirst: !!trendId && c.id !== "cycling" });
     }
   }
   // These rows remain independent of /status.health.

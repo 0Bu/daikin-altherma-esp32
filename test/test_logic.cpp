@@ -32738,6 +32738,51 @@ static void test_fault_trace() {
         unpacked_rec = fault_trace_unpack_record(packed_rec);
         CHECK(unpacked_rec.code == max_code && fault_aux_get_subcode(unpacked_rec.aux) == 999);
     }
+
+    // 8. Packed CheckupFaultTrace DRAM bound and lossless boundary round-trip
+    {
+        CHECK(sizeof(CheckupFaultTrace) <= 544);
+        CheckupFaultTrace     packed_trace;
+        const FaultTraceKind  kinds[] = {FaultTraceKind::Gap, FaultTraceKind::Normal,
+                                         FaultTraceKind::Caution, FaultTraceKind::Warning,
+                                         FaultTraceKind::Error};
+        const FaultUnitOrigin units[] = {FaultUnitOrigin::Unspecified, FaultUnitOrigin::Outdoor,
+                                         FaultUnitOrigin::Indoor, FaultUnitOrigin::Both};
+        const uint32_t        secs[]  = {0u, 1u, 86400u, CheckupFaultTrace::max_second};
+        const uint16_t        codes[] = {0u, 1u, h7, 1368u};
+        const uint16_t        auxes[] = {0u, fault_aux_subcode(999),
+                                         fault_aux_secondary(FaultTraceKind::Error, 1368u),
+                                         FAULT_AUX_WIRE_MASK};
+        for (size_t i = 0; i < 4; ++i) {
+            packed_trace.push(secs[i], FaultSampleDetail{kinds[i], units[i], codes[i], auxes[i]});
+        }
+        packed_trace.push(CheckupFaultTrace::max_second,
+                          FaultSampleDetail{FaultTraceKind::Error, FaultUnitOrigin::Both, 1368u,
+                                            FAULT_AUX_WIRE_MASK});
+        // Sec beyond max_second is ignored without corrupting the ring.
+        packed_trace.push(
+            CheckupFaultTrace::max_second + 1u,
+            FaultSampleDetail{FaultTraceKind::Error, FaultUnitOrigin::Outdoor, h7, 0});
+        CHECK(packed_trace.count == 5);
+        for (size_t i = 0; i < 4; ++i) {
+            const auto& r = packed_trace.at(i);
+            CHECK(r.sec == secs[i] && r.kind == kinds[i] && r.unit == units[i] &&
+                  r.code == codes[i] && r.aux == auxes[i]);
+            CHECK(CheckupFaultTrace::record_valid(r, CheckupFaultTrace::max_second));
+        }
+        const auto& r4 = packed_trace.at(4);
+        CHECK(r4.sec == CheckupFaultTrace::max_second && r4.kind == FaultTraceKind::Error &&
+              r4.unit == FaultUnitOrigin::Both && r4.code == 1368u &&
+              r4.aux == FAULT_AUX_WIRE_MASK);
+
+        CHECK(!CheckupFaultTrace::record_valid(
+            CheckupFaultRecord{0u, static_cast<FaultTraceKind>(5), FaultUnitOrigin::Unspecified, 0u,
+                               0u},
+            CheckupFaultTrace::max_second));
+        CHECK(!CheckupFaultTrace::record_valid(
+            CheckupFaultRecord{0u, FaultTraceKind::Error, FaultUnitOrigin::Outdoor, 1369u, 0u},
+            CheckupFaultTrace::max_second));
+    }
 }
 
 static void test_gas_comparison() {
@@ -35939,6 +35984,80 @@ void test_cycling_run_context() {
     step(t, mk(true, false, 0, StopContextMode::Dhw, StopContextRoute::Dhw, 480, 450, 500, 150),
          gen + 2);
     CHECK(tr.at(4).stop_kind == static_cast<uint8_t>(CyclingStopKind::DhwTransition));
+
+    // Small weather-curve target ticks (< 1.0 C) do not fire TargetRaised or TargetChanged,
+    // preserve target_stable_us, and do not withdraw LowRpsAboveTarget.
+    auto hold_off = [&](int count, int16_t tgt) {
+        for (int k = 0; k < count; ++k) {
+            t += 10;
+            step(t,
+                 mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 390, 360,
+                    tgt, 0),
+                 gen + 2);
+        }
+    };
+    hold_off(4,
+             415); // 40 s steady -> target_stable_us established, -8.5 C from 500 settles cleanly
+    hold_off(4, 419); // +0.4 C tick (< 1.0 C) must not fire TargetRaised or reset target_stable_us
+    t += 5;
+    step(t,
+         mk(true, true, 180, StopContextMode::Heating, StopContextRoute::Space, 445, 420, 415, 165),
+         gen + 2);
+    CHECK(tr.at(5).start_kind != static_cast<uint8_t>(CyclingStartKind::TargetRaised));
+    t += 5;
+    step(t,
+         mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 456, 427, 415, 165),
+         gen + 2);
+    CHECK(tr.at(5).stop_kind == static_cast<uint8_t>(CyclingStopKind::LowRpsAboveTarget));
+    t += 5;
+    step(t, mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 452, 424, 411, 0),
+         gen + 2);
+    CHECK(tr.at(5).stop_kind == static_cast<uint8_t>(CyclingStopKind::LowRpsAboveTarget));
+    CHECK((tr.at(5).flags & RUN_CTX_F_LOW_RPS_ABOVE_TGT) != 0);
+
+    // Slow drift (-0.4 C over 40 s) stays below 1.0 C inside 30 s, whereas two -0.5 C steps
+    // within 30 s (411 -> 406 -> 401) accumulate to -1.0 C and promote post-stop TargetChanged.
+    hold_off(4, 407);
+    t += 10;
+    step(t,
+         mk(true, true, 180, StopContextMode::Heating, StopContextRoute::Space, 435, 410, 411, 165),
+         gen + 2);
+    t += 5;
+    step(t,
+         mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 438, 412, 411, 165),
+         gen + 2);
+    CHECK(tr.at(6).stop_kind == static_cast<uint8_t>(CyclingStopKind::LowRpsAboveTarget));
+    t += 5;
+    step(t, mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 436, 410, 406, 0),
+         gen + 2);
+    CHECK(tr.at(6).stop_kind == static_cast<uint8_t>(CyclingStopKind::LowRpsAboveTarget));
+    t += 10;
+    step(t, mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 434, 409, 401, 0),
+         gen + 2);
+    CHECK(tr.at(6).stop_kind == static_cast<uint8_t>(CyclingStopKind::TargetChanged));
+    CHECK(tr.at(6).stop_tgt_prev_tenths == 411 && tr.at(6).stop_tgt_tenths == 401);
+    CHECK((tr.at(6).flags & RUN_CTX_F_LOW_RPS_ABOVE_TGT) == 0);
+
+    // Two +0.5 C steps within 30 s accumulate to +1.0 C and attribute TargetRaised on start.
+    t += 10;
+    step(t, mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 390, 360, 401, 0),
+         gen + 2);
+    t += 5;
+    step(t, mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 390, 360, 406, 0),
+         gen + 2);
+    t += 5;
+    step(t, mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 390, 360, 411, 0),
+         gen + 2);
+    t += 5;
+    step(t,
+         mk(true, true, 180, StopContextMode::Heating, StopContextRoute::Space, 395, 365, 411, 165),
+         gen + 2);
+    CHECK(tr.at(7).start_kind == static_cast<uint8_t>(CyclingStartKind::TargetRaised));
+    CHECK(tr.at(7).start_tgt_prev_tenths == 401 && tr.at(7).start_tgt_tenths == 411);
+    t += 5;
+    step(t,
+         mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 395, 365, 411, 165),
+         gen + 2);
 
     t += 5;
     step(t, mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 320, 300, 340, 0),

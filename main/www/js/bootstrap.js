@@ -254,7 +254,7 @@ function wireTrendScrub(gv) {
   });
   gv.addEventListener("pointermove", (e) => {
     const plot = trendPlotFromTarget(e.target);
-    if (!plot || plot.closest("[hidden], [inert]")) return;
+    if (!plot || plot.closest("[hidden], [inert]") || plot.dataset.cyclingScope) return;
     const pointer = S.trendPointer;
     if (S.scrub && (!pointer || pointer.plot !== plot || pointer.id !== e.pointerId)) return;
     if (pointer) scrubArm(plot);              // a live drag keeps re-arming the watchdog
@@ -263,6 +263,14 @@ function wireTrendScrub(gv) {
   gv.addEventListener("pointerdown", (e) => {
     const plot = trendPlotFromTarget(e.target);
     if (!plot || plot.closest("[hidden], [inert]") || S.scrub) return;
+    if (plot.dataset.cyclingScope) {
+      if (plot.closest(".vitem:not(.open)")) return;
+      S.trendPointer = { plot, id: e.pointerId, x: e.clientX, y: e.clientY };
+      S.scrub = plot.dataset.hist;
+      scrubArm(plot);
+      try { plot.setPointerCapture(e.pointerId); } catch { /* capture is an optimisation, not a requirement */ }
+      return;
+    }
     const view = scrubView(plot);
     const i = scrubIndex(plot, e.clientX, view);
     if (i < 0 || plot.closest(".vitem:not(.open)")) return;
@@ -301,21 +309,23 @@ function wireTrendScrub(gv) {
       // Read the geometry BEFORE tearing anything down: scrubEnd may rebuild, and `plot` is then a
       // detached node whose bounding box is all zeroes.
       const label = plot.dataset.hist;
-      const i = e.type === "pointerup" && !plot.closest("[hidden], [inert]") ? scrubIndex(plot, e.clientX) : -1;
       const pointer = S.trendPointer;
+      if (plot.dataset.cyclingScope) {
+        const tap = e.type === "pointerup" && !plot.closest("[hidden], [inert]") &&
+          Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8;
+        const toggled = tap && selectCyclingHour(plot, e.clientX);
+        if (toggled) S.clickHold = false;
+        scrubEnd(plot);
+        return;
+      }
+      const i = e.type === "pointerup" && !plot.closest("[hidden], [inert]") ? scrubIndex(plot, e.clientX) : -1;
       const low = label === "flow" && i >= 0 && Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8 &&
         selectFlowMinimum(plot, e.clientX, e.clientY, e.pointerType === "touch" ? 18 : 4);
       const dhwTap = label === "dhw_tank" && i >= 0 && Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8;
       const dhwBand = dhwTap && selectDhwCooling(plot, e.clientX, e.clientY, e.pointerType === "touch" ? 18 : 4);
       if (dhwTap && !dhwBand && S.dhwCoolSelection) clearDhwCoolingSelection(plot);
-      const cyclingTap = !!plot.dataset.cyclingScope && i >= 0 &&
-        Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8;
-      const cyclingBand = cyclingTap && selectCyclingBurst(plot, e.clientX, e.pointerType === "touch" ? 18 : 6);
-      const cyclingCleared = cyclingTap && !cyclingBand && !!S.cyclingBurstSelection;
-      if (cyclingCleared) clearCyclingBurstSelection(plot);
-      if (cyclingBand || cyclingCleared) S.clickHold = false;
       scrubEnd(plot);
-      if (i >= 0 && !low && !dhwBand && !cyclingBand)
+      if (i >= 0 && !low && !dhwBand)
         histPinToggle(label, i, plot.dataset.source || "", undefined, plot.dataset.pressureAssessment !== undefined);
     });
   }
@@ -337,10 +347,10 @@ function wireTrendScrub(gv) {
       if (cyclingPlot && !cyclingPlot.closest("[hidden], [inert]") &&
           (e.target.closest?.(".vhist-cycling-readout") || e.target.closest?.("[data-cycling-bands-show]"))) {
         const scope = cyclingPlot.dataset.cyclingScope;
-        if (S.cyclingBurstSelection != null || S.cyclingExpandedRun != null) {
+        if (S.cyclingHourSelection != null || S.cyclingExpandedRun != null) {
           e.preventDefault();
           e.stopPropagation();
-          S.cyclingBurstSelection = null;
+          S.cyclingHourSelection = null;
           S.cyclingExpandedRun = null;
           S.clickHold = false;
           renderTrendHosts();
@@ -351,6 +361,23 @@ function wireTrendScrub(gv) {
     }
     const plot = trendPlotFromTarget(e.target);
     if (!plot || plot.closest("[hidden], [inert]")) return;
+    if (plot.dataset.cyclingScope) {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End", "Escape", "Enter", " "].includes(e.key)) return;
+      e.preventDefault();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        S.cyclingHourSelection = null;
+        S.cyclingExpandedRun = null;
+        S.clickHold = false;
+        clearCyclingHourSelection(plot);
+        return;
+      }
+      if (stepCyclingHour(plot, e.key)) {
+        e.stopPropagation();
+        S.clickHold = false;
+      }
+      return;
+    }
     const n = scrubCount(plot);
     const step = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (!step && !["Home", "End", "Escape", "Enter", " "].includes(e.key)) return;
@@ -358,10 +385,6 @@ function wireTrendScrub(gv) {
     if (e.key === "Escape") {
       e.stopPropagation();
       S.histPin.delete(plot.dataset.hist);
-      if (plot.dataset.cyclingScope) {
-        S.cyclingBurstSelection = null;
-        S.cyclingExpandedRun = null;
-      }
       S.clickHold = false;
       scrubEnd(plot);
       return renderTrendHosts();
