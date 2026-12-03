@@ -1,4 +1,4 @@
-// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
+// translation-source: dba8501f23d40d14c895d9086c81ab951956403fbad72801cd8e8ad6d90267d1
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -238,8 +238,9 @@ I18N.sv = localeValues([
   /* check.cycling.unavailable */ "Inga kompressordata.",
   /* check.cycling.stale */ "Mätvärden saknas just nu.",
   /* check.cycling.bursts_legend */ "Korta cykelserier",
+  /* check.cycling.short_burst_runs */ (n) => `${n} korta värmekörningar`,
   /* check.cycling.starts_legend */ "Starter",
-  /* check.cycling.tap_hour_hint */ "Tryck på en timme i diagrammet för starter och detaljer.",
+  /* check.cycling.tap_hour_hint */ "Tryck på en timme eller cykelserie i diagrammet för starter och detaljer.",
   /* check.cycling.hour_active_runs */ (n) => `${n} ${n === 1 ? "aktiv körning" : "aktiva körningar"}`,
   /* check.cycling.hour_idle */ "Kompressor av — inga starter under denna timme.",
   /* check.cycling.hour_gap */ "Inga mätvärden registrerades under denna timme.",

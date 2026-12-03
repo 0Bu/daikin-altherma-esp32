@@ -1,4 +1,4 @@
-// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
+// translation-source: dba8501f23d40d14c895d9086c81ab951956403fbad72801cd8e8ad6d90267d1
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -238,8 +238,9 @@ I18N.fr = localeValues([
   /* check.cycling.unavailable */ "Aucune donnée du compresseur.",
   /* check.cycling.stale */ "Des mesures manquent actuellement.",
   /* check.cycling.bursts_legend */ "Salves de cycles courts",
+  /* check.cycling.short_burst_runs */ (n) => `${n} cycles de chauffage courts`,
   /* check.cycling.starts_legend */ "Démarrages",
-  /* check.cycling.tap_hour_hint */ "Touchez une heure du graphique pour voir les démarrages et les causes.",
+  /* check.cycling.tap_hour_hint */ "Touchez une heure ou une salve du graphique pour voir les démarrages et les causes.",
   /* check.cycling.hour_active_runs */ (n) => `${n} ${n === 1 ? "cycle actif" : "cycles actifs"}`,
   /* check.cycling.hour_idle */ "Compresseur arrêté — aucun démarrage sur cette heure.",
   /* check.cycling.hour_gap */ "Aucune mesure enregistrée sur cette heure.",
