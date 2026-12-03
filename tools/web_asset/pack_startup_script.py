@@ -91,22 +91,19 @@ def pack_startup_script(page: str, locale_tag: str | None = None) -> str:
     # a nonce, module conversion or a new CSP needs its own execution review.
     wrapper = (
         '(()=>{"use strict";const slot=document.currentScript;if(!slot||!slot.isConnected)throw Error("app script slot");'
-        f'const bin=atob("{encoded}"),packed=new Uint8Array(bin.length);'
-        'for(let i=0;i<bin.length;i++)packed[i]=bin.charCodeAt(i);'
-        f'if(packed.length<13||!{header}.every((v,i)=>packed[i]===v))'
+        f'const B=atob("{encoded}"),P=Uint8Array.from(B,c=>c.charCodeAt(0));'
+        f'if(P.length<13||!{header}.every((v,i)=>P[i]===v))'
         'throw Error("app LZMA header");'
         + decoder +
-        f'const all=lzma1Decompress(packed,{len(frame)});'
+        f'const all=lzma1Decompress(P,{len(frame)});'
         f'if(all.length!=={len(frame)})throw Error("app payload length");'
         f'if(!{prefix}.every((v,i)=>all[i]===v))throw Error("app payload prefix");'
-        f'const bytes=all.subarray({len(PREFIX)});'
-        'const table=new Int32Array(256);for(let n=0;n<256;n++){let c=n;'
-        'for(let k=0;k<8;k++)c=c&1?-306674912^(c>>>1):c>>>1;table[n]=c;}'
-        'let checksum=-1;for(let i=0;i<bytes.length;i++)checksum=table[(checksum^bytes[i])&255]^(checksum>>>8);'
+        f'const Y=all.subarray({len(PREFIX)});'
+        'let checksum=-1;for(let i=0;i<Y.length;i++){checksum^=Y[i];'
+        'for(let k=0;k<8;k++)checksum=checksum&1?-306674912^(checksum>>>1):checksum>>>1;}'
         f'if(((checksum^4294967295)>>>0)!=={crc})throw Error("app payload integrity");'
-        'const source=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);'
-        'const script=document.createElement("script");script.textContent=source;'
-        'slot.after(script);script.remove();})();'
+        'const S=document.createElement("script");S.textContent=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(Y);'
+        'slot.after(S);S.remove();})();'
     )
     if SCRIPT_END.search(wrapper):
         raise ValueError("unsafe script end in startup wrapper")
