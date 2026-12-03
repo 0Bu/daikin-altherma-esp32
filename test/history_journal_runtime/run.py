@@ -160,6 +160,7 @@ cases = ["commit_rejected", "core_ahead", "nor_contract", "restore_before_pendin
          "poll_during_shutdown_claim", "cycling_reset_before_last_page",
          "cycling_reset_before_trend_restore", "cycling_reset_after_trace_restore",
          "cycling_reset_before_time_sync", "dhw_shutdown_checkpoint_after_barrier",
+         "flash_scratch_mutual_exclusion",
          "read_admission", "sequence_rejections",
          "core_sequence_prepare", "core_sequence_readback", "core_sequence_commit_error",
          "forget_before_start", "forget_during_lookup", "forget_during_scan",
@@ -438,6 +439,20 @@ if not args.expect_red:
         ("skip_dhw_checkpoint_after_shutdown_barrier", "const size_t leaf_budget = max_records ? 2 : 1;",
          "const size_t leaf_budget = 1;", ["dhw_shutdown_checkpoint_after_barrier"],
          "tank_cooling_shutdown_commits_replacement_after_barrier"),
+        ("bypass_shared_scratch_guard_in_fault",
+         "    const FlashTraceScratchOwner want_owner = fault_trace_owner_for(is_modbus);\n"
+         "    if (cs.pending && !cs.reset_token && reset_pending) {\n"
+         "        cs.pending = false;\n"
+         "        flash_trace_scratch_release(want_owner);\n"
+         "    }\n"
+         "    if (flash_trace_scratch_pending_other(want_owner)) return false;",
+         "    const FlashTraceScratchOwner want_owner = fault_trace_owner_for(is_modbus);\n"
+         "    if (cs.pending && !cs.reset_token && reset_pending) {\n"
+         "        cs.pending = false;\n"
+         "        flash_trace_scratch_release(want_owner);\n"
+         "    }\n"
+         "    if (false) return false;",
+         ["flash_scratch_mutual_exclusion"], "shared_flash_scratch_guards_in_flight_cycling"),
         ("trust_corrupt_dhw_barrier_sequence",
          "            const uint32_t seed =\n"
          "                ds.damaged_barriers_fp ? ds.damaged_barriers_fp : CONFIG_CRC32_INIT;",

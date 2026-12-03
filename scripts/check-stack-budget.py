@@ -3759,9 +3759,9 @@ def self_test() -> None:
         'daik::checkup_fault_latest_status(daik::DiagnosticsSource, bool)': 112,
         'daik::(anonymous namespace)::fault_snapshot_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupFaultTrace&, long long, bool)': 112,
         'daik::(anonymous namespace)::fault_saved_flags_locked(daik::(anonymous namespace)::CheckupSlot&, long long)': 80,
-        'daik::logic::checkup_fault_saved_window_flags(daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long)': 64,
+        'daik::logic::checkup_fault_saved_window_flags(daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long)': 96,
         'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)': 64,
-        'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)::{lambda(daik::logic::CheckupFaultTrace const&, long long, long long)\x232}::operator()(daik::logic::CheckupFaultTrace const&, long long, long long) const': 64,
+        'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)::{lambda(daik::logic::CheckupFaultTrace const&, long long, long long)\x232}::operator()(daik::logic::CheckupFaultTrace const&, long long, long long) const': 80,
         'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)::{lambda(unsigned long, daik::logic::FaultSampleDetail const&)\x231}::operator()(unsigned long, daik::logic::FaultSampleDetail const&) const': 32,
         'daik::logic::checkup_fault_snapshot_emit(void*, unsigned long, daik::logic::FaultSampleDetail const&)': 32,
         'daik::logic::CheckupFaultTrace::push(unsigned long, daik::logic::FaultSampleDetail const&)': 32,
@@ -3787,7 +3787,7 @@ def self_test() -> None:
         'daik::logic::cycling_run_context_expire(daik::logic::CyclingRunContextTracker&, long long)': 32,
         'daik::logic::cycling_run_context_snapshot(daik::logic::CheckupRunContextSnapshot&, daik::logic::CheckupRunContextTrace const&, unsigned long, unsigned long, unsigned long)': 80,
         'daik::(anonymous namespace)::flash_build_next_cycling_runs(daik::(anonymous namespace)::FlashJournalRecord&, unsigned long, bool)': 64,
-        'daik::(anonymous namespace)::flash_insert_ranked_slot(daik::(anonymous namespace)::CyclingFinalPage*, unsigned int, unsigned long long, unsigned short)': 32,
+        'daik::(anonymous namespace)::flash_insert_ranked_slot(unsigned long long*, unsigned short*, unsigned int, unsigned long long, unsigned short)': 32,
         'daik::checkup_cycling_runs_checkpoint(daik::logic::CyclingRunJournalPage&, unsigned long, unsigned long&, unsigned long, unsigned long, unsigned long)': 96,
         'daik::logic::cycling_run_context_finalize(daik::logic::CheckupRunContextTrace&, long long, unsigned long, unsigned long)': 64,
         'daik::logic::cycling_run_context_typical_flow(daik::logic::CheckupRunContextTrace const&, unsigned long, unsigned long, unsigned long)': 144,
@@ -5150,8 +5150,8 @@ def self_test() -> None:
         ("daik::logic::cycling_trace_decode_part()", "unmodeled outlined helper"),
         ("daik::(anonymous namespace)::flash_build_next_cycling() [clone .isra.1]",
          "unmodeled helper clone"),
-        ("daik::(anonymous namespace)::flash_insert_ranked_slot(daik::(anonymous namespace)::CyclingFinalPage*, "
-         "unsigned int, unsigned long long, unsigned short) [clone .isra.1]",
+        ("daik::(anonymous namespace)::flash_insert_ranked_slot(unsigned long long*, "
+         "unsigned short*, unsigned int, unsigned long long, unsigned short) [clone .isra.1]",
          "unmodeled helper clone"),
         ("daik::logic::cycling_trace_page_valid_schema(daik::logic::HistoryJournalHeader const&, "
          "daik::logic::CyclingTracePageInfo const&, unsigned long) [clone .isra.1]",

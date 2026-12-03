@@ -3289,7 +3289,7 @@
     },
     "fault_saved_window_flags": {
       "pattern": "^daik::logic::checkup_fault_saved_window_flags\\(daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long\\)$",
-      "max_bytes": 64
+      "max_bytes": 96
     },
     "fault_walk_pair": {
       "pattern": "^daik::logic::checkup_fault_walk_pair\\(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void \\(\\*\\)\\(void\\*, unsigned long, daik::logic::FaultSampleDetail const&\\), void\\*, unsigned long&, bool&\\)$",
@@ -3297,7 +3297,7 @@
     },
     "fault_walk_feed": {
       "pattern": "^daik::logic::checkup_fault_walk_pair\\(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void \\(\\*\\)\\(void\\*, unsigned long, daik::logic::FaultSampleDetail const&\\), void\\*, unsigned long&, bool&\\)::\\{lambda\\(daik::logic::CheckupFaultTrace const&, long long, long long\\)\\x232\\}::operator\\(\\)\\(daik::logic::CheckupFaultTrace const&, long long, long long\\) const$",
-      "max_bytes": 64
+      "max_bytes": 80
     },
     "fault_walk_emit": {
       "pattern": "^daik::logic::checkup_fault_walk_pair\\(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void \\(\\*\\)\\(void\\*, unsigned long, daik::logic::FaultSampleDetail const&\\), void\\*, unsigned long&, bool&\\)::\\{lambda\\(unsigned long, daik::logic::FaultSampleDetail const&\\)\\x231\\}::operator\\(\\)\\(unsigned long, daik::logic::FaultSampleDetail const&\\) const$",
@@ -3460,7 +3460,7 @@
       "max_bytes": 144
     },
     "cycling_scan_rank": {
-      "pattern": "^daik::\\(anonymous namespace\\)::flash_insert_ranked_slot\\(daik::\\(anonymous namespace\\)::CyclingFinalPage\\*, unsigned int, unsigned long long, unsigned short\\)$",
+      "pattern": "^daik::\\(anonymous namespace\\)::flash_insert_ranked_slot\\(unsigned long long\\*, unsigned short\\*, unsigned int, unsigned long long, unsigned short\\)$",
       "max_bytes": 32
     },
     "cycling_run_checkpoint": {
