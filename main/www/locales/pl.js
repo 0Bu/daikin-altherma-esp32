@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -208,6 +208,13 @@ I18N.pl = localeValues([
   /* check.dhw.circ_off */ "Zewnętrzna pompa cyrkulacyjna była wyłączona przez co najmniej 2 godziny, więc strata przez cyrkulację zewnętrzną jest tu mało prawdopodobna.",
   /* check.dhw.pump_off */ "Pompa wewnętrzna nie pracowała, więc odbiór ciepła przez zawór 3-drogowy jest mało prawdopodobny; sam czujnik R5T nie dowodzi przyczyny.",
   /* check.dhw.pump_on */ "Wewnętrzna pompa obiegowa pracowała w tej godzinie, więc odbiór ciepła przez zawór 3-drogowy pozostaje możliwy; sam czujnik R5T nie dowodzi przyczyny.",
+  /* check.dhw.range_rate */ (avg, max) => `Śr. ${avg} · maks. ${max}`,
+  /* check.dhw.shape_step_range */ "Skokowy spadek temperatury w każdej godzinie — pasuje do poborów ciepłej wody lub krótkiego mieszania.",
+  /* check.dhw.shape_mixed */ (step, total) => `Skokowy spadek temperatury w ${step} z ${total} godzin, a w pozostałych ciągłe wychładzanie — pasuje do poborów obok strat postojowych lub cyrkulacji.`,
+  /* check.dhw.circ_on_range */ "Zewnętrzna pompa cyrkulacyjna pracowała w każdej godzinie (po ≥ 5 min), co odpowiada stracie przez cyrkulację.",
+  /* check.dhw.circ_on_part */ (on, total) => `Zewnętrzna pompa cyrkulacyjna pracowała w ${on} z ${total} godzin (≥ 5 min), co odpowiada częściowej stracie przez cyrkulację.`,
+  /* check.dhw.pump_on_range */ "Wewnętrzna pompa obiegowa pracowała w każdej godzinie, więc odbiór ciepła przez zawór 3-drogowy pozostaje możliwy; sam czujnik R5T nie dowodzi przyczyny.",
+  /* check.dhw.pump_on_part */ (on, total) => `Wewnętrzna pompa obiegowa pracowała w ${on} z ${total} godzin, więc odbiór ciepła przez zawór 3-drogowy pozostaje możliwy; sam czujnik R5T nie dowodzi przyczyny.`,
   /* check.dhw.circ_label */ "Zewnętrzna pompa cyrkulacyjna",
   /* check.dhw.summary_phases */ (n) => `${n} silna(-e) faza(-y) wychładzania (≥ 0,8 °C/h) w 24 h.`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name} pracowała podczas ${withPump} z ${total} silnych faz.`,

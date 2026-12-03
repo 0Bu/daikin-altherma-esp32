@@ -65,7 +65,7 @@ vm.runInContext(
     lang: code => { LANG = code; },
     checkupDhwHasRate, checkupDhwTimeline, checkupDhwReport,
     checkupDhwCoolingExplanation, checkupDhwBriefHtml,
-    dhwCoolingBands, dhwCoolingTime, selectDhwCooling,
+    dhwCoolingBands, dhwCoolingTime, dhwCoolingHeader, selectDhwCooling,
     clearDhwCoolingSelection, toggleDhwCoolingOverlay,
     historyView, histHtml, histCacheKey, replaceHistoryHtml, ensureHistPair,
     checkupCardHtml, renderInspect, syncHistSources, liveData,
@@ -322,6 +322,135 @@ const relText = ui.dhwCoolingTime(timeFmt, relBands[2]);
 assert.match(relText, /ago/);
 assert.doesNotMatch(relText, /2026|GMT|UTC/);
 assert.match(ui.dhwCoolingTime(timeFmt, { ...relBands[2], end_s: trace.window_end_s }), /now/);
+
+// Contiguous range merging (<= 60 s gap merges; 61 s gap or intervening < 0.8 window separates),
+// whole-band isPeak, dhwCoolingHeader, multi-hour explanations across all 13 locales, and selection growth.
+const mergeTrace = {
+  epoch: 7, window_end_s: 100200, since_s: 0, observed_end_s: 100198,
+  unix_s: 1795262400, live: true,
+  windows: [
+    // Left-edge clipped 2-hour merged range (0 s gap): 1.1 and 1.4 °C/h (avg 1.25 -> 1.3, max 1.4)
+    { start_s: 11000, end_s: 14600, rate_k_h: 1.1, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "off_settled" },
+    { start_s: 14600, end_s: 18200, rate_k_h: 1.4, observed_s: 3600, pump_marker: true, draw_marker: true, circulation: "on" },
+    // 61 s gap separates the next window even though it's >= 0.8
+    { start_s: 18261, end_s: 21861, rate_k_h: 0.9, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "off_settled" },
+    // 60 s gap merges with the previous 0.9 window -> 2-hour band with equal rate 0.9
+    { start_s: 21921, end_s: 25521, rate_k_h: 0.9, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "off_settled" },
+    // Intervening < 0.8 window separates adjacent >= 0.8 windows
+    { start_s: 30000, end_s: 33600, rate_k_h: 1.5, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "unknown" },
+    { start_s: 33600, end_s: 37200, rate_k_h: 0.7, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "unknown" },
+    { start_s: 37200, end_s: 40800, rate_k_h: 1.5, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "unknown" },
+    // 3-hour peak range with 30 s and 60 s gaps: 1.0, 2.7, 1.4 (avg 1.7, max 2.7)
+    { start_s: 60000, end_s: 63600, rate_k_h: 1.0, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "on" },
+    { start_s: 63630, end_s: 67230, rate_k_h: 2.7, observed_s: 3600, pump_marker: true, draw_marker: false, circulation: "on" },
+    { start_s: 67290, end_s: 70890, rate_k_h: 1.4, observed_s: 3600, pump_marker: false, draw_marker: true, circulation: "unknown" },
+  ],
+};
+const mergeDhw = { ...x10aDhw, timeline: mergeTrace };
+const mergedBands = ui.dhwCoolingBands(x10aView, mergeDhw);
+assert.equal(mergedBands.length, 5, "adjacent <= 60 s windows merge while 61 s gap and < 0.8 break ranges");
+assert.deepEqual(Array.from(mergedBands, b => [b.start_s, b.end_s, b.windows.length]), [
+  [11000, 18200, 2],
+  [18261, 25521, 2],
+  [30000, 33600, 1],
+  [37200, 40800, 1],
+  [60000, 70890, 3],
+]);
+assert.equal(mergedBands[0].x, 0, "left-clipped merged band starts at x = 0");
+assert.ok(Math.abs(mergedBands[0].width - ((18200 - traceChartStartS) / span) * ui.HIST_W) < 1e-6);
+assert.ok(Math.abs(mergedBands[4].x - ((60000 - traceChartStartS) / span) * ui.HIST_W) < 1e-6);
+assert.ok(Math.abs(mergedBands[4].width - ((70890 - 60000) / span) * ui.HIST_W) < 1e-6);
+assert.deepEqual(Array.from(mergedBands, b => b.isPeak), [false, false, false, false, true],
+  "whole merged range containing peak rate 2.7 receives isPeak");
+assert.ok(Math.abs(mergedBands[0].avg_k_h - 1.25) < 1e-9);
+assert.equal(mergedBands[0].rate_k_h, 1.4);
+assert.ok(Math.abs(mergedBands[4].avg_k_h - 1.7) < 1e-9);
+assert.equal(mergedBands[4].rate_k_h, 2.7);
+
+// Tied peaks across one merged range and one single-hour window both get isPeak.
+const tiedMergeDhw = {
+  ...mergeDhw,
+  timeline: {
+    ...mergeTrace,
+    windows: mergeTrace.windows.map((w, i) => (i === 4 ? { ...w, rate_k_h: 2.7 } : w)),
+  },
+};
+assert.deepEqual(Array.from(ui.dhwCoolingBands(x10aView, tiedMergeDhw), b => b.isPeak),
+  [false, false, true, false, true]);
+
+// dhwCoolingHeader formatting: 1h unchanged, multi-hour distinct avg/max, multi-hour identical avg/max.
+ui.lang("en");
+assert.match(ui.dhwCoolingHeader(timeFmt, mergedBands[2]), /1\.5 °C\/h$/);
+assert.doesNotMatch(ui.dhwCoolingHeader(timeFmt, mergedBands[2]), /\(1 h\)|avg\.|max\./);
+assert.match(ui.dhwCoolingHeader(timeFmt, mergedBands[4]), /\(3 h\) · avg\. 1\.7 °C\/h · max\. 2\.7 °C\/h$/);
+assert.match(ui.dhwCoolingHeader(timeFmt, mergedBands[1]), /\(2 h\) · 0\.9 °C\/h$/);
+assert.doesNotMatch(ui.dhwCoolingHeader(timeFmt, mergedBands[1]), /avg\.|max\./);
+ui.lang("de");
+const deFmt = new Intl.DateTimeFormat("de", { dateStyle: "short", timeStyle: "short" });
+assert.match(ui.dhwCoolingHeader(deFmt, mergedBands[4]), /\(3 h\) · Ø 1,7 °C\/h · max\. 2,7 °C\/h$/);
+
+// Multi-hour checkupDhwCoolingExplanation across all 13 locales and marker combinations.
+const multiCases = [
+  {
+    name: "all-steady-all-on-circ-all-off-pump",
+    windows: [
+      { draw_marker: false, circulation: "on", pump_marker: false },
+      { draw_marker: false, circulation: "on", pump_marker: false },
+    ],
+    sentences: [3, 3],
+  },
+  {
+    name: "all-step-part-circ-all-on-pump",
+    windows: [
+      { draw_marker: true, circulation: "on", pump_marker: true },
+      { draw_marker: true, circulation: "off_settled", pump_marker: true },
+      { draw_marker: true, circulation: "unknown", pump_marker: true },
+    ],
+    sentences: [3, 3],
+    mustContainCounts: ["1", "3"],
+  },
+  {
+    name: "mixed-shape-all-settled-off-part-pump",
+    windows: [
+      { draw_marker: true, circulation: "off_settled", pump_marker: true },
+      { draw_marker: false, circulation: "off_settled", pump_marker: false },
+      { draw_marker: false, circulation: "off_settled", pump_marker: false },
+    ],
+    sentences: [3, 3],
+    mustContainCounts: ["1", "3"],
+  },
+  {
+    name: "mixed-off-settled-plus-unknown-omits-circ",
+    windows: [
+      { draw_marker: false, circulation: "off_settled", pump_marker: false },
+      { draw_marker: false, circulation: "unknown", pump_marker: false },
+    ],
+    sentences: [2, 2],
+  },
+  {
+    name: "mixed-off-settled-plus-off-omits-circ",
+    windows: [
+      { draw_marker: false, circulation: "off_settled", pump_marker: false },
+      { draw_marker: false, circulation: "off", pump_marker: false },
+    ],
+    sentences: [2, 2],
+  },
+];
+for (const lang of locales) {
+  ui.lang(lang);
+  for (const mc of multiCases) {
+    const exp = ui.checkupDhwCoolingExplanation({ windows: mc.windows });
+    assert.ok(exp.trim(), `${lang}/${mc.name}: non-empty`);
+    const sc = exp.split(/[.!?。！？]+/).filter(s => s.trim()).length;
+    assert.ok(sc >= mc.sentences[0] && sc <= mc.sentences[1],
+      `${lang}/${mc.name}: expected ${mc.sentences[0]}..${mc.sentences[1]} sentences (saw ${sc}): ${exp}`);
+    for (const c of mc.mustContainCounts || []) {
+      const localizedDigit = Number(c).toLocaleString(lang);
+      assert.ok(exp.includes(localizedDigit), `${lang}/${mc.name}: missing count ${localizedDigit} in ${exp}`);
+    }
+  }
+}
+ui.lang("en");
 
 // Wall-clock formatting uses Intl.DateTimeFormat.formatRange in the local timezone.
 const priorTz = process.env.TZ;
@@ -633,6 +762,52 @@ ui.replaceHistoryHtml(inspHist, nextEpochHtml);
 assert.equal(inspHist.querySelector('[data-dhw-band="14630"]').classList.contains("selected"), false,
   "timeline.epoch change must clear previous S.dhwCoolSelection");
 assert.equal(inspHist.querySelector(".vhist-dhw-readout").hidden, true);
+
+// Live polling growth: selecting a merged range preserves and updates selection when an adjacent hour completes.
+const growTrace1 = {
+  epoch: 12, window_end_s: 100200, since_s: 0, observed_end_s: 100198,
+  unix_s: trace.unix_s, live: true,
+  windows: [
+    { start_s: 60000, end_s: 63600, rate_k_h: 1.2, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "off_settled" },
+    { start_s: 63600, end_s: 67200, rate_k_h: 1.6, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "off_settled" },
+  ],
+};
+const growHtml1 = ui.histHtml("dhw_tank", "°C", "DHW tank", "", false, null, {
+  dhw: { ...x10aDhw, maxRate: 1.6, timeline: growTrace1 },
+});
+ui.replaceHistoryHtml(inspHist, growHtml1);
+plot = inspHist.querySelector("[data-hist=dhw_tank]");
+bandEls = plot.querySelectorAll("[data-dhw-band]");
+assert.equal(bandEls.length, 1, "two adjacent >= 0.8 hours render as one band");
+const growSvg = plot.querySelector("svg");
+growSvg.getBoundingClientRect = () => ({ left: 0, top: 0, right: ui.HIST_W, bottom: ui.HIST_H, width: ui.HIST_W, height: ui.HIST_H });
+for (const b of bandEls) {
+  const bx = Number(b.getAttribute("x"));
+  const bw = Number(b.getAttribute("width"));
+  b.getBoundingClientRect = () => ({ left: bx, top: 0, right: bx + bw, bottom: ui.HIST_H, width: bw, height: ui.HIST_H });
+}
+for (const p of growSvg.querySelectorAll("#dhwCoolingClip path")) p.isPointInFill = pt => pt.y >= 40;
+assert.equal(ui.selectDhwCooling(plot, Number(bandEls[0].getAttribute("x")) + 2, 60, 4), true);
+assert.deepEqual({ ...S.dhwCoolSelection }, { start_s: 60000, end_s: 67200, source: "x10a", epoch: 12 });
+assert.match(inspHist.querySelector(".vhist-dhw-readout strong").textContent, /\(2 h\) · avg\. 1\.4 °C\/h · max\. 1\.6 °C\/h$/);
+
+const growTrace2 = {
+  ...growTrace1,
+  windows: [
+    ...growTrace1.windows,
+    { start_s: 67200, end_s: 70800, rate_k_h: 2.0, observed_s: 3600, pump_marker: true, draw_marker: true, circulation: "on" },
+  ],
+};
+const growHtml2 = ui.histHtml("dhw_tank", "°C", "DHW tank", "", false, null, {
+  dhw: { ...x10aDhw, maxRate: 2.0, timeline: growTrace2 },
+});
+ui.replaceHistoryHtml(inspHist, growHtml2);
+assert.equal(inspHist.querySelector('[data-dhw-band="70800"]').classList.contains("selected"), true,
+  "growing merged range preserves selection across live update");
+assert.deepEqual({ ...S.dhwCoolSelection }, { start_s: 60000, end_s: 70800, source: "x10a", epoch: 12 });
+assert.match(inspHist.querySelector(".vhist-dhw-readout strong").textContent, /\(3 h\) · avg\. 1\.6 °C\/h · max\. 2 °C\/h$/);
+assert.match(inspHist.querySelector(".vhist-dhw-readout span").textContent, /1 of 3 hours/);
+S.dhwCoolSelection = null;
 
 // 5. style.css contracts: new DHW cooling rules present, zero leftover .checkup-dhw-* rules.
 const css = fs.readFileSync(new URL("../main/www/style.css", import.meta.url), "utf8");

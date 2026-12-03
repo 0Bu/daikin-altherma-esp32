@@ -1614,6 +1614,8 @@ function pressureFindingIndex(view, finding) {
   return index >= 0 && series.v[index] === Math.round(finding.bar * 10) && !histHeld(series, index) ? index : -1;
 }
 
+const DHW_COOL_MERGE_GAP_S = 60;
+
 function dhwCoolingBands(view, dhw) {
   const windows = dhw?.timeline?.windows;
   const span = view ? (view.v.length - 1) * view.dt : 0;
@@ -1624,7 +1626,7 @@ function dhwCoolingBands(view, dhw) {
   const rel = view.t0 == null && !dhw.timeline.unix_s && dhw.timeline.live &&
     !view.aged && !view.refreshFailed;
   if (!wall && !rel) return [];
-  const bands = [];
+  const groups = [];
   for (const w of windows) {
     if (!(w.rate_k_h >= 0.8)) continue;
     let from, to, unixFrom = null, unixTo = null;
@@ -1641,10 +1643,58 @@ function dhwCoolingBands(view, dhw) {
       from = Math.max(0, fromRel);
       to = Math.min(span, toRel);
     }
-    const x = (from / span) * HIST_W;
-    const width = ((to - from) / span) * HIST_W;
+    if (to <= from) continue;
+    const prev = groups.at(-1);
+    if (prev && w.start_s - prev.end_s <= DHW_COOL_MERGE_GAP_S) {
+      prev.end_s = w.end_s;
+      if (unixTo != null) prev.unixTo = unixTo;
+      prev.to = to;
+      prev.windows.push(w);
+    } else {
+      groups.push({
+        start_s: w.start_s,
+        end_s: w.end_s,
+        unixFrom,
+        unixTo,
+        windowEndS: dhw.timeline.window_end_s,
+        from,
+        to,
+        windows: [w],
+      });
+    }
+  }
+  if (!groups.length) return [];
+  const bands = [];
+  for (const g of groups) {
+    const x = (g.from / span) * HIST_W;
+    const width = ((g.to - g.from) / span) * HIST_W;
     if (width <= 0) continue;
-    bands.push({ ...w, unixFrom, unixTo, windowEndS: dhw.timeline.window_end_s, x, width });
+    const wins = g.windows;
+    let maxRate = 0, weightedRate = 0, totalDur = 0;
+    let pump = false, draw = false;
+    for (const w of wins) {
+      if (w.rate_k_h > maxRate) maxRate = w.rate_k_h;
+      const dur = Math.max(1, w.end_s - w.start_s);
+      weightedRate += w.rate_k_h * dur;
+      totalDur += dur;
+      pump = pump || !!w.pump_marker;
+      draw = draw || !!w.draw_marker;
+    }
+    bands.push({
+      start_s: g.start_s,
+      end_s: g.end_s,
+      unixFrom: g.unixFrom,
+      unixTo: g.unixTo,
+      windowEndS: g.windowEndS,
+      windows: wins,
+      rate_k_h: maxRate,
+      avg_k_h: totalDur > 0 ? weightedRate / totalDur : maxRate,
+      pump_marker: pump,
+      draw_marker: draw,
+      circulation: wins.length === 1 ? wins[0].circulation : undefined,
+      x,
+      width,
+    });
   }
   if (!bands.length) return [];
   const peakRate = Math.max(...bands.map(b => b.rate_k_h));
@@ -1658,6 +1708,19 @@ function dhwCoolingTime(time, b) {
     return ageH < 0.05 ? t("hist.now") : t("hist.rel", histFmt1(ageH));
   };
   return `${rel(b.start_s)} – ${rel(b.end_s)}`;
+}
+
+function dhwCoolingHeader(time, b) {
+  const range = dhwCoolingTime(time, b);
+  const count = b.windows?.length || 1;
+  if (count <= 1) return `${range} · ${checkupFmt1(b.rate_k_h)} °C/h`;
+  const avgFmt = checkupFmt1(b.avg_k_h);
+  const maxFmt = checkupFmt1(b.rate_k_h);
+  const hours = t("hist.duration_h", count.toLocaleString(LANG));
+  const rate = avgFmt === maxFmt
+    ? `${avgFmt} °C/h`
+    : t("check.dhw.range_rate", `${avgFmt} °C/h`, `${maxFmt} °C/h`);
+  return `${range} (${hours}) · ${rate}`;
 }
 
 function clearDhwCoolingSelection(plot) {
@@ -1709,6 +1772,7 @@ function selectDhwCooling(plot, clientX, clientY, tolerance = 0) {
     return true;
   }
   S.dhwCoolSelection = {
+    start_s: Number(picked.dataset.dhwStart),
     end_s: Number(picked.dataset.dhwBand),
     source: plot.dataset.dhwSource || "",
     epoch: Number(plot.dataset.dhwEpoch || 0),
@@ -2132,22 +2196,32 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
       ` aria-pressed="${!S.dhwCoolHidden}"><i aria-hidden="true"></i>${esc(t("check.dhw_loss"))}</button>`);
     if (!S.dhwCoolHidden) {
       const time = new Intl.DateTimeFormat(LANG, { dateStyle: "short", timeStyle: "short" });
-      const selectedDhw = S.dhwCoolSelection?.source === dhw.source &&
-        S.dhwCoolSelection?.epoch === dhw.timeline.epoch
-        ? dhwBands.find(b => b.end_s === S.dhwCoolSelection.end_s) : null;
+      const sel = S.dhwCoolSelection;
+      const selectedDhw = sel?.source === dhw.source &&
+        sel?.epoch === dhw.timeline.epoch
+        ? (dhwBands.find(b => b.end_s === sel.end_s) ||
+           (Number.isFinite(sel.start_s)
+             ? dhwBands.find(b => b.start_s === sel.start_s) ||
+               dhwBands.find(b => b.start_s < sel.end_s && b.end_s > sel.start_s)
+             : null))
+        : null;
+      if (selectedDhw) {
+        sel.start_s = selectedDhw.start_s;
+        sel.end_s = selectedDhw.end_s;
+      }
       const dhwWindows = dhwBands.map(b => {
-        const header = `${dhwCoolingTime(time, b)} · ${checkupFmt1(b.rate_k_h)} °C/h`;
+        const header = dhwCoolingHeader(time, b);
         const explanation = checkupDhwCoolingExplanation(b);
         return `<rect class="vhist-dhw-band${b.isPeak ? " is-peak" : ""}${b === selectedDhw ? " selected" : ""}"` +
           ` x="${b.x.toFixed(3)}" y="0" width="${b.width.toFixed(3)}" height="${HIST_H}"` +
-          ` data-dhw-band="${b.end_s}" data-dhw-rate="${b.rate_k_h}"` +
+          ` data-dhw-start="${b.start_s}" data-dhw-band="${b.end_s}" data-dhw-rate="${b.rate_k_h}"` +
           ` data-dhw-header="${esc(header)}" data-dhw-readout="${esc(explanation)}"/>`;
       }).join("");
       dhwSvg = `<defs><clipPath id="dhwCoolingClip">${dhwCurveArea}</clipPath></defs>` +
         `<g clip-path="url(#dhwCoolingClip)">${dhwWindows}</g>`;
       dhwAttr = ` data-dhw-source="${esc(dhw.source)}" data-dhw-epoch="${esc(String(dhw.timeline.epoch))}"`;
       dhwReadout = `<div class="vhist-flow-readout vhist-dhw-readout" role="status"${selectedDhw ? "" : " hidden"}>` +
-        `<strong>${selectedDhw ? esc(`${dhwCoolingTime(time, selectedDhw)} · ${checkupFmt1(selectedDhw.rate_k_h)} °C/h`) : ""}</strong>` +
+        `<strong>${selectedDhw ? esc(dhwCoolingHeader(time, selectedDhw)) : ""}</strong>` +
         `<span>${selectedDhw ? esc(checkupDhwCoolingExplanation(selectedDhw)) : ""}</span></div>`;
     }
   }

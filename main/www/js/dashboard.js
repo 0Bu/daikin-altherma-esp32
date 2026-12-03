@@ -2350,10 +2350,34 @@ function checkupDhwReport(checkOverride = null, reportOverride = null) {
 }
 
 function checkupDhwCoolingExplanation(w) {
-  const parts = [t(w.draw_marker ? "check.dhw.shape_step" : "check.dhw.shape_steady")];
-  if (w.circulation === "on") parts.push(t("check.dhw.circ_on"));
-  else if (w.circulation === "off_settled") parts.push(t("check.dhw.circ_off"));
-  parts.push(t(w.pump_marker ? "check.dhw.pump_on" : "check.dhw.pump_off"));
+  const wins = Array.isArray(w?.windows) && w.windows.length ? w.windows : [w];
+  const total = wins.length;
+  if (total === 1) {
+    const one = wins[0];
+    const parts = [t(one.draw_marker ? "check.dhw.shape_step" : "check.dhw.shape_steady")];
+    if (one.circulation === "on") parts.push(t("check.dhw.circ_on"));
+    else if (one.circulation === "off_settled") parts.push(t("check.dhw.circ_off"));
+    parts.push(t(one.pump_marker ? "check.dhw.pump_on" : "check.dhw.pump_off"));
+    return parts.join(" ");
+  }
+  const drawCount = wins.filter(x => x.draw_marker).length;
+  const circOnCount = wins.filter(x => x.circulation === "on").length;
+  const circOffSettledCount = wins.filter(x => x.circulation === "off_settled").length;
+  const pumpOnCount = wins.filter(x => x.pump_marker).length;
+  const totalFmt = total.toLocaleString(LANG);
+  const parts = [
+    drawCount === 0 ? t("check.dhw.shape_steady")
+      : drawCount === total ? t("check.dhw.shape_step_range")
+      : t("check.dhw.shape_mixed", drawCount.toLocaleString(LANG), totalFmt),
+  ];
+  if (circOnCount === total) parts.push(t("check.dhw.circ_on_range"));
+  else if (circOnCount > 0) parts.push(t("check.dhw.circ_on_part", circOnCount.toLocaleString(LANG), totalFmt));
+  else if (circOffSettledCount === total) parts.push(t("check.dhw.circ_off"));
+  parts.push(
+    pumpOnCount === 0 ? t("check.dhw.pump_off")
+      : pumpOnCount === total ? t("check.dhw.pump_on_range")
+      : t("check.dhw.pump_on_part", pumpOnCount.toLocaleString(LANG), totalFmt),
+  );
   return parts.join(" ");
 }
 

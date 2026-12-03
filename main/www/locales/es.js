@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -203,6 +203,13 @@ I18N.es = localeValues([
   /* check.dhw.circ_off */ "La bomba de circulación externa llevó al menos 2 horas apagada, por lo que su pérdida resulta improbable aquí.",
   /* check.dhw.pump_off */ "La bomba interna estuvo parada, por lo que una fuga térmica por la válvula de 3 vías es improbable; R5T por sí sola no prueba la causa.",
   /* check.dhw.pump_on */ "La bomba de calefacción interna funcionó en esta hora, así que la fuga por la válvula de 3 vías sigue siendo posible; R5T por sí sola no prueba la causa.",
+  /* check.dhw.range_rate */ (avg, max) => `Media ${avg} · máx. ${max}`,
+  /* check.dhw.shape_step_range */ "Caída brusca de temperatura en cada hora — encaja con consumos de agua caliente o mezcla rápida.",
+  /* check.dhw.shape_mixed */ (step, total) => `Caída brusca de temperatura en ${step} de ${total} horas y enfriamiento continuo en el resto — encaja con consumos junto a pérdidas en reposo o circulación.`,
+  /* check.dhw.circ_on_range */ "La bomba de circulación externa funcionó en cada hora (≥ 5 min en cada una), lo que encaja con pérdida por circulación.",
+  /* check.dhw.circ_on_part */ (on, total) => `La bomba de circulación externa funcionó en ${on} de ${total} horas (≥ 5 min), lo que encaja con pérdida parcial por circulación.`,
+  /* check.dhw.pump_on_range */ "La bomba de calefacción interna funcionó en cada hora, así que la fuga por la válvula de 3 vías sigue siendo posible; R5T por sí sola no prueba la causa.",
+  /* check.dhw.pump_on_part */ (on, total) => `La bomba de calefacción interna funcionó en ${on} de ${total} horas, así que la fuga por la válvula de 3 vías sigue siendo posible; R5T por sí sola no prueba la causa.`,
   /* check.dhw.circ_label */ "Bomba de circulación externa",
   /* check.dhw.summary_phases */ (n) => `${n} fase(s) de enfriamiento fuerte (≥ 0,8 °C/h) en 24 h.`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name} funcionó en ${withPump} de ${total} fases fuertes.`,

@@ -31,17 +31,17 @@ async function settle(page) {
   await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
 }
 
-async function tap(page, selector, { yFraction = 0.5, isPlotBand = false } = {}) {
+async function tap(page, selector, { xFraction = 0.5, yFraction = 0.5, isPlotBand = false } = {}) {
   await settle(page);
   await page.bringToFront();
-  const point = await evaluate(page, async ({ selector, yFraction, isPlotBand }) => {
+  const point = await evaluate(page, async ({ selector, xFraction, yFraction, isPlotBand }) => {
     const node = document.querySelector(selector);
     if (!node) throw new Error("missing DHW target: " + selector);
     node.scrollIntoView({ block: "center", behavior: "instant" });
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const box = node.getBoundingClientRect();
     if (!box.width || !box.height) throw new Error("hidden DHW target: " + selector);
-    const x = box.left + box.width / 2;
+    const x = box.left + box.width * xFraction;
     const y = box.top + box.height * yFraction;
     const hit = document.elementFromPoint(x, y);
     const container = isPlotBand ? node.closest(".vhist-plot") : node;
@@ -51,7 +51,7 @@ async function tap(page, selector, { yFraction = 0.5, isPlotBand = false } = {})
       reachable: !!container && (hit === container || container.contains(hit)),
       hit: hit?.outerHTML.slice(0, 180),
     };
-  }, { selector, yFraction, isPlotBand });
+  }, { selector, xFraction, yFraction, isPlotBand });
   assert.equal(point.disabled, false, "DHW action must be enabled: " + selector);
   assert.equal(point.reachable, true, "DHW target must survive native hit testing: " +
     selector + " " + JSON.stringify(point));
@@ -625,6 +625,52 @@ export async function assertDhwTimeline(page, server, context, { locales = false
         `${context}/locale/${language}: readout explanation must be 2..3 sentences (saw ${sentences.length})`);
       await tap(page, `${BANDS}[data-dhw-band="${wPeak.end_s}"]`, { yFraction: 0.85, isPlotBand: true });
     }
+
+    // 11. Contiguous multi-hour cooling range: renders as a single band, selects full range, and toggles off from any point.
+    await evaluate(page, async () => { await setLang("en"); renderApp(); });
+    await settle(page);
+    const mergedWindows = [
+      { start_s: NOW - 28000, end_s: NOW - 24400, rate_k_h: 1.1, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "off_settled" },
+      { start_s: NOW - 24400, end_s: NOW - 20800, rate_k_h: 2.7, observed_s: 3600, pump_marker: true, draw_marker: true, circulation: "on" },
+      { start_s: NOW - 20770, end_s: NOW - 17170, rate_k_h: 1.3, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "on" },
+    ];
+    timeline.windows = [
+      ...mergedWindows,
+      { start_s: NOW - 14000, end_s: NOW - 10400, rate_k_h: 0.5, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "unknown" },
+      { start_s: NOW - 8000, end_s: NOW - 4400, rate_k_h: 1.5, observed_s: 3600, pump_marker: false, draw_marker: false, circulation: "off_settled" },
+    ];
+    await publish();
+    const mergedInfo = await evaluate(page, ({ bandsSel }) => {
+      const bands = [...document.querySelectorAll(bandsSel)];
+      return bands.map(b => ({
+        start: Number(b.dataset.dhwStart),
+        end: Number(b.dataset.dhwBand),
+        peak: b.classList.contains("is-peak"),
+      }));
+    }, { bandsSel: BANDS });
+    assert.deepEqual(mergedInfo, [
+      { start: NOW - 28000, end: NOW - 17170, peak: true },
+      { start: NOW - 8000, end: NOW - 4400, peak: false },
+    ], `${context}: contiguous <= 60 s windows must merge into one range band`);
+    const mergedSel = `${BANDS}[data-dhw-band="${NOW - 17170}"]`;
+    await tap(page, mergedSel, { xFraction: 0.18, yFraction: 0.85, isPlotBand: true });
+    const mergedReadout = await evaluate(page, ({ bandsSel, readoutSel }) => {
+      const readout = document.querySelector(readoutSel);
+      return {
+        selectedCount: document.querySelectorAll(bandsSel + ".selected").length,
+        hidden: readout?.hidden,
+        strong: readout?.querySelector("strong")?.textContent || "",
+        span: readout?.querySelector("span")?.textContent || "",
+      };
+    }, { bandsSel: BANDS, readoutSel: READOUT });
+    assert.equal(mergedReadout.selectedCount, 1);
+    assert.equal(mergedReadout.hidden, false);
+    assert.match(mergedReadout.strong, /\(3 h\) · avg\. 1\.7 °C\/h · max\. 2\.7 °C\/h$/);
+    assert.equal(mergedReadout.span, await expectedExplanation({ windows: mergedWindows }));
+    await assertLayout(page, `${context}/merged-range`);
+    await tap(page, mergedSel, { xFraction: 0.85, yFraction: 0.85, isPlotBand: true });
+    await assertDeselected(`${context}/merged-range-deselect`);
+    timeline.windows = makeTimeline().windows;
 
     assert.deepEqual(page.diagnostics, [], `${context}: DHW tank cooling tests emitted browser errors`);
     console.log(`DHW cooling inspector checked: ${context}; 5 windows (>= 0.8 shaded, < 0.8 unshaded), 4 causes, X10A/Modbus, ${languages.length} locale(s)`);

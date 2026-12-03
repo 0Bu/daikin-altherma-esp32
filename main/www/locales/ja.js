@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -203,6 +203,13 @@ I18N.ja = localeValues([
   /* check.dhw.circ_off */ "外部循環ポンプは少なくとも2時間停止しており、外部循環による損失の可能性は低い状態です。",
   /* check.dhw.pump_off */ "内部ポンプが停止していたため、三方弁経由の熱流出の可能性は低くなりますが、R5Tのみでは原因を断定できません。",
   /* check.dhw.pump_on */ "内部暖房ポンプが稼働していたため、三方弁経由の熱流出の可能性がありますが、R5Tのみでは原因を断定できません。",
+  /* check.dhw.range_rate */ (avg, max) => `平均 ${avg} · 最大 ${max}`,
+  /* check.dhw.shape_step_range */ "各1時間で温度が急低下しました — 給湯の使用またはタンク内の急速な混合に一致します。",
+  /* check.dhw.shape_mixed */ (step, total) => `${total}時間中${step}時間で温度が急低下し、残りは継続的な冷却です — 給湯使用と待機放熱または循環が混在する動きに一致します。`,
+  /* check.dhw.circ_on_range */ "すべての時間帯で外部循環ポンプが稼働しており（各5分以上）、循環による放熱と一致します。",
+  /* check.dhw.circ_on_part */ (on, total) => `${total}時間中${on}時間で外部循環ポンプが稼働しており（5分以上）、部分的な循環放熱と一致します。`,
+  /* check.dhw.pump_on_range */ "すべての時間帯で内部暖房ポンプが稼働していたため、三方弁経由の熱流出の可能性がありますが、R5Tのみでは原因を断定できません。",
+  /* check.dhw.pump_on_part */ (on, total) => `${total}時間中${on}時間で内部暖房ポンプが稼働していたため、三方弁経由の熱流出の可能性がありますが、R5Tのみでは原因を断定できません。`,
   /* check.dhw.circ_label */ "外部循環ポンプ",
   /* check.dhw.summary_phases */ (n) => `24時間で強い冷却時間帯（0.8 °C/h以上）が${n}件あります。`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name}は${total}件中${withPump}件の強い低下時間帯に稼働しました。`,

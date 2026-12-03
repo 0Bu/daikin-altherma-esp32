@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -203,6 +203,13 @@ I18N.fi = localeValues([
   /* check.dhw.circ_off */ "Ulkoinen kiertovesipumppu oli pois päältä vähintään 2 tuntia, joten ulkoinen kiertohäviö on täällä epätodennäköinen.",
   /* check.dhw.pump_off */ "Sisäinen pumppu oli pysähtyneenä, joten lämpöhäviö 3-tieventtiilin kautta on epätodennäköinen; pelkkä R5T ei todista syytä.",
   /* check.dhw.pump_on */ "Sisäinen lämmityspumppu kävi tänä tuntina, joten lämmön siirtyminen 3-tieventtiilin kautta on mahdollista; pelkkä R5T ei todista syytä.",
+  /* check.dhw.range_rate */ (avg, max) => `Keskim. ${avg} · maks. ${max}`,
+  /* check.dhw.shape_step_range */ "Äkillinen lämpötilan lasku jokaisena tuntina — sopii lämpimän veden ottoon tai nopeaan sekoittumiseen.",
+  /* check.dhw.shape_mixed */ (step, total) => `Äkillinen lämpötilan lasku ${step} tunnissa ${total}:sta ja tasainen jäähtyminen muulloin — sopii lämpimän veden ottoon seisonta- tai kiertohäviön rinnalla.`,
+  /* check.dhw.circ_on_range */ "Ulkoinen kiertovesipumppu kävi jokaisena tuntina (kussakin ≥ 5 min), mikä sopii kiertohäviöön.",
+  /* check.dhw.circ_on_part */ (on, total) => `Ulkoinen kiertovesipumppu kävi ${on} tunnissa ${total}:sta (≥ 5 min), mikä sopii osittaiseen kiertohäviöön.`,
+  /* check.dhw.pump_on_range */ "Sisäinen lämmityspumppu kävi jokaisena tuntina, joten lämmön siirtyminen 3-tieventtiilin kautta on mahdollista; pelkkä R5T ei todista syytä.",
+  /* check.dhw.pump_on_part */ (on, total) => `Sisäinen lämmityspumppu kävi ${on} tunnissa ${total}:sta, joten lämmön siirtyminen 3-tieventtiilin kautta on mahdollista; pelkkä R5T ei todista syytä.`,
   /* check.dhw.circ_label */ "Ulkoinen kiertovesipumppu",
   /* check.dhw.summary_phases */ (n) => `${n} voimakas(ta) jäähtymisjakso(a) (≥ 0,8 °C/h) 24 h aikana.`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name} kävi ${withPump}/${total} voimakkaan jakson aikana.`,

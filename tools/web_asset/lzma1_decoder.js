@@ -1,225 +1,140 @@
 // Pure-TypedArray standalone LZMA1 (.lzma FORMAT_ALONE) decoder.
 // Zero globals, zero 64-bit array pairs, strict 13-byte header and bounds checks.
-function lzma1Decompress(packed, maxOut) {
+function lzma1Decompress(p, M) {
   "use strict";
-  if (!packed || (!(packed instanceof Uint8Array) && Object.prototype.toString.call(packed) !== "[object Uint8Array]") ||
-      packed.length < 18) {
-    throw Error("corrupted input");
-  }
-  const prop = packed[0];
-  if (prop >= 225) {
-    throw Error("corrupted input");
-  }
-  const lc = prop % 9;
-  const rem = (prop / 9) | 0;
-  const lp = rem % 5;
-  const pb = (rem / 5) | 0;
-  const dictSize = (packed[1] | (packed[2] << 8) | (packed[3] << 16) | (packed[4] << 24)) >>> 0;
-  if (dictSize === 0 || dictSize > 1048576) {
-    throw Error("corrupted input");
-  }
-  const outSize = (packed[5] | (packed[6] << 8) | (packed[7] << 16) | (packed[8] << 24)) >>> 0;
-  const outHi = (packed[9] | (packed[10] << 8) | (packed[11] << 16) | (packed[12] << 24)) >>> 0;
-  const limit = maxOut > 0 ? maxOut : 1572864;
-  if (outHi !== 0 || outSize === 0 || outSize > limit) {
-    throw Error("corrupted input");
-  }
+  const F = () => { throw Error("corrupted input"); };
+  if (!p || (!(p instanceof Uint8Array) && Object.prototype.toString.call(p) !== "[object Uint8Array]") || p.length < 18) F();
+  const q = p[0];
+  if (q >= 225) F();
+  const lc = q % 9, rm = (q / 9) | 0, lp = rm % 5, pb = (rm / 5) | 0;
+  const U = (i) => (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0;
+  const D = U(1), O = U(5), L = M > 0 ? M : 3 << 19;
+  if (!D || D > (1 << 20) || U(9) || !O || O > L) F();
 
-  // Flat probability table layout (all Uint16 initialized to kBitModelTotal / 2 = 1024):
-  //   0..191:     isMatch[12][16]
-  //   192..203:   isRep[12]
-  //   204..215:   isRepG0[12]
-  //   216..227:   isRepG1[12]
-  //   228..239:   isRepG2[12]
-  //   240..431:   isRep0Long[12][16]
-  //   432..687:   posSlot[4][64]
-  //   688..801:   posDecoders[114]
-  //   802..817:   posAlign[16]
-  //   818..1331:  lenDecoder (2 choice + 128 low + 128 mid + 256 high)
-  //   1332..1845: repLenDecoder (2 choice + 128 low + 128 mid + 256 high)
-  //   1846..:     litProbs[1 << (lc + lp)][768]
-  const litBaseOffset = 1846;
-  const probs = new Uint16Array(litBaseOffset + (768 << (lc + lp)));
-  probs.fill(1024);
+  const B = 1846;
+  const P = new Uint16Array(B + (768 << (lc + lp))).fill(1024);
+  const o = new Uint8Array(O), I = p.length;
+  let n = 13, R = -1, C = 0;
+  for (let i = 0; i < 5; i++) C = (C << 8) | p[n++];
 
-  const out = new Uint8Array(outSize);
-  const inLen = packed.length;
-  let inPos = 13;
-  let range = -1;
-  let code = 0;
-  for (let i = 0; i < 5; i++) {
-    code = (code << 8) | packed[inPos++];
-  }
-
-  function decodeBit(idx) {
-    const prob = probs[idx];
-    const bound = ((range >>> 11) * prob) | 0;
-    if ((code ^ -2147483648) < (bound ^ -2147483648)) {
-      range = bound;
-      probs[idx] = prob + ((2048 - prob) >>> 5);
-      if ((range & -16777216) === 0) {
-        if (inPos >= inLen) {
-          throw Error("corrupted input");
-        }
-        code = (code << 8) | packed[inPos++];
-        range <<= 8;
-      }
+  const N = () => {
+    if ((R >>> 24) === 0) {
+      if (n >= I) F();
+      C = (C << 8) | p[n++];
+      R <<= 8;
+    }
+  };
+  const K = 1 << 31;
+  const b = (x) => {
+    const t = P[x], u = ((R >>> 11) * t) | 0;
+    if ((C ^ K) < (u ^ K)) {
+      R = u;
+      P[x] = t + ((2048 - t) >>> 5);
+      N();
       return 0;
     }
-    range = (range - bound) | 0;
-    code = (code - bound) | 0;
-    probs[idx] = prob - (prob >>> 5);
-    if ((range & -16777216) === 0) {
-      if (inPos >= inLen) {
-        throw Error("corrupted input");
-      }
-      code = (code << 8) | packed[inPos++];
-      range <<= 8;
-    }
+    R = (R - u) | 0;
+    C = (C - u) | 0;
+    P[x] = t - (t >>> 5);
+    N();
     return 1;
-  }
-
-  function decodeTree(base, numBits) {
+  };
+  const T = (a, k) => {
     let m = 1;
-    for (let i = 0; i < numBits; i++) {
-      m = (m << 1) | decodeBit(base + m);
+    const c = 1 << k;
+    while (k--) m = (m << 1) | b(a + m);
+    return m - c;
+  };
+  const V = (a, k) => {
+    let m = 1, s = 0;
+    for (let i = 0; i < k; i++) {
+      const d = b(a + m);
+      m = (m << 1) | d;
+      s |= d << i;
     }
-    return m - (1 << numBits);
-  }
-
-  function decodeReverseTree(base, numBits) {
-    let m = 1;
-    let symbol = 0;
-    for (let i = 0; i < numBits; i++) {
-      const bit = decodeBit(base + m);
-      m = (m << 1) | bit;
-      symbol |= bit << i;
-    }
-    return symbol;
-  }
-
-  function decodeDirect(numBits) {
-    let result = 0;
-    for (let i = 0; i < numBits; i++) {
-      range >>>= 1;
-      result <<= 1;
-      if ((code ^ -2147483648) >= (range ^ -2147483648)) {
-        code = (code - range) | 0;
-        result |= 1;
+    return s;
+  };
+  const E = (k) => {
+    let r = 0;
+    while (k--) {
+      R >>>= 1;
+      r <<= 1;
+      if ((C ^ K) >= (R ^ K)) {
+        C = (C - R) | 0;
+        r |= 1;
       }
-      if ((range & -16777216) === 0) {
-        if (inPos >= inLen) {
-          throw Error("corrupted input");
-        }
-        code = (code << 8) | packed[inPos++];
-        range <<= 8;
-      }
+      N();
     }
-    return result >>> 0;
-  }
+    return r >>> 0;
+  };
+  const G = (a, s) =>
+    b(a) === 0 ? T(a + 2 + (s << 3), 3) :
+    b(a + 1) === 0 ? 8 + T(a + 130 + (s << 3), 3) :
+    16 + T(a + 258, 8);
 
-  function decodeLength(base, posState) {
-    if (decodeBit(base) === 0) {
-      return decodeTree(base + 2 + (posState << 3), 3);
-    }
-    if (decodeBit(base + 1) === 0) {
-      return 8 + decodeTree(base + 130 + (posState << 3), 3);
-    }
-    return 16 + decodeTree(base + 258, 8);
-  }
+  const pm = (1 << pb) - 1, lm = (1 << lp) - 1, ls = 8 - lc;
+  let st = 0, r0 = 0, r1 = 0, r2 = 0, r3 = 0, w = 0;
 
-  const posMask = (1 << pb) - 1;
-  const lpMask = (1 << lp) - 1;
-  const litShift = 8 - lc;
-  let state = 0;
-  let rep0 = 0;
-  let rep1 = 0;
-  let rep2 = 0;
-  let rep3 = 0;
-  let outPos = 0;
-
-  while (outPos < outSize) {
-    const posState = outPos & posMask;
-    if (decodeBit((state << 4) + posState) === 0) {
-      const prev = outPos > 0 ? out[outPos - 1] : 0;
-      const litBase = litBaseOffset + (((outPos & lpMask) << lc) + (prev >>> litShift)) * 768;
-      let sym = 1;
-      if (state >= 7) {
-        if (rep0 >= outPos) {
-          throw Error("corrupted input");
-        }
-        let matchByte = out[outPos - rep0 - 1];
-        while (sym < 256) {
-          const matchBit = (matchByte >>> 7) & 1;
-          matchByte = (matchByte << 1) & 0xff;
-          const b = decodeBit(litBase + ((1 + matchBit) << 8) + sym);
-          sym = (sym << 1) | b;
-          if (matchBit !== b) {
-            break;
-          }
+  while (w < O) {
+    const ps = w & pm;
+    if (b((st << 4) + ps) === 0) {
+      const lb = B + (((w & lm) << lc) + ((w ? o[w - 1] : 0) >>> ls)) * 768;
+      let y = 1;
+      if (st >= 7) {
+        if (r0 >= w) F();
+        let mb = o[w - r0 - 1];
+        while (y < 256) {
+          const m = (mb >>> 7) & 1;
+          mb = (mb << 1) & 0xff;
+          const d = b(lb + ((1 + m) << 8) + y);
+          y = (y << 1) | d;
+          if (m !== d) break;
         }
       }
-      while (sym < 256) {
-        sym = (sym << 1) | decodeBit(litBase + sym);
-      }
-      out[outPos++] = sym & 0xff;
-      state = state < 4 ? 0 : state < 10 ? state - 3 : state - 6;
+      while (y < 256) y = (y << 1) | b(lb + y);
+      o[w++] = y & 0xff;
+      st = st < 4 ? 0 : st < 10 ? st - 3 : st - 6;
     } else {
-      let len;
-      if (decodeBit(192 + state) !== 0) {
-        len = 0;
-        if (decodeBit(204 + state) === 0) {
-          if (decodeBit(240 + (state << 4) + posState) === 0) {
-            state = state < 7 ? 9 : 11;
-            len = 1;
+      let l = 0;
+      if (b(192 + st)) {
+        if (b(204 + st) === 0) {
+          if (b(240 + (st << 4) + ps) === 0) {
+            st = st < 7 ? 9 : 11;
+            l = 1;
           }
         } else {
-          let dist;
-          if (decodeBit(216 + state) === 0) {
-            dist = rep1;
-          } else {
-            if (decodeBit(228 + state) === 0) {
-              dist = rep2;
-            } else {
-              dist = rep3;
-              rep3 = rep2;
-            }
-            rep2 = rep1;
+          let d = r1;
+          if (b(216 + st)) {
+            if (b(228 + st) === 0) d = r2;
+            else { d = r3; r3 = r2; }
+            r2 = r1;
           }
-          rep1 = rep0;
-          rep0 = dist;
+          r1 = r0;
+          r0 = d;
         }
-        if (len === 0) {
-          len = 2 + decodeLength(1332, posState);
-          state = state < 7 ? 8 : 11;
+        if (!l) {
+          l = 2 + G(1332, ps);
+          st = st < 7 ? 8 : 11;
         }
       } else {
-        rep3 = rep2;
-        rep2 = rep1;
-        rep1 = rep0;
-        len = 2 + decodeLength(818, posState);
-        state = state < 7 ? 7 : 10;
-        const slot = decodeTree(432 + ((len - 2 < 4 ? len - 2 : 3) << 6), 6);
-        if (slot >= 4) {
-          const directBits = (slot >> 1) - 1;
-          rep0 = ((2 | (slot & 1)) << directBits) >>> 0;
-          if (slot < 14) {
-            rep0 += decodeReverseTree(688 + rep0 - slot - 1, directBits);
-          } else {
-            rep0 = (rep0 + (decodeDirect(directBits - 4) << 4) + decodeReverseTree(802, 4)) >>> 0;
-          }
+        r3 = r2; r2 = r1; r1 = r0;
+        l = 2 + G(818, ps);
+        st = st < 7 ? 7 : 10;
+        const sl = T(432 + ((l - 2 < 4 ? l - 2 : 3) << 6), 6);
+        if (sl >= 4) {
+          const db = (sl >> 1) - 1;
+          r0 = ((2 | (sl & 1)) << db) >>> 0;
+          r0 = sl < 14
+            ? r0 + V(688 + r0 - sl - 1, db)
+            : (r0 + (E(db - 4) << 4) + V(802, 4)) >>> 0;
         } else {
-          rep0 = slot;
+          r0 = sl;
         }
       }
-      if (rep0 >= outPos || rep0 >= dictSize || outPos + len > outSize) {
-        throw Error("corrupted input");
-      }
-      let src = outPos - rep0 - 1;
-      for (let i = 0; i < len; i++) {
-        out[outPos++] = out[src++];
-      }
+      if (r0 >= w || r0 >= D || w + l > O) F();
+      let s = w - r0 - 1;
+      while (l--) o[w++] = o[s++];
     }
   }
-  return out;
+  return o;
 }

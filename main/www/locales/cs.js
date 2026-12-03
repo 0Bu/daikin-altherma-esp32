@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -203,6 +203,13 @@ I18N.cs = localeValues([
   /* check.dhw.circ_off */ "Externí cirkulační čerpadlo bylo alespoň 2 hodiny vypnuté, takže ztráta vnější cirkulací je zde nepravděpodobná.",
   /* check.dhw.pump_off */ "Vnitřní čerpadlo stálo, takže odvod tepla přes 3cestný ventil je nepravděpodobný; samotné čidlo R5T příčinu nedokazuje.",
   /* check.dhw.pump_on */ "Vnitřní topné čerpadlo v této hodině běželo, takže odvod tepla přes 3cestný ventil zůstává možný; samotné čidlo R5T příčinu nedokazuje.",
+  /* check.dhw.range_rate */ (avg, max) => `Průměr ${avg} · max. ${max}`,
+  /* check.dhw.shape_step_range */ "Skokový pokles teploty v každé hodině — odpovídá odběru teplé vody nebo krátkému promíchání.",
+  /* check.dhw.shape_mixed */ (step, total) => `Skokový pokles teploty v ${step} z ${total} hodin a plynulé chladnutí ve zbylých — odpovídá odběrům vedle klidových ztrát nebo cirkulace.`,
+  /* check.dhw.circ_on_range */ "Externí cirkulační čerpadlo běželo v každé hodině (vždy ≥ 5 min), což odpovídá ztrátě cirkulací.",
+  /* check.dhw.circ_on_part */ (on, total) => `Externí cirkulační čerpadlo běželo v ${on} z ${total} hodin (≥ 5 min), což odpovídá částečné ztrátě cirkulací.`,
+  /* check.dhw.pump_on_range */ "Vnitřní topné čerpadlo běželo v každé hodině, takže odvod tepla přes 3cestný ventil zůstává možný; samotné čidlo R5T příčinu nedokazuje.",
+  /* check.dhw.pump_on_part */ (on, total) => `Vnitřní topné čerpadlo běželo v ${on} z ${total} hodin, takže odvod tepla přes 3cestný ventil zůstává možný; samotné čidlo R5T příčinu nedokazuje.`,
   /* check.dhw.circ_label */ "Externí cirkulační čerpadlo",
   /* check.dhw.summary_phases */ (n) => `${n} silná(-é) fáze chladnutí (≥ 0,8 °C/h) za 24 h.`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name} běželo u ${withPump} z ${total} silných fází.`,

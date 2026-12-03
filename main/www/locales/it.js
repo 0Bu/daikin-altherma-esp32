@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -203,6 +203,13 @@ I18N.it = localeValues([
   /* check.dhw.circ_off */ "La pompa di ricircolo esterna è rimasta spenta per almeno 2 ore, rendendo improbabile una perdita esterna qui.",
   /* check.dhw.pump_off */ "La pompa interna era ferma, rendendo improbabile una perdita tramite la valvola a 3 vie; il solo R5T non prova la causa.",
   /* check.dhw.pump_on */ "La pompa di riscaldamento interna era attiva, quindi una perdita tramite la valvola a 3 vie resta possibile; il solo R5T non prova la causa.",
+  /* check.dhw.range_rate */ (avg, max) => `Media ${avg} · max. ${max}`,
+  /* check.dhw.shape_step_range */ "Calo rapido della temperatura in ogni ora — compatibile con prelievi di acqua calda o rapido rimescolamento.",
+  /* check.dhw.shape_mixed */ (step, total) => `Calo rapido della temperatura in ${step} ore su ${total} e raffreddamento continuo nelle restanti — compatibile con prelievi insieme a dispersioni da fermo o ricircolo.`,
+  /* check.dhw.circ_on_range */ "La pompa di ricircolo esterna era attiva in ogni ora (≥ 5 min ciascuna), in linea con una perdita da ricircolo.",
+  /* check.dhw.circ_on_part */ (on, total) => `La pompa di ricircolo esterna era attiva in ${on} ore su ${total} (≥ 5 min), in linea con una perdita parziale da ricircolo.`,
+  /* check.dhw.pump_on_range */ "La pompa di riscaldamento interna era attiva in ogni ora, quindi una perdita tramite la valvola a 3 vie resta possibile; il solo R5T non prova la causa.",
+  /* check.dhw.pump_on_part */ (on, total) => `La pompa di riscaldamento interna era attiva in ${on} ore su ${total}, quindi una perdita tramite la valvola a 3 vie resta possibile; il solo R5T non prova la causa.`,
   /* check.dhw.circ_label */ "Pompa di ricircolo esterna",
   /* check.dhw.summary_phases */ (n) => `${n} fase/i di raffreddamento marcato (≥ 0,8 °C/h) in 24 h.`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name} attiva in ${withPump} su ${total} fasi marcate.`,

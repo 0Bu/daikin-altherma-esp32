@@ -91,12 +91,13 @@ fixed. No generic normal target is shown for faults.
 **In plain language:** Open **DHW tank cooling** in **Plant diagnostics · 24 h** to see the tank sensor
 (R5T) 24-hour temperature trend, a labelled summary with the strongest recorded hourly cooling rate in
 **°C per hour** (equivalent to **K/h**), the 24-hour count of strong cooling phases (**≥ 0.8 K/h**)
-paired with external circulation pump overlap when configured, and highlighted cooling windows under
-the curve. Use the **DHW tank cooling** legend button to show or hide the shaded bands. Tapping a
-shaded area toggles a short explanation (two to three sentences) below the chart describing whether the
-drop was sudden or steady, whether the optional external circulation pump ran or was off during that
-hour, and whether the internal heating pump stayed off (making active 3-way-valve heat draw unlikely)
-or ran.
+paired with external circulation pump overlap when configured, and highlighted cooling ranges under
+the curve (consecutive qualifying hours separated by at most 60 s are combined into one shaded range).
+Use the **DHW tank cooling** legend button to show or hide the shaded bands. Tapping a shaded range
+toggles a short explanation (two to three sentences) below the chart showing the span (plus duration,
+average, and peak hourly rate for multi-hour ranges), whether drops were sudden or steady, whether
+the optional external circulation pump ran or stayed off during those hours, and whether the internal
+heating pump stayed off (making active 3-way-valve heat draw unlikely) or ran.
 
 **Meaning:** Tank cooling is an observation-only result: it produces no summary **NOTE**, **OK**,
 or **WARNING** judgement. When the board is waiting for a qualifying one-hour window (`collecting`), a labelled header and
