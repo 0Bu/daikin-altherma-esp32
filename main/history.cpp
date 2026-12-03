@@ -978,41 +978,75 @@ constexpr size_t kRestoreRingsPerTick       = 4;
 logic::HydronicHourlyPayload s_hydronic_flash_payload;
 
 // Flash-lock owned. Restore and append staging are mutually exclusive per source stream.
-struct CyclingFinalPage {
-    uint64_t sequence;
-    uint16_t slot;
+template <size_t N> struct FlashPageIndex {
+    struct Entry {
+        uint64_t sequence;
+        uint16_t slot;
+    };
+    uint64_t sequence[N]{};
+    uint16_t slot[N]{};
+    Entry    operator[](size_t i) const noexcept { return {sequence[i], slot[i]}; }
+    void     reset() { *this = {}; }
 };
+static_assert(sizeof(FlashPageIndex<logic::CYCLING_RUN_CONTEXT_CAP>) ==
+                  logic::CYCLING_RUN_CONTEXT_CAP * (sizeof(uint64_t) + sizeof(uint16_t)),
+              "FlashPageIndex must avoid per-entry tail padding");
 constexpr size_t kCyclingFinalPages = 8;
 
-enum class CyclingTraceOwner : uint8_t { None, X10a, Modbus };
-constexpr CyclingTraceOwner cycling_trace_owner_for(bool is_modbus) {
-    return is_modbus ? CyclingTraceOwner::Modbus : CyclingTraceOwner::X10a;
+enum class FlashTraceScratchOwner : uint8_t {
+    None,
+    CyclingX10a,
+    CyclingModbus,
+    FaultX10a,
+    FaultModbus,
+    ModbusHeating,
+    DefrostStart,
+};
+constexpr FlashTraceScratchOwner cycling_trace_owner_for(bool is_modbus) {
+    return is_modbus ? FlashTraceScratchOwner::CyclingModbus : FlashTraceScratchOwner::CyclingX10a;
+}
+constexpr FlashTraceScratchOwner fault_trace_owner_for(bool is_modbus) {
+    return is_modbus ? FlashTraceScratchOwner::FaultModbus : FlashTraceScratchOwner::FaultX10a;
 }
 
-// Shared staging/decode trace under s_flash_mtx. Only one source stream may hold an in-flight
-// multi-part checkpoint at a time, avoiding a second 792-byte static trace buffer in DRAM.
-logic::CheckupCyclingTrace s_flash_cycling_trace{};
-CyclingTraceOwner          s_flash_cycling_trace_owner = CyclingTraceOwner::None;
+// Shared staging/decode scratch under s_flash_mtx. Only one diagnostic trace or single-page
+// flow stream may hold an in-flight offer/decode at a time, saving static internal DIRAM.
+union FlashTraceScratch {
+    logic::CheckupCyclingTrace   cycling;
+    logic::CheckupFaultTrace     fault;
+    logic::ModbusHeatingFlowPage modbus_heating;
+    logic::DefrostStartPage      defrost_start;
+    FlashTraceScratch() : cycling{} {}
+};
+static_assert(std::is_trivially_destructible<logic::CheckupCyclingTrace>::value &&
+                  std::is_trivially_destructible<logic::CheckupFaultTrace>::value &&
+                  std::is_trivially_destructible<logic::ModbusHeatingFlowPage>::value &&
+                  std::is_trivially_destructible<logic::DefrostStartPage>::value,
+              "FlashTraceScratch union members must be trivially destructible");
+static_assert(sizeof(FlashTraceScratch) == sizeof(logic::CheckupCyclingTrace),
+              "FlashTraceScratch must fit within the cycling trace footprint");
+FlashTraceScratch      s_flash_trace_scratch{};
+FlashTraceScratchOwner s_flash_trace_owner = FlashTraceScratchOwner::None;
 
 struct CyclingFlashStream {
-    CyclingFinalPage            finals[kCyclingFinalPages]{};
-    logic::CyclingTraceIdentity identity{};
-    uint64_t                    fence          = 0;
-    uint64_t                    first_sequence = 0;
-    int64_t                     last_offer_us  = 0;
-    uint32_t                    reset_token    = 0;
-    uint16_t                    slots[logic::HISTORY_FLASH_CYCLING_MAX_PARTS - 1]{};
-    uint16_t                    trace_count      = 0;
-    size_t                      restore_index    = 0;
-    uint8_t                     part             = 0;
-    bool                        has_offer        = false;
-    bool                        restore_done     = false;
-    bool                        decoded          = false;
-    bool                        pending          = false;
-    bool                        shutdown_offered = false;
+    FlashPageIndex<kCyclingFinalPages> finals{};
+    logic::CyclingTraceIdentity        identity{};
+    uint64_t                           fence          = 0;
+    uint64_t                           first_sequence = 0;
+    int64_t                            last_offer_us  = 0;
+    uint32_t                           reset_token    = 0;
+    uint16_t                           slots[logic::HISTORY_FLASH_CYCLING_MAX_PARTS - 1]{};
+    uint16_t                           trace_count      = 0;
+    size_t                             restore_index    = 0;
+    uint8_t                            part             = 0;
+    bool                               has_offer        = false;
+    bool                               restore_done     = false;
+    bool                               decoded          = false;
+    bool                               pending          = false;
+    bool                               shutdown_offered = false;
 
     void reset_for_scan() {
-        for (auto& f : finals) f = {};
+        finals.reset();
         fence = 0;
     }
 
@@ -1028,38 +1062,36 @@ CyclingFlashStream s_flash_cycling_modbus{};
 // Keep one candidate page per retained run even when each page held only one run.
 constexpr size_t kCyclingRunPages = logic::CYCLING_RUN_CONTEXT_CAP;
 struct CyclingRunFlashStream {
-    CyclingFinalPage pages[kCyclingRunPages]{};
-    size_t           restore_index        = 0;
-    uint32_t         trace_through_boot_s = 0; // verified X10A trace, this boot only
-    uint32_t         trace_boot_unix_s    = 0;
-    uint32_t         committed_stop_s     = 0; // monotonic seconds of the last verified run
-    uint32_t         offered_stop_s       = 0;
-    int64_t          last_commit_us       = 0;
-    bool             restore_read_retried = false;
+    FlashPageIndex<kCyclingRunPages> pages{};
+    size_t                           restore_index = 0;
+    uint32_t trace_through_boot_s                  = 0; // verified X10A trace, this boot only
+    uint32_t trace_boot_unix_s                     = 0;
+    uint32_t committed_stop_s     = 0; // monotonic seconds of the last verified run
+    uint32_t offered_stop_s       = 0;
+    int64_t  last_commit_us       = 0;
+    bool     restore_read_retried = false;
 
     void reset_for_scan() { *this = {}; }
 };
 CyclingRunFlashStream s_flash_cycling_runs{};
 
-constexpr size_t         kFaultTracePages = 8;
-logic::CheckupFaultTrace s_flash_fault_trace{};
-CyclingTraceOwner        s_flash_fault_trace_owner = CyclingTraceOwner::None;
+constexpr size_t kFaultTracePages = 8;
 
 struct FaultFlashStream {
-    CyclingFinalPage            pages[kFaultTracePages]{};
-    logic::CyclingTraceIdentity identity{};
-    uint64_t                    fence            = 0;
-    int64_t                     last_offer_us    = 0;
-    uint32_t                    reset_token      = 0;
-    size_t                      restore_index    = 0;
-    bool                        has_offer        = false;
-    bool                        restore_done     = false;
-    bool                        decoded          = false;
-    bool                        pending          = false;
-    bool                        shutdown_offered = false;
+    FlashPageIndex<kFaultTracePages> pages{};
+    logic::CyclingTraceIdentity      identity{};
+    uint64_t                         fence            = 0;
+    int64_t                          last_offer_us    = 0;
+    uint32_t                         reset_token      = 0;
+    size_t                           restore_index    = 0;
+    bool                             has_offer        = false;
+    bool                             restore_done     = false;
+    bool                             decoded          = false;
+    bool                             pending          = false;
+    bool                             shutdown_offered = false;
 
     void reset_for_scan() {
-        for (auto& p : pages) p = {};
+        pages.reset();
         fence = 0;
     }
 
@@ -1074,13 +1106,13 @@ FaultFlashStream s_flash_fault_modbus{};
 
 constexpr size_t kDhwTracePages = 8;
 struct DhwFlashStream {
-    CyclingFinalPage pages[kDhwTracePages]{};
-    uint64_t         fence               = 0;
-    int64_t          restore_retry_us    = 0;
-    uint32_t         damaged_barriers_fp = 0;
-    uint32_t         token               = 0;
-    size_t           restore_index       = 0;
-    bool             restore_done        = false;
+    FlashPageIndex<kDhwTracePages> pages{};
+    uint64_t                       fence               = 0;
+    int64_t                        restore_retry_us    = 0;
+    uint32_t                       damaged_barriers_fp = 0;
+    uint32_t                       token               = 0;
+    size_t                         restore_index       = 0;
+    bool                           restore_done        = false;
 
     void reset_for_scan() { *this = {}; }
 
@@ -1094,17 +1126,16 @@ DhwFlashStream s_flash_dhw[2]{};
 
 constexpr size_t kModbusHeatingPages = 8;
 struct ModbusHeatingFlashStream {
-    CyclingFinalPage             pages[kModbusHeatingPages]{};
-    logic::ModbusHeatingFlowPage page{};
-    uint64_t                     fence            = 0;
-    int64_t                      last_offer_us    = 0;
-    int64_t                      restore_retry_us = 0;
-    uint32_t                     reset_token      = 0;
-    size_t                       restore_index    = 0;
-    bool                         has_offer        = false;
-    bool                         restore_done     = false;
-    bool                         pending          = false;
-    bool                         shutdown_offered = false;
+    FlashPageIndex<kModbusHeatingPages> pages{};
+    uint64_t                            fence            = 0;
+    int64_t                             last_offer_us    = 0;
+    int64_t                             restore_retry_us = 0;
+    uint32_t                            reset_token      = 0;
+    size_t                              restore_index    = 0;
+    bool                                has_offer        = false;
+    bool                                restore_done     = false;
+    bool                                pending          = false;
+    bool                                shutdown_offered = false;
 
     void reset_for_scan() { *this = {}; }
 
@@ -1117,14 +1148,13 @@ ModbusHeatingFlashStream s_flash_modbus_heating{};
 
 constexpr size_t kDefrostStartPages = 4;
 struct DefrostStartFlashStream {
-    CyclingFinalPage        pages[kDefrostStartPages]{};
-    logic::DefrostStartPage page{};
-    uint64_t                fence            = 0;
-    int64_t                 restore_retry_us = 0;
-    uint32_t                reset_token      = 0;
-    size_t                  restore_index    = 0;
-    bool                    restore_done     = false;
-    bool                    pending          = false;
+    FlashPageIndex<kDefrostStartPages> pages{};
+    uint64_t                           fence            = 0;
+    int64_t                            restore_retry_us = 0;
+    uint32_t                           reset_token      = 0;
+    size_t                             restore_index    = 0;
+    bool                               restore_done     = false;
+    bool                               pending          = false;
 
     void reset_for_scan() { *this = {}; }
 
@@ -1134,6 +1164,39 @@ struct DefrostStartFlashStream {
     }
 };
 DefrostStartFlashStream s_flash_defrost_start{};
+
+inline bool flash_trace_scratch_pending_other(FlashTraceScratchOwner want) noexcept {
+    return (want != FlashTraceScratchOwner::CyclingX10a && s_flash_cycling.pending) ||
+           (want != FlashTraceScratchOwner::CyclingModbus && s_flash_cycling_modbus.pending) ||
+           (want != FlashTraceScratchOwner::FaultX10a && s_flash_fault.pending) ||
+           (want != FlashTraceScratchOwner::FaultModbus && s_flash_fault_modbus.pending) ||
+           (want != FlashTraceScratchOwner::ModbusHeating && s_flash_modbus_heating.pending) ||
+           (want != FlashTraceScratchOwner::DefrostStart && s_flash_defrost_start.pending);
+}
+
+inline void flash_trace_scratch_release(FlashTraceScratchOwner owner) noexcept {
+    if (s_flash_trace_owner == owner) s_flash_trace_owner = FlashTraceScratchOwner::None;
+}
+
+inline logic::CheckupCyclingTrace& flash_scratch_begin_cycling() noexcept {
+    s_flash_trace_owner = FlashTraceScratchOwner::None;
+    return *::new (&s_flash_trace_scratch.cycling) logic::CheckupCyclingTrace{};
+}
+
+inline logic::CheckupFaultTrace& flash_scratch_begin_fault() noexcept {
+    s_flash_trace_owner = FlashTraceScratchOwner::None;
+    return *::new (&s_flash_trace_scratch.fault) logic::CheckupFaultTrace{};
+}
+
+inline logic::ModbusHeatingFlowPage& flash_scratch_begin_modbus_heating() noexcept {
+    s_flash_trace_owner = FlashTraceScratchOwner::None;
+    return *::new (&s_flash_trace_scratch.modbus_heating) logic::ModbusHeatingFlowPage{};
+}
+
+inline logic::DefrostStartPage& flash_scratch_begin_defrost_start() noexcept {
+    s_flash_trace_owner = FlashTraceScratchOwner::None;
+    return *::new (&s_flash_trace_scratch.defrost_start) logic::DefrostStartPage{};
+}
 
 struct CheckupModbusFlashState {
     int64_t                    last_bucket                                     = INT64_MIN;
@@ -2514,13 +2577,17 @@ bool flash_cycling_page_for(const FlashJournalRecord& r, logic::CyclingTracePage
     return logic::cycling_trace_page_valid(r.header, page, is_modbus);
 }
 
-[[gnu::noinline]] void flash_insert_ranked_slot(CyclingFinalPage* pages, size_t count, uint64_t seq,
-                                                uint16_t slot) noexcept {
+[[gnu::noinline]] void flash_insert_ranked_slot(uint64_t* sequences, uint16_t* slots, size_t count,
+                                                uint64_t seq, uint16_t slot) noexcept {
     for (size_t i = 0; i < count; ++i) {
-        if (seq < pages[i].sequence) continue;
-        if (seq == pages[i].sequence) return;
-        for (size_t j = count - 1; j > i; --j) pages[j] = pages[j - 1];
-        pages[i] = {seq, slot};
+        if (seq < sequences[i]) continue;
+        if (seq == sequences[i]) return;
+        for (size_t j = count - 1; j > i; --j) {
+            sequences[j] = sequences[j - 1];
+            slots[j]     = slots[j - 1];
+        }
+        sequences[i] = seq;
+        slots[i]     = slot;
         return;
     }
 }
@@ -2537,46 +2604,45 @@ void flash_index_cycling_page(const FlashJournalRecord& r, uint16_t slot) {
     if (!flash_cycling_page_for(r, page, is_modbus) ||
         page.part + 1u != logic::cycling_trace_part_count(page.count))
         return;
-    flash_insert_ranked_slot(cs.finals, kCyclingFinalPages, h.sequence, slot);
+    flash_insert_ranked_slot(cs.finals.sequence, cs.finals.slot, kCyclingFinalPages, h.sequence,
+                             slot);
 }
 
-bool flash_decode_cycling_group(CyclingFlashStream& cs, const CyclingFinalPage& indexed,
-                                bool is_modbus) {
+bool flash_decode_cycling_group(CyclingFlashStream& cs, uint64_t indexed_sequence,
+                                uint16_t indexed_slot, bool is_modbus) {
     const uint32_t schema =
         is_modbus ? logic::CYCLING_MODBUS_TRACE_SCHEMA : logic::CYCLING_TRACE_SCHEMA;
     auto&                       r = *new (s_flash_sector) FlashJournalRecord;
     logic::CyclingTracePageInfo final;
-    if (flash_read_record(indexed.slot, r) != ESP_OK || r.header.sequence != indexed.sequence ||
+    if (flash_read_record(indexed_slot, r) != ESP_OK || r.header.sequence != indexed_sequence ||
         r.header.catalog_fp != schema || !flash_cycling_page_for(r, final, is_modbus) ||
         final.first_sequence <= cs.fence ||
         final.part + 1u != logic::cycling_trace_part_count(final.count))
         return false;
 
-    auto& trace                 = s_flash_cycling_trace;
-    s_flash_cycling_trace_owner = CyclingTraceOwner::None;
-    trace.reset();
+    auto&    trace     = flash_scratch_begin_cycling();
     uint64_t preceding = 0;
     for (uint8_t i = 0; i <= final.part; ++i) {
         logic::CyclingTracePageInfo page;
-        const uint16_t              slot = i == final.part ? indexed.slot : final.previous[i];
+        const uint16_t              slot = i == final.part ? indexed_slot : final.previous[i];
         if (final.part && (flash_read_record(slot, r) != ESP_OK || r.header.catalog_fp != schema ||
                            !flash_cycling_page_for(r, page, is_modbus)))
             return false;
         if (!final.part) page = final;
         if (page.part != i || !logic::cycling_trace_group_matches(final, page) ||
             r.header.sequence <= preceding ||
-            (i == final.part ? r.header.sequence != indexed.sequence
-                             : r.header.sequence >= indexed.sequence) ||
+            (i == final.part ? r.header.sequence != indexed_sequence
+                             : r.header.sequence >= indexed_sequence) ||
             !logic::cycling_trace_decode_part(trace, page, r.payload + sizeof(page)))
             return false;
         preceding = r.header.sequence;
     }
-    trace.end_s                 = final.end_s;
-    trace.window_end_s          = logic::CHECKUP_WINDOW_S;
-    trace.unix_s                = final.unix_s;
-    cs.identity                 = final.identity;
-    cs.trace_count              = trace.count;
-    s_flash_cycling_trace_owner = cycling_trace_owner_for(is_modbus);
+    trace.end_s         = final.end_s;
+    trace.window_end_s  = logic::CHECKUP_WINDOW_S;
+    trace.unix_s        = final.unix_s;
+    cs.identity         = final.identity;
+    cs.trace_count      = trace.count;
+    s_flash_trace_owner = cycling_trace_owner_for(is_modbus);
     return true;
 }
 
@@ -2600,24 +2666,23 @@ void flash_index_fault_page(const FlashJournalRecord& r, uint16_t slot) {
     if (flash_note_barrier_fence(h, barrier_schema, cs.fence)) return;
     logic::FaultTracePageInfo page;
     if (!flash_fault_page_for(r, page, is_modbus)) return;
-    flash_insert_ranked_slot(cs.pages, kFaultTracePages, h.sequence, slot);
+    flash_insert_ranked_slot(cs.pages.sequence, cs.pages.slot, kFaultTracePages, h.sequence, slot);
 }
 
-bool flash_decode_fault_page(FaultFlashStream& cs, const CyclingFinalPage& indexed,
+bool flash_decode_fault_page(FaultFlashStream& cs, uint64_t indexed_sequence, uint16_t indexed_slot,
                              bool is_modbus) {
     const uint32_t schema =
         is_modbus ? logic::FAULT_MODBUS_TRACE_SCHEMA : logic::FAULT_TRACE_SCHEMA;
     auto&                     r = *new (s_flash_sector) FlashJournalRecord;
     logic::FaultTracePageInfo page;
-    if (indexed.sequence <= cs.fence || flash_read_record(indexed.slot, r) != ESP_OK ||
-        r.header.sequence != indexed.sequence || r.header.catalog_fp != schema ||
+    if (indexed_sequence <= cs.fence || flash_read_record(indexed_slot, r) != ESP_OK ||
+        r.header.sequence != indexed_sequence || r.header.catalog_fp != schema ||
         !flash_fault_page_for(r, page, is_modbus))
         return false;
-    auto& trace               = s_flash_fault_trace;
-    s_flash_fault_trace_owner = CyclingTraceOwner::None;
+    auto& trace = flash_scratch_begin_fault();
     if (!logic::fault_trace_decode_page(trace, page, r.payload + sizeof(page))) return false;
-    cs.identity               = page.identity;
-    s_flash_fault_trace_owner = cycling_trace_owner_for(is_modbus);
+    cs.identity         = page.identity;
+    s_flash_trace_owner = fault_trace_owner_for(is_modbus);
     return true;
 }
 
@@ -2645,7 +2710,9 @@ void flash_index_dhw_page(const logic::HistoryJournalHeader& h, uint16_t slot, b
         }
         return;
     }
-    if (matching) flash_insert_ranked_slot(ds.pages, kDhwTracePages, h.sequence, slot);
+    if (matching)
+        flash_insert_ranked_slot(ds.pages.sequence, ds.pages.slot, kDhwTracePages, h.sequence,
+                                 slot);
 }
 
 [[gnu::noinline]] void flash_index_modbus_heating_page(const FlashJournalRecord& r, uint16_t slot) {
@@ -2658,7 +2725,8 @@ void flash_index_dhw_page(const logic::HistoryJournalHeader& h, uint16_t slot, b
     if (h.bucket != page.unix_s / logic::CHECKUP_DT_S ||
         !logic::modbus_heating_flow_page_valid(page, false))
         return;
-    flash_insert_ranked_slot(ms.pages, kModbusHeatingPages, h.sequence, slot);
+    flash_insert_ranked_slot(ms.pages.sequence, ms.pages.slot, kModbusHeatingPages, h.sequence,
+                             slot);
 }
 
 [[gnu::noinline]] void flash_index_defrost_start_page(const FlashJournalRecord& r, uint16_t slot) {
@@ -2671,7 +2739,8 @@ void flash_index_dhw_page(const logic::HistoryJournalHeader& h, uint16_t slot, b
     if (h.bucket != page.unix_s / logic::CHECKUP_DT_S ||
         !logic::defrost_start_page_valid(page, false))
         return;
-    flash_insert_ranked_slot(ds.pages, kDefrostStartPages, h.sequence, slot);
+    flash_insert_ranked_slot(ds.pages.sequence, ds.pages.slot, kDefrostStartPages, h.sequence,
+                             slot);
 }
 
 [[gnu::noinline]] bool decode_hydronic_record(const FlashJournalRecord&     record,
@@ -2823,7 +2892,8 @@ bool flash_journal_scan() {
             flash_index_modbus_heating_page(r, static_cast<uint16_t>(slot));
             flash_index_defrost_start_page(r, static_cast<uint16_t>(slot));
             if (logic::cycling_run_journal_header_matches(r.header))
-                flash_insert_ranked_slot(s_flash_cycling_runs.pages, kCyclingRunPages,
+                flash_insert_ranked_slot(s_flash_cycling_runs.pages.sequence,
+                                         s_flash_cycling_runs.pages.slot, kCyclingRunPages,
                                          r.header.sequence, static_cast<uint16_t>(slot));
             if (flash_is_manifest(r.header)) (void)flash_manifest_cache_add(r);
             if (r.header.sequence > highest_sequence) {
@@ -3278,24 +3348,21 @@ bool flash_build_next_hydronic_observation(FlashJournalRecord& out) {
 
 [[gnu::noinline]] bool flash_build_next_cycling(FlashJournalRecord& out, TickType_t wait_ticks,
                                                 bool shutdown, bool is_modbus = false) {
-    CyclingFlashStream&       cs    = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
-    const CyclingFlashStream& other = is_modbus ? s_flash_cycling : s_flash_cycling_modbus;
-    const DiagnosticsSource   diag_src =
+    CyclingFlashStream&     cs = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
+    const DiagnosticsSource diag_src =
         is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a;
     const bool reset_pending = checkup_cycling_reset_pending(diag_src);
     const bool restore_done  = s_flash_restore_done && cs.restore_done;
     if (!restore_done && !reset_pending) return false;
-    auto& s_flash_cycling_reset_token = cs.reset_token;
+    const FlashTraceScratchOwner want_owner                  = cycling_trace_owner_for(is_modbus);
+    auto&                        s_flash_cycling_reset_token = cs.reset_token;
     // An unfinished data group has no final page. Drop it before offering a reset marker.
     if (cs.pending && !s_flash_cycling_reset_token && reset_pending) {
         cs.pending = false;
-        if (s_flash_cycling_trace_owner == cycling_trace_owner_for(is_modbus))
-            s_flash_cycling_trace_owner = CyclingTraceOwner::None;
+        flash_trace_scratch_release(want_owner);
     }
-    if (other.pending) return false;
-    const CyclingTraceOwner want_owner = cycling_trace_owner_for(is_modbus);
-    auto&                   trace      = s_flash_cycling_trace;
-    if (cs.pending && s_flash_cycling_trace_owner != want_owner) cs.pending = false;
+    if (flash_trace_scratch_pending_other(want_owner)) return false;
+    if (cs.pending && s_flash_trace_owner != want_owner) cs.pending = false;
     if (!cs.pending) {
         const int64_t now_us = esp_timer_get_time();
         const bool    due =
@@ -3304,7 +3371,7 @@ bool flash_build_next_hydronic_observation(FlashJournalRecord& out) {
                 static_cast<int64_t>(logic::HISTORY_FLASH_CYCLING_INTERVAL_S) * 1000000;
         const bool allow_data       = restore_done && (shutdown ? !cs.shutdown_offered : due);
         s_flash_cycling_reset_token = 0;
-        s_flash_cycling_trace_owner = CyclingTraceOwner::None;
+        auto& trace                 = flash_scratch_begin_cycling();
         if (!checkup_cycling_checkpoint(trace, cs.identity, s_flash_cycling_reset_token, wait_ticks,
                                         allow_data, diag_src))
             return false;
@@ -3313,11 +3380,12 @@ bool flash_build_next_hydronic_observation(FlashJournalRecord& out) {
             cs.has_offer        = true;
             cs.shutdown_offered = shutdown;
         }
-        cs.trace_count              = trace.count;
-        cs.part                     = 0;
-        cs.pending                  = true;
-        s_flash_cycling_trace_owner = want_owner;
+        cs.trace_count      = trace.count;
+        cs.part             = 0;
+        cs.pending          = true;
+        s_flash_trace_owner = want_owner;
     }
+    const auto& trace = s_flash_trace_scratch.cycling;
 
     const uint32_t cycling_fp =
         s_flash_cycling_reset_token
@@ -3340,8 +3408,8 @@ bool flash_build_next_hydronic_observation(FlashJournalRecord& out) {
         page.previous[i] = final && i < page.part ? cs.slots[i] : logic::CYCLING_TRACE_NO_SLOT;
     if (!logic::cycling_trace_page_valid(h, page, is_modbus) ||
         !logic::cycling_trace_encode_part(trace, page, out.payload + sizeof(page))) {
-        cs.pending                  = false;
-        s_flash_cycling_trace_owner = CyclingTraceOwner::None;
+        cs.pending = false;
+        flash_trace_scratch_release(want_owner);
         return false;
     }
     h.crc = logic::history_journal_crc_bytes(h, out.payload, logic::CYCLING_TRACE_PAGE_BYTES);
@@ -3360,10 +3428,10 @@ void flash_cycling_appended(uint16_t slot, uint64_t sequence, bool is_modbus) {
         if (cs.reset_token) {
             runs.trace_through_boot_s = 0;
             runs.trace_boot_unix_s    = 0;
-        } else if (cs.pending && s_flash_cycling_trace_owner == CyclingTraceOwner::X10a) {
+        } else if (cs.pending && s_flash_trace_owner == FlashTraceScratchOwner::CyclingX10a) {
             // The verified final page makes the captured group's coverage and date mapping durable.
             // The plotted end is in rolling-window seconds, so remove its lag from uptime.
-            const auto& trace         = s_flash_cycling_trace;
+            const auto& trace         = s_flash_trace_scratch.cycling;
             runs.trace_through_boot_s = 0;
             runs.trace_boot_unix_s    = 0;
             if (trace.live && trace.end_s <= trace.window_end_s && trace.unix_s > trace.boot_s) {
@@ -3376,8 +3444,7 @@ void flash_cycling_appended(uint16_t slot, uint64_t sequence, bool is_modbus) {
         }
     }
     cs.pending = false;
-    if (s_flash_cycling_trace_owner == cycling_trace_owner_for(is_modbus))
-        s_flash_cycling_trace_owner = CyclingTraceOwner::None;
+    flash_trace_scratch_release(cycling_trace_owner_for(is_modbus));
     if (cs.reset_token) {
         cs.fence = sequence;
         checkup_cycling_checkpoint_appended(cs.reset_token, is_modbus ? DiagnosticsSource::Modbus
@@ -3418,22 +3485,19 @@ void flash_cycling_appended(uint16_t slot, uint64_t sequence, bool is_modbus) {
 
 [[gnu::noinline]] bool flash_build_next_fault(FlashJournalRecord& out, TickType_t wait_ticks,
                                               bool shutdown, bool is_modbus = false) {
-    FaultFlashStream&       cs    = is_modbus ? s_flash_fault_modbus : s_flash_fault;
-    const FaultFlashStream& other = is_modbus ? s_flash_fault : s_flash_fault_modbus;
+    FaultFlashStream&       cs = is_modbus ? s_flash_fault_modbus : s_flash_fault;
     const DiagnosticsSource diag_src =
         is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a;
     const bool reset_pending = checkup_fault_reset_pending(diag_src);
     const bool restore_done  = s_flash_restore_done && cs.restore_done;
     if (!restore_done && !reset_pending) return false;
+    const FlashTraceScratchOwner want_owner = fault_trace_owner_for(is_modbus);
     if (cs.pending && !cs.reset_token && reset_pending) {
         cs.pending = false;
-        if (s_flash_fault_trace_owner == cycling_trace_owner_for(is_modbus))
-            s_flash_fault_trace_owner = CyclingTraceOwner::None;
+        flash_trace_scratch_release(want_owner);
     }
-    if (other.pending) return false;
-    const CyclingTraceOwner want_owner = cycling_trace_owner_for(is_modbus);
-    auto&                   trace      = s_flash_fault_trace;
-    if (cs.pending && s_flash_fault_trace_owner != want_owner) cs.pending = false;
+    if (flash_trace_scratch_pending_other(want_owner)) return false;
+    if (cs.pending && s_flash_trace_owner != want_owner) cs.pending = false;
     if (!cs.pending) {
         const int64_t now_us = esp_timer_get_time();
         const bool    periodic_due =
@@ -3445,8 +3509,8 @@ void flash_cycling_appended(uint16_t slot, uint64_t sequence, bool is_modbus) {
                         static_cast<int64_t>(logic::HISTORY_FLASH_FAULT_INTERVAL_S) * 1000000LL));
         const bool dirty_due = restore_done && !shutdown &&
                                (!cs.has_offer || now_us - cs.last_offer_us >= 60LL * 1000000LL);
-        cs.reset_token            = 0;
-        s_flash_fault_trace_owner = CyclingTraceOwner::None;
+        cs.reset_token = 0;
+        auto& trace    = flash_scratch_begin_fault();
         if (!checkup_fault_checkpoint(trace, cs.identity, cs.reset_token, wait_ticks, periodic_due,
                                       dirty_due, diag_src))
             return false;
@@ -3455,9 +3519,10 @@ void flash_cycling_appended(uint16_t slot, uint64_t sequence, bool is_modbus) {
             cs.has_offer        = true;
             cs.shutdown_offered = shutdown;
         }
-        cs.pending                = true;
-        s_flash_fault_trace_owner = want_owner;
+        cs.pending          = true;
+        s_flash_trace_owner = want_owner;
     }
+    const auto& trace = s_flash_trace_scratch.fault;
 
     const uint32_t fault_fp =
         cs.reset_token ? (is_modbus ? logic::FAULT_MODBUS_TRACE_BARRIER_SCHEMA
@@ -3475,14 +3540,14 @@ void flash_cycling_appended(uint16_t slot, uint64_t sequence, bool is_modbus) {
     page.reserved = 0;
     if (!cs.reset_token) {
         if (!logic::fault_trace_encode_page(trace, page, out.payload + sizeof(page))) {
-            cs.pending                = false;
-            s_flash_fault_trace_owner = CyclingTraceOwner::None;
+            cs.pending = false;
+            flash_trace_scratch_release(want_owner);
             return false;
         }
     }
     if (!logic::fault_trace_page_valid(h, page, is_modbus)) {
-        cs.pending                = false;
-        s_flash_fault_trace_owner = CyclingTraceOwner::None;
+        cs.pending = false;
+        flash_trace_scratch_release(want_owner);
         return false;
     }
     h.crc = logic::history_journal_crc_bytes(h, out.payload, logic::FAULT_TRACE_PAGE_BYTES);
@@ -3492,8 +3557,7 @@ void flash_cycling_appended(uint16_t slot, uint64_t sequence, bool is_modbus) {
 void flash_fault_appended(bool is_modbus) {
     FaultFlashStream& cs = is_modbus ? s_flash_fault_modbus : s_flash_fault;
     cs.pending           = false;
-    if (s_flash_fault_trace_owner == cycling_trace_owner_for(is_modbus))
-        s_flash_fault_trace_owner = CyclingTraceOwner::None;
+    flash_trace_scratch_release(fault_trace_owner_for(is_modbus));
     if (cs.reset_token)
         checkup_fault_checkpoint_appended(cs.reset_token, is_modbus ? DiagnosticsSource::Modbus
                                                                     : DiagnosticsSource::X10a);
@@ -3533,7 +3597,13 @@ void flash_dhw_appended(const logic::HistoryJournalHeader& h, bool is_modbus) {
     const bool reset_pending = checkup_modbus_heating_reset_pending();
     const bool restore_done  = s_flash_restore_done && ms.restore_done && time_synced();
     if (!restore_done && !reset_pending) return false;
-    if (ms.pending && !ms.reset_token && reset_pending) ms.pending = false;
+    constexpr FlashTraceScratchOwner want_owner = FlashTraceScratchOwner::ModbusHeating;
+    if (ms.pending && !ms.reset_token && reset_pending) {
+        ms.pending = false;
+        flash_trace_scratch_release(want_owner);
+    }
+    if (flash_trace_scratch_pending_other(want_owner)) return false;
+    if (ms.pending && s_flash_trace_owner != want_owner) ms.pending = false;
     if (!ms.pending) {
         const int64_t now_us = esp_timer_get_time();
         const bool    periodic_due =
@@ -3544,7 +3614,8 @@ void flash_dhw_appended(const logic::HistoryJournalHeader& h, bool is_modbus) {
                              static_cast<int64_t>(logic::HISTORY_FLASH_MODBUS_HEATING_INTERVAL_S) *
                                  1000000LL));
         ms.reset_token = 0;
-        if (!checkup_modbus_heating_checkpoint(ms.page, ms.reset_token, wait_ticks, periodic_due,
+        auto& page     = flash_scratch_begin_modbus_heating();
+        if (!checkup_modbus_heating_checkpoint(page, ms.reset_token, wait_ticks, periodic_due,
                                                shutdown))
             return false;
         if (!ms.reset_token) {
@@ -3552,20 +3623,22 @@ void flash_dhw_appended(const logic::HistoryJournalHeader& h, bool is_modbus) {
             ms.has_offer        = true;
             ms.shutdown_offered = shutdown;
         }
-        ms.pending = true;
+        ms.pending          = true;
+        s_flash_trace_owner = want_owner;
     }
-
-    const bool barrier = ms.reset_token != 0;
-    if ((!barrier && !restore_done) || !logic::modbus_heating_flow_page_valid(ms.page, barrier)) {
+    const auto& page    = s_flash_trace_scratch.modbus_heating;
+    const bool  barrier = ms.reset_token != 0;
+    if ((!barrier && !restore_done) || !logic::modbus_heating_flow_page_valid(page, barrier)) {
         ms.pending = false;
+        flash_trace_scratch_release(want_owner);
         return false;
     }
     std::memset(&out, 0xff, sizeof(out));
-    std::memcpy(out.payload, &ms.page, sizeof(ms.page));
+    std::memcpy(out.payload, &page, sizeof(page));
     flash_seal_checkup_header(
         out,
         barrier ? logic::MODBUS_HEATING_FLOW_BARRIER_SCHEMA : logic::MODBUS_HEATING_FLOW_SCHEMA,
-        sizeof(ms.page), ms.page.unix_s / logic::CHECKUP_DT_S, s_flash_next_sequence, false);
+        sizeof(page), page.unix_s / logic::CHECKUP_DT_S, s_flash_next_sequence, false);
     return true;
 }
 
@@ -3574,6 +3647,7 @@ void flash_modbus_heating_appended(const logic::HistoryJournalHeader& h) {
     if (flash_note_barrier_fence(h, logic::MODBUS_HEATING_FLOW_BARRIER_SCHEMA, ms.fence))
         ms.restore_done = true;
     ms.pending = false;
+    flash_trace_scratch_release(FlashTraceScratchOwner::ModbusHeating);
     if (ms.reset_token) checkup_modbus_heating_checkpoint_appended(ms.reset_token);
 }
 
@@ -3583,24 +3657,33 @@ void flash_modbus_heating_appended(const logic::HistoryJournalHeader& h) {
     const bool reset_pending = checkup_defrost_start_reset_pending();
     const bool restore_done  = s_flash_restore_done && ds.restore_done && time_synced();
     if (!restore_done && !reset_pending) return false;
-    if (ds.pending && !ds.reset_token && reset_pending) ds.pending = false;
+    constexpr FlashTraceScratchOwner want_owner = FlashTraceScratchOwner::DefrostStart;
+    if (ds.pending && !ds.reset_token && reset_pending) {
+        ds.pending = false;
+        flash_trace_scratch_release(want_owner);
+    }
+    if (flash_trace_scratch_pending_other(want_owner)) return false;
+    if (ds.pending && s_flash_trace_owner != want_owner) ds.pending = false;
     if (!ds.pending) {
         ds.reset_token = 0;
-        if (!checkup_defrost_start_checkpoint(ds.page, ds.reset_token, wait_ticks, shutdown))
+        auto& page     = flash_scratch_begin_defrost_start();
+        if (!checkup_defrost_start_checkpoint(page, ds.reset_token, wait_ticks, shutdown))
             return false;
-        ds.pending = true;
+        ds.pending          = true;
+        s_flash_trace_owner = want_owner;
     }
-
-    const bool barrier = ds.reset_token != 0;
-    if ((!barrier && !restore_done) || !logic::defrost_start_page_valid(ds.page, barrier)) {
+    const auto& page    = s_flash_trace_scratch.defrost_start;
+    const bool  barrier = ds.reset_token != 0;
+    if ((!barrier && !restore_done) || !logic::defrost_start_page_valid(page, barrier)) {
         ds.pending = false;
+        flash_trace_scratch_release(want_owner);
         return false;
     }
     std::memset(&out, 0xff, sizeof(out));
-    std::memcpy(out.payload, &ds.page, sizeof(ds.page));
+    std::memcpy(out.payload, &page, sizeof(page));
     flash_seal_checkup_header(
         out, barrier ? logic::DEFROST_START_BARRIER_SCHEMA : logic::DEFROST_START_SCHEMA,
-        sizeof(ds.page), ds.page.unix_s / logic::CHECKUP_DT_S, s_flash_next_sequence, false);
+        sizeof(page), page.unix_s / logic::CHECKUP_DT_S, s_flash_next_sequence, false);
     return true;
 }
 
@@ -3609,6 +3692,7 @@ void flash_defrost_start_appended(const logic::HistoryJournalHeader& h) {
     if (flash_note_barrier_fence(h, logic::DEFROST_START_BARRIER_SCHEMA, ds.fence))
         ds.restore_done = true;
     ds.pending = false;
+    flash_trace_scratch_release(FlashTraceScratchOwner::DefrostStart);
     if (ds.reset_token) checkup_defrost_start_checkpoint_appended(ds.reset_token);
 }
 
@@ -4077,45 +4161,44 @@ void history_restore_cycling_flash(TickType_t wait_ticks) {
     time_now(unix_s, ms);
     if (unix_s < 0) return;
     for (bool is_modbus : {false, true}) {
-        CyclingFlashStream&       cs    = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
-        const CyclingFlashStream& other = is_modbus ? s_flash_cycling : s_flash_cycling_modbus;
-        if (cs.restore_done || other.pending) continue;
-        const CyclingTraceOwner want_owner = cycling_trace_owner_for(is_modbus);
-        if (!cs.decoded || s_flash_cycling_trace_owner != want_owner) {
+        CyclingFlashStream&          cs = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
+        const FlashTraceScratchOwner want_owner = cycling_trace_owner_for(is_modbus);
+        if (cs.restore_done || flash_trace_scratch_pending_other(want_owner)) continue;
+        if (!cs.decoded || s_flash_trace_owner != want_owner) {
             cs.decoded = false;
             if (cs.restore_index < kCyclingFinalPages &&
-                cs.finals[cs.restore_index].sequence > cs.fence) {
-                if (!flash_decode_cycling_group(cs, cs.finals[cs.restore_index], is_modbus)) {
+                cs.finals.sequence[cs.restore_index] > cs.fence) {
+                if (!flash_decode_cycling_group(cs, cs.finals.sequence[cs.restore_index],
+                                                cs.finals.slot[cs.restore_index], is_modbus)) {
                     // Bound flash work to one candidate per poll. A broken group does not displace
                     // the previous complete group.
                     ++cs.restore_index;
                     continue;
                 }
             } else {
-                s_flash_cycling_trace.reset();
-                s_flash_cycling_trace.unix_s = 0;
-                cs.identity                  = {};
-                cs.trace_count               = 0;
-                s_flash_cycling_trace_owner  = want_owner;
+                auto& trace         = flash_scratch_begin_cycling();
+                trace.unix_s        = 0;
+                cs.identity         = {};
+                cs.trace_count      = 0;
+                s_flash_trace_owner = want_owner;
             }
             cs.decoded = true;
         }
         const auto result = checkup_cycling_restore(
-            s_flash_cycling_trace, cs.identity, unix_s, wait_ticks,
+            s_flash_trace_scratch.cycling, cs.identity, unix_s, wait_ticks,
             is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a);
         if (result == CheckupFlashRestoreResult::TryOlder) {
             // The same lineage can have a newer group dated beyond the current clock. Try its
             // predecessor on the next tick. A different lineage still ends restore immediately.
             ++cs.restore_index;
-            cs.decoded                  = false;
-            s_flash_cycling_trace_owner = CyclingTraceOwner::None;
+            cs.decoded = false;
+            flash_trace_scratch_release(want_owner);
             continue;
         }
         cs.restore_done = result != CheckupFlashRestoreResult::Deferred;
         if (!is_modbus && result == CheckupFlashRestoreResult::Ignored)
             s_flash_cycling_runs.restore_index = kCyclingRunPages;
-        if (cs.restore_done && s_flash_cycling_trace_owner == want_owner)
-            s_flash_cycling_trace_owner = CyclingTraceOwner::None;
+        if (cs.restore_done) flash_trace_scratch_release(want_owner);
     }
 }
 
@@ -4124,8 +4207,9 @@ void history_restore_cycling_flash(TickType_t wait_ticks) {
 [[gnu::noinline]] static void history_restore_cycling_runs_flash() {
     auto& stream = s_flash_cycling_runs;
     if (!s_flash_cycling.restore_done || stream.restore_index == kCyclingRunPages) return;
-    const auto& indexed = stream.pages[stream.restore_index];
-    if (indexed.sequence <= s_flash_cycling.fence || checkup_cycling_reset_pending()) {
+    const uint64_t indexed_sequence = stream.pages.sequence[stream.restore_index];
+    const uint16_t indexed_slot     = stream.pages.slot[stream.restore_index];
+    if (indexed_sequence <= s_flash_cycling.fence || checkup_cycling_reset_pending()) {
         stream.restore_index = kCyclingRunPages;
         return;
     }
@@ -4142,7 +4226,7 @@ void history_restore_cycling_flash(TickType_t wait_ticks) {
                       alignof(RestoreScratch) <= alignof(FlashJournalRecord),
                   "cycling run restore reuses the flash scratch");
     auto&           scratch     = *new (s_flash_sector) RestoreScratch;
-    const esp_err_t read_result = flash_read_record(indexed.slot, scratch.record);
+    const esp_err_t read_result = flash_read_record(indexed_slot, scratch.record);
     if (read_result != ESP_OK && !stream.restore_read_retried) {
         // Keep this candidate for one subsequent tick. A persistently unreadable page must not
         // block older valid pages, and each tick still issues at most one read.
@@ -4150,7 +4234,7 @@ void history_restore_cycling_flash(TickType_t wait_ticks) {
         return;
     }
     stream.restore_read_retried = false;
-    if (read_result == ESP_OK && scratch.record.header.sequence == indexed.sequence &&
+    if (read_result == ESP_OK && scratch.record.header.sequence == indexed_sequence &&
         logic::cycling_run_journal_header_matches(scratch.record.header) &&
         flash_record_physically_valid(scratch.record)) {
         std::memcpy(&scratch.page, scratch.record.payload, sizeof(scratch.page));
@@ -4169,38 +4253,37 @@ void history_restore_fault_flash(TickType_t wait_ticks) {
     time_now(unix_s, ms);
     if (unix_s < 0) return;
     for (bool is_modbus : {false, true}) {
-        FaultFlashStream&       cs    = is_modbus ? s_flash_fault_modbus : s_flash_fault;
-        const FaultFlashStream& other = is_modbus ? s_flash_fault : s_flash_fault_modbus;
-        if (cs.restore_done || other.pending) continue;
-        const CyclingTraceOwner want_owner = cycling_trace_owner_for(is_modbus);
-        if (!cs.decoded || s_flash_fault_trace_owner != want_owner) {
+        FaultFlashStream&            cs         = is_modbus ? s_flash_fault_modbus : s_flash_fault;
+        const FlashTraceScratchOwner want_owner = fault_trace_owner_for(is_modbus);
+        if (cs.restore_done || flash_trace_scratch_pending_other(want_owner)) continue;
+        if (!cs.decoded || s_flash_trace_owner != want_owner) {
             cs.decoded = false;
             if (cs.restore_index < kFaultTracePages &&
-                cs.pages[cs.restore_index].sequence > cs.fence) {
-                if (!flash_decode_fault_page(cs, cs.pages[cs.restore_index], is_modbus)) {
+                cs.pages.sequence[cs.restore_index] > cs.fence) {
+                if (!flash_decode_fault_page(cs, cs.pages.sequence[cs.restore_index],
+                                             cs.pages.slot[cs.restore_index], is_modbus)) {
                     ++cs.restore_index;
                     continue;
                 }
             } else {
-                s_flash_fault_trace.reset();
-                s_flash_fault_trace.unix_s = 0;
-                cs.identity                = {};
-                s_flash_fault_trace_owner  = want_owner;
+                auto& trace         = flash_scratch_begin_fault();
+                trace.unix_s        = 0;
+                cs.identity         = {};
+                s_flash_trace_owner = want_owner;
             }
             cs.decoded = true;
         }
         const auto result =
-            checkup_fault_restore(s_flash_fault_trace, cs.identity, unix_s, wait_ticks,
+            checkup_fault_restore(s_flash_trace_scratch.fault, cs.identity, unix_s, wait_ticks,
                                   is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a);
         if (result == CheckupFlashRestoreResult::TryOlder) {
             ++cs.restore_index;
-            cs.decoded                = false;
-            s_flash_fault_trace_owner = CyclingTraceOwner::None;
+            cs.decoded = false;
+            flash_trace_scratch_release(want_owner);
             continue;
         }
         cs.restore_done = result != CheckupFlashRestoreResult::Deferred;
-        if (cs.restore_done && s_flash_fault_trace_owner == want_owner)
-            s_flash_fault_trace_owner = CyclingTraceOwner::None;
+        if (cs.restore_done) flash_trace_scratch_release(want_owner);
     }
 }
 
@@ -4264,18 +4347,18 @@ void history_restore_fault_flash(TickType_t wait_ticks) {
 
 // Returns true when `r` holds a physically valid indexed page for `schema`.
 [[gnu::noinline]] static bool
-flash_read_indexed_checkup_page(const CyclingFinalPage& indexed, uint32_t schema, const char* label,
-                                FlashJournalRecord*& out_r, bool& restore_done,
+flash_read_indexed_checkup_page(uint64_t indexed_sequence, uint16_t indexed_slot, uint32_t schema,
+                                const char* label, FlashJournalRecord*& out_r, bool& restore_done,
                                 size_t& restore_index,
                                 bool (*header_ok)(const logic::HistoryJournalHeader&)) {
     auto&           r = *new (s_flash_sector) FlashJournalRecord;
-    const esp_err_t e = flash_read_record(indexed.slot, r);
+    const esp_err_t e = flash_read_record(indexed_slot, r);
     if (e != ESP_OK) {
         diag_printf("history: %s restore stopped (%s)\n", label, esp_err_to_name(e));
         restore_done = true;
         return false;
     }
-    if (r.header.sequence != indexed.sequence || r.header.catalog_fp != schema ||
+    if (r.header.sequence != indexed_sequence || r.header.catalog_fp != schema ||
         !header_ok(r.header) || !flash_record_physically_valid(r)) {
         ++restore_index;
         return false;
@@ -4295,11 +4378,13 @@ flash_read_indexed_checkup_page(const CyclingFinalPage& indexed, uint32_t schema
                                          : s_flash_modbus_heating.restore_retry_us;
     const uint64_t fence =
         defrost_start ? s_flash_defrost_start.fence : s_flash_modbus_heating.fence;
-    const size_t            limit = defrost_start ? kDefrostStartPages : kModbusHeatingPages;
-    const CyclingFinalPage* pages =
-        defrost_start ? s_flash_defrost_start.pages : s_flash_modbus_heating.pages;
+    const size_t    limit     = defrost_start ? kDefrostStartPages : kModbusHeatingPages;
+    const uint64_t* sequences = defrost_start ? s_flash_defrost_start.pages.sequence
+                                              : s_flash_modbus_heating.pages.sequence;
+    const uint16_t* slots =
+        defrost_start ? s_flash_defrost_start.pages.slot : s_flash_modbus_heating.pages.slot;
     while (!done) {
-        if (idx >= limit || pages[idx].sequence <= fence) {
+        if (idx >= limit || sequences[idx] <= fence) {
             done = true;
             return;
         }
@@ -4310,12 +4395,12 @@ flash_read_indexed_checkup_page(const CyclingFinalPage& indexed, uint32_t schema
         FlashJournalRecord* r = nullptr;
         const bool          ok =
             defrost_start
-                         ? flash_read_indexed_checkup_page(pages[idx], logic::DEFROST_START_SCHEMA,
-                                                           "defrost start", r, done, idx,
-                                                           logic::defrost_start_header_matches)
-                         : flash_read_indexed_checkup_page(pages[idx], logic::MODBUS_HEATING_FLOW_SCHEMA,
-                                                           "modbus heating", r, done, idx,
-                                                           logic::modbus_heating_flow_header_matches);
+                         ? flash_read_indexed_checkup_page(sequences[idx], slots[idx],
+                                                           logic::DEFROST_START_SCHEMA, "defrost start", r,
+                                                           done, idx, logic::defrost_start_header_matches)
+                         : flash_read_indexed_checkup_page(
+                      sequences[idx], slots[idx], logic::MODBUS_HEATING_FLOW_SCHEMA,
+                      "modbus heating", r, done, idx, logic::modbus_heating_flow_header_matches);
         if (!ok) {
             if (done || !wait_ticks) return;
             continue;
@@ -4565,23 +4650,44 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         // ordinary write budget available to trends and the other diagnosis records.
         if (s_flash_cycling.part == 0 && !s_flash_cycling.reset_token) {
             s_flash_cycling.pending = false;
-            if (s_flash_cycling_trace_owner == CyclingTraceOwner::X10a)
-                s_flash_cycling_trace_owner = CyclingTraceOwner::None;
+            flash_trace_scratch_release(FlashTraceScratchOwner::CyclingX10a);
         }
         if (s_flash_cycling_modbus.part == 0 && !s_flash_cycling_modbus.reset_token) {
             s_flash_cycling_modbus.pending = false;
-            if (s_flash_cycling_trace_owner == CyclingTraceOwner::Modbus)
-                s_flash_cycling_trace_owner = CyclingTraceOwner::None;
+            flash_trace_scratch_release(FlashTraceScratchOwner::CyclingModbus);
         }
         if (!s_flash_fault.reset_token) {
             s_flash_fault.pending = false;
-            if (s_flash_fault_trace_owner == CyclingTraceOwner::X10a)
-                s_flash_fault_trace_owner = CyclingTraceOwner::None;
+            flash_trace_scratch_release(FlashTraceScratchOwner::FaultX10a);
         }
         if (!s_flash_fault_modbus.reset_token) {
             s_flash_fault_modbus.pending = false;
-            if (s_flash_fault_trace_owner == CyclingTraceOwner::Modbus)
-                s_flash_fault_trace_owner = CyclingTraceOwner::None;
+            flash_trace_scratch_release(FlashTraceScratchOwner::FaultModbus);
+        }
+        if (!s_flash_modbus_heating.reset_token) {
+            s_flash_modbus_heating.pending = false;
+            flash_trace_scratch_release(FlashTraceScratchOwner::ModbusHeating);
+        }
+        if (!s_flash_defrost_start.reset_token) {
+            s_flash_defrost_start.pending = false;
+            flash_trace_scratch_release(FlashTraceScratchOwner::DefrostStart);
+        }
+        // Flush any already-staged single-page reset barrier so it cannot block cycling's shared
+        // FlashTraceScratch during shutdown.
+        struct PendingBarrierStream {
+            size_t      src;
+            const bool& pending;
+        };
+        for (const auto& staged : {
+                 PendingBarrierStream{kFaultTraceSource, s_flash_fault.pending},
+                 PendingBarrierStream{kFaultModbusTraceSource, s_flash_fault_modbus.pending},
+                 PendingBarrierStream{kModbusHeatingSource, s_flash_modbus_heating.pending},
+                 PendingBarrierStream{kDefrostStartSource, s_flash_defrost_start.pending},
+             }) {
+            if (!staged.pending) continue;
+            if (!flash_build_for_service(staged.src, r, wait_ticks, true)) continue;
+            if (flash_append_record(r) != ESP_OK) return written;
+            ++written;
         }
         const size_t cycling_budget = max_records ? 2 * logic::HISTORY_FLASH_CYCLING_MAX_PARTS : 1;
         const size_t order[2]       = {
@@ -4788,14 +4894,9 @@ bool history_flash_forget() {
         s_flash_cycling.reset_after_forget();
         s_flash_cycling_modbus.reset_after_forget();
         s_flash_cycling_runs.reset_for_scan();
-        s_flash_cycling_trace.reset();
-        s_flash_cycling_trace.unix_s = 0;
-        s_flash_cycling_trace_owner  = CyclingTraceOwner::None;
         s_flash_fault.reset_after_forget();
         s_flash_fault_modbus.reset_after_forget();
-        s_flash_fault_trace.reset();
-        s_flash_fault_trace.unix_s = 0;
-        s_flash_fault_trace_owner  = CyclingTraceOwner::None;
+        (void)flash_scratch_begin_cycling();
         for (auto& ds : s_flash_dhw) ds.reset_after_forget();
         s_flash_modbus_heating.reset_after_forget();
         s_flash_defrost_start.reset_after_forget();

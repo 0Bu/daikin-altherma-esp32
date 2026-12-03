@@ -11,6 +11,14 @@
 #include <cstddef>
 #include <cstdint>
 
+#ifndef DAIK_OPT_INLINE
+#ifdef __OPTIMIZE__
+#define DAIK_OPT_INLINE [[gnu::always_inline]]
+#else
+#define DAIK_OPT_INLINE
+#endif
+#endif
+
 namespace daik::logic {
 
 inline constexpr uint32_t FAULT_TRACE_SCHEMA                = 0x31544c46u; // FLT1
@@ -87,8 +95,8 @@ inline CheckupFaultRecord fault_trace_unpack_record(const uint8_t bytes[FAULT_TR
 }
 
 // Encode up to FAULT_TRACE_MAX_EVENTS newest records of a normalized snapshot into the wire page.
-inline bool fault_trace_encode_page(const CheckupFaultTrace& snap, FaultTracePageInfo& info,
-                                    uint8_t* bytes) {
+DAIK_OPT_INLINE inline bool fault_trace_encode_page(const CheckupFaultTrace& snap,
+                                                    FaultTracePageInfo& info, uint8_t* bytes) {
     if (!snap.count || snap.end_s > CHECKUP_FAULT_WINDOW_S) return false;
     const size_t first =
         snap.count > FAULT_TRACE_MAX_EVENTS ? snap.count - FAULT_TRACE_MAX_EVENTS : 0;

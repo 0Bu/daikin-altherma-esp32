@@ -32738,6 +32738,51 @@ static void test_fault_trace() {
         unpacked_rec = fault_trace_unpack_record(packed_rec);
         CHECK(unpacked_rec.code == max_code && fault_aux_get_subcode(unpacked_rec.aux) == 999);
     }
+
+    // 8. Packed CheckupFaultTrace DRAM bound and lossless boundary round-trip
+    {
+        CHECK(sizeof(CheckupFaultTrace) <= 544);
+        CheckupFaultTrace     packed_trace;
+        const FaultTraceKind  kinds[] = {FaultTraceKind::Gap, FaultTraceKind::Normal,
+                                         FaultTraceKind::Caution, FaultTraceKind::Warning,
+                                         FaultTraceKind::Error};
+        const FaultUnitOrigin units[] = {FaultUnitOrigin::Unspecified, FaultUnitOrigin::Outdoor,
+                                         FaultUnitOrigin::Indoor, FaultUnitOrigin::Both};
+        const uint32_t        secs[]  = {0u, 1u, 86400u, CheckupFaultTrace::max_second};
+        const uint16_t        codes[] = {0u, 1u, h7, 1368u};
+        const uint16_t        auxes[] = {0u, fault_aux_subcode(999),
+                                         fault_aux_secondary(FaultTraceKind::Error, 1368u),
+                                         FAULT_AUX_WIRE_MASK};
+        for (size_t i = 0; i < 4; ++i) {
+            packed_trace.push(secs[i], FaultSampleDetail{kinds[i], units[i], codes[i], auxes[i]});
+        }
+        packed_trace.push(CheckupFaultTrace::max_second,
+                          FaultSampleDetail{FaultTraceKind::Error, FaultUnitOrigin::Both, 1368u,
+                                            FAULT_AUX_WIRE_MASK});
+        // Sec beyond max_second is ignored without corrupting the ring.
+        packed_trace.push(
+            CheckupFaultTrace::max_second + 1u,
+            FaultSampleDetail{FaultTraceKind::Error, FaultUnitOrigin::Outdoor, h7, 0});
+        CHECK(packed_trace.count == 5);
+        for (size_t i = 0; i < 4; ++i) {
+            const auto& r = packed_trace.at(i);
+            CHECK(r.sec == secs[i] && r.kind == kinds[i] && r.unit == units[i] &&
+                  r.code == codes[i] && r.aux == auxes[i]);
+            CHECK(CheckupFaultTrace::record_valid(r, CheckupFaultTrace::max_second));
+        }
+        const auto& r4 = packed_trace.at(4);
+        CHECK(r4.sec == CheckupFaultTrace::max_second && r4.kind == FaultTraceKind::Error &&
+              r4.unit == FaultUnitOrigin::Both && r4.code == 1368u &&
+              r4.aux == FAULT_AUX_WIRE_MASK);
+
+        CHECK(!CheckupFaultTrace::record_valid(
+            CheckupFaultRecord{0u, static_cast<FaultTraceKind>(5), FaultUnitOrigin::Unspecified, 0u,
+                               0u},
+            CheckupFaultTrace::max_second));
+        CHECK(!CheckupFaultTrace::record_valid(
+            CheckupFaultRecord{0u, FaultTraceKind::Error, FaultUnitOrigin::Outdoor, 1369u, 0u},
+            CheckupFaultTrace::max_second));
+    }
 }
 
 static void test_gas_comparison() {

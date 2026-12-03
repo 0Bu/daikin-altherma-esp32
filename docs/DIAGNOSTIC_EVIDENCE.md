@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: b6daa1882bdbc81e03f5bc1bcca4dd1e3a53456ca9096819c26520062fa9e5cf -->
+<!-- diagnostic-evidence-contract: 800691798895101323cd754e7adcb96ecab5c53b6e71233b06c60598e20ddb52 -->
 
 For each plant diagnosis, this page
 answers four questions.
