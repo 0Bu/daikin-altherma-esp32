@@ -141,8 +141,6 @@ every destination and sent commit. Updating an open PR retains current-commit `$
 A failed PR lookup blocks the push. The hook runs the
 [local release checks](docs/MAINTENANCE.md#local-release-checks) before every maintainer update,
 including the first branch push. Protected GitHub policy validates the resulting receipt.
-Agent setup, generated registration, trust review and runtime acceptance belong in
-[AGENT_MIGRATION.md](docs/AGENT_MIGRATION.md).
 
 All changes reach `main` through a PR, including documentation fixes. `main` requires linear history,
 squash merges and passing `gates` and `build` checks, with no bypass actors. Sign your commits when
@@ -176,8 +174,9 @@ head; any later commit invalidates it.
 
 Use independent reviewers for high-risk changes; implementation authors cannot self-certify them.
 Unresolved findings, required CI, requested hardware evidence and user decisions block merge.
-The exact expected-head REST merge command and review-record syntax are in
-[MAINTENANCE.md](docs/MAINTENANCE.md) and [AGENT_MIGRATION.md](docs/AGENT_MIGRATION.md).
+The exact expected-head REST merge command is in
+[MAINTENANCE.md](docs/MAINTENANCE.md#github-wrapper-commands), and the review-record syntax is in
+[the PR template](.github/pull_request_template.md).
 A checked box supplies evidence; it does not authorize a merge.
 
 The sole review exception is GitHub-native automerge of an authoritative-CI-attested,

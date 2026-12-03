@@ -204,7 +204,7 @@ PY
 )"
 mcp_merge_input="$(python3 - "$ui_gif_head" <<'PY'
 import json, sys
-print(json.dumps({"tool_name": "mcp__codex_apps__github_merge_pull_request", "tool_input": {
+print(json.dumps({"tool_name": "mcp__github_apps__github_merge_pull_request", "tool_input": {
     "pr_number": 468,
     "repository_full_name": "0Bu/daikin-altherma-esp32",
     "expected_head_sha": sys.argv[1],

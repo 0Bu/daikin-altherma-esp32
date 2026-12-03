@@ -67,12 +67,12 @@ if len(guards["PreToolUse"]) != 2 or len(guards["PostToolUse"]) != 1 or len(guar
 
 git_root = "$(git rev-parse --show-toplevel)"
 pre_tool_matcher = (
-    r"run_command|view_file|replace_file_content|write_to_file|Bash|Read|Edit|Write|(?:functions\.)?apply_patch|(?:functions\.)?exec_command|shell|shell_command"
+    r"run_command|read_file|edit_file|write_file|view_file|replace_file_content|write_to_file|Bash|Read|Edit|Write|(?:functions\.)?apply_patch|(?:functions\.)?exec_command|shell|shell_command"
 )
 pr_gates_matcher = (
     r"run_command|Bash|(?:functions\.)?exec_command|shell|shell_command|mcp__.+(?:merge_pull_request|enable_auto_merge|enable_pull_request_auto_merge|enqueue_pull_request)"
 )
-format_matcher = r"replace_file_content|write_to_file|Edit|Write|(?:functions\.)?apply_patch"
+format_matcher = r"edit_file|write_file|replace_file_content|write_to_file|Edit|Write|(?:functions\.)?apply_patch"
 hook_command = f'"{git_root}/scripts/agent-python.sh" "{git_root}/tools/agent-hooks/agent_hook.py"'
 
 command_hook(

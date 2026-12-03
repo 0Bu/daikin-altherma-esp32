@@ -8,23 +8,14 @@ const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 
-const mcp = JSON.parse(fs.readFileSync(".mcp.json", "utf8"));
-const args = mcp?.mcpServers?.context7?.args;
-if (args.some((arg) => /@latest\b/.test(arg))) {
-  throw new Error("floating @latest dependency in .mcp.json");
-}
-if (!Array.isArray(args) || !args.some((arg) => /^@upstash\/context7-mcp@\d+\.\d+\.\d+$/.test(arg))) {
-  throw new Error("context7 must be pinned to one exact npm version");
-}
-
 // Project hooks are executable by design, but their configuration-side surface is an exact list:
 // no inline shell, arbitrary script path, duplicate policy evaluation or newly-added hook becomes
 // trusted without changing this audit. Secret/partition guards and all PR-review gates remain
 // consolidated behind canonical dispatches. This does not authenticate hook source after project
 // trust. It keeps the tracked configuration narrow, deterministic and reviewable.
-const preToolMatcher = "run_command|view_file|replace_file_content|write_to_file|Bash|Read|Edit|Write|(?:functions\\.)?apply_patch|(?:functions\\.)?exec_command|shell|shell_command";
+const preToolMatcher = "run_command|read_file|edit_file|write_file|view_file|replace_file_content|write_to_file|Bash|Read|Edit|Write|(?:functions\\.)?apply_patch|(?:functions\\.)?exec_command|shell|shell_command";
 const prGatesMatcher = "run_command|Bash|(?:functions\\.)?exec_command|shell|shell_command|mcp__.+(?:merge_pull_request|enable_auto_merge|enable_pull_request_auto_merge|enqueue_pull_request)";
-const formatMatcher = "replace_file_content|write_to_file|Edit|Write|(?:functions\\.)?apply_patch";
+const formatMatcher = "edit_file|write_file|replace_file_content|write_to_file|Edit|Write|(?:functions\\.)?apply_patch";
 const hookCommand = '\"$(git rev-parse --show-toplevel)/scripts/agent-python.sh\" \"$(git rev-parse --show-toplevel)/tools/agent-hooks/agent_hook.py\" ';
 
 const expectedGuards = {
@@ -462,4 +453,4 @@ if git grep -nE -- '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----' -- . >/dev/
   exit 1
 fi
 
-echo "Public-readiness audit passed: exact MCP version, canonical agent configuration and hooks, public contracts, synthetic fixtures, notices, no tracked private key"
+echo "Public-readiness audit passed: canonical agent configuration and hooks, public contracts, synthetic fixtures, notices, no tracked private key"

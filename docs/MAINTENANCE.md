@@ -50,7 +50,7 @@ UI evidence remain distinct.
 
 For ordinary merges, the signed dev build starts after the local check receipt matches the squash
 tree and first parent; see the
-[Renovate runner-pin exception](AGENT_MIGRATION.md#operating-rules). The signing job builds the
+[Renovate runner-pin exception](../CONTRIBUTING.md#pull-requests). The signing job builds the
 exact `main` commit. CI/release contracts own provenance, signing, stack-budget, reproducibility,
 readback and OTA selftests; the build-contract step adds only its distinct configuration-default and
 size-report tests. Actual ELF and signed-artifact checks still run against each build. The publisher
@@ -102,7 +102,7 @@ head, current `main`, merge tree, 24-hour window and completed review records, w
 rechecks the receipt immediately before merging (a green GitHub check can outlive the receipt
 window, and signed publication—including manual stable publication—requires a receipt valid at
 merge time). The protected policy's
-[Renovate runner-pin exception](AGENT_MIGRATION.md#operating-rules) needs no local receipt because
+[Renovate runner-pin exception](../CONTRIBUTING.md#pull-requests) needs no local receipt because
 the pin sits outside firmware inputs; when publishing from such a `main` tip, the signer re-attests
 each intervening pin-only change and verifies the preceding source receipt.
 
@@ -200,7 +200,7 @@ Run the uploader directly, passing `bench`, `production`, or the target board's 
 scripts/dev-ota-upload.py --target '<bench|production|ip-or-host>' --image /absolute/path/signed-attempt-id.bin --expected-app-sha256 '<64 lowercase hex>' --execute
 ```
 
-No Codex CLI, source receipt, test suite, format or stack audit, review, commit or published build is
+No source receipt, test suite, format or stack audit, review, commit or published build is
 required for local OTA. Boards addressed by IP/hostname do not require a local `production-ota.json`
 inventory file: preflight reads and pins the board's live MAC across reboot (while still applying
 production health rules automatically if a local inventory identifies that host or MAC as
@@ -424,6 +424,41 @@ Weather requirements for older artifacts, while a schema-2 candidate omits only 
 settings and task from persistence and stack comparisons). Runner failure after candidate approval
 still fails the test without promising automatic rollback, and one lab profile proves neither a
 production plant nor all physical behavior.
+
+## GitHub wrapper commands
+
+Explicitly authorized GitHub mutations must use one of these exact noninteractive shapes (with literal arguments and no shell chaining):
+
+1. **Canonical PR creation** (after pushing an `agent/<branch>` commit from a clean checkout):
+
+   ```bash
+   scripts/gh-with-git-credentials.sh \
+     --repo github.com/0Bu/daikin-altherma-esp32 \
+     pr create --head agent/<branch> --base main \
+     --title '<title>' --body-file <absolute-physical-temp-path>/<reviewed-regular-file>
+   ```
+
+   `--body-file` must be an absolute physical regular non-symlinked path owned by the current user, without group/world write bits or secret-path components (for example `/private/tmp/review-body.md` on macOS).
+
+2. **Canonical synchronous CAS merge** (after all applicable review records match the exact PR head):
+
+   ```bash
+   scripts/gh-with-git-credentials.sh api --hostname github.com --method PUT \
+     repos/0Bu/daikin-altherma-esp32/pulls/<numeric-pr>/merge \
+     -f sha=<full-40-hex-head-sha> -f merge_method=squash
+   ```
+
+   `gh pr merge`, other REST/GraphQL mutations, and MCP merge, auto-merge, or queue-activation tools are blocked; static read-only REST GET/HEAD requests and read-only GraphQL queries remain allowed.
+
+3. **Explicitly authorized repository ruleset update** (using native `gh` authentication):
+
+   ```bash
+   gh api --hostname github.com --method PUT \
+     repos/0Bu/daikin-altherma-esp32/rulesets/<numeric-id> \
+     --input <absolute-physical-temp-path>/ruleset.json
+   ```
+
+   Read the current ruleset first with `gh api --method GET` and verify afterward. `--input` must be a nonempty regular `.json` file up to 1 MiB at an absolute physical non-symlinked path owned by the user without hardlinks or group/world write permission.
 
 ## Crash evidence
 

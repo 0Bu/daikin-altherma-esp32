@@ -114,6 +114,6 @@ Before concluding the flash operation:
 - `erase_flash` is destructive and requires separate explicit authorization, exact target identity,
   and an NVS backup where applicable.
 - This skill works on the local tree only (no merging or releasing; see
-  [`docs/AGENT_MIGRATION.md`](../../../docs/AGENT_MIGRATION.md) for the CAS merge command and
+  [`docs/MAINTENANCE.md`](../../../docs/MAINTENANCE.md#github-wrapper-commands) for the CAS merge command and
   [`tools/agent-hooks/require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) for
   required gates). CI cuts releases from `main` ([build.yml](../../../.github/workflows/build.yml)).

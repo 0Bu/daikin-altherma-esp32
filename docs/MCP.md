@@ -97,7 +97,4 @@ curl -s "$BASE/mcp" \
 ```
 
 Parser/dispatcher: [`logic/mcp.hpp`](../main/logic/mcp.hpp); HTTP implementation:
-[`mcp_server.cpp`](../main/mcp_server.cpp). Repository library-documentation tooling is separate from
-this device endpoint. Its pinned `.mcp.json` configuration and generated native Codex registration
-in `.codex/config.toml`, including effective-discovery checks, are described in
-[AGENT_MIGRATION.md](AGENT_MIGRATION.md).
+[`mcp_server.cpp`](../main/mcp_server.cpp).

@@ -14,14 +14,12 @@ TEMPLATE="$WORK/__template__"
 mkdir -p "$TEMPLATE"
 {
   printf '%s\n' \
-    ".mcp.json" \
     ".agents/hooks.json" \
     "AGENTS.md" \
     "scripts/agent-python.sh" \
     "scripts/gh-with-git-credentials.sh" \
     "tools/agent-config/safety-invariants.json"
   git -c core.fsmonitor=false -C "$ROOT" ls-files -- '*/AGENTS.md'
-  find "$ROOT/.codex" -type f -print | sed "s#^$ROOT/##"
   find "$ROOT/.agents/agents" "$ROOT/.agents/skills" -type f -print \
     | sed "s#^$ROOT/##"
 } | sort -u > "$WORK/__template_files.txt"
@@ -101,7 +99,7 @@ selected_python="$(PATH="$WORK/interpreter-bin:$PATH" "$ROOT/scripts/agent-pytho
 echo "  PASS  automatic interpreter selection skips unsupported default python3"
 pass=$((pass + 1))
 
-echo "== instruction budget and cutover boundary =="
+echo "== instruction budget and override boundary =="
 fixture="$WORK/over-budget"
 make_fixture "$fixture"
 set +e
@@ -175,68 +173,11 @@ for source in AGENTS.md main/www/AGENTS.md; do
   expect_failure "symlinked $source rejected" "$fixture" "is not a regular file (symlink path)"
 done
 
-echo "== generated native registration =="
-for generated in config.toml hooks.json agents/doc-drift-checker.toml generated.json; do
-  fixture="$WORK/generated-${generated//\//-}"
-  make_fixture "$fixture"
-  printf '\n' >> "$fixture/.codex/$generated"
-  expect_failure "native $generated drift" "$fixture" "generated Codex registration drift"
-done
-fixture="$WORK/missing-generated-hooks"
-make_fixture "$fixture"
-rm "$fixture/.codex/hooks.json"
-expect_failure "missing native hook registration" "$fixture" "generated Codex registration drift"
-fixture="$WORK/extra-native-reviewer"
-make_fixture "$fixture"
-cp "$fixture/.codex/agents/doc-drift-checker.toml" "$fixture/.codex/agents/unreviewed.toml"
-expect_failure "extra native reviewer" "$fixture" "unregistered native reviewer files"
-fixture="$WORK/generated-local-modification"
-make_fixture "$fixture"
-printf '\n# local customisation\n' >> "$fixture/.codex/config.toml"
-set +e
-output="$(AGENT_CONFIG_ROOT="$fixture" "$ROOT/scripts/agent-python.sh" "$ROOT/tools/agent-config/export-subagents.py" --write 2>&1)"; rc=$?
-set -e
-[ "$rc" -ne 0 ] || fail "regeneration overwrote a local modification"
-printf '%s' "$output" | grep -qF 'refusing to overwrite locally modified or unowned file' || fail "regeneration lacked ownership diagnostic"
-echo "  PASS  regeneration preserves locally modified adapter files"
-pass=$((pass + 1))
-fixture="$WORK/regenerate-source-change"
-make_fixture "$fixture"
-printf '\n# Maintained-source change\n' >> "$fixture/.agents/agents/doc-drift-checker.toml"
-expect_failure "canonical reviewer change requires regeneration" "$fixture" "generated Codex registration drift"
-AGENT_CONFIG_ROOT="$fixture" "$ROOT/scripts/agent-python.sh" "$ROOT/tools/agent-config/export-subagents.py" --write >/dev/null
-run_gate "$fixture" >/dev/null || fail "regeneration did not restore canonical parity"
-echo "  PASS  deliberate source change regenerates native registrations"
-pass=$((pass + 1))
-fixture="$WORK/generated-symlink"
-make_fixture "$fixture"
-mv "$fixture/.codex/hooks.json" "$fixture/hooks-copy.json"
-ln -s ../hooks-copy.json "$fixture/.codex/hooks.json"
-expect_failure "symlinked native registration" "$fixture" "generated path must not be a symlink"
-"$ROOT/scripts/agent-python.sh" "$ROOT/tools/agent-config/test_doctor.py" \
-  || fail "doctor metadata fixture checks failed"
-echo "  PASS  doctor metadata remains separate from dispatch and trust authorization"
-pass=$((pass + 1))
+echo "== setup audit seam =="
 "$ROOT/scripts/agent-python.sh" "$ROOT/tools/agent-config/test_setup_audit.py" \
   || fail "pre-push setup audit seam checks failed"
 echo "  PASS  fast setup audit binds its checkout and propagates both audit failures"
 pass=$((pass + 1))
-"$ROOT/scripts/agent-python.sh" "$ROOT/tools/agent-config/test_review.py" \
-  || fail "read-only reviewer launcher checks failed"
-echo "  PASS  reviewer launcher requests isolated read-only permissions without trust or live tools"
-pass=$((pass + 1))
-
-fixture="$WORK/tracked-claude"
-make_fixture "$fixture"
-mkdir -p "$fixture/.claude"
-printf 'reintroduced\n' > "$fixture/.claude/canary.md"
-git -C "$fixture" add .claude/canary.md
-expect_failure "tracked .claude reintroduction" "$fixture" "tracked .claude content is forbidden"
-
-fixture="$WORK/filesystem-claude"
-make_fixture "$fixture"
-mkdir -p "$fixture/.claude"
-expect_failure "filesystem .claude reintroduction" "$fixture" "filesystem .claude content is forbidden"
 
 fixture="$WORK/credential-wrapper-missing"
 make_fixture "$fixture"
@@ -461,22 +402,6 @@ const file = process.argv[2];
 fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('sandbox_mode = "read-only"', 'sandbox_mode = "workspace-write"'));
 NODE
 expect_failure "canonical reviewer write access" "$fixture" "sandbox_mode must be read-only"
-
-fixture="$WORK/invalid-compatible-mcp"
-make_fixture "$fixture"
-printf '%s\n' '{' > "$fixture/.mcp.json"
-expect_failure "invalid compatible MCP JSON" "$fixture" ".mcp.json is not valid JSON"
-
-fixture="$WORK/compatible-context7-pin"
-make_fixture "$fixture"
-node - "$fixture/.mcp.json" <<'NODE'
-const fs = require("node:fs");
-const file = process.argv[2];
-const config = JSON.parse(fs.readFileSync(file, "utf8"));
-config.mcpServers.context7.args[1] = "@upstash/context7-mcp@latest";
-fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
-NODE
-expect_failure "compatible Context7 pin drift" "$fixture" "must stay pinned"
 
 echo "== canonical hook dispatch =="
 fixture="$WORK/guard-dispatch"

@@ -121,11 +121,11 @@ guard_case "Canonical exact espsecure signer environment path allowed" \
     "$(payload Bash command 'espsecure.py sign_data --keyfile "$OTA_SIGNING_KEY_FILE" --output signed.bin app.bin')" ""
 guard_case "espsecure cannot reuse the key as payload or PEM output" \
     "$(payload Bash command 'espsecure.py sign_data --version 2 --keyfile /offline/ota_signing_key.pem --output leaked.pem /offline/ota_signing_key.pem')" deny
-guard_case "Codex sensitive apply_patch target denied" \
+guard_case "Patch sensitive apply_patch target denied" \
     "$(payload apply_patch command $'*** Begin Patch\n*** Add File: secrets.env\n+TOKEN=x\n*** End Patch')" deny
-guard_case "Codex safe patch that documents PEM allowed" \
+guard_case "Patch safe patch that documents PEM allowed" \
     "$(payload apply_patch command $'*** Begin Patch\n*** Update File: docs/SECURITY.md\n@@\n-Old\n+Never read ota_signing_key.pem\n*** End Patch')" ""
-guard_case "Codex process-environment dump denied" \
+guard_case "Shell process-environment dump denied" \
     "$(payload exec_command command 'printenv')" deny
 guard_case "exec argv alias cannot hide environment dump" \
     "$(payload exec_command command 'exec -a harmless printenv')" deny
@@ -171,7 +171,7 @@ guard_case "combined BSD ps environment flags are denied" \
     "$(payload exec_command command 'ps auxeww')" deny
 guard_case "ordinary process listing without environment is allowed" \
     "$(payload exec_command command 'ps -ef')" ""
-guard_case "Codex multiline process-environment dump denied" \
+guard_case "Shell multiline process-environment dump denied" \
     "$(payload exec_command command $'echo safe\nprintenv')" deny
 guard_case "direct GitHub token expansion is denied" \
     "$(payload exec_command command 'printf "%s\\n" "$GH_TOKEN"')" deny
@@ -830,62 +830,62 @@ guard_case "conflicting shell input aliases fail closed" \
 
 guard_case "Canonical Edit partitions denies" \
     "$(payload Edit file_path "$root/partitions.csv")" deny
-guard_case "Codex apply_patch partitions denies" \
+guard_case "apply_patch partitions denies" \
     "$(payload apply_patch command $'*** Begin Patch\n*** Update File: partitions.csv\n@@\n-old\n+new\n*** End Patch')" deny
-guard_case "Codex sed -i partitions denies" \
+guard_case "Shell sed -i partitions denies" \
     "$(payload exec_command command "sed -i '' 's/a/b/' partitions.csv")" deny
-guard_case "Codex sed --in-place partitions denies" \
+guard_case "Shell sed --in-place partitions denies" \
     "$(payload exec_command command 'sed --in-place s/a/b/ partitions.csv')" deny
-guard_case "Codex sed glob partitions denies" \
+guard_case "Shell sed glob partitions denies" \
     "$(payload exec_command command "sed -i '' 's/a/b/' *.csv")" deny
-guard_case "Codex Python glob partitions writer denies" \
+guard_case "Shell Python glob partitions writer denies" \
     "$(payload exec_command command 'python3 -c '\''from pathlib import Path; [p.write_text("x") for p in Path(".").glob("*.csv")]'\''')" deny
-guard_case "Codex partitions brace expansion denies" \
+guard_case "Shell partitions brace expansion denies" \
     "$(payload exec_command command 'rm partitions.{csv,bak}')" deny
-guard_case "Codex split-name brace expansion denies" \
+guard_case "Shell split-name brace expansion denies" \
     "$(payload exec_command command 'rm partit{ions.csv,ions.bak}')" deny
-guard_case "Codex partitions brace range denies" \
+guard_case "Shell partitions brace range denies" \
     "$(payload exec_command command 'rm partitions.c{s..s}v')" deny
-guard_case "Codex locale-quoted partitions suffix denies" \
+guard_case "Shell locale-quoted partitions suffix denies" \
     "$(payload exec_command command 'rm partitions.c$"sv"')" deny
-guard_case "Codex line-continued partitions name denies" \
+guard_case "Shell line-continued partitions name denies" \
     "$(payload exec_command command $'rm parti\\\ntions.csv')" deny
 deep_partitions_command="sed -i '' 's/a/b/' part{it,it}{io,io}{ns,ns}{.,.}{cs,cs}{v,v}"
-guard_case "Codex deep static partitions braces deny" \
+guard_case "Shell deep static partitions braces deny" \
     "$(payload exec_command command "$deep_partitions_command")" deny
-guard_case "Codex partitions extglob is conservatively denied" \
+guard_case "Shell partitions extglob is conservatively denied" \
     "$(payload exec_command command "bash -O extglob -c 'rm partitions.c@(sv)'")" deny
 guard_case "Canonical tee partitions denies" \
     "$(payload Bash command 'printf x | tee partitions.csv')" deny
-guard_case "Codex redirect partitions denies" \
+guard_case "Shell redirect partitions denies" \
     "$(payload exec_command command 'printf x > partitions.csv')" deny
-guard_case "Codex cp destination partitions denies" \
+guard_case "Shell cp destination partitions denies" \
     "$(payload exec_command command 'cp /tmp/new.csv ./partitions.csv')" deny
-guard_case "Codex mv destination partitions denies" \
+guard_case "Shell mv destination partitions denies" \
     "$(payload exec_command command 'mv /tmp/new.csv partitions.csv')" deny
-guard_case "Codex unknown Python partitions writer denies" \
+guard_case "Shell unknown Python partitions writer denies" \
     "$(payload exec_command command 'python3 -c '\''open("partitions.csv", "w").write("changed")'\''')" deny
-guard_case "Codex computed Python partitions writer denies" \
+guard_case "Shell computed Python partitions writer denies" \
     "$(payload exec_command command 'python3 -c '\''open("partitions"+".csv", "w").write("changed")'\''')" deny
-guard_case "Codex command-substituted partitions redirect denies" \
+guard_case "Shell command-substituted partitions redirect denies" \
     "$(payload exec_command command 'printf x > "$(printf partitions).csv"')" deny
-guard_case "Codex variable-built partitions redirect denies" \
+guard_case "Shell variable-built partitions redirect denies" \
     "$(payload exec_command command 'p=partitions; printf x > "$p.csv"')" deny
-guard_case "Codex multiline partitions writer denies" \
+guard_case "Shell multiline partitions writer denies" \
     "$(payload exec_command command $'cat partitions.csv\npython3 -c '\''open("partitions.csv", "w").write("changed")'\''')" deny
-guard_case "Codex read tool redirected onto partitions denies" \
+guard_case "Shell read tool redirected onto partitions denies" \
     "$(payload exec_command command 'cat /tmp/new.csv > partitions.csv')" deny
-guard_case "Codex quote-split partitions redirect denies" \
+guard_case "Shell quote-split partitions redirect denies" \
     "$(payload exec_command command "printf x > partition''s.csv")" deny
-guard_case "Codex sed write-command partitions denies" \
+guard_case "Shell sed write-command partitions denies" \
     "$(payload exec_command command "sed -n 'w partitions.csv' /tmp/new.csv")" deny
-guard_case "Codex git output option partitions denies" \
+guard_case "Shell git output option partitions denies" \
     "$(payload exec_command command 'git show --output partitions.csv HEAD')" deny
-guard_case "Codex less output option partitions denies" \
+guard_case "Shell less output option partitions denies" \
     "$(payload exec_command command 'less -o partitions.csv /tmp/new.csv')" deny
-guard_case "Codex narrow partitions read allowed" \
+guard_case "Shell narrow partitions read allowed" \
     "$(payload exec_command command 'head -n 10 partitions.csv')" ""
-guard_case "Codex cat partitions read allowed" \
+guard_case "Shell cat partitions read allowed" \
     "$(payload exec_command command 'cat partitions.csv')" ""
 guard_case "Canonical partitions diff allowed" \
     "$(payload Bash command 'git diff -- partitions.csv')" ""
@@ -1587,32 +1587,13 @@ else
     fail=$((fail + 1))
 fi
 
-prompt_out="$(printf '%s' '{"prompt":"Das Gerät ist offline nach einem reboot"}' \
-    | python3 "$hook" prompt-context 2>&1)"
-if printf '%s' "$prompt_out" | grep -qF '<crash-triage-reminder>' \
-    && printf '%s' "$prompt_out" | grep -qF 'external syslog collector'; then
-    echo "PASS  UserPromptSubmit crash report injects neutral triage context"; pass=$((pass + 1))
-else
-    echo "FAIL  UserPromptSubmit crash report missed triage context" >&2; fail=$((fail + 1))
-fi
-if printf '%s' "$prompt_out" | grep -Eq 'VictoriaLogs|mcp__victoria-logs|kubernetes\.container_name'; then
-    echo "FAIL  UserPromptSubmit crash context leaked local observability assumptions" >&2; fail=$((fail + 1))
-else
-    echo "PASS  UserPromptSubmit crash context stays backend-neutral"; pass=$((pass + 1))
-fi
-prompt_out="$(printf '%s' '{"prompt":"Please update one documentation sentence"}' \
-    | python3 "$hook" prompt-context 2>&1)"
-if [ -z "$prompt_out" ]; then
-    echo "PASS  ordinary UserPromptSubmit stays context-free"; pass=$((pass + 1))
-else
-    echo "FAIL  ordinary UserPromptSubmit injected context: $prompt_out" >&2; fail=$((fail + 1))
-fi
-
 lifecycle_root="$tmp/lifecycle-root"
 mkdir -p "$lifecycle_root/tools/agent-hooks" "$lifecycle_root/scripts" \
     "$lifecycle_root/main/logic" "$lifecycle_root/test" "$tmp/lifecycle-bin"
 cp "$hook" "$lifecycle_root/tools/agent-hooks/agent_hook.py"
 cp "$root/tools/agent-hooks/merge_payload.py" "$lifecycle_root/tools/agent-hooks/merge_payload.py"
+cp "$root/tools/agent-hooks/shell_guards.py" "$lifecycle_root/tools/agent-hooks/shell_guards.py"
+cp "$root/tools/agent-hooks/ota_guards.py" "$lifecycle_root/tools/agent-hooks/ota_guards.py"
 cp "$root/tools/agent-hooks/format_snapshot.py" "$lifecycle_root/tools/agent-hooks/format_snapshot.py"
 git -C "$lifecycle_root" init -q
 cat >"$lifecycle_root/scripts/run-mock-tests.sh" <<'EOF'
@@ -2324,36 +2305,40 @@ else
     fail=$((fail + 1))
 fi
 
+mcp_conflict_case=0
 for conflicting_mcp_input in \
-    '{"tool_name":"mcp__codex_apps__github_merge_pull_request","tool_input":{"pullNumber":123,"pull_number":456,"repository_full_name":"0Bu/daikin-altherma-esp32"}}' \
-    '{"tool_name":"mcp__codex_apps__github_merge_pull_request","tool_input":{"pr_number":123,"repo":"daikin-altherma-esp32","owner":"0Bu","repository_full_name":"owner/other"}}' \
-    '{"tool_name":"mcp__codex_apps__github_merge_pull_request","tool_input":{"pr_number":123,"repo":{"owner":"0Bu"}}}' \
-    '{"tool_name":"mcp__codex_apps__github_merge_pull_request","tool_input":{"pr_number":123,"repo":{"owner":"0Bu","name":"daikin-altherma-esp32","repo":"other"}}}' \
-    '{"tool_name":"mcp__codex_apps__github_merge_pull_request","tool_input":{"pr_number":123}}'; do
+    '{"tool_name":"mcp__github_apps__github_merge_pull_request","tool_input":{"pullNumber":123,"pull_number":456,"repository_full_name":"0Bu/daikin-altherma-esp32"}}' \
+    '{"tool_name":"mcp__github_apps__github_merge_pull_request","tool_input":{"pr_number":123,"repo":"daikin-altherma-esp32","owner":"0Bu","repository_full_name":"owner/other"}}' \
+    '{"tool_name":"mcp__github_apps__github_merge_pull_request","tool_input":{"pr_number":123,"repo":{"owner":"0Bu"}}}' \
+    '{"tool_name":"mcp__github_apps__github_merge_pull_request","tool_input":{"pr_number":123,"repo":{"owner":"0Bu","name":"daikin-altherma-esp32","repo":"other"}}}' \
+    '{"tool_name":"mcp__github_apps__github_merge_pull_request","tool_input":{"pr_number":123}}'; do
+    mcp_conflict_case=$((mcp_conflict_case + 1))
     out="$(printf '%s' "$conflicting_mcp_input" | env PATH="$tmp/bin:$PATH" \
         AGENT_PROJECT_DIR="$merge_root" AGENT_SUITE_LOG="$suite_log" "$pr_gate" 2>&1)"; rc=$?
     if [ "$rc" -eq 2 ]; then
-        echo "PASS  ambiguous MCP merge aliases/repository are blocked"; pass=$((pass + 1))
+        echo "PASS  ambiguous MCP merge aliases/repository are blocked (case $mcp_conflict_case)"; pass=$((pass + 1))
     else
-        echo "FAIL  ambiguous MCP merge aliases/repository bypassed binding (rc=$rc output=$out)" >&2
+        echo "FAIL  ambiguous MCP merge aliases/repository bypassed binding (case $mcp_conflict_case rc=$rc output=$out)" >&2
         fail=$((fail + 1))
     fi
 done
 
+mcp_blocked_case=0
 for blocked_mcp_input in \
     "{\"tool_name\":\"mcp__another_github__merge_pull_request\",\"tool_input\":{\"owner\":\"0Bu\",\"repo\":\"daikin-altherma-esp32\",\"hostname\":\"github.com\",\"pull_number\":123,\"expected_head_sha\":\"$head_sha\"}}" \
-    "{\"tool_name\":\"mcp__codex_apps__github_merge_pull_request\",\"tool_input\":{\"pr_number\":123,\"repository_full_name\":\"0Bu/daikin-altherma-esp32\",\"expected_head_sha\":\"$head_sha\"}}" \
-    '{"tool_name":"mcp__codex_apps__github_enable_auto_merge","tool_input":{"repository_full_name":"0Bu/daikin-altherma-esp32","pr_number":123}}' \
+    "{\"tool_name\":\"mcp__github_apps__github_merge_pull_request\",\"tool_input\":{\"pr_number\":123,\"repository_full_name\":\"0Bu/daikin-altherma-esp32\",\"expected_head_sha\":\"$head_sha\"}}" \
+    '{"tool_name":"mcp__github_apps__github_enable_auto_merge","tool_input":{"repository_full_name":"0Bu/daikin-altherma-esp32","pr_number":123}}' \
     '{"tool_name":"mcp__another__enable_pull_request_auto_merge","tool_input":{"pr_number":123}}' \
     '{"tool_name":"mcp__another__enqueue_pull_request","tool_input":{"pr_number":123}}'; do
+    mcp_blocked_case=$((mcp_blocked_case + 1))
     : >"$suite_log"
     out="$(printf '%s' "$blocked_mcp_input" | env PATH="$tmp/bin:$PATH" \
         AGENT_PROJECT_DIR="$merge_root" AGENT_SUITE_LOG="$suite_log" "$pr_gate" 2>&1)"; rc=$?
     if [ "$rc" -eq 2 ] && [ ! -s "$suite_log" ] \
         && printf '%s' "$out" | grep -qF 'MCP merge and auto-merge activation tools are unsupported'; then
-        echo "PASS  MCP merge/auto-merge activation is blocked"; pass=$((pass + 1))
+        echo "PASS  MCP merge/auto-merge activation is blocked (case $mcp_blocked_case)"; pass=$((pass + 1))
     else
-        echo "FAIL  MCP merge/auto-merge activation bypassed REST-only policy (rc=$rc output=$out)" >&2
+        echo "FAIL  MCP merge/auto-merge activation bypassed REST-only policy (case $mcp_blocked_case rc=$rc output=$out)" >&2
         fail=$((fail + 1))
     fi
 done

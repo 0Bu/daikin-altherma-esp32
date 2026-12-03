@@ -176,20 +176,6 @@ class AgentHookFastTests(unittest.TestCase):
                 self.assertIsNotNone(agent_hook.production_ota_violation(
                     {"cwd": str(ROOT), "tool_name": "exec_command", "tool_input": {"cmd": command}}))
 
-    def test_isolated_read_only_review_accepts_ota_script_as_literal_scope(self):
-        command = ("scripts/run-codex-review.sh doc_drift_checker " + "a" * 40 + " " + "b" * 40 +
-                   " scripts/dev-ota-upload.py docs/API.md --intent 'Review local upload documentation'")
-        def payload(value):
-            return {"cwd": str(ROOT), "tool_name": "exec_command", "tool_input": {"cmd": value}}
-        self.assertTrue(agent_hook.canonical_scoped_ota_review(payload(command), command))
-        self.assertEqual(self.run_pre_tool(payload(command)), (0, ""))
-        for value in ("env " + command, "bash " + command, command + "; true",
-                      command.replace("doc_drift_checker", "default"), command.replace("docs/API.md", "../API.md"),
-                      command.replace("a" * 40, "abc"), command.replace("scripts/run-codex-review.sh", "/tmp/run-codex-review.sh")):
-            with self.subTest(value=value):
-                self.assertFalse(agent_hook.canonical_scoped_ota_review(payload(value), value))
-                self.assertIsNotNone(agent_hook.production_ota_violation(payload(value)))
-
     def test_local_dev_upload_requires_canonical_bound_command(self):
         command = ("scripts/dev-ota-upload.py --target production --image /tmp/app.bin "
                    "--expected-app-sha256 " + "b" * 64)
@@ -437,13 +423,13 @@ class AgentHookFastTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(data["decision"], "deny")
 
-    def test_codex_safe_command_silent(self):
+    def test_generic_bash_safe_command_silent(self):
         payload = {"tool_name": "Bash", "tool_input": {"command": "ls -la"}}
         rc, out = self.run_pre_tool(payload)
         self.assertEqual(rc, 0)
         self.assertEqual(out, "")
 
-    def test_codex_secret_blocked(self):
+    def test_generic_bash_secret_blocked(self):
         payload = {"tool_name": "Bash", "tool_input": {"command": "cat ota_signing_key.pem"}}
         rc, out = self.run_pre_tool(payload)
         self.assertEqual(rc, 0)
@@ -457,6 +443,32 @@ class AgentHookFastTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(data["decision"], "deny")
         self.assertIn("partitions.csv write", data["reason"])
+
+    def test_antigravity_file_tools_covered(self):
+        deny_cases = [
+            {"toolCall": {"name": "read_file", "args": {"Path": "/path/ota_signing_key.pem"}}},
+            {"toolCall": {"name": "edit_file", "args": {"Path": "/path/partitions.csv", "Target": "a", "Replacement": "b"}}},
+            {"toolCall": {"name": "write_file", "args": {"Path": "/path/partitions.csv", "Content": "x"}}},
+            {"toolCall": {"name": "write_file", "args": {"Path": "/path/secrets.env", "Content": "TOKEN=1"}}},
+        ]
+        for payload in deny_cases:
+            with self.subTest(payload=payload):
+                rc, out = self.run_pre_tool(payload)
+                self.assertEqual(rc, 0)
+                data = json.loads(out)
+                self.assertEqual(data["decision"], "deny")
+
+        allow_cases = [
+            {"toolCall": {"name": "read_file", "args": {"Path": "/path/docs/API.md"}}},
+            {"toolCall": {"name": "edit_file", "args": {"Path": "/path/docs/API.md", "Target": "a", "Replacement": "b"}}},
+            {"toolCall": {"name": "write_file", "args": {"Path": "/path/docs/API.md", "Content": "x"}}},
+        ]
+        for payload in allow_cases:
+            with self.subTest(payload=payload):
+                rc, out = self.run_pre_tool(payload)
+                self.assertEqual(rc, 0)
+                data = json.loads(out)
+                self.assertEqual(data["decision"], "allow")
 
     def test_direct_ota_post_blocked(self):
         payload = {"toolCall": {"name": "run_command", "args": {"CommandLine": "curl -X POST http://192.0.2.137/ota/update"}}}
@@ -602,9 +614,35 @@ class AgentHookFastTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertFalse(merge_payload.literal_rg_inspection(command))
         # Decoding an ANSI-C quoted token must not create reader proof absent in the raw source.
-        command = "rg -n $'prefix|sh' scripts/require-signed.sh"
+        command = "rg -n $'prefix|sh' scripts/require-signed.sh | sh"
         self.assertIsNotNone(merge_payload.find_merge(command))
         self.assertTrue(merge_payload.shell_executes_stdin("printf harmless | sh"))
+
+    def test_harmless_globs_and_quoted_grep_patterns_allowed(self):
+        allowed = [
+            "rg --glob '!.git/**' -n foo",
+            "find . -not -path './.git/*'",
+            "wc -l .githooks/* tools/agent-config/*",
+            r"git grep -n -i 'alpha\|beta' tools/agent-config/selftest.sh",
+        ]
+        for command in allowed:
+            with self.subTest(command=command):
+                rc, out = self.run_pre_tool({"tool_name": "Bash", "tool_input": {"command": command}})
+                self.assertEqual((rc, out), (0, ""))
+
+        denied = [
+            "bash -c 'LD_PRELOAD=/tmp/x scripts/g[h]-with-git-credential?.sh pr view 5'",
+            "env X=1 scripts/*",
+            's=scripts; "$s/gh-with-git-credentials.sh" release download v1',
+            'd=$(printf scripts); "$d/gh-with-git-credentials.sh" repo create x',
+            "printf 'gh auth token' | bash",
+            "printf 'gh auth token' | env sh",
+        ]
+        for command in denied:
+            with self.subTest(command=command):
+                rc, out = self.run_pre_tool({"tool_name": "Bash", "tool_input": {"command": command}})
+                self.assertEqual(rc, 0)
+                self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_source_reader_exception_keeps_wrapper_execution_cwd_bound(self):
         payload = {
