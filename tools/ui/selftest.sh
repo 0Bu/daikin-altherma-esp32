@@ -228,7 +228,7 @@ PY
 )"
 mcp_merge_input="$(python3 - "$hook_tmp" <<'PY'
 import json, sys
-print(json.dumps({"cwd": sys.argv[1], "tool_name": "mcp__codex_apps__github_merge_pull_request", "tool_input": {"pr_number": 123, "repository_full_name": "0Bu/daikin-altherma-esp32"}}))
+print(json.dumps({"cwd": sys.argv[1], "tool_name": "mcp__github_apps__github_merge_pull_request", "tool_input": {"pr_number": 123, "repository_full_name": "0Bu/daikin-altherma-esp32"}}))
 PY
 )"
 printf '%s' "$merge_input" | env PATH="$hook_tmp/bin:$PATH" GH_TOKEN=ui-hook-selftest-token AGENT_PROJECT_DIR="$hook_tmp" \

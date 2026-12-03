@@ -247,6 +247,8 @@ class CIEventMatrixTests(unittest.TestCase):
             'main/CMakeLists.txt': {'ota', 'absence', 'esp_idf_matrix'},
             'tools/stack/fixture.json': {'ota', 'absence'},
             'tools/agent-hooks/agent_hook.py': {'ota', 'agent_hooks', 'absence'},
+            'tools/agent-hooks/ota_guards.py': {'ota', 'agent_hooks', 'absence'},
+            'tools/agent-hooks/shell_guards.py': {'ota', 'agent_hooks', 'absence'},
             'scripts/check-manifest-provenance.py': {'ota'},
             'docs/FEATURES.md': {'ota'},
             'sdkconfig.defaults': {'ota', 'coredump', 'absence', 'esp_idf_matrix'},

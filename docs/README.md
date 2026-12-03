@@ -37,7 +37,6 @@ CI success and physical heat-pump acceptance are separate evidence.
 | Implemented platform capabilities | [Features](FEATURES.md) |
 | ESP-IDF components and evaluated alternatives | [ESP-IDF matrix](ESP_IDF_MATRIX.md) |
 | Dashboard layout, interaction and visual states | [UI design](DESIGN.md) |
-| Agent policy, review records and migration | [Agent tooling](AGENT_MIGRATION.md) |
 
 ## Look up a contract
 

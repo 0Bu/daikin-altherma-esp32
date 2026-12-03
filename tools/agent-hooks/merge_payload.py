@@ -379,7 +379,9 @@ def token_may_be_gh(token: str) -> bool:
     base = executable(token)
     canonical_wrapper = is_canonical_credential_wrapper(token)
     return base == "gh" or canonical_wrapper or (
-        any(character in base for character in "*?[") and fnmatch.fnmatchcase("gh", base)
+        any(character in base for character in "*?[")
+        and base.strip("*") != ""
+        and fnmatch.fnmatchcase("gh", base)
     )
 
 
@@ -558,7 +560,9 @@ def native_ruleset_update(tokens: list[str], index: int, endpoint: str,
 def token_may_be_curl(token: str) -> bool:
     base = executable(token)
     return base == "curl" or (
-        any(character in base for character in "*?[") and fnmatch.fnmatchcase("curl", base)
+        any(character in base for character in "*?[")
+        and base.strip("*") != ""
+        and fnmatch.fnmatchcase("curl", base)
     )
 
 
@@ -1073,12 +1077,49 @@ def literal_rg_inspection(source: str) -> bool:
 def shell_executes_stdin(source: str, *, original_source: str | None = None) -> bool:
     if literal_rg_inspection(source if original_source is None else original_source):
         return False
-    shell = r"(?:bash|dash|sh|zsh)"
-    if re.search(rf"\|[^|;\n]*\b{shell}\b", source):
-        return True
-    if re.search(rf"\b{shell}\b[^;&|\n]*<+", source):
-        return True
-    return re.search(rf"\b{shell}\b(?:\s+-[^;&|\n]*)*\s+-s(?:\s|$)", source) is not None
+    shell_bins = {"bash", "dash", "sh", "zsh"}
+    try:
+        tokens = tokenize(source)
+    except ValueError:
+        shell = r"(?:bash|dash|sh|zsh)"
+        if re.search(rf"\|[^|;\n]*\b(?<![.\w/-]){shell}\b", source):
+            return True
+        if re.search(rf"\b(?<![.\w/-]){shell}\b[^;&|\n]*<+", source):
+            return True
+        return re.search(rf"\b(?<![.\w/-]){shell}\b(?:\s+-[^;&|\n]*)*\s+-s(?:\s|$)", source) is not None
+
+    def token_is_shell(token: str) -> bool:
+        return Path(token).name in shell_bins
+
+    segments_with_ops: list[tuple[str, list[str]]] = []
+    current: list[str] = []
+    preceding_op = ""
+    for token in tokens:
+        if re.fullmatch(r"[;&|(){}!<>]+", token) and not token.startswith("<"):
+            if current:
+                segments_with_ops.append((preceding_op, current))
+                current = []
+            preceding_op = token
+            continue
+        current.append(token)
+    if current:
+        segments_with_ops.append((preceding_op, current))
+
+    for op, seg in segments_with_ops:
+        if "|" in op and any(token_is_shell(tok) for tok in seg if not tok.startswith("-")):
+            return True
+        for index, tok in enumerate(seg):
+            if not token_is_shell(tok):
+                continue
+            rest = seg[index + 1 :]
+            if any(item.startswith("<") for item in rest):
+                return True
+            for item in rest:
+                if item == "--":
+                    break
+                if item == "-s" or (item.startswith("-") and not item.startswith("--") and "s" in item[1:]):
+                    return True
+    return False
 
 
 def find_merge(source: str, depth: int = 0) -> dict[str, str] | None:

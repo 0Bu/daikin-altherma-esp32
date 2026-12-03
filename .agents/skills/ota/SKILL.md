@@ -43,7 +43,7 @@ separate explicit authorization.
 4. **Verify and report.** Confirm the distinct `boot_id`, `pending_verify` to `valid` probation
    acceptance, heap/stack health, and requested behavior within the authorized scope.
 
-A quick local OTA requires no Codex CLI, source receipt, clean commit, published feed or
+A quick local OTA requires no source receipt, clean commit, published feed or
 independent review. Run the applicable host tests, audits and reviews before push.
 
 ## Self-analysis

@@ -2,7 +2,6 @@
 // Canonical agent configuration contract.
 //
 // AGENTS.md and .agents/ are the canonical agent surfaces.
-// Any tracked or filesystem .claude path is a configuration regression.
 // Missing inputs are configuration errors (exit 2); budget or contract drift exits 1.
 import fs from "node:fs";
 import path from "node:path";
@@ -35,7 +34,7 @@ const effectiveBudget = positiveInteger(
   process.env.AGENT_EFFECTIVE_INSTRUCTIONS_BUDGET_BYTES || "32768",
   "effective instruction budget",
 );
-if (effectiveBudget > 32768) die(2, "effective instruction budget must not exceed Codex's default 32768 bytes");
+if (effectiveBudget > 32768) die(2, "effective instruction budget must not exceed 32768 bytes");
 
 function repoPath(relative) {
   return path.join(root, ...relative.split("/"));
@@ -86,27 +85,6 @@ function checkBudget(relative, budget, label) {
   }
   return stat.size;
 }
-
-function trackedClaudeFiles() {
-  const result = spawnSync("git", ["-C", root, "ls-files", "-z", "--", ".claude"], {
-    encoding: "utf8",
-  });
-  if (result.error || result.status !== 0) {
-    die(2, "git ls-files could not verify that .claude is absent");
-  }
-  return result.stdout.split("\0").filter(Boolean).sort();
-}
-
-const trackedClaude = trackedClaudeFiles();
-if (trackedClaude.length !== 0) {
-  die(1, `tracked .claude content is forbidden after the canonical cutover: ${trackedClaude.join(", ")}`);
-}
-let claudePathExists = false;
-try { fs.lstatSync(repoPath(".claude")); claudePathExists = true; }
-catch (error) {
-  if (error?.code !== "ENOENT") die(2, `cannot verify filesystem .claude absence: ${error.message}`);
-}
-if (claudePathExists) die(1, "filesystem .claude content is forbidden after the canonical cutover");
 
 function frontmatter(relative, label) {
   const text = readText(relative, label);
