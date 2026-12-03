@@ -133,8 +133,9 @@ CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 CONFIG_LOG_TAG_LEVEL_IMPL_NONE=y
 # Application never calls esp_log_level_set() at runtime; omit dynamic log-level lookup tables.
 CONFIG_LOG_DYNAMIC_LEVEL_CONTROL=n
-# No filesystem directories: certs/keys use CA bundle and NVS, so MBEDTLS_FS_IO is also omitted.
+# No filesystem directories or /dev/null VFS: console uses USB Serial/JTAG and certs/keys use the DER CA bundle and NVS.
 CONFIG_VFS_SUPPORT_DIR=n
+CONFIG_VFS_INITIALIZE_DEV_NULL=n
 CONFIG_ESP_PHY_ENABLE_VERSION_PRINT=n
 
 # WebSockets support: OFF, and stated explicitly rather than left to the Kconfig default, because
@@ -191,6 +192,8 @@ CONFIG_MBEDTLS_ECP_DP_BP512R1_ENABLED=n
 CONFIG_MBEDTLS_VERSION_C=n
 CONFIG_MBEDTLS_SELF_TEST=n
 CONFIG_MBEDTLS_PEM_WRITE_C=n
+# TLS uses the embedded DER common-root bundle only; no path parses PEM certificates or keys.
+CONFIG_MBEDTLS_PEM_PARSE_C=n
 CONFIG_MBEDTLS_X509_CSR_PARSE_C=n
 CONFIG_MBEDTLS_SSL_CACHE_C=n
 CONFIG_MBEDTLS_HARDWARE_RSA_DS_PERIPHERAL=n

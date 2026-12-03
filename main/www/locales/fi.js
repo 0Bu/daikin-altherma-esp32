@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: 545e1f0d302f4183b6ef01f8ff51c76a35c2d53dd4393b59e36e82da717ac904
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -231,8 +231,9 @@ I18N.fi = localeValues([
   /* check.cycling.unavailable */ "Kompressorista ei ole tietoa.",
   /* check.cycling.stale */ "Mittauksia puuttuu tällä hetkellä.",
   /* check.cycling.bursts_legend */ "Katkokäyntijaksot",
+  /* check.cycling.short_burst_runs */ (n) => `${n} lyhyttä lämmitysjaksoa`,
   /* check.cycling.starts_legend */ "Käynnistykset",
-  /* check.cycling.tap_hour_hint */ "Napauta tuntia kaaviossa nähdäksesi käynnistykset ja syyt.",
+  /* check.cycling.tap_hour_hint */ "Napauta tuntia tai jaksoa kaaviossa nähdäksesi käynnistykset ja syyt.",
   /* check.cycling.hour_active_runs */ (n) => `${n} ${n === 1 ? "aktiivinen jakso" : "aktiivista jaksoa"}`,
   /* check.cycling.hour_idle */ "Kompressori pois päältä — ei käynnistyksiä tänä tuntina.",
   /* check.cycling.hour_gap */ "Tältä tunnilta ei ole tallennettuja mittauksia.",

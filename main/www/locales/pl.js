@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: 545e1f0d302f4183b6ef01f8ff51c76a35c2d53dd4393b59e36e82da717ac904
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -236,8 +236,9 @@ I18N.pl = localeValues([
   /* check.cycling.unavailable */ "Brak danych ze sprężarki.",
   /* check.cycling.stale */ "Chwilowo brakuje odczytów.",
   /* check.cycling.bursts_legend */ "Serie krótkich cykli",
+  /* check.cycling.short_burst_runs */ (n) => `${n} ${plNoun(n, "krótki cykl ogrzewania", "krótkie cykle ogrzewania", "krótkich cykli ogrzewania")}`,
   /* check.cycling.starts_legend */ "Starty",
-  /* check.cycling.tap_hour_hint */ "Stuknij godzinę na wykresie, aby zobaczyć starty i przyczyny.",
+  /* check.cycling.tap_hour_hint */ "Stuknij godzinę lub serię na wykresie, aby zobaczyć starty i przyczyny.",
   /* check.cycling.hour_active_runs */ (n) => `${n} ${plNoun(n, "aktywny cykl", "aktywne cykle", "aktywnych cykli")}`,
   /* check.cycling.hour_idle */ "Sprężarka wyłączona — brak startów w tej godzinie.",
   /* check.cycling.hour_gap */ "Brak zapisanych pomiarów w tej godzinie.",

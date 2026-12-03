@@ -1290,8 +1290,10 @@ function checkupCyclingDetailHtml(c, report) {
 
   const allowCache = c === S.status?.health?.checks?.find(x => x?.id === "cycling");
   const cycling = c.verdict === "unavailable" ? null : checkupCyclingReport(c, report, allowCache);
-  if (!cycling || (S.cyclingHourSelection && S.cyclingHourSelection.scope !== cycling.scope)) {
-    S.cyclingHourSelection = null;
+  if (!cycling || (S.cyclingSelection && (S.cyclingSelection.scope !== cycling.scope ||
+      (S.cyclingSelection.kind === "burst" &&
+        (S.cyclingBandsHidden || !cycling.bursts.some(b => b.id === S.cyclingSelection.id)))))) {
+    S.cyclingSelection = null;
     S.cyclingExpandedRun = null;
   }
   const histId = cycling?.source === "modbus" ? "compressor_state" : "comp_rps";
@@ -1372,6 +1374,17 @@ function cyclingHourHeaderText(time, slot, summary, report) {
         ? t("check.starts", summary.restoredStarts)
         : t("check.starts", 0);
   return `${span} · ${countTxt}`;
+}
+
+function cyclingBurstHeaderText(time, burst, report) {
+  let span;
+  if (burst.unixFrom != null && burst.unixTo != null) {
+    span = flowMinimumTime(time, burst.unixFrom, burst.unixTo);
+  } else {
+    const endS = report?.trace?.window_end_s ?? burst.stop;
+    span = `${cyclingRelTime(burst.start, endS)} – ${cyclingRelTime(burst.stop, endS)}`;
+  }
+  return `${span} · ${t("check.cycling.short_burst_runs", burst.runs.length)}`;
 }
 
 function cyclingRunSpanInfo(r, wall, windowEndS, slot, shortClock) {
@@ -1515,15 +1528,16 @@ function cyclingRunFlowHtml(r, fromExact, toExact, pauseStartExact, priorPauseS,
   const f1 = (v, u) => Number.isFinite(v) ? `${histFmt1(v)} ${u}` : null;
   const railStep = (timeTxt, eventTxt, durTxt, paramsTxt, { solid = false, last = false } = {}) =>
     `<div class="cycling-rail-step">` +
-      `<div class="cycling-rail-track" aria-hidden="true">` +
-        `<span class="cycling-rail-node${solid ? " solid" : ""}"></span>` +
-        (last ? "" : `<span class="cycling-rail-line"></span>`) +
-      `</div>` +
-      `<div class="cycling-rail-tm num">${esc(timeTxt)}</div>` +
-      `<div class="cycling-rail-body">` +
-        `<div class="cycling-rail-head"><span>${esc(eventTxt)}</span>` +
-          (durTxt ? `<span class="cycling-rail-dur num">${esc(durTxt)}</span>` : "") +
+      `<div class="cycling-rail-col1">` +
+        `<div class="cycling-rail-track" aria-hidden="true">` +
+          `<span class="cycling-rail-node${solid ? " solid" : ""}"></span>` +
+          (last ? "" : `<span class="cycling-rail-line"></span>`) +
         `</div>` +
+        `<div class="cycling-rail-tm num">${esc(timeTxt)}</div>` +
+      `</div>` +
+      `<div class="cycling-rail-dur num">${durTxt ? esc(durTxt) : ""}</div>` +
+      `<div class="cycling-rail-body">` +
+        `<div class="cycling-rail-event">${esc(eventTxt)}</div>` +
         (paramsTxt ? `<div class="cycling-rail-pm num">${esc(paramsTxt)}</div>` : "") +
       `</div>` +
     `</div>`;
@@ -1572,17 +1586,16 @@ function cyclingRunFlowHtml(r, fromExact, toExact, pauseStartExact, priorPauseS,
     steps.push(railStep(toExact || "—", `${t("check.cycling.run_stop")} ${modeLabel(rawMode)}`, "",
       t("check.cycling.run_stop_unknown"), { last: true }));
   } else {
-    let reasonTxt = cyclingStopSummaryText(r, flowTypical) || t("check.cycling.run_stop_unknown");
+    let extraTxt = "";
     if (ctx.stop_kind === "target_changed") {
       const stopPrev = f1(ctx.target_prev_c, "°C");
-      const delta = stopPrev && tgt ? `${stopPrev} → ${tgt}` : tgt ? tgt : "";
-      if (delta) reasonTxt += ` · ${delta}`;
+      extraTxt = stopPrev && tgt ? `${stopPrev} → ${tgt}` : (tgt || "");
     }
     const stopTemp = lwt ? t("check.cycling.cond_tag", lwt, ctx.stop_kind === "target_changed" ? "" : (tgt || "")) : null;
     const lowFlow = ctx.stop_kind === "low_rps_above_target" && cyclingIsLowFlow(ctx, flowTypical);
     const flowText = flow ? flow + (lowFlow && typ ? t("check.cycling.typ_tag", `~${typ}`) : "") : null;
     const stopMetrics = [stopTemp, rwt && t("check.cycling.rwt_tag", rwt), flowText].filter(Boolean).join(", ");
-    const stopVals = [reasonTxt, stopMetrics].filter(Boolean).join(" · ");
+    const stopVals = [extraTxt, stopMetrics].filter(Boolean).join(" · ");
     steps.push(railStep(
       toExact || "—",
       `${t("check.cycling.run_stop")} ${modeLabel(rawMode)}`,
@@ -1614,15 +1627,11 @@ function cyclingHourFindingHtml(slot, summary, report) {
   return esc(t(allDhw ? "check.cycling.hour_dhw" : "check.cycling.hour_steady"));
 }
 
-function cyclingHourDetailHtml(slot, report) {
-  const summary = cyclingHourSummary(slot, report);
-  const runs = summary.runs;
-  const windowEndS = report?.trace?.window_end_s ?? slot.secTo ?? 0;
-  const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingHourFindingHtml(slot, summary, report)}</p>`;
-  if (!runs.length) return findingHtml;
+function cyclingRunsTableHtml(runs, report, slot = null, windowEndS = 0) {
+  if (!runs.length) return "";
   const hasCauses = report?.source !== "modbus" && runs.some(r => !!r.ctx);
   if (!hasCauses) {
-    return findingHtml + checkupCyclingRunsHtml(runs, report?.wall || null, windowEndS, slot);
+    return checkupCyclingRunsHtml(runs, report?.wall || null, windowEndS, slot);
   }
   const fullClock = new Intl.DateTimeFormat(LANG, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
   const shortClock = new Intl.DateTimeFormat(LANG, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -1657,11 +1666,26 @@ function cyclingHourDetailHtml(slot, report) {
       `</div></td></tr>${subHtml}`;
   }).join("");
 
-  return `${findingHtml}<table class="checkup-run-table has-cause"><thead><tr>` +
+  return `<table class="checkup-run-table has-cause"><thead><tr>` +
     `<th scope="col">${esc(t("check.cycling.run_start"))}</th>` +
     `<th scope="col">${esc(t("check.cycling.run_duration"))}</th>` +
     `<th scope="col">${esc(t("check.cycling.col_stop"))}</th>` +
     `</tr></thead><tbody>${rowsHtml}</tbody></table>`;
+}
+
+function cyclingHourDetailHtml(slot, report) {
+  const summary = cyclingHourSummary(slot, report);
+  const windowEndS = report?.trace?.window_end_s ?? slot.secTo ?? 0;
+  const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingHourFindingHtml(slot, summary, report)}</p>`;
+  return findingHtml + cyclingRunsTableHtml(summary.runs, report, slot, windowEndS);
+}
+
+function cyclingBurstDetailHtml(burst, report) {
+  const runs = burst?.runs || [];
+  if (!runs.length) return "";
+  const windowEndS = report?.trace?.window_end_s ?? burst.stop ?? 0;
+  const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingBurstFindingHtml(burst, report)}</p>`;
+  return findingHtml + cyclingRunsTableHtml(runs, report, null, windowEndS);
 }
 
 function checkupFaultDuration(s) {

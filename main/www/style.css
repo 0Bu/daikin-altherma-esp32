@@ -872,9 +872,13 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 .checkup-run-table th, .checkup-run-table td {
   padding: 4px 4px 4px 0; border-top: 1px solid var(--line); text-align: start; vertical-align: top;
 }
-.checkup-run-table.has-cause th:nth-child(1) { width: 28%; }
-.checkup-run-table.has-cause th:nth-child(2) { width: 19%; }
-.checkup-run-table.has-cause th:nth-child(3) { width: 53%; }
+.checkup-run-table.has-cause { table-layout: fixed; }
+.checkup-run-table.has-cause th:nth-child(1) { width: 26%; }
+.checkup-run-table.has-cause th:nth-child(2) { width: 22%; }
+.checkup-run-table.has-cause th:nth-child(3) { width: 52%; }
+.checkup-run-table.has-cause th:nth-child(2),
+.checkup-run-table.has-cause .checkup-run-row td:nth-child(2) { padding-right: 8px; }
+.checkup-run-table.has-cause .checkup-run-row td:nth-child(2) { white-space: nowrap; }
 .checkup-run-row[data-run-row] { cursor: pointer; }
 .checkup-run-row:hover .checkup-run-chev { color: var(--brand-strong); }
 .checkup-run-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
@@ -890,26 +894,39 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 .checkup-run-sub td { border-top: 0; padding: 2px 0 11px 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .cycling-rail { display: grid; gap: 0; }
 .cycling-rail-step {
-  display: grid; grid-template-columns: 9px 62px minmax(0, 1fr); gap: 6px; align-items: stretch;
+  display: grid; grid-template-columns: 26% 22% minmax(0, 52%); align-items: stretch;
 }
-.cycling-rail-track { display: flex; flex-direction: column; align-items: center; }
+.cycling-rail-col1 {
+  display: flex; align-items: stretch; gap: 6px; padding: 0 6px 0 0; min-width: 0; box-sizing: border-box;
+}
+.cycling-rail-track { width: 7px; flex: none; display: flex; flex-direction: column; align-items: center; }
 .cycling-rail-node {
   width: 7px; height: 7px; border-radius: 50%; flex: none; margin-top: 5px;
   border: 1.5px solid var(--muted); background: var(--brand-tint); box-sizing: border-box;
 }
 .cycling-rail-node.solid { background: var(--fg); border-color: var(--fg); }
 .cycling-rail-line { width: 1px; flex: 1; background: var(--line); margin: 2px 0; min-height: 9px; }
-.cycling-rail-tm { font-size: 11.5px; color: var(--muted); white-space: nowrap; padding-bottom: 7px; }
+.cycling-rail-tm { font-size: 11.5px; color: var(--muted); white-space: nowrap; min-width: 0; padding-bottom: 7px; }
+.cycling-rail-dur {
+  padding: 0 8px 7px 0; box-sizing: border-box;
+  font-size: 11.5px; color: var(--muted); white-space: nowrap;
+}
 .cycling-rail-body { min-width: 0; padding-bottom: 7px; }
 .cycling-rail-step:last-child .cycling-rail-tm,
+.cycling-rail-step:last-child .cycling-rail-dur,
 .cycling-rail-step:last-child .cycling-rail-body { padding-bottom: 0; }
-.cycling-rail-head {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px;
-  font-size: 12px; font-weight: 600; color: var(--fg);
+.cycling-rail-event { font-size: 12px; font-weight: 600; color: var(--fg); line-height: 1.35; }
+.cycling-rail-pm { font-size: 11.5px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; margin-top: 1px; }
+@media (max-width: 480px) {
+  .checkup-run-table.has-cause th:nth-child(1) { width: 30%; }
+  .checkup-run-table.has-cause th:nth-child(2) { width: 23%; }
+  .checkup-run-table.has-cause th:nth-child(3) { width: 47%; }
+  .checkup-run-table.has-cause .checkup-run-row td:nth-child(2) { font-size: 12px; padding-right: 6px; }
+  .cycling-rail-step { grid-template-columns: 30% 23% minmax(0, 47%); }
+  .cycling-rail-col1 { gap: 5px; }
+  .cycling-rail-tm { font-size: 11px; }
+  .cycling-rail-dur { font-size: 11px; padding-right: 6px; }
 }
-.cycling-rail-dur, .cycling-rail-pm { font-size: 11.5px; color: var(--muted); }
-.cycling-rail-dur { font-weight: 400; white-space: nowrap; }
-.cycling-rail-pm { line-height: 1.4; overflow-wrap: anywhere; margin-top: 1px; }
 
 /* HOW LONG THE ROW HAS READ WHAT IT READS needs no rule of its own. Its state word reuses .vdesc-n
    above — the panel's lead-in-in-stronger-ink token — and everything after it is plain .vdesc-body
@@ -1137,6 +1154,7 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-dhw-band.selected { fill-opacity: .52; }
 .vhist-cycling-band { fill: var(--warn); fill-opacity: .18; stroke: var(--warn);
   stroke-opacity: .42; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.vhist-cycling-band.selected { fill-opacity: .34; stroke-opacity: .88; stroke-width: 1.5; }
 .vhist-cycling-hour-grid {
   fill: none; stroke: color-mix(in srgb, var(--muted) 16%, transparent); stroke-width: 1px;
   stroke-dasharray: 1 3; pointer-events: none;
@@ -1151,6 +1169,9 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-cycling-state-band { z-index: 2; pointer-events: none;
   background: color-mix(in srgb, var(--warn) 22%, transparent);
   border-inline: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); }
+.vhist-cycling-state-band.selected {
+  background: color-mix(in srgb, var(--warn) 38%, transparent);
+  border-inline: 1.5px solid color-mix(in srgb, var(--warn) 90%, transparent); }
 .vhist-cycling-state-hour { z-index: 3; cursor: pointer; }
 .vhist-cycling-state-hour:hover { background: color-mix(in srgb, var(--brand) 8%, transparent); }
 .vhist-cycling-state-hour.selected {

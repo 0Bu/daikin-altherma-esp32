@@ -453,21 +453,30 @@ temporarily insufficient readings:
   cycling mode is active. Add a **Cycling bursts** legend button (`[data-cycling-bands-show]`,
   `aria-pressed`) to hide or show burst bands while keeping chart alignment bound strictly to real
   wall-clock timestamps (`view.t0` + `trace.unix_s`) or live relative ticks.
-- **Interaction & hourly readout**: Overlay 24 clickable 1-hour columns (`.vhist-cycling-hour-col` /
+- **Interaction & burst/hourly readout**: Overlay 24 clickable 1-hour columns (`.vhist-cycling-hour-col` /
   `.vhist-cycling-state-hour`) stepping backwards from `now`. Nothing is pre-selected on open,
-  showing a quiet hint (`.vhist-cycling-hint`) beneath the chart. Tapping a column or navigating
-  with keyboard arrow keys/`Home`/`End` toggles `S.cyclingHourSelection` and opens
-  `.vhist-cycling-readout` with the 1-hour time window, a 1-line hourly finding sentence, and for
-  active hours a run table covering every run overlapping that hour (displaying cross-hour runs with
-  their real full `Start-Stop` span and true total duration). Columns use `Start`, `Duration`,
-  `Why it stopped` with plain-language stop labels on X10A, or `Start`, `Stop`, `Duration` on
-  Modbus or older runs without context. Expanding a `[data-run-row]` row (preserved across 2 s polls
-  on X10A) renders an open, borderless vertical timeline rail (`.cycling-rail`) aligned beneath the
-  run dot: optional **Pause** (`HH:MM:SS` start time + duration when `<= 7200 s`) -> **Start**
-  (`HH:MM:SS` + duration + parameters) -> **Stop** (`HH:MM:SS` + plain-language cause + recorded
-  temperatures/flow). Tapping the same hour again, toggling without a chart match, or pressing
-  Escape clears the selection; 5-minute scrubbing is disabled inside cycling mode without affecting
-  other schematic inspectors.
+  showing a quiet hint (`.vhist-cycling-hint`) beneath the chart. Tapping a visible cycling burst
+  band (`[data-cycling-band]`, `8 px` touch / `4 px` pointer tolerance) selects the entire burst
+  across hour boundaries (highlighted with `.vhist-cycling-band.selected` /
+  `.vhist-cycling-state-band.selected`) via mutually exclusive `S.cyclingSelection`
+  (`{ kind: "burst" | "hour", ... }`), opening `.vhist-cycling-readout.is-burst` with the burst
+  time span and short-run count, a 1-line finding sentence, and all runs in that burst; tapping
+  outside a visible burst band or navigating with keyboard arrow keys/`Home`/`End` toggles a 1-hour
+  selection instead. Hiding burst bands via `[data-cycling-bands-show]` clears an active burst
+  selection while preserving a non-burst hour selection. Run tables use `Start`, `Duration`,
+  `Why it stopped` (`.checkup-run-table.has-cause`) on X10A with plain-language stop labels (or
+  `Start`, `Stop`, `Duration` on Modbus or older runs without context), showing cross-hour runs in
+  hourly view with their full `Start–Stop` span and true total duration. Expanding a
+  `[data-run-row]` row (preserved across 2 s polls on X10A) renders an open, borderless vertical
+  timeline rail (`.cycling-rail`) aligned directly to those same three columns (`26% / 22% / 52%`,
+  switching to `30% / 23% / 47%` at `<= 480 px` so timestamps and durations remain single-line):
+  Col 1 shows the dot/rail track aligned under `.mode-dot` and `HH:MM:SS`, Col 2 shows the
+  duration (`Pause` / `Start`, blank on `Stop`), and Col 3 shows the phase label (optional
+  `Pause` up to 2 hours, `Start`, `Stop` or `Running`) and recorded temperatures/flow without
+  repeating the stop summary except target-change deltas (`prev → tgt`) or unknown stop causes.
+  Tapping the selected burst or hour again, toggling without a chart match, or pressing Escape
+  clears the selection; 5-minute scrubbing is disabled inside cycling mode without affecting other
+  schematic inspectors.
 - **Ordered cycling disclosure**: Render the card in order: headline `≥N starts in the last 24 hours.`
   (`.checkup-cycling-total`) + concise assessment and restored-history note when applicable
   (`.checkup-cycling-state`; omitting the completed-runs table and separate explanation
@@ -808,10 +817,11 @@ disclosure, wrap inspector headings by content, keep value labels within their d
 ensure split Settings actions cannot overlap when stacked. Measure every shipped locale at 320 px.
 
 The cycling burst-overlay legend button (`[data-cycling-bands-show]`) toggles burst-band visibility
-via keyboard and pointer alongside the non-toggle **Starts** legend item; the 24 hourly columns
-respond to pointer taps and keyboard arrow/`Home`/`End`/`Enter`/`Space` navigation, expandable
-run-cause rows (`tr[data-run-row]`) toggle with Enter/Space, and Escape dismisses active hour or
-expanded-run selections alongside plot scrubbing (§5.3) without leaving scrub locks active
+via keyboard and pointer (clearing any active burst selection when hidden) alongside the non-toggle
+**Starts** legend item; visible burst bands respond to pointer/touch taps while the 24 hourly
+columns respond to taps and keyboard arrow/`Home`/`End`/`Enter`/`Space` navigation, expandable
+run-cause rows (`tr[data-run-row]`) toggle with Enter/Space, and Escape dismisses active burst,
+hour, or expanded-run selections alongside plot scrubbing (§5.3) without leaving scrub locks active
 indefinitely.
 
 Use logical keyboard order, visible focus, Enter/Space activation, Escape at the innermost layer,

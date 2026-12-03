@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: 545e1f0d302f4183b6ef01f8ff51c76a35c2d53dd4393b59e36e82da717ac904
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -231,8 +231,9 @@ I18N.ja = localeValues([
   /* check.cycling.unavailable */ "圧縮機のデータがありません。",
   /* check.cycling.stale */ "現在、測定値がありません。",
   /* check.cycling.bursts_legend */ "短時間発停群",
+  /* check.cycling.short_burst_runs */ (n) => `短時間暖房運転 ${n} 回`,
   /* check.cycling.starts_legend */ "起動",
-  /* check.cycling.tap_hour_hint */ "グラフの時間帯をタップすると起動と詳細が表示されます。",
+  /* check.cycling.tap_hour_hint */ "グラフの時間帯や発停群をタップすると起動と詳細が表示されます。",
   /* check.cycling.hour_active_runs */ (n) => `稼働中の運転 ${n} 件`,
   /* check.cycling.hour_idle */ "圧縮機停止中 — この時間の起動はありません。",
   /* check.cycling.hour_gap */ "この時間の測定記録はありません。",

@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: 545e1f0d302f4183b6ef01f8ff51c76a35c2d53dd4393b59e36e82da717ac904
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -235,8 +235,9 @@ I18N.uk = localeValues([
   /* check.cycling.unavailable */ "Немає даних про компресор.",
   /* check.cycling.stale */ "Наразі бракує показань.",
   /* check.cycling.bursts_legend */ "Серії коротких циклів",
+  /* check.cycling.short_burst_runs */ (n) => `${n} ${ukNoun(n, "короткий цикл опалення", "короткі цикли опалення", "коротких циклів опалення")}`,
   /* check.cycling.starts_legend */ "Запуски",
-  /* check.cycling.tap_hour_hint */ "Торкніться години на графіку, щоб побачити запуски й деталі.",
+  /* check.cycling.tap_hour_hint */ "Торкніться години або серії на графіку, щоб побачити запуски й деталі.",
   /* check.cycling.hour_active_runs */ (n) => `${n} ${ukNoun(n, "активний цикл", "активні цикли", "активних циклів")}`,
   /* check.cycling.hour_idle */ "Компресор вимкнено — запусків за цю годину не було.",
   /* check.cycling.hour_gap */ "За цю годину не зафіксовано вимірювань.",

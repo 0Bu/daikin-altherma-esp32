@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: 545e1f0d302f4183b6ef01f8ff51c76a35c2d53dd4393b59e36e82da717ac904
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -231,8 +231,9 @@ I18N.it = localeValues([
   /* check.cycling.unavailable */ "Nessun dato dal compressore.",
   /* check.cycling.stale */ "Al momento mancano misurazioni.",
   /* check.cycling.bursts_legend */ "Raffiche di cicli brevi",
+  /* check.cycling.short_burst_runs */ (n) => `${n} cicli di riscaldamento brevi`,
   /* check.cycling.starts_legend */ "Avvii",
-  /* check.cycling.tap_hour_hint */ "Tocca un’ora del grafico per vedere avvii e dettagli.",
+  /* check.cycling.tap_hour_hint */ "Tocca un’ora o una raffica del grafico per vedere avvii e dettagli.",
   /* check.cycling.hour_active_runs */ (n) => `${n} ${n === 1 ? "ciclo attivo" : "cicli attivi"}`,
   /* check.cycling.hour_idle */ "Compressore spento — nessun avvio in questa ora.",
   /* check.cycling.hour_gap */ "Nessuna misurazione registrata in questa ora.",

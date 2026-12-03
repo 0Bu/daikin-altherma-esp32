@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: 545e1f0d302f4183b6ef01f8ff51c76a35c2d53dd4393b59e36e82da717ac904
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -231,8 +231,9 @@ I18N.de = localeValues([
   /* check.cycling.unavailable */ "Keine Verdichterdaten.",
   /* check.cycling.stale */ "Aktuell fehlen Messwerte.",
   /* check.cycling.bursts_legend */ "Takt-Salven",
+  /* check.cycling.short_burst_runs */ (n) => `${n} kurze Heizläufe`,
   /* check.cycling.starts_legend */ "Starts",
-  /* check.cycling.tap_hour_hint */ "Stunde in der Grafik antippen, um Starts und Ursachen anzuzeigen.",
+  /* check.cycling.tap_hour_hint */ "Stunde oder Takt-Salve in der Grafik antippen, um Starts und Ursachen anzuzeigen.",
   /* check.cycling.hour_active_runs */ (n) => `${n} ${n === 1 ? "aktiver Lauf" : "aktive Läufe"}`,
   /* check.cycling.hour_idle */ "Verdichter aus – keine Starts in dieser Stunde.",
   /* check.cycling.hour_gap */ "In dieser Stunde wurden keine Messwerte erfasst.",

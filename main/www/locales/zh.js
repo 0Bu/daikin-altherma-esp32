@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: 545e1f0d302f4183b6ef01f8ff51c76a35c2d53dd4393b59e36e82da717ac904
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -231,8 +231,9 @@ I18N.zh = localeValues([
   /* check.cycling.unavailable */ "没有压缩机数据。",
   /* check.cycling.stale */ "当前缺少测量数据。",
   /* check.cycling.bursts_legend */ "短周期群",
+  /* check.cycling.short_burst_runs */ (n) => `${n} 次短时间供暖运行`,
   /* check.cycling.starts_legend */ "启动",
-  /* check.cycling.tap_hour_hint */ "点按图表中的小时即可查看启动次数与详情。",
+  /* check.cycling.tap_hour_hint */ "点按图表中的小时或短周期群即可查看启动次数与详情。",
   /* check.cycling.hour_active_runs */ (n) => `${n} 次活动运行`,
   /* check.cycling.hour_idle */ "压缩机关闭 — 此小时内无启动。",
   /* check.cycling.hour_gap */ "此小时内没有测量记录。",

@@ -313,7 +313,7 @@ function wireTrendScrub(gv) {
       if (plot.dataset.cyclingScope) {
         const tap = e.type === "pointerup" && !plot.closest("[hidden], [inert]") &&
           Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8;
-        const toggled = tap && selectCyclingHour(plot, e.clientX);
+        const toggled = tap && selectCyclingHour(plot, e.clientX, e.pointerType === "touch" ? 8 : 4);
         if (toggled) S.clickHold = false;
         scrubEnd(plot);
         return;
@@ -347,10 +347,10 @@ function wireTrendScrub(gv) {
       if (cyclingPlot && !cyclingPlot.closest("[hidden], [inert]") &&
           (e.target.closest?.(".vhist-cycling-readout") || e.target.closest?.("[data-cycling-bands-show]"))) {
         const scope = cyclingPlot.dataset.cyclingScope;
-        if (S.cyclingHourSelection != null || S.cyclingExpandedRun != null) {
+        if (S.cyclingSelection != null || S.cyclingExpandedRun != null) {
           e.preventDefault();
           e.stopPropagation();
-          S.cyclingHourSelection = null;
+          S.cyclingSelection = null;
           S.cyclingExpandedRun = null;
           S.clickHold = false;
           renderTrendHosts();
@@ -366,10 +366,8 @@ function wireTrendScrub(gv) {
       e.preventDefault();
       if (e.key === "Escape") {
         e.stopPropagation();
-        S.cyclingHourSelection = null;
-        S.cyclingExpandedRun = null;
         S.clickHold = false;
-        clearCyclingHourSelection(plot);
+        clearCyclingSelection(plot);
         return;
       }
       if (stepCyclingHour(plot, e.key)) {

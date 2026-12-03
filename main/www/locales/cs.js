@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: 545e1f0d302f4183b6ef01f8ff51c76a35c2d53dd4393b59e36e82da717ac904
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -231,8 +231,9 @@ I18N.cs = localeValues([
   /* check.cycling.unavailable */ "Chybí údaje o kompresoru.",
   /* check.cycling.stale */ "Aktuálně chybí měření.",
   /* check.cycling.bursts_legend */ "Krátké série cyklů",
+  /* check.cycling.short_burst_runs */ (n) => `${n} ${n === 1 ? "krátký topný běh" : n >= 2 && n <= 4 ? "krátké topné běhy" : "krátkých topných běhů"}`,
   /* check.cycling.starts_legend */ "Starty",
-  /* check.cycling.tap_hour_hint */ "Klepnutím na hodinu v grafu zobrazíte starty a příčiny.",
+  /* check.cycling.tap_hour_hint */ "Klepnutím na hodinu nebo sérii v grafu zobrazíte starty a příčiny.",
   /* check.cycling.hour_active_runs */ (n) => `${n} ${n === 1 ? "aktivní běh" : n >= 2 && n <= 4 ? "aktivní běhy" : "aktivních běhů"}`,
   /* check.cycling.hour_idle */ "Kompresor vypnutý — v této hodině žádné starty.",
   /* check.cycling.hour_gap */ "V této hodině nebyla zaznamenána žádná měření.",
