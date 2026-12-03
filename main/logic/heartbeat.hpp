@@ -11,6 +11,7 @@
 #include "json.hpp"        // json_append_escaped
 #include "json_integer.hpp"
 #include "checkup.hpp"
+#include "modbus_comp_starts.hpp"
 #include "stop_context.hpp"
 #include "ou_stale.hpp" // OuFreshness — bus_ou_held_over's three answers
 
@@ -328,6 +329,7 @@ struct HeartbeatFields {
     // A task that has never run publishes null rather than zero bytes of claimed headroom.
     uint32_t    modbus_stack_min_free_bytes = 0;
     logic::CheckupCyclingEvidence modbus_cycling;
+    logic::ModbusCompStartsSnapshot modbus_comp_starts{};
 };
 
 // Bytes free -> JSON, with the shared never-sampled rule in ONE place rather than at five call
@@ -381,6 +383,21 @@ inline constexpr const char* kModbusCyclingKeys[8] = {
     ",\"modbus_cycling_censored_runtime_s\":",       ",\"modbus_cycling_runtime_saturated\":",
 };
 
+inline constexpr const char* kModbusCompStartsKeys[6] = {
+    ",\"modbus_observed_comp_starts_session\":",
+    ",\"modbus_observed_comp_starts_24h\":",
+    ",\"modbus_observed_comp_starts_gaps_session\":",
+    ",\"modbus_observed_comp_starts_gaps_24h\":",
+    ",\"modbus_observed_comp_starts_observed_s_24h\":",
+    ",\"modbus_observed_comp_starts_continuity_ok\":",
+};
+
+inline constexpr uint32_t logic::ModbusCompStartsSnapshot::*kModbusCompStartsFields[5] = {
+    &logic::ModbusCompStartsSnapshot::starts_session, &logic::ModbusCompStartsSnapshot::starts_24h,
+    &logic::ModbusCompStartsSnapshot::gaps_session,   &logic::ModbusCompStartsSnapshot::gaps_24h,
+    &logic::ModbusCompStartsSnapshot::observed_s_24h,
+};
+
 [[gnu::always_inline]] inline void
 append_cycling_heartbeat_json(std::string&                         j, const char* const (&keys)[8],
                               const logic::CheckupCyclingEvidence& c) {
@@ -409,7 +426,7 @@ append_cycling_heartbeat_json(std::string&                         j, const char
 __attribute__((noinline)) inline void heartbeat_reserve(std::string& j, const HeartbeatFields& f,
                                                         size_t extra_bytes) {
     if (!extra_bytes) return;
-    constexpr size_t fixed_wire_bytes = 3500;
+    constexpr size_t fixed_wire_bytes = 3820;
     const size_t     mac_bytes        = f.wifi_mac.size() + f.wifi_bssid.size() + 8;
     j.reserve(fixed_wire_bytes + json_escaped_size(f.version) + json_escaped_size(f.platform) +
               json_escaped_size(f.reset_reason) + mac_bytes + extra_bytes);
@@ -534,6 +551,12 @@ inline std::string build_heartbeat_json(const HeartbeatFields& f, size_t extra_b
     json_append_integer_field(j, ",\"modbus_fails\":", f.modbus_fails);
     j += ",\"modbus_stack_min_free_bytes\":"; append_stack_bytes(j, f.modbus_stack_min_free_bytes);
     append_cycling_heartbeat_json(j, kModbusCyclingKeys, f.modbus_cycling);
+    const bool mb_comp_known = f.modbus_enabled && f.modbus_comp_starts.observed;
+    for (size_t i = 0; i < 6; ++i) {
+        const uint32_t v = i < 5 ? f.modbus_comp_starts.*kModbusCompStartsFields[i]
+                                 : static_cast<uint32_t>(f.modbus_comp_starts.continuity_ok);
+        json_append_integer_field_impl(j, kModbusCompStartsKeys[i], v, false, mb_comp_known);
+    }
     j += "}";
     return j;
 }

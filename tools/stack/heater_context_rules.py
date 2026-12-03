@@ -46365,7 +46365,8 @@ DISPATCH = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_cohort8I
                                                         'daik::(anonymous '
                                                         'namespace)::retire(daik::logic::heater_cohort::Identity '
                                                         'const&, unsigned char)'],
-                                                       ['call0', '_coredump_iram_end+0x1c6898c'],
+                                                       ['call8', 'dns_gethostbyname_addrtype_n+0x114'],
+                                                       ['call0', '_coredump_iram_end+0x1c68fcc'],
                                                        ['call8', 'daik::(anonymous namespace)::clear_cells()'],
                                                        ['call8', 'daik::(anonymous namespace)::loss()'],
                                                        ['callx8', 'a8'],
@@ -50511,6 +50512,7 @@ CALL_OFFSETS = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_coho
                                                        52,
                                                        77,
                                                        107,
+                                                       110,
                                                        111,
                                                        134,
                                                        135,
@@ -52077,7 +52079,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                            '>)+0x4c>',
                                                                                                                            'l32r '
                                                                                                                            'a10, '
-                                                                                                                           '<_esp_libc_clock_array_end+0x74f4>',
+                                                                                                                           '<_esp_libc_clock_array_end+0x74c7>',
                                                                                                                            'l32r '
                                                                                                                            'a8, '
                                                                                                                            '<std::__throw_length_error(char '
@@ -52427,7 +52429,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                      'l32i.n a3, a3, 8',
                                                      'l32r a8, <memset>',
                                                      'callx8 a8'],
-                                                    ['l32r a11, <_esp_libc_clock_array_end+0x7668>',
+                                                    ['l32r a11, <_esp_libc_clock_array_end+0x763b>',
                                                      'mov.n a10, a7',
                                                      'l32r a8, <strcmp>',
                                                      'callx8 a8'],
@@ -53286,21 +53288,21 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                               'int) const>',
                                                                               'callx8 a8'],
                                                                              ['l32r a11, '
-                                                                              '<_esp_libc_clock_array_end+0x7637>',
+                                                                              '<_esp_libc_clock_array_end+0x760a>',
                                                                               'mov.n a10, a7',
                                                                               'l32r a8, '
                                                                               '<daik::logic::label_str_eq(char const*, '
                                                                               'char const*)>',
                                                                               'callx8 a8'],
                                                                              ['l32r a11, '
-                                                                              '<_esp_libc_clock_array_end+0x7668>',
+                                                                              '<_esp_libc_clock_array_end+0x763b>',
                                                                               'mov.n a10, a7',
                                                                               'l32r a8, '
                                                                               '<daik::logic::label_str_eq(char const*, '
                                                                               'char const*)>',
                                                                               'callx8 a8'],
                                                                              ['l32r a11, '
-                                                                              '<_esp_libc_clock_array_end+0x7693>',
+                                                                              '<_esp_libc_clock_array_end+0x7666>',
                                                                               'mov.n a10, a3',
                                                                               'l32r a8, '
                                                                               '<daik::logic::label_str_eq(char const*, '
@@ -53327,7 +53329,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                            'l32r a8, <strcmp>',
                                                                                            'callx8 a8'],
                                                                                           ['l32r a11, '
-                                                                                           '<_esp_libc_clock_array_end+0x4f3e>',
+                                                                                           '<_esp_libc_clock_array_end+0x4f11>',
                                                                                            'mov.n a10, a2',
                                                                                            'l32r a8, <strcmp>',
                                                                                            'callx8 a8'],
@@ -53369,32 +53371,32 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                            '<daik::logic::checkup_schema_row_key(daik::ValueDef '
                                                                                            'const&)>',
                                                                                            'callx8 a8']],
- 'daik::logic::checkup_operating_mode(char const*)': [['l32r a11, <_esp_libc_clock_array_end+0x7db0>',
+ 'daik::logic::checkup_operating_mode(char const*)': [['l32r a11, <_esp_libc_clock_array_end+0x7d83>',
                                                        'mov.n a10, a2',
                                                        'l32r a8, <daik::logic::checkup_text_equal(char const*, char '
                                                        'const*)>',
                                                        'callx8 a8'],
-                                                      ['l32r a11, <_esp_libc_clock_array_end+0x761b>',
+                                                      ['l32r a11, <_esp_libc_clock_array_end+0x75ee>',
                                                        'mov.n a10, a2',
                                                        'l32r a8, <daik::logic::checkup_text_equal(char const*, char '
                                                        'const*)>',
                                                        'callx8 a8'],
-                                                      ['l32r a11, <_esp_libc_clock_array_end+0x7da0>',
+                                                      ['l32r a11, <_esp_libc_clock_array_end+0x7d73>',
                                                        'mov.n a10, a2',
                                                        'l32r a8, <daik::logic::checkup_text_equal(char const*, char '
                                                        'const*)>',
                                                        'callx8 a8'],
-                                                      ['l32r a11, <_esp_libc_clock_array_end+0x7629>',
+                                                      ['l32r a11, <_esp_libc_clock_array_end+0x75fc>',
                                                        'mov.n a10, a2',
                                                        'l32r a8, <daik::logic::checkup_text_equal(char const*, char '
                                                        'const*)>',
                                                        'callx8 a8'],
-                                                      ['l32r a11, <_esp_libc_clock_array_end+0x7616>',
+                                                      ['l32r a11, <_esp_libc_clock_array_end+0x75e9>',
                                                        'mov.n a10, a2',
                                                        'l32r a8, <daik::logic::checkup_text_equal(char const*, char '
                                                        'const*)>',
                                                        'callx8 a8'],
-                                                      ['l32r a11, <_esp_libc_clock_array_end+0x7633>',
+                                                      ['l32r a11, <_esp_libc_clock_array_end+0x7606>',
                                                        'mov.n a10, a2',
                                                        'l32r a8, <daik::logic::checkup_text_equal(char const*, char '
                                                        'const*)>',
@@ -53593,7 +53595,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                                                  'a8']],
  'daik::logic::detail::append_heater_context_json_impl(daik::detail::JsonOutput&, daik::logic::HeaterContextPayloadFields const&, bool, int)::{lambda(bool, bool)\x233}::operator()(bool, bool) const': [['l32r '
                                                                                                                                                                                                        'a4, '
-                                                                                                                                                                                                       '<_esp_libc_clock_array_end+0x7e16>',
+                                                                                                                                                                                                       '<_esp_libc_clock_array_end+0x7de9>',
                                                                                                                                                                                                        'mov.n '
                                                                                                                                                                                                        'a10, '
                                                                                                                                                                                                        'a4',
@@ -53780,7 +53782,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                            'a8'],
                                                                                                                           ['l32r '
                                                                                                                            'a11, '
-                                                                                                                           '<_esp_libc_clock_array_end+0x4f3e>',
+                                                                                                                           '<_esp_libc_clock_array_end+0x4f11>',
                                                                                                                            'mov.n '
                                                                                                                            'a10, '
                                                                                                                            'a3',
@@ -54747,7 +54749,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                       '<strcmp>',
                                                                                                       'callx8 a8'],
                                                                                                      ['l32r a11, '
-                                                                                                      '<_esp_libc_clock_array_end+0x4f3e>',
+                                                                                                      '<_esp_libc_clock_array_end+0x4f11>',
                                                                                                       'mov.n a10, a3',
                                                                                                       'l32r a8, '
                                                                                                       '<strcmp>',
@@ -54912,7 +54914,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                          'l32r a8, <strcmp>',
                                                                                          'callx8 a8'],
                                                                                         ['l32r a11, '
-                                                                                         '<_esp_libc_clock_array_end+0x4f3e>',
+                                                                                         '<_esp_libc_clock_array_end+0x4f11>',
                                                                                          'mov.n a10, a3',
                                                                                          'l32r a8, <strcmp>',
                                                                                          'callx8 a8'],
@@ -54997,9 +54999,9 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                             'l32r a8, <memchr>',
                                                                                             'callx8 a8']],
  'std::basic_string_view<char, std::char_traits<char> >::substr(unsigned int, unsigned int) const': [['l32r a11, '
-                                                                                                      '<_esp_libc_clock_array_end+0xbcc1>',
+                                                                                                      '<_esp_libc_clock_array_end+0xbc91>',
                                                                                                       'l32r a10, '
-                                                                                                      '<_esp_libc_clock_array_end+0xbcdb>',
+                                                                                                      '<_esp_libc_clock_array_end+0xbcab>',
                                                                                                       'l32r a8, '
                                                                                                       '<std::__throw_out_of_range_fmt(char '
                                                                                                       'const*, ...)>',
@@ -56234,9 +56236,9 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '21156b341c5d4836c8ec826970c5eb7cf7a3c5375
  'main/hp_poll.cpp': '808d21daf039bb55554955d45377e5a0be7509a3a0b08335002e07329103a633',
  'main/http_chunks.hpp': 'a9f2edd8067bf3764eabf6a92558fcdf8114f1d57de79d53b239f88d0eaf3b35',
  'main/http_config.cpp': 'c1c53984eb146ef5c1923c07d53a36da63c96f3bf215d2917972d3f82ebd3514',
- 'main/http_status.cpp': 'ecb4adbac74879d8985f3ae4edc23fb6bd6154a62a4e888ced839d3185813cee',
+ 'main/http_status.cpp': '303f726c28adeb257afc8cfe4f9ffdc6df1cf72dcae41d5d43e518d9657a2e7e',
  'main/logic/chunk_sink.hpp': 'd6a9ad61d443ddd95c948177c7a0fd7522f463dd09876e0bc28b4d960e90568f',
- 'main/logic/heartbeat.hpp': '61e15320f2a2a041bbcd0833ea84b84724b594b23b7bfe98ecd7136c3759135b',
+ 'main/logic/heartbeat.hpp': '380d5c406132c6809ade28541ef187eed390e498d220d75ef436e31410dfff77',
  'main/logic/heater_context.hpp': '7291eb5ac0cbb2235260b497a0c4574938691da1e17e24c7067d24387b6e1646',
  'main/logic/heater_context_cohort.hpp': '2d02415242ecec485e82588179af3de11639a112ca21540e26d801d7bfee8a8e',
  'main/logic/heater_context_hourly.hpp': '25485a8b602855cb772a99f37a374a42d1df3e70dc25f89e616361cd87c17bb8',
@@ -56247,7 +56249,7 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '21156b341c5d4836c8ec826970c5eb7cf7a3c5375
  'main/logic/json_integer.hpp': '3d4a90cc5be1c04650f8aa1202a58e3cc41903c779a371bccdc8a55c7acd218a',
  'main/logic/json_output.hpp': '731118084215007efa34a97490df6dededb21817b93234276165a0a01589cf84',
  'main/logic/working_figure_payload.hpp': 'e210f6af09f5f70b9734640239ad44f8bfbe73fa3223f4e19b7be78153827262',
- 'main/mqtt_ha.cpp': 'd9738f37a8010ad746280f4daf15c3e1490e13779115d415dbc3b21407775ff2',
+ 'main/mqtt_ha.cpp': '40821ec5c154456d92b3032a7e2bc684eb28a681b53c2cc79d1d24e4ee5997fd',
  'main/net.cpp': 'dc2d9f88bb80e1c64dff55ac401c5342e209ce14f7b67aa86e73ded11c76ddd2',
  'main/rtos_guard.hpp': '53a064d451e42c43f2b883e113db9cc7877b1f1f4814a4431af8b102ee63d5d7'}
 

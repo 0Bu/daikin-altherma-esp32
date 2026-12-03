@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -941,6 +941,11 @@ I18N.fr = localeValues([
   /* lang.saved */ "Langue enregistrée",
   /* check.detail.source_stale_modbus */ "Pas de mesure Modbus récente ; état actuel inconnu. Historique conservé.",
   /* mb.flow_scale_help */ "Échelle /100 non confirmée (sonde/repli) ; comparez L/min à l’afficheur. Exclu du flux, ΔT, puissance et bilan 24 h.",
+  /* mb.comp_starts.title */ "Démarrages du compresseur observés via Modbus",
+  /* mb.comp_starts.counts */ (s, d) => `${s} session · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `${o} observés · ${g} ${g === 1 ? "lacune" : "lacunes"} · sondage ${c} s (les cycles plus courts peuvent manquer ; pas un total machine)`,
+  /* mb.comp_starts.paused */ "continuité en pause",
+  /* mb.comp_starts.waiting */ "En attente de lectures continues de l’entrée 31 (pas un total machine)",
   /* hist.modbus_flow_unverified */ "Échelle Modbus /100 non vérifiée (sonde/repli) ; comparez à l’unité.",
   /* wf.label */ "Facteur de performance",
   /* wf.state.unsupported */ "Non pris en charge",

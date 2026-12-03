@@ -64,6 +64,8 @@ CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
 # inert-setting-that-reads-like-a-guarantee shape the HTTPD_QUEUE_WORK_BLOCKING and
 # COREDUMP_DATA_FORMAT_ELF notes below already warn about, so it is spelled as the real symbol.
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER=y
+# Static-IP/station stays active while connected; no path uses STA disconnected power management.
+CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE=n
 
 # HTTP Server
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
@@ -91,6 +93,8 @@ CONFIG_LWIP_MAX_SOCKETS=16
 CONFIG_LWIP_DHCP_DISABLE_VENDOR_CLASS_ID=n
 CONFIG_LWIP_DHCP_OPTIONS_LEN=109
 CONFIG_LWIP_DHCPS_STATIC_ENTRIES=n
+# SoftAP DHCP server only sets DNS and Captive Portal URI; it never reads client hostnames.
+CONFIG_LWIP_DHCPS_REPORT_CLIENT_HOSTNAME=n
 
 # LWIP TCP windows — double the default send/receive windows (8xMSS).  The dashboard has a strict
 # gzip build limit (UI_GZIP_MAX_BYTES); reducing the artefact is safer than growing
@@ -102,6 +106,11 @@ CONFIG_LWIP_TCP_WND_DEFAULT=11520
 # SNTP and OTA) use IPv4 (AF_INET), and espressif/mdns builds IPv4-only cleanly under
 # #ifdef CONFIG_LWIP_IPV6, recovering flash headroom without affecting runtime features.
 CONFIG_LWIP_IPV6=n
+# No handler registers IP_EVENT_TX_RX.
+CONFIG_ESP_NETIF_REPORT_DATA_TRAFFIC=n
+# Station-only provisioning and IPv4 LAN TCP/MQTT/HTTP traffic never require IPv4 packet fragmentation or SNTP startup jitter delay.
+CONFIG_LWIP_IP4_FRAG=n
+CONFIG_LWIP_SNTP_STARTUP_DELAY=n
 
 # Stack sizes — a comfortable main task stack for NVS + HTTP + the poll engine.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
@@ -117,6 +126,7 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 # A watchpoint panics at the offending instruction instead. Cost: one of the two ESP32-S3 debug
 # watchpoints, which this project does not otherwise use (it debugs from core dumps, not JTAG).
 CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+CONFIG_ESP_DEBUG_OCDAWARE=n
 
 # Logging
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
@@ -170,6 +180,10 @@ CONFIG_MBEDTLS_PKCS5_C=n
 CONFIG_MBEDTLS_PK_PARSE_EC_EXTENDED=n
 CONFIG_MBEDTLS_SSL_MAX_FRAGMENT_LENGTH=n
 CONFIG_MBEDTLS_SSL_ALL_ALERT_MESSAGES=n
+# TLS client with no client private key never performs ECDSA signing (RFC 6979 HMAC-DRBG).
+CONFIG_MBEDTLS_ECDSA_DETERMINISTIC=n
+# TLS 1.2 (RFC 8422) and WebPKI roots/WPA3-SAE use uncompressed EC points.
+CONFIG_MBEDTLS_PK_PARSE_EC_COMPRESSED=n
 CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
 CONFIG_MBEDTLS_ECP_DP_BP256R1_ENABLED=n
 CONFIG_MBEDTLS_ECP_DP_BP384R1_ENABLED=n
@@ -208,6 +222,8 @@ CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_STA=n
 CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_SOFTAP=n
 CONFIG_ESP_WIFI_ENABLE_SAE_PK=n
 CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=n
+# Provisioned stations connect using standard WPA2/WPA3-SAE; WPA3 transition compatibility mode is unneeded.
+CONFIG_ESP_WIFI_WPA3_COMPATIBLE_SUPPORT=n
 # Provisioning stores a PSK station only; no path configures an EAP identity, certificate or
 # WPA2/WPA3-Enterprise network, so the supplicant's enterprise and Suite-B GMAC paths are unreachable.
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n

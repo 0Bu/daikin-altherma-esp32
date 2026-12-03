@@ -5,6 +5,23 @@
         "clang-17-darwin": "Apple clang version 17.0.0, arm64",
         "gcc-13-linux-ubuntu24-aarch64": "g++ 13.3.0 via ESP-IDF v6.1 Docker, aarch64",
         "gcc-15-github-linux-ubuntu26": "g++ 15.2.0 via Ubuntu 26.04 x86-64 Coverage Docker",
+        "gcc-15-linux-ubuntu26-aarch64": "g++ 15.2.0 Ubuntu 26.04 aarch64 (carries matching GCC 13 aarch64 / GCC 15 inventory)"
+      },
+      "hosted_confirmation": "Measured locally across Clang 17 arm64, GCC 13 ESP-IDF v6.1 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
+      "runner": "scripts/run-mock-tests.sh --coverage on Darwin, ESP-IDF Docker, and Ubuntu 26.04 x86-64 Coverage Docker",
+      "scope": "Standalone observed Modbus compressor start counter (Issue 320 Track 1): adds main/logic/modbus_comp_starts.hpp (71/76 Clang 17, 75/78 GCC 13/15) and 6 nullable modbus_observed_comp_starts_* heartbeat fields via table-driven kModbusCompStartsKeys/kModbusCompStartsFields loop in main/logic/heartbeat.hpp (236/380 -> 244/390 Clang 17, 323/506 -> 332/516 GCC 13, 267/428 -> 276/438 GCC 15) while leaving json_integer.hpp unchanged.",
+      "sources": {
+        "main/logic/heartbeat.hpp": "9bfd4a8d66545b8eb0d546997db24a5006ce01cdad773656752b02b145b17803",
+        "main/logic/modbus_comp_starts.hpp": "42d9f78355d252d56e60bf3b201de992d99eb420f1ffd223139f30b2798b92d2"
+      },
+      "test_source_sha256": "c956c9d34586f29d9f1d6761db4ba40e8ff543ec1a5ee207c19dafaa50db9e09",
+      "validation_boundary": "Clang 17 arm64, GCC 13 aarch64, and GCC 15 x86-64 measured the exact same source and test revision; gcc-15-linux-ubuntu26-aarch64 carries the matching GCC 13 aarch64 / GCC 15 inventory."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple clang version 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "g++ 13.3.0 via ESP-IDF v6.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "g++ 15.2.0 via Ubuntu 26.04 x86-64 Coverage Docker",
         "gcc-15-linux-ubuntu26-aarch64": "g++ 15.2.0 Ubuntu 26.04 aarch64 (carries matching GCC 15 x86-64 delta)"
       },
       "hosted_confirmation": "Measured locally across Clang 17 arm64, GCC 13 ESP-IDF v6.1 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
@@ -2944,8 +2961,8 @@
         "taken": 22
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 380,
-        "taken": 236
+        "outcomes": 390,
+        "taken": 244
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 174,
@@ -3094,6 +3111,10 @@
       "main/logic/modbus_catalog.hpp": {
         "outcomes": 26,
         "taken": 26
+      },
+      "main/logic/modbus_comp_starts.hpp": {
+        "outcomes": 76,
+        "taken": 71
       },
       "main/logic/modbus_heating_flow.hpp": {
         "outcomes": 116,
@@ -3478,8 +3499,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 506,
-        "taken": 323
+        "outcomes": 516,
+        "taken": 332
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 194,
@@ -3628,6 +3649,10 @@
       "main/logic/modbus_catalog.hpp": {
         "outcomes": 50,
         "taken": 47
+      },
+      "main/logic/modbus_comp_starts.hpp": {
+        "outcomes": 78,
+        "taken": 75
       },
       "main/logic/modbus_heating_flow.hpp": {
         "outcomes": 150,
@@ -4012,8 +4037,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 428,
-        "taken": 267
+        "outcomes": 438,
+        "taken": 276
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 194,
@@ -4162,6 +4187,10 @@
       "main/logic/modbus_catalog.hpp": {
         "outcomes": 50,
         "taken": 47
+      },
+      "main/logic/modbus_comp_starts.hpp": {
+        "outcomes": 78,
+        "taken": 75
       },
       "main/logic/modbus_heating_flow.hpp": {
         "outcomes": 150,
@@ -4546,8 +4575,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 506,
-        "taken": 323
+        "outcomes": 516,
+        "taken": 332
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 194,
@@ -4696,6 +4725,10 @@
       "main/logic/modbus_catalog.hpp": {
         "outcomes": 50,
         "taken": 47
+      },
+      "main/logic/modbus_comp_starts.hpp": {
+        "outcomes": 78,
+        "taken": 75
       },
       "main/logic/modbus_heating_flow.hpp": {
         "outcomes": 150,

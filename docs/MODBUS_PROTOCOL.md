@@ -261,6 +261,32 @@ The EKRHH plan averages **4.4 requests per nominal one-second tick** (~380,000 a
 The plan is resolved at compile time and lives in flash. Compile-time assertions in `hp_modbus.cpp`
 guard the batch plans.
 
+### Standalone observed compressor starts
+
+Neither the EKRHH HomeHub map nor the native Altherma 4 subset exposes a manufacturer
+compressor-start counter. [`main/logic/modbus_comp_starts.hpp`](../main/logic/modbus_comp_starts.hpp)
+counts observed `0 -> 1` rising edges on FC04 Input `31` (*Compressor running*) without requiring
+Plant Diagnostics:
+
+* **Edge and sentinel filtering.** Special return values (`32765`–`32767`) and unread or
+  disconnected cycles are rejected; no start is synthesized at boot, on reconnect, across gaps, or
+  across target changes.
+* **Continuity and resets.** Continuity holds while inter-sample spacing stays `<= 15 s` without a
+  link or socket break (`continuity_ok`); longer gaps or link drops increment `gaps_session` and
+  `gaps_24h`. `session` and `gaps_session` span the configured HomeHub target lifecycle across TCP
+  reconnects and reset only on reboot, disabling Modbus, or changing `mb_host`/`mb_port`/`mb_unit_id`.
+  `last_24h`, `gaps_24h`, and `observed_s_24h` sum `24` monotonic 1-hour buckets (`<= 86400` s),
+  exposed at [`/status.modbus.comp_starts`](API.md#device-links-and-configuration), on
+  [`<base>/heartbeat`](MQTT.md#heartbeat), and in the standalone `compressor_state` (`31`) UI view
+  ([DESIGN.md](DESIGN.md)).
+* **Sub-sweep cadence limit.** When Plant Diagnostics is disabled (or on Altherma 4 /
+  non-affirmative HomeHub), Input `31` is sampled on the full-cycle sweep (`cadence_s = 5` s
+  nominal), so compressor starts or off-gaps shorter than `5` s between sweeps can be missed; when
+  EKRHH Plant Diagnostics heating observation is active, fast cycles poll Input `31` every `1` s
+  (`cadence_s = 1`).
+* **Separate from diagnostics and X10A.** This counter stays distinct from Plant Diagnostics
+  `checkup` `cycling` (`modbus_cycling_*`) and X10A `comp_rps` observation.
+
 ## Daikin Altherma 4 Modbus TCP support
 
 In addition to the EKRHH 38-register map, the firmware implements a native **Daikin Altherma 4**

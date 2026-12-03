@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -941,6 +941,11 @@ I18N.it = localeValues([
   /* lang.saved */ "Lingua salvata",
   /* check.detail.source_stale_modbus */ "Nessuna lettura Modbus recente; stato attuale sconosciuto. Storia conservata.",
   /* mb.flow_scale_help */ "Scala /100 non confermata (verifica/ripiego); confrontare L/min con il display. Esclusa da moto, ΔT, potenza e verifica 24 h.",
+  /* mb.comp_starts.title */ "Avvii del compressore osservati da Modbus",
+  /* mb.comp_starts.counts */ (s, d) => `${s} sessione · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `${o} osservati · ${g} ${g === 1 ? "lacuna" : "lacune"} · sondaggio ${c} s (cicli più brevi possono sfuggire; non è un totale unità)`,
+  /* mb.comp_starts.paused */ "continuità in pausa",
+  /* mb.comp_starts.waiting */ "In attesa di letture continue dall’ingresso 31 (non è un totale unità)",
   /* hist.modbus_flow_unverified */ "Scala Modbus /100 non verificata (verifica/ripiego); confrontare con l'unità.",
   /* wf.label */ "Fattore di prestazione",
   /* wf.state.unsupported */ "Non supportato",

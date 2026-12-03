@@ -66,6 +66,7 @@ inline daik::Config                   current;
 inline std::vector<daik::CachedValue> rows, modbus_rows;
 inline daik::HpValuesIdentity         identity{"generic", 0x1234, 7, 11};
 inline bool                           ota = false, modbus_live = false;
+inline daik::logic::ModbusCompStartsSnapshot modbus_comp_starts{};
 inline bool                           ota_brief_busy       = false;
 inline const char*                    ota_brief_state      = "idle";
 inline bool                           clock_synced         = true;
@@ -143,6 +144,7 @@ void reset() {
     current.wifi_ssid = "Café \"quoted\"\\line\n";
     current.mqtt_base = "daikin-altherma-esp32";
     ota = modbus_live = change_history_epoch = history_restored = hp_connected = false;
+    modbus_comp_starts                                                         = {};
     clock_synced                                                               = true;
     active_request                                                             = nullptr;
     config_unreadable                                                          = false;
@@ -528,6 +530,9 @@ ModbusStatus mb_status() {
     s.enabled   = fixture::modbus_live;
     s.connected = fixture::modbus_live;
     return s;
+}
+logic::ModbusCompStartsSnapshot mb_comp_starts_snapshot() noexcept {
+    return fixture::modbus_comp_starts;
 }
 ModbusProfile mb_active_profile() { return ModbusProfile::HomeHub; }
 size_t        mb_values_capacity() { return fixture::modbus_rows.size(); }
@@ -2231,6 +2236,45 @@ int main(int argc, char** argv) {
 
         ota_brief_busy  = false;
         ota_brief_state = "idle";
+    });
+    run("status_modbus_comp_starts", [] {
+        modbus_live        = false;
+        modbus_comp_starts = {};
+        auto req           = request();
+        check(invoke(req, "/status", daik::h_status) == ESP_OK,
+              "disabled modbus comp_starts status failed");
+        successful(req);
+        check(req.response.find("\"comp_starts\"") == std::string::npos,
+              "disabled modbus must omit comp_starts");
+
+        modbus_live = true;
+        req         = request();
+        check(invoke(req, "/status", daik::h_status) == ESP_OK,
+              "unobserved modbus comp_starts status failed");
+        successful(req);
+        check(req.response.find(
+                  "\"comp_starts\":{\"observed\":false,\"continuity_ok\":false,\"session\":0,"
+                  "\"last_24h\":0,\"gaps_session\":0,\"gaps_24h\":0,\"observed_s_24h\":0,"
+                  "\"cadence_s\":5}") != std::string::npos,
+              "enabled unobserved modbus missing expected comp_starts payload");
+
+        modbus_comp_starts.observed       = true;
+        modbus_comp_starts.continuity_ok  = true;
+        modbus_comp_starts.starts_session = 9;
+        modbus_comp_starts.starts_24h     = 4;
+        modbus_comp_starts.gaps_session   = 2;
+        modbus_comp_starts.gaps_24h       = 1;
+        modbus_comp_starts.observed_s_24h = 3600;
+        modbus_comp_starts.cadence_s      = 1;
+        req                               = request();
+        check(invoke(req, "/status", daik::h_status) == ESP_OK,
+              "observed modbus comp_starts status failed");
+        successful(req);
+        check(req.response.find(
+                  "\"comp_starts\":{\"observed\":true,\"continuity_ok\":true,\"session\":9,"
+                  "\"last_24h\":4,\"gaps_session\":2,\"gaps_24h\":1,\"observed_s_24h\":3600,"
+                  "\"cadence_s\":1}") != std::string::npos,
+              "enabled observed modbus missing expected comp_starts payload");
     });
     check(count > 0, "unknown oracle");
     std::printf("PASS total=%u\n", count);

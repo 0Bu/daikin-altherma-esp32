@@ -15,6 +15,7 @@
 #include "logic/http_body.hpp"
 #include "logic/http_request.hpp"
 #include "logic/modbus.hpp"
+#include "logic/modbus_comp_starts.hpp"
 #include "logic/mqtt_uri.hpp"
 #include "logic/ota_changelog_range.hpp"
 #include "logic/ota_manifest.hpp"
@@ -334,6 +335,82 @@ void test_modbus_properties() {
         } else {
             REQUIRE(built == 12);
             for (std::size_t i = 12; i < request.size(); ++i) REQUIRE(request[i] == 0xa5);
+        }
+    }
+
+    // Property checks for standalone observed Modbus compressor starts.
+    {
+        using namespace daik::logic;
+        ModbusCompStartsTracker tr;
+        uint32_t                target_gen          = 1;
+        uint32_t                link_gen            = 1;
+        int64_t                 now_ms              = 0;
+        uint32_t                prev_starts_session = 0;
+        uint32_t                prev_gaps_session   = 0;
+        bool                    prev_valid          = false;
+        bool                    prev_running        = false;
+        uint32_t                prng                = 0x6d2b79f5u;
+        const auto              next_u32            = [&] {
+            prng ^= prng << 13;
+            prng ^= prng >> 17;
+            prng ^= prng << 5;
+            return prng;
+        };
+
+        for (int step = 0; step < 600; ++step) {
+            const uint32_t r  = next_u32();
+            const uint32_t op = r % 16;
+            const int64_t  dt = (op == 13)   ? 20000
+                                : (op == 14) ? (MB_COMP_STARTS_HOUR_MS + 1000)
+                                             : ((r >> 4) % 16000);
+            now_ms += dt;
+
+            if (op == 15) {
+                ++target_gen;
+                prev_starts_session = 0;
+                prev_gaps_session   = 0;
+                prev_valid          = false;
+                tr.observe_sample(target_gen, link_gen, (r & 0x100u) != 0, now_ms);
+                const auto s = tr.snapshot(now_ms, true, link_gen, 5);
+                REQUIRE(s.starts_session == 0 && s.starts_24h == 0);
+                REQUIRE(s.gaps_session == 0 && s.gaps_24h == 0);
+                prev_valid   = true;
+                prev_running = (r & 0x100u) != 0;
+                continue;
+            }
+            if (op == 11) {
+                tr.on_link_break(target_gen, now_ms);
+                prev_valid = false;
+            } else if (op == 12) {
+                bool dummy = false;
+                REQUIRE(!mb_comp_state_from_raw(MB_UNAVAILABLE, dummy));
+                tr.observe_missing(target_gen, link_gen, now_ms);
+                prev_valid = false;
+            } else {
+                if (op == 10) ++link_gen;
+                const uint16_t raw     = static_cast<uint16_t>((r >> 8) & 1u);
+                bool           running = false;
+                REQUIRE(mb_comp_state_from_raw(raw, running));
+                const bool was_continuous =
+                    prev_valid && op != 10 && dt <= MB_COMP_STARTS_MAX_GAP_MS;
+                tr.observe_sample(target_gen, link_gen, running, now_ms);
+                const auto s = tr.snapshot(now_ms, true, link_gen, 5);
+                if (!was_continuous) REQUIRE(s.starts_session == prev_starts_session);
+                if (!was_continuous && prev_valid) REQUIRE(s.gaps_session == prev_gaps_session + 1);
+                if (was_continuous && !prev_running && running)
+                    REQUIRE(s.starts_session == prev_starts_session + 1);
+                prev_valid   = true;
+                prev_running = running;
+            }
+
+            const auto s = tr.snapshot(now_ms, prev_valid, link_gen, 5);
+            REQUIRE(s.starts_session >= prev_starts_session);
+            REQUIRE(s.gaps_session >= prev_gaps_session);
+            REQUIRE(s.starts_24h <= s.starts_session);
+            REQUIRE(s.gaps_24h <= s.gaps_session);
+            REQUIRE(s.observed_s_24h <= 86400u);
+            prev_starts_session = s.starts_session;
+            prev_gaps_session   = s.gaps_session;
         }
     }
 }

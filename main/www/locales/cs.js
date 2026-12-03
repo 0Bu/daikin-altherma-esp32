@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -941,6 +941,11 @@ I18N.cs = localeValues([
   /* lang.saved */ "Jazyk uložen",
   /* check.detail.source_stale_modbus */ "Žádný čerstvý vzorek Modbus; aktuální stav neznámý. Historie zachována.",
   /* mb.flow_scale_help */ "Neověřené škálování /100 (čeká sonda/náhradní profil); porovnejte L/min s displejem. Bez animace, ΔT, výkonu a 24h kontroly.",
+  /* mb.comp_starts.title */ "Pozorované starty kompresoru přes Modbus",
+  /* mb.comp_starts.counts */ (s, d) => `${s} relace · ${d} (24 h)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `${o} sledováno · ${g} ${g === 1 ? "mezera" : g >= 2 && g <= 4 ? "mezery" : "mezer"} · dotaz ${c} s (kratší běhy mohou uniknout; nejde o součet jednotky)`,
+  /* mb.comp_starts.paused */ "návaznost pozastavena",
+  /* mb.comp_starts.waiting */ "Čekání na souvislá čtení ze vstupu 31 (nejde o součet jednotky)",
   /* hist.modbus_flow_unverified */ "Neověřené škálování Modbus /100 (čeká sonda/náhradní profil); porovnejte s displejem.",
   /* wf.label */ "Topný faktor",
   /* wf.state.unsupported */ "Nepodporováno",

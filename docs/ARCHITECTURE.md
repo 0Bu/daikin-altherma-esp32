@@ -38,7 +38,7 @@ tasks and transport.
 | Configuration and atomic persistence | `config.cpp`, `nvs_storage.cpp`, `http_config.cpp` | `config_model.hpp`, `config_store.hpp`, `config_transaction.hpp`, `board_pins.hpp`, `board_presets.hpp` |
 | X10A framing and detection | `hp_comm.cpp`, `hp_detect.cpp` | `crc.hpp`, `detect.hpp`, `detect_backoff.hpp`, `registers.hpp`, `uart_plan.hpp` |
 | Conversion and polling | `hp_convert.cpp`, `hp_poll.cpp` | converters, `ou_stale.hpp`, `raw_capture.hpp` |
-| HomeHub observations | `hp_modbus.cpp` | `modbus.hpp`, `modbus_plan.hpp`, `homehub_map.hpp` |
+| HomeHub observations | `hp_modbus.cpp` | `modbus.hpp`, `modbus_plan.hpp`, `homehub_map.hpp`, `modbus_comp_starts.hpp` |
 | Local accessory | `env3.cpp` | `env3.hpp`, `outdoor_evidence.hpp` |
 | MQTT publishing and circulation input | `mqtt_ha.cpp`, `mqtt_retirement_store.cpp` | `ha_device.hpp`, `discovery.hpp`, `x10a_snapshot.hpp`, `mqtt_group.hpp`, `circulation_source.hpp` |
 | Plant checkup | `checkup.cpp` | `checkup.hpp`, `checkup_persist.hpp`, `fault_trace.hpp`, `fault_persist.hpp`, `dhw_loss_persist.hpp`, `cycling_persist.hpp`, `cycling_run_persist.hpp`, `instrument.hpp` |

@@ -1814,8 +1814,6 @@ static void publish_crash(bool discovery = true) {
 // (mqtt_task) — diagnostics, not real-time telemetry, so unlike the source topics it always publishes
 // rather than only on change.
 static __attribute__((noinline)) std::string build_heartbeat_payload() {
-    HpStats  hp = hp_stats();
-    WifiInfo wi = wifi_info();
     HeartbeatFields f;
     f.version         = esp_app_get_description()->version;
     f.platform        = CONFIG_IDF_TARGET;
@@ -1837,32 +1835,36 @@ static __attribute__((noinline)) std::string build_heartbeat_payload() {
     // code a metrics store can keep, and the fault flag an alert fires on. Bound once so all three
     // are demonstrably the same reading rather than three lookups that only look identical.
     const CrashInfo& boot = diag_crash_info();
-    f.reset_reason      = reset_reason_name(boot.reason);
-    f.reset_reason_code = boot.reason;
+    f.reset_reason        = reset_reason_name(boot.reason);
+    f.reset_reason_code   = boot.reason;
     f.reset_fault         = crash_reason_is_fault(boot.reason);
-    f.wifi_connected      = wi.connected;
-    f.wifi_ap_valid       = wi.connected && wi.ap_valid;
-    f.wifi_rssi           = wi.rssi;
-    f.wifi_reconnects     = wifi_reconnect_count();
-    // Pre-render the MAC strings here to keep logic/heartbeat.hpp IDF-free. The STA's own MAC is
-    // always present; the AP BSSID only while associated with a confirmed AP record ("" -> JSON
-    // null, like /status).
-    char mac_str[18];
-    std::snprintf(mac_str, sizeof(mac_str), "%02X:%02X:%02X:%02X:%02X:%02X",
-                  wi.mac[0], wi.mac[1], wi.mac[2], wi.mac[3], wi.mac[4], wi.mac[5]);
-    f.wifi_mac = mac_str;
-    if (wi.connected && wi.ap_valid) {
-        char bssid_str[18];
-        std::snprintf(bssid_str, sizeof(bssid_str), "%02X:%02X:%02X:%02X:%02X:%02X",
-                      wi.bssid[0], wi.bssid[1], wi.bssid[2], wi.bssid[3], wi.bssid[4], wi.bssid[5]);
-        f.wifi_bssid = bssid_str;
+    {
+        const WifiInfo wi = wifi_info();
+        f.wifi_connected  = wi.connected;
+        f.wifi_ap_valid   = wi.connected && wi.ap_valid;
+        f.wifi_rssi       = wi.rssi;
+        f.wifi_reconnects = wifi_reconnect_count();
+        // Pre-render the MAC strings here to keep logic/heartbeat.hpp IDF-free. The STA's own MAC
+        // is always present; the AP BSSID only while associated with a confirmed AP record ("" ->
+        // JSON null, like /status). Reuse one small buffer so both do not occupy stack together.
+        char mac_str[18];
+        std::snprintf(mac_str, sizeof(mac_str), "%02X:%02X:%02X:%02X:%02X:%02X", wi.mac[0],
+                      wi.mac[1], wi.mac[2], wi.mac[3], wi.mac[4], wi.mac[5]);
+        f.wifi_mac = mac_str;
+        if (wi.connected && wi.ap_valid) {
+            std::snprintf(mac_str, sizeof(mac_str), "%02X:%02X:%02X:%02X:%02X:%02X", wi.bssid[0],
+                          wi.bssid[1], wi.bssid[2], wi.bssid[3], wi.bssid[4], wi.bssid[5]);
+            f.wifi_bssid = mac_str;
+        }
     }
     // The transport, so a wired board is not read as permanently offline by a consumer that only
     // has wifi_connected to go on (logic/heartbeat.hpp states why these are numbers).
-    const EthInfo eth = net_eth_info();
-    f.net_link    = static_cast<uint8_t>(net_kind());
-    f.eth_present = eth.present;
-    f.eth_link    = eth.link;
+    {
+        const EthInfo eth = net_eth_info();
+        f.net_link        = static_cast<uint8_t>(net_kind());
+        f.eth_present     = eth.present;
+        f.eth_link        = eth.link;
+    }
     f.mqtt_connected  = s_connected;
     f.mqtt_count      = s_mqtt_pub_ok;
     f.mqtt_fails      = s_mqtt_pub_fail;
@@ -1870,28 +1872,34 @@ static __attribute__((noinline)) std::string build_heartbeat_payload() {
     // The cycles that produced nothing (legacy-380). poll_skipped comes from the OTHER task's
     // counter, not from `hp` above: hp_stats() describes cycles that RAN, and a sweep that threw
     // never committed.
-    f.mqtt_skipped    = s_mqtt_skipped.load(std::memory_order_relaxed);
-    f.mqtt_quiesced   = s_mqtt_quiesced.load(std::memory_order_relaxed);
-    f.poll_skipped    = hp_skipped_cycles();
-    f.bus_connected   = hp.connected;
-    f.bus_proto                   = static_cast<char>(config_x10a_protocol());
-    f.registers       = hp.registers;
-    f.values          = hp.values;
-    f.crc_err         = hp.crc_err;
-    f.timeout_err     = hp.timeout_err;
-    f.rx_received     = hp.rx_ok;
-    f.rx_fails        = hp.rx_fail_total;
-    f.last_ok_s       = hp.last_ok_s;
-    f.ou_freshness                = hp.ou_freshness;
-    const ModbusStatus mbs = mb_status();
-    f.modbus_enabled   = mbs.enabled;
-    f.modbus_connected = mbs.connected;
-    f.modbus_rx        = mbs.rx_ok;
-    f.modbus_fails     = mbs.rx_fail;
+    f.mqtt_skipped  = s_mqtt_skipped.load(std::memory_order_relaxed);
+    f.mqtt_quiesced = s_mqtt_quiesced.load(std::memory_order_relaxed);
+    f.poll_skipped  = hp_skipped_cycles();
+    {
+        const HpStats hp = hp_stats();
+        f.bus_connected  = hp.connected;
+        f.bus_proto      = static_cast<char>(config_x10a_protocol());
+        f.registers      = hp.registers;
+        f.values         = hp.values;
+        f.crc_err        = hp.crc_err;
+        f.timeout_err    = hp.timeout_err;
+        f.rx_received    = hp.rx_ok;
+        f.rx_fails       = hp.rx_fail_total;
+        f.last_ok_s      = hp.last_ok_s;
+        f.ou_freshness   = hp.ou_freshness;
+    }
+    {
+        const ModbusStatus mbs = mb_status();
+        f.modbus_enabled       = mbs.enabled;
+        f.modbus_connected     = mbs.connected;
+        f.modbus_rx            = mbs.rx_ok;
+        f.modbus_fails         = mbs.rx_fail;
+    }
     f.modbus_stack_min_free_bytes = stack_watch_min_free_bytes(StackWatch::Modbus);
-    f.cycling                     = checkup_cycling_evidence();
-    f.modbus_cycling              = checkup_cycling_evidence(DiagnosticsSource::Modbus);
-    f.stop_context                = stop_context_payload_fields(checkup_stop_context_report());
+    if (f.modbus_enabled) f.modbus_comp_starts = mb_comp_starts_snapshot();
+    f.cycling        = checkup_cycling_evidence();
+    f.modbus_cycling = checkup_cycling_evidence(DiagnosticsSource::Modbus);
+    f.stop_context   = stop_context_payload_fields(checkup_stop_context_report());
     return build_heartbeat_json(f, HYDRONIC_FLAT_JSON_MAX_BYTES);
 }
 

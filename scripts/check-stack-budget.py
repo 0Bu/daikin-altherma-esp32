@@ -328,7 +328,7 @@ INTEGER_TO_CHARS_SYMBOL = (
     "std::to_chars_result std::__detail::__to_chars_10<unsigned long long>(char*, char*, unsigned long long)")
 INTEGER_FUSED_FRAME = 240
 INTEGER_BUILDERS = {
-    "daik::build_heartbeat_json[abi:cxx11](daik::HeartbeatFields const&, unsigned int)": 41,
+    "daik::build_heartbeat_json[abi:cxx11](daik::HeartbeatFields const&, unsigned int)": 42,
 }
 STATUS_HEALTH_NUMBER_SYMBOL = (
     "daik::append_status_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >"

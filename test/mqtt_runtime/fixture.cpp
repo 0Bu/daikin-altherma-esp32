@@ -112,6 +112,7 @@ void (*on_config)()                            = nullptr;
 std::string                    x10a_payload;
 daik::logic::CheckupCyclingEvidence                                cycling;
 daik::logic::CheckupCyclingEvidence                                modbus_cycling;
+daik::logic::ModbusCompStartsSnapshot                              modbus_comp_starts{};
 daik::CheckupStopContextReport                                     stop_context;
 daik::logic::heater_context::Totals                                heater_totals[2];
 daik::logic::HeaterContextPayloadFields                            heater_last_snapshot;
@@ -223,6 +224,9 @@ HpX10aJsonCopyResult hp_values_x10a_json_copy(std::string& out, size_t, uint64_t
 }
 bool          mb_target_enabled() noexcept { return adapter::modbus_enabled; }
 ModbusStatus  mb_status() { return adapter::modbus; }
+logic::ModbusCompStartsSnapshot mb_comp_starts_snapshot() noexcept {
+    return adapter::modbus_comp_starts;
+}
 ModbusProfile mb_active_profile() { return adapter::modbus.profile; }
 size_t       mb_values_capacity() { return adapter::modbus_values.size(); }
 size_t       mb_values_snapshot(CachedValue* out, size_t capacity, bool& live) {
@@ -1662,6 +1666,12 @@ void outgoing_heartbeat() {
         require(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(root.get(),
                                                               "modbus_cycling_runtime_saturated")),
                 "MODBUS_CYCLING_ABSENT_SATURATION_NULL");
+        require(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(
+                    root.get(), "modbus_observed_comp_starts_session")),
+                "MODBUS_COMP_STARTS_ABSENT_SESSION_NULL");
+        require(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(
+                    root.get(), "modbus_observed_comp_starts_continuity_ok")),
+                "MODBUS_COMP_STARTS_ABSENT_CONTINUITY_NULL");
     }
     adapter::stop_context.observation.confirmed   = true;
     adapter::stop_context.observation.readable_us = 60000000;
@@ -1712,6 +1722,14 @@ void outgoing_heartbeat() {
     adapter::link            = daik::NetLink::Wifi;
     adapter::modbus.enabled = adapter::modbus.connected                 = true;
     adapter::modbus.rx_ok                                               = 19;
+    adapter::modbus_comp_starts.observed                                = true;
+    adapter::modbus_comp_starts.continuity_ok                           = true;
+    adapter::modbus_comp_starts.starts_session                          = 5;
+    adapter::modbus_comp_starts.starts_24h                              = 4;
+    adapter::modbus_comp_starts.gaps_session                            = 1;
+    adapter::modbus_comp_starts.gaps_24h                                = 0;
+    adapter::modbus_comp_starts.observed_s_24h                          = 3600;
+    adapter::modbus_comp_starts.cadence_s                               = 1;
     adapter::stack_minima[static_cast<size_t>(daik::StackWatch::Httpd)] = 2345;
     adapter::stack_minima[static_cast<size_t>(daik::StackWatch::Mqtt)]  = 0;
     daik::s_mqtt_pub_ok                                                 = 41;
@@ -1797,6 +1815,18 @@ void outgoing_heartbeat() {
         wire_number(root.get(), "bus_ou_held_over", 1, "HEARTBEAT_X10A_HELD_SOURCE_ON_WIRE");
         wire_number(root.get(), "modbus_connected", 1, "HEARTBEAT_MODBUS_CONNECTED_ON_WIRE");
         wire_number(root.get(), "modbus_rx", 19, "HEARTBEAT_MODBUS_READS_ON_WIRE");
+        wire_number(root.get(), "modbus_observed_comp_starts_session", 5,
+                    "MODBUS_COMP_STARTS_SESSION_ON_WIRE");
+        wire_number(root.get(), "modbus_observed_comp_starts_24h", 4,
+                    "MODBUS_COMP_STARTS_24H_ON_WIRE");
+        wire_number(root.get(), "modbus_observed_comp_starts_gaps_session", 1,
+                    "MODBUS_COMP_STARTS_GAPS_SESSION_ON_WIRE");
+        wire_number(root.get(), "modbus_observed_comp_starts_gaps_24h", 0,
+                    "MODBUS_COMP_STARTS_GAPS_24H_ON_WIRE");
+        wire_number(root.get(), "modbus_observed_comp_starts_observed_s_24h", 3600,
+                    "MODBUS_COMP_STARTS_OBSERVED_S_24H_ON_WIRE");
+        wire_number(root.get(), "modbus_observed_comp_starts_continuity_ok", 1,
+                    "MODBUS_COMP_STARTS_CONTINUITY_OK_ON_WIRE");
     }
     require(json_witness::live == 0 && sdk::locks == 0 && sdk::takes == sdk::gives,
             "HEARTBEAT_WIRE_INSPECTION_RELEASES_JSON_AND_MUTEX_OWNERSHIP");

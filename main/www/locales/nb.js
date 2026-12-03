@@ -1,4 +1,4 @@
-// translation-source: 24d86f1032b44b41637b98e0138ccde6c382df66da0645033c32a8ddb457ae38
+// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -941,6 +941,11 @@ I18N.nb = localeValues([
   /* lang.saved */ "Språk lagret",
   /* check.detail.source_stale_modbus */ "Ingen fersk Modbus-prøve; aktuell tilstand ukjent. Historikk beholdt.",
   /* mb.flow_scale_help */ "Ubekreftet /100-skalering (sondering/reserve); sammenlign L/min med enheten. Utelatt fra bevegelse, ΔT, varmeeffekt og 24h-sjekk.",
+  /* mb.comp_starts.title */ "Observerte Modbus-kompressorstarter",
+  /* mb.comp_starts.counts */ (s, d) => `${s} økt · ${d} (24 t)`,
+  /* mb.comp_starts.coverage */ (o, g, c) => `${o} observert · ${g} målehull · ${c} s avlesning (kortere kjøringer kan gå tapt; ikke enhetstotal)`,
+  /* mb.comp_starts.paused */ "kontinuitet pauset",
+  /* mb.comp_starts.waiting */ "Venter på sammenhengende lesinger fra inngang 31 (ikke enhetstotal)",
   /* hist.modbus_flow_unverified */ "Ubekreftet Modbus /100-skalering (venter/reserve); sammenlign med enheten.",
   /* wf.label */ "Ytelsesfaktor",
   /* wf.state.unsupported */ "Ikke støttet",
