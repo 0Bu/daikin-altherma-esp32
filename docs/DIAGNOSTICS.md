@@ -136,15 +136,17 @@ history (leaving unobserved gaps open, with a secondary start scale on the right
 bands highlight detected **cycling bursts** — a project grouping of two or more consecutive completed
 space-heating runs shorter than 10 minutes separated by pauses of at most 30 minutes without an
 intervening longer or non-heating run. Nothing is pre-selected when you open the panel. Use the
-**Cycling bursts** legend toggle to show or hide burst bands, and tap any of the 24 one-hour columns
-across the chart to open that hour's one-line finding and run table below (**Start**, **Duration**,
-and **Why it stopped** in plain language on X10A when available, where expanding a row follows an open
-vertical timeline rail directly under the run dot through optional **Pause** (up to 2 hours, with its
-exact start time) → **Start** → **Stop** (or **Running** when still active) with recorded
-temperatures and flow; **Start**, **Stop**, and
-**Duration** on Modbus or older runs without cause details). Runs crossing an hour boundary show
-their full start-to-stop span and true total duration. Tap the selected hour again or press Escape
-to dismiss the panel; arrow keys step across the 24 hours. Hourly run totals and completed-run traces can recover
+**Cycling bursts** legend toggle to show or hide burst bands, tap any visible **cycling burst**
+band to select that entire burst across hour boundaries (showing its time span, short-run finding,
+and every run in the burst), or tap outside a burst to select any of the 24 one-hour columns for
+that hour's finding and overlapping runs (cross-hour runs show their full start-to-stop span and
+true total duration). Run tables show **Start**, **Duration**, and **Why it stopped** in plain
+language on X10A when available — where expanding a row aligns an open vertical timeline rail
+directly to those same three columns beneath the run dot through optional **Pause** (up to 2 hours,
+with its exact start time and duration) → **Start** → **Stop** (or **Running** when still active)
+with recorded temperatures and flow — or **Start**, **Stop**, and **Duration** on Modbus or older
+runs without cause details. Tap the selected burst or hour again, hide **Cycling bursts** while a
+burst is selected, or press Escape to dismiss the panel; arrow keys step across the 24 hours. Hourly run totals and completed-run traces can recover
 after a restart, while brief notices report when detected bursts fall outside the currently visible
 chart history or when current diagnostic inputs are stale.
 

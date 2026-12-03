@@ -1,4 +1,4 @@
-// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
+// translation-source: dba8501f23d40d14c895d9086c81ab951956403fbad72801cd8e8ad6d90267d1
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -238,8 +238,9 @@ I18N.es = localeValues([
   /* check.cycling.unavailable */ "Sin datos del compresor.",
   /* check.cycling.stale */ "Ahora mismo faltan mediciones.",
   /* check.cycling.bursts_legend */ "Ráfagas de ciclos",
+  /* check.cycling.short_burst_runs */ (n) => `${n} ciclos cortos de calefacción`,
   /* check.cycling.starts_legend */ "Arranques",
-  /* check.cycling.tap_hour_hint */ "Toca una hora del gráfico para ver arranques y detalles.",
+  /* check.cycling.tap_hour_hint */ "Toca una hora o ráfaga del gráfico para ver arranques y detalles.",
   /* check.cycling.hour_active_runs */ (n) => `${n} ${n === 1 ? "ciclo activo" : "ciclos activos"}`,
   /* check.cycling.hour_idle */ "Compresor apagado — sin arranques en esta hora.",
   /* check.cycling.hour_gap */ "Sin mediciones registradas en esta hora.",

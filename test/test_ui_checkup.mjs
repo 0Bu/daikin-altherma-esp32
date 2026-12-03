@@ -205,6 +205,8 @@ vm.runInContext(
      hourSummary: cyclingHourSummary,
      hourHeader: cyclingHourHeaderText,
      hourDetails: cyclingHourDetailHtml,
+     burstHeader: cyclingBurstHeaderText,
+     burstDetails: cyclingBurstDetailHtml,
      extractRuns: extractCyclingRuns,
      extractBursts: extractCyclingBursts,
      setStatus: (st) => { S.status = st; },
@@ -705,17 +707,22 @@ try {
   }
   ui.setLang("de");
   const deRpt = ui.burstReport(fluentCheck, { source: "x10a" });
-  const deFlows = extractRunFlows(ui.hourDetails(hourSlotFor(deRpt, 79200), deRpt));
-  assert.match(deFlows[0].text, /^\d{2}:\d{2}:\d{2} Start Heizen 2:48 min Vorlauf 39,1 °C, Vorlauf-Soll 41,1 °C \d{2}:\d{2}:\d{2} Stopp Heizen Kein Heizbedarf mehr · Vorlauf 45,1 °C, Vorlauf-Soll 41,1 °C, Rücklauf 41,9 °C, 15,0 L\/min$/);
-  assert.match(deFlows[1].text, /^\d{2}:\d{2}:\d{2} Pause 2:52 min \d{2}:\d{2}:\d{2} Start Heizen 2:30 min Vorlauf-Soll erhöht · 39,5 °C → 40,0 °C · Vorlauf 38,6 °C \d{2}:\d{2}:\d{2} Stopp Heizen Vorlauf-Soll gesunken · 40,0 °C → 39,5 °C · Vorlauf 43,7 °C, Rücklauf 41,0 °C, 15,4 L\/min$/);
-  assert.match(deFlows[2].text, /Vorlauf zu warm · wenig Durchfluss.*8,2 L\/min, sonst ~17,6 L\/min/);
+  const deHourHtml = ui.hourDetails(hourSlotFor(deRpt, 79200), deRpt);
+  const deFlows = extractRunFlows(deHourHtml);
+  assert.match(deFlows[0].text, /^\d{2}:\d{2}:\d{2} 2:48 min Start Heizen Vorlauf 39,1 °C, Vorlauf-Soll 41,1 °C \d{2}:\d{2}:\d{2} Stopp Heizen Vorlauf 45,1 °C, Vorlauf-Soll 41,1 °C, Rücklauf 41,9 °C, 15,0 L\/min$/);
+  assert.match(deFlows[1].text, /^\d{2}:\d{2}:\d{2} 2:52 min Pause \d{2}:\d{2}:\d{2} 2:30 min Start Heizen Vorlauf-Soll erhöht · 39,5 °C → 40,0 °C · Vorlauf 38,6 °C \d{2}:\d{2}:\d{2} Stopp Heizen 40,0 °C → 39,5 °C · Vorlauf 43,7 °C, Rücklauf 41,0 °C, 15,4 L\/min$/);
+  assert.match(deFlows[2].text, /Vorlauf 35,1 °C, Vorlauf-Soll 32,0 °C, Rücklauf 33,6 °C, 8,2 L\/min, sonst ~17,6 L\/min$/);
+  const deBurst0 = deRpt.bursts[0];
+  const deBurstHtml = ui.burstDetails(deBurst0, deRpt);
+  assert.match(ui.burstHeader(new Intl.DateTimeFormat("de", { dateStyle: "short", timeStyle: "short" }), deBurst0, deRpt), /5 kurze Heizläufe/);
+  assert.equal([...deBurstHtml.matchAll(/data-run-row="/g)].length, 5, "burst detail renders all runs in the burst");
 
   ui.setLang("en");
   const enRpt = ui.burstReport(fluentCheck, { source: "x10a" });
   const enFlows = extractRunFlows(ui.hourDetails(hourSlotFor(enRpt, 79200), enRpt));
-  assert.match(enFlows[0].text, /^\d{2}:\d{2}:\d{2} Start Heating 2:48 min flow 39\.1 °C, target 41\.1 °C \d{2}:\d{2}:\d{2} Stop Heating No heating demand · flow 45\.1 °C, target 41\.1 °C, return 41\.9 °C, 15\.0 L\/min$/);
-  assert.match(enFlows[1].text, /^\d{2}:\d{2}:\d{2} Pause 2:52 min \d{2}:\d{2}:\d{2} Start Heating 2:30 min Flow target raised · 39\.5 °C → 40\.0 °C · flow 38\.6 °C \d{2}:\d{2}:\d{2} Stop Heating Flow target lowered · 40\.0 °C → 39\.5 °C · flow 43\.7 °C, return 41\.0 °C, 15\.4 L\/min$/);
-  assert.match(enFlows[2].text, /Flow too warm · low flow.*8\.2 L\/min, typ\. ~17\.6 L\/min/);
+  assert.match(enFlows[0].text, /^\d{2}:\d{2}:\d{2} 2:48 min Start Heating flow 39\.1 °C, target 41\.1 °C \d{2}:\d{2}:\d{2} Stop Heating flow 45\.1 °C, target 41\.1 °C, return 41\.9 °C, 15\.0 L\/min$/);
+  assert.match(enFlows[1].text, /^\d{2}:\d{2}:\d{2} 2:52 min Pause \d{2}:\d{2}:\d{2} 2:30 min Start Heating Flow target raised · 39\.5 °C → 40\.0 °C · flow 38\.6 °C \d{2}:\d{2}:\d{2} Stop Heating 40\.0 °C → 39\.5 °C · flow 43\.7 °C, return 41\.0 °C, 15\.4 L\/min$/);
+  assert.match(enFlows[2].text, /flow 35\.1 °C, target 32\.0 °C, return 33\.6 °C, 8\.2 L\/min, typ\. ~17\.6 L\/min$/);
 } finally {
   ui.setLang("en");
 }
