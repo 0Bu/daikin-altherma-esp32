@@ -682,7 +682,7 @@ not affirmatively verified for that snapshot (`Altherma4`, `Auto/Probing`, or `F
 checkups treat unverified Input 49 provisionally (pill and 24-hour chart caveat only; withheld from
 hydraulic animation, ΔT, thermal power, deltas, and checkup `flow`). Native quiet-policy selection
 proves no active quiet state/history.
-The full-cache limit is 627 seconds and individual reply-age limit seven seconds; these transport
+The full-cache limit is 798 seconds and individual reply-age limit seven seconds; these transport
 bounds cannot prove simultaneity. Native promotion first exposes only its pressure probe until a
 full sweep. History additionally requires matching space/offset/codec/scale/unit provenance.
 Source caches are staged before the first chunk;

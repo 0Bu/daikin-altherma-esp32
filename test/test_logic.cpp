@@ -8571,7 +8571,7 @@ static void test_homehub_map() {
         {MbFunc::ReadInput, 38, "modbus_current_op_mode", false, false},
         {MbFunc::ReadHolding, 3, "modbus_op_mode", false, false},
         {MbFunc::ReadHolding, 4, "modbus_space_enable_state", false, false},
-        {MbFunc::ReadHolding, 12, "modbus_dhw_reheat_state", false, false},
+        {MbFunc::ReadHolding, 12, "modbus_dhw_reheat_state", false, true},
         {MbFunc::ReadInput, 21, "modbus_abnormality_state", true, false},
     };
     for (size_t k = 0; k < sizeof(added_histories) / sizeof(added_histories[0]); k++) {
@@ -8790,18 +8790,18 @@ static void test_altherma4() {
     using namespace daik::def;
     using namespace daik::logic;
 
-    CHECK(ALTHERMA4_REG_COUNT == 51);
+    CHECK(ALTHERMA4_REG_COUNT == 82);
     CHECK(ALTHERMA4_REG_COUNT > HOMEHUB_REG_COUNT);
     CHECK(homehub_find(MbFunc::ReadHolding, 12) != nullptr &&
           homehub_find(MbFunc::ReadHolding, 13) != nullptr);
     CHECK(homehub_find(MbFunc::ReadInput, 35) != nullptr &&
           homehub_find(MbFunc::ReadInput, 36) != nullptr);
     CHECK(homehub_find(MbFunc::ReadHolding, 55) != nullptr);
-    CHECK(altherma4_find(MbFunc::ReadHolding, 12) != nullptr &&
+    // Holding 12 is EKRHH-only (absent from 4P773396-1C §7.2.1); Discrete 12 is Altherma 4 FC02.
+    CHECK(altherma4_find(MbFunc::ReadHolding, 12) == nullptr &&
           altherma4_find(MbFunc::ReadHolding, 13) != nullptr);
     CHECK(altherma4_find(MbFunc::ReadDiscrete, 12) != nullptr &&
           altherma4_find(MbFunc::ReadDiscrete, 13) != nullptr);
-    CHECK(altherma4_find(MbFunc::ReadHolding, 12) != altherma4_find(MbFunc::ReadDiscrete, 12));
     CHECK(altherma4_find(MbFunc::ReadInput, 35) != nullptr &&
           altherma4_find(MbFunc::ReadInput, 36) != nullptr);
     CHECK(altherma4_find(MbFunc::ReadHolding, 55) != nullptr);
@@ -8819,6 +8819,37 @@ static void test_altherma4() {
     CHECK(homehub_format(*d13, 0, dbuf, sizeof(dbuf)) && std::string(dbuf) == "0");
     // FC02 discrete 12 reports live activity, unlike Holding 9 selection.
     CHECK(homehub_has_quiet_activity(*d12));
+    // Verify all 18 added FC02 discrete inputs and 14 added FC03 holding registers + composite
+    // collisions.
+    for (uint16_t off : {1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 15, 17, 20, 21, 22, 23, 24, 26}) {
+        const HomeHubReg* d = altherma4_find(MbFunc::ReadDiscrete, off);
+        CHECK(d != nullptr && d->space == MbFunc::ReadDiscrete && d->type == MbType::Discrete &&
+              homehub_is_binary(*d));
+    }
+    for (uint16_t off : {8, 11, 16, 18, 19, 25})
+        CHECK(altherma4_find(MbFunc::ReadDiscrete, off) == nullptr);
+    for (uint16_t off : {14, 15, 16, 63, 64, 66, 67, 68, 69, 74, 75, 78, 79, 80})
+        CHECK(altherma4_find(MbFunc::ReadHolding, off) != nullptr);
+    for (uint16_t off : {68, 74, 79, 80}) {
+        const HomeHubReg* h = altherma4_find(MbFunc::ReadHolding, off);
+        const HomeHubReg* i = altherma4_find(MbFunc::ReadInput, off);
+        CHECK(h && i && h != i && object_id(h->label) != object_id(i->label));
+    }
+    const HomeHubReg* h68 = altherma4_find(MbFunc::ReadHolding, 68);
+    const HomeHubReg* h74 = altherma4_find(MbFunc::ReadHolding, 74);
+    const HomeHubReg* h80 = altherma4_find(MbFunc::ReadHolding, 80);
+    CHECK(h68->kind == HomeHubValueKind::Altherma4WeatherDependentMode &&
+          std::string(homehub_enum_id(h68->kind)) == "altherma4_weather_dependent_mode");
+    CHECK(h74->kind == HomeHubValueKind::Altherma4ThermostatRequest &&
+          std::string(homehub_enum_id(h74->kind)) == "altherma4_thermostat_request");
+    CHECK(h80->kind == HomeHubValueKind::Altherma4DhwMode &&
+          std::string(homehub_enum_id(h80->kind)) == "altherma4_dhw_mode");
+    const auto& dhw_reheat_hist =
+        HOMEHUB_HISTORIES[homehub_history_index("modbus_dhw_reheat_state")];
+    CHECK(dhw_reheat_hist.base_only);
+    CHECK(homehub_history_for(MbFunc::ReadHolding, 12, false) == nullptr);
+    CHECK(std::string(homehub_history_for(MbFunc::ReadHolding, 12, true)) ==
+          "modbus_dhw_reheat_state");
 
     // Every register must remain independently addressable and findable
     for (int i = 0; i < ALTHERMA4_REG_COUNT; i++) {
@@ -9104,23 +9135,24 @@ static void test_altherma4() {
     CHECK(mb_plan_order(spaces, offsets, ALTHERMA4_REG_COUNT, order));
     int bcount =
         mb_plan_build(spaces, offsets, ALTHERMA4_REG_COUNT, order, batch, ALTHERMA4_REG_COUNT);
-    CHECK(bcount == 15); // +1 FC02 batch (discrete 12..13)
+    CHECK(bcount == 24);
     int discrete_batches = 0;
     int holding_batches  = 0;
     int input_batches    = 0;
     for (int i = 0; i < bcount; ++i) {
         if (batch[i].space == MbFunc::ReadDiscrete) {
             discrete_batches++;
-            CHECK(batch[i].first_offset == 12 && batch[i].count == 2);
         } else if (batch[i].space == MbFunc::ReadHolding) {
             holding_batches++;
-            // No native request may include unlisted holding offset 57 or EKRHH-only holding 53.
+            // No native request may include unlisted holding offset 12, 57 or EKRHH-only
+            // holding 53.
+            CHECK(!(batch[i].first_offset <= 12 && batch[i].first_offset + batch[i].count > 12));
             CHECK(!(batch[i].first_offset <= 57 && batch[i].first_offset + batch[i].count > 57));
             CHECK(!(batch[i].first_offset <= 53 && batch[i].first_offset + batch[i].count > 53));
         } else
             input_batches++;
     }
-    CHECK(discrete_batches == 1 && holding_batches == 6 && input_batches == 8);
+    CHECK(discrete_batches == 6 && holding_batches == 10 && input_batches == 8);
     constexpr uint32_t altherma4_cache_budget = []() {
         MbFunc   s[ALTHERMA4_REG_COUNT]   = {};
         uint16_t off[ALTHERMA4_REG_COUNT] = {};
@@ -9136,8 +9168,8 @@ static void test_altherma4() {
                                       mb_plan_max_requests(bat, cnt, true),
                                       mb_plan_max_requests(bat, cnt, false));
     }();
-    static_assert(altherma4_cache_budget == 627);
-    CHECK(altherma4_cache_budget == 627);
+    static_assert(altherma4_cache_budget == 798);
+    CHECK(altherma4_cache_budget == 798);
 
     // Verify ModbusProfile names including unknown fallback
     CHECK(std::string(modbus_profile_name(ModbusProfile::Auto)) == "auto");

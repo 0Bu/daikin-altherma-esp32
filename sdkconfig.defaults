@@ -111,6 +111,8 @@ CONFIG_ESP_NETIF_REPORT_DATA_TRAFFIC=n
 # Station-only provisioning and IPv4 LAN TCP/MQTT/HTTP traffic never require IPv4 packet fragmentation or SNTP startup jitter delay.
 CONFIG_LWIP_IP4_FRAG=n
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n
+# Keep lwIP loopback enabled (required by esp_http_server's cs_create_ctrl_sock API); omit lwIP asserts alongside SILENT assertions.
+CONFIG_LWIP_ESP_LWIP_ASSERT=n
 
 # Stack sizes — a comfortable main task stack for NVS + HTTP + the poll engine.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
@@ -171,6 +173,7 @@ CONFIG_MBEDTLS_SERVER_SSL_SESSION_TICKETS=n
 # size (1920.0 / 1948.0 KiB policy cap, 28.0 KiB policy headroom; 60 KiB free in 0x1f0000 after sig).
 CONFIG_MBEDTLS_AES_FEWER_TABLES=y
 CONFIG_MBEDTLS_CIPHER_MODE_CFB=n
+CONFIG_MBEDTLS_CIPHER_MODE_CTR=n
 CONFIG_MBEDTLS_CIPHER_MODE_OFB=n
 CONFIG_MBEDTLS_CIPHER_MODE_XTS=n
 # Omit unused X.509 debug info tables (`PK_WRITE_C` and `SSL_ALPN` remain required by IDF 6.1.1 wpa_supplicant and esp_http_client).
@@ -190,6 +193,10 @@ CONFIG_MBEDTLS_ECP_DP_BP384R1_ENABLED=n
 CONFIG_MBEDTLS_ECP_DP_BP512R1_ENABLED=n
 CONFIG_MBEDTLS_VERSION_C=n
 CONFIG_MBEDTLS_SELF_TEST=n
+# MQTTS, HTTPS OTA, and public-root verification use SHA-256 rather than MD5.
+CONFIG_MBEDTLS_MD5_C=n
+# MQTTS and HTTPS OTA use the DER certificate bundle (esp_crt_bundle_attach) with no runtime PEM parsing or writing.
+CONFIG_MBEDTLS_PEM_PARSE_C=n
 CONFIG_MBEDTLS_PEM_WRITE_C=n
 CONFIG_MBEDTLS_X509_CSR_PARSE_C=n
 CONFIG_MBEDTLS_SSL_CACHE_C=n

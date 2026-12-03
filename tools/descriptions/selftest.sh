@@ -55,7 +55,7 @@ run_case() {
 echo "== 0. the unpatched tree is clean (otherwise every case below proves nothing) =="
 reset
 run_case "clean tree passes, including every base/native source row" 0 "clean" \
-    "38/38 base rows" "51/51 native rows"
+    "38/38 base rows" "82/82 native rows"
 
 echo "== 1. a NEW catalog label nobody wrote copy for =="
 # The generator emitting one new row is the routine way this gap re-opens.
@@ -212,7 +212,7 @@ assert s.count(old) == 1
 open(p, 'w').write(s.replace(old, '"Native metadata fixture label"', 1))
 PY
 run_case "native offset/profile copy and the unchanged base countercontrol pass" 0 "clean" \
-    "38/38 base rows" "51/51 native rows"
+    "38/38 base rows" "82/82 native rows"
 
 echo "== 13. a native mapping cannot borrow an identically named base explanation =="
 # Current operation mode still matches generic DESCRIPTIONS and is also an EKRHH label. Removing
@@ -272,7 +272,7 @@ p = sys.argv[1]; s = open(p).read()
 old = 'function descFor(label, row = null) {'
 assert s.count(old) == 1
 open(p, 'w').write(s.replace(old, old + '\n'
-    '  if (row?.profile === "altherma4" && row.off === 79) return null;', 1))
+    '  if (row?.profile === "altherma4" && row.space === "input" && row.off === 79) return null;', 1))
 PY
 run_case "every native catalog row is checked through descFor" 1 \
     'no description for altherma4 row 79 "Water pressure"' "D001"

@@ -881,7 +881,7 @@ static_assert(
 
 constexpr auto MB_PLAN_ALTHERMA4 = mb_plan_make_from<def::ALTHERMA4_REG_COUNT>(def::ALTHERMA4_REGS);
 static_assert(MB_PLAN_ALTHERMA4.ok, "Altherma 4 register table does not yield a usable read plan");
-static_assert(MB_PLAN_ALTHERMA4.count == 15,
+static_assert(MB_PLAN_ALTHERMA4.count == 24,
               "Altherma 4 request budget changed — re-check the documented native map");
 static_assert(MB_PLAN.count <= def::ALTHERMA4_REG_COUNT &&
                   MB_PLAN_ALTHERMA4.count <= def::ALTHERMA4_REG_COUNT,

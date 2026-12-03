@@ -132,7 +132,7 @@ static void http_cases() {
                                     row(false, MbFunc::ReadInput, 53, 1),
                                     row(true, MbFunc::ReadDiscrete, 12, 1),
                                     row(true, MbFunc::ReadDiscrete, 13, 0),
-                                    row(true, MbFunc::ReadHolding, 12, 1),
+                                    row(false, MbFunc::ReadHolding, 12, 1),
                                 });
     http("http-timeline-history", timeline_rows());
     // Each source is tested separately for MQTT because its flat key namespace intentionally

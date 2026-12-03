@@ -91,6 +91,14 @@ const nativeModes = [
   ["altherma4_quiet_selection", 0, "OFF", "Aus"],
   ["altherma4_quiet_selection", 1, "Automatic", "Automatisch"],
   ["altherma4_quiet_selection", 2, "Manual", "Manuell"],
+  ["altherma4_weather_dependent_mode", 0, "Fixed", "Fest"],
+  ["altherma4_weather_dependent_mode", 1, "Weather dependent", "Witterungsgeführt"],
+  ["altherma4_thermostat_request", 0, "None", "Keine"],
+  ["altherma4_thermostat_request", 1, "Heating", "Heizen"],
+  ["altherma4_thermostat_request", 2, "Cooling", "Kühlen"],
+  ["altherma4_dhw_mode", 0, "Reheat", "Nachheizen"],
+  ["altherma4_dhw_mode", 1, "Schedule + reheat", "Zeitplan + Nachheizen"],
+  ["altherma4_dhw_mode", 2, "Scheduled", "Zeitplan"],
 ];
 for (const [semantic, value, english, german] of nativeModes) {
   assert.equal(en.displayValue({value, enum: semantic}), english, `${semantic}=${value}`);
@@ -103,12 +111,19 @@ for (const lang of ["en", "de", "es", "fr", "it", "pl", "cs", "uk", "zh", "ja", 
     [9, "holding", "quiet_selection"], [12, "discrete", "quiet_active"],
     [13, "discrete", "holiday_active"], [54, "holding", "heating_offset"],
     [58, "holding", "imposed_power_limit"], [65, "input", "demand_response"],
-    [74, "input", "pre_phe_outdoor"], [80, "input", "main_target"],
-    [83, "input", "unit_operation"],
+    [68, "holding", "wd_heat_main"], [74, "holding", "rt_req_main"],
+    [74, "input", "pre_phe_outdoor"], [79, "holding", "room_cool_add"],
+    [80, "holding", "dhw_mode"], [80, "input", "main_target"],
+    [83, "input", "unit_operation"], [1, "discrete", "shutoff_valve"],
+    [26, "discrete", "limit_accept"],
   ]) {
     assert.equal(ui.displayHomeHubLabel({off, space, label: "obsolete label", profile: "altherma4"}),
       ui.labels[`a4.${key}`], `${lang}/${space}:${off}: native label uses its reviewed translation`);
   }
+  assert.equal(ui.displayHomeHubLabel({off: 2, space: "discrete", label: "obsolete", profile: "altherma4"}),
+    ui.labels["a4.buh_relay"](1), `${lang}/discrete:2: BUH relay 1 label uses a4.buh_relay(1)`);
+  assert.equal(ui.displayHomeHubLabel({off: 7, space: "discrete", label: "obsolete", profile: "altherma4"}),
+    ui.labels["a4.buh_relay"](6), `${lang}/discrete:7: BUH relay 6 label uses a4.buh_relay(6)`);
   assert.notEqual(
     ui.displayHomeHubLabel({off: 12, space: "holding", label: "DHW reheat ON/OFF", profile: "altherma4"}),
     ui.labels["a4.quiet_active"], `${lang}: holding 12 must not inherit discrete 12 native label`);
@@ -117,8 +132,11 @@ for (const lang of ["en", "de", "es", "fr", "it", "pl", "cs", "uk", "zh", "ja", 
     [13, "discrete", "holiday_active_help"], [38, "input", "current_help"],
     [49, "input", "flow_help"], [54, "holding", "heating_offset_help"],
     [58, "holding", "limit_help"], [65, "input", "demand_help"],
-    [68, "input", "pump_help"], [74, "input", "pre_phe_outdoor_help"],
-    [79, "input", "pressure_help"], [83, "input", "operation_help"],
+    [68, "holding", "fc03_setting_help"], [68, "input", "pump_help"],
+    [74, "holding", "fc03_setting_help"], [74, "input", "pre_phe_outdoor_help"],
+    [79, "holding", "fc03_setting_help"], [79, "input", "pressure_help"],
+    [80, "holding", "fc03_setting_help"], [83, "input", "operation_help"],
+    [2, "discrete", "buh_relay_help"], [26, "discrete", "limit_accept_help"],
   ]) {
     assert.equal(ui.descFor("obsolete base label", {off, space, profile: "altherma4"}).what,
       ui.labels[`a4.${key}`], `${lang}/${space}:${off}: native explanation cannot inherit base semantics`);

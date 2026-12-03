@@ -83,6 +83,8 @@ assert.match(defaults, /^CONFIG_LWIP_DHCP_DISABLE_VENDOR_CLASS_ID=n$/m,
   "the firmware must enable DHCP vendor-class option 60");
 assert.match(defaults, /^CONFIG_LWIP_DHCP_OPTIONS_LEN=109$/m,
   "the DHCP option buffer must remain large enough for the hostname vendor class");
+assert.doesNotMatch(defaults, /^CONFIG_LWIP_NETIF_LOOPBACK=n$/m,
+  "esp_http_server requires lwIP loopback for its internal cs_create_ctrl_sock control socket");
 
 const wifi = code("main/wifi.cpp");
 const wifiDriverBegin = wifi.indexOf("bool wifi_init_sta_driver(bool& rollback_pending)");
