@@ -500,20 +500,24 @@ when `X10A` is unavailable or `Modbus` is selected — never overlaying both sou
 Smart Grid Boost and `BSH` auxiliary phases scoped to that same source and the standard single-source
 legend (**DHW tank cooling** toggle on `X10A`, plus the static `Modbus` badge on `Modbus`), while
 the Tank schematic inspector and value-list trend keep dual-source comparison. Shaded areas under
-the active `dhw_tank` curve mark completed 1-hour windows with `rate_k_h >= 0.8` K/h, visually distinguishing the strongest
-window(s) and the active selection. The **DHW tank cooling** legend button toggles shaded-band visibility
-(`aria-pressed="false"` crosses out the legend label, closes any open readout, and lets chart taps pin
-timestamps normally). Tapping a shaded area on the chart toggles its selection (a second tap on the
-selected band or a tap outside dismisses it) to show the window's time range, rate in °C/h, and 2–3
-plain-language, evidence-bounded sentences covering drop shape (`draw_marker`), external circulation
-overlap (`circulation`), and internal-pump exclusion (`pump_marker`), without elaborate breakdowns or
-energy calculation examples. Preserve selection during same-scope polling and clear it when no
-qualifying windows remain. Below the chart, a labelled summary shows the strongest recorded hourly
-rate (`°C/h`) plus 24-hour phase count and external-circulation correlation when configured—or a
-labelled header with the waiting, no-completed-window, or N/A status when no rate is available—plus
-concise notices when no chart window matches older readings at that rate or current tank-cooling
-inputs are stale or missing, followed by the **Normal** note. See the [API contract](API.md#dhw-cooling-timeline)
-for retention and scope and [tank-cooling guidance](DIAGNOSTICS.md#domestic-hot-water-tank-cooling) for
+the active `dhw_tank` curve mark completed 1-hour windows with `rate_k_h >= 0.8` K/h—merging
+consecutive qualifying hours separated by at most 60 s into one contiguous range—and visually
+distinguish the range(s) containing the strongest hourly rate and the active selection. The
+**DHW tank cooling** legend button toggles shaded-band visibility (`aria-pressed="false"` crosses out
+the legend label, closes any open readout, and lets chart taps pin timestamps normally). Tapping a
+shaded range on the chart toggles its selection (a second tap on the selected range or a tap outside
+dismisses it) to show the range's time span, single-hour rate or multi-hour duration with
+duration-weighted average and peak hourly rate in °C/h, and 2–3 plain-language, evidence-bounded
+sentences aggregating drop shape (`draw_marker`), external circulation overlap (`circulation`), and
+internal-pump exclusion (`pump_marker`) across the constituent hours, without elaborate breakdowns or
+energy calculation examples. Preserve selection during same-scope polling (including when a selected
+range grows by a newly completed adjacent hour) and clear it when no qualifying windows remain. Below
+the chart, a labelled summary shows the strongest recorded hourly rate (`°C/h`) plus 24-hour phase
+count and external-circulation correlation when configured—or a labelled header with the waiting,
+no-completed-window, or N/A status when no rate is available—plus concise notices when no chart
+window matches older readings at that rate or current tank-cooling inputs are stale or missing,
+followed by the **Normal** note. See the [API contract](API.md#dhw-cooling-timeline) for retention
+and scope and [tank-cooling guidance](DIAGNOSTICS.md#domestic-hot-water-tank-cooling) for
 interpretation.
 
 The `heater` diagnosis row shows a compact summary of reported 24-hour BUH/BSH runtime on its collapsed

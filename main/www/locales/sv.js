@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -203,6 +203,13 @@ I18N.sv = localeValues([
   /* check.dhw.circ_off */ "Den externa cirkulationspumpen var avstängd i minst 2 timmar, vilket gör extern cirkulationsförlust osannolik här.",
   /* check.dhw.pump_off */ "Den interna pumpen stod stilla, så värmeuttag via 3-vägsventilen är osannolikt; R5T ensam bevisar inte orsaken.",
   /* check.dhw.pump_on */ "Den interna värmepumpen gick denna timme, så värmeuttag via 3-vägsventilen förblir möjligt; R5T ensam bevisar inte orsaken.",
+  /* check.dhw.range_rate */ (avg, max) => `Snitt ${avg} · max ${max}`,
+  /* check.dhw.shape_step_range */ "Plötsligt temperaturfall varje timme — passar med varmvattentappning eller snabb omblandning.",
+  /* check.dhw.shape_mixed */ (step, total) => `Plötsligt temperaturfall under ${step} av ${total} timmar och jämn avsvalning i övrigt — passar med tappning tillsammans med stillestånds- eller cirkulationsförlust.`,
+  /* check.dhw.circ_on_range */ "Den externa cirkulationspumpen gick varje timme (≥ 5 min vardera), vilket passar med cirkulationsförlust.",
+  /* check.dhw.circ_on_part */ (on, total) => `Den externa cirkulationspumpen gick under ${on} av ${total} timmar (≥ 5 min), vilket passar med delvis cirkulationsförlust.`,
+  /* check.dhw.pump_on_range */ "Den interna värmepumpen gick varje timme, så värmeuttag via 3-vägsventilen förblir möjligt; R5T ensam bevisar inte orsaken.",
+  /* check.dhw.pump_on_part */ (on, total) => `Den interna värmepumpen gick under ${on} av ${total} timmar, så värmeuttag via 3-vägsventilen förblir möjligt; R5T ensam bevisar inte orsaken.`,
   /* check.dhw.circ_label */ "Extern cirkulationspump",
   /* check.dhw.summary_phases */ (n) => `${n} kraftig(a) avsvalningsfas(er) (≥ 0,8 °C/h) på 24 h.`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name} gick under ${withPump} av ${total} kraftiga faser.`,

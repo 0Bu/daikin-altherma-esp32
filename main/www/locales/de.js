@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -203,6 +203,13 @@ I18N.de = localeValues([
   /* check.dhw.circ_off */ "Die externe Zirkulationspumpe war mindestens 2 Stunden aus, sodass Wärmeverlust durch sie hier unwahrscheinlich ist.",
   /* check.dhw.pump_off */ "Die interne Wasserpumpe stand still, sodass Wärmeabzug über das 3-Wege-Ventil unwahrscheinlich ist; Fühler R5T allein beweist die Ursache nicht.",
   /* check.dhw.pump_on */ "Die interne Heizkreispumpe lief in dieser Stunde, sodass interner Wärmeabzug über das 3-Wege-Ventil möglich bleibt; Fühler R5T allein beweist die Ursache nicht.",
+  /* check.dhw.range_rate */ (avg, max) => `Ø ${avg} · max. ${max}`,
+  /* check.dhw.shape_step_range */ "Sprunghafter Temperaturabfall in jeder Stunde — passt zu Warmwasserentnahmen oder kurzer Durchmischung.",
+  /* check.dhw.shape_mixed */ (step, total) => `Sprunghafter Temperaturabfall in ${step} von ${total} Stunden, sonst stetiges Auskühlen — passt zu Entnahmen neben Bereitschafts- oder Zirkulationsverlust.`,
+  /* check.dhw.circ_on_range */ "Die externe Zirkulationspumpe lief in jeder Stunde (je ≥ 5 min), was zu Wärmeverlust über die Zirkulation passt.",
+  /* check.dhw.circ_on_part */ (on, total) => `Die externe Zirkulationspumpe lief in ${on} von ${total} Stunden (≥ 5 min), was zu zeitweisem Wärmeverlust über die Zirkulation passt.`,
+  /* check.dhw.pump_on_range */ "Die interne Heizkreispumpe lief in jeder Stunde, sodass interner Wärmeabzug über das 3-Wege-Ventil möglich bleibt; Fühler R5T allein beweist die Ursache nicht.",
+  /* check.dhw.pump_on_part */ (on, total) => `Die interne Heizkreispumpe lief in ${on} von ${total} Stunden, sodass interner Wärmeabzug über das 3-Wege-Ventil möglich bleibt; Fühler R5T allein beweist die Ursache nicht.`,
   /* check.dhw.circ_label */ "Externe Zirkulationspumpe",
   /* check.dhw.summary_phases */ (n) => `${n} starke Abkühlphase(n) (≥ 0,8 °C/h) in 24 h.`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name} lief bei ${withPump} von ${total} starken Phasen.`,

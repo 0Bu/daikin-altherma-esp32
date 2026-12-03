@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -203,6 +203,13 @@ I18N.fr = localeValues([
   /* check.dhw.circ_off */ "La pompe de circulation externe est restée arrêtée au moins 2 heures, rendant une perte externe peu probable ici.",
   /* check.dhw.pump_off */ "La pompe interne est restée arrêtée, rendant une perte par la vanne 3 voies improbable ; R5T seule ne prouve pas la cause.",
   /* check.dhw.pump_on */ "La pompe de chauffage interne a tourné, laissant possible une perte par la vanne 3 voies ; R5T seule ne prouve pas la cause.",
+  /* check.dhw.range_rate */ (avg, max) => `Moy. ${avg} · max. ${max}`,
+  /* check.dhw.shape_step_range */ "Chute brusque de température sur chaque heure — correspond à des puisages ou à un brassage rapide.",
+  /* check.dhw.shape_mixed */ (step, total) => `Chute brusque de température sur ${step} heures sur ${total} et refroidissement continu sur le reste — correspond à des puisages mêlés à des pertes à l’arrêt ou par circulation.`,
+  /* check.dhw.circ_on_range */ "La pompe de circulation externe a tourné durant chaque heure (≥ 5 min chacune), ce qui correspond à une perte par circulation.",
+  /* check.dhw.circ_on_part */ (on, total) => `La pompe de circulation externe a tourné sur ${on} heures sur ${total} (≥ 5 min), ce qui correspond à une perte partielle par circulation.`,
+  /* check.dhw.pump_on_range */ "La pompe de chauffage interne a tourné durant chaque heure, laissant possible une perte par la vanne 3 voies ; R5T seule ne prouve pas la cause.",
+  /* check.dhw.pump_on_part */ (on, total) => `La pompe de chauffage interne a tourné sur ${on} heures sur ${total}, laissant possible une perte par la vanne 3 voies ; R5T seule ne prouve pas la cause.`,
   /* check.dhw.circ_label */ "Pompe de circulation externe",
   /* check.dhw.summary_phases */ (n) => `${n} phase(s) de refroidissement marqué (≥ 0,8 °C/h) en 24 h.`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name} a tourné lors de ${withPump} des ${total} phases marquées.`,

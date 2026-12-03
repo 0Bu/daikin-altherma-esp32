@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -203,6 +203,13 @@ I18N.zh = localeValues([
   /* check.dhw.circ_off */ "外部循环泵已持续关闭至少 2 小时，此处不大可能由外部循环造成散热。",
   /* check.dhw.pump_off */ "内部水泵保持停止，因此不大可能通过三通阀流失热量；仅凭 R5T 无法证实原因。",
   /* check.dhw.pump_on */ "内部采暖泵在该小时内运行，因此仍存在通过三通阀散热的可能；仅凭 R5T 无法证实原因。",
+  /* check.dhw.range_rate */ (avg, max) => `平均 ${avg} · 最高 ${max}`,
+  /* check.dhw.shape_step_range */ "每小时内均出现温度骤降 — 符合取用热水或水箱内快速混合的特征。",
+  /* check.dhw.shape_mixed */ (step, total) => `${total} 小时中有 ${step} 小时温度骤降、其余平稳降温 — 符合取用热水与静置或循环散热并存的特征。`,
+  /* check.dhw.circ_on_range */ "每小时内外部循环泵均运行（每次 ≥ 5 分钟），符合外部循环散热特征。",
+  /* check.dhw.circ_on_part */ (on, total) => `${total} 小时中有 ${on} 小时外部循环泵运行（≥ 5 分钟），符合部分时段外部循环散热特征。`,
+  /* check.dhw.pump_on_range */ "每小时内内部采暖泵均运行，因此仍存在通过三通阀散热的可能；仅凭 R5T 无法证实原因。",
+  /* check.dhw.pump_on_part */ (on, total) => `${total} 小时中有 ${on} 小时内部采暖泵运行，因此仍存在通过三通阀散热的可能；仅凭 R5T 无法证实原因。`,
   /* check.dhw.circ_label */ "外部循环泵",
   /* check.dhw.summary_phases */ (n) => `24 小时内出现 ${n} 个明显降温时段（≥ 0.8 °C/h）。`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name}在 ${total} 个明显时段中有 ${withPump} 个同步运行。`,

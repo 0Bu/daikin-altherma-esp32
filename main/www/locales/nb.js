@@ -1,4 +1,4 @@
-// translation-source: 7a02e8ffbfefb2697568a827a15d423d4647de6c0b3ddfe74fef4f391e32f76d
+// translation-source: b0785017b50d4236647b72d2df37580d4dc653c18228e61a7646456f6aa9dee0
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -203,6 +203,13 @@ I18N.nb = localeValues([
   /* check.dhw.circ_off */ "Den eksterne sirkulasjonspumpen var av i minst 2 timer, noe som gjør eksternt sirkulasjonstap lite sannsynlig her.",
   /* check.dhw.pump_off */ "Den interne pumpen sto stille, slik at varmetap via 3-veisventilen er usannsynlig; R5T alene beviser ikke årsaken.",
   /* check.dhw.pump_on */ "Den interne varmepumpen gikk denne timen, så internt varmetap via 3-veisventilen er mulig; R5T alene beviser ikke årsaken.",
+  /* check.dhw.range_rate */ (avg, max) => `Snitt ${avg} · maks ${max}`,
+  /* check.dhw.shape_step_range */ "Plutselig temperaturfall i hver time — passer med varmtvannstapping eller rask blanding.",
+  /* check.dhw.shape_mixed */ (step, total) => `Plutselig temperaturfall i ${step} av ${total} timer og jevn avkjøling ellers — passer med tapping sammen med stillestående eller sirkulasjonstap.`,
+  /* check.dhw.circ_on_range */ "Den eksterne sirkulasjonspumpen gikk i hver time (≥ 5 min hver), noe som passer med sirkulasjonstap.",
+  /* check.dhw.circ_on_part */ (on, total) => `Den eksterne sirkulasjonspumpen gikk i ${on} av ${total} timer (≥ 5 min), noe som passer med delvis sirkulasjonstap.`,
+  /* check.dhw.pump_on_range */ "Den interne varmepumpen gikk i hver time, så internt varmetap via 3-veisventilen er mulig; R5T alene beviser ikke årsaken.",
+  /* check.dhw.pump_on_part */ (on, total) => `Den interne varmepumpen gikk i ${on} av ${total} timer, så internt varmetap via 3-veisventilen er mulig; R5T alene beviser ikke årsaken.`,
   /* check.dhw.circ_label */ "Ekstern sirkulasjonspumpe",
   /* check.dhw.summary_phases */ (n) => `${n} kraftig(e) avkjølingsfase(r) (≥ 0,8 °C/t) på 24 t.`,
   /* check.dhw.summary_circ_on */ (name, withPump, total) => `${name} gikk i ${withPump} av ${total} kraftige faser.`,

@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 5705fd2a6bf1759da0a3d2284d49cbaba5ab06312e75d1bdf96fe14a2c0f1be2 -->
+<!-- diagnostic-evidence-contract: 77afcdccca7ddf25919bb3d97ea026ac4a0306b8c9d7a187d034553024577f1c -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -417,13 +417,16 @@ without increasing RAM or flash size; restore also retains lossless read-only co
 legacy `DXT1`/`DMT1` checkpoints with `circulation: unknown` and `DXR1`/`DMR1` barriers, bounded
 multi-page `TryOlder` fallback across up to eight indexed candidates when newer matching-identity
 pages are future-dated or expired, and ±2 s monotonic/wall clock drift tolerance on the timeline
-anchor). In the **DHW tank cooling** row under **Plant diagnostics · 24 h**, completed
-windows with `rate_k_h >= 0.8` K/h are shaded under the active source's `dhw_tank` curve (visually
-distinguishing peak window(s) and selection), and the **DHW tank cooling** legend button toggles band
-visibility (`aria-pressed`). Tapping a shaded window toggles its selection (a second tap on the
-selected window or a tap outside dismisses it) to show the window's time range, rate, and a
-2-to-3-sentence readout bounded to drop shape (`draw_marker`), external circulation overlap
-(`circulation`), and internal-pump exclusion (`pump_marker`). Below the chart, a labelled summary
+anchor). In the **DHW tank cooling** row under **Plant diagnostics · 24 h**, consecutive completed
+windows with `rate_k_h >= 0.8` K/h separated by at most 60 s are merged and shaded under the active
+source's `dhw_tank` curve as one contiguous cooling range (visually distinguishing the range(s)
+containing the peak hourly rate and selection), and the **DHW tank cooling** legend button toggles
+band visibility (`aria-pressed`). Tapping a shaded range toggles its selection (a second tap on the
+selected range or a tap outside dismisses it) to show the full time span, single-hour rate or
+multi-hour duration with duration-weighted average and peak hourly rate, and a 2-to-3-sentence readout
+bounded to aggregated drop shape (`draw_marker`), external circulation overlap (`circulation`,
+claiming settled-off only when every constituent hour settled off), and internal-pump exclusion
+(`pump_marker`). Below the chart, a labelled summary
 reports the active rate or status alongside 24-hour external circulation correlation when
 configured; the UI no longer displays the former energy calculation example.
 
