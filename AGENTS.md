@@ -18,8 +18,9 @@ procedures, measurements, incident history, and field references in the linked d
   - `$deploy-prod`: includes pre-merge `$deploy-test` bench validation and its failure loop
     (fix/revert branches, commits, pushes, PRs, reviews, merges, `$deploy-test` per fix head, and
     bench-first roll-forward).
-  - `$deploy-test` / `$flash-esp32`: authorizes unchained key-by-path signing and NVS-preserving
-    flashing; standalone `$deploy-test` still needs separate commit authorization.
+  - `$deploy-test`: authorizes local commits for the tested head and retry-loop fixes, unchained
+    key-by-path signing, and NVS-preserving bench flashing (no push/PR/merge/production).
+  - `$flash-esp32`: authorizes unchained key-by-path signing and NVS-preserving flashing.
   - Local HTTP OTA (`$ota`): authorizes building, signing, and uploading to the requested board on
     saved `dev` without changing channels, merging, or publishing.
 - Never contact or modify an unrelated device, repository, cluster, or production system. Preserve

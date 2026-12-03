@@ -14,14 +14,16 @@ Step 0/8) authorizes for the **bench role only**:
 - USB flash of the unchanged `build/flash_args` plan (bootloader, unchanged partition table,
   `otadata`, `ota_0`; `nvs` and `coredump` untouched) to the identified bench;
 - read-only HTTP checks plus non-persistent test requests (`GET /ota/check`, etc.);
-- on findings: diagnosis (`$device-triage`), scoped fix + regression test, and repeating this
-  workflow once an authorized clean fix head exists.
+- local commits of the scoped changes to establish a clean tested head (preserving unrelated dirty
+  worktree changes), plus on findings: diagnosis (`$device-triage`), scoped fix + regression test,
+  local commit of that fix, and repeating this workflow without asking again.
 
 It does **not** authorize contacting `production`, OTA writes (`/ota/update`), persistent config/NVS
-writes, `erase_flash`, partition-table changes, coredump clearing, or pushing/PR/merging. Standalone
-`deploy-test` does not authorize commits (commit only on separate authorization or inside
-`$deploy-prod`). Official dev artifacts reach `bench` via `$deploy-prod` (`--confirm-bench bench
---install-bench`), never via USB.
+writes, `erase_flash`, partition-table changes, coredump clearing, or pushing/PR/merging. An
+explicit `deploy-test` request authorizes local commits for the tested clean head and retry-loop
+fixes without reconfirmation (never call an uncommitted change an exact, clean tested head). Official
+dev artifacts reach `bench` via `$deploy-prod` (`--confirm-bench bench --install-bench`), never via
+USB.
 
 ## Target identity
 
@@ -40,9 +42,10 @@ writes, `erase_flash`, partition-table changes, coredump clearing, or pushing/PR
 
 ## Steps
 
-1. **Pin the head.** The worktree must be clean. Record `git rev-parse HEAD` and the changed files
-   against `origin/main`. Every build, signature and device record below refers to this commit; a
-   new commit restarts from step 2.
+1. **Pin the head.** If scoped changes from the current task are uncommitted, commit them locally
+   first (preserving unrelated user changes); the resulting worktree must be clean. Record
+   `git rev-parse HEAD` and the changed files against `origin/main`. Every build, signature and
+   device record below refers to this commit; a new commit restarts from step 2.
 
 2. **Check the version floor.** A local build reports the committed `version.txt` version, and the
    next official dev OTA replaces it only if that dev version compares higher
@@ -138,10 +141,8 @@ writes, `erase_flash`, partition-table changes, coredump clearing, or pushing/PR
       use `$device-triage` with any available private dump and its verified matching ELF. Missing
       or undecodable dump evidence does not clear the current fault.
     - Fix the root cause with a regression test (logic under `main/logic/` with a `CHECK` in
-      `test/test_logic.cpp`, or a contract test) and run the affected host checks. If commits are
-      separately authorized or inherited from `$deploy-prod`, commit and restart from step 1.
-      Otherwise report the prepared fix and the bench retry pending an authorized clean fix head;
-      the failed head's hardware result cannot certify the uncommitted fix.
+      `test/test_logic.cpp`, or a contract test), run the affected host checks, commit the scoped
+      fix locally (already authorized by `deploy-test`), and restart from step 1.
     - Ask the user only when the cause is hardware, the requirement is ambiguous, or the behavior is
       not reproducible.
 
