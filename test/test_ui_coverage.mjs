@@ -172,7 +172,8 @@ try {
       checkupCardHtml, refrigerantServiceRowHtml, checkupDetailHtml,
       checkupDhwReport, checkupDhwBriefHtml, checkupDhwCoolingExplanation,
       checkupHeaterReport, checkupHeaterBriefHtml,
-      checkupCyclingReport, cyclingHourSummary, cyclingHourDetailHtml, cyclingHourSlots, cyclingBurstBands,
+      checkupCyclingReport, cyclingHourSummary, cyclingHourDetailHtml, cyclingHourSlots, cyclingVisibleBursts,
+      cyclingSelectionGroups,
     };`,
     appCtx,
     { filename: APP_URL },
@@ -495,6 +496,13 @@ try {
   if (cyclingReport?.runs?.length) {
     ui.cyclingHourDetailHtml({ ageH: 1, secFrom: 79200, secTo: 82800, unixFrom: null, unixTo: null }, cyclingReport);
     ui.cyclingHourDetailHtml({ ageH: 2, secFrom: 72000, secTo: 75600, unixFrom: null, unixTo: null }, cyclingReport);
+    const covSlots = [
+      { ageH: 2, secFrom: 75600, secTo: 79200, unixFrom: null, unixTo: null, x: 210, width: 10 },
+      { ageH: 1, secFrom: 79200, secTo: 82800, unixFrom: null, unixTo: null, x: 220, width: 10 },
+      { ageH: 0, secFrom: 82800, secTo: 86400, unixFrom: null, unixTo: null, x: 230, width: 10 },
+    ];
+    ui.cyclingSelectionGroups(covSlots, cyclingReport);
+    ui.cyclingSelectionGroups(covSlots, { bursts: [{ id: "cross", start: 79000, stop: 80200 }] });
   }
   ui.checkupDetailHtml(cyclingCheck, true, ui.S.status.health);
   for (const ck of [
