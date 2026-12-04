@@ -973,7 +973,6 @@ static void commit_comp_starts_locked(uint32_t cycle_target_generation, uint32_t
 // second — 31 MBAP round-trips a second at a hub that also serves the Onecta app, the MMI and evcc
 // — for a map whose fastest-moving member is a water temperature.
 static void mb_poll_once() {
-    const int64_t  sweep_started_us        = esp_timer_get_time();
     const uint32_t cycle_target_generation = s_target_generation.load(std::memory_order_acquire);
     const uint32_t consent_epoch           = checkup_consent_epoch();
     struct ModbusTargetConfig {
@@ -1071,10 +1070,6 @@ static void mb_poll_once() {
         bool    space_route_active  = false;
         bool    heating_mode_known  = false;
         bool    heating_mode_active = false;
-        bool    defrost_clear       = false;
-        bool    hot_start_clear     = false;
-        bool    pump_running        = false;
-        bool    compressor_running  = false;
         int16_t flow_idx            = -1;
         int64_t plant_gate_ms       = -1;
         int64_t space_route_ms      = -1;
@@ -1122,13 +1117,9 @@ static void mb_poll_once() {
             gates.heating_mode_active = raw == 1;
             gates.heating_mode_ms     = observed_ms;
         }
-        if (r.space == MbFunc::ReadInput && r.offset == 35) gates.defrost_clear = raw == 0;
-        if (r.space == MbFunc::ReadInput && r.offset == 36) gates.hot_start_clear = raw == 0;
-        if (r.space == MbFunc::ReadInput && r.offset == 30) gates.pump_running = raw == 1;
         if (r.space == MbFunc::ReadInput && r.offset == 31) {
             comp_state_valid = logic::mb_comp_state_from_raw(raw, comp_state_running);
             if (comp_state_valid) comp_state_ms = observed_ms;
-            gates.compressor_running = comp_state_valid && comp_state_running;
         }
         // Input 44's 40..45 batch is explicitly selected on every fast cycle by modbus_plan.hpp.
         // Decode the exact reply word here; the current-session half of freshness is applied after
@@ -1456,12 +1447,6 @@ static void mb_poll_once() {
                                       comp_state_valid, comp_state_running, comp_state_ms,
                                       esp_timer_get_time() / 1000, c.diagnostics_enabled);
         }
-        // The writer itself rechecks target generation under s_mtx, closing the last window between
-        // this status commit and a concurrent /set_hp.
-        if (!final_current_session || !gates.plant_gate_active || !gates.space_route_active ||
-            !gates.heating_mode_active || !gates.defrost_clear || !gates.hot_start_clear ||
-            !gates.pump_running || !gates.compressor_running)
-            checkup_modbus_heating_break(cycle_target_generation, consent_epoch);
         // A failed status allocation cannot repeat this tick after its data were committed.
         s_cycle_tick++;
         report_cycle_result(final_current_session);
@@ -1482,8 +1467,7 @@ static void mb_poll_once() {
         if (current_session && !link_broken && profile_settled) {
             checkup_modbus_confirm_source(resolved_prof, modbus_target_fp);
             checkup_record_modbus(fresh.data(), fresh.size(), resolved_prof,
-                                  cycle_target_generation, consent_epoch, true, resolved_basis,
-                                  sweep_started_us, cycle_generation);
+                                  cycle_target_generation, consent_epoch, true, resolved_basis);
         } else if (!current_session || link_broken) {
             checkup_record_modbus(nullptr, 0, resolved_prof, cycle_target_generation, consent_epoch,
                                   false, resolved_basis);

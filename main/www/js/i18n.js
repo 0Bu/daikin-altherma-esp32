@@ -56,7 +56,7 @@ const DESCRIPTION_LOCALE_COUNT = 131;
 const FAULT_CODE_LOCALE_COUNT = 63;
 const MB_DELTA_LOCALE_KEYS = ["outdoor_air", "room_temp"];
 const MODEL_DESCRIPTION_LOCALE_KEYS = ("health_fault health_cycling health_defrost " +
-  "health_pressure health_flow health_heater health_retries free_heap max_alloc capacity capacity_iu " +
+  "health_pressure health_heater health_retries free_heap max_alloc capacity capacity_iu " +
   "candidates candidates_nocap oueeprom").split(" ");
 function inspectValues(held, values) {
   const catalog = {
@@ -325,16 +325,6 @@ const I18N = {
     "check.fault": "Unit fault",
     "check.cycling": "Compressor starts",
     "check.defrost": "Defrost", "check.pressure": "Water pressure",
-    "check.flow": "Min. flow rate",
-    "check.flow.lowest": "Lowest flow while heating",
-    "check.flow.runup": "Readings count after 10 minutes of continuous room heating.",
-    "check.flow.assessment": "The installation manual lists the minimum flow for your model and operating mode. Too little flow can trigger a 7H error.",
-    "check.flow.explain": "Flow rate is the number of liters of water that pass through the heat pump each minute.",
-    "check.flow.show": "Show a low point",
-    "check.flow.readout": (value) => `In this period, at least one reading was ${value}. Room heating had already been running for at least ten minutes.`,
-    "check.flow.locations_missing": "The time of older readings at this value was not saved.",
-    "check.flow.unavailable": "The readings needed to determine the heating minimum are unavailable.",
-    "check.flow.waiting": "Waiting for a qualifying heating period.",
     "check.heater": "Electric heaters",
     "check.retries": "Protection counters",
     "check.status.ok": "OK", "check.status.info": "NOTE",
@@ -483,11 +473,6 @@ const I18N = {
     "service.metric.sat_liq": "Sat. − indoor liquid (R3T)",
     "service.metric.suc_low_sat": "Suction − low-side sat. (est.)",
     "service.metric.disch_high_sat": "Discharge − high-side sat.",
-    "check.hydronic.agree_labels": "Pump-only R1T−R4T|Pump-only R2T−R1T|Agreement status|Agreement limits",
-    "check.hydronic.agree_reasons": "Flow below 5.0 l/min|Compressor running|Heater active or ambiguous|3-way valve changed|Temperatures not stationary",
-    "check.hydronic.agree_limits": "R2T unavailable|DHW route included",
-    "check.hydronic.agree_meta": "windows|readings|Passive agreement only; not calibration; external heat not excluded.",
-    "service.metric.range": (a, b, c, d) => `min ${a} · mean ${b} · max ${c} ${d}`,
     "service.metric.mean": (v, u) => `mean ${v} ${u}`,
     "service.metric.minmax": (a, b, u) => `min ${a} · max ${b} ${u}`,
     "service.metric.samples": (n) => `${n} accepted ${n === 1 ? "reading" : "readings"}`,

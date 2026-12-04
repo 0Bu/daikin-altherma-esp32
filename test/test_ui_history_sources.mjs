@@ -2355,7 +2355,7 @@ try {
   S.hist.set(h.histCacheKey("compressor_state", "modbus"), {
     at: Date.now(), gen: 1, dt: 300, unit: "", b0: 10, held: [], v: [10, 0, 10],
   });
-  const cyclingHtml = h.histHtml("compressor_state", "", "Verdichter", "modbus", false, null,
+  const cyclingHtml = h.histHtml("compressor_state", "", "Verdichter", "modbus", false,
     { cycling: { scope: "modbus", source: "modbus", bursts: [], runs: [] } });
   assert.doesNotMatch(cyclingHtml, /vhist-mb-starts/,
     "check.cycling must not duplicate standalone Modbus comp_starts block");

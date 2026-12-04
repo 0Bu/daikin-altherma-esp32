@@ -71,7 +71,6 @@
 #include "logic/ha_device.hpp"
 #include "logic/heartbeat.hpp"
 #include "logic/heater_context_payload.hpp"
-#include "logic/hydronic_payload.hpp"
 #include "logic/limit_deficit_payload.hpp"
 #include "logic/working_figure_payload.hpp"
 #include "logic/mqtt_base.hpp"   // mqtt_base_effective — the installation's base topic, host-tested
@@ -1779,14 +1778,7 @@ static __attribute__((noinline)) std::string build_heartbeat_payload() {
     f.cycling        = checkup_cycling_evidence();
     f.modbus_cycling = checkup_cycling_evidence(DiagnosticsSource::Modbus);
     f.stop_context   = stop_context_payload_fields(checkup_stop_context_report());
-    return build_heartbeat_json(f, HYDRONIC_FLAT_JSON_MAX_BYTES);
-}
-
-static __attribute__((noinline)) void append_heartbeat_hydronic(std::string& js) {
-    if (js.empty() || js.back() != '}') return;
-    js.pop_back(); // the base builder returns one complete object
-    append_hydronic_json(js, checkup_hydronic_report(), true);
-    js.push_back('}');
+    return build_heartbeat_json(f);
 }
 
 [[gnu::noinline]] static void publish_heater_context() {
@@ -1836,7 +1828,6 @@ static __attribute__((noinline)) void append_heartbeat_hydronic(std::string& js)
 
 static __attribute__((noinline)) void publish_heartbeat() {
     std::string js = build_heartbeat_payload();
-    append_heartbeat_hydronic(js);
     mqtt_publish(s_heartbeat, js.c_str(), static_cast<int>(js.size()), 0, 0);   // not retained
 }
 

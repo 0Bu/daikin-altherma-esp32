@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -171,16 +171,6 @@ I18N.cs = localeValues([
   /* check.cycling */ "Starty kompresoru",
   /* check.defrost */ "Odmrazování",
   /* check.pressure */ "Tlak vody",
-  /* check.flow */ "Min. průtok",
-  /* check.flow.lowest */ "Nejnižší průtok při vytápění",
-  /* check.flow.runup */ "Měření se započítávají po nejméně deseti minutách nepřetržitého vytápění místností.",
-  /* check.flow.assessment */ "V instalační příručce najdete minimální průtok pro svůj model a provozní režim. Příliš malý průtok může vyvolat chybu 7H.",
-  /* check.flow.explain */ "Průtok udává, kolik litrů vody projde tepelným čerpadlem za minutu.",
-  /* check.flow.show */ "Zobrazit nejnižší hodnotu v grafu",
-  /* check.flow.readout */ (value) => `V tomto úseku byla alespoň jednou naměřena hodnota ${value}. Vytápění místností už běželo nejméně deset minut.`,
-  /* check.flow.locations_missing */ "Čas starších měření této hodnoty nebyl uložen.",
-  /* check.flow.unavailable */ "Pro určení nejnižšího průtoku při vytápění chybí potřebné údaje.",
-  /* check.flow.waiting */ "Čeká se na úsek vytápění vhodný k vyhodnocení.",
   /* check.heater */ "Topná tělesa",
   /* check.retries */ "Ochranné čítače",
   /* check.status.ok */ "V POŘÁDKU",
@@ -333,11 +323,6 @@ I18N.cs = localeValues([
   /* service.metric.sat_liq */ "Nas. − vnitřní kapalina (R3T)",
   /* service.metric.suc_low_sat */ "Sání − nas. nízkého tlaku (odhad)",
   /* service.metric.disch_high_sat */ "Výtlak − nas. vysokého tlaku",
-  /* check.hydronic.agree_labels */ "Jen čerpadlo R1T−R4T|Jen čerpadlo R2T−R1T|Stav shody|Omezení shody",
-  /* check.hydronic.agree_reasons */ "Průtok pod 5,0 l/min|Kompresor běží|Ohřívač aktivní nebo nejasný|3cestný ventil přepnut|Teploty nejsou ustálené",
-  /* check.hydronic.agree_limits */ "R2T nedostupné|Včetně okruhu TUV",
-  /* check.hydronic.agree_meta */ "oken|měření|Pouze pasivní shoda; ne kalibrace; cizí teplo není vyloučeno.",
-  /* service.metric.range */ (a, b, c, d) => `min. ${a} · průměr ${b} · max. ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `prům. ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `min. ${a} · max. ${b} ${u}`,
   /* service.metric.samples */ n => `Počet přijatých odečtů: ${n}`,
@@ -1243,7 +1228,6 @@ MODEL_DESCRIPTION_I18N.cs = modelDescriptionValues([
   ["Počítá starty kompresoru a délky dokončených běhů, vykresluje souhrnný průběh startů jako schodovou čáru nad provozem kompresoru a zvýrazňuje shluky krátkých cyklů vytápění. Při výpadcích měření mohou některé starty chybět.", "Pevný běžný počet startů neexistuje. Při dostatku dat tato kontrola považuje průměrnou délku dokončených cyklů vytápění alespoň 10 minut za dostatečnou."], // health_cycling
   ["Odmrazení", "≥3 spárovaná, >15% doby chodu kompresoru při čitelném stavu kompresoru i odmrazení. Interní pravidlo, ne Daikin; chybí vlhkost a teplota celého výměníku."], // health_defrost
   ["24h průběh tlaku vody v uzavřeném hydraulickém okruhu (X10A, 5min minima).", "Průběh: >1,0 bar normální, ≤1,0 bar nízký, ≤0,5 bar kritický (diagnóza od 60 s souvisle). Přípustný plnicí a provozní tlak určuje přesný návod modelu a výška soustavy; samotný údaj neprokazuje únik ani závadu."], // health_pressure
-  ["Nejnižší průtok po 60 s souvislého chodu vnitřního čerpadla; samostatně: podle vzorků vážené statistiky rozdílu teplot vody, průtoku a povelu čerpadla po 600 s náběhu vytápění.", "Není jmenovitý průtok ani důkaz částečného zatížení. Platí pro společný vodní výměník tepla. Povel čerpadla není otáčkami ani dopravní výškou. Projektový filtr 600 s (mezery ≤15 s) neprokazuje ustálený stav; bez srovnání s cílem či hydraulické příčiny."], // health_flow
   ["Doba ON BUH/BSH", "ne energie ani důkaz zbytečného topení."], // health_heater
   ["Experimentální interní čítače Daikin (0–7) porovnávané v po sobě jdoucích měřeních, i v klidu nebo na přechodech stavu kompresoru. Daikin nedokumentuje prahy ani nulování; mezery a resety se vynechávají. Stabilita nevylučuje omezení a nárůst neprokazuje poruchu ani příčinu."], // health_retries
   ["RAM 24 h stabilní, poklesy mizí; trvalý pokles: možný únik; napájený kompatibilní restart: průběh RAM možný. Jinak jen datované kompatibilní 5 min z flash žurnálu po seřízení hodin. Rastr 5 min může skrýt krátké pauzy; otevřené/nové neuložené mohou chybět."], // 8

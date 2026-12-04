@@ -1,10 +1,9 @@
 # Checkup runtime integration
 
-`fixture.cpp` compiles the complete production `main/checkup.cpp` and three production stores
-(`main/stop_observation_store.cpp`, `main/hydronic_observation_store.cpp`,
-`main/heater_context_store.cpp`) with the real project headers, profile tables, Config accessor,
-SemGuard and IDF-free logic. Only SDK clock/reset/mutex ports and external config, history and
-poll services are deterministic adapters. Every case runs in a fresh process. The
+`fixture.cpp` compiles the complete production `main/checkup.cpp` and two production stores
+(`main/stop_observation_store.cpp`, `main/heater_context_store.cpp`) with the real project headers,
+profile tables, Config accessor, SemGuard and IDF-free logic. Only SDK clock/reset/mutex ports and
+external config, history and poll services are deterministic adapters. Every case runs in a fresh process. The
 warm-start mutex failure case sets the consent generation and seals a retained header before
 invoking production startup.
 
@@ -22,12 +21,11 @@ their preflight paths. Each control must substitute only its generated Checkup s
 planned bytes are checked before and after compilation. All bound input hashes are checked again
 after the runtime cases.
 
-The 85 baseline cases exercise independent heater clocks and unknown inputs, fault severity and
+The 73 baseline cases exercise independent heater clocks and unknown inputs, fault severity and
 missing sibling rows, exact read-time freshness, stale findings, poll epoch barriers,
 consent and source resets, producerless expiry of pending/completed hours, `modbus_dual_source`,
 `x10a_modbus_fault_trace_lifecycle`, `fault_and_modbus_cycling_restore_guards`,
-`modbus_flow_scale_gate`, `modbus_heating_lifecycle`, `defrost_start_lifecycle`, `hydronic_*`,
-`x10a_cycling_run_contexts*`,
+`modbus_flow_scale_gate`, `defrost_start_lifecycle`, `x10a_cycling_run_contexts*`,
 `working_figure_ct_unwired_restore`, and `defrost_start_context`. Dated synthetic records enter
 through public `checkup_flash_restore()`. Its host `flash` slug is not evidence of a physical flash read or reboot.
 
@@ -38,11 +36,10 @@ leave the new interval empty until a genuinely new sample arrives: its first end
 observed seconds, and the next endpoint adds ten. Repeated-generation cases establish the live
 admission epoch's independence, not durable-record safety for arbitrary generation reuse.
 
-The default run compiles 29 production mutations covering consent boundaries, ageing, stored-hour
+The default run compiles 23 production mutations covering consent boundaries, ageing, stored-hour
 selection, Stop forget guards, absent-mutex/failed-lock reports, Modbus flow-scale gating,
-Hydronic checks, defrost-start context, and heater-context controls.
-Each must compile and fail its specified oracle; compiler errors and unrelated failures do not
-count. Six unknown test-case names are also refused.
+defrost-start context, and heater-context controls. Each must compile and fail its specified oracle;
+compiler errors and unrelated failures do not count. Six unknown test-case names are also refused.
 
 Forget cases exercise the real Stop store and Checkup together before startup, with a pending window,
 and during producer/report lock acquisition. Subsequent source/consent changes cannot re-enable

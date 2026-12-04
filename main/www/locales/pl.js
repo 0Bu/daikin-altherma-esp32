@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -176,16 +176,6 @@ I18N.pl = localeValues([
   /* check.cycling */ "Starty sprężarki",
   /* check.defrost */ "Odszranianie",
   /* check.pressure */ "Ciśnienie wody",
-  /* check.flow */ "Min. przepływ",
-  /* check.flow.lowest */ "Najniższy przepływ podczas ogrzewania",
-  /* check.flow.runup */ "Pomiary są uwzględniane po co najmniej dziesięciu minutach ciągłego ogrzewania pomieszczeń.",
-  /* check.flow.assessment */ "Instrukcja montażu podaje minimalny przepływ dla każdego modelu i trybu pracy. Zbyt mały przepływ może wywołać błąd 7H.",
-  /* check.flow.explain */ "Przepływ pokazuje, ile litrów wody przepływa przez pompę ciepła w ciągu minuty.",
-  /* check.flow.show */ "Pokaż minimum na wykresie",
-  /* check.flow.readout */ (value) => `W tym przedziale co najmniej raz zmierzono ${value}. Ogrzewanie pomieszczeń trwało już od co najmniej dziesięciu minut.`,
-  /* check.flow.locations_missing */ "Nie zapisano czasu starszych pomiarów o tej wartości.",
-  /* check.flow.unavailable */ "Brakuje pomiarów potrzebnych do ustalenia najniższego przepływu podczas ogrzewania.",
-  /* check.flow.waiting */ "Oczekiwanie na okres ogrzewania spełniający warunki pomiaru.",
   /* check.heater */ "Grzałki",
   /* check.retries */ "Liczniki ochrony",
   /* check.status.ok */ "OK",
@@ -338,11 +328,6 @@ I18N.pl = localeValues([
   /* service.metric.sat_liq */ "Nas. − ciecz wewn. (R3T)",
   /* service.metric.suc_low_sat */ "Ssanie − nas. niskiego ciśn. (szac.)",
   /* service.metric.disch_high_sat */ "Tłoczenie − nas. wysokiego ciśn.",
-  /* check.hydronic.agree_labels */ "Tylko pompa R1T−R4T|Tylko pompa R2T−R1T|Stan zgodności|Ograniczenia zgodności",
-  /* check.hydronic.agree_reasons */ "Przepływ poniżej 5,0 l/min|Sprężarka pracuje|Grzałka aktywna lub niejasna|Zmiana zaworu 3-drożnego|Temperatury niestacjonarne",
-  /* check.hydronic.agree_limits */ "R2T niedostępny|Uwzględniono obieg CWU",
-  /* check.hydronic.agree_meta */ "okna|odczyty|Tylko zgodność pasywna; nie kalibracja; obce ciepło niewykluczone.",
-  /* service.metric.range */ (a, b, c, d) => `min. ${a} · średnia ${b} · maks. ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `śr. ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `min. ${a} · maks. ${b} ${u}`,
   /* service.metric.samples */ n => `Liczba przyjętych odczytów: ${n}`,
@@ -1282,7 +1267,6 @@ MODEL_DESCRIPTION_I18N.pl = modelDescriptionValues([
   ["Zlicza uruchomienia sprężarki i czasy zakończonych cykli, kreśli narastająco uruchomienia jako linię schodkową nad pracą sprężarki i wyróżnia serie krótkich cykli ogrzewania. Przy brakujących pomiarach część uruchomień może nie zostać zliczona.", "Nie ma stałej liczby uruchomień uznawanej za normalną. Przy wystarczających danych ta kontrola uznaje średni czas zakończonych cykli ogrzewania wynoszący co najmniej 10 minut za wystarczający."], // health_cycling
   ["Odszranianie", "≥3 powiązane, >15% czasu pracy sprężarki przy czytelnych stanach sprężarki i odszraniania. Reguła projektu, nie Daikin; brak wilgotności i temperatury całego wymiennika."], // health_defrost
   ["24-godzinny wykres ciśnienia wody w zamkniętym obiegu hydraulicznym (X10A, minima 5-minutowe).", "Orientacja na wykresie: >1,0 bar w normie, ≤1,0 bar niskie, ≤0,5 bar krytyczne (diagnoza od 60 s ciągle). Dopuszczalne ciśnienie napełniania i pracy określa instrukcja dokładnego modelu oraz wysokość instalacji; sam odczyt nie dowodzi wycieku ani usterki."], // health_pressure
-  ["Najniższy przepływ po 60 s ciągłej pracy pompy wewnętrznej; osobno: ważone próbkami statystyki różnicy temperatur wody, przepływu i wysterowania pompy po 600 s rozruchu grzania.", "Nie przepływ nominalny ani dowód pracy częściowej. Dotyczy wspólnego wymiennika wodnego. Wysterowanie pompy to nie obroty ani wysokość podnoszenia. Filtr projektu 600 s (luki ≤15 s) nie dowodzi stanu ustalonego, porównania z celem ani przyczyny hydraulicznej."], // health_flow
   ["Czas ON BUH/BSH", "nie energia ani dowód zbędnego grzania."], // health_heater
   ["Eksperymentalne wewnętrzne liczniki Daikin (0–7) porównywane w kolejnych odczytach, także w postoju i na granicach stanu sprężarki. Daikin nie dokumentuje progów ani resetów; luki i resety są pomijane. Stabilność nie wyklucza ograniczeń, a wzrost nie dowodzi usterki ani przyczyny."], // health_retries
   ["RAM 24 h: stabilna lub spadki z odbiciem; stały spadek, możliwy wyciek; zgodny restart z zasilaniem: możliwy wykres RAM. Inaczej tylko zgodne datowane 5 min dziennika flash po synchronizacji czasu. Co 5 min krótka przerwa może pozostać niewidoczna; otwarty/ostatnie niezapisane mogą zniknąć."], // 8

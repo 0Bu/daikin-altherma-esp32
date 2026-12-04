@@ -23,13 +23,10 @@ reset() {
        main/logic/observation_hourly.hpp main/logic/instrument.hpp main/logic/heartbeat.hpp main/logic/defrost_start.hpp \
        main/logic/fault_trace.hpp main/logic/fault_persist.hpp main/logic/cycling_run_context.hpp \
        main/logic/cycling_run_persist.hpp \
-       main/logic/hydronic_observation.hpp main/logic/hydronic_input.hpp \
-       main/logic/hydronic_hourly.hpp main/logic/hydronic_payload.hpp \
        main/logic/working_figure.hpp main/logic/gas_comparison.hpp \
-       main/logic/modbus_heating_flow.hpp main/logic/modbus_plan.hpp \
+       main/logic/modbus_plan.hpp \
        "$WORK/main/logic/"
     cp main/stop_observation_store.hpp main/stop_observation_store.cpp \
-       main/hydronic_observation_store.hpp main/hydronic_observation_store.cpp \
        main/history.cpp "$WORK/main/"
     cp main/logic/heater_context.hpp main/logic/heater_context_input.hpp \
        main/logic/heater_context_hourly.hpp main/logic/heater_context_cohort.hpp \
@@ -94,14 +91,14 @@ reset
 patch_file "$WORK/docs/DIAGNOSTICS.md" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
-a = s.index('<!-- user-docs: health_flow -->'); b = s.index('<!-- user-docs: health_heater -->', a)
+a = s.index('<!-- user-docs: health_heater -->'); b = s.index('<!-- user-docs: health_retries -->', a)
 block = s[a:b]
 old = '**Evidence and limits:**'
 if old not in block: sys.exit(1)
-new = '**What you can do:** Change the pump setting.\n\n' + old
+new = '**What you can do:** Turn off the backup heater.\n\n' + old
 open(p, 'w').write(s[:a] + block.replace(old, new, 1) + s[b:])
 PY
-run_case "recommendation in the guide is caught" 1 "U008 health_flow"
+run_case "recommendation in the guide is caught" 1 "U008 health_heater"
 
 echo "== 4. whole-plant reassurance from one bounded check =="
 reset
@@ -200,8 +197,8 @@ reset
 patch_file "$WORK/docs/DIAGNOSTIC_EVIDENCE.md" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
-a = s.index('### 6. Electric backup and booster heaters (`heater`)')
-b = s.index('### 7. Protection-limit counter changes', a)
+a = s.index('### 5. Electric backup and booster heaters (`heater`)')
+b = s.index('### 6. Protection-limit counter changes', a)
 block = s[a:b]
 if block.count('**Project boundary:**') != 1: sys.exit(1)
 open(p, 'w').write(s[:a] + block.replace('**Project boundary:**', '**Context:**', 1) + s[b:])

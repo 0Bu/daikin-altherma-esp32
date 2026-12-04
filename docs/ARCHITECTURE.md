@@ -41,7 +41,7 @@ tasks and transport.
 | Local accessory | `env3.cpp` | `env3.hpp`, `outdoor_evidence.hpp` |
 | MQTT publishing and retirement | `mqtt_ha.cpp`, `mqtt_retirement_store.cpp` | `ha_device.hpp`, `discovery.hpp`, `x10a_snapshot.hpp`, `mqtt_group.hpp` |
 | Plant checkup | `checkup.cpp` | `checkup.hpp`, `checkup_persist.hpp`, `fault_trace.hpp`, `fault_persist.hpp`, `cycling_persist.hpp`, `cycling_run_persist.hpp`, `instrument.hpp` |
-| Observation stores | `stop_observation_store.cpp`, `hydronic_observation_store.cpp`, `heater_context_store.cpp`, `limit_deficit_store.cpp` | `hydronic_hourly.hpp`, `hydronic_input.hpp`, `hydronic_observation.hpp`, `heater_context*.hpp`, `heater_independent_hour.hpp`, `heater_context_payload.hpp`, `limit_deficit*.hpp`, `json_output.hpp` |
+| Observation stores | `stop_observation_store.cpp`, `heater_context_store.cpp`, `limit_deficit_store.cpp` | `observation_hourly.hpp`, `stop_context_input.hpp`, `heater_context*.hpp`, `heater_independent_hour.hpp`, `heater_context_payload.hpp`, `limit_deficit*.hpp`, `json_output.hpp` |
 | History and duration evidence | `history.cpp`, `state_dwell.cpp` | `history.hpp`, `history_persist.hpp`, `state_dwell.hpp` |
 | HTTP and MCP | `http_server.cpp`, `http_common.cpp`, `http_status.cpp`, `http_config.cpp`, `http_ota.cpp`, `mcp_server.cpp` | `http_surface.hpp`, `http_request.hpp`, `mcp.hpp`, `redact.hpp` |
 | OTA and absolute download deadlines | `ota_update.cpp`, `http_deadline.cpp`, `http_client_diag.cpp` | `ota_manifest.hpp`, `ota_headroom.hpp`, `ota_quiesce.hpp`, `ota_transport.hpp`, `ota_upload.hpp`, `health_gate.hpp` |
@@ -225,11 +225,10 @@ Journal records carry a CRC and a commit word programmed last; torn slots are sk
 older neighbors. Erase sectors (`HISTORY_FLASH_ERASE_BYTES = 4096`) rotate over `history`, with
 power-of-two slot geometry (currently `256`-byte slots, 16 per sector, `HISTORY_JOURNAL_PAYLOAD_BYTES`
 = `192` bytes after the `64`-byte header) sized for at least 72 hours across active sources. The
-tank-cooling budget allows one checkpoint and one reset barrier per source per hour, Modbus heating
-flow (`MHF1`/`MHR1`) adds one 900-second slot, and defrost start (`DFS1`/`DFR1`) reserves one slot
-per hour; repeated resets can shorten physical retention. Writes permit one slot retry and two
-abandoned sectors per episode, then retry after 60 seconds; future journal cursors are reported and
-never rewound (waiting for clock catch-up).
+tank-cooling budget allows one checkpoint and one reset barrier per source per hour, and defrost
+start (`DFS1`/`DFR1`) reserves one slot per hour; repeated resets can shorten physical retention.
+Writes permit one slot retry and two abandoned sectors per episode, then retry after 60 seconds;
+future journal cursors are reported and never rewound (waiting for clock catch-up).
 
 Per-source semantic manifests name trend identity, locator, kind, converter and unit (excluding
 labels) so unchanged curves survive added/reordered rows; duplicate ids, damaged manifests or
@@ -295,18 +294,12 @@ which store `/status.health` renders.
   verification, with independent reset fences (`FLR1`/`FMB1`). Factory history forgetting latches
   boot-local suppression on both slots and erases `history`.
 
-### Observation stores (stop, hydronic HYDR v2, checkpoints, and heater context)
+### Observation stores (stop, checkpoints, and heater context)
 
 Hourly observations avoid another 24-hour RAM ring by keeping an open hour, a 4-entry append queue,
 a 47-entry restore index (`OBSERVATION_INDEX_CAP = 47`), and a completed sum rebuilt at restore,
 commit, replay and hour expiry without reading flash on report paths:
 
-- **Modbus heating flow minimum (`MHF1`/`MHR1`, [`modbus_heating_persist.hpp`](../main/logic/modbus_heating_persist.hpp))**:
-  120-byte `HistoryJournalSource::Checkup` checkpoints (`kModbusHeatingPages = 8`, `TryOlder` on
-  future-dated pages) persist 24-hour hourly minimums and 5-minute masks on a 900 s interval and
-  bounded shutdown offer for matching model, Modbus source and diagnostics generation; target,
-  profile, generation, `> 2 s` clock or coverage/suppression changes retire live state and queue
-  `MHR1`.
 - **X10A defrost last start (`DFS1`/`DFR1`, [`defrost_start_persist.hpp`](../main/logic/defrost_start_persist.hpp))**:
   28-byte `HistoryJournalSource::Checkup` checkpoints (`kDefrostStartPages = 4`, `TryOlder` on
   future-dated pages) persist the latest witnessed OFF-to-ON transition within 24 h
@@ -316,10 +309,6 @@ commit, replay and hour expiry without reading flash on report paths:
   (`HISTORY_JOURNAL_PAYLOAD_BYTES = 192` B) with an independent fingerprint and `s_flash_payload`
   (`ObservationHourlyPayload`). Finalized stop contexts revise their start hour; pending candidates
   never restore.
-- **Hydronic (`hydronic_observation_store.cpp`)**: Uses `HYDR` v2 (`HYDRONIC_METHOD = 2`,
-  `HYDRONIC_PAYLOAD_BYTES = 178`, `OBSERVATION_QUEUE_CAP = 4`, `OBSERVATION_INDEX_CAP = 47`) inside
-  the `Checkup` envelope with automatic fail-closed v1 migration, independent reset fences and
-  `HydronicMinimumWindows` UTC 5-minute location masks.
 - **Shared fence, clock & forget rules**: Sequence numbers are reserved per append attempt before I/O
   so uncertain writes never collide; reset fences order by sequence/scope independently of wall time
   (incomplete reset indices withhold restoration). A wall/monotonic offset drift `> 2 s` withdraws

@@ -3,7 +3,6 @@
 #include "sdk.hpp"
 #include "checkup.hpp"
 #include "heater_context_store.hpp"
-#include "hydronic_observation_store.hpp"
 #include "limit_deficit_store.hpp"
 #include "stop_observation_store.hpp"
 #include "logic/limit_deficit_hourly.hpp"
@@ -146,7 +145,6 @@ void diag_printf(const char*, ...) {
 void checkup_flash_appended(int64_t, DiagnosticsSource) { ++fixture::core_acks; }
 bool checkup_cycling_reset_pending(DiagnosticsSource) { return false; }
 bool checkup_fault_reset_pending(DiagnosticsSource) { return false; }
-bool checkup_modbus_heating_reset_pending() { return false; }
 bool checkup_defrost_start_reset_pending() { return false; }
 void stop_observation_flash_appended(int64_t, uint64_t, uint16_t,
                                      const logic::ObservationHourlyPayload&) {
@@ -154,10 +152,6 @@ void stop_observation_flash_appended(int64_t, uint64_t, uint16_t,
 }
 void stop_observation_flash_failed() {}
 void stop_observation_flash_service(StopObservationReader) {}
-void hydronic_observation_flash_appended(int64_t, uint64_t, uint16_t,
-                                         const logic::HydronicHourlyPayload&) {}
-void hydronic_observation_flash_failed() {}
-void hydronic_observation_flash_service(HydronicObservationReader) {}
 void limit_deficit_flash_service(LimitDeficitReader, size_t) {}
 bool limit_deficit_flash_next(LimitDeficitReader, uint64_t, LimitDeficitFlashPiece&, uint8_t*,
                               size_t) {
@@ -200,22 +194,14 @@ const FlashManifestCache* flash_manifest_find(const HistoryJournalHeader&) { ret
 bool flash_read_stop_observation(uint16_t, int64_t&, uint64_t&, ObservationHourlyPayload&) {
     return false;
 }
-HydronicReadResult flash_read_hydronic_observation(uint16_t, int64_t&, uint64_t&,
-                                                   HydronicHourlyPayload&) {
-    return HydronicReadResult::Invalid;
-}
-void flash_hydronic_appended(const FlashJournalRecord&, uint16_t) {}
 void flash_cycling_appended(uint16_t, uint64_t, bool) {}
 void flash_fault_appended(bool) {}
 void flash_dhw_appended(const HistoryJournalHeader&, bool) {}
-void flash_modbus_heating_appended(const HistoryJournalHeader&) {}
 void flash_defrost_start_appended(const HistoryJournalHeader&) {}
-bool flash_build_next_hydronic_observation(FlashJournalRecord&) { return false; }
 bool flash_build_next_cycling_runs(FlashJournalRecord&, TickType_t, bool) { return false; }
 bool flash_build_next_cycling(FlashJournalRecord&, TickType_t, bool, bool) { return false; }
 bool flash_build_next_fault(FlashJournalRecord&, TickType_t, bool, bool) { return false; }
 bool flash_build_next_dhw(FlashJournalRecord&, TickType_t, bool) { return false; }
-bool flash_build_next_modbus_heating(FlashJournalRecord&, TickType_t, bool) { return false; }
 bool flash_build_next_defrost_start(FlashJournalRecord&, TickType_t, bool) { return false; }
 void history_restore_cycling_flash(TickType_t) {}
 void history_restore_fault_flash(TickType_t) {}
@@ -224,7 +210,6 @@ bool flash_read_limit_deficit(uint16_t, logic::limit_deficit_hourly::View&) { re
 bool flash_build_next_limit_deficit(FlashJournalRecord&) { return false; }
 bool flash_is_limit_deficit_owned(const HistoryJournalHeader&) noexcept { return false; }
 void flash_limit_deficit_append_outcome(bool) {}
-void history_restore_modbus_heating_flash(TickType_t) {}
 void history_restore_defrost_start_flash(TickType_t) {}
 struct ProviderObservation {
     unsigned provider;

@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 09498c9ad24ee70cffa9873208340c170060f2908a4a397c5ab30774838af8a3 -->
+<!-- user-docs-contract: 8f5e37c08ef377305cf01b59daeb7818e768672099d26c354b7ce902428ad692 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -14,8 +14,7 @@ and hides the Diagnostics card. The Model card becomes the default when
 available. Existing data ages out as usual. Re-enabling resumes the same 24 h history and starts
 any new run or candidate after the pause.
 In **Modbus** mode, X10A-only checks (`defrost`, `pressure`, `retries`, and passive
-**Refrigerant (heating)**) are unavailable and omitted from the card, and **Min. flow rate** is
-likewise omitted when unavailable (e.g., on unverified Modbus flow scaling), while **Performance
+**Refrigerant (heating)**) are unavailable and omitted from the card, while **Performance
 factor** switches to the independent affirmatively confirmed HomeHub (`EKRHH`) Modbus window (or
 shows **Not supported** on `Altherma4`, `Probing`, or `Fallback` sweeps).
 
@@ -189,40 +188,6 @@ within the 24-hour window.
 
 **Evidence and limits:** [Lowest water pressure](DIAGNOSTIC_EVIDENCE.md#diagnosis-pressure)
 
-<!-- user-docs: health_flow -->
-### Lowest water flow
-
-**In plain language:** Open **Min. flow rate** in **Plant diagnostics · 24 h** for the 24-hour flow
-trend and the lowest reading recorded after at least ten minutes of continuous space heating. It uses
-X10A when an eligible minimum is available and otherwise uses a supported HomeHub Modbus result. The
-label names the source of the reported minimum.
-
-**Meaning:** Shading under the matching source's curve marks covered parts of recorded five-minute
-windows containing the minimum. Select a shaded area or the legend to see the window below the chart.
-Select the legend again to close the explanation. Reopening it shows the next window. The legend also
-reaches windows inside gaps when the source has a visible reading elsewhere on the chart.
-The summary below the chart can show the minimum even
-if older X10A records lack a time. Both X10A and compatible HomeHub Modbus minimum records can
-restore across a restart.
-
-With X10A active for Plant diagnostics, the row also shows water-temperature agreement
-during settled pump-only circulation. It reports 24-hour ranges, qualified duration, episode
-windows and reading counts for the difference between leaving water before the backup heater and
-return water (`R1T−R4T`), and between water after and before the heater (`R2T−R1T`) when both
-sensors are readable.
-The pump must run at `>= 5.0 l/min` for at least `600 s` with the compressor, defrost and heaters
-off and the 3-way valve unchanged. The readings of both sensors in a pair must drift by no more
-than `0.5 K` over `300 s`.
-
-**Important limit:** The required flow depends on the model and operating mode. Shading gives the
-time window of a reading, with no claim about how long the flow stayed there. The `600 s`
-settling, `300 s` / `0.5 K` drift, `5.0 l/min` flow, and `15 s` gap rules are project filters, not
-published Daikin tolerances; passive agreement does not calibrate sensors, exclude external heat
-sources or valve leakage, establish steady operation, or diagnose a bypass, restriction, or low
-flow.
-
-**Evidence and limits:** [Lowest water flow](DIAGNOSTIC_EVIDENCE.md#diagnosis-flow)
-
 <!-- user-docs: health_heater -->
 ### Electric backup and booster heaters
 
@@ -270,7 +235,7 @@ Enable **Plant diagnostics** (`X10A`) under **Settings → Firmware** and open *
 this expandable row (the row is X10A-only and hidden when the card displays **Modbus**). The
 observation itself collects ordinary read-only X10A traffic independently of that setting and works
 without a service mode. The row and its API object need a detected profile with evaluated signal
-coverage in the current boot. The observation sits outside `/status.health` and leaves the eight
+coverage in the current boot. The observation sits outside `/status.health` and leaves the six
 diagnosis rows and their counts unchanged.
 
 A window admits only fresh same-sweep values with a running space-heating compressor, non-DHW valve,
@@ -318,7 +283,7 @@ requires the exact model's service procedure and suitable instruments.
 ## Performance factor
 
 This expandable row is a rolling 24-hour energy observation inside the active diagnostics card,
-**not a ninth verdict in `/status.health`**; it stays independent of the eight diagnosis rows. It
+**not a seventh verdict in `/status.health`**; it stays independent of the six diagnosis rows. It
 requires Plant diagnostics opt-in and runs independently on either **X10A** or **HomeHub (EKRHH)
 Modbus** (keeping separate 24-hour windows per bus without mixing them).
 

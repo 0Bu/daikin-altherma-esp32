@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -171,16 +171,6 @@ I18N.es = localeValues([
   /* check.cycling */ "Arranques compresor",
   /* check.defrost */ "Desescarche",
   /* check.pressure */ "Presión de agua",
-  /* check.flow */ "Caudal mín.",
-  /* check.flow.lowest */ "Caudal más bajo en calefacción",
-  /* check.flow.runup */ "Las mediciones cuentan tras al menos diez minutos seguidos de calefacción.",
-  /* check.flow.assessment */ "La guía de instalación indica el caudal mínimo para cada modelo y modo de funcionamiento. Un caudal demasiado bajo puede provocar el error 7H.",
-  /* check.flow.explain */ "El caudal indica cuántos litros de agua pasan por la bomba de calor cada minuto.",
-  /* check.flow.show */ "Mostrar un mínimo en el gráfico",
-  /* check.flow.readout */ (value) => `En este tramo se midió ${value} al menos una vez. La calefacción llevaba en marcha al menos diez minutos.`,
-  /* check.flow.locations_missing */ "No se guardó la hora de las mediciones anteriores con este valor.",
-  /* check.flow.unavailable */ "Faltan las mediciones necesarias para calcular el caudal más bajo en calefacción.",
-  /* check.flow.waiting */ "A la espera de un período de calefacción que cumpla las condiciones.",
   /* check.heater */ "Resistencias",
   /* check.retries */ "Contadores protección",
   /* check.status.ok */ "OK",
@@ -333,11 +323,6 @@ I18N.es = localeValues([
   /* service.metric.sat_liq */ "Sat. − líquido interior (R3T)",
   /* service.metric.suc_low_sat */ "Aspiración − sat. baja presión (est.)",
   /* service.metric.disch_high_sat */ "Descarga − sat. alta presión",
-  /* check.hydronic.agree_labels */ "Solo bomba R1T−R4T|Solo bomba R2T−R1T|Estado de concordancia|Límites de concordancia",
-  /* check.hydronic.agree_reasons */ "Caudal menor de 5,0 l/min|Compresor en marcha|Calentador activo o ambiguo|Válvula de 3 vías cambiada|Temperaturas no estacionarias",
-  /* check.hydronic.agree_limits */ "R2T no disponible|Ruta ACS incluida",
-  /* check.hydronic.agree_meta */ "ventanas|lecturas|Solo concordancia pasiva; no es calibración; calor externo no excluido.",
-  /* service.metric.range */ (a, b, c, d) => `mín. ${a} · media ${b} · máx. ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `med. ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `mín. ${a} · máx. ${b} ${u}`,
   /* service.metric.samples */ n => `${n} ${n === 1 ? "lectura admitida" : "lecturas admitidas"}`,
@@ -1290,7 +1275,6 @@ MODEL_DESCRIPTION_I18N.es = modelDescriptionValues([
   ["Cuenta los arranques del compresor y la duración de los ciclos terminados, traza los arranques acumulados en línea escalonada sobre la actividad del compresor y destaca agrupaciones de ciclos cortos de calefacción. Si faltan mediciones, algunos arranques pueden quedar sin contar.", "No hay un número fijo de arranques normal. Con datos suficientes, esta comprobación considera adecuada una duración media de al menos 10 minutos en los ciclos de calefacción terminados."], // health_cycling
   ["Desescarche", "≥3 asociados, >15% del tiempo de marcha del compresor con estados de compresor y desescarche legibles. Regla interna, no Daikin; faltan humedad y temperatura de toda la batería."], // health_defrost
   ["Presión de agua (24 h) en el circuito hidráulico cerrado (X10A, mínimos de 5 min).", "Guía de la curva: >1,0 bar normal, ≤1,0 bar baja, ≤0,5 bar crítica (diagnóstico desde 60 s continuos). La presión de llenado y trabajo admisible depende del manual exacto del equipo y la altura del sistema; la lectura por sí sola no prueba fugas ni avería."], // health_pressure
-  ["Caudal mínimo tras 60 s de marcha continua de la bomba interna; aparte: estadísticas ponderadas por muestra de salto térmico del agua, caudal y orden de bomba tras 600 s de arranque en calefacción.", "No es caudal nominal ni prueba de carga parcial. Cubre el intercambiador de agua común. La orden de bomba no mide velocidad ni altura disponible. Filtro del proyecto de 600 s (huecos ≤15 s), sin probar régimen estable, objetivo ni causa hidráulica."], // health_flow
   ["Tiempo ON de BUH/BSH", "no energía ni prueba de calor innecesario."], // health_heater
   ["Contadores internos experimentales de Daikin (0–7) comparados entre lecturas consecutivas, incluso parado o en cambios del compresor. Daikin no documenta umbrales ni reinicios; huecos y reinicios se omiten. Estabilidad no excluye limitación ni un aumento prueba avería o causa."], // health_retries
   ["RAM 24 h: estable o bajadas recuperadas; caída continua, posible fuga. Reinicio compatible alimentado: curva RAM posible; si no, solo 5 min fechados compatibles del registro flash tras ajustar hora; pasos de 5 min pueden ocultar pausas breves; abierto/últimos sin guardar pueden faltar."], // free_heap

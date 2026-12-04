@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -171,16 +171,6 @@ I18N.fr = localeValues([
   /* check.cycling */ "Démarrages compresseur",
   /* check.defrost */ "Dégivrage",
   /* check.pressure */ "Pression d’eau",
-  /* check.flow */ "Débit min.",
-  /* check.flow.lowest */ "Débit le plus bas en chauffage",
-  /* check.flow.runup */ "Les mesures sont prises en compte après au moins dix minutes de chauffage des pièces sans interruption.",
-  /* check.flow.assessment */ "La notice d’installation indique le débit minimal pour chaque modèle et mode de fonctionnement. Un débit trop faible peut déclencher l’erreur 7H.",
-  /* check.flow.explain */ "Le débit indique combien de litres d’eau traversent la pompe à chaleur chaque minute.",
-  /* check.flow.show */ "Afficher un minimum sur le graphique",
-  /* check.flow.readout */ (value) => `Dans cet intervalle, au moins une mesure a donné ${value}. Le chauffage des pièces fonctionnait déjà depuis au moins dix minutes.`,
-  /* check.flow.locations_missing */ "L’heure des anciennes mesures à cette valeur n’a pas été enregistrée.",
-  /* check.flow.unavailable */ "Les mesures nécessaires pour déterminer le débit le plus bas en chauffage sont indisponibles.",
-  /* check.flow.waiting */ "En attente d’une période de chauffage qui remplit les conditions de mesure.",
   /* check.heater */ "Résistances",
   /* check.retries */ "Compteurs de protection",
   /* check.status.ok */ "OK",
@@ -333,11 +323,6 @@ I18N.fr = localeValues([
   /* service.metric.sat_liq */ "Sat. − liquide intérieur (R3T)",
   /* service.metric.suc_low_sat */ "Aspiration − sat. basse pression (est.)",
   /* service.metric.disch_high_sat */ "Refoulement − sat. haute pression",
-  /* check.hydronic.agree_labels */ "Pompe seule R1T−R4T|Pompe seule R2T−R1T|État de concordance|Limites de concordance",
-  /* check.hydronic.agree_reasons */ "Débit sous 5,0 l/min|Compresseur en marche|Appoint actif ou ambigu|Vanne 3 voies changée|Températures non stationnaires",
-  /* check.hydronic.agree_limits */ "R2T indisponible|Voie ECS incluse",
-  /* check.hydronic.agree_meta */ "fenêtres|mesures|Concordance passive uniquement ; pas d'étalonnage ; chaleur externe non exclue.",
-  /* service.metric.range */ (a, b, c, d) => `min. ${a} · moyenne ${b} · max. ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `moy. ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `min. ${a} · max. ${b} ${u}`,
   /* service.metric.samples */ n => `${n} ${n === 1 ? "mesure retenue" : "mesures retenues"}`,
@@ -1274,7 +1259,6 @@ MODEL_DESCRIPTION_I18N.fr = modelDescriptionValues([
   ["Compte les démarrages du compresseur et la durée des cycles terminés, trace les démarrages cumulés en courbe en escalier au-dessus de l’activité du compresseur et signale les salves de cycles courts de chauffage. Des mesures manquantes peuvent laisser certains démarrages non comptés.", "Il n’existe pas de nombre normal fixe de démarrages. Avec suffisamment de données, ce contrôle considère qu’une durée moyenne d’au moins 10 minutes est suffisante pour les cycles de chauffage terminés."], // health_cycling
   ["Dégivrage ", "≥3 associés, >15% du temps de marche du compresseur si états compresseur et dégivrage lisibles. Règle interne, pas Daikin; humidité et température de toute la batterie absentes."], // health_defrost
   ["Courbe 24 h de la pression d’eau du circuit hydraulique fermé (X10A, minimums sur 5 min).", "Repères sur la courbe : >1,0 bar normale, ≤1,0 bar basse, ≤0,5 bar critique (diagnostic dès 60 s continues). La pression de remplissage et de service admissible dépend du manuel exact de l’appareil et de la hauteur du réseau ; la mesure seule ne prouve ni fuite ni panne."], // health_pressure
-  ["Débit minimal après 60 s de marche continue de la pompe interne ; séparément : statistiques pondérées par échantillon d’écart thermique de l’eau, débit et commande de pompe après 600 s de mise en chauffe.", "Ni débit nominal ni preuve de charge partielle. Couvre l’échangeur à eau commun. La commande de pompe ne mesure ni vitesse ni hauteur manométrique. Filtre projet de 600 s (lacunes ≤15 s), sans prouver régime établi, comparaison cible ni cause hydraulique."], // health_flow
   ["Temps ON de BUH/BSH ", "pas énergie ni preuve de chaleur inutile."], // health_heater
   ["Compteurs internes Daikin expérimentaux (0–7) comparés entre lectures consécutives, même à l’arrêt ou aux transitions du compresseur. Daikin ne documente ni seuils ni remises à zéro ; lacunes et réinitialisations sont ignorées. La stabilité n’exclut pas une limitation et une hausse ne prouve ni défaut ni cause."], // health_retries
   ["RAM 24 h stable, creux résorbés; baisse durable: fuite possible. Redémarrage compatible alimenté: courbe RAM possible. Sinon, journal flash requis: 5 min datées compatibles après synchro. Le pas de 5 min peut cacher un bref arrêt. Ouvert/récents non sauvés peuvent manquer."], // free_heap

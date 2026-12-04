@@ -137,10 +137,8 @@ The same runner also executes complete production units through SDK/service adap
 | `python3 test/poll_runtime/run.py` | Complete polling/converter units: OOM/RAII, detection corroboration and generation, saturation freshness, late probe ownership including ticket wrap, and successful raw-capture budget. Named compiling source mutations bind each invariant; UART, clocks and RTOS are adapters. [Limits](poll_runtime/README.md). |
 | `python3 test/checkup_runtime/run.py` | Complete diagnosis adapter: independent heater clocks, fault completeness, source freshness, consent/source/circulation barriers and producerless expiry. Compiling consent mutants reject a lost or late epoch; clocks, SDK and service ports are modeled, not physical flash or scheduling. [Limits](checkup_runtime/README.md). |
 | `python3 test/stop_observation_runtime/run.py` | Complete independent Stop Store (`stop_observation_store.cpp`) and extracted History record geometry/reader: late replay, readable RPS endpoints, CRC/torn slots, fences, queue loss, 80-byte bucket / 160-byte payload compatibility and early forget controls. [Limits](stop_observation_runtime/README.md). |
-| `python3 test/hydronic_observation_runtime/run.py --sanitizer undefined` | Complete independent Hydronic Store (`hydronic_observation_store.cpp`) and hourly codec: 600 s run-up durations, hourly seams, archive overlap, clock rollback, saturation and early forget with compiling negative controls. [Limits](hydronic_observation_runtime/README.md). |
 | `python3 test/heater_context_runtime/run.py --sanitizer undefined` | Complete independent heater owner: per-heater hours, revisions, bounded proof/replay, lifecycle and clock barriers, immutable receipts and contended callbacks. Source-bound host flash and mutex adapters do not establish target scheduling or physical restoration. [Limits](heater_context_runtime/README.md). |
 | `python3 test/history_journal_runtime/run.py` | Complete History owner and actual Stop store: append and reset failures, retries and fresh-process recovery of Stop corrections and Cycling checkpoints. SDK/flash ports are modeled. [Fixture and limits](history_journal_runtime/README.md). |
-| `python3 test/hydronic_history_runtime/run.py --sanitizer undefined` | Complete History owner with both Stop and Hydronic stores: mixed scans, independent sequence/cursor isolation, shutdown drain and verified-readback retries. [Limits](hydronic_history_runtime/README.md). |
 | `python3 test/heater_journal_runtime/run.py --sanitizer undefined` | The same owner with actual History bodies: source exclusion, sequence pinning, sector preparation, physical CRC/readback, selective rotation and best-effort shutdown. The 4 MiB host flash model is separate from real-device reboot and power-loss acceptance. [Limits](heater_journal_runtime/README.md). |
 | `python3 test/startup_runtime/run.py` | Complete LED/button units and the production stack sampler: startup/loop failures, null and byte semantics, independent owner slots, boot minima across recreation, the released-at-boot gate and factory-reset completion, seed and incomplete paths; GPIO/RMT and scheduling are adapters. |
 | `python3 test/mqtt_retirement_store/run.py` | Complete retirement NVS adapter: fixed wire/CRC record, bounded reload, unchanged output on failure, checked saves and write-through commit failures, factory-reset forget and saves refused behind the reset latch. Synthetic NVS does not prove real reboot or power-loss restoration. |
@@ -158,11 +156,10 @@ build. The first executes the real HTTP parser adapter's object/depth/size/trail
 its root-type mutation. The second executes complete MQTT source consumers and task recovery,
 including accepted subscription cleanup ownership, rejected retirement, shared owners and SDK
 callback sampling with semantic removal controls. HTTP routes, broker/TLS, RTOS and physical inputs remain outside these host adapters. Each runner
-binds compile inputs and uses its own temporary directory. Twelve `test/*/run.py` runners
+binds compile inputs and uses its own temporary directory. Ten `test/*/run.py` runners
 (`checkup_runtime`, `detect_runtime`, `heater_context_runtime`, `heater_journal_runtime`,
-`history_journal_runtime`, `http_config_runtime`, `hydronic_history_runtime`,
-`hydronic_observation_runtime`, `poll_runtime`, `query_http_runtime`, `startup_runtime` and
-`stop_observation_runtime`) support `--sanitizer undefined`, while `mqtt_runtime` and
+`history_journal_runtime`, `http_config_runtime`, `poll_runtime`, `query_http_runtime`,
+`startup_runtime` and `stop_observation_runtime`) support `--sanitizer undefined`, while `mqtt_runtime` and
 `mqtt_retirement_store` use `--ubsan`.
 
 The same build also runs `python3 test/query_http_runtime/run.py` with resolved cJSON. It invokes

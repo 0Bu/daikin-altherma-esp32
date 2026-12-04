@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -171,16 +171,6 @@ I18N.sv = localeValues([
   /* check.cycling */ "Kompressorstarter",
   /* check.defrost */ "Avfrostning",
   /* check.pressure */ "Vattentryck",
-  /* check.flow */ "Lägsta vattenflöde",
-  /* check.flow.lowest */ "Lägsta flöde vid uppvärmning",
-  /* check.flow.runup */ "Mätvärden räknas efter minst tio minuters oavbruten rumsuppvärmning.",
-  /* check.flow.assessment */ "Installationshandboken anger minsta flöde för varje modell och driftläge. För lågt flöde kan utlösa fel 7H.",
-  /* check.flow.explain */ "Flödet visar hur många liter vatten som passerar genom värmepumpen varje minut.",
-  /* check.flow.show */ "Visa ett lägsta värde i grafen",
-  /* check.flow.readout */ (value) => `Under det här tidsavsnittet uppmättes ${value} minst en gång. Rumsuppvärmningen hade då pågått i minst tio minuter.`,
-  /* check.flow.locations_missing */ "Tidpunkten för äldre mätningar med det här värdet sparades inte.",
-  /* check.flow.unavailable */ "De mätvärden som behövs för att fastställa det lägsta flödet vid uppvärmning saknas.",
-  /* check.flow.waiting */ "Väntar på en uppvärmningsperiod som uppfyller mätvillkoren.",
   /* check.heater */ "Elpatroner",
   /* check.retries */ "Skyddsräknare",
   /* check.status.ok */ "OK",
@@ -333,11 +323,6 @@ I18N.sv = localeValues([
   /* service.metric.sat_liq */ "Mättn. − vätska inne (R3T)",
   /* service.metric.suc_low_sat */ "Sug − lågtrycksmättn. (uppsk.)",
   /* service.metric.disch_high_sat */ "Hetgas − högtrycksmättn.",
-  /* check.hydronic.agree_labels */ "Endast pump R1T−R4T|Endast pump R2T−R1T|Överensstämmelse|Begränsningar",
-  /* check.hydronic.agree_reasons */ "Flöde under 5,0 l/min|Kompressor igång|Värmare aktiv eller oklar|3-vägsventil ändrad|Temperaturer ej stabila",
-  /* check.hydronic.agree_limits */ "R2T ej tillgänglig|VV-väg inkluderad",
-  /* check.hydronic.agree_meta */ "fönster|mätvärden|Endast passiv jämförelse; ej kalibrering; extern värme ej utesluten.",
-  /* service.metric.range */ (a, b, c, d) => `min. ${a} · medel ${b} · max. ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `medel ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `min. ${a} · max. ${b} ${u}`,
   /* service.metric.samples */ n => `${n} ${n === 1 ? "inkluderad avläsning" : "inkluderade avläsningar"}`,
@@ -1289,7 +1274,6 @@ MODEL_DESCRIPTION_I18N.sv = modelDescriptionValues([
   ["Räknar kompressorstarter och längden på avslutade körningar, ritar ackumulerade starter som en trappkurva över kompressordriften och lyfter fram grupper av korta värmekörningar. Vid luckor i mätningarna kan vissa starter saknas i räkningen.", "Det finns inget fast normalt antal starter. Med tillräckliga data bedömer den här kontrollen avslutade värmekörningar på minst 10 minuter i genomsnitt som tillräckligt långa."], // health_cycling
   ["Avfrostning", "≥3 parade, >15% av kompressorns drifttid där både kompressor- och avfrostningsstatus kan läsas. Intern regel, inte Daikin; fuktighet och hela värmeväxlarens temperatur saknas."], // health_defrost
   ["24-timmars vattentryckskurva i sluten hydraulkrets (X10A, 5-minutersminima).", "Kurvhänvisning: >1,0 bar normalt, ≤1,0 bar lågt, ≤0,5 bar kritiskt (diagnos vid ≥60 s i följd). Tillåtet påfyllnings- och drifttryck beror på exakt modellmanual och anläggningshöjd; värdet ensamt bevisar varken läckage eller fel."], // health_pressure
-  ["Lägsta flöde efter 60 s kontinuerlig drift av intern pump; separat: stickprovsviktad statistik för vattentemperaturskillnad, flöde och pumpkommando efter 600 s uppvärmningsstart.", "Inte nominellt flöde eller bevis på dellast. Avser den gemensamma vattenvärmeväxlaren. Pumpkommando mäter inte varvtal eller lyfthöjd. 600 s projektfilter (luckor ≤15 s) visar inte stabil drift; ingen måljämförelse eller hydraulisk orsak."], // health_flow
   ["BUH/BSH ON-tid", "inte energi eller bevis på onödig värme."], // health_heater
   ["Experimentella interna Daikin-skyddsräknare (0–7) jämförda mellan på varandra följande mätningar, även vid stopp och kompressorväxlingar. Daikin dokumenterar inte trösklar eller återställningar; luckor och återställningar utesluts. Stabila räknare utesluter inte begränsning och en ökning bevisar varken fel eller orsak."], // health_retries
   ["RAM 24 h: stabilt eller återhämtade fall; varaktigt fall, möjlig läcka; kompatibel omstart med ström kan behålla RAM-kurvan. Annars bara daterade kompatibla 5 min från flashjournal efter tidssynk; steg på 5 min kan dölja korta stopp; öppna/senaste osparade kan saknas."], // free_heap

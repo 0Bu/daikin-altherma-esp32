@@ -27,12 +27,9 @@
 #include "logic/fault_persist.hpp"
 #include "logic/fault_trace.hpp"
 #include "logic/heater_context_input.hpp"
-#include "logic/hydronic_input.hpp"
 #include "logic/limit_deficit_input.hpp"
 #include "logic/stop_context_input.hpp"
 #include "logic/working_figure.hpp"
-#include "hydronic_observation_store.hpp"
-#include "logic/modbus_heating_flow.hpp"
 #include "stop_observation_store.hpp"
 
 #include <cstddef>
@@ -46,15 +43,6 @@ namespace daik {
 using CheckupFlashRecord = logic::CheckupJournalRecord;
 
 enum class CheckupFlashRestoreResult : uint8_t { Deferred, Ignored, Restored, TryOlder };
-
-bool checkup_modbus_heating_checkpoint(logic::ModbusHeatingFlowPage& page, uint32_t& token,
-                                       TickType_t wait_ticks, bool periodic_due, bool shutdown);
-bool checkup_modbus_heating_reset_pending();
-void checkup_modbus_heating_checkpoint_appended(uint32_t reset_token);
-bool checkup_modbus_heating_restore_ready();
-CheckupFlashRestoreResult checkup_modbus_heating_restore(const logic::ModbusHeatingFlowPage& page,
-                                                         TickType_t wait_ticks);
-void                      checkup_modbus_heating_forget();
 
 bool checkup_defrost_start_checkpoint(logic::DefrostStartPage& page, uint32_t& token,
                                       TickType_t wait_ticks, bool force_due);
@@ -124,9 +112,6 @@ uint32_t checkup_consent_epoch();
 // `profile_confirmed` refers to the supplied capability metadata. Temporary allocation/TLS gaps
 // pass false to retain the current profile, while an unresolved profile explicitly supplies empty
 // metadata. Neither an empty sample nor that flag establishes a successful bus observation.
-// `sweep_started_us` is captured before the actual poll begins. Only the independent hydronic
-// population uses it to refuse inputs older than its 15 s allowance; unavailable timing (-1)
-// cannot qualify that population. Only the poll owner's completed fresh sweep sets
 // `completed_sweep`; UART/TLS/OOM/auto gaps pause the independent heater context without changing
 // core observations.
 void checkup_record(const CachedValue* v, size_t n, bool rps_known, bool rps_running,
@@ -138,10 +123,7 @@ void checkup_record(const CachedValue* v, size_t n, bool rps_known, bool rps_run
 void checkup_record_modbus(const CachedValue* v, size_t n, ModbusProfile profile,
                            uint32_t source_generation, uint32_t consent_epoch,
                            bool               source_confirmed = true,
-                           ModbusProfileBasis basis            = ModbusProfileBasis::Affirmative,
-                           int64_t sweep_started_us = -1, uint32_t link_generation = 0);
-void checkup_modbus_heating_break(uint32_t source_generation, uint32_t consent_epoch);
-logic::ModbusHeatingFlowReport checkup_modbus_heating_report();
+                           ModbusProfileBasis basis            = ModbusProfileBasis::Affirmative);
 
 // Judge the previous boot's handoff integrity and retire completed RAM hours. app_main calls ONCE,
 // before any producer task exists, which is what makes the decision single-threaded and lock-free.
@@ -161,7 +143,6 @@ struct CheckupProfileLayout {
     logic::StopContextInputPlan         stop;
     logic::heater_context_input::Layout heater;
     logic::limit_deficit_input::Layout  limit_deficit;
-    logic::HydronicInputPlan            hydronic;
     logic::CheckupLocator               rwt_locator{};
     logic::EnergyCoverage               energy_cov{};
     bool                                defrost_air = false;
@@ -204,7 +185,7 @@ logic::WorkingFigureReport
 checkup_working_figure_status(const Config& c, DiagnosticsSource source = DiagnosticsSource::X10a);
 
 // Compact completed-run evidence for MQTT. Shares the evaluator's pure projection, without
-// constructing the full eight-check report on the MQTT task's stack. No allocation under its lock.
+// constructing the full six-check report on the MQTT task's stack. No allocation under its lock.
 logic::CheckupCyclingEvidence
 checkup_cycling_evidence(DiagnosticsSource source = DiagnosticsSource::X10a);
 
@@ -221,32 +202,6 @@ CheckupStopContextReport checkup_stop_context_report();
 // sampled before that current-time observation. No HP/cache lock is acquired here.
 void checkup_heater_context_expire();
 void checkup_limit_deficit_expire();
-
-struct CheckupHydronicReport {
-    struct SecondarySupply {
-        int64_t               sum_milli   = 0;
-        uint64_t              duration_us = 0;
-        uint32_t              samples     = 0;
-        logic::CheckupLocator source{};
-    };
-    HydronicObservationReport observation;
-    SecondarySupply           secondary;
-    logic::HydronicReason     reason            = logic::HydronicReason::NoSource;
-    logic::AgreementReason    agree_reason      = logic::AgreementReason::NoSource;
-    uint32_t                  source_generation = 0, schema_fp = 0;
-    uint32_t                  settling_remaining_s       = 0;
-    uint32_t                  agree_settling_remaining_s = 0;
-    uint8_t                   limitations                = 0;
-    uint8_t                   agree_limitations          = 0;
-    bool                      current                    = false;
-    bool                      r1_r4_supported            = false;
-    bool                      r2_r1_supported            = false;
-};
-
-// Current qualification and dated populations have independent clocks. Neither changes the
-// existing flow minimum or the eight-check verdict. History calls expiry before its flash lock.
-CheckupHydronicReport checkup_hydronic_report();
-void                  checkup_hydronic_expire(int64_t now_us);
 
 // Check whether the emitted timeline frame has any live or restored X10A run context.
 bool checkup_has_cycling_run_contexts(DiagnosticsSource source, uint32_t boot_s,

@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -171,16 +171,6 @@ I18N.nb = localeValues([
   /* check.cycling */ "Kompressorstarter",
   /* check.defrost */ "Avriming",
   /* check.pressure */ "Vanntrykk",
-  /* check.flow */ "Laveste vannmengde",
-  /* check.flow.lowest */ "Laveste vannmengde under oppvarming",
-  /* check.flow.runup */ "Målingene teller etter minst ti minutter med sammenhengende romoppvarming.",
-  /* check.flow.assessment */ "I installasjonsveiledningen finner du den minste vannmengden for din modell og driftsmodus. For liten vannmengde kan utløse feil 7H.",
-  /* check.flow.explain */ "Vannmengden viser hvor mange liter vann som passerer gjennom varmepumpen hvert minutt.",
-  /* check.flow.show */ "Vis et lavpunkt i grafen",
-  /* check.flow.readout */ (value) => `I dette tidsrommet ble ${value} målt minst én gang. Romoppvarmingen hadde da vært i gang i minst ti minutter.`,
-  /* check.flow.locations_missing */ "Tidspunktet for eldre målinger med denne verdien ble ikke lagret.",
-  /* check.flow.unavailable */ "Målingene som trengs for å finne den laveste vannmengden under oppvarming, mangler.",
-  /* check.flow.waiting */ "Venter på en oppvarmingsperiode som oppfyller målekravene.",
   /* check.heater */ "Elkolber",
   /* check.retries */ "Beskyttelsestellere",
   /* check.status.ok */ "OK",
@@ -333,11 +323,6 @@ I18N.nb = localeValues([
   /* service.metric.sat_liq */ "Metn. − væske inne (R3T)",
   /* service.metric.suc_low_sat */ "Sug − lavtrykk-metn. (est.)",
   /* service.metric.disch_high_sat */ "Utløp − høytrykk-metn.",
-  /* check.hydronic.agree_labels */ "Kun pumpe R1T−R4T|Kun pumpe R2T−R1T|Samsvarstatus|Samsvarsbegrensning",
-  /* check.hydronic.agree_reasons */ "Strømning under 5,0 l/min|Kompressor i gang|Varmer aktiv eller uklar|3-veisventil endret|Temperaturer ikke stasjonære",
-  /* check.hydronic.agree_limits */ "R2T utilgjengelig|Varmtvannsrute inkludert",
-  /* check.hydronic.agree_meta */ "vinduer|målinger|Kun passivt samsvar; ikke kalibrering; ekstern varme ikke utelukket.",
-  /* service.metric.range */ (a, b, c, d) => `min. ${a} · snitt ${b} · maks. ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `snitt ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `min. ${a} · maks. ${b} ${u}`,
   /* service.metric.samples */ n => `${n} ${n === 1 ? "inkludert måling" : "inkluderte målinger"}`,
@@ -1289,7 +1274,6 @@ MODEL_DESCRIPTION_I18N.nb = modelDescriptionValues([
   ["Teller kompressorstarter og varigheten på fullførte kjøringer, tegner akkumulerte starter som trappelinje over kompressordriften og fremhever grupper av korte varmekjøringer. Ved hull i målingene kan enkelte starter mangle i tellingen.", "Det finnes ikke et fast normalt antall starter. Med nok data regner denne kontrollen fullførte varmekjøringer med et snitt på minst 10 minutter som lange nok."], // health_cycling
   ["Avriming", "≥3 parede, >15% av kompressorens driftstid der både kompressor- og avrimingsstatus er lesbar. Intern regel, ikke Daikin; fuktighet og hele varmevekslerens temperatur mangler."], // health_defrost
   ["24-timers vanntrykkurve i lukket hydraulikkrets (X10A, 5-minutters minimumsverdier).", "Kurveveiledning: >1,0 bar normalt, ≤1,0 bar lavt, ≤0,5 bar kritisk (diagnose ved ≥60 s kontinuerlig). Tillatt fylle- og driftstrykk avhenger av nøyaktig modellmanual og anleggshøyde; verdien alene beviser verken lekkasje eller feil."], // health_pressure
-  ["Laveste strømning etter 60 s kontinuerlig drift av intern pumpe; separat: prøvevektet statistikk for temperaturdifferanse vann, strømning og pumpekommando etter 600 s oppvarmingsinnkjøring.", "Ikke nominell strømning eller bevis på dellast. Gjelder felles vannside-varmeveksler. Pumpekommando måler ikke turtall eller løftehøyde. 600 s prosjektfilter (hull ≤15 s) beviser ikke stabil drift; ingen målsammenligning eller hydraulisk årsak."], // health_flow
   ["BUH/BSH ON-tid", "ikke energi eller bevis på unødig varme."], // health_heater
   ["Eksperimentelle interne Daikin-vernetellere (0–7) sammenlignet mellom etterfølgende målinger, også ved stans og kompressoroverganger. Daikin dokumenterer ikke grenser eller nullstilling; hull og nullstillinger utelates. Stabile tellere utelukker ikke begrensning, og en økning beviser verken feil eller årsak."], // health_retries
   ["RAM 24 h: stabil, fall snur; varig fall: mulig lekkasje; kompatibel omstart med strøm: RAM-kurve mulig; ellers kun daterte kompatible 5 min fra flashjournal etter tidssynk. 5 min oppløsning kan skjule korte stopp; åpne/siste ulagrede kan mangle."], // free_heap

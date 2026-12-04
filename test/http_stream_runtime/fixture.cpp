@@ -92,9 +92,6 @@ inline daik::logic::HeaterContextPayloadFields                        heater_las
 inline unsigned heater_snapshot_calls = 0, heater_expire_calls = 0;
 inline bool     heater_expire_retires = false, heater_snapshot_before_expire = false;
 inline bool     heater_snapshot_mutates = false, heater_snapshot_throws = false;
-inline daik::CheckupHydronicReport            hydronic_report{};
-inline daik::logic::ModbusHeatingFlowReport   modbus_heating_report{};
-inline int                                    flow_min_tenths = -1;
 inline daik::logic::DefrostStartReport        defrost_start{};
 inline daik::logic::CheckupOutdoorReport      defrost_outdoor{};
 inline daik::logic::CheckupCyclingHours       cycling_hours{};
@@ -108,7 +105,6 @@ inline bool                                   fault_trace_present = false;
 inline daik::logic::CheckupRestore      checkup_persist     = daik::logic::CheckupRestore::NoRecord;
 inline bool                             reset_after_checkup = false;
 inline unsigned                         stop_report_calls   = 0;
-inline unsigned                         hydronic_report_calls      = 0;
 inline bool                             checkup_x10a_has_data      = false;
 inline bool                             checkup_modbus_has_data    = false;
 inline daik::DiagnosticsSource          last_checkup_report_source = daik::DiagnosticsSource::X10a;
@@ -159,9 +155,6 @@ void reset() {
     heater_snapshot_calls = heater_expire_calls = 0;
     heater_expire_retires = heater_snapshot_before_expire = false;
     heater_snapshot_mutates = heater_snapshot_throws = false;
-    hydronic_report                                  = {};
-    modbus_heating_report                            = {};
-    flow_min_tenths                                  = -1;
     defrost_start                                    = {};
     defrost_outdoor                                  = {};
     cycling_hours                                    = {};
@@ -177,7 +170,6 @@ void reset() {
     checkup_persist            = daik::logic::CheckupRestore::NoRecord;
     reset_after_checkup        = false;
     stop_report_calls          = 0;
-    hydronic_report_calls      = 0;
     refrigerant_report         = {};
     refrigerant_report_calls   = 0;
     checkup_x10a_has_data      = false;
@@ -638,9 +630,6 @@ logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours,
             report.source_fresh = true;
             report.source_age_s = 1;
         }
-        if (fixture::flow_min_tenths >= 0)
-            report.checks[static_cast<size_t>(logic::CheckupCheck::Flow)].a =
-                fixture::flow_min_tenths;
         if (fixture::heater_legacy_active)
             report.checks[static_cast<size_t>(logic::CheckupCheck::Heater)] =
                 fixture::heater_legacy;
@@ -658,13 +647,6 @@ logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours,
 logic::WorkingFigureReport checkup_working_figure_status(const Config&, DiagnosticsSource source) {
     return source == DiagnosticsSource::Modbus ? fixture::working_figure_modbus
                                                : fixture::working_figure_x10a;
-}
-CheckupHydronicReport checkup_hydronic_report() {
-    ++fixture::hydronic_report_calls;
-    return fixture::hydronic_report;
-}
-logic::ModbusHeatingFlowReport checkup_modbus_heating_report() {
-    return fixture::modbus_heating_report;
 }
 CheckupFaultStatus checkup_fault_latest_status(DiagnosticsSource, bool source_fresh) {
     if (fixture::fault_trace_present) {
@@ -1626,30 +1608,8 @@ int main(int argc, char** argv) {
         stop_report.observation.readable_us                       = 10000000;
         stop_report.observation.confirmed                         = true;
         stop_report.capability_mask                               = 31;
-        hydronic_report.observation.confirmed                     = true;
-        hydronic_report.observation.dated                         = true;
-        hydronic_report.observation.totals.observed_us            = 14500001;
-        hydronic_report.observation.totals.samples                = 2;
-        hydronic_report.observation.totals.first_evidence_unix_us = 2000000000000000;
-        hydronic_report.observation.totals.spread                 = {6500, 3000, 3500};
-        hydronic_report.current                                   = true;
-        hydronic_report.secondary                            = {-1750, 15000001, 2, {0x65, 4, 105}};
-        hydronic_report.agree_reason                         = daik::logic::AgreementReason::None;
-        hydronic_report.r1_r4_supported                      = true;
-        hydronic_report.r2_r1_supported                      = true;
-        hydronic_report.agree_limitations                    = daik::logic::AgreementDhwRoute;
-        hydronic_report.observation.totals.agree_limitations = daik::logic::AgreementDhwRoute;
-        hydronic_report.observation.totals.r1_r4_qualified_us = 35000001;
-        hydronic_report.observation.totals.r1_r4_windows      = 1;
-        hydronic_report.observation.totals.r1_r4_samples      = 2;
-        hydronic_report.observation.totals.r1_r4              = {-500, -300, -100};
-        modbus_heating_report.supported                       = true;
-        modbus_heating_report.minimum_tenths                  = 52;
-        modbus_heating_report.windows.first_bucket            = 500000;
-        modbus_heating_report.windows.masks[23]               = 4;
         configure_heater_context();
         const unsigned before_stop_calls          = stop_report_calls;
-        const unsigned before_hydronic_calls      = hydronic_report_calls;
         const unsigned before_heater_calls        = heater_snapshot_calls;
         const unsigned before_heater_expire_calls = heater_expire_calls;
         auto           req                        = request();
@@ -1658,37 +1618,18 @@ int main(int argc, char** argv) {
         emit(req, "status-modbus-diagnostics");
         check(last_checkup_report_source == daik::DiagnosticsSource::Modbus &&
                   stop_report_calls == before_stop_calls &&
-                  hydronic_report_calls == before_hydronic_calls + 1 &&
                   heater_snapshot_calls == before_heater_calls &&
                   heater_expire_calls == before_heater_expire_calls,
-              "modbus diagnostics view must consult X10A only for the independent heating minimum "
-              "without stop_context, hydronic body, or X10A heater");
+              "modbus diagnostics view must not consult stop_context or X10A heater");
         const auto heater_wire_sv = checkup_wire(req, "heater");
         check(heater_wire_sv.find("\"context\":{\"confirmed\":false") != std::string_view::npos,
               "modbus diagnostics must emit unconfirmed heater context without X10A leakage");
-        const size_t hydronic_pos = req.response.find("\"hydronic\":{\"confirmed\":false");
-        const size_t hydronic_end =
-            hydronic_pos == std::string::npos
-                ? std::string::npos
-                : req.response.find("\"target_supported\":false}", hydronic_pos);
-        auto in_hydronic = [&](const char* needle) {
-            const size_t pos = req.response.find(needle, hydronic_pos);
-            return pos != std::string::npos && pos < hydronic_end;
-        };
-        check(
-            req.response.find("\"health\":{\"source\":\"modbus\"") != std::string::npos &&
-                req.response.find(
-                    "\"diagnostics\":{\"enabled\":true,\"source\":\"x10a\",\"effective_source\":"
-                    "\"modbus\",\"available_sources\":[\"modbus\"]}") != std::string::npos &&
-                req.response.find("\"stop_context\":{\"confirmed\":false") != std::string::npos &&
-                hydronic_pos != std::string::npos && hydronic_end != std::string::npos &&
-                in_hydronic("\"coverage_partial\":false") &&
-                in_hydronic("\"restore_pending\":false") &&
-                in_hydronic("\"reason_code\":0,\"reason\":\"none\"") &&
-                in_hydronic("\"spread_k\":{\"min\":null,\"mean\":null,\"max\":null}") &&
-                req.response.find("\"secondary_supply\":null", hydronic_end) != std::string::npos &&
-                req.response.find("\"water_agreement\":null", hydronic_end) != std::string::npos,
-            "status payload missing modbus diagnostics provenance or empty stop_context/hydronic");
+        check(req.response.find("\"health\":{\"source\":\"modbus\"") != std::string::npos &&
+                  req.response.find(
+                      "\"diagnostics\":{\"enabled\":true,\"source\":\"x10a\",\"effective_source\":"
+                      "\"modbus\",\"available_sources\":[\"modbus\"]}") != std::string::npos &&
+                  req.response.find("\"stop_context\":{\"confirmed\":false") != std::string::npos,
+              "status payload missing modbus diagnostics provenance or empty stop_context");
         check(
             req.response.find("\"gas_comparison\":{\"configured\":true,\"elec_price\":0.3,"
                               "\"gas_price\":0.1,\"gas_efficiency_pct\":88,\"currency\":\"CHF\"") !=
@@ -1701,173 +1642,6 @@ int main(int argc, char** argv) {
                 req.response.find("\"lift_source\":\"air\"") != std::string::npos &&
                 req.response.find("\"carnot_cop_raw\":8.95") != std::string::npos,
             "status payload missing modbus working_figure or gas_comparison");
-    });
-    run("heating_minimum_status", [] {
-        current.mb_host                            = "192.0.2.50";
-        current.diagnostics_enabled                = true;
-        current.diagnostics_source                 = daik::DiagnosticsSource::X10a;
-        checkup_x10a_has_data                      = true;
-        flow_min_tenths                            = 65;
-        hydronic_report.reason                     = daik::logic::HydronicReason::Settling;
-        auto& obs                                  = hydronic_report.observation;
-        obs.confirmed                              = true;
-        obs.dated                                  = true;
-        modbus_heating_report.supported            = true;
-        modbus_heating_report.minimum_tenths       = 52;
-        modbus_heating_report.windows.first_bucket = 500000;
-        modbus_heating_report.windows.masks[23]    = 4;
-
-        auto read = [&](const char* name, bool redacted = false) {
-            next_request();
-            auto req = request();
-            check(invoke(req, redacted ? "/status?redact=1" : "/status", daik::h_status) == ESP_OK,
-                  "heating minimum status failed");
-            successful(req);
-            emit(req, name);
-            return req.response;
-        };
-        const auto fallback = read("heating-modbus-fallback");
-        check(fallback.find("\"heating_minimum\":{\"source\":\"modbus\",\"reason\":\"observed\","
-                            "\"min_l_min\":5.2,\"minimum_windows\":{") != std::string::npos,
-              "an unqualified X10A population hid the Modbus minimum");
-        const auto redacted = read("heating-modbus-redacted", true);
-        check(redacted.find("\"heating_minimum\":{\"source\":\"modbus\",\"reason\":\"observed\","
-                            "\"min_l_min\":5.2,\"minimum_windows\":null}") != std::string::npos,
-              "redacted status must keep the measured minimum and withhold its windows");
-
-        obs.totals.samples                = 2;
-        obs.totals.first_evidence_unix_us = 1800080000000000;
-        obs.totals.last_evidence_unix_us  = 1800082000000000;
-        obs.totals.flow                   = {15125, 7125, 8000};
-        obs.minimum_windows.first_bucket  = 500000;
-        obs.minimum_windows.masks[22]     = 16;
-        const auto preferred              = read("heating-x10a-priority");
-        check(preferred.find("\"heating_minimum\":{\"source\":\"x10a\",\"reason\":\"observed\","
-                             "\"min_l_min\":7.125,\"minimum_windows\":{") != std::string::npos,
-              "qualified X10A must take precedence over a lower Modbus result");
-
-        current.diagnostics_source = daik::DiagnosticsSource::Modbus;
-        read("heating-x10a-with-modbus-diagnostics");
-        current.diagnostics_source  = daik::DiagnosticsSource::X10a;
-        current.diagnostics_enabled = false;
-        hydronic_report             = {};
-        flow_min_tenths             = -1;
-        read("heating-disabled");
-    });
-    run("hydronic_status", [] {
-        hydronic_report = {};
-        flow_min_tenths = 65;
-        for (bool dated : {false, true}) {
-            auto& o                         = hydronic_report.observation;
-            o.confirmed                     = dated;
-            o.dated                         = dated;
-            o.totals.first_evidence_unix_us = dated ? 2000000000000000 : -1;
-            o.totals.observed_us            = 14500001;
-            o.totals.samples                = 2;
-            o.totals.spread                 = {6500, 3000, 3500};
-            auto req                        = request();
-            check(invoke(req, "/status", daik::h_status) == ESP_OK, "water-circuit status failed");
-            successful(req);
-            check(req.response.find("\"min_l_min\":6.5") != std::string::npos,
-                  "legacy flow minimum changed");
-            check(req.response.find(dated ? "\"observed_s\":14.500001" : "\"samples\":null") !=
-                      std::string::npos,
-                  "water-circuit coverage must depend on dated evidence");
-            check(req.response.find(
-                      dated ? "\"spread_k\":{\"min\":3,\"mean\":3.25,\"max\":3.5}"
-                            : "\"spread_k\":{\"min\":null,\"mean\":null,\"max\":null}") !=
-                      std::string::npos,
-                  "water spread must use the same known sample population");
-            check(req.response.find(
-                      "\"pump_command_pct\":{\"min\":null,\"mean\":null,\"max\":null}") !=
-                      std::string::npos,
-                  "unreadable optional command must remain null");
-            check(req.response.find("\"secondary_supply\":null") != std::string::npos,
-                  "an unqualified secondary circuit must remain null");
-            check(req.response.find(dated ? "\"water_agreement\":{\"method\":2,"
-                                          : "\"water_agreement\":null") != std::string::npos,
-                  "water agreement object must stay gated on confirmed observation");
-            if (dated) emit(req, "secondary-unavailable");
-        }
-        {
-            auto& o                                    = hydronic_report.observation;
-            o.confirmed                                = true;
-            o.dated                                    = false;
-            o.totals.first_evidence_unix_us            = -1;
-            o.totals.r1_r4_qualified_us                = 35000001;
-            o.totals.r1_r4_windows                     = 1;
-            o.totals.r1_r4_samples                     = 2;
-            o.totals.r1_r4                             = {-500, -300, -100};
-            hydronic_report.current                    = true;
-            hydronic_report.agree_reason               = daik::logic::AgreementReason::Settling;
-            hydronic_report.agree_settling_remaining_s = 420;
-            hydronic_report.agree_limitations          = daik::logic::AgreementDhwRoute;
-            auto req                                   = request();
-            check(invoke(req, "/status", daik::h_status) == ESP_OK,
-                  "undated agreement settling status failed");
-            successful(req);
-            const size_t agree_pos = req.response.find("\"water_agreement\":{");
-            check(agree_pos != std::string::npos &&
-                      req.response.find("\"reason\":\"settling\"", agree_pos) !=
-                          std::string::npos &&
-                      req.response.find("\"settling_remaining_s\":420", agree_pos) !=
-                          std::string::npos &&
-                      req.response.find("\"qualified_s\":null", agree_pos) != std::string::npos &&
-                      req.response.find("\"delta_k\":{\"min\":null,\"mean\":null,\"max\":null}",
-                                        agree_pos) != std::string::npos,
-                  "undated water agreement must null totals and ranges while reporting live "
-                  "settling");
-        }
-        auto& o                         = hydronic_report.observation;
-        o.confirmed                     = true;
-        o.dated                         = true;
-        o.totals.first_evidence_unix_us = 2000000000000000;
-        o.totals.spread                 = {-3, -2, -1};
-        o.totals.agree_limitations =
-            daik::logic::AgreementDhwRoute | daik::logic::AgreementR2tUnavailable;
-        o.totals.r1_r4_qualified_us                = 35000001;
-        o.totals.r1_r4_windows                     = 1;
-        o.totals.r1_r4_samples                     = 2;
-        o.totals.r1_r4                             = {-500, -300, -100};
-        o.totals.r2_r1_qualified_us                = 15000000;
-        o.totals.r2_r1_windows                     = 1;
-        o.totals.r2_r1_samples                     = 3;
-        o.totals.r2_r1                             = {900, 200, 400};
-        hydronic_report.current                    = true;
-        hydronic_report.secondary                  = {-1750, 15000001, 2, {0x65, 4, 105}};
-        hydronic_report.r1_r4_supported            = true;
-        hydronic_report.r2_r1_supported            = true;
-        hydronic_report.agree_reason               = daik::logic::AgreementReason::None;
-        hydronic_report.agree_settling_remaining_s = 0;
-        hydronic_report.agree_limitations          = daik::logic::AgreementDhwRoute;
-        auto req                                   = request();
-        check(invoke(req, "/status", daik::h_status) == ESP_OK,
-              "signed water-circuit status failed");
-        successful(req);
-        check(req.response.find("\"spread_k\":{\"min\":-0.002,\"mean\":-0.002,\"max\":-0.001}") !=
-                  std::string::npos,
-              "a negative half milli must round away from zero");
-        check(req.response.find(
-                  "\"secondary_supply\":{\"delta_k\":-0.875,\"duration_s\":15.000001,\"samples\":2,"
-                  "\"source\":{\"reg\":101,\"offset\":4,\"conv\":105},\"zone_context\":"
-                  "\"unknown\"}") != std::string::npos,
-              "the signed secondary comparison must remain a distinct observation");
-        emit(req, "secondary-current");
-        hydronic_report.current = false;
-        auto expired            = request();
-        check(invoke(expired, "/status", daik::h_status) == ESP_OK,
-              "expired secondary status failed");
-        successful(expired);
-        check(expired.response.find("\"secondary_supply\":null") != std::string::npos,
-              "a stale run must not publish its comparison");
-        const size_t expired_agree = expired.response.find("\"water_agreement\":{");
-        check(expired_agree != std::string::npos &&
-                  expired.response.find("\"current_limitations_mask\":null", expired_agree) !=
-                      std::string::npos &&
-                  expired.response.find("\"settling_remaining_s\":null", expired_agree) !=
-                      std::string::npos,
-              "a stale run must null agreement current state while retaining dated totals");
-        emit(expired, "secondary-expired");
     });
     run("status_fault_timeline", [] {
         current.diagnostics_enabled = true;

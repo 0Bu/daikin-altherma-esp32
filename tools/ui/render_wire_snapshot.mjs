@@ -140,13 +140,6 @@ export function renderWireSnapshots(wires) {
       expand: ["model:health_cycling"],
     },
     {
-      name: "secondary-current",
-      status: wireMap.get("secondary-current"),
-      values: baseValues,
-      insp: "flow",
-      expand: [],
-    },
-    {
       name: "retired-status-plain",
       status: wireMap.get("retired-status-plain"),
       values: baseValues,

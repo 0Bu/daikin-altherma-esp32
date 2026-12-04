@@ -63,11 +63,11 @@ The baseline process cases cover:
   phases), detailed Cycling runs (`seed`/`restore_cycling_runs` across 7 phases), combined
   diagnostic journals (`seed`/`restore_combined_diagnostic_journal` across 3 phases), Modbus checkup
   (`seed`/`restore`/`verify_modbus_barrier_journal`), fault trace (`seed`/`restore`/`verify_fault_barrier_journal`
-  plus `seed`/`restore_fault_future_fallback`), Modbus heating flow (`seed`/`restore`/`verify_modbus_heating_barrier_journal`),
+  plus `seed`/`restore_fault_future_fallback`),
   and defrost start (`seed`/`restore`/`verify_defrost_start_barrier_journal`):
   torn and corrupt page groups leave prior checkpoints available,
   while committed reset barriers or newer checkpoints for a different source hide older data. A full
-  run executes 93 case invocations.
+  run executes 90 case invocations.
 
 The append, Forget, pending-query, Cycling, and raster-anchor mutations remove failure callbacks,
 restore erroneous read-header classifiers, clear the Core ahead episode after Stop
@@ -76,7 +76,7 @@ restore null-partition Forget success or unlocked pending reads, and drop Forget
 checks. Another (`reuse_sequence_until_verified_success`) restores success-only sequence consumption so
 data/barrier/Core reservation oracles fail and the paired late-correction process loses its
 acknowledged update. Twenty independently compiled mutants must fail 31 named semantic oracle
-checks, and 19 unknown-case probes must fail explicitly. Compilation errors never count as negative proof.
+checks, and 16 unknown-case probes must fail explicitly. Compilation errors never count as negative proof.
 
 This is deterministic host evidence for the History/Stop append and Forget contracts. The lookup
 and scan ports exercise specific interleavings in one thread. The Core producer and hardware flash

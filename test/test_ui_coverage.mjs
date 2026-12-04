@@ -199,7 +199,7 @@ try {
     defrostStatus(observedDefrost, { source: undefined }, { effective_source: "modbus" }),
     defrostStatus(observedDefrost, { persist: "unknown" }),
     defrostStatus(observedDefrost, { checks: null }),
-    defrostStatus(observedDefrost, { checks: [{ id: "flow" }] }),
+    defrostStatus(observedDefrost, { checks: [{ id: "pressure" }] }),
   ]) {
     assert.ok(!ui.checkupDefrostCheck(status));
   }
@@ -260,11 +260,6 @@ try {
     { id: "pressure", verdict: "ok", current_bar: 1.6, min_bar: 1.5 },
     { id: "pressure", verdict: "ok", current_bar: null, min_bar: 1.4 },
     { id: "pressure", verdict: "ok", current_bar: null, min_bar: NaN },
-    { id: "flow", verdict: "ok", min_l_min: 14.5 },
-    { id: "flow", verdict: "ok", min_l_min: 7.5, heating_minimum: { source: "x10a", reason: "observed", min_l_min: 7.5 } },
-    { id: "flow", verdict: "collecting", min_l_min: 5.9, heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } },
-    { id: "flow", verdict: "collecting", min_l_min: 5.9, hydronic: { confirmed: true, reason: "collecting", samples: 0, flow_l_min: null } },
-    { id: "flow", verdict: "collecting", min_l_min: null },
     { id: "heater", verdict: "unavailable" },
     { id: "heater", verdict: "ok", buh_s: 120, bsh_s: 180 },
     { id: "heater", verdict: "collecting", buh_s: null, bsh_s: null },
@@ -523,8 +518,6 @@ try {
         episodes: [{ code: "E5", unit: "outdoor", start_s: 3600, end_s: 7200, ongoing: false }],
         segments: [[0, 3600, 1], [3600, 7200, 2]] } },
     { id: "pressure", verdict: "info", min_bar: 0.8, current_bar: 1.2, observed_s: 3600, required_s: 3600 },
-    { id: "flow", verdict: "ok", min_l_min: 14.0, observed_s: 3600, required_s: 3600,
-      hydronic: { confirmed: true, current: true, dated: true, samples: 5, spread_k: { min: 1.5, mean: 2.0, max: 3.0 } } },
     { id: "retries", verdict: "info", seen: true, counters: ["high_pressure"], observed_s: 3600, required_s: 3600 },
   ]) ui.checkupDetailHtml(ck, true, { source: "x10a", span_s: 86400, source_fresh: true });
   // Exercise checkupHeaterReport & checkupHeaterBriefHtml across all branches.

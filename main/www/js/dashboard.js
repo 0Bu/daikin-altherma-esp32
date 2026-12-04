@@ -973,7 +973,6 @@ const CHECKUP_ROW = {
   cycling:  "check.cycling",
   defrost:  "check.defrost",
   pressure: "check.pressure",
-  flow:     "check.flow",
   heater:   "check.heater",
   retries:  "check.retries",
 };
@@ -1909,125 +1908,9 @@ function syncCheckupFaultPanel(panel) {
   }
 }
 
-// Hydronic evidence is an independent dated population with its own method and identity.
-function checkupHydronicKnown(h) {
-  return h?.method === 2 && h.confirmed === true && h.dated === true &&
-    typeof h.first_evidence_unix_s === "number" && Number.isFinite(h.first_evidence_unix_s) &&
-    h.first_evidence_unix_s >= 0 && typeof h.last_evidence_unix_s === "number" &&
-    Number.isFinite(h.last_evidence_unix_s) && h.last_evidence_unix_s >= h.first_evidence_unix_s &&
-    h.last_evidence_unix_s <= 8640000000000;
-}
-
-function checkupFlowReport(checkOverride = null, reportOverride = null) {
-  if (!checkOverride) {
-    if (S.status?.diagnostics?.enabled !== true || S.otaCached || S.transportUnavailable === "status")
-      return null;
-  }
-  const health = reportOverride || S.status?.health;
-  if (health?.persist === "unknown" || (!checkOverride && !Array.isArray(health?.checks))) return null;
-  const reported = checkOverride || health.checks.find(c => c?.id === "flow");
-  if (!reported) return null;
-  // The selected minimum has its own source. The older fields belong to the active checkup.
-  const activeSource = health?.source || S.status?.diagnostics?.effective_source || "x10a";
-  const heating = reported.hydronic;
-  const selected = reported.heating_minimum;
-  const hasSelected = Object.prototype.hasOwnProperty.call(reported, "heating_minimum");
-  if (hasSelected && !["observed", "collecting", "unsupported"].includes(selected?.reason)) return null;
-  const source = hasSelected ? selected.source : activeSource;
-  if (source !== "x10a" && source !== "modbus") return null;
-  let value, w, unsupported;
-  if (hasSelected) {
-    if (selected.reason === "observed") value = selected.min_l_min;
-    w = selected.minimum_windows;
-    unsupported = selected.reason === "unsupported";
-  } else {
-    if (source === "x10a" && checkupHydronicKnown(heating) &&
-        Number.isSafeInteger(heating.samples) && heating.samples > 0)
-      value = heating.flow_l_min?.min;
-    w = reported.minimum_windows;
-    unsupported = source !== "x10a" || heating?.reason === "unsupported";
-  }
-  const minimum = Number.isFinite(value) && value > 0 ? value : null;
-  const windows = minimum !== null && Number.isSafeInteger(w?.t0) && w.t0 >= 0 &&
-    w.t0 % 3600 === 0 && w.t0 <= 8640000000000 - 86400 && w.slot_s === 300 &&
-    Array.isArray(w.hour_masks) && w.hour_masks.length === 24 &&
-    w.hour_masks.every(mask => Number.isInteger(mask) && mask >= 0 && mask <= 0xfff)
-    ? w : null;
-  const locationsMissing = minimum !== null &&
-    (!windows || windows.locations_missing === true || !windows.hour_masks.some(Boolean));
-  const a = activeSource === "x10a" && reported.water_agreement && typeof reported.water_agreement === "object" &&
-    reported.water_agreement.method === 2 ? reported.water_agreement : null;
-  const agreement = a ? {
-    known: checkupHydronicKnown(heating),
-    fresh: heating?.current === true && heating?.confirmed === true,
-    saturated: heating?.population_saturated === true,
-    data: a,
-  } : null;
-  return { source, minimum, windows, locationsMissing, unsupported, agreement };
-}
-
-function checkupWaterAgreementHtml(agreement) {
-  const a = agreement?.data;
-  if (!a || typeof a !== "object" || a.method !== 2) return "";
-  const { known, fresh, saturated } = agreement;
-  const alabels = t("check.hydronic.agree_labels").split("|");
-  const areasons = t("check.hydronic.agree_reasons").split("|");
-  const alimits = t("check.hydronic.agree_limits").split("|");
-  const ameta = t("check.hydronic.agree_meta").split("|");
-  const nd = t("sys.nodata");
-  const num = n => typeof n === "number" && Number.isFinite(n);
-  const cnt = n => num(n) && Number.isSafeInteger(n) && n >= 0;
-  const fmt = (n, p = 3) => n.toLocaleString(LANG, { maximumFractionDigits: p });
-  const apre = saturated || (cnt(a.population_limitations_mask) && (a.population_limitations_mask & 4)) ? "≥" : "";
-  const aval = n => known && cnt(n) ? apre + fmt(n) : nd;
-  const adur = n => known && num(n) && n >= 0 ? apre + t("hist.duration_sec", fmt(n, 6)) : nd;
-  const rng = (r, n, u) => known && cnt(n) && n > 0 && r && [r.min, r.mean, r.max].every(num)
-    ? t("service.metric.range", fmt(r.min), fmt(r.mean), fmt(r.max), u) : nd;
-  const pairText = (pair) => {
-    if (!pair || (pair.supported !== true && !(known && cnt(pair.samples) && pair.samples > 0)))
-      return nd;
-    if (!known || !cnt(pair.samples)) return nd;
-    return `${rng(pair.delta_k, pair.samples, "K")} · ${adur(pair.qualified_s)} · ${aval(pair.windows)} ${ameta[0]} · ${aval(pair.samples)} ${ameta[1]}`;
-  };
-  const sr = k => t(`service.reason.${k}`);
-  const acode = Number.isInteger(a.reason_code) && a.reason_code >= 0 && a.reason_code <= 19 ? a.reason_code : -1;
-  const areason = [
-    t("check.status.ok"), sr("unsupported_profile"), t("conn.disabled"), t("conn.offline"),
-    sr("missing_fresh_signal"), nd, t("hist.pump_inactive"),
-    areasons[0], areasons[1], areasons[2], sr("defrost"), areasons[3],
-    t("service.state.waiting"), areasons[4], sr("poll_gap"), nd,
-    nd, nd, nd, t("conn.disabled"),
-  ][acode];
-  const acur = fresh || [1, 2, 3, 14, 15, 16, 17, 18, 19].includes(acode) ? areason || nd : nd;
-  const asettle = fresh && acode === 12 && num(a.settling_remaining_s) &&
-    a.settling_remaining_s > 0 && a.settling_remaining_s <= 600
-    ? ` ${t("hist.duration_sec", fmt(a.settling_remaining_s))}` : "";
-  const aflags = m => cnt(m) && m <= 7
-    ? [alimits[0], alimits[1]].filter((_, i) => m & (1 << i)).join(" · ") : nd;
-  const rowHtml = (label, value) =>
-    `<p><span class="vdesc-n">${esc(label)}:</span> <span class="num">${esc(value)}</span></p>`;
-  const statusText = [acur + asettle, fresh ? aflags(a.current_limitations_mask) : ""].filter(Boolean).join(" · ");
-  const popLim = known ? aflags(a.population_limitations_mask) : "";
-  return rowHtml(alabels[0], pairText(a.r1_r4)) +
-    rowHtml(alabels[1], pairText(a.r2_r1)) +
-    rowHtml(alabels[2], statusText) +
-    (popLim ? rowHtml(alabels[3], popLim) : "") +
-    `<p>${esc(ameta[2])}</p>`;
-}
-
 function checkupDiagnosisResultHtml(label, value) {
   return `<div class="checkup-diagnosis-result"><span>${esc(label)}</span>` +
     `<strong class="num">${esc(value)}</strong></div>`;
-}
-
-function checkupFlowBriefHtml({ source, minimum, locationsMissing, unsupported, agreement }) {
-  const name = source === "modbus" ? "Modbus" : "X10A";
-  const head = minimum === null
-    ? `<p>${esc(t(unsupported ? "check.flow.unavailable" : "check.flow.waiting"))}</p>`
-    : checkupDiagnosisResultHtml(`${t("check.flow.lowest")} · ${name}`, `${histFmt1(minimum)} l/min`) +
-      `<p>${esc(t("check.flow.runup"))}</p>` +
-      (locationsMissing ? `<p>${esc(t("check.flow.locations_missing"))}</p>` : "");
-  return head + checkupWaterAgreementHtml(agreement);
 }
 
 const HEATER_HIGH_SIGNAL_CONTEXTS = ["emergency", "error", "quiet_mild_heating"];
@@ -2460,34 +2343,6 @@ function checkupRetriesDetailHtml(c, report = {}) {
     `<p class="vdesc-p checkup-retries-boundary">${esc(what)}</p></div>`;
 }
 
-function checkupPeriodStaleHtml(c, report) {
-  const isModbus = report?.source === "modbus";
-  const statusKey = checkupStatusKey(c);
-  const notes = [];
-  if (Number.isFinite(report?.span_s))
-    notes.push(`${t("check.detail.period_label")} ${checkupDuration(report.span_s)}`);
-  if (statusKey === "collecting" && !(c.required_s > 0))
-    notes.push(t("check.detail.collecting_unknown"));
-  if (c.reason === "source_stale")
-    notes.push(t(isModbus ? "check.detail.source_stale_modbus" : "check.detail.source_stale"));
-  if ((report?.source_fresh === false || c.reason === "source_stale") && Number.isFinite(report?.source_age_s))
-    notes.push(`${t("check.detail.age_label")} ${dwellDuration(report.source_age_s)}.`);
-  if (report?.source_fresh === false && c.reason !== "source_stale")
-    notes.push(t(isModbus ? "check.detail.source_stale_modbus" : "check.detail.source_stale"));
-  return notes.length ? descParaHtml(esc(notes.join(" · "))) : "";
-}
-
-function checkupFlowDetailHtml(c, fullSpan, report) {
-  const flow = checkupFlowReport(c, report);
-  if (!flow || flow.minimum === null || (S.flowMinSelection &&
-      (S.flowMinSelection.source !== flow.source || S.flowMinSelection.minimum !== flow.minimum)))
-    S.flowMinSelection = null;
-  return (flow ? `<div class="checkup-diagnosis-brief">${checkupFlowBriefHtml(flow)}</div>` : "") +
-    checkupPeriodStaleHtml(c, report) +
-    descParaHtml(esc(t("check.flow.explain"))) +
-    descNoteHtml(t("normal.label"), t("check.flow.assessment"));
-}
-
 function checkupPressureDetailHtml(c, fullSpan, report) {
   const pressure = pressureDiagnosis(S.live, c, report);
   const description = MODEL_DESCRIPTIONS.health_pressure;
@@ -2568,7 +2423,6 @@ function checkupDetailHtml(c, fullSpan = c.full_span === true, report = {}) {
   if (c.id === "fault") return checkupFaultDetailHtml(c, report);
   if (c.id === "cycling") return checkupCyclingDetailHtml(c, report);
   if (c.id === "retries") return checkupRetriesDetailHtml(c, report);
-  if (c.id === "flow") return checkupFlowDetailHtml(c, fullSpan, report);
   if (c.id === "pressure") return checkupPressureDetailHtml(c, fullSpan, report);
   if (c.id === "heater") return checkupHeaterDetailHtml(c, fullSpan, report);
   if (c.id === "defrost") return checkupDefrostDetailHtml(c, fullSpan, report);
@@ -2698,13 +2552,6 @@ function checkupMetricValue(c, report = S.status?.health) {
       const shown = Number.isFinite(c.current_bar) ? c.current_bar : c.min_bar;
       return v === "ok" && Number.isFinite(shown) ? `${checkupFmt1(shown)} bar` : "";
     }
-    case "flow": {
-      const flow = checkupFlowReport(c, report);
-      if (flow?.minimum != null) return `${histFmt1(flow.minimum)} l/min`;
-      if (Object.prototype.hasOwnProperty.call(c, "heating_minimum") ||
-          Object.prototype.hasOwnProperty.call(c, "hydronic")) return "";
-      return !Number.isFinite(c.min_l_min) ? "" : `${checkupFmt1(c.min_l_min)} l/min`;
-    }
     case "heater": {
       const source = report?.source || S.status?.diagnostics?.effective_source || "x10a";
       return checkupHeaterValue(c, source);
@@ -2775,16 +2622,6 @@ function checkupRowDisplay(c, report = S.status?.health) {
   return m ? { text: m, aria: "" } : { text: "", aria: checkupStatusText(c) };
 }
 
-function checkupSingleSource(id, preferred = "") {
-  const down = typeof histX10aDown === "function" ? histX10aDown() : S.status?.hp?.connected === false;
-  if (preferred === "modbus" && hasModbusHist(id)) return "modbus";
-  if (preferred === "x10a" && hasHist(id)) return "x10a";
-  if (!down && hasHist(id)) return "x10a";
-  if (hasModbusHist(id)) return "modbus";
-  if (hasHist(id)) return "x10a";
-  return "";
-}
-
 function checkupRowHistoryHtml(descKey, id, unit, label) {
   if (descKey === "model:health_cycling") {
     const cycling = checkupCyclingReport();
@@ -2792,21 +2629,16 @@ function checkupRowHistoryHtml(descKey, id, unit, label) {
     const isModbus = cycling.source === "modbus";
     return histHtml(isModbus ? "compressor_state" : "comp_rps",
       isModbus ? "" : "rps", label, isModbus ? "modbus" : "x10a",
-      false, null, { cycling });
+      false, { cycling });
   }
   if (descKey === "model:health_defrost") {
     return checkupDefrostCheck(S.status) ? histHtml("defrost_state", "", label, "x10a") : "";
   }
   if (descKey === "model:health_pressure") {
     const pressure = pressureDiagnosis();
-    return histHtml("water_pressure", "bar", label, "x10a", true, null,
+    return histHtml("water_pressure", "bar", label, "x10a", true,
       { pressureDiagnosis: true, finding: pressure?.finding,
         findingExplanation: pressureExplanationHtml(pressure) });
-  }
-  if (descKey === "model:health_flow") {
-    const flow = checkupFlowReport();
-    const source = checkupSingleSource("flow", flow?.source);
-    return source ? histHtml("flow", "l/min", label, source, false, flow) : "";
   }
   return histHtml(id, unit, label);
 }
@@ -2825,8 +2657,7 @@ function checkupCardHtml(includeHealth = true) {
   const unreadable = includeHealth && h?.persist === "unknown";
   const visibleChecks = includeHealth && Array.isArray(h?.checks)
     ? h.checks.filter(c => Object.hasOwn(CHECKUP_ROW, c.id) &&
-                          !(isModbus && (MODBUS_HIDDEN_CHECKS.has(c.id) ||
-                                         (c.id === "flow" && c.verdict === "unavailable"))))
+                          !(isModbus && MODBUS_HIDDEN_CHECKS.has(c.id)))
     : [];
   if (unreadable) healthRows = `<span class="empty">${esc(t("sys.nodata"))}</span>`;
   if (!unreadable && visibleChecks.length) {
@@ -2845,11 +2676,6 @@ function checkupCardHtml(includeHealth = true) {
           trendId = "defrost_state";
         } else if (c.id === "pressure" && hasHist("water_pressure")) {
           trendId = "water_pressure"; histUnit = "bar";
-        } else if (c.id === "flow" && !checkupFlowReport(c, h)?.unsupported) {
-          const flowSource = checkupSingleSource("flow", checkupFlowReport(c, h)?.source);
-          if (flowSource) {
-            trendId = "flow"; histUnit = "l/min"; trendSource = flowSource;
-          }
         }
       }
       const descKey = `model:health_${c.id}`;
@@ -2875,9 +2701,9 @@ function checkupCardHtml(includeHealth = true) {
 }
 
 // A read-only context window for a qualified refrigerant service check.  This is deliberately not a
-// ninth CHECKUP_ROW: it has no verdict, does not affect health counts and makes no browser-side
+// seventh CHECKUP_ROW: it has no verdict, does not affect health counts and makes no browser-side
 // threshold decision.  It is rendered as the same expandable status/description row used by the
-// eight diagnoses, inside their card. Older firmware omits the object and gets no placeholder row.
+// six diagnoses, inside their card. Older firmware omits the object and gets no placeholder row.
 function refrigerantServiceRowHtml() {
   if (refrigerantStatusUnavailable()) return "";
   const service = S.status?.refrigerant_service;

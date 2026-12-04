@@ -9,7 +9,7 @@ catalogs board/platform capabilities; [DIAGNOSTICS.md](DIAGNOSTICS.md) explains 
 **Plant diagnostics is off by default**, including migrated configurations. Enable or pause it
 under **Settings → Firmware** (`Off`, `X10A`, or `Modbus` when a Modbus gateway is configured).
 First opt-in draws an active evidence generation; setting `Off` pauses new checks and circulation
-collection while existing X10A and Modbus checkup, DHW, cycling, stop-context, fault, hydronic,
+collection while existing X10A and Modbus checkup, DHW, cycling, stop-context, fault,
 heater-context, `working_figure`, and circulation records continue aging out after 24 hours.
 Re-enabling resumes inside the same generation without bridging the paused interval.
 `X10A`/`Modbus` chooses which independent store the dashboard card displays while both record, and
@@ -38,7 +38,7 @@ and [MQTT migrations](MQTT.md#migrations) for affected integrations.
 
 ## Rolling plant checkup (up to 24 h)
 
-The checkup observes unit fault classes, compressor runs, defrost, pressure, flow,
+The checkup observes unit fault classes, compressor runs, defrost, pressure,
 heater activity, and experimental counter changes, plus the rolling 24-hour **Performance factor**
 (`working_figure`) and gas-comparison observation (separate from `/status.health` verdicts; updated
 live via `POST /set_gas_comparison`). [DIAGNOSTICS.md](DIAGNOSTICS.md) explains the results;
