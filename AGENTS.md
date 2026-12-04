@@ -188,3 +188,6 @@ before merge), starting with host tests and Docker build:
   `gh pr merge`, GraphQL mutations, and MCP merge tools are blocked.
 - Never self-certify high-risk changes; resolve CI, reviews, hardware proof, and user decisions
   before merging. Keep history linear (`CONTRIBUTING.md`) without force-pushing or bypassing rules.
+- Keep local `main` current: before starting work (and before creating branches/worktrees) and
+  immediately after every successful PR merge, refresh `origin/main` and fast-forward local `main`
+  only when its checkout is clean (never force-update or overwrite dirty/unrelated work).
