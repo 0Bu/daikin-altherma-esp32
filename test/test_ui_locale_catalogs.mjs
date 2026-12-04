@@ -63,7 +63,7 @@ const faultCodePackCodes = ["de", ...lazyDomainCodes];
 const annotatedDomainCodes = ["zh", "ja", "nb", "sv", "fi"];
 const englishKeys = Object.keys(catalog.en).sort();
 const englishKeyOrder = Object.keys(catalog.en);
-assert.equal(englishKeys.length, 996, "the test must track the complete current UI catalog");
+assert.equal(englishKeys.length, 986, "the test must track the complete current UI catalog");
 for (const [code, source] of localeSources) {
   const sections = [`INSPECT_I18N.${code}`, `MODEL_DESCRIPTION_I18N.${code}`]
     .map(marker => source.indexOf(marker)).filter(index => index >= 0);
@@ -126,11 +126,11 @@ for (const code of codes) {
     ["check.hydronic.agree_limits", 2],
     ["check.hydronic.agree_meta", 3],
     ["check.heater_context.categories", 9],
-    ["check.heater_context.states", 9],
-    ["check.limit_deficit.columns", 3],
+    ["check.limit_deficit.rows", 3],
     ["check.limit_deficit.channels", 9],
-    ["check.limit_deficit.totals", 10],
+    ["check.limit_deficit.states", 5],
     ["check.limit_deficit.notices", 2],
+    ["check.limit_deficit.meta", 3],
   ]) {
     const parts = dict[key].split("|");
     assert.equal(parts.length, segments, `${code}/${key} segment count`);
@@ -169,9 +169,11 @@ for (const code of codes) {
       assert.notEqual(rendered, catalog.en[key](sample), `${code}/${key} falls back to English`);
     }
   }
-  for (const key of ["check.retry_hero_none", "check.retry_hero_seen"]) {
-    const rendered = dict[key]("6 h");
-    assert.equal(rendered.split("6 h").length, 2, `${code}/${key} must render duration once`);
+  const shortLimited = dict["service.short.limited"]("5 min");
+  assert.ok(shortLimited.includes("5 min"), `${code}/service.short.limited must preserve duration`);
+  if (code !== "en") {
+    assert.notEqual(shortLimited, catalog.en["service.short.limited"]("5 min"),
+      `${code}/service.short.limited falls back to English`);
   }
   const retryLabels = [
     "discharge_temp", "inv_current", "high_pressure", "low_pressure", "fin_temp",

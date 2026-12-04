@@ -190,7 +190,8 @@ const sandbox = vm.createContext(context);
 vm.runInContext(
   `${i18nSource}${dashboardSource}${explanationSource}
    this.__checkup = {
-     value: checkupValue,
+     value: (c, report) => checkupRowDisplay(c, report).text,
+     rowDisplay: checkupRowDisplay,
      metric: checkupMetricValue,
      status: checkupStatusText,
      detail: checkupDetailHtml,
@@ -691,7 +692,8 @@ assert.match(ui.detail(normalCycling, true, staleReport), /≥18 starts/,
   "stale inputs leave previous observations visible");
 assert.doesNotMatch(ui.detail(normalCycling, true, staleReport), /Heating runs are long enough/);
 assert.equal(ui.value(measuredCycling), "≥18");
-assert.equal(ui.value({ ...measuredCycling, starts: null }), "MEASURED");
+assert.equal(ui.value({ ...measuredCycling, starts: null }), "");
+assert.equal(ui.rowDisplay({ ...measuredCycling, starts: null }).aria, "MEASURED");
 
 // The firmware can provide overlapping stop observations without any cycling counts.
 // The owner-facing row shows only its own result and never folds stop data into a verdict.
@@ -702,7 +704,8 @@ const stopContext = {
   categories: { low_rps_above_main_target: { supported: true, positive: 3, evaluable: 4, complete: 2 } },
 };
 const stopOnlyCycling = { ...noRunCounts, verdict: "unavailable", starts: null, stop_context: stopContext };
-assert.equal(ui.value(stopOnlyCycling), "N/A");
+assert.equal(ui.value(stopOnlyCycling), "");
+assert.equal(ui.rowDisplay(stopOnlyCycling).aria, "N/A");
 assert.equal(ui.metric(stopOnlyCycling), "");
 detail = ui.detail(stopOnlyCycling);
 hasAssessment(detail, "en", "unavailable");
@@ -755,7 +758,9 @@ assert.equal(ui.metric({ id: "flow", verdict: "ok", min_l_min: NaN }), "");
 assert.equal(ui.metric({ id: "flow", verdict: "collecting", min_l_min: 5.9,
   heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } }), "");
 assert.equal(ui.value({ id: "flow", verdict: "collecting", min_l_min: 5.9,
-  heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } }), "CHECKING");
+  heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } }), "");
+assert.equal(ui.rowDisplay({ id: "flow", verdict: "collecting", min_l_min: 5.9,
+  heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } }).aria, "CHECKING");
 assert.equal(ui.metric({ id: "flow", verdict: "collecting", min_l_min: 5.9,
   heating_minimum: { source: "x10a", reason: "unsupported", min_l_min: null } }), "");
 assert.equal(ui.metric({ id: "flow", verdict: "collecting", min_l_min: 5.9,
@@ -1000,9 +1005,11 @@ ui.setLang("de");
 assert.ok(defrostDetail({ ...defrost, count: 6, defrost_s: 20, run_s: 980 }).includes(
   defrostRow("Erfasste Abtaustarts", "6") + defrostRow("Abtauanteil", "2,04 %")));
 ui.setLang("en");
-assert.equal(ui.value({ id: "retries", verdict: "ok", evidence: "experimental", seen: 0 }), "No increase");
+assert.equal(ui.value({ id: "retries", verdict: "ok", evidence: "experimental", seen: 0 }), "");
+assert.equal(ui.rowDisplay({ id: "retries", verdict: "ok", evidence: "experimental", seen: 0 }).aria, "No increase");
 assert.equal(ui.value({ id: "retries", verdict: "info", evidence: "experimental", seen: 1 }), "Increase");
-assert.equal(ui.value({ id: "retries", verdict: "ok", evidence: "experimental" }), "TENTATIVE");
+assert.equal(ui.value({ id: "retries", verdict: "ok", evidence: "experimental" }), "");
+assert.equal(ui.rowDisplay({ id: "retries", verdict: "ok", evidence: "experimental" }).aria, "TENTATIVE");
 assert.equal(ui.value({ id: "fault", verdict: "ok", active: 0 }), "");
 assert.equal(ui.value({ id: "fault", verdict: "warn", active: 1, latest: { code: "7H-01", duration_s: 120, age_s: 0 } }),
   "7H-01 · for 2 min");
@@ -1014,7 +1021,8 @@ assert.equal(ui.value({ id: "fault", verdict: "info", active: 0, latest: { code:
   "U4 · unclear");
 assert.equal(ui.value({ id: "fault", verdict: "info", active: null, latest: { code: "U4", duration_s: 90 } }),
   "U4 · Unknown");
-assert.equal(ui.value({ id: "flow", verdict: "ok", evidence: "observation" }), "MEASURED");
+assert.equal(ui.value({ id: "flow", verdict: "ok", evidence: "observation" }), "");
+assert.equal(ui.rowDisplay({ id: "flow", verdict: "ok", evidence: "observation" }).aria, "MEASURED");
 
 // The card renders no header summary badge; per-row verdicts carry the state, and unrelated
 // metadata cannot turn it into a health score. Pure observations never get a fake assessment denominator.
@@ -1255,14 +1263,13 @@ for (const lang of locales) {
           `${lang}/${id}: must not render a generic Normal block`);
         assert.doesNotMatch(body, /check\.fault_/);
       } else if (id === "health_retries") {
-        assert.ok(body.startsWith('<div class="checkup-retries-panel" data-checkup-retries><div class="checkup-retries-hero">'),
-          `${lang}/${id}: panel wraps hero first`);
+        assert.ok(body.startsWith('<div class="checkup-retries-panel" data-checkup-retries><div class="checkup-retries-rows">'),
+          `${lang}/${id}: panel wraps compact rows first`);
         assert.ok(!body.includes(ui.text(lang, "normal.label")),
           `${lang}/${id}: must not render a generic Normal block`);
-        assert.doesNotMatch(body, /check\.retry_/);
-        const chipCount = (body.match(/data-retry-counter="/g) || []).length;
-        assert.equal(chipCount, verdict === "unavailable" ? 0 : 5,
-          `${lang}/${id}/${verdict}: expected monitored counter chips`);
+        assert.doesNotMatch(body, /check\.retry_|check\.limit_deficit\.|retry-chip|<table/);
+        assert.equal((body.match(/data-retry-row="counters"/g) || []).length, 1,
+          `${lang}/${id}/${verdict}: counters row renders`);
       } else if (id === "health_cycling") {
         assert.match(diagnosis, /checkup-cycling-assessment/);
         const normal = `<span class="vdesc-n">${ui.text(lang, "normal.label")}</span>`;
@@ -1277,11 +1284,6 @@ for (const lang of locales) {
         assert.ok(!diagnosis.includes("<!--desc-chart-->"),
           `${lang}/${id}: descAccordion strips chart slot marker when no chart is mounted`);
         assert.doesNotMatch(diagnosis, /checkup-stop-box|checkup-cycling-chart|data-checkup-hours/);
-      } else if (id === "health_retries") {
-        assert.equal((diagnosis.match(/class="vdesc-p"/g) || []).length, 3, `${lang}/${id}/${verdict}`);
-        assert.ok(body.startsWith('<div class="vdesc-p"><span class="vdesc-n">'), `${lang}/${id}: value first`);
-        assert.ok(body.includes(`<span class="vdesc-n">${ui.text(lang, "normal.label")}</span>`),
-                  `${lang}/${id}: Normal block`);
       } else {
         assert.ok(body.includes("checkup-diagnosis-brief") || body.includes(`<span class="vdesc-n">${ui.text(lang, "normal.label")}</span>`),
           `${lang}/${id}/${verdict}: structured diagnosis detail`);
@@ -1351,8 +1353,8 @@ assert.match(cardHtml, /class="vrow-val checkup-val warn">/,
 for (const idx of [0, 1, 2, 5]) context.S.status.health.checks[idx].verdict = "collecting";
 cardHtml = ui.card(true);
 assert.doesNotMatch(cardHtml, /section-badge/);
-assert.match(cardHtml, /class="vrow-val checkup-val dim">CHECKING</,
-  "collecting checks carry their own dimmed row state without a card badge");
+assert.match(cardHtml, /aria-label="Unit fault: CHECKING"[^>]*>[\s\S]*class="vrow-val checkup-val dim"><\/span>/,
+  "collecting checks keep quiet dimmed row state with accessible status without a card badge");
 
 context.S.status.diagnostics = { enabled: true, source: "modbus", effective_source: "modbus", available_sources: ["modbus"] };
 context.S.status.health.source = "modbus";
@@ -1947,14 +1949,18 @@ assert.equal(ui.ready({
       ui.state.hist.clear();
     }
   }
-  assert.equal(ui.value({ id: "cycling", verdict: "unavailable", starts: 2 }), "N/A");
-  assert.equal(ui.value({ id: "cycling", verdict: "collecting", starts: null }), "CHECKING");
+  assert.equal(ui.value({ id: "cycling", verdict: "unavailable", starts: 2 }), "");
+  assert.equal(ui.rowDisplay({ id: "cycling", verdict: "unavailable", starts: 2 }).aria, "N/A");
+  assert.equal(ui.value({ id: "cycling", verdict: "collecting", starts: null }), "");
+  assert.equal(ui.rowDisplay({ id: "cycling", verdict: "collecting", starts: null }).aria, "CHECKING");
   assert.equal(ui.value({ id: "cycling", verdict: "ok", starts: 0 }), "0");
   assert.equal(ui.value({ id: "cycling", verdict: "warn", starts: 14 }), "≥14");
 
   // fault: every verdict + active combination with and without latest fault code.
-  assert.equal(ui.value({ id: "fault", verdict: "unavailable" }), "N/A");
-  assert.equal(ui.value({ id: "fault", verdict: "collecting", active: 1 }), "CHECKING");
+  assert.equal(ui.value({ id: "fault", verdict: "unavailable" }), "");
+  assert.equal(ui.rowDisplay({ id: "fault", verdict: "unavailable" }).aria, "N/A");
+  assert.equal(ui.value({ id: "fault", verdict: "collecting", active: 1 }), "");
+  assert.equal(ui.rowDisplay({ id: "fault", verdict: "collecting", active: 1 }).aria, "CHECKING");
   assert.equal(ui.value({ id: "fault", verdict: "ok", active: 0 }), "");
   assert.equal(ui.value({ id: "fault", verdict: "ok", active: null }), "Unknown");
   assert.equal(ui.value({ id: "fault", verdict: "info", active: 1 }), "Warning active");
@@ -1967,19 +1973,19 @@ assert.equal(ui.ready({
 
   // retries and flow edge inputs.
   assert.equal(ui.value({ id: "retries", verdict: "info", seen: true }), "Increase");
-  assert.equal(ui.value({ id: "retries", verdict: "ok", seen: false }), "No increase");
-  assert.equal(ui.value({ id: "retries", verdict: "collecting", seen: null }), "CHECKING");
+  assert.equal(ui.value({ id: "retries", verdict: "info", seen: true, counters: ["high_pressure"] }), "High pressure ↑");
+  assert.equal(ui.value({ id: "retries", verdict: "info", seen: true, counters: ["high_pressure", "discharge_temp"] }), "Discharge temp. ↑ +1");
+  assert.equal(ui.value({ id: "retries", verdict: "ok", seen: false }), "");
+  assert.equal(ui.rowDisplay({ id: "retries", verdict: "ok", seen: false }).aria, "No increase");
+  assert.equal(ui.value({ id: "retries", verdict: "collecting", seen: null }), "");
+  assert.equal(ui.rowDisplay({ id: "retries", verdict: "collecting", seen: null }).aria, "CHECKING");
   {
     const okDetail = ui.detail({ id: "retries", verdict: "ok", evidence: "experimental", seen: 0, observed_s: 21600, counters: [] }, false, { source: "x10a", source_fresh: true });
-    assert.ok(okDetail.includes("6 h"));
-    assert.equal((okDetail.match(/data-retry-counter="/g) || []).length, 5);
-    assert.equal((okDetail.match(/retry-chip is-seen/g) || []).length, 0);
+    assert.match(okDetail, /data-retry-row="counters"[\s\S]*No increase \(6 h\)/);
+    assert.doesNotMatch(okDetail, /retry-chip|<table/);
 
     const seenDetail = ui.detail({ id: "retries", verdict: "info", evidence: "experimental", seen: 1, observed_s: 7200, counters: ["high_pressure", "discharge_temp", "unknown_future"] }, false, { source: "x10a", source_fresh: true });
-    assert.ok(seenDetail.includes("2 h"));
-    assert.equal((seenDetail.match(/retry-chip is-seen/g) || []).length, 2);
-    assert.match(seenDetail, /class="retry-chip is-seen" data-retry-counter="discharge_temp"[^>]*>[^<]*<i class="retry-dot"[^>]*><\/i>Discharge temp\. ↑<\/span>/);
-    assert.match(seenDetail, /class="retry-chip is-seen" data-retry-counter="high_pressure"[^>]*>[^<]*<i class="retry-dot"[^>]*><\/i>High pressure ↑<\/span>/);
+    assert.match(seenDetail, /data-retry-row="counters"[\s\S]*is-warn[^>]*>Discharge temp\. ↑, High pressure ↑ \(2 h\)</);
     assert.doesNotMatch(seenDetail, /unknown_future/);
     assert.ok(!seenDetail.includes(ui.text("en", "check.retry_counters_legacy")));
 
@@ -1989,23 +1995,22 @@ assert.equal(ui.ready({
     ]) {
       const legacyDetail = ui.detail(legacy, false, { source: "x10a", source_fresh: true });
       assert.ok(legacyDetail.includes(ui.text("en", "check.retry_counters_legacy")));
-      assert.equal((legacyDetail.match(/retry-chip is-seen/g) || []).length, 0);
+      assert.match(legacyDetail, /is-warn[^>]*>Increase \(2 h\)</);
     }
 
     const collectDetail = ui.detail({ id: "retries", verdict: "collecting", evidence: "experimental", observed_s: 0 }, false, { source: "x10a", source_fresh: true });
-    assert.ok(collectDetail.includes(ui.text("en", "check.retry_hero_collecting")));
-    assert.equal((collectDetail.match(/data-retry-counter="/g) || []).length, 5);
+    assert.match(collectDetail, /data-retry-row="counters"[\s\S]*Waiting for readings/);
 
     const unavailDetail = ui.detail({ id: "retries", verdict: "unavailable", evidence: "experimental", observed_s: 0 }, false, { source: "x10a", source_fresh: true });
-    assert.ok(unavailDetail.includes(ui.text("en", "check.detail.unavailable")));
-    assert.equal((unavailDetail.match(/data-retry-counter="/g) || []).length, 0);
+    assert.match(unavailDetail, /data-retry-row="counters"[\s\S]*Unsupported/);
 
     const staleDetail = ui.detail({ id: "retries", verdict: "ok", evidence: "experimental", seen: 0, observed_s: 3600, reason: "source_stale", counters: [] }, false, { source: "x10a", source_fresh: false, source_age_s: 45 });
     assert.ok(staleDetail.includes(ui.text("en", "check.detail.source_stale")));
     assert.ok(staleDetail.includes("45 s"));
   }
   assert.equal(ui.value({ id: "flow", verdict: "ok", min_l_min: 13.4 }), "13.4 l/min");
-  assert.equal(ui.value({ id: "flow", verdict: "collecting", min_l_min: null }), "CHECKING");
+  assert.equal(ui.value({ id: "flow", verdict: "collecting", min_l_min: null }), "");
+  assert.equal(ui.rowDisplay({ id: "flow", verdict: "collecting", min_l_min: null }).aria, "CHECKING");
 }
 
 // BUH & BSH heater diagnostics moved into the BUH and BSH inspectors: /status.health still
@@ -2285,32 +2290,44 @@ assert.equal(ui.ready({
     seen: null, limit_deficit: limitDeficit };
   assert.equal(ui.limitDeficit({}), "", "older firmware without limit_deficit keeps empty detail");
   const limHtml = ui.limitDeficit(retriesRow);
-  assert.match(limHtml, /class="heater-context"/);
-  assert.match(limHtml, /1,799 s/, "1799 s unthrottled deficit must display");
-  assert.match(limHtml, /S1\+S3/, "power limit steps S1+S3 rendered");
+  assert.match(limHtml, /data-limit-row="limiters"/);
+  assert.match(limHtml, /data-limit-row="target"/);
+  assert.doesNotMatch(limHtml, /<table|heater-context|Storage pending|Archive not yet validated|Partial 24 h/);
+  assert.match(limHtml, /Silent Mode &lt;1 min/, "sub-minute active limiter displays <1 min");
+  assert.match(limHtml, /Power limit \(S1\+S3\) &lt;1 min/, "power limit steps S1+S3 rendered");
+  assert.match(ui.limitDeficit({ ...retriesRow, limit_deficit: { ...limitDeficit,
+    channels: { ...limitDeficit.channels, low_noise: limCh(true, 0, 1800, 1, 0, 0, 0) } } }),
+    /Low noise &lt;1 s/, "sub-second active limiter with 0 s and active_samples > 0 displays <1 s");
+  assert.match(limHtml, /Deficit 30 min · −3\.2 K/);
   assert.ok(limHtml.includes(ui.text("en", "check.limit_deficit.notices").split("|")[0]),
     "deficit notice shown when deficit_notice=true");
   assert.ok(!limHtml.includes(ui.text("en", "check.limit_deficit.notices").split("|")[1]),
     "limited deficit notice MUST stay hidden when 1799+1 has limited_deficit_notice=false");
-  assert.match(ui.detail(retriesRow, false, { source: "x10a" }), /class="heater-context"/,
+  assert.deepEqual({ ...ui.rowDisplay(retriesRow, { source: "x10a" }) },
+    { text: "Deficit 30 min · −3.2 K", aria: "", tone: "warn" },
+    "collapsed retries row shows deficit summary when settled deficit exists");
+  assert.deepEqual({ ...ui.rowDisplay({ ...retriesRow, limit_deficit: { ...limitDeficit,
+    deficit_s: 0, deficit_samples: 0, deficit_notice: false, limited_deficit_notice: false,
+    channels: { ...limitDeficit.channels, silent_mode: limCh(true, 900, 1800, 90, 0, 0, 0), power_limit: limCh(true, 0, 1800, 0, 0, 0, 0) },
+  } }, { source: "x10a" }) }, { text: "", aria: "N/A" },
+    "silent mode without deficit keeps collapsed retries row quiet");
+  assert.match(ui.detail(retriesRow, false, { source: "x10a" }), /data-limit-row="limiters"/,
     "missing retry counters (seen=null) cannot hide confirmed X10A limiters/deficit");
-  assert.doesNotMatch(ui.detail(retriesRow, false, { source: "modbus" }), /class="heater-context"/,
+  assert.doesNotMatch(ui.detail(retriesRow, false, { source: "modbus" }), /data-limit-row=/,
     "Modbus diagnostics must hide X10A limit_deficit");
   assert.doesNotMatch(ui.limitDeficit({ ...retriesRow, limit_deficit: { ...limitDeficit, confirmed: false } }),
-    /<table|1,799 s/, "unconfirmed placeholder cannot leak cached metrics");
+    /data-limit-row=|30 min|S1\+S3/, "unconfirmed placeholder cannot leak cached metrics");
   for (const lang of locales) {
     ui.setLang(lang);
     const body = ui.limitDeficit({ ...retriesRow, limit_deficit: { ...limitDeficit,
-      deficit_notice: true, limited_deficit_notice: true, archive_incomplete: true, dropped: 2 } });
-    for (const segKey of ["channels", "totals", "notices"]) {
-      for (const seg of ui.text(lang, `check.limit_deficit.${segKey}`).split("|"))
-        assert.ok(body.includes(escapeText(seg)), `${lang}: ${segKey}:${seg}`);
-    }
-    for (const key of ["title", "rule", "limits"]) {
-      const text = ui.text(lang, `check.limit_deficit.${key}`);
-      assert.ok(body.includes(escapeText(text)), `${lang}: ${key}`);
-      if (lang !== "en") assert.notEqual(text, ui.copy.en[`check.limit_deficit.${key}`]);
-    }
+      deficit_notice: true, limited_deficit_notice: true, archive_incomplete: true, dated: false, dropped: 2 } });
+    const rows = ui.text(lang, "check.limit_deficit.rows").split("|");
+    assert.ok(body.includes(escapeText(rows[1])) && body.includes(escapeText(rows[2])), `${lang}: limit rows`);
+    assert.ok(body.includes(escapeText(ui.text(lang, "check.limit_deficit.states").split("|")[4])), `${lang}: deficit state`);
+    for (const n of ui.text(lang, "check.limit_deficit.notices").split("|"))
+      assert.ok(body.includes(escapeText(n)), `${lang}: notice:${n}`);
+    for (const m of ui.text(lang, "check.limit_deficit.meta").split("|").slice(0, 2))
+      assert.ok(body.includes(escapeText(m)), `${lang}: meta:${m}`);
     assert.doesNotMatch(body, /check\.limit_deficit\.|undefined|NaN|Infinity/);
   }
   ui.setLang("en");
