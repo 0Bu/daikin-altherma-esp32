@@ -178,8 +178,14 @@ assert.match(modbusPollSource,
              "the Modbus task must close the race where an old cycle consumes the HTTP reset");
 
 const context = {
-  S: { status: null, descOpen: new Set(), faultCodes: new Set(), faultSnapKeys: null, faultHoverIdx: null },
+  S: {
+    status: null, descOpen: new Set(), faultCodes: new Set(), faultSnapKeys: null, faultHoverIdx: null,
+    hist: new Map(), histOrder: [], histPin: new Map(), hiddenSeries: new Set(),
+    cyclingSelection: null, cyclingExpandedRun: null, trendPointer: null, scrub: null, clickHold: false,
+  },
   document: { getElementById: () => null },
+  setTimeout, clearTimeout,
+  renderCards: () => {}, renderInspect: () => {}, renderSettings: () => {},
   fetch: () => { throw new Error("unexpected fetch in checkup test"); },
   modbusFlowScaleUnverified: () => false,
   localStorage: { getItem: () => "en", setItem: () => {} },
@@ -205,6 +211,17 @@ vm.runInContext(
      hourSummary: cyclingHourSummary,
      hourHeader: cyclingHourHeaderText,
      hourDetails: cyclingHourDetailHtml,
+     rangeSlot: cyclingRangeSlot,
+     hourIndex: cyclingHourIndex,
+     setRangeOverlay: setCyclingRangeOverlay,
+     drag: cyclingDrag,
+     selectHour: selectCyclingHour,
+     stepHour: stepCyclingHour,
+     clearSelection: clearCyclingSelection,
+     chartChrome: cyclingChartChrome,
+     scrubEnd,
+     state: S,
+     setRenderCards: (fn) => { renderCards = fn; renderInspect = () => {}; renderSettings = () => {}; },
      selectionGroups: cyclingSelectionGroups,
      visibleBursts: cyclingVisibleBursts,
      extractRuns: extractCyclingRuns,
@@ -1826,6 +1843,177 @@ assert.equal(ui.ready({
     assert.match(mbHtml, /checkup-run-table has-burst/);
     assert.equal((mbHtml.match(/is-burst-run/g) || []).length, 2,
       "only the two burst runs carry .is-burst-run in Modbus table");
+
+    // Drag-to-select 1-hour-snapped range logic: cyclingRangeSlot, cyclingHourIndex, live preview,
+    // commitCyclingDrag, live-poll preservation, pointercancel rollback, tap inside/outside, and stepping.
+    {
+      const dragView = {
+        id: "comp_rps", source: "x10a", scope: "x10a", dt: 300, t0: 1791900000 - 86400,
+        v: Array(289).fill(180), series: [{ source: "x10a", v: Array(289).fill(180), offset: 0, raw: { expired: 0, v: Array(289).fill(180) } }],
+      };
+      const dragSlots = [
+        { ageH: 5, secFrom: 64800, secTo: 68400, unixFrom: 1791900000 - 21600, unixTo: 1791900000 - 18000, x: 50, width: 10, leftPct: 50, widthPct: 10 },
+        { ageH: 4, secFrom: 68400, secTo: 72000, unixFrom: 1791900000 - 18000, unixTo: 1791900000 - 14400, x: 60, width: 10, leftPct: 60, widthPct: 10 },
+        { ageH: 3, secFrom: 72000, secTo: 75600, unixFrom: 1791900000 - 14400, unixTo: 1791900000 - 10800, x: 70, width: 10, leftPct: 70, widthPct: 10 },
+        { ageH: 2, secFrom: 75600, secTo: 79200, unixFrom: 1791900000 - 10800, unixTo: 1791900000 - 7200, x: 80, width: 10, leftPct: 80, widthPct: 10 },
+        { ageH: 1, secFrom: 79200, secTo: 82800, unixFrom: 1791900000 - 7200, unixTo: 1791900000 - 3600, x: 90, width: 10, leftPct: 90, widthPct: 10 },
+      ];
+      const dragGroups = ui.selectionGroups(dragSlots, mixedReport);
+      assert.deepEqual(Array.from(dragGroups, g => Array.from(g.ages)), [[5], [4, 3], [2], [1]]);
+      const span = ui.rangeSlot(dragSlots.slice(1, 4), mixedReport, false);
+      assert.equal(span.ageH, 4);
+      assert.deepEqual(Array.from(span.ages), [4, 3, 2]);
+      assert.equal(span.isBurst, true);
+      assert.equal(span.width, 30);
+
+      const mkNode = (clsList = [], dataset = {}) => {
+        const attrs = new Map();
+        const set = new Set(clsList);
+        return {
+          dataset,
+          style: {},
+          classList: {
+            add: c => set.add(c),
+            remove: c => set.delete(c),
+            contains: c => set.has(c),
+            toggle: (c, force) => { const on = force === undefined ? !set.has(c) : !!force; if (on) set.add(c); else set.delete(c); return on; },
+          },
+          toggleAttribute: (name, force) => { if (force) attrs.set(name, ""); else attrs.delete(name); },
+          hasAttribute: name => attrs.has(name),
+          setAttribute: (name, val) => attrs.set(name, String(val)),
+          getAttribute: name => attrs.get(name) ?? null,
+          removeAttribute: name => { attrs.delete(name); if (name.startsWith("data-")) delete dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())]; },
+        };
+      };
+      const mkPlot = (isState = false) => {
+        const ov = mkNode(["vhist-cycling-sel"]);
+        ov.toggleAttribute("hidden", true);
+        const colNodes = dragGroups.map(g => mkNode(["vhist-cycling-hour-col", ...(g.isBurst ? ["is-burst"] : [])], {
+          cyclingHour: String(g.ageH), cyclingHours: g.ages.join(","),
+        }));
+        const hint = { hidden: false };
+        const strong = { textContent: "" };
+        const detail = { innerHTML: "" };
+        const readout = {
+          hidden: true,
+          classList: mkNode(["vhist-cycling-readout"]).classList,
+          querySelector: sel => sel === "strong" ? strong : sel === ".vhist-cycling-detail" ? detail : null,
+        };
+        const card = {
+          querySelector: sel => sel === ".vhist-cycling-hint" ? hint : sel === ".vhist-cycling-readout" ? readout : null,
+        };
+        const plot = {
+          dataset: { hist: isState ? "compressor_state" : "comp_rps", source: isState ? "modbus" : "x10a", cyclingScope: isState ? "modbus" : "x10a" },
+          getBoundingClientRect: () => ({ left: 0, width: isState ? 100 : 320, top: 0, height: 88 }),
+          closest: sel => sel === ".vhist" ? card : null,
+          releasePointerCapture: () => {},
+          querySelector: sel => {
+            if (sel === ".vhist-cycling-sel") return ov;
+            if (sel === ".vhist-cross.vhist-live") return { hidden: false };
+            return null;
+          },
+          querySelectorAll: sel => {
+            if (sel === "[data-cycling-hour]") return colNodes;
+            if (sel === "[data-cycling-hour].selected") return colNodes.filter(n => n.classList.contains("selected"));
+            return [];
+          },
+        };
+        return { plot, ov, colNodes, hint, readout, strong, detail };
+      };
+
+      const { plot, ov, colNodes, hint, readout } = mkPlot(false);
+      ui.setStatus({
+        hp: { connected: true, values: 10 },
+        diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] },
+        history: { rows: [{ id: "comp_rps", unit: "rps" }], dt: 300, cap: 288, epoch: 1 },
+        health: { source: "x10a", source_fresh: true, checks: [{ ...mixedCheck, timeline: mixedTimeline }] },
+      });
+      ui.state.hist.set("comp_rps", {
+        ok: true, id: "comp_rps", source: "x10a", epoch: 1, dt: 300, b0: 1,
+        t0: dragView.t0, v: dragView.v,
+      });
+
+      // ClientX mapping onto hours: test cyclingHourIndex across left/right edges.
+      assert.equal(ui.hourIndex(plot, dragSlots, false, 320 * (55 / 320)), 0);
+      assert.equal(ui.hourIndex(plot, dragSlots, false, 320 * (95 / 320)), 4);
+
+      // Simulate right-to-left drag across ageH=1 -> ageH=2 (non-burst -> blue range).
+      const ptr = { plot, id: 1, x: 300, y: 20, hours: dragSlots, groups: dragGroups, report: mixedReport, isState: false, startIdx: 4, endIdx: 4, dragging: false };
+      assert.equal(ui.drag(plot, ptr, 295, false), false, "<= 8px pointer jitter stays a tap");
+      assert.equal(ui.drag(plot, ptr, 320 * (85 / 320), false), true, "> 8px drag activates range preview");
+      assert.equal(ptr.dragging, true);
+      assert.equal(ov.classList.contains("selected"), true, "cyclingDrag preview highlights overlay live");
+      assert.equal(ov.classList.contains("is-burst"), false, "non-burst dragged span stays blue");
+      assert.equal(ov.hasAttribute("hidden"), false, "overlay SVG hidden attribute cleared");
+      assert.equal(ov.dataset.cyclingRange, "2,1", "right-to-left drag orders selected hours chronologically");
+      assert.equal(readout.hidden, true, "readout waits until pointer release");
+      assert.equal(ui.state.cyclingSelection, null, "S.cyclingSelection is not mutated mid-drag");
+
+      // Simulate pointercancel rollback before release: pre-drag selection stays intact and clickHold resets.
+      ui.state.trendPointer = ptr;
+      ui.state.scrub = "comp_rps";
+      ui.state.clickHold = true;
+      let renders = 0;
+      const savedRenderCards = ui.setRenderCards(() => { ++renders; });
+      ui.scrubEnd(plot);
+      assert.equal(ui.state.clickHold, false, "dragging pointercancel clears clickHold immediately");
+      assert.equal(ui.state.cyclingSelection, null, "pointercancel preserves pre-drag selection");
+      assert.equal(renders, 1);
+      ui.setRenderCards(() => {});
+      void savedRenderCards;
+
+      // Commit non-burst multi-hour drag [2, 1], then check partial burst slice [4] and live poll survival.
+      assert.equal(ui.drag(plot, ptr, 320 * (85 / 320), true), true);
+      assert.deepEqual({
+        ageH: ui.state.cyclingSelection.ageH,
+        ages: Array.from(ui.state.cyclingSelection.ages),
+        burstIds: Array.from(ui.state.cyclingSelection.burstIds),
+        scope: ui.state.cyclingSelection.scope,
+        range: ui.state.cyclingSelection.range,
+      }, { ageH: 2, ages: [2, 1], burstIds: [], scope: "x10a", range: true });
+      assert.equal(readout.hidden, false);
+      assert.equal(hint.hidden, true);
+      assert.equal(colNodes.some(n => n.classList.contains("selected")), false, "multi-hour range uses overlay rather than single group column");
+
+      // Stepping ArrowLeft from multi-hour range [2, 1] enters left neighbor group [4, 3].
+      assert.equal(ui.stepHour(plot, "ArrowLeft"), true);
+      assert.equal(ui.state.cyclingSelection.ageH, 4);
+      assert.deepEqual(Array.from(ui.state.cyclingSelection.ages), [4, 3]);
+
+      // Drag single partial hour [4] inside Burst 2 ([4, 3]) -> stays range: true & amber isBurst.
+      const partialPtr = { plot, id: 2, x: 65, y: 20, hours: dragSlots, groups: dragGroups, report: mixedReport, isState: false, startIdx: 1, endIdx: 1, dragging: true };
+      ui.drag(plot, partialPtr, 65, true);
+      assert.equal(ui.state.cyclingSelection.range, true, "partial slice of 2-hour burst preserves range flag");
+      assert.deepEqual(Array.from(ui.state.cyclingSelection.ages), [4]);
+      assert.equal(ov.classList.contains("is-burst"), true, "partial burst range carries amber .is-burst");
+
+      // Live poll re-render (cyclingChartChrome) must keep dragged range [5,4] without snapping back to [4,3].
+      ui.state.cyclingSelection = { ageH: 5, ages: [5, 4], burstIds: [mixedReport.bursts[0].id], scope: "x10a", range: true };
+      const chrome = ui.chartChrome(dragView, { ...mixedReport, scope: "x10a" }, false);
+      assert.match(chrome.hourHtml, /class="vhist-cycling-sel selected is-burst"[^>]*data-cycling-range="5,4"/,
+        "live poll re-render preserves dragged burst-overlapping range instead of snapping to burst group");
+      assert.doesNotMatch(chrome.hourHtml, /vhist-cycling-hour-col is-burst selected/,
+        "live poll re-render does not highlight underlying burst group when range:true is active");
+
+      // Tap inside active dragged range [5,4] clears selection immediately.
+      ui.selectHour(plot, ((23 - 5 + 0.5) / 24) * 320);
+      assert.equal(ui.state.cyclingSelection, null, "short tap inside active dragged range clears selection");
+      assert.equal(readout.hidden, true);
+      assert.equal(hint.hidden, false);
+
+      // Select [5,4], then tap outside on ageH=1 -> switches to hour 1.
+      ui.state.cyclingSelection = { ageH: 5, ages: [5, 4], burstIds: [mixedReport.bursts[0].id], scope: "x10a", range: true };
+      ui.selectHour(plot, ((23 - 1 + 0.5) / 24) * 320);
+      assert.deepEqual(Array.from(ui.state.cyclingSelection.ages), [1], "short tap outside dragged range switches to tapped hour");
+      // Also verify lazy init inside cyclingDrag (when pointer starts without pre-populated hours).
+      const lazyPtr = { plot, id: 9, x: ((23 - 1 + 0.5) / 24) * 320, y: 20 };
+      assert.equal(ui.drag(plot, lazyPtr, ((23 - 2 + 0.5) / 24) * 320, false), true, "cyclingDrag initializes hours/startIdx lazily past 8px");
+      assert.equal(lazyPtr.dragging, true);
+      assert.equal(ov.dataset.cyclingRange, "2,1");
+      ui.clearSelection(plot);
+      context.renderCards = () => {};
+      ui.state.hist.clear();
+    }
   }
   assert.equal(ui.value({ id: "cycling", verdict: "unavailable", starts: 2 }), "N/A");
   assert.equal(ui.value({ id: "cycling", verdict: "collecting", starts: null }), "CHECKING");

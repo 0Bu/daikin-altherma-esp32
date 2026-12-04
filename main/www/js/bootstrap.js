@@ -248,8 +248,15 @@ function wireTrendScrub(gv) {
   });
   gv.addEventListener("pointermove", (e) => {
     const plot = trendPlotFromTarget(e.target);
-    if (!plot || plot.closest("[hidden], [inert]") || plot.dataset.cyclingScope) return;
+    if (!plot || plot.closest("[hidden], [inert]")) return;
     const pointer = S.trendPointer;
+    if (plot.dataset.cyclingScope) {
+      if (pointer?.plot === plot && pointer.id === e.pointerId) {
+        scrubArm(plot);
+        if (cyclingDrag(plot, pointer, e.clientX)) e.preventDefault();
+      }
+      return;
+    }
     if (S.scrub && (!pointer || pointer.plot !== plot || pointer.id !== e.pointerId)) return;
     if (pointer) scrubArm(plot);              // a live drag keeps re-arming the watchdog
     scrubMove(plot, scrubIndex(plot, e.clientX));
@@ -258,7 +265,7 @@ function wireTrendScrub(gv) {
     const plot = trendPlotFromTarget(e.target);
     if (!plot || plot.closest("[hidden], [inert]") || S.scrub) return;
     if (plot.dataset.cyclingScope) {
-      if (plot.closest(".vitem:not(.open)")) return;
+      if ((e.pointerType === "mouse" && e.button !== 0) || plot.closest(".vitem:not(.open)")) return;
       S.trendPointer = { plot, id: e.pointerId, x: e.clientX, y: e.clientY };
       S.scrub = plot.dataset.hist;
       scrubArm(plot);
@@ -305,10 +312,14 @@ function wireTrendScrub(gv) {
       const label = plot.dataset.hist;
       const pointer = S.trendPointer;
       if (plot.dataset.cyclingScope) {
-        const tap = e.type === "pointerup" && !plot.closest("[hidden], [inert]") &&
-          Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8;
-        const toggled = tap && selectCyclingHour(plot, e.clientX);
-        if (toggled) S.clickHold = false;
+        if (pointer.dragging) {
+          if (e.type === "pointerup" && !plot.closest("[hidden], [inert]")) cyclingDrag(plot, pointer, e.clientX, true);
+          S.clickHold = false;
+        } else if (e.type === "pointerup" && !plot.closest("[hidden], [inert]") &&
+            Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8 &&
+            selectCyclingHour(plot, e.clientX)) {
+          S.clickHold = false;
+        }
         scrubEnd(plot);
         return;
       }

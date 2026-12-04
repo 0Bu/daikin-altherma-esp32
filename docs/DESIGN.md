@@ -457,13 +457,16 @@ temporarily insufficient readings:
   touched by the same burst into one clickable selection block (`.vhist-cycling-hour-col.is-burst`
   / `.vhist-cycling-state-hour.is-burst`; separate bursts in adjacent hours and non-burst hours
   remain separate 1-hour columns). Nothing is pre-selected on open, showing a quiet hint
-  (`.vhist-cycling-hint`) beneath the chart. Hovering or tapping a block (or navigating blocks with
-  keyboard arrow keys/`Home`/`End`) highlights the full single-hour blue or multi-hour amber block,
-  updates `S.cyclingSelection`, and opens `.vhist-cycling-readout` with the full selected time
-  window, start and short-run summary, a 1-line finding sentence, and for active windows a
-  chronological run table covering every run overlapping that window (displaying cross-boundary
-  runs with their real full `Start–Stop` span and true total duration) while subtly emphasizing
-  burst runs (`.is-burst-run`) alongside any neighboring context runs. Run tables use `Start`,
+  (`.vhist-cycling-hint`) beneath the chart. Hovering or tapping a block, dragging horizontally across
+  the 1-hour grid (`.vhist-cycling-sel` / `.vhist-state-plot .vhist-cycling-sel`), or navigating blocks with
+  keyboard arrow keys/`Home`/`End` highlights the selected blue or amber span (`.is-burst` when any
+  burst overlaps the range), updates `S.cyclingSelection`, and opens `.vhist-cycling-readout` with
+  the full selected time window, start and short-run summary, a 1-line finding sentence, and for
+  active windows a chronological run table covering every run overlapping that window (displaying
+  cross-boundary runs with their real full `Start–Stop` span and true total duration) while subtly
+  emphasizing burst runs (`.is-burst-run`) alongside any neighboring context runs. During a pointer
+  drag (`> 8 px` horizontal movement), only the chart highlight updates live while header/table
+  rendering waits until release (`pointercancel` restores the prior selection). Run tables use `Start`,
   `Duration`, `Why it stopped` (`.checkup-run-table.has-cause`) on X10A with plain-language stop
   labels (or `Start`, `Stop`, `Duration` on Modbus or older runs without context). Expanding a
   `[data-run-row]` row (preserved across 2 s polls on X10A) renders an open, borderless vertical
@@ -473,8 +476,9 @@ temporarily insufficient readings:
   duration (`Pause` / `Start`, blank on `Stop`), and Col 3 shows the phase label (optional
   `Pause` up to 2 hours, `Start`, `Stop` or `Running`) and recorded temperatures/flow without
   repeating the stop summary except target-change deltas (`prev → tgt`) or unknown stop causes.
-  Tapping the same block again or pressing Escape clears the selection; 5-minute scrubbing is
-  disabled inside cycling mode without affecting other schematic inspectors.
+  Tapping inside an active selection (or pressing `Escape`) clears it, tapping outside switches to
+  the tapped block, and starting a new drag replaces the range; 5-minute scrubbing is disabled inside
+  cycling mode without affecting other schematic inspectors.
 - **Ordered cycling disclosure**: Render the card in order: headline `≥N starts in the last 24 hours.`
   (`.checkup-cycling-total`) + concise assessment and restored-history note when applicable
   (`.checkup-cycling-state`; omitting the completed-runs table and separate explanation
@@ -819,9 +823,9 @@ disclosure, wrap inspector headings by content, keep value labels within their d
 ensure split Settings actions cannot overlap when stacked. Measure every shipped locale at 320 px.
 
 The cycling **Starts** and **Cycling bursts** step-line legend items are static indicators; the
-grouped hourly and multi-hour burst blocks respond to pointer taps and keyboard
-arrow/`Home`/`End`/`Enter`/`Space` navigation, expandable run-cause rows (`tr[data-run-row]`) toggle
-with Enter/Space, and Escape dismisses active block or expanded-run selections alongside plot
+grouped hourly and multi-hour burst blocks respond to pointer taps, horizontal 1-hour-grid drags,
+and keyboard arrow/`Home`/`End`/`Enter`/`Space` navigation, expandable run-cause rows (`tr[data-run-row]`)
+toggle with Enter/Space, and Escape dismisses active block or expanded-run selections alongside plot
 scrubbing (§5.3) without leaving scrub locks active indefinitely.
 
 Use logical keyboard order, visible focus, Enter/Space activation, Escape at the innermost layer,

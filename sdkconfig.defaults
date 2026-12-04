@@ -12,6 +12,8 @@ CONFIG_APP_RETRIEVE_LEN_ELF_SHA=9
 # Flash. 8 MB is the official baseline and sizes partitions.csv. The upper half starts with the
 # full-resolution 24-hour history partition; a physical 4 MB device is therefore unsupported.
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# Official targets use DIO SPI flash (`CONFIG_ESPTOOLPY_FLASHMODE_DIO=y`), never MXIC Octal (OPI) flash.
+CONFIG_SPI_FLASH_SUPPORT_MXIC_OPI_CHIP=n
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
