@@ -1430,7 +1430,7 @@ function stateHistHtml(id, name, view, wrap, cfg, cycling = null) {
     `<div class="vhist-graph vhist-state-graph${cyc?.step?.y2Axis ? " vhist-has-y2" : ""}">` +
       histTipsHtml(view, pi, pi >= 0 ? stateSampleFraction(pi, n) : 0) +
       `<div class="vhist-plot vhist-state-plot" data-hist="${esc(id)}"${sourceAttr}${cyc?.attr || ""}${histRevision(view)} data-n="${n}" tabindex="0" role="img"` +
-        ` aria-label="${esc(aria)}">` + stepLane + tracks + (cyc?.hourHtml || "") + (cyc?.bandHtml || "") + pinCross +
+        ` aria-label="${esc(aria)}">` + stepLane + tracks + (cyc?.hourHtml || "") + pinCross +
         `<span class="vhist-cross vhist-live" hidden></span>` +
       `</div>` + (cyc?.step?.y2Axis || "") + axis + histTimesHtml(view, pi, pi >= 0 ? stateSampleFraction(pi, n) : 0) +
     `</div>` + (cyc?.hint || "") + (cyc?.readout || "") +
@@ -1802,13 +1802,11 @@ function cyclingPlotAlignment(view, cycling, isState = false) {
   return { trace, totalSpan, recSpan, wall };
 }
 
-function cyclingBurstBands(view, cycling, { isState = false } = {}) {
+function cyclingVisibleBursts(view, cycling, { isState = false } = {}) {
   const bursts = cycling?.bursts;
   const align = bursts?.length ? cyclingPlotAlignment(view, cycling, isState) : null;
   if (!align) return [];
-  const { trace, totalSpan, recSpan, wall } = align;
-  const scale = isState ? 100 : HIST_W;
-  const minW = isState ? 2.5 : 10;
+  const { trace, recSpan, wall } = align;
   const out = [];
   for (const b of bursts) {
     let from, to;
@@ -1824,12 +1822,7 @@ function cyclingBurstBands(view, cycling, { isState = false } = {}) {
       from = Math.max(0, fromRel);
       to = Math.min(recSpan, toRel);
     }
-    if (to <= from) continue;
-    const rawPos = (from / totalSpan) * scale;
-    const rawW = ((to - from) / totalSpan) * scale;
-    const width = Math.max(rawW, minW);
-    const pos = Math.max(0, Math.min(scale - width, rawPos + rawW / 2 - width / 2));
-    out.push({ ...b, ...(isState ? { leftPct: pos, widthPct: width } : { x: pos, width }) });
+    if (to > from) out.push({ burst: b, from, to });
   }
   return out;
 }
@@ -1841,6 +1834,7 @@ function cyclingStepOverlay(view, cycling, { isState = false } = {}) {
   const toOffset = sec => wall
     ? (cycling.wall ? cycling.wall(sec) / 1000 : trace.unix_s + sec - trace.window_end_s) - view.t0
     : recSpan - (trace.window_end_s - sec);
+  const vBursts = cyclingVisibleBursts(view, cycling, { isState });
   const starts = cycling.runs.map(r => toOffset(r.start)).filter(Number.isFinite).sort((a, b) => a - b);
   if (!starts.length) return null;
   let n0 = 0;
@@ -1864,15 +1858,29 @@ function cyclingStepOverlay(view, cycling, { isState = false } = {}) {
   const x = off => ((off / totalSpan) * HIST_W).toFixed(2);
   const yNum = v => bottom - (v / maxN) * (bottom - top);
   const y = v => yNum(v).toFixed(2);
-  let n = n0, ei = 0, path = "";
+  let n = n0, ei = 0, path = "", bPath = "";
+  const bSpan = (a, b) => {
+    for (const vb of vBursts) {
+      const f = Math.max(a, vb.from), u = Math.min(b, vb.to);
+      if (u > f) bPath += `M ${x(f)} ${y(n)} H ${x(u)} `;
+    }
+  };
   const jump = (op) => {
-    path += `${op} ${x(events[ei])}${op === "M" ? ` ${y(n)}` : ""} V ${y(n + 1)} `;
-    ++n; ++ei;
+    const off = events[ei++];
+    path += `${op} ${x(off)}${op === "M" ? ` ${y(n)}` : ""} V ${y(n + 1)} `;
+    if (vBursts.some(vb => off >= vb.from && off < vb.to)) bPath += `M ${x(off)} ${y(n)} V ${y(n + 1)} `;
+    ++n;
   };
   for (const [from, to] of spans) {
     while (ei < events.length && events[ei] < from) jump("M");
+    let cur = from;
     path += `M ${x(from)} ${y(n)} `;
-    while (ei < events.length && events[ei] <= to) jump("H");
+    while (ei < events.length && events[ei] <= to) {
+      bSpan(cur, events[ei]);
+      cur = events[ei];
+      jump("H");
+    }
+    bSpan(cur, to);
     path += `H ${x(to)} `;
   }
   while (ei < events.length) jump("M");
@@ -1883,13 +1891,17 @@ function cyclingStepOverlay(view, cycling, { isState = false } = {}) {
   const y2Axis = `<div class="vhist-y2" aria-hidden="true">${chosen.map(({ v, y: py }) =>
     `<span class="vhist-y-label num" style="top:${py.toFixed(1)}px">${esc(v.toLocaleString(LANG))}</span>`
   ).join("")}</div>`;
-  const legendItem = `<span class="vhist-source vhist-legend-cycling-steps">` +
-    `<i aria-hidden="true"><svg viewBox="0 0 16 10"><path d="M0 8 H5 V5 H11 V2 H16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></i>` +
-    `${esc(t("check.cycling.starts_legend"))}</span>`;
+  const mkLegend = (cls, key) =>
+    `<span class="vhist-source vhist-legend-cycling-steps${cls}">` +
+    `<i aria-hidden="true"><svg viewBox="0 0 16 10"><path d="M0 8 H5 V5 H11 V2 H16" fill="none" stroke="currentColor" stroke-width="${cls ? 1.8 : 1.6}" stroke-linecap="round" stroke-linejoin="round"/></svg></i>` +
+    `${esc(t(key))}</span>`;
+  const bTrim = bPath.trim();
+  const pathHtml = `<path class="vhist-cycling-step" d="${path.trim()}" vector-effect="non-scaling-stroke"/>` +
+    (bTrim ? `<path class="vhist-cycling-step is-burst" d="${bTrim}" vector-effect="non-scaling-stroke"/>` : "");
   return {
-    pathHtml: `<path class="vhist-cycling-step" d="${path.trim()}" vector-effect="non-scaling-stroke"/>`,
-    y2Axis,
-    legendItem,
+    pathHtml, y2Axis,
+    legendItem: mkLegend("", "check.cycling.starts_legend"),
+    burstLegendItem: bTrim ? mkLegend(" is-burst", "check.cycling.bursts_legend") : "",
     height: H,
   };
 }
@@ -1917,6 +1929,33 @@ function cyclingHourSlots(view, cycling, { isState = false } = {}) {
   return out;
 }
 
+function cyclingSelectionGroups(slots, cycling, { isState = false } = {}) {
+  if (!Array.isArray(slots) || !slots.length) return [];
+  const bursts = cycling?.bursts || [], groups = [];
+  for (let i = 0; i < slots.length; ) {
+    let end = i;
+    const seen = new Set();
+    for (let k = i; k <= end; ++k) {
+      for (const b of bursts) {
+        if (!seen.has(b) && b.stop > slots[k].secFrom && b.start < slots[k].secTo) {
+          seen.add(b);
+          while (end + 1 < slots.length && b.stop > slots[end + 1].secFrom && b.start < slots[end + 1].secTo) ++end;
+        }
+      }
+    }
+    const sl = slots.slice(i, end + 1), a = sl[0], z = sl[sl.length - 1], burstIds = [...seen].map(b => b.id);
+    groups.push({
+      ageH: a.ageH, ages: sl.map(s => s.ageH), isBurst: burstIds.length > 0, burstIds,
+      secFrom: a.secFrom, secTo: z.secTo, unixFrom: a.unixFrom, unixTo: z.unixTo,
+      ...(isState
+        ? { leftPct: a.leftPct, widthPct: z.leftPct + z.widthPct - a.leftPct }
+        : { x: a.x, width: z.x + z.width - a.x }),
+    });
+    i = end + 1;
+  }
+  return groups;
+}
+
 function cyclingHourReadoutData(slot, cycling) {
   const time = new Intl.DateTimeFormat(LANG, { dateStyle: "short", timeStyle: "short" });
   const summary = typeof cyclingHourSummary === "function" ? cyclingHourSummary(slot, cycling) : null;
@@ -1924,15 +1963,6 @@ function cyclingHourReadoutData(slot, cycling) {
     isBurst: !!summary?.bursts?.length,
     header: typeof cyclingHourHeaderText === "function" ? cyclingHourHeaderText(time, slot, summary, cycling) : "",
     detail: typeof cyclingHourDetailHtml === "function" ? cyclingHourDetailHtml(slot, cycling) : "",
-  };
-}
-
-function cyclingBurstReadoutData(burst, cycling) {
-  const time = new Intl.DateTimeFormat(LANG, { dateStyle: "short", timeStyle: "short" });
-  return {
-    isBurst: true,
-    header: typeof cyclingBurstHeaderText === "function" ? cyclingBurstHeaderText(time, burst, cycling) : "",
-    detail: typeof cyclingBurstDetailHtml === "function" ? cyclingBurstDetailHtml(burst, cycling) : "",
   };
 }
 
@@ -1955,51 +1985,7 @@ function clearCyclingSelection(plot) {
   S.cyclingExpandedRun = null;
   if (!plot) return;
   for (const h of plot.querySelectorAll("[data-cycling-hour]")) h.classList.remove("selected");
-  for (const b of plot.querySelectorAll("[data-cycling-band]")) b.classList.remove("selected");
   setCyclingReadoutDom(plot, null);
-}
-
-function toggleCyclingBandsOverlay() {
-  S.cyclingBandsHidden = !S.cyclingBandsHidden;
-  if (S.cyclingBandsHidden && S.cyclingSelection?.kind === "burst") {
-    S.cyclingSelection = null;
-    S.cyclingExpandedRun = null;
-  }
-  cancelHistoryGesture();
-  S.clickHold = false;
-  S.inspHistSig = null;
-  renderTrendHosts();
-}
-
-function cyclingReadoutHtml(selectedBurst, selectedHour, cycling) {
-  const hasSel = !!(selectedBurst || selectedHour);
-  const hint = `<div class="vhist-cycling-hint"${hasSel ? " hidden" : ""}>${esc(t("check.cycling.tap_hour_hint"))}</div>`;
-  const data = cycling
-    ? (selectedBurst ? cyclingBurstReadoutData(selectedBurst, cycling)
-      : selectedHour ? cyclingHourReadoutData(selectedHour, cycling) : null)
-    : null;
-  const readout = `<div class="vhist-flow-readout vhist-cycling-readout${data?.isBurst ? " is-burst" : ""}" role="status"${hasSel ? "" : " hidden"}>` +
-    `<strong>${esc(data?.header || "")}</strong>` +
-    `<div class="vhist-cycling-detail">${data?.detail || ""}</div></div>`;
-  return { hint, readout };
-}
-
-function applyCyclingBurst(plot, picked, { toggle = true } = {}) {
-  const bands = [...plot.querySelectorAll("[data-cycling-band]")];
-  if (!picked || !bands.length) return false;
-  if (toggle && picked.classList.contains("selected")) {
-    clearCyclingSelection(plot);
-    return true;
-  }
-  const id = picked.dataset.cyclingBand;
-  S.cyclingSelection = { kind: "burst", id, scope: plot.dataset.cyclingScope };
-  S.cyclingExpandedRun = null;
-  for (const h of plot.querySelectorAll("[data-cycling-hour]")) h.classList.remove("selected");
-  for (const b of bands) b.classList.toggle("selected", b === picked);
-  const report = typeof checkupCyclingReport === "function" ? checkupCyclingReport() : null;
-  const burst = report?.bursts?.find(b => b.id === id) || null;
-  setCyclingReadoutDom(plot, burst && report ? cyclingBurstReadoutData(burst, report) : null);
-  return true;
 }
 
 function applyCyclingHourSlot(plot, picked, { toggle = true } = {}) {
@@ -2010,72 +1996,53 @@ function applyCyclingHourSlot(plot, picked, { toggle = true } = {}) {
     return true;
   }
   const ageH = Number(picked.dataset.cyclingHour);
-  S.cyclingSelection = { kind: "hour", ageH, scope: plot.dataset.cyclingScope };
   S.cyclingExpandedRun = null;
-  for (const b of plot.querySelectorAll("[data-cycling-band]")) b.classList.remove("selected");
   for (const h of hours) h.classList.toggle("selected", h === picked);
   const report = typeof checkupCyclingReport === "function" ? checkupCyclingReport() : null;
-  const id = plot.dataset.hist;
-  const source = plot.dataset.source || (id === "compressor_state" ? "modbus" : "x10a");
-  const view = typeof historyView === "function" ? historyView(id, source) : null;
-  const slots = report && view ? cyclingHourSlots(view, report, { isState: id === "compressor_state" }) : [];
-  const slot = slots.find(s => s.ageH === ageH) || null;
-  setCyclingReadoutDom(plot, slot && report ? cyclingHourReadoutData(slot, report) : null);
+  const id = plot.dataset.hist, isState = id === "compressor_state";
+  const view = typeof historyView === "function" ? historyView(id, plot.dataset.source || (isState ? "modbus" : "x10a")) : null;
+  const groups = report && view ? cyclingSelectionGroups(cyclingHourSlots(view, report, { isState }), report, { isState }) : [];
+  const g = groups.find(x => x.ages.includes(ageH)) || null;
+  S.cyclingSelection = { ageH: g?.ageH ?? ageH, ages: g?.ages || [ageH], burstIds: g?.burstIds || [], scope: plot.dataset.cyclingScope };
+  setCyclingReadoutDom(plot, g && report ? cyclingHourReadoutData(g, report) : null);
   return true;
 }
 
 function cyclingChartChrome(view, cycling, isState = false) {
-  const bands = cyclingBurstBands(view, cycling, { isState });
   const hours = cyclingHourSlots(view, cycling, { isState });
   const step = cyclingStepOverlay(view, cycling, { isState });
   const legend = [];
-  let bandHtml = "", hourHtml = "", attr = "", hint = "", readout = "";
-  const selectedBurst = !S.cyclingBandsHidden && S.cyclingSelection?.scope === cycling.scope &&
-    S.cyclingSelection.kind === "burst"
-    ? bands.find(b => b.id === S.cyclingSelection.id) : null;
-  if (bands.length) {
-    legend.push(`<button type="button" data-cycling-bands-show class="vhist-source vhist-legend-cycling"` +
-      ` aria-pressed="${!S.cyclingBandsHidden}"><i aria-hidden="true"></i>${esc(t("check.cycling.bursts_legend"))}</button>`);
-    if (!S.cyclingBandsHidden) {
-      bandHtml = bands.map(b => isState
-        ? `<span class="vhist-cycling-state-band${b === selectedBurst ? " selected" : ""}" style="left:${b.leftPct.toFixed(3)}%;width:${b.widthPct.toFixed(3)}%" data-cycling-band="${esc(b.id)}" aria-hidden="true"></span>`
-        : `<rect class="vhist-cycling-band${b === selectedBurst ? " selected" : ""}" x="${b.x.toFixed(3)}" y="0" width="${b.width.toFixed(3)}" height="${HIST_H}" data-cycling-band="${esc(b.id)}"/>`
-      ).join("");
-    }
+  let hourHtml = "", attr = "", hint = "", readout = "";
+  if (step) {
+    legend.push(step.legendItem);
+    if (step.burstLegendItem) legend.push(step.burstLegendItem);
   }
-  if (step) legend.push(step.legendItem);
   if (hours.length) {
-    const selectedHour = !selectedBurst && S.cyclingSelection?.scope === cycling.scope &&
-      S.cyclingSelection.kind === "hour"
-      ? hours.find(h => h.ageH === S.cyclingSelection.ageH) : null;
-    hourHtml = hours.map((h, idx) => isState
-      ? `<span class="vhist-cycling-state-hour${h === selectedHour ? " selected" : ""}" style="left:${h.leftPct.toFixed(3)}%;width:${h.widthPct.toFixed(3)}%" data-cycling-hour="${h.ageH}" aria-hidden="true"></span>`
-      : (idx > 0 ? `<line class="vhist-cycling-hour-grid" x1="${h.x.toFixed(3)}" y1="0" x2="${h.x.toFixed(3)}" y2="${HIST_H}" vector-effect="non-scaling-stroke"/>` : "") +
-        `<rect class="vhist-cycling-hour-col${h === selectedHour ? " selected" : ""}" x="${h.x.toFixed(3)}" y="0" width="${h.width.toFixed(3)}" height="${HIST_H}" data-cycling-hour="${h.ageH}" vector-effect="non-scaling-stroke"/>`
+    const groups = cyclingSelectionGroups(hours, cycling, { isState });
+    const sel = S.cyclingSelection?.scope === cycling.scope ? S.cyclingSelection : null;
+    const picked = sel && ((sel.burstIds?.length && groups.find(g => g.burstIds.some(id => sel.burstIds.includes(id)))) ||
+      groups.find(g => g.ages.includes(sel.ageH))) || null;
+    const gridHtml = isState ? "" : hours.slice(1).map(h =>
+      `<line class="vhist-cycling-hour-grid" x1="${h.x.toFixed(3)}" y1="0" x2="${h.x.toFixed(3)}" y2="${HIST_H}" vector-effect="non-scaling-stroke"/>`
     ).join("");
+    hourHtml = gridHtml + groups.map(g => {
+      const cls = `${g.isBurst ? " is-burst" : ""}${g === picked ? " selected" : ""}`;
+      const a = ` data-cycling-hour="${g.ageH}" data-cycling-hours="${esc(g.ages.join(","))}"`;
+      return isState
+        ? `<span class="vhist-cycling-state-hour${cls}" style="left:${g.leftPct.toFixed(3)}%;width:${g.widthPct.toFixed(3)}%"${a} aria-hidden="true"></span>`
+        : `<rect class="vhist-cycling-hour-col${cls}" x="${g.x.toFixed(3)}" y="0" width="${g.width.toFixed(3)}" height="${HIST_H}"${a} vector-effect="non-scaling-stroke"/>`;
+    }).join("");
     attr = ` data-cycling-scope="${esc(cycling.scope)}"`;
-    ({ hint, readout } = cyclingReadoutHtml(selectedBurst, selectedHour, cycling));
+    const data = picked && cycling ? cyclingHourReadoutData(picked, cycling) : null;
+    hint = `<div class="vhist-cycling-hint"${picked ? " hidden" : ""}>${esc(t("check.cycling.tap_hour_hint"))}</div>`;
+    readout = `<div class="vhist-flow-readout vhist-cycling-readout${data?.isBurst ? " is-burst" : ""}" role="status"${picked ? "" : " hidden"}>` +
+      `<strong>${esc(data?.header || "")}</strong><div class="vhist-cycling-detail">${data?.detail || ""}</div></div>`;
   }
-  return { step, bandHtml, hourHtml, legend, attr, hint, readout };
+  return { step, hourHtml, legend, attr, hint, readout };
 }
 
-function selectCyclingHour(plot, clientX, tolerance = 4) {
+function selectCyclingHour(plot, clientX) {
   if (clientX == null || !plot?.dataset?.cyclingScope) return false;
-  if (!S.cyclingBandsHidden) {
-    const bands = [...plot.querySelectorAll("[data-cycling-band]")];
-    let pickedBand = null, bestBand = Infinity, bestWidth = Infinity;
-    for (const b of bands) {
-      const r = b.getBoundingClientRect();
-      if (!r.width) continue;
-      const distance = Math.max(0, r.left - clientX, clientX - r.right);
-      if (distance <= tolerance && (distance < bestBand || (distance === bestBand && r.width < bestWidth))) {
-        bestBand = distance;
-        bestWidth = r.width;
-        pickedBand = b;
-      }
-    }
-    if (pickedBand) return applyCyclingBurst(plot, pickedBand, { toggle: true });
-  }
   const hours = [...plot.querySelectorAll("[data-cycling-hour]")];
   if (!hours.length) return false;
   let picked = null, best = Infinity;
@@ -2331,7 +2298,7 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
       `<div class="vhist-plot" data-hist="${esc(id)}"${sourceAttr}${pressureAttr}${histRevision(view)}${flowAttr}${dhwAttr}${cyc?.attr || ""} data-n="${n}" tabindex="0" role="img"` +
         ` aria-label="${esc(t(pi >= 0 ? "hist.aria_pinned" : "hist.aria", chartName || id, pi >= 0 ? scrubText(view, pi, true, aux) : ""))}"` +
         `${showExplanation ? ' aria-describedby="checkupPressureExplanation"' : ""}>` +
-        `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${threshBands}${cyc?.hourHtml || ""}${cyc?.bandHtml || ""}${grid.svg}${threshLines}${phaseBands}${area}${flowSvg}${dhwSvg}${line}${dots}${cyc?.step?.pathHtml || ""}</svg>` +
+        `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${threshBands}${cyc?.hourHtml || ""}${grid.svg}${threshLines}${phaseBands}${area}${flowSvg}${dhwSvg}${line}${dots}${cyc?.step?.pathHtml || ""}</svg>` +
         threshHtml + nowDots + findingMark + pinCross + pinMarks +
         `<span class="vhist-cross vhist-live" hidden></span>` +
         view.series.map((s) => `<span class="vhist-mark vhist-live${histSourceClass(s.source)}" data-source="${s.source}" hidden></span>`).join("") +

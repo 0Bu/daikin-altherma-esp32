@@ -39,7 +39,6 @@ const S = {
   dhwCoolSelection: null,
   dhwCoolHidden: false,
   cyclingSelection: null,
-  cyclingBandsHidden: false,
   cyclingExpandedRun: null,
   faultCodes: new Set(),
   faultSnapKeys: null,

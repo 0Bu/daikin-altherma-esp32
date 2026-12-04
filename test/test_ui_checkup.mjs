@@ -205,8 +205,8 @@ vm.runInContext(
      hourSummary: cyclingHourSummary,
      hourHeader: cyclingHourHeaderText,
      hourDetails: cyclingHourDetailHtml,
-     burstHeader: cyclingBurstHeaderText,
-     burstDetails: cyclingBurstDetailHtml,
+     selectionGroups: cyclingSelectionGroups,
+     visibleBursts: cyclingVisibleBursts,
      extractRuns: extractCyclingRuns,
      extractBursts: extractCyclingBursts,
      setStatus: (st) => { S.status = st; },
@@ -470,7 +470,7 @@ assert.deepEqual(Array.from(mixedRunsReport.readable, span => Array.from(span)),
   const withCtxPostBoot = ui.hourDetails(hourSlotFor(postBootRpt, 82800), postBootRpt);
   assert.match(withCtxPostBoot, /2 min.*Stopped by control/);
   assert.match(withCtxPostBoot, /Reason not recorded/);
-  assert.match(withCtxPostBoot, /<td>—<\/td>/, "gap-severed run renders placeholder duration without fabricating elapsed time");
+  assert.match(withCtxPostBoot, /<td class="checkup-run-dur">—<\/td>/, "gap-severed run renders placeholder duration without fabricating elapsed time");
   assert.doesNotMatch(withCtxPostBoot, /Running|Stop unknown/, "gap-severed runs never display as Running");
 
   const severedCheck = {
@@ -488,7 +488,7 @@ assert.deepEqual(Array.from(mixedRunsReport.readable, span => Array.from(span)),
   const startHourHtml = ui.hourDetails(hourSlotFor(severedRpt, 75600), severedRpt);
   const nextHourHtml = ui.hourDetails(hourSlotFor(severedRpt, 79200), severedRpt);
   const liveHourHtml = ui.hourDetails(hourSlotFor(severedRpt, 82800), severedRpt);
-  assert.match(startHourHtml, /<td>—<\/td><td>—<\/td>/);
+  assert.match(startHourHtml, /<td>—<\/td><td class="checkup-run-dur">—<\/td>/);
   assert.doesNotMatch(startHourHtml, /Running/);
   assert.match(nextHourHtml, /Compressor off — no starts in this hour\./, "gap-severed run does not bleed into later hours");
   assert.match(liveHourHtml, /Running/, "live run with r.latest displays Running");
@@ -712,10 +712,9 @@ try {
   assert.match(deFlows[0].text, /^\d{2}:\d{2}:\d{2} 2:48 min Start Heizen Vorlauf 39,1 °C, Vorlauf-Soll 41,1 °C \d{2}:\d{2}:\d{2} Stopp Heizen Vorlauf 45,1 °C, Vorlauf-Soll 41,1 °C, Rücklauf 41,9 °C, 15,0 L\/min$/);
   assert.match(deFlows[1].text, /^\d{2}:\d{2}:\d{2} 2:52 min Pause \d{2}:\d{2}:\d{2} 2:30 min Start Heizen Vorlauf-Soll erhöht · 39,5 °C → 40,0 °C · Vorlauf 38,6 °C \d{2}:\d{2}:\d{2} Stopp Heizen 40,0 °C → 39,5 °C · Vorlauf 43,7 °C, Rücklauf 41,0 °C, 15,4 L\/min$/);
   assert.match(deFlows[2].text, /Vorlauf 35,1 °C, Vorlauf-Soll 32,0 °C, Rücklauf 33,6 °C, 8,2 L\/min, sonst ~17,6 L\/min$/);
-  const deBurst0 = deRpt.bursts[0];
-  const deBurstHtml = ui.burstDetails(deBurst0, deRpt);
-  assert.match(ui.burstHeader(new Intl.DateTimeFormat("de", { dateStyle: "short", timeStyle: "short" }), deBurst0, deRpt), /5 kurze Heizläufe/);
-  assert.equal([...deBurstHtml.matchAll(/data-run-row="/g)].length, 5, "burst detail renders all runs in the burst");
+  assert.match(ui.hourHeader(new Intl.DateTimeFormat("de", { dateStyle: "short", timeStyle: "short" }),
+    hourSlotFor(deRpt, 79200), ui.hourSummary(hourSlotFor(deRpt, 79200), deRpt), deRpt), /7 kurze Heizläufe/);
+  assert.equal([...deHourHtml.matchAll(/data-run-row="/g)].length, 7, "hour detail renders all runs in the window");
 
   ui.setLang("en");
   const enRpt = ui.burstReport(fluentCheck, { source: "x10a" });
@@ -1755,6 +1754,79 @@ assert.equal(ui.ready({
   const spaceDetails = ui.hourDetails(hourSlotFor(spaceReport, 79200), spaceReport);
   assert.match(spaceDetails, /mode-dot space"[^>]*title="Heating"/);
   assert.match(spaceDetails, /Short heating burst:.*2 short heating runs/);
+  assert.match(spaceDetails, /checkup-run-table has-cause has-burst/);
+  assert.equal((spaceDetails.match(/is-burst-run/g) || []).length, 2);
+
+  // Cycling selection grouping: single-hour bursts, multi-hour cross-boundary bursts, transitive
+  // burst chains, adjacent distinct bursts, and burst-row marking alongside neighboring DHW runs.
+  {
+    const mkSlot = (ageH, secFrom) => ({
+      ageH, secFrom, secTo: secFrom + 3600,
+      unixFrom: 1791900000 - (86400 - secFrom), unixTo: 1791900000 - (86400 - (secFrom + 3600)),
+      x: (23 - ageH) * 10, width: 10, leftPct: (23 - ageH) * 4, widthPct: 4,
+    });
+    const rawSlots = Array.from({ length: 10 }, (_, idx) => mkSlot(9 - idx, 50400 + idx * 3600));
+    const grouped = ui.selectionGroups(rawSlots, {
+      bursts: [
+        { id: "iso", start: 50600, stop: 51500 },      // fits inside ageH=9 [50400..54000)
+        { id: "cross2", start: 57200, stop: 58300 },   // crosses ageH=8 [54000..57600) & ageH=7 [57600..61200)
+        { id: "adjA", start: 61500, stop: 62500 },     // strictly in ageH=6 [61200..64800)
+        { id: "adjB", start: 65000, stop: 66000 },     // strictly in ageH=5 [64800..68400)
+        { id: "chainA", start: 71700, stop: 72400 },   // crosses ageH=4 [68400..72000) & ageH=3 [72000..75600)
+        { id: "chainB", start: 75200, stop: 76000 },   // crosses ageH=3 [72000..75600) & ageH=2 [75600..79200)
+      ],
+    });
+    assert.deepEqual(
+      Array.from(grouped, g => ({ ages: [...g.ages], isBurst: g.isBurst, burstIds: [...g.burstIds], width: g.width })),
+      [
+        { ages: [9], isBurst: true, burstIds: ["iso"], width: 10 },
+        { ages: [8, 7], isBurst: true, burstIds: ["cross2"], width: 20 },
+        { ages: [6], isBurst: true, burstIds: ["adjA"], width: 10 },
+        { ages: [5], isBurst: true, burstIds: ["adjB"], width: 10 },
+        { ages: [4, 3, 2], isBurst: true, burstIds: ["chainA", "chainB"], width: 30 },
+        { ages: [1], isBurst: false, burstIds: [], width: 10 },
+        { ages: [0], isBurst: false, burstIds: [], width: 10 },
+      ],
+      "cyclingSelectionGroups merges only transitively overlapping burst hours while keeping separate bursts distinct",
+    );
+
+    const mixedTimeline = {
+      unix_s: 1791900000, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true, run_edges: true,
+      records: [
+        [1, 1],
+        [71400, 5], [71400, 3], [71660, 1], [71660, 6],
+        [72600, 5], [72600, 3], [72850, 1], [72850, 6],
+        [73800, 5], [73800, 4], [74700, 1], [74700, 6],
+      ].map(([at, kind]) => at * 8 + kind),
+    };
+    const mixedCheck = {
+      id: "cycling", verdict: "info", evidence: "heuristic", starts: 3, observed_s: 86400, required_s: 86400,
+      timeline: mixedTimeline,
+      run_contexts: [
+        { at: 71400, mode: "space", start_kind: "request_on", stop: 71660, stop_kind: "request_withdrawal" },
+        { at: 72600, mode: "space", start_kind: "request_on", stop: 72850, stop_kind: "request_withdrawal" },
+        { at: 73800, mode: "dhw", start_kind: "normal", stop: 74700, stop_kind: "normal" },
+      ],
+    };
+    const mixedReport = ui.burstReport(mixedCheck, { source: "x10a" });
+    const twoHourGroup = {
+      ageH: 4, ageTo: 3, ages: [4, 3], hoursCount: 2, isBurst: true,
+      secFrom: 68400, secTo: 75600, unixFrom: 1791900000 - 18000, unixTo: 1791900000 - 10800,
+    };
+    const mixedHeader = ui.hourHeader(new Intl.DateTimeFormat("en", { dateStyle: "short", timeStyle: "short" }),
+      twoHourGroup, ui.hourSummary(twoHourGroup, mixedReport), mixedReport);
+    assert.match(mixedHeader, /3 starts · 2 short heating runs/, "multi-hour header totals all starts and burst runs");
+    const mixedHtml = ui.hourDetails(twoHourGroup, mixedReport);
+    assert.equal((mixedHtml.match(/is-burst-run/g) || []).length, 2,
+      "only the two burst runs carry .is-burst-run in X10A table");
+    assert.match(mixedHtml, /mode-dot dhw/, "neighboring DHW context run remains visible in chronological table");
+
+    const mbReport = ui.burstReport({ ...mixedCheck, run_contexts: undefined }, { source: "modbus" });
+    const mbHtml = ui.hourDetails(twoHourGroup, mbReport);
+    assert.match(mbHtml, /checkup-run-table has-burst/);
+    assert.equal((mbHtml.match(/is-burst-run/g) || []).length, 2,
+      "only the two burst runs carry .is-burst-run in Modbus table");
+  }
   assert.equal(ui.value({ id: "cycling", verdict: "unavailable", starts: 2 }), "N/A");
   assert.equal(ui.value({ id: "cycling", verdict: "collecting", starts: null }), "CHECKING");
   assert.equal(ui.value({ id: "cycling", verdict: "ok", starts: 0 }), "0");

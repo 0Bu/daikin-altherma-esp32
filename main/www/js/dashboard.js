@@ -1290,9 +1290,7 @@ function checkupCyclingDetailHtml(c, report) {
 
   const allowCache = c === S.status?.health?.checks?.find(x => x?.id === "cycling");
   const cycling = c.verdict === "unavailable" ? null : checkupCyclingReport(c, report, allowCache);
-  if (!cycling || (S.cyclingSelection && (S.cyclingSelection.scope !== cycling.scope ||
-      (S.cyclingSelection.kind === "burst" &&
-        (S.cyclingBandsHidden || !cycling.bursts.some(b => b.id === S.cyclingSelection.id)))))) {
+  if (!cycling || (S.cyclingSelection && S.cyclingSelection.scope !== cycling.scope)) {
     S.cyclingSelection = null;
     S.cyclingExpandedRun = null;
   }
@@ -1303,8 +1301,8 @@ function checkupCyclingDetailHtml(c, report) {
     : (typeof hasHist === "function" && hasHist(histId)));
   const view = cycling && offered && typeof historyView === "function" && S.hist
     ? historyView(histId, histSource) : null;
-  const hasBands = cycling && view && typeof cyclingBurstBands === "function"
-    ? cyclingBurstBands(view, cycling, { isState: histId === "compressor_state" }).length > 0
+  const hasBands = cycling && view && typeof cyclingVisibleBursts === "function"
+    ? cyclingVisibleBursts(view, cycling, { isState: histId === "compressor_state" }).length > 0
     : false;
   let noteHtml = "";
   if (cycling?.bursts?.length > 0) {
@@ -1373,18 +1371,9 @@ function cyclingHourHeaderText(time, slot, summary, report) {
       : summary.restoredStarts > 0
         ? t("check.starts", summary.restoredStarts)
         : t("check.starts", 0);
-  return `${span} · ${countTxt}`;
-}
-
-function cyclingBurstHeaderText(time, burst, report) {
-  let span;
-  if (burst.unixFrom != null && burst.unixTo != null) {
-    span = flowMinimumTime(time, burst.unixFrom, burst.unixTo);
-  } else {
-    const endS = report?.trace?.window_end_s ?? burst.stop;
-    span = `${cyclingRelTime(burst.start, endS)} – ${cyclingRelTime(burst.stop, endS)}`;
-  }
-  return `${span} · ${t("check.cycling.short_burst_runs", burst.runs.length)}`;
+  const burstRuns = (summary.bursts || []).reduce((sum, b) => sum + (b.runs?.length || 0), 0);
+  const burstTxt = burstRuns > 0 ? ` · ${t("check.cycling.short_burst_runs", burstRuns)}` : "";
+  return `${span} · ${countTxt}${burstTxt}`;
 }
 
 function cyclingRunSpanInfo(r, wall, windowEndS, slot, shortClock) {
@@ -1400,7 +1389,7 @@ function cyclingRunSpanInfo(r, wall, windowEndS, slot, shortClock) {
   return { ongoing, cross, shortSpan, elapsed };
 }
 
-function checkupCyclingRunsHtml(runs, wall, windowEndS = 0, slot = null) {
+function checkupCyclingRunsHtml(runs, wall, windowEndS = 0, slot = null, burstKeys = null) {
   const clockOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };
   const clock = new Intl.DateTimeFormat(LANG, clockOptions);
   const shortClock = new Intl.DateTimeFormat(LANG, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -1408,6 +1397,8 @@ function checkupCyclingRunsHtml(runs, wall, windowEndS = 0, slot = null) {
   const rows = runs.map((r) => {
     const { start, stop } = r;
     const { ongoing, cross, shortSpan, elapsed } = cyclingRunSpanInfo(r, wall, windowEndS, slot, shortClock);
+    const rowKey = r.key ?? `s:${r.start}`;
+    const isBurstRun = !!burstKeys?.has(rowKey);
     let startCell = shortSpan, stopCell;
     if (wall) {
       const from = new Date(wall(start)), to = stop == null ? null : new Date(wall(stop));
@@ -1424,9 +1415,9 @@ function checkupCyclingRunsHtml(runs, wall, windowEndS = 0, slot = null) {
     } else {
       stopCell = stop != null ? esc(cyclingRelTime(stop, windowEndS)) : (ongoing ? esc(t("check.cycling.running_now")) : "—");
     }
-    return `<tr><td>${startCell}</td><td>${stopCell}</td><td>${elapsed}</td></tr>`;
+    return `<tr class="checkup-run-row${isBurstRun ? " is-burst-run" : ""}"><td>${startCell}</td><td>${stopCell}</td><td class="checkup-run-dur">${elapsed}</td></tr>`;
   });
-  return `<table class="checkup-run-table"><thead><tr>${heads.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  return `<table class="checkup-run-table${burstKeys?.size ? " has-burst" : ""}"><thead><tr>${heads.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
 function cyclingFlowReference(ctx, flowTypical) {
@@ -1627,11 +1618,11 @@ function cyclingHourFindingHtml(slot, summary, report) {
   return esc(t(allDhw ? "check.cycling.hour_dhw" : "check.cycling.hour_steady"));
 }
 
-function cyclingRunsTableHtml(runs, report, slot = null, windowEndS = 0) {
+function cyclingRunsTableHtml(runs, report, slot = null, windowEndS = 0, burstKeys = null) {
   if (!runs.length) return "";
   const hasCauses = report?.source !== "modbus" && runs.some(r => !!r.ctx);
   if (!hasCauses) {
-    return checkupCyclingRunsHtml(runs, report?.wall || null, windowEndS, slot);
+    return checkupCyclingRunsHtml(runs, report?.wall || null, windowEndS, slot, burstKeys);
   }
   const fullClock = new Intl.DateTimeFormat(LANG, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
   const shortClock = new Intl.DateTimeFormat(LANG, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -1648,6 +1639,7 @@ function cyclingRunsTableHtml(runs, report, slot = null, windowEndS = 0) {
       : (ctx ? cyclingStopSummaryText(r, report.flowTypical) : null);
     const stopCellHtml = esc(stopTxt || t("check.cycling.cause_unavailable"));
     const rowKey = r.key ?? `s:${r.start}`;
+    const isBurstRun = !!burstKeys?.has(rowKey);
     const isOpen = !!ctx && S.cyclingExpandedRun === rowKey;
     let subHtml = "";
     if (ctx) {
@@ -1657,16 +1649,16 @@ function cyclingRunsTableHtml(runs, report, slot = null, windowEndS = 0) {
       const flowHtml = cyclingRunFlowHtml(r, exactFmt(r.start), r.stop != null ? exactFmt(r.stop) : "", pauseStartExact, priorPauseS, report.flowTypical, modeLabel);
       subHtml = `<tr class="checkup-run-sub" data-run-sub="${esc(rowKey)}"${isOpen ? "" : " hidden"}><td colspan="3">${flowHtml}</td></tr>`;
     }
-    return `<tr class="checkup-run-row"${ctx ? ` data-run-row="${esc(rowKey)}" tabindex="0" aria-expanded="${isOpen}"` : ""}>` +
+    return `<tr class="checkup-run-row${isBurstRun ? " is-burst-run" : ""}"${ctx ? ` data-run-row="${esc(rowKey)}" tabindex="0" aria-expanded="${isOpen}"` : ""}>` +
       `<td><span class="checkup-run-start"><i class="mode-dot ${dotMode}" aria-hidden="true" title="${esc(modeLabel(rawMode))}"></i>` +
       `<span class="checkup-run-span">${startHtml}</span></span></td>` +
-      `<td>${durHtml}</td>` +
+      `<td class="checkup-run-dur">${durHtml}</td>` +
       `<td><div class="checkup-stop-cell"><span class="checkup-stop-text">${stopCellHtml}</span>` +
       (ctx ? `<span class="checkup-run-chev" aria-hidden="true">›</span>` : "") +
       `</div></td></tr>${subHtml}`;
   }).join("");
 
-  return `<table class="checkup-run-table has-cause"><thead><tr>` +
+  return `<table class="checkup-run-table has-cause${burstKeys?.size ? " has-burst" : ""}"><thead><tr>` +
     `<th scope="col">${esc(t("check.cycling.run_start"))}</th>` +
     `<th scope="col">${esc(t("check.cycling.run_duration"))}</th>` +
     `<th scope="col">${esc(t("check.cycling.col_stop"))}</th>` +
@@ -1677,15 +1669,8 @@ function cyclingHourDetailHtml(slot, report) {
   const summary = cyclingHourSummary(slot, report);
   const windowEndS = report?.trace?.window_end_s ?? slot.secTo ?? 0;
   const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingHourFindingHtml(slot, summary, report)}</p>`;
-  return findingHtml + cyclingRunsTableHtml(summary.runs, report, slot, windowEndS);
-}
-
-function cyclingBurstDetailHtml(burst, report) {
-  const runs = burst?.runs || [];
-  if (!runs.length) return "";
-  const windowEndS = report?.trace?.window_end_s ?? burst.stop ?? 0;
-  const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingBurstFindingHtml(burst, report)}</p>`;
-  return findingHtml + cyclingRunsTableHtml(runs, report, null, windowEndS);
+  const burstKeys = new Set((summary.bursts || []).flatMap(b => (b.runs || []).map(r => r.key ?? `s:${r.start}`)));
+  return findingHtml + cyclingRunsTableHtml(summary.runs, report, slot, windowEndS, burstKeys);
 }
 
 function checkupFaultDuration(s) {

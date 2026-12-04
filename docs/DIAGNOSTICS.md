@@ -132,25 +132,24 @@ enough data, the check considers completed heating runs averaging at least 10 mi
 (heating runs only, a project heuristic), and can show starts while waiting for more readings.
 
 **Meaning:** A translucent light-gray cumulative step line plots recorded starts over the 24-hour compressor
-history (leaving unobserved gaps open, with a secondary start scale on the right). Translucent amber
-bands highlight detected **cycling bursts** — a project grouping of two or more consecutive completed
+history (leaving unobserved gaps open, with a secondary start scale on the right). Amber segments along
+that step line highlight detected **cycling bursts** — a project grouping of two or more consecutive completed
 space-heating runs shorter than 10 minutes separated by pauses of at most 30 minutes without an
-intervening longer or non-heating run. Nothing is pre-selected when you open the panel. Use the
-**Cycling bursts** legend toggle to show or hide burst bands, tap any visible **cycling burst**
-band to select that entire burst across hour boundaries (showing its time span, short-run finding,
-and every run in the burst), or tap outside a burst to select any of the 24 one-hour columns for
-that hour's finding and overlapping runs (cross-hour runs show their full start-to-stop span and
-true total duration). Run tables show **Start**, **Duration**, and **Why it stopped** in plain
+intervening longer or non-heating run. Nothing is pre-selected when you open the panel. Tap any
+highlighted burst or one-hour column in the chart — contiguous hours touched by the same cycling burst
+are grouped automatically into one amber selection block, showing the full time range, finding sentence,
+and chronological run table with burst runs emphasized alongside any neighboring runs (cross-boundary
+runs show their full start-to-stop span and true total duration). Run tables show **Start**, **Duration**, and **Why it stopped** in plain
 language on X10A when available — where expanding a row aligns an open vertical timeline rail
 directly to those same three columns beneath the run dot through optional **Pause** (up to 2 hours,
 with its exact start time and duration) → **Start** → **Stop** (or **Running** when still active)
 with recorded temperatures and flow — or **Start**, **Stop**, and **Duration** on Modbus or older
-runs without cause details. Tap the selected burst or hour again, hide **Cycling bursts** while a
-burst is selected, or press Escape to dismiss the panel; arrow keys step across the 24 hours. Hourly run totals and completed-run traces can recover
+runs without cause details. Tap the selected block again or press Escape to dismiss the panel; arrow
+keys step across the chart blocks. Hourly run totals and completed-run traces can recover
 after a restart, while brief notices report when detected bursts fall outside the currently visible
 chart history or when current diagnostic inputs are stale.
 
-**Important limit:** Because the chart plots five-minute samples while burst bands come from
+**Important limit:** Because the chart plots five-minute samples while burst highlights come from
 second-resolution start/stop event records, brief off-periods inside a five-minute interval can form
 a marked burst even when the five-minute curve stays non-zero. Gaps longer than 15 seconds or a
 restart interrupt continuous run tracking, and Modbus reports only compressor on/off states without

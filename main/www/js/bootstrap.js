@@ -232,12 +232,6 @@ function wireTrendScrub(gv) {
       toggleDhwCoolingOverlay();
       return;
     }
-    const cyclingShow = e.target.closest("[data-cycling-bands-show]");
-    if (cyclingShow) {
-      e.stopPropagation();
-      toggleCyclingBandsOverlay();
-      return;
-    }
     const runRow = e.target.closest(".vhist-cycling-readout tr[data-run-row]");
     if (runRow) {
       e.stopPropagation();
@@ -313,7 +307,7 @@ function wireTrendScrub(gv) {
       if (plot.dataset.cyclingScope) {
         const tap = e.type === "pointerup" && !plot.closest("[hidden], [inert]") &&
           Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8;
-        const toggled = tap && selectCyclingHour(plot, e.clientX, e.pointerType === "touch" ? 8 : 4);
+        const toggled = tap && selectCyclingHour(plot, e.clientX);
         if (toggled) S.clickHold = false;
         scrubEnd(plot);
         return;
@@ -345,7 +339,7 @@ function wireTrendScrub(gv) {
     if (e.key === "Escape") {
       const cyclingPlot = e.target.closest?.(".vhist")?.querySelector?.("[data-cycling-scope]");
       if (cyclingPlot && !cyclingPlot.closest("[hidden], [inert]") &&
-          (e.target.closest?.(".vhist-cycling-readout") || e.target.closest?.("[data-cycling-bands-show]"))) {
+          e.target.closest?.(".vhist-cycling-readout")) {
         const scope = cyclingPlot.dataset.cyclingScope;
         if (S.cyclingSelection != null || S.cyclingExpandedRun != null) {
           e.preventDefault();
