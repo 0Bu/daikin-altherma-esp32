@@ -537,8 +537,8 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
     limit_deficit: { confirmed: true, dated: true, deficit_supported: true, space_heating_s: 1200,
       channels: { silent_mode: { supported: true, active_s: 60 } } } };
   const modbusRetriesDetail = ui.checkupDetailHtml(modbusRetries, false, modbusOnly.health);
-  assert.ok(!modbusRetriesDetail.includes("heater-context") &&
-      !modbusRetriesDetail.includes(ui.t("check.limit_deficit.title")),
+  assert.ok(!modbusRetriesDetail.includes('data-limit-row=') &&
+      !modbusRetriesDetail.includes("Silent Mode"),
     "Modbus retries detail must omit X10A limit_deficit");
   checks++;
 }

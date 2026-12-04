@@ -168,7 +168,7 @@ try {
       applyStaticI18n, labelSchematicHits, wire,
       renderApp, renderCards, renderHeaderMeta,
       checkupDefrostCheck,
-      checkupMetricValue, checkupValue,
+      checkupMetricValue, checkupRowDisplay,
       checkupCardHtml, refrigerantServiceRowHtml, checkupDetailHtml,
       checkupHeaterReport, checkupHeaterBriefHtml,
       checkupCyclingReport, cyclingHourSummary, cyclingHourDetailHtml, cyclingHourSlots, cyclingVisibleBursts,
@@ -236,8 +236,8 @@ try {
   ui.checkupDetailHtml({ id: "defrost", verdict: "collecting" }, true, { source: "x10a", source_fresh: true });
   ui.checkupDetailHtml({ ...observedDefrost, verdict: "unavailable" }, true, { source: "x10a", source_fresh: true });
 
-  // Exercise checkupMetricValue & checkupValue across every switch branch and fallback.
-  ui.checkupValue(null);
+  // Exercise checkupMetricValue & checkupRowDisplay across every switch branch and fallback.
+  ui.checkupRowDisplay(null);
   ui.checkupMetricValue({ id: "heater", verdict: "ok", buh_s: 60, bsh_s: 60 }, {});
   ui.S.status = { diagnostics: { enabled: false }, health: null };
   ui.checkupMetricValue({ id: "heater", verdict: "ok", buh_s: 60, bsh_s: 60 }, {});
@@ -269,6 +269,7 @@ try {
     { id: "heater", verdict: "ok", buh_s: 120, bsh_s: 180 },
     { id: "heater", verdict: "collecting", buh_s: null, bsh_s: null },
     { id: "retries", verdict: "info", seen: true },
+    { id: "retries", verdict: "info", seen: true, counters: ["high_pressure", "discharge_temp"] },
     { id: "retries", verdict: "ok", seen: false },
     { id: "retries", verdict: "collecting", seen: null },
     { id: "fault", verdict: "unavailable" },
@@ -284,7 +285,7 @@ try {
     { id: "unknown_future_id", verdict: "ok" },
   ]) {
     ui.checkupMetricValue(c);
-    ui.checkupValue(c);
+    ui.checkupRowDisplay(c);
   }
 
   // Exercise refrigerantServiceRowHtml across every state, blocker, metric_meta, and limitation branch.
@@ -302,6 +303,7 @@ try {
     { state: "waiting", continuous_s: null, samples: 0, blocker: null },
     { state: "waiting", continuous_s: null, samples: 5, blocker: null },
     { state: "unsupported", continuous_s: 0, samples: 0, blocker: "unsupported_profile" },
+    { state: "unsupported", continuous_s: 0, samples: 0, blocker: null },
     { state: "future_unknown_state", continuous_s: 0, samples: 0, blocker: "unmapped_blocker_slug" },
     {
       state: "observing", continuous_s: null, samples: 12, mode: "heating", blocker: null,
@@ -645,7 +647,7 @@ try {
     ["checkupDefrostShare", appCov, appAst, rawAppSource],
     ["checkupDefrostCheck", appCov, appAst, rawAppSource],
     ["checkupMetricValue", appCov, appAst, rawAppSource],
-    ["checkupValue", appCov, appAst, rawAppSource],
+    ["checkupRowDisplay", appCov, appAst, rawAppSource],
     ["refrigerantServiceRowHtml", appCov, appAst, rawAppSource],
     ["renderCards", appCov, appAst, rawAppSource],
     ["renderHeaderMeta", appCov, appAst, rawAppSource],

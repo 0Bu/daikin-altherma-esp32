@@ -28,6 +28,8 @@ for the installation.
 
 ## What the statuses mean
 
+Collapsed diagnosis rows show a concrete measurement or notable event (such as an active fault code, an increased protection counter, or a settled target deficit) and stay visually quiet when a check is waiting for coverage, unsupported, or unremarkable (retaining an accessible label). The table below summarizes the underlying firmware assessment states used in the expanded panels and API reports:
+
 | Status | Meaning for this check |
 |---|---|
 | **OK** | The supported assessment found no notable pattern with the required evidence. It does not certify the installation. |
@@ -253,9 +255,9 @@ and device reports.
 <!-- user-docs: health_retries -->
 ### Protection-limit counter changes
 
-**In plain language:** The board compares five internal Daikin protection counters (discharge temperature, compressor inverter current, high pressure, low pressure, and inverter heatsink; each with values 0–7) across consecutive readable endpoints with a known compressor state, including while stopped or at compressor-state boundaries. Only a comparable increase counts as an observed event. Expanding the row shows the comparable observation duration, the five monitored protection areas (highlighting any counter that increased in the 24-hour window, or noting when an older snapshot does not identify which counter changed), and the experimental boundary without a generic normal target. When supported on X10A, the same row also inspects nine reported protection/mode limiter flags and how much settled pre-BUH space heating stayed at least `2.0 K` below the main leaving-water target.
+**In plain language:** The board compares five internal Daikin protection counters (discharge temperature, compressor inverter current, high pressure, low pressure, and inverter heatsink; each with values 0–7) across consecutive readable endpoints with a known compressor state, including while stopped or at compressor-state boundaries. Only a comparable increase counts as an observed event. The collapsed row stays quiet unless a counter increased or confirmed X10A space heating recorded a settled target deficit (`≤ −2.0 K`). Expanding the row shows a compact three-line summary: **Protection counters (5 areas)** (highlighting any counter that increased in the 24-hour window, or noting when an older snapshot does not identify which counter changed), **Limiters (9 channels)** (listing only active protection or mode limiters and their duration, or noting when none were active), and **Flow target (≥15 min)** (showing whether settled pre-BUH space heating met the main leaving-water target or accumulated a `≤ −2.0 K` deficit with its lowest deviation and 30-minute threshold notices), plus only genuine archive-loss or clock-uncertainty caveats and the experimental boundary without a generic normal target. Full per-channel durations, sample counts, and storage states remain in `/status`, MQTT, and device reports.
 
-**Meaning:** A usable comparison without an increase shows **TENTATIVE** (*No increase*); a comparable increase shows **NOTE** (*Increase*). Both retain experimental evidence and appear without a full-day wait. A non-zero startup value is a baseline, and gaps or decreases (undocumented resets or wraps) are ignored. The expanded limit-and-deficit panel runs independently of retry-counter availability over X10A: profiles without retry counters still show `retries.seen` as missing while recording any supported limiters and settled pre-BUH target deficit (`−2.0 K` threshold after `900 s` continuous confirmed space heating at constant main setpoint, `≤15 s` sample gaps; `1,800 s` provisional notices separately for continuous deficit and limiter-accompanied deficit). These experimental rolling indicators depend on declared profile flags and confirmed settled space heating; a notice highlights co-occurring conditions rather than proving a binding limit or plant fault. In Modbus mode, this panel is hidden.
+**Meaning:** A usable comparison without an increase shows *No increase*; a comparable increase shows *Increase* (naming the affected protection area). Both retain experimental evidence and appear without a full-day wait. A non-zero startup value is a baseline, and gaps or decreases (undocumented resets or wraps) are ignored. The limiter and target-deficit rows run independently of retry-counter availability over X10A: profiles without retry counters still show `retries.seen` as missing while recording any supported limiters and settled pre-BUH target deficit (`−2.0 K` threshold after `900 s` continuous confirmed space heating at constant main setpoint, `≤15 s` sample gaps; `1,800 s` provisional notices separately for continuous deficit and limiter-accompanied deficit). These experimental rolling indicators depend on declared profile flags and confirmed settled space heating; a notice highlights co-occurring conditions rather than proving a binding limit or plant fault. In Modbus mode, this row is hidden.
 
 **Important limit:** Daikin does not publicly document the thresholds or reset rules of these counters. No observed increase does not prove that protection limiting never occurred, and an increase does not establish a fault, exact timestamp, increment count, or cause. Observed limit flags and settled target deficit likewise do not prove heat pump capacity, sizing, energy shortfall, or causation; unthrottled and limiter-active deficit durations are tracked separately (`1,799 s` unthrottled plus `1 s` limited deficit does not trigger a limiter-deficit notice). Missing or held signals remain unknown.
 
@@ -279,11 +281,11 @@ heating-specific. Optional missing comparison data remains an explicit limitatio
 
 | Row status | Meaning |
 |---|---|
-| **N/A** | The detected profile lacks a required signal. A profile whose only structurally identified refrigerant-pressure reading has no established pressure side counts as lacking one. |
-| **WAITING** | No suitable ordinary heating run now; recording starts automatically when conditions fit. |
-| **RECORDING** (`RECORDING · <duration>`) | Continuous fresh observation with the complete optional context. |
-| **PARTIAL** (`RECORDING · <duration> · Partial`) | Recording, with optional temperature/pressure-side/outdoor/controller-phase context missing at least once. |
-| **PAUSED** | A required reading/condition, expected sequence or profile-declared phase witness ended continuity. The next suitable run begins at zero. |
+| **N/A** | The detected profile lacks a required signal. A profile whose only structurally identified refrigerant-pressure reading has no established pressure side counts as lacking one. The collapsed row stays blank. |
+| **WAITING** | No suitable ordinary heating run now; recording starts automatically when conditions fit. The collapsed row stays blank. |
+| **RECORDING** (`<duration>`) | Continuous fresh observation with the complete optional context. |
+| **PARTIAL** (`<duration> · Partial`) | Recording, with optional temperature/pressure-side/outdoor/controller-phase context missing at least once. |
+| **PAUSED** | A required reading/condition, expected sequence or profile-declared phase witness ended continuity. The next suitable run begins at zero. The collapsed row stays blank. |
 
 Duration and min/mean/max describe **one uninterrupted window**. The permitted poll gap depends on
 profile pages and transport timeout; there is no universal three-second/twenty-minute service rule.

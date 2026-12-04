@@ -1262,9 +1262,9 @@ function checkupCyclingDetailHtml(c, report) {
     }
   }
 
-  const headline = starts ? t("check.cycling.total_24h", starts) : checkupStatusText(c);
+  const headline = starts ? `<div class="vdesc-p checkup-cycling-total"><span class="vdesc-n">${esc(t("check.cycling.total_24h", starts))}</span></div>` : "";
   return `<div class="checkup-diagnosis-brief checkup-cycling-state">` +
-      `<div class="vdesc-p checkup-cycling-total"><span class="vdesc-n">${esc(headline)}</span></div>` +
+      headline +
       `<div class="vdesc-p checkup-cycling-assessment">${esc(detail.join(" "))}</div>` +
       noteHtml +
     `</div>` +
@@ -1793,7 +1793,7 @@ function checkupFaultDetailHtml(c, report = {}) {
                           : t("check.detail.collecting_unknown"))
       : t(checkupDetailKey(c, statusKey));
     const staleNote = stale ? ` ${t(isModbus ? "check.detail.source_stale_modbus" : "check.detail.source_stale")}` : "";
-    heroHtml = `<div class="checkup-fault-hero"><div class="vdesc-p"><span class="vdesc-n">${esc(checkupStatusText(c))}</span> — ${esc(msg + staleNote)}</div></div>`;
+    heroHtml = `<div class="checkup-fault-hero"><div class="vdesc-p">${esc(msg + staleNote)}</div></div>`;
   }
 
   let chartHtml = "";
@@ -2165,20 +2165,41 @@ function checkupHeaterBriefHtml(heater) {
     `<p>${esc(t("check.heater_insp.limit"))}</p>`;
 }
 
-function checkupLimitDeficitHtml(c) {
-  const s = c.limit_deficit;
-  if (!s || typeof s !== "object" || Array.isArray(s)) return "";
-  const splitSegs = (key, count) => {
-    const raw = t(key);
-    const parts = typeof raw === "string" ? raw.split("|") : [];
-    return parts.length === count ? parts : null;
-  };
-  const states = splitSegs("check.heater_context.states", 9);
-  const cols = splitSegs("check.limit_deficit.columns", 3);
-  const chLabels = splitSegs("check.limit_deficit.channels", 9);
-  const totLabels = splitSegs("check.limit_deficit.totals", 10);
-  const notices = splitSegs("check.limit_deficit.notices", 2);
-  if (!states || !cols || !chLabels || !totLabels || !notices) return "";
+function splitLocaleSegs(key, count) {
+  const raw = t(key);
+  const parts = typeof raw === "string" ? raw.split("|") : [];
+  return parts.length === count ? parts : null;
+}
+
+function formatKelvinDelta(n) {
+  if (!Number.isFinite(n)) return "";
+  return `${n.toLocaleString(LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).replace(/^-/, "−")} K`;
+}
+
+function limitDeficitDuration(s, sat, subSecond) {
+  if (!sat && s === 0 && subSecond) return "<1 s";
+  if (!Number.isFinite(s) || s < 0) return "";
+  return `${sat ? "≥" : ""}${checkupDuration(s)}`;
+}
+
+function checkupRetriesIncreasedLabels(c) {
+  const statusKey = checkupStatusKey(c);
+  if (statusKey !== "info" && c?.seen !== true && c?.seen !== 1) return [];
+  const seen = new Set(Array.isArray(c?.counters) ? c.counters : []);
+  return CHECKUP_RETRY_COUNTERS
+    .filter(([slug]) => seen.has(slug))
+    .map(([, key]) => t(key));
+}
+
+function checkupLimitDeficitSummary(c) {
+  const s = c?.limit_deficit;
+  if (!s || typeof s !== "object" || Array.isArray(s) || s.confirmed !== true) return null;
+  const rows = splitLocaleSegs("check.limit_deficit.rows", 3);
+  const chLabels = splitLocaleSegs("check.limit_deficit.channels", 9);
+  const states = splitLocaleSegs("check.limit_deficit.states", 5);
+  const notices = splitLocaleSegs("check.limit_deficit.notices", 2);
+  const meta = splitLocaleSegs("check.limit_deficit.meta", 3);
+  if (!rows || !chLabels || !states || !notices || !meta) return null;
 
   const chIds = ["drop_discharge", "drop_inv_current", "drop_hp", "drop_lp", "drop_fin",
     "drop_other", "silent_mode", "low_noise", "power_limit"];
@@ -2186,65 +2207,115 @@ function checkupLimitDeficitHtml(c) {
     ? s.channels : {};
   const hasAnyLimiter = chIds.some(id => chans[id]?.supported === true);
   const hasDeficit = s.deficit_supported === true;
+  if (!hasAnyLimiter && !hasDeficit) return null;
+
   const sat = s.saturated === true;
-
-  const state = [];
-  if (s.confirmed !== true) state.push(states[0]);
-  if (s.dated !== true) state.push(states[1]);
-  if (s.coverage_partial === true) state.push(states[2]);
-  const droppedLabel = Number.isFinite(s.dropped) && s.dropped > 0
-    ? ` (≥${s.dropped.toLocaleString(LANG)})` : "";
-  if (s.archive_incomplete === true || s.storage_loss === true || s.dropped > 0)
-    state.push(states[5] + droppedLabel);
-  else if (s.restore_pending === true) state.push(states[3]);
-  if (s.persistence_pending === true) state.push(states[4]);
-  if (s.clock_uncertain === true) state.push(states[6]);
-  if (sat) state.push(states[7]);
-  if (!hasDeficit && !hasAnyLimiter && s.confirmed === true) state.push(states[8]);
-
-  const title = descParaHtml(`<span class="vdesc-n">${esc(t("check.limit_deficit.title"))}</span>`);
-  const status = state.length ? descParaHtml(esc(state.join(" · "))) : "";
-  if (s.confirmed !== true || (!hasDeficit && !hasAnyLimiter))
-    return title + status + descParaHtml(esc(t("check.limit_deficit.limits")));
-
-  const num = (n, unit = " s") => Number.isFinite(n) && n >= 0
-    ? `${sat ? "≥" : ""}${Math.floor(n).toLocaleString(LANG)}${unit}` : t("sys.nodata");
-  const temp = n => Number.isFinite(n) ? `${n.toLocaleString(LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} °C` : t("sys.nodata");
-  const pair = (act, evalS, cnt) => (act ?? evalS ?? cnt) == null ? t("sys.nodata")
-    : `${!sat && act === 0 && Number.isFinite(cnt) && cnt > 0 ? "<1 s" : num(act)} / ${num(evalS)} · ${num(cnt, "")}`;
-  const row = (l, a, b = "") => `<tr><th scope="row">${esc(l)}</th><td>${esc(a)}</td><td>${esc(b)}</td></tr>`;
-
   const stepsMask = Number.isInteger(s.power_limit_steps_mask) && s.power_limit_steps_mask > 0
     ? [0, 1, 2, 3].filter(b => (s.power_limit_steps_mask & (1 << b)) !== 0).map(b => `S${b + 1}`).join("+")
-    : (chans.power_limit?.supported ? "—" : states[8]);
-  const summaryRows = [
-    row(totLabels[0], hasDeficit ? num(s.space_heating_s) : states[8]),
-    row(totLabels[1], hasDeficit ? num(s.settled_s) : states[8]),
-    row(totLabels[2], hasDeficit ? num(s.deficit_s) : states[8], hasDeficit ? num(s.deficit_samples, "") : ""),
-    row(totLabels[3], hasDeficit ? num(s.max_consecutive_deficit_s) : states[8]),
-    row(totLabels[4], hasDeficit && hasAnyLimiter ? num(s.any_limiter_deficit_s) : states[8]),
-    row(totLabels[5], hasDeficit && hasAnyLimiter ? num(s.unthrottled_deficit_s) : states[8]),
-    row(totLabels[6], hasDeficit ? num(s.unknown_limiter_deficit_s) : states[8]),
-    row(totLabels[7], hasDeficit ? temp(s.min_deviation_c) : states[8]),
-    row(totLabels[8], hasAnyLimiter ? `${num(s.limiter_observed_s)} / ${num(s.limiter_complete_s)}` : states[8]),
-    row(totLabels[9], stepsMask),
-  ].join("");
-
-  const channelRows = chIds.map((id, k) => {
+    : "";
+  const activeLimiters = [];
+  chIds.forEach((id, k) => {
     const ch = chans[id];
-    if (ch?.supported !== true) return row(chLabels[k], ch?.supported === false ? states[8] : t("sys.nodata"), "");
-    return row(chLabels[k], pair(ch.active_s, ch.evaluable_s, ch.active_samples),
-      hasDeficit ? pair(ch.overlap_deficit_s, ch.evaluable_deficit_s, ch.overlap_deficit_samples) : states[8]);
-  }).join("");
+    if (ch?.supported !== true) return;
+    const hasPosS = Number.isFinite(ch.active_s) && ch.active_s > 0;
+    const hasPosSamples = Number.isFinite(ch.active_samples) && ch.active_samples > 0;
+    if (!hasPosS && !hasPosSamples) return;
+    const dur = limitDeficitDuration(Number.isFinite(ch.active_s) ? ch.active_s : 0, sat, hasPosSamples);
+    const label = id === "power_limit" && stepsMask ? `${chLabels[k]} (${stepsMask})` : chLabels[k];
+    activeLimiters.push({ idx: k, activeS: Number.isFinite(ch.active_s) ? ch.active_s : 0, text: `${label} ${dur}` });
+  });
+  activeLimiters.sort((a, b) => (b.activeS - a.activeS) || (a.idx - b.idx));
 
-  const table = `<table class="heater-context"><thead><tr><th scope="col">${esc(cols[0])}</th>` +
-    `<th scope="col">${esc(cols[1])}</th><th scope="col">${esc(cols[2])}</th></tr></thead>` +
-    `<tbody>${summaryRows}${channelRows}</tbody></table>`;
-  const noticeHtml = (s.deficit_notice === true ? descParaHtml(esc(notices[0])) : "") +
-    (s.limited_deficit_notice === true ? descParaHtml(esc(notices[1])) : "");
-  return title + status + table + noticeHtml +
-    descParaHtml(esc(t("check.limit_deficit.rule"))) +
-    descParaHtml(esc(t("check.limit_deficit.limits")));
+  const limObsDur = hasAnyLimiter && Number.isFinite(s.limiter_observed_s) && s.limiter_observed_s > 0
+    ? limitDeficitDuration(s.limiter_observed_s, sat, false) : "";
+  const hasSettled = hasDeficit &&
+    ((Number.isFinite(s.settled_s) && s.settled_s > 0) || (Number.isFinite(s.settled_samples) && s.settled_samples > 0));
+  const settledDur = hasSettled
+    ? limitDeficitDuration(Number.isFinite(s.settled_s) ? s.settled_s : 0, sat, Number.isFinite(s.settled_samples) && s.settled_samples > 0)
+    : "";
+  const hasDeficitObs = hasDeficit &&
+    ((Number.isFinite(s.deficit_s) && s.deficit_s > 0) || (Number.isFinite(s.deficit_samples) && s.deficit_samples > 0));
+  const deficitDur = hasDeficitObs
+    ? limitDeficitDuration(Number.isFinite(s.deficit_s) ? s.deficit_s : 0, sat, Number.isFinite(s.deficit_samples) && s.deficit_samples > 0)
+    : "";
+  const minDev = hasDeficitObs ? formatKelvinDelta(s.min_deviation_c) : "";
+  const deficitNotice = s.deficit_notice === true;
+  const limitedDeficitNotice = s.limited_deficit_notice === true;
+
+  const caveats = [];
+  if (s.archive_incomplete === true || s.storage_loss === true || (Number.isFinite(s.dropped) && s.dropped > 0)) {
+    const droppedLabel = Number.isFinite(s.dropped) && s.dropped > 0
+      ? ` (≥${s.dropped.toLocaleString(LANG)})` : "";
+    caveats.push(meta[0] + droppedLabel);
+  }
+  if (s.dated !== true || s.clock_uncertain === true) caveats.push(meta[1]);
+
+  return {
+    rows,
+    states,
+    notices,
+    meta,
+    hasAnyLimiter,
+    hasDeficit,
+    activeLimiters: activeLimiters.map(item => item.text),
+    limObsDur,
+    hasSettled,
+    settledDur,
+    hasDeficitObs,
+    deficitDur,
+    minDev,
+    deficitNotice,
+    limitedDeficitNotice,
+    caveats,
+  };
+}
+
+function checkupLimitDeficitHtml(c, partsOnly = false) {
+  const sum = checkupLimitDeficitSummary(c);
+  if (!sum) return partsOnly ? { rowsHtml: "", caveatHtml: "" } : "";
+
+  const rowHtml = (kind, label, value, tone = "") =>
+    `<div class="checkup-retries-row" data-limit-row="${kind}">` +
+      `<span class="checkup-retries-row-label">${esc(label)}</span>` +
+      `<span class="checkup-retries-row-val num${tone ? ` ${tone}` : ""}">${esc(value)}</span>` +
+    `</div>`;
+
+  let limVal, limTone = "";
+  if (!sum.hasAnyLimiter) {
+    limVal = sum.meta[2];
+    limTone = "is-dim";
+  } else if (sum.activeLimiters.length > 0) {
+    limVal = sum.activeLimiters.join(" · ");
+    limTone = "is-warn";
+  } else {
+    limVal = sum.limObsDur ? `${sum.states[1]} (${sum.limObsDur})` : sum.states[1];
+    limTone = "is-dim";
+  }
+
+  let tgtVal, tgtTone = "";
+  if (!sum.hasDeficit) {
+    tgtVal = sum.meta[2];
+    tgtTone = "is-dim";
+  } else if (!sum.hasSettled) {
+    tgtVal = sum.states[2];
+    tgtTone = "is-dim";
+  } else if (!sum.hasDeficitObs) {
+    tgtVal = sum.settledDur ? `${sum.states[3]} (${sum.settledDur})` : sum.states[3];
+  } else {
+    const parts = [`${sum.states[4]} ${sum.deficitDur}`];
+    if (sum.minDev) parts.push(sum.minDev);
+    if (sum.deficitNotice) parts.push(sum.notices[0]);
+    if (sum.limitedDeficitNotice) parts.push(sum.notices[1]);
+    tgtVal = parts.join(" · ");
+    tgtTone = "is-warn";
+  }
+
+  const rowsHtml = rowHtml("limiters", sum.rows[1], limVal, limTone) +
+    rowHtml("target", sum.rows[2], tgtVal, tgtTone);
+  const caveatHtml = sum.caveats.length
+    ? `<div class="checkup-retries-meta">${esc(sum.caveats.join(" · "))}</div>`
+    : "";
+  return partsOnly ? { rowsHtml, caveatHtml } : rowsHtml + caveatHtml;
 }
 
 function checkupStatusKey(c) {
@@ -2341,18 +2412,32 @@ function checkupRetriesDetailHtml(c, report = {}) {
   const isModbus = report?.source === "modbus";
   const hasObs = Number.isFinite(c.observed_s) && c.observed_s > 0;
   const obsDur = hasObs ? checkupDuration(c.observed_s) : "";
-  const validSlugs = new Set(CHECKUP_RETRY_COUNTERS.map(([slug]) => slug));
-  const rawCounters = statusKey === "info" && Array.isArray(c.counters) ? c.counters : [];
-  const increased = new Set(rawCounters.filter((slug) => validSlugs.has(slug)));
-  let heroText;
-  if (statusKey === "unavailable") heroText = t("check.detail.unavailable");
-  else if (statusKey === "collecting") heroText = t("check.retry_hero_collecting");
-  else if (statusKey === "info") {
-    heroText = hasObs ? t("check.retry_hero_seen", obsDur) : t("check.retry_hero_seen_short");
+  const rows = splitLocaleSegs("check.limit_deficit.rows", 3);
+  const states = splitLocaleSegs("check.limit_deficit.states", 5);
+  const meta = splitLocaleSegs("check.limit_deficit.meta", 3);
+  const increasedLabels = checkupRetriesIncreasedLabels(c);
+
+  let row1Val, row1Tone = "is-dim";
+  if (statusKey === "unavailable") {
+    row1Val = meta ? meta[2] : t("check.detail.unavailable");
+  } else if (statusKey === "collecting") {
+    row1Val = states ? states[0] : t("check.detail.collecting_unknown");
+  } else if (statusKey === "info") {
+    row1Tone = "is-warn";
+    const base = increasedLabels.length > 0
+      ? increasedLabels.map(label => `${label} ↑`).join(", ")
+      : t("check.retry_seen");
+    row1Val = hasObs ? `${base} (${obsDur})` : base;
   } else {
-    heroText = hasObs ? t("check.retry_hero_none", obsDur) : t("check.retry_hero_none_short");
+    row1Val = hasObs ? `${t("check.retry_none")} (${obsDur})` : t("check.retry_none");
   }
-  const legacyNote = statusKey === "info" && increased.size === 0
+
+  const row1Html = `<div class="checkup-retries-row" data-retry-row="counters">` +
+    `<span class="checkup-retries-row-label">${esc(rows ? rows[0] : t("check.retries"))}</span>` +
+    `<span class="checkup-retries-row-val num ${row1Tone}">${esc(row1Val)}</span>` +
+    `</div>`;
+
+  const legacyNote = statusKey === "info" && increasedLabels.length === 0
     ? `<div class="checkup-retries-meta">${esc(t("check.retry_counters_legacy"))}</div>`
     : "";
   const stale = report?.source_fresh === false || c.reason === "source_stale";
@@ -2364,25 +2449,14 @@ function checkupRetriesDetailHtml(c, report = {}) {
     }
     staleHtml = `<div class="checkup-retries-meta">${esc(staleMsg)}</div>`;
   }
-  const chipsHtml = statusKey === "unavailable" ? "" :
-    `<div class="checkup-retries-list">` +
-    `<div class="checkup-retries-label">${esc(t("check.retry_monitored"))}</div>` +
-    `<div class="checkup-retries-chips">` +
-    CHECKUP_RETRY_COUNTERS.map(([slug, key]) => {
-      const hit = increased.has(slug);
-      const label = t(key);
-      const aria = hit ? ` aria-label="${esc(`${label}: ${t("check.retry_seen")}`)}"` : "";
-      return `<span class="retry-chip${hit ? " is-seen" : ""}" data-retry-counter="${slug}"${aria}>` +
-        (hit ? `<i class="retry-dot" aria-hidden="true"></i>` : "") +
-        `${esc(label)}${hit ? " ↑" : ""}</span>`;
-    }).join("") +
-    `</div></div>`;
-  const limitDeficitHtml = report?.source === "x10a" ? checkupLimitDeficitHtml(c) : "";
+  const limitParts = !isModbus && (!report?.source || report.source === "x10a")
+    ? checkupLimitDeficitHtml(c, true)
+    : { rowsHtml: "", caveatHtml: "" };
   const copy = modelDescriptionCopy("health_retries");
   const what = copy ? copy[0] : MODEL_DESCRIPTIONS.health_retries.what;
   return `<div class="checkup-retries-panel" data-checkup-retries>` +
-    `<div class="checkup-retries-hero"><div class="vdesc-p">${esc(heroText)}</div>${legacyNote}${staleHtml}</div>` +
-    `${chipsHtml}${limitDeficitHtml}` +
+    `<div class="checkup-retries-rows">${row1Html}${limitParts.rowsHtml}</div>` +
+    `${legacyNote}${staleHtml}${limitParts.caveatHtml}` +
     `<p class="vdesc-p checkup-retries-boundary">${esc(what)}</p></div>`;
 }
 
@@ -2480,8 +2554,10 @@ function checkupDefrostDetailHtml(c, fullSpan, report) {
     detail += ` ${t("check.detail.source_stale")}`;
   if (statusKey === "collecting" && Number(c.required_s) > Number(c.observed_s))
     detail += ` ${t("check.detail.coverage_missing", Math.ceil(c.required_s - c.observed_s).toLocaleString(LANG))}`;
+  const metric = checkupMetricValue(c, report);
   const period = Number.isFinite(report?.span_s)
-    ? descParaHtml(`<span class="vdesc-n">${esc(checkupMetricValue(c) || checkupStatusText(c))}</span> · ` +
+    ? descParaHtml(
+      (metric ? `<span class="vdesc-n">${esc(metric)}</span> · ` : "") +
       `${esc(`${t("check.detail.period_label")} ${checkupDuration(report.span_s)}`)}`)
     : "";
   return rows + period + descParaHtml(esc(detail)) + descNoteHtml(t("normal.label"), t("check.defrost.normal"));
@@ -2501,7 +2577,7 @@ function checkupDetailHtml(c, fullSpan = c.full_span === true, report = {}) {
 function checkupGenericDetailHtml(c, fullSpan, report) {
   const isModbus = report?.source === "modbus";
   const statusKey = checkupStatusKey(c);
-  const value = checkupMetricValue(c) || checkupStatusText(c);
+  const value = checkupMetricValue(c, report);
   const description = MODEL_DESCRIPTIONS[`health_${c.id}`];
   const copy = modelDescriptionCopy(`health_${c.id}`);
   const base = LANG === "de" && description.de ? description.de : description;
@@ -2532,8 +2608,11 @@ function checkupGenericDetailHtml(c, fullSpan, report) {
   if (statusKey === "collecting" && Number(c.required_s) > Number(c.observed_s))
     detail += ` ${t("check.detail.coverage_missing",
                     Math.ceil(c.required_s - c.observed_s).toLocaleString(LANG))}`;
-  return descParaHtml(`<span class="vdesc-n">${esc(value)}</span>` +
-           (time.length ? ` · ${esc(time.join(" · "))}` : "") + ` — ${esc(what)}`) +
+  const lead = value ? `<span class="vdesc-n">${esc(value)}</span>` : "";
+  const metaText = time.join(" · ");
+  const sep = lead && metaText ? " · " : "";
+  const dash = lead || metaText ? " — " : "";
+  return descParaHtml(`${lead}${sep}${esc(metaText)}${dash}${esc(what)}`) +
          descParaHtml(esc(detail)) +
          descNoteHtml(t("normal.label"), normal);
 }
@@ -2630,14 +2709,39 @@ function checkupMetricValue(c, report = S.status?.health) {
       const source = report?.source || S.status?.diagnostics?.effective_source || "x10a";
       return checkupHeaterValue(c, source);
     }
-    case "retries":  return c.seen == null ? "" : c.seen ? t("check.retry_seen") : t("check.retry_none");
+    case "retries":  return checkupRetriesRow(c, report).text;
   }
   return "";
 }
 
+function checkupRetriesRow(c, report = S.status?.health) {
+  if (!c) return { text: "", aria: "" };
+  const statusKey = checkupStatusKey(c);
+  if (statusKey === "info") {
+    const labels = checkupRetriesIncreasedLabels(c);
+    const text = labels.length === 1 ? `${labels[0]} ↑`
+               : labels.length > 1 ? `${labels[0]} ↑ +${labels.length - 1}`
+               : t("check.retry_seen");
+    return { text, aria: "", tone: "warn" };
+  }
+  const isModbus = report?.source === "modbus";
+  if (!isModbus) {
+    const sum = checkupLimitDeficitSummary(c);
+    if (sum?.hasDeficitObs) {
+      const text = sum.minDev
+        ? `${sum.states[4]} ${sum.deficitDur} · ${sum.minDev}`
+        : `${sum.states[4]} ${sum.deficitDur}`;
+      const tone = (sum.deficitNotice || sum.limitedDeficitNotice) ? "warn" : "";
+      return { text, aria: "", tone };
+    }
+  }
+  const aria = (c.seen === false || c.seen === 0) ? t("check.retry_none") : checkupStatusText(c);
+  return { text: "", aria };
+}
+
 function checkupFaultRow(c) {
   if (!c || c.verdict === "unavailable" || c.verdict === "collecting")
-    return { text: checkupStatusText(c), aria: "" };
+    return { text: "", aria: checkupStatusText(c) };
   if (c.verdict === "ok" && c.active === 0)
     return { text: "", aria: t("check.fault_none") };
   if (c.latest && c.latest.code) {
@@ -2653,17 +2757,22 @@ function checkupFaultRow(c) {
     if (c.active == null)
       return { text: `${c.latest.code} · ${t("check.fault_unknown")}`, aria: "" };
   }
-  return { text: checkupMetricValue(c) || checkupStatusText(c), aria: "" };
+  const m = checkupMetricValue(c);
+  return m ? { text: m, aria: "" } : { text: "", aria: checkupStatusText(c) };
 }
 
-function checkupValue(c, report = S.status?.health) {
-  const st = checkupStatusText(c);
-  if (c?.id === "fault") return checkupFaultRow(c).text;
-  if (!c || c.verdict === "unavailable") return st;
-  if (c.id === "cycling")
+function checkupRowDisplay(c, report = S.status?.health) {
+  if (!c) return { text: "", aria: checkupStatusText(c) };
+  if (c.id === "fault") return checkupFaultRow(c);
+  if (c.id === "retries") return checkupRetriesRow(c, report);
+  if (c.verdict === "unavailable") return { text: "", aria: checkupStatusText(c) };
+  if (c.id === "cycling") {
     return Number.isFinite(c.starts) && c.starts >= 0
-      ? checkupCyclingCountPrefix(c.starts) + c.starts.toLocaleString(LANG) : st;
-  return checkupMetricValue(c, report) || st;
+      ? { text: checkupCyclingCountPrefix(c.starts) + c.starts.toLocaleString(LANG), aria: "" }
+      : { text: "", aria: checkupStatusText(c) };
+  }
+  const m = checkupMetricValue(c, report);
+  return m ? { text: m, aria: "" } : { text: "", aria: checkupStatusText(c) };
 }
 
 function checkupSingleSource(id, preferred = "") {
@@ -2723,8 +2832,8 @@ function checkupCardHtml(includeHealth = true) {
   if (!unreadable && visibleChecks.length) {
     for (const c of visibleChecks) {
       const key = CHECKUP_ROW[c.id];
-      const tone = CHECKUP_TONE[checkupStatusKey(c)] || "";
-      const rowVal = c.id === "fault" ? checkupFaultRow(c) : { text: checkupValue(c, h), aria: "" };
+      const rowVal = checkupRowDisplay(c, h);
+      const tone = rowVal.tone ?? (CHECKUP_TONE[checkupStatusKey(c)] || "");
       const detail = checkupDetailHtml(c, h.full_span === true, h);
       let trendId = "", histUnit = "", trendSource = "";
       if (c.verdict !== "unavailable") {
@@ -2788,10 +2897,10 @@ function refrigerantServiceRowHtml() {
   const status = state === "unsupported" ? t("check.status.unavailable")
                : state === "unknown" ? t("sys.nodata") : t(`service.state.${state}`);
   const collapsedStatus = state === "observing" && hasDuration
-    ? t("service.short.observing", checkupDuration(seconds))
+    ? checkupDuration(seconds)
     : state === "limited" && hasDuration
     ? t("service.short.limited", checkupDuration(seconds))
-    : status;
+    : "";
   const windowStr = hasDuration && hasSamples
     ? t("service.window", checkupDuration(seconds), Math.floor(samples)) : "";
   const blockerText = typeof service.blocker === "string"
@@ -2874,6 +2983,8 @@ function refrigerantServiceRowHtml() {
       `<span class="vdesc-n">${esc(status)}</span>` +
       (windowStr ? `<span class="ref-win num">· ${esc(windowStr)}</span>` : "") +
       `</div>${subParts.length ? `<div class="ref-sub">${esc(subParts.join(" · "))}</div>` : ""}</div>`;
+  } else if (state === "unsupported") {
+    body += `<div class="ref-status"><div class="ref-status-text">${esc(subParts.join(" · ") || t("check.detail.unavailable"))}</div></div>`;
   } else {
     body += `<div class="ref-status"><div class="ref-status-head">` +
       `<span class="vdesc-n">${esc(status)}</span>` +
@@ -2934,7 +3045,8 @@ function refrigerantServiceRowHtml() {
   body += `</div>`;
 
   return descAccordion("service:refrigerant", t("service.title"), esc(collapsedStatus),
-                       `checkup-val${tones[state] ? ` ${tones[state]}` : ""}`, body);
+                       `checkup-val${tones[state] ? ` ${tones[state]}` : ""}`, body,
+                       "", "", undefined, undefined, false, collapsedStatus ? "" : status);
 }
 
 function workingFigureScaleHtml(wf, azStr, scaleTone) {

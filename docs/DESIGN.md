@@ -417,13 +417,11 @@ The optional 24-hour Plant diagnostics rows appear only after Firmware opt-in an
 source (`X10A` or `Modbus`) is live or has retained/confirmed window state. Firmware supplies verdict, evidence class, coverage and limits; the browser adds no thresholds.
 Card rows cover all seven `/status.health` checks (`fault`, `cycling`, `defrost`, `pressure`, `flow`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode, as well as `flow` when `unavailable`), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves (plus standalone non-diagnostic counter readouts such as observed Modbus compressor starts on fallback `compressor_state`) without diagnosis summaries, alert triangles, or diagnostic overlays.
 
-Collapsed rows show the primary measured value when available, or a status such as checking,
-measured, tentative or N/A.
-The collapsed `fault` row retains an accessible label and stays quiet when no active or retained
-fault exists. It otherwise shows `<code> · <duration>` or `<code> · Unknown` when stale, with status
-text if no code is available.
+Collapsed rows show a concrete measurement or notable event when available and otherwise stay visually blank while retaining an accessible `aria-label` (for collecting, unavailable, or quiet states).
+The collapsed `fault` row stays quiet when no active or retained fault exists, and otherwise shows `<code> · <duration>` or `<code> · Unknown` when stale.
+The collapsed `retries` row stays quiet when no counter increased and no settled target deficit occurred, and otherwise shows the increased counter(s) (`<label> ↑`) or the settled deficit duration and lowest deviation. Expanding `retries` renders a compact three-line summary (**Protection counters (5 areas)**, **Limiters (9 channels)** listing only active limiters, and **Flow target (≥15 min)**) plus genuine archive/clock caveats and the experimental boundary without a raw table in the UI; full per-channel durations, sample counts, and storage states remain in `/status`, MQTT, and device reports.
 Expanders usually show the reading and its time, an interpretation, and expected conditions or
-assessment limits. The fault expander shows a summary header of the latest episode and, only when
+assessment limits without repeating uppercase status badges beside plain prose. The fault expander shows a summary header of the latest episode and, only when
 at least one fault, warning, or caution episode occurred in the recorded 24-hour window, a
 second-resolution 24-hour categorical pill bar (`min-width: 3px`, fault-free grey, unmeasured hatch,
 distinct colors per fault code), filter chips and bar tap (`±20 px`) revealing a newest-first
@@ -537,9 +535,9 @@ card is hidden when Plant diagnostics is off, and this X10A row is hidden when `
 active display source. When `X10A` is displayed with opt-in, the row uses the current HTTP status
 after signal coverage is evaluated this boot. A failed status fetch or an OTA snapshot hides it.
 A current status can report waiting or interrupted with limits, including loss of X10A. Older
-firmware omits the row. Collapsed rows show neutral `RECORDING · <duration>` or dimmed
-`RECORDING · <duration> · Partial` when duration is available (otherwise `WAITING`, `PAUSED`,
-or `N/A`). Expanded panels group the observation into four neutral zones:
+firmware omits the row. Collapsed rows show the active recording duration (`<duration>`) or dimmed
+`<duration> · Partial` when duration is available, and stay visually blank while retaining an
+accessible `aria-label` when `WAITING`, `PAUSED`, or `N/A`. Expanded panels group the observation into four neutral zones:
 1. Run header (live indicator dot, state, window duration and sample count, and concise subtitle) or
    a single status box with the active blocker when no window data is present.
 2. When readable metrics or counted window inputs exist: a compact neutral 4-stage refrigerant-loop

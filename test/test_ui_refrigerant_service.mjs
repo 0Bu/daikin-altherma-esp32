@@ -97,7 +97,7 @@ ui.set(observed);
 let html = ui.card();
 assert.match(html, /Plant diagnostics · 24 h/);
 assert.match(html, /Refrigerant \(heating\)/);
-assert.match(html, />RECORDING · &lt;1 min</);
+assert.match(html, />&lt;1 min</);
 assert.match(html, /&lt;1 min · 4 readings/);
 assert.match(html, /One space-heating run, separate from 24-hour checks/);
 assert.match(html, /No refrigerant-charge or normal-range diagnosis/);
@@ -119,10 +119,10 @@ for (const [reason, otaCached] of [["status", false], [null, true]]) {
   assert.equal(ui.card(), "", "an otherwise empty card must disappear");
 }
 ui.transport("values");
-assert.match(ui.row(), />RECORDING · &lt;1 min</, "a values failure does not invalidate accepted status");
+assert.match(ui.row(), />&lt;1 min</, "a values failure does not invalidate accepted status");
 ui.transport(null);
 ui.set({ state: "interrupted", blocker: "poll_gap", continuous_s: 0, samples: 0 });
-assert.match(ui.row(), />PAUSED</);
+assert.match(ui.row(), /aria-label="Refrigerant \(heating\): PAUSED"[^>]*>[\s\S]*<span class="vrow-val checkup-val dim"><\/span>/);
 assert.doesNotMatch(ui.row(), /27\.5|60\.5|4 readings/);
 
 // New metadata is separate from legacy ranges. Counts belong to each actual accepted population,
@@ -141,7 +141,7 @@ const counted = {
 };
 ui.set(counted);
 html = ui.card();
-assert.match(html, />RECORDING · &lt;1 min · Partial</);
+assert.match(html, />&lt;1 min · Partial</);
 assert.match(html, />PARTIAL</);
 assert.match(html, /High pressure[\s\S]*<span class="ref-badge num">3 accepted readings<\/span>/);
 assert.equal((html.match(/class="ref-badge num"/g) || []).length, 1,
@@ -226,8 +226,8 @@ assert.equal((html.match(/Controller phase signals/g) || []).length, 1);
 ui.set({ kind: "observation", state: "interrupted", continuous_s: 0, samples: 0,
   mode: "heating", blocker: "poll_gap", special_phases_known: false });
 html = ui.card();
-assert.match(html, /vrow-val checkup-val dim[^>]*>PAUSED</);
-assert.doesNotMatch(html, /vrow-val checkup-val err[^>]*>PAUSED</);
+assert.match(html, /aria-label="Refrigerant \(heating\): PAUSED"[^>]*>[\s\S]*vrow-val checkup-val dim"><\/span>/);
+assert.doesNotMatch(html, /vrow-val checkup-val err/);
 assert.match(html, /X10A connection was interrupted or intentionally paused/);
 assert.match(html, /Restarts with the next eligible heating run/);
 for (const [blocker, reason] of [
@@ -238,6 +238,7 @@ for (const [blocker, reason] of [
 ]) {
   ui.set({ state: "waiting", continuous_s: 0, samples: 0, blocker });
   const waiting = ui.card();
+  assert.match(waiting, /aria-label="Refrigerant \(heating\): WAITING"[^>]*>[\s\S]*vrow-val checkup-val dim"><\/span>/);
   assert.match(waiting, />WAITING</);
   assert.ok(waiting.includes(reason));
 }
@@ -274,7 +275,7 @@ ui.lang("de");
 ui.set({ ...observed, state: "limited", special_phases_known: false,
   limitations: ["pressure_sides_incomplete"] });
 html = ui.card();
-assert.match(html, />LÄUFT · &lt;1 min · Teildaten</);
+assert.match(html, />&lt;1 min · Teildaten</);
 assert.match(html, />TEILDATEN</);
 assert.match(html, /1\. Verdichter[\s\S]*Ø 27,5 rps[\s\S]*min\. 20 · max\. 40 rps/);
 assert.match(html, /Beide Druckseiten/);
@@ -284,7 +285,8 @@ assert.match(html, /Ventil: Befehl, keine gemessene Stellung/);
 ui.set({ state: "unsupported", continuous_s: 0, samples: 0,
   blocker: "unsupported_profile", special_phases_known: false });
 html = ui.card();
-assert.match(html, />ENTFÄLLT</);
+assert.match(html, /aria-label="Kältekreis beim Heizen: ENTFÄLLT"[^>]*>[\s\S]*vrow-val checkup-val dim"><\/span>/);
+assert.doesNotMatch(html, />ENTFÄLLT</);
 assert.match(html, /Dieses Modell stellt nicht alle benötigten Messwerte bereit/);
 // Copy regression pin (U3): the unit_fault reason must name a reported warning, not only a fault.
 for (const [locale, warning] of [["en", /\bwarning\b/], ["de", /\bWarnung\b/]]) {

@@ -1425,7 +1425,7 @@ async function assertDiagnosisSummaryRows(page, context) {
       const end = row.querySelector('.vrow-end').getBoundingClientRect();
       const value = row.querySelector('.vrow-val');
       const box = value.getBoundingClientRect();
-      if (row.dataset.desc === 'model:health_fault' && value.textContent === '') {
+      if (value.textContent === '') {
         const hiddenVal = getComputedStyle(value).display === 'none';
         const aria = (row.getAttribute('aria-label') || '').trim();
         const separateLine = label.bottom <= end.top || end.bottom <= label.top;
@@ -2118,13 +2118,24 @@ async function assertPlantDiagnosis(page, context) {
         const retriesState = await page.evaluate(`(() => {
           const panel = document.querySelector("[data-desc='model:health_retries']")?.closest('.vitem')
             ?.querySelector('.checkup-retries-panel');
-          const chips = [...(panel?.querySelectorAll('[data-retry-counter]') || [])];
-          const seen = chips.filter(el => el.classList.contains('is-seen')).map(el => el.dataset.retryCounter);
-          return { hasPanel: !!panel, chipCount: chips.length, seen };
+          const countersRow = panel?.querySelector('[data-retry-row="counters"]');
+          return {
+            hasPanel: !!panel,
+            hasRows: !!panel?.querySelector('.checkup-retries-rows'),
+            countersText: countersRow?.querySelector('.checkup-retries-row-val')?.innerText?.trim() || '',
+            expectedCounter: t('check.retry_counter.high_pressure') + ' ↑',
+            countersWarn: countersRow?.querySelector('.checkup-retries-row-val')?.classList.contains('is-warn') === true,
+            hasTable: !!panel?.querySelector('table'),
+            hasChips: !!panel?.querySelector('.retry-chip'),
+          };
         })()`);
         assert.equal(retriesState.hasPanel, true, `${context}/${block.id}: dedicated retries panel renders`);
-        assert.equal(retriesState.chipCount, 5, `${context}/${block.id}: all 5 protection chips render`);
-        assert.deepEqual(retriesState.seen, ["high_pressure"], `${context}/${block.id}: increased counter chip marked`);
+        assert.equal(retriesState.hasRows, true, `${context}/${block.id}: compact rows render`);
+        assert.ok(retriesState.countersText.includes(retriesState.expectedCounter),
+          `${context}/${block.id}: increased counter named (${retriesState.countersText})`);
+        assert.equal(retriesState.countersWarn, true, `${context}/${block.id}: increased counter highlighted`);
+        assert.equal(retriesState.hasTable, false, `${context}/${block.id}: no debug table rendered`);
+        assert.equal(retriesState.hasChips, false, `${context}/${block.id}: no chip cloud rendered`);
         continue;
       }
       if (block.id === "service:refrigerant") {
@@ -2402,8 +2413,12 @@ async function assertPlantDiagnosis(page, context) {
         assert.deepEqual(await poll("interrupted"), ["/status", "/values", "/status", "/status", "/values"]);
         assert.deepEqual(await page.evaluate(`(() => {
           const row = document.querySelector(${JSON.stringify(serviceRow)});
-          return { value: row.querySelector(".vrow-val").innerText, open: row.getAttribute("aria-expanded") };
-        })()`), { value: "PAUSED", open: "false" },
+          return {
+            value: row.querySelector(".vrow-val").innerText,
+            aria: row.getAttribute("aria-label") || "",
+            open: row.getAttribute("aria-expanded"),
+          };
+        })()`), { value: "", aria: "Refrigerant (heating): PAUSED", open: "false" },
           `${context}: current HTTP status reports X10A interruption without reopening stale content`);
         await clickDisclosure(page, serviceRow);
         await page.waitFor("!S.clickHold");
@@ -2638,10 +2653,12 @@ async function assertPlantDiagnosis(page, context) {
     await page.frame();
     assertLayout(await page.evaluate(layoutAudit), `${context}/cycling-unavailable`);
     assert.equal(await page.evaluate(`document.querySelector("[data-desc='model:health_cycling'] .vrow-val").innerText`),
-      await page.evaluate("t('check.status.unavailable')"), `${context}: preserve core cycling verdict`);
+      "", `${context}: unavailable cycling keeps collapsed value blank`);
+    assert.match(await page.evaluate(`document.querySelector("[data-desc='model:health_cycling']").getAttribute("aria-label") || ""`),
+      new RegExp(await page.evaluate("t('check.status.unavailable')")), `${context}: preserve core cycling verdict in aria-label`);
     const unavailable = await cyclingDetail();
-    assert.equal(unavailable.total, await page.evaluate("t('check.status.unavailable')"),
-      `${context}: lead with the status when there is no start count`);
+    assert.equal(unavailable.total, undefined,
+      `${context}: omit uppercase N/A headline when prose explains unavailability`);
     assert.equal(unavailable.hasLegacyGridOrExplain, false, `${context}: no invented completed runs or explain block`);
     assert.equal(unavailable.assessment,
       await page.evaluate(`t("check.cycling.unavailable")`),
@@ -2821,8 +2838,11 @@ async function assertPlantDiagnosis(page, context) {
     assertLayout(await page.evaluate(layoutAudit), `${context}/stale`);
     await assertDiagnosisSummaryRows(page, `${context}/compact-stale`);
     assert.equal(await page.evaluate(`document.querySelector("[data-desc='model:health_fault'] .vrow-val").innerText`),
-      await page.evaluate("t('check.status.collecting')"),
+      "",
       `${context}: stale current fault state cannot render an all-clear`);
+    assert.match(await page.evaluate(`document.querySelector("[data-desc='model:health_fault']").getAttribute("aria-label") || ""`),
+      new RegExp(await page.evaluate("t('check.status.collecting')")),
+      `${context}: stale current fault state retains collecting aria-label`);
     await captureNativeEvidence(page, `${context}/stale`);
     // The production pump-off case is collecting flow in a partial day. Pressure still needs
     // the day; a flow observation needs eligible pump runtime and must not inherit that wait.
