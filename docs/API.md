@@ -408,11 +408,12 @@ and each category's `supported` flag is null without source confirmation.
 
 #### Fault, pressure, defrost and heater
 
-`fault.latest` and `fault.timeline` are optional on the `fault` check. Unredacted status snapshots the
+`fault.latest` and `fault.timeline` are optional on the `fault` check (`fault.observed_s` reports
+total non-gap observed seconds across the rolling 24-hour fault trace). Unredacted status snapshots the
 rolling fault timeline under the values/TLS admission guard into `latest` (present whenever an
 active or retained episode exists: `code`, `base_code`, `state`, optional `subcode`, optional
-`unit`, optional `secondary_code`/`secondary_state`, `ongoing`, `stop_unknown`, `age_s`,
-`duration_s`, plus `start_unix_s` and non-ongoing `end_unix_s` when clock-synchronized) and
+`unit`, optional `secondary_code`/`secondary_state`, `ongoing`, `stop_unknown`, `start_unknown`,
+`age_s`, `duration_s`, plus `start_unix_s` and non-ongoing `end_unix_s` when clock-synchronized) and
 `timeline` (`unix_s`, `window_end_s`, `observed_end_s`, `boot_s`, `live`, `segments[]` of `{t, k}`
 for `"gap"`, `"ok"`, `"err"`, `"warn"`, `"caution"` plus compact active fields `c`, optional `b`,
 optional `sub`, optional `u`, optional `sc`/`sk`, where `segments[].sk` uses `"err"`/`"warn"` while

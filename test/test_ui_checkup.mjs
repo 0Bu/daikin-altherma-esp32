@@ -1104,8 +1104,12 @@ assert.equal(ui.value({ id: "retries", verdict: "ok", evidence: "experimental" }
 assert.equal(ui.value({ id: "fault", verdict: "ok", active: 0 }), "");
 assert.equal(ui.value({ id: "fault", verdict: "warn", active: 1, latest: { code: "7H-01", duration_s: 120, age_s: 0 } }),
   "7H-01 · for 2 min");
+assert.equal(ui.value({ id: "fault", verdict: "warn", active: 1, latest: { code: "7H-01", duration_s: 120, age_s: 0, start_unknown: true } }),
+  "7H-01 · ≥ 2 min");
 assert.equal(ui.value({ id: "fault", verdict: "info", active: 0, latest: { code: "U4", duration_s: 90, age_s: 10800 } }),
   "U4 · 3 h ago");
+assert.equal(ui.value({ id: "fault", verdict: "info", active: 0, latest: { code: "U4", duration_s: 90, age_s: 10800, stop_unknown: true } }),
+  "U4 · unclear");
 assert.equal(ui.value({ id: "fault", verdict: "info", active: null, latest: { code: "U4", duration_s: 90 } }),
   "U4 · Unknown");
 assert.equal(ui.value({ id: "flow", verdict: "ok", evidence: "observation" }), "MEASURED");
@@ -1624,6 +1628,60 @@ assert.equal(ui.ready({
   const detailPast = renderedContext.rendered.detail(pastFaultCheck, true, { source: "x10a", source_fresh: true });
   assert.match(detailPast, /checkup-fault-chart/);
   assert.match(detailPast, /checkup-fault-table-wrap/);
+
+  // Healthy with 0 s observed omits hero completely instead of showing bare "None active" / "keine".
+  const okZeroObserved = { id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 0 };
+  const detailZero = renderedContext.rendered.detail(okZeroObserved, true, { source: "x10a", source_fresh: true });
+  assert.doesNotMatch(detailZero, /checkup-fault-hero|None active/);
+  assert.match(detailZero, /checkup-fault-boundary/);
+
+  // Healthy with observed_s: 0 falls back to timeline non-gap observed duration.
+  const okTimelineFallback = {
+    id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 0,
+    timeline: okWithoutFaults.timeline,
+  };
+  const detailFallback = renderedContext.rendered.detail(okTimelineFallback, true, { source: "x10a", source_fresh: true });
+  assert.match(detailFallback, /No fault or warning reported in 1 h of 24 h observation\./);
+
+  // Unobserved start (index 0 or preceded by gap) and unobserved stop use lower-bound ≥ durations
+  // and "unclear" start/stop across hero, chips, tooltip, and table.
+  const boundedFaultCheck = {
+    id: "fault", verdict: "warn", evidence: "manufacturer", active: 1, observed_s: 36000,
+    latest: {
+      code: "7H-01", base_code: "7H", subcode: 1, state: "fault", unit: "outdoor",
+      ongoing: true, start_unknown: true, stop_unknown: false, age_s: 28920, duration_s: 28920,
+      start_unix_s: unixEnd - 28920,
+    },
+    timeline: {
+      unix_s: unixEnd, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
+      segments: [
+        { t: 0, k: "gap" },
+        { t: 10000, k: "ok" },
+        { t: 12000, k: "warn", c: "U4", b: "U4", u: "outdoor" },
+        { t: 12600, k: "gap" },
+        { t: 57480, k: "err", c: "7H-01", b: "7H", sub: 1, u: "outdoor" },
+      ],
+    },
+  };
+  context.S.status.health = { source: "x10a", status: "warn", persist: "fresh", source_fresh: true, checks: [boundedFaultCheck] };
+  assert.match(ui.card(), /7H-01 · ≥ 8 h 2 min/);
+  const detailBounded = renderedContext.rendered.detail(boundedFaultCheck, true, { source: "x10a", source_fresh: true });
+  assert.match(detailBounded, /Start: unclear · Stop: active · Duration: ≥ 8 h 2 min/);
+  assert.match(detailBounded, /data-fault-chip="7H-01"[^>]*><i[^>]*><\/i><span class="mono">7H-01<\/span><span class="num">· ≥ 8 h 2 min<\/span>/);
+  assert.match(detailBounded, /data-fault-chip="U4"[^>]*><i[^>]*><\/i><span class="mono">U4<\/span><span class="num">· ≥ 10 min<\/span>/);
+  assert.match(detailBounded, /data-fault-tip="7H-01 \([^)]+\) · ≥ 8 h 2 min"/);
+  assert.match(detailBounded, /<tr data-fault-row-ep="1" data-fault-code="7H-01"[^>]*>.*?<td class="num">unclear<\/td><td class="num">active<\/td><td class="num">≥ 8 h 2 min<\/td><\/tr>/);
+  assert.match(detailBounded, /<tr data-fault-row-ep="0" data-fault-code="U4"[^>]*>.*?<td class="num">≥ 10 min<\/td><\/tr>/);
+
+  ui.setLang("de");
+  renderedContext.rendered.lang("de");
+  const detailZeroDe = renderedContext.rendered.detail(okZeroObserved, true, { source: "x10a", source_fresh: true });
+  assert.doesNotMatch(detailZeroDe, /checkup-fault-hero|\bkeine\b/);
+  assert.match(ui.card(), /7H-01 · ≥ 8 h 2 min/);
+  assert.equal(ui.value({ id: "fault", verdict: "info", active: 0, latest: { code: "U4", duration_s: 600, age_s: 1200, stop_unknown: true } }),
+    "U4 · unklar");
+  ui.setLang("en");
+  renderedContext.rendered.lang("en");
 
   // Diagnosis-card 24h flow chart (model:health_flow): single source only (active diagnosis
   // source first, otherwise X10A with Modbus fallback), keeping value-list / schematic dual-source

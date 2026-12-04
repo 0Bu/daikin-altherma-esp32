@@ -774,7 +774,7 @@ BODIES = {'main/hp_modbus.cpp': {'mb_record_poll_gap': '356ffdcf446942a5a23b830a
                           'set_diagnostics': 'd6030c7cec511154c4571f7d18e9e27111052f08aeb415898e5eeac36c58f1a0',
                           'do_detect': '22fd9b4a0da0665105a0dad61692cd77c29d2de6e42df36869d0c4e20ebe6b9c'},
  'main/http_status.cpp': {'http_boot_id': '36ff733fcbab1b90e741d95d0cd9fc8018ab407e48b4c0fe0a9f05f36f9d7ae1',
-                          'append_status_json': '05815072e72c7f910b824202e5f275eaeea74ad2b43c627e3dcafdddfb21270f',
+                          'append_status_json': '50a010e3c9ee71dc0e35d8e868ea8f639c947a2e2ac5b229f98302681ad3d6c9',
                           'h_status': 'd06d3dc6e1be37c7bfa372a10f9e01f6b592ebe2fab4d0b9b74894d5c15c51b3',
                           'http_send_status_json': 'bd305a86cfd4ac55f17680e2c8e2c1fd0138ea46c58d726cc5a9815fe8d68b5c'},
  'main/main.cpp': {'boot_sequence': '627eb963ab21c43efcd009b3003ce64a55516d80b614087791a02559ac4365aa'},

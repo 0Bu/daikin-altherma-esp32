@@ -329,7 +329,7 @@ assert.match(http.slice(http.indexOf("static esp_err_t set_board("), http.indexO
   "a Board draft becoming stale during preflight must receive 409 from the atomic save decision");
 const status = read("main/http_status.cpp");
 assert.match(status,
-  /board_presets_offerable\(presets, BOARD_PRESETS_MAX, hw_octal_spi\(\),\s*config_board_reserved_pins\(c, net_eth_reserved_pins\(\)\)\)/,
+  /(?:board_presets_offerable\(presets, BOARD_PRESETS_MAX, hw_octal_spi\(\),\s*config_board_reserved_pins\(c, net_eth_reserved_pins\(\)\)\)|const bool\s+octal\s*=\s*hw_octal_spi\(\);[\s\S]*const ReservedPins\s+eth_pins\s*=\s*net_eth_reserved_pins\(\);[\s\S]*board_presets_offerable\(presets, BOARD_PRESETS_MAX, octal,\s*config_board_reserved_pins\(c, eth_pins\)\))/,
   "the board preset rows must withhold detected Ethernet pads like the pin pickers");
 
 console.log("config ownership: X10A /set_hp saves are link-only, revision-checked and re-derived on conflict");

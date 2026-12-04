@@ -1711,6 +1711,7 @@ function extractFaultEpisodes(timeline, sourceFresh) {
   const spans = [];
   const episodes = [];
   const totals = new Map();
+  const bounded = new Set();
 
   if (segs.length && Number(segs[0]?.t) > winStart) {
     spans.push({ kind: "gap", startS: winStart, endS: Math.min(winEnd, Number(segs[0].t)) });
@@ -1741,6 +1742,7 @@ function extractFaultEpisodes(timeline, sourceFresh) {
     } else {
       ep = {
         idx: episodes.length,
+        _firstIdx: i,
         _lastIdx: i,
         kindKey: seg.k,
         code,
@@ -1767,13 +1769,23 @@ function extractFaultEpisodes(timeline, sourceFresh) {
     const atEnd = ep._lastIdx + 1 === segs.length;
     const isLive = atEnd && sourceFresh !== false && timeline?.live === true && (winEnd - obsEnd <= 300);
     ep.ongoing = isLive;
-    ep.stopUnknown = !isLive && (!atEnd ? (segs[ep._lastIdx + 1]?.k !== "ok") : true);
+    ep.startUnknown = ep._firstIdx === 0 || segs[ep._firstIdx - 1]?.k === "gap";
+    ep.stopUnknown = !isLive && (atEnd || segs[ep._lastIdx + 1]?.k === "gap");
+    ep.bounded = ep.startUnknown || ep.stopUnknown;
+    if (ep.bounded) bounded.add(ep.code);
     ep.startUnixS = unixEnd ? unixEnd - (winEnd - ep.startS) : 0;
     ep.endUnixS = !ep.ongoing && unixEnd ? unixEnd - (winEnd - ep.stopS) : 0;
     ep.startAgeS = Math.max(0, winEnd - ep.startS);
     ep.stopAgeS = Math.max(0, winEnd - ep.stopS);
   }
-  return { episodes, spans, toneMap, totals, winStart, winEnd, obsEnd };
+  return { episodes, spans, toneMap, totals, bounded, winStart, winEnd, obsEnd };
+}
+const faultDur = (s, b, ex) => { const d = (ex ? checkupFaultExactDuration : checkupFaultDuration)(s); return b ? t("val.since_min", d) : d; };
+function faultStartUnk(c, p = null) {
+  if (typeof c?.latest?.start_unknown === "boolean") return c.latest.start_unknown;
+  const tl = !p && Array.isArray(c?.timeline?.segments) ? c.timeline : null;
+  const ep = (p || (tl ? extractFaultEpisodes(tl) : null))?.episodes?.at(-1);
+  return !!(ep && (!c?.latest?.code || ep.code === c.latest.code) && ep.startUnknown);
 }
 function faultSecNoteHtml(secCode, secState) {
   if (!secCode) return "";
@@ -1784,8 +1796,9 @@ function faultSecNoteHtml(secCode, secState) {
 function checkupFaultDetailHtml(c, report = {}) {
   const stale = report?.source_fresh === false || c.reason === "source_stale";
   const isModbus = report?.source === "modbus";
-  const timeline = c.timeline && Array.isArray(c.timeline.segments) ? c.timeline : null;
+  const timeline = Array.isArray(c?.timeline?.segments) ? c.timeline : null;
   const parsed = timeline ? extractFaultEpisodes(timeline, report?.source_fresh) : null;
+  const unk = t("check.fault_stop_unknown");
   const toneFor = (code, kind) => {
     if (parsed && parsed.toneMap.has(code)) return parsed.toneMap.get(code);
     return (kind === "fault" || kind === "err") ? 0 : 1;
@@ -1795,18 +1808,18 @@ function checkupFaultDetailHtml(c, report = {}) {
     const lt = c.latest;
     const tone = toneFor(lt.code, lt.state);
     const meaning = faultCodeMeaning(lt.base_code || lt.code);
+    const startUnknown = faultStartUnk(c, parsed);
     const startAge = lt.ongoing ? lt.age_s : Number(lt.age_s || 0) + Number(lt.duration_s || 0);
-    const startTxt = checkupFaultClock(lt.start_unix_s, startAge);
+    const startTxt = startUnknown ? unk : checkupFaultClock(lt.start_unix_s, startAge);
     const stopTxt = lt.ongoing ? t("check.fault_stop_ongoing")
-                  : lt.stop_unknown ? t("check.fault_stop_unknown")
-                  : checkupFaultClock(lt.end_unix_s, lt.age_s);
+                  : lt.stop_unknown ? unk : checkupFaultClock(lt.end_unix_s, lt.age_s);
     const metaParts = [
       checkupFaultStateLabel(lt.state),
       checkupFaultUnitLabel(lt.unit),
       faultSecNoteHtml(lt.secondary_code, lt.secondary_state),
     ].filter(Boolean);
     const timeLine = `${t("check.cycling.run_start")}: ${startTxt} · ${t("check.cycling.run_stop")}: ${stopTxt} · ` +
-      `${t("check.cycling.run_duration")}: ${checkupFaultExactDuration(lt.duration_s)}`;
+      `${t("check.cycling.run_duration")}: ${faultDur(lt.duration_s, startUnknown || !!lt.stop_unknown, true)}`;
     heroHtml = `<div class="checkup-fault-hero">` +
       `<div class="checkup-fault-hero-head">` +
       `<span class="fault-code-badge fault-tone-${tone}"><i class="fault-dot" aria-hidden="true"></i>${esc(lt.code)}</span>` +
@@ -1819,9 +1832,11 @@ function checkupFaultDetailHtml(c, report = {}) {
   } else if (c.saved === 1) {
     heroHtml = `<div class="checkup-fault-hero"><div class="vdesc-p">${esc(t("check.fault_latched_only"))}</div></div>`;
   } else if (c.verdict === "ok" && c.active === 0) {
-    const okMsg = Number.isFinite(c.observed_s) && c.observed_s > 0
-      ? t("check.fault_hero_ok", checkupDuration(c.observed_s)) : t("check.fault_none");
-    heroHtml = `<div class="checkup-fault-hero"><div class="vdesc-p">${esc(okMsg)}</div></div>`;
+    const obsS = c.observed_s > 0 ? c.observed_s
+      : (parsed?.spans || []).reduce((n, sp) => n + (sp.kind !== "gap" && sp.endS > sp.startS ? sp.endS - sp.startS : 0), 0);
+    if (obsS > 0) {
+      heroHtml = `<div class="checkup-fault-hero"><div class="vdesc-p">${esc(t("check.fault_hero_ok", checkupDuration(obsS)))}</div></div>`;
+    }
   } else {
     const statusKey = checkupStatusKey(c);
     const msg = statusKey === "collecting"
@@ -1846,19 +1861,21 @@ function checkupFaultDetailHtml(c, report = {}) {
     const pct = v => (v / 864).toFixed(4) + "%";
     const segsHtml = parsed.spans.map((sp) => {
       const left = pct(sp.startS - parsed.winStart);
-      const width = pct(sp.endS - sp.startS);
+      const durS = sp.endS - sp.startS;
+      const width = pct(durS);
       if (sp.kind === "gap") {
-        const msg = `${t("check.fault_gap_label")} · ${checkupFaultExactDuration(sp.endS - sp.startS)}`;
+        const msg = `${t("check.fault_gap_label")} · ${checkupFaultExactDuration(durS)}`;
         return `<span class="vhist-state-gap" style="left:${left};width:${width}" data-fault-tip="${esc(msg)}"></span>`;
       }
       if (sp.kind === "ok") {
-        const msg = `${t("check.fault_ok_label")} · ${checkupFaultExactDuration(sp.endS - sp.startS)}`;
+        const msg = `${t("check.fault_ok_label")} · ${checkupFaultExactDuration(durS)}`;
         return `<span class="vhist-state-ok" style="left:${left};width:${width}" data-fault-tip="${esc(msg)}"></span>`;
       }
       const ep = parsed.episodes[sp.epIdx];
-      const match = !hasFilter || S.faultCodes.has(sp.code) || S.faultSnapKeys?.has(String(sp.epIdx));
-      const snapped = S.faultSnapKeys?.has(String(sp.epIdx));
-      const tip = `${sp.code} (${ep.meaning}) · ${checkupFaultExactDuration(sp.endS - sp.startS)}`;
+      const key = String(sp.epIdx);
+      const snapped = S.faultSnapKeys?.has(key);
+      const match = !hasFilter || S.faultCodes.has(sp.code) || snapped;
+      const tip = `${sp.code} (${ep.meaning}) · ${faultDur(durS, ep.bounded, true)}`;
       return `<span class="vhist-state-seg fault-tone-${sp.tone}${match ? " is-match" : ""}${snapped ? " is-snapped" : ""}"` +
         ` data-fault-seg="${sp.epIdx}" data-fault-code="${esc(sp.code)}" data-fault-tip="${esc(tip)}"` +
         ` style="left:${left};width:${width}"></span>`;
@@ -1871,7 +1888,7 @@ function checkupFaultDetailHtml(c, report = {}) {
           return `<button type="button" class="fault-chip fault-tone-${tone}" data-fault-chip="${esc(code)}"` +
             ` aria-pressed="${pressed ? "true" : "false"}">` +
             `<i class="fault-dot" aria-hidden="true"></i><span class="mono">${esc(code)}</span>` +
-            `<span class="num">· ${esc(checkupFaultDuration(tot))}</span></button>`;
+            `<span class="num">· ${esc(faultDur(tot, parsed.bounded.has(code)))}</span></button>`;
         }).join("") + `</div>`
       : "";
     const axisHtml = `<div class="vhist-axis"><span>${esc(t("check.hour.earlier", 24))}</span><span>${esc(t("check.hour.latest"))}</span></div>`;
@@ -1882,12 +1899,12 @@ function checkupFaultDetailHtml(c, report = {}) {
       chipsHtml + `</div>`;
 
     const rows = parsed.episodes.slice().reverse().map((ep) => {
-      const show = hasFilter && (S.faultCodes.has(ep.code) || S.faultSnapKeys?.has(String(ep.idx)));
-      const snapped = S.faultSnapKeys?.has(String(ep.idx));
-      const startStr = checkupFaultClock(ep.startUnixS, ep.startAgeS);
+      const key = String(ep.idx);
+      const snapped = S.faultSnapKeys?.has(key);
+      const show = hasFilter && (S.faultCodes.has(ep.code) || snapped);
+      const startStr = ep.startUnknown ? unk : checkupFaultClock(ep.startUnixS, ep.startAgeS);
       const stopStr = ep.ongoing ? t("check.fault_stop_ongoing")
-                    : ep.stopUnknown ? t("check.fault_stop_unknown")
-                    : checkupFaultClock(ep.endUnixS, ep.stopAgeS);
+                    : ep.stopUnknown ? unk : checkupFaultClock(ep.endUnixS, ep.stopAgeS);
       const sub = ep.sc ? `<span class="checkup-fault-sub">${esc(faultSecNoteHtml(ep.sc, ep.sk))}</span>` : "";
       return `<tr data-fault-row-ep="${ep.idx}" data-fault-code="${esc(ep.code)}"` +
         `${snapped ? ' class="is-snapped"' : ""}${show ? "" : " hidden"}>` +
@@ -1895,7 +1912,7 @@ function checkupFaultDetailHtml(c, report = {}) {
         `<td>${esc(ep.meaning)}${sub}</td>` +
         `<td class="num">${esc(startStr)}</td>` +
         `<td class="num">${esc(stopStr)}</td>` +
-        `<td class="num">${esc(checkupFaultExactDuration(ep.durationS))}</td></tr>`;
+        `<td class="num">${esc(faultDur(ep.durationS, ep.bounded, true))}</td></tr>`;
     }).join("");
     tableHtml = `<div class="checkup-fault-table-wrap"${hasFilter ? "" : " hidden"}>` +
       `<table class="checkup-fault-table"><thead><tr>` +
@@ -2826,10 +2843,15 @@ function checkupFaultRow(c) {
   if (c.verdict === "ok" && c.active === 0)
     return { text: "", aria: t("check.fault_none") };
   if (c.latest && c.latest.code) {
-    if (c.active === 1)
-      return { text: `${c.latest.code} · ${t("check.fault_since_short", checkupFaultDuration(c.latest.duration_s))}`, aria: "" };
-    if (c.active === 0 && c.verdict === "info")
-      return { text: `${c.latest.code} · ${t("check.fault_ago_short", checkupFaultDuration(c.latest.age_s))}`, aria: "" };
+    if (c.active === 1) {
+      return { text: `${c.latest.code} · ${t(faultStartUnk(c) ? "val.since_min" : "check.fault_since_short", checkupFaultDuration(c.latest.duration_s))}`, aria: "" };
+    }
+    if (c.active === 0 && c.verdict === "info") {
+      const val = c.latest.stop_unknown === true
+        ? t("check.fault_stop_unknown")
+        : t("check.fault_ago_short", checkupFaultDuration(c.latest.age_s));
+      return { text: `${c.latest.code} · ${val}`, aria: "" };
+    }
     if (c.active == null)
       return { text: `${c.latest.code} · ${t("check.fault_unknown")}`, aria: "" };
   }
