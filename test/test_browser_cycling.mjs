@@ -107,6 +107,31 @@ async function key(page, name, code, keyCode) {
   await page.frame();
 }
 
+async function drag(page, fromSel, toSel, { fromX = 0.5, toX = 0.5, yFraction = 0.5, steps = 6, onMove } = {}) {
+  await settle(page);
+  await page.bringToFront();
+  const pts = await evaluate(page, ({ fromSel, toSel, fromX, toX, yFraction }) => {
+    const a = document.querySelector(fromSel), b = document.querySelector(toSel);
+    if (!a || !b) throw new Error(`missing drag targets: ${fromSel} -> ${toSel}`);
+    a.scrollIntoView({ block: "center", behavior: "instant" });
+    const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    return {
+      ax: ra.left + ra.width * fromX, ay: ra.top + ra.height * yFraction,
+      bx: rb.left + rb.width * toX, by: rb.top + rb.height * yFraction,
+    };
+  }, { fromSel, toSel, fromX, toX, yFraction });
+  await page.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, x: pts.ax, y: pts.ay });
+  for (let i = 1; i <= steps; ++i) {
+    const x = pts.ax + (pts.bx - pts.ax) * (i / steps);
+    const y = pts.ay + (pts.by - pts.ay) * (i / steps);
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "left", buttons: 1, x, y });
+  }
+  await page.frame();
+  if (onMove) await onMove();
+  await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, x: pts.bx, y: pts.by });
+  await page.frame();
+}
+
 function makeCyclingTraceAndContexts(shift = 0, unixS = UNIX) {
   const endS = 86400;
   const bootS = NOW + shift;
@@ -661,6 +686,82 @@ export async function assertCyclingChart(page, server, context) {
     await settle(page);
     assert.equal(await page.evaluate(`document.querySelector(".vhist-cycling-hour-col.selected")?.dataset.cyclingHour`), "2",
       `${context}: ArrowRight steps past merged 2-hour block directly to ageH=2`);
+    await key(page, "Escape", "Escape", 27);
+    await settle(page);
+
+    if (page.inputMode !== "touch") {
+      // 6b. Horizontal click-and-drag across normal hours (12 -> 10) previews overlay live before release,
+      //     shows blue readout upon release, and tapping inside clears immediately.
+      await drag(page, `${HOURS}[data-cycling-hour="12"]`, `${HOURS}[data-cycling-hour="10"]`, {
+        onMove: async () => {
+          const mid = await evaluate(page, ({ readoutSel }) => {
+            const ov = document.querySelector(".vhist-cycling-sel");
+            const r = document.querySelector(readoutSel);
+            return {
+              selected: ov?.classList.contains("selected"),
+              hiddenAttr: ov?.hasAttribute("hidden"),
+              isBurst: ov?.classList.contains("is-burst"),
+              range: ov?.dataset.cyclingRange,
+              readoutHidden: r?.hidden,
+            };
+          }, { readoutSel: READOUT });
+          assert.deepEqual(mid, {
+            selected: true, hiddenAttr: false, isBurst: false, range: "12,11,10", readoutHidden: true,
+          }, `${context}: drag preview updates chart selection live without opening readout before release`);
+        },
+      });
+      await settle(page);
+      const blueRange = await evaluate(page, ({ readoutSel }) => {
+        const ov = document.querySelector(".vhist-cycling-sel");
+        const r = document.querySelector(readoutSel);
+        return {
+          selected: ov?.classList.contains("selected"),
+          isBurst: ov?.classList.contains("is-burst"),
+          range: ov?.dataset.cyclingRange,
+          readoutHidden: r?.hidden,
+          readoutBurst: r?.classList.contains("is-burst"),
+          colsSelected: document.querySelectorAll(".vhist-cycling-hour-col.selected").length,
+        };
+      }, { readoutSel: READOUT });
+      assert.deepEqual(blueRange, {
+        selected: true, isBurst: false, range: "12,11,10", readoutHidden: false, readoutBurst: false, colsSelected: 0,
+      }, `${context}: released normal multi-hour drag highlights continuous blue span`);
+
+      // Tap inside active dragged range clears immediately.
+      await tap(page, `${HOURS}[data-cycling-hour="11"]`, { isPlotBand: true });
+      await settle(page);
+      assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(READOUT)})?.hidden`), true,
+        `${context}: tapping inside active multi-hour range clears selection immediately`);
+
+      // Drag across non-burst hour 5 and burst block 4,3 (ending at left half of block 4,3) -> amber partial/multi-hour range,
+      // survives live poll, and tap outside switches directly to hour 10.
+      await drag(page, `${HOURS}[data-cycling-hour="5"]`, `${HOURS}[data-cycling-hour="4"]`, { fromX: 0.1, toX: 0.4 });
+      await settle(page);
+      await publish();
+      const partialRange = await evaluate(page, ({ readoutSel }) => {
+        const ov = document.querySelector(".vhist-cycling-sel");
+        const r = document.querySelector(readoutSel);
+        return {
+          selected: ov?.classList.contains("selected"),
+          isBurst: ov?.classList.contains("is-burst"),
+          range: ov?.dataset.cyclingRange,
+          readoutBurst: r?.classList.contains("is-burst"),
+          colsSelected: document.querySelectorAll(".vhist-cycling-hour-col.selected").length,
+          finding: r?.querySelector(".checkup-period-finding")?.textContent,
+        };
+      }, { readoutSel: READOUT });
+      assert.equal(partialRange.selected, true);
+      assert.equal(partialRange.isBurst, true);
+      assert.equal(partialRange.range, "5,4");
+      assert.equal(partialRange.readoutBurst, true);
+      assert.equal(partialRange.colsSelected, 0);
+      assert.match(partialRange.finding, /Control stop:/);
+
+      await tap(page, `${HOURS}[data-cycling-hour="10"]`, { isPlotBand: true });
+      await settle(page);
+      assert.equal(await page.evaluate(`document.querySelector(".vhist-cycling-hour-col.selected")?.dataset.cyclingHour`), "10",
+        `${context}: tapping outside active range switches cleanly to tapped hour`);
+    }
 
     // 7. Modbus-only compressor_state state timeline + amber step lane + merged multi-hour block + modbus_no_cause.
     const savedHp = structuredClone(status.hp);
@@ -704,6 +805,23 @@ export async function assertCyclingChart(page, server, context) {
     assert.equal(mbReadout.totalRows, 3, `${context}: Modbus-only merged block shows all 3 runs`);
     assert.equal(mbReadout.burstRows, 2, `${context}: Modbus-only merged block marks the 2 burst runs`);
     assert.equal(mbReadout.expandRows, 0, `${context}: Modbus-only hour table has no expandable X10A rows`);
+    if (page.inputMode !== "touch") {
+      await drag(page, `${STATE_HOURS}[data-cycling-hour="5"]`, `${STATE_HOURS}[data-cycling-hour="4"]`, { toX: 0.75 });
+      await settle(page);
+      const mbDrag = await evaluate(page, ({ readoutSel }) => {
+        const ov = document.querySelector(".vhist-state-plot .vhist-cycling-sel");
+        const r = document.querySelector(readoutSel);
+        return {
+          selected: ov?.classList.contains("selected"),
+          isBurst: ov?.classList.contains("is-burst"),
+          range: ov?.dataset.cyclingRange,
+          totalRows: r?.querySelectorAll("tbody tr").length,
+          burstRows: r?.querySelectorAll("tbody tr.is-burst-run").length,
+        };
+      }, { readoutSel: READOUT });
+      assert.deepEqual(mbDrag, { selected: true, isBurst: true, range: "5,4,3", totalRows: 3, burstRows: 2 },
+        `${context}: Modbus-only horizontal drag highlights continuous amber span and shows runs table`);
+    }
     await captureCyclingEvidence(page, `${context}/modbus-state-burst`);
 
     // Restore X10A mode and check stale notice & unavailable verdict.

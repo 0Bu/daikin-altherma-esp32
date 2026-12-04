@@ -1068,7 +1068,7 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 /* pan-y hands VERTICAL gestures back to the page (the user must still be able to scroll past the
    chart) while horizontal movement becomes a scrub. Claiming both axes would trap page scrolling
    inside an 88 px box. */
-.vhist-plot { touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.vhist-plot { touch-action: pan-y; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
 .vhist-plot:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 3px; }
 /* Crosshair + marker. The vertical line is deliberately quieter than the series (a --muted hairline,
    not a brand colour): it points at the data, it is not data. */
@@ -1160,13 +1160,16 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
   fill: none; stroke: color-mix(in srgb, var(--muted) 16%, transparent); stroke-width: 1px;
   stroke-dasharray: 1 3; pointer-events: none;
 }
-.vhist-cycling-hour-col { --hc: var(--brand); fill: transparent; cursor: pointer; }
-.vhist-cycling-hour-col.is-burst, .vhist-cycling-state-hour.is-burst { --hc: var(--warn); }
+.vhist-cycling-hour-col, .vhist-cycling-sel, .vhist-cycling-state-hour { --hc: var(--brand); cursor: pointer; }
+.vhist-cycling-hour-col, .vhist-cycling-sel { fill: transparent; }
+.vhist-cycling-sel { pointer-events: none; z-index: 4; }
+.vhist-cycling-hour-col.is-burst, .vhist-cycling-state-hour.is-burst, .vhist-cycling-sel.is-burst { --hc: var(--warn); }
 .vhist-cycling-hour-col:hover { fill: color-mix(in srgb, var(--hc) 9%, transparent); }
-.vhist-cycling-hour-col.selected { fill: color-mix(in srgb, var(--hc) 15%, transparent); stroke: var(--hc); stroke-opacity: .65; stroke-width: 1px; }
-.vhist-cycling-state-hour { --hc: var(--brand); position: absolute; top: 0; bottom: 0; box-sizing: border-box; z-index: 3; cursor: pointer; }
+.vhist-cycling-hour-col.selected, .vhist-cycling-sel.selected { fill: color-mix(in srgb, var(--hc) 15%, transparent); stroke: var(--hc); stroke-opacity: .65; stroke-width: 1px; }
+.vhist-cycling-state-hour, .vhist-state-plot .vhist-cycling-sel { position: absolute; top: 0; bottom: 0; box-sizing: border-box; z-index: 3; }
+.vhist-state-plot .vhist-cycling-sel { z-index: 4; fill: none; }
 .vhist-cycling-state-hour:hover { background: color-mix(in srgb, var(--hc) 10%, transparent); }
-.vhist-cycling-state-hour.selected { background: color-mix(in srgb, var(--hc) 17%, transparent); border-inline: 1px solid color-mix(in srgb, var(--hc) 68%, transparent); }
+.vhist-cycling-state-hour.selected, .vhist-state-plot .vhist-cycling-sel.selected { background: color-mix(in srgb, var(--hc) 17%, transparent); border-inline: 1px solid color-mix(in srgb, var(--hc) 68%, transparent); }
 .vhist-flow-readout { margin-top: 5px; padding: 6px 8px; border-inline-start: 2px solid var(--flow-observation);
   color: var(--fg); font-size: 12px; line-height: 1.45; }
 .vhist-flow-readout.vhist-dhw-readout { border-inline-start-color: var(--dhw-cooling); }

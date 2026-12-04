@@ -137,14 +137,16 @@ that step line highlight detected **cycling bursts** — a project grouping of t
 space-heating runs shorter than 10 minutes separated by pauses of at most 30 minutes without an
 intervening longer or non-heating run. Nothing is pre-selected when you open the panel. Tap any
 highlighted burst or one-hour column in the chart — contiguous hours touched by the same cycling burst
-are grouped automatically into one amber selection block, showing the full time range, finding sentence,
+are grouped automatically into one amber selection block — or press and drag horizontally across
+multiple hours to select any contiguous hour range (snapped to the 1-hour grid; the selection box updates live while dragging and the table updates on release). Any selected window shows the full time range, finding sentence,
 and chronological run table with burst runs emphasized alongside any neighboring runs (cross-boundary
 runs show their full start-to-stop span and true total duration). Run tables show **Start**, **Duration**, and **Why it stopped** in plain
 language on X10A when available — where expanding a row aligns an open vertical timeline rail
 directly to those same three columns beneath the run dot through optional **Pause** (up to 2 hours,
 with its exact start time and duration) → **Start** → **Stop** (or **Running** when still active)
 with recorded temperatures and flow — or **Start**, **Stop**, and **Duration** on Modbus or older
-runs without cause details. Tap the selected block again or press Escape to dismiss the panel; arrow
+runs without cause details. Tap inside an active selection or press Escape to clear it, tap outside to
+switch to another hour or burst, or drag again to pick a new range; arrow
 keys step across the chart blocks. Hourly run totals and completed-run traces can recover
 after a restart, while brief notices report when detected bursts fall outside the currently visible
 chart history or when current diagnostic inputs are stale.

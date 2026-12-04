@@ -173,6 +173,8 @@ try {
       checkupDhwReport, checkupDhwBriefHtml, checkupDhwCoolingExplanation,
       checkupHeaterReport, checkupHeaterBriefHtml,
       checkupCyclingReport, cyclingHourSummary, cyclingHourDetailHtml, cyclingHourSlots, cyclingVisibleBursts,
+      cyclingRangeSlot, cyclingPlotCtx, cyclingHourIndex, setCyclingRangeOverlay,
+      cyclingDrag,
       cyclingSelectionGroups,
     };`,
     appCtx,
@@ -503,6 +505,20 @@ try {
     ];
     ui.cyclingSelectionGroups(covSlots, cyclingReport);
     ui.cyclingSelectionGroups(covSlots, { bursts: [{ id: "cross", start: 79000, stop: 80200 }] });
+    ui.cyclingRangeSlot(covSlots, cyclingReport, false);
+    const covPlot = {
+      dataset: { hist: "comp_rps", source: "x10a", cyclingScope: "x10a" },
+      getBoundingClientRect: () => ({ left: 0, width: 320 }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      closest: () => null,
+    };
+    ui.cyclingPlotCtx(covPlot);
+    ui.cyclingHourIndex(covPlot, covSlots, false, 315);
+    ui.setCyclingRangeOverlay(covPlot, null, false);
+    const covPtr = { x: 215, y: 10, hours: covSlots, groups: [], report: cyclingReport, isState: false, startIdx: 0, endIdx: 0 };
+    ui.cyclingDrag(covPlot, covPtr, 315, false);
+    ui.cyclingDrag(covPlot, covPtr, 315, true);
   }
   ui.checkupDetailHtml(cyclingCheck, true, ui.S.status.health);
   for (const ck of [

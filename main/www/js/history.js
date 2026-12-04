@@ -1929,6 +1929,19 @@ function cyclingHourSlots(view, cycling, { isState = false } = {}) {
   return out;
 }
 
+function cyclingRangeSlot(sl, cycling, isState = false) {
+  if (!sl?.length) return null;
+  const a = sl[0], z = sl[sl.length - 1];
+  const burstIds = [...new Set((cycling?.bursts || []).filter(b => b.stop > a.secFrom && b.start < z.secTo).map(b => b.id))];
+  return {
+    ageH: a.ageH, ages: sl.map(s => s.ageH), isBurst: burstIds.length > 0, burstIds,
+    secFrom: a.secFrom, secTo: z.secTo, unixFrom: a.unixFrom, unixTo: z.unixTo,
+    ...(isState
+      ? { leftPct: a.leftPct, widthPct: z.leftPct + z.widthPct - a.leftPct }
+      : { x: a.x, width: z.x + z.width - a.x }),
+  };
+}
+
 function cyclingSelectionGroups(slots, cycling, { isState = false } = {}) {
   if (!Array.isArray(slots) || !slots.length) return [];
   const bursts = cycling?.bursts || [], groups = [];
@@ -1943,17 +1956,44 @@ function cyclingSelectionGroups(slots, cycling, { isState = false } = {}) {
         }
       }
     }
-    const sl = slots.slice(i, end + 1), a = sl[0], z = sl[sl.length - 1], burstIds = [...seen].map(b => b.id);
-    groups.push({
-      ageH: a.ageH, ages: sl.map(s => s.ageH), isBurst: burstIds.length > 0, burstIds,
-      secFrom: a.secFrom, secTo: z.secTo, unixFrom: a.unixFrom, unixTo: z.unixTo,
-      ...(isState
-        ? { leftPct: a.leftPct, widthPct: z.leftPct + z.widthPct - a.leftPct }
-        : { x: a.x, width: z.x + z.width - a.x }),
-    });
+    groups.push(cyclingRangeSlot(slots.slice(i, end + 1), cycling, isState));
     i = end + 1;
   }
   return groups;
+}
+
+function cyclingPlotCtx(plot) {
+  const id = plot?.dataset?.cyclingScope && plot.dataset.hist, isState = id === "compressor_state";
+  const report = id && typeof checkupCyclingReport === "function" ? checkupCyclingReport() : null;
+  const view = report && typeof historyView === "function" ? historyView(id, plot.dataset.source || (isState ? "modbus" : "x10a")) : null;
+  const hours = view ? cyclingHourSlots(view, report, { isState }) : [];
+  return hours.length ? { report, isState, hours, groups: cyclingSelectionGroups(hours, report, { isState }) } : null;
+}
+
+function cyclingHourIndex(plot, hours, isState, clientX) {
+  const r = plot?.getBoundingClientRect?.();
+  if (!r?.width || clientX == null || !hours?.length) return -1;
+  const p = Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * (isState ? 100 : HIST_W);
+  let idx = -1, best = Infinity;
+  for (let i = 0; i < hours.length; ++i) {
+    const h = hours[i], s = isState ? h.leftPct : h.x, d = Math.max(0, s - p, p - s - (isState ? h.widthPct : h.width));
+    if (d < best) { best = d; idx = i; }
+    if (!d) break;
+  }
+  return idx;
+}
+
+function setCyclingRangeOverlay(plot, r, isState, picked = null) {
+  if (plot?.querySelectorAll) for (const h of plot.querySelectorAll("[data-cycling-hour]")) h.classList.toggle("selected", h === picked);
+  const ov = plot?.querySelector?.(".vhist-cycling-sel");
+  if (!ov) return;
+  ov.toggleAttribute("hidden", !r);
+  ov.classList.toggle("selected", !!r);
+  ov.classList.toggle("is-burst", !!r?.isBurst);
+  if (!r) return ov.removeAttribute("data-cycling-range");
+  ov.dataset.cyclingRange = r.ages.join(",");
+  if (isState) { ov.style.left = `${r.leftPct.toFixed(3)}%`; ov.style.width = `${r.widthPct.toFixed(3)}%`; }
+  else { ov.setAttribute("x", r.x.toFixed(3)); ov.setAttribute("width", r.width.toFixed(3)); }
 }
 
 function cyclingHourReadoutData(slot, cycling) {
@@ -1981,57 +2021,49 @@ function setCyclingReadoutDom(plot, data = null) {
 }
 
 function clearCyclingSelection(plot) {
-  S.cyclingSelection = null;
-  S.cyclingExpandedRun = null;
+  S.cyclingSelection = S.cyclingExpandedRun = null;
   if (!plot) return;
-  for (const h of plot.querySelectorAll("[data-cycling-hour]")) h.classList.remove("selected");
+  setCyclingRangeOverlay(plot, null, plot.dataset?.hist === "compressor_state");
   setCyclingReadoutDom(plot, null);
 }
 
 function applyCyclingHourSlot(plot, picked, { toggle = true } = {}) {
   const hours = [...plot.querySelectorAll("[data-cycling-hour]")];
   if (!picked || !hours.length) return false;
-  if (toggle && picked.classList.contains("selected")) {
-    clearCyclingSelection(plot);
-    return true;
-  }
-  const ageH = Number(picked.dataset.cyclingHour);
+  if (toggle && picked.classList.contains("selected")) { clearCyclingSelection(plot); return true; }
+  const ageH = Number(picked.dataset.cyclingHour), c = cyclingPlotCtx(plot);
+  const g = c?.groups.find(x => x.ages.includes(ageH)) || { ageH, ages: [ageH], burstIds: [] };
   S.cyclingExpandedRun = null;
-  for (const h of hours) h.classList.toggle("selected", h === picked);
-  const report = typeof checkupCyclingReport === "function" ? checkupCyclingReport() : null;
-  const id = plot.dataset.hist, isState = id === "compressor_state";
-  const view = typeof historyView === "function" ? historyView(id, plot.dataset.source || (isState ? "modbus" : "x10a")) : null;
-  const groups = report && view ? cyclingSelectionGroups(cyclingHourSlots(view, report, { isState }), report, { isState }) : [];
-  const g = groups.find(x => x.ages.includes(ageH)) || null;
-  S.cyclingSelection = { ageH: g?.ageH ?? ageH, ages: g?.ages || [ageH], burstIds: g?.burstIds || [], scope: plot.dataset.cyclingScope };
-  setCyclingReadoutDom(plot, g && report ? cyclingHourReadoutData(g, report) : null);
+  setCyclingRangeOverlay(plot, null, c?.isState, picked);
+  S.cyclingSelection = { ageH: g.ageH, ages: g.ages, burstIds: g.burstIds, scope: plot.dataset.cyclingScope };
+  setCyclingReadoutDom(plot, c?.report ? cyclingHourReadoutData(g, c.report) : null);
   return true;
 }
 
 function cyclingChartChrome(view, cycling, isState = false) {
   const hours = cyclingHourSlots(view, cycling, { isState });
   const step = cyclingStepOverlay(view, cycling, { isState });
-  const legend = [];
+  const legend = step ? [step.legendItem, ...(step.burstLegendItem ? [step.burstLegendItem] : [])] : [];
   let hourHtml = "", attr = "", hint = "", readout = "";
-  if (step) {
-    legend.push(step.legendItem);
-    if (step.burstLegendItem) legend.push(step.burstLegendItem);
-  }
   if (hours.length) {
     const groups = cyclingSelectionGroups(hours, cycling, { isState });
     const sel = S.cyclingSelection?.scope === cycling.scope ? S.cyclingSelection : null;
-    const picked = sel && ((sel.burstIds?.length && groups.find(g => g.burstIds.some(id => sel.burstIds.includes(id)))) ||
-      groups.find(g => g.ages.includes(sel.ageH))) || null;
+    const pg = sel && !sel.range
+      ? ((sel.burstIds?.length && groups.find(g => g.burstIds.some(id => sel.burstIds.includes(id)))) ||
+         groups.find(g => g.ages.includes(sel.ageH)) || null) : null;
+    const pr = !pg && sel?.range ? cyclingRangeSlot(hours.filter(h => sel.ages?.includes(h.ageH)), cycling, isState) : null;
+    const picked = pg || pr;
     const gridHtml = isState ? "" : hours.slice(1).map(h =>
       `<line class="vhist-cycling-hour-grid" x1="${h.x.toFixed(3)}" y1="0" x2="${h.x.toFixed(3)}" y2="${HIST_H}" vector-effect="non-scaling-stroke"/>`
     ).join("");
-    hourHtml = gridHtml + groups.map(g => {
-      const cls = `${g.isBurst ? " is-burst" : ""}${g === picked ? " selected" : ""}`;
-      const a = ` data-cycling-hour="${g.ageH}" data-cycling-hours="${esc(g.ages.join(","))}"`;
-      return isState
-        ? `<span class="vhist-cycling-state-hour${cls}" style="left:${g.leftPct.toFixed(3)}%;width:${g.widthPct.toFixed(3)}%"${a} aria-hidden="true"></span>`
-        : `<rect class="vhist-cycling-hour-col${cls}" x="${g.x.toFixed(3)}" y="0" width="${g.width.toFixed(3)}" height="${HIST_H}"${a} vector-effect="non-scaling-stroke"/>`;
-    }).join("");
+    const box = (c, a, r) => isState
+      ? `<span class="${c}" style="left:${(r?.leftPct || 0).toFixed(3)}%;width:${(r?.widthPct || 0).toFixed(3)}%"${a} aria-hidden="true"></span>`
+      : `<rect class="${c}" x="${(r?.x || 0).toFixed(3)}" y="0" width="${(r?.width || 0).toFixed(3)}" height="${HIST_H}"${a} vector-effect="non-scaling-stroke"/>`;
+    hourHtml = gridHtml + groups.map(g => box(
+      `${isState ? "vhist-cycling-state-hour" : "vhist-cycling-hour-col"}${g.isBurst ? " is-burst" : ""}${g === pg ? " selected" : ""}`,
+      ` data-cycling-hour="${g.ageH}" data-cycling-hours="${esc(g.ages.join(","))}"`, g
+    )).join("") + box(`vhist-cycling-sel${pr ? ` selected${pr.isBurst ? " is-burst" : ""}` : ""}`,
+      pr ? ` data-cycling-range="${esc(pr.ages.join(","))}"` : " hidden", pr);
     attr = ` data-cycling-scope="${esc(cycling.scope)}"`;
     const data = picked && cycling ? cyclingHourReadoutData(picked, cycling) : null;
     hint = `<div class="vhist-cycling-hint"${picked ? " hidden" : ""}>${esc(t("check.cycling.tap_hour_hint"))}</div>`;
@@ -2042,33 +2074,56 @@ function cyclingChartChrome(view, cycling, isState = false) {
 }
 
 function selectCyclingHour(plot, clientX) {
-  if (clientX == null || !plot?.dataset?.cyclingScope) return false;
-  const hours = [...plot.querySelectorAll("[data-cycling-hour]")];
-  if (!hours.length) return false;
-  let picked = null, best = Infinity;
-  for (const h of hours) {
-    const r = h.getBoundingClientRect();
-    if (!r.width) continue;
-    const distance = Math.max(0, r.left - clientX, clientX - r.right);
-    if (distance < best) { best = distance; picked = h; }
-    if (distance === 0) break;
+  const c = cyclingPlotCtx(plot), idx = c ? cyclingHourIndex(plot, c.hours, c.isState, clientX) : -1;
+  if (idx < 0) return false;
+  const ageH = c.hours[idx].ageH;
+  if (S.cyclingSelection?.scope === plot.dataset.cyclingScope && S.cyclingSelection.ages?.includes(ageH)) {
+    clearCyclingSelection(plot); return true;
   }
-  return picked ? applyCyclingHourSlot(plot, picked, { toggle: true }) : false;
+  const g = c.groups.find(x => x.ages.includes(ageH));
+  const picked = g && [...plot.querySelectorAll("[data-cycling-hour]")].find(h => Number(h.dataset.cyclingHour) === g.ageH);
+  return picked ? applyCyclingHourSlot(plot, picked, { toggle: false }) : false;
+}
+
+function cyclingDrag(plot, p, clientX, commit = false) {
+  if (!p) return false;
+  if (!p.dragging) {
+    if (commit || Math.abs(clientX - p.x) <= 8) return false;
+    const c = p.hours ? p : cyclingPlotCtx(plot), s = c ? cyclingHourIndex(plot, c.hours, c.isState, p.x) : -1;
+    if (s < 0) return false;
+    if (!p.hours) Object.assign(p, c);
+    p.startIdx = p.endIdx = s; p.dragging = true;
+  }
+  const idx = cyclingHourIndex(plot, p.hours, p.isState, clientX);
+  if (idx >= 0) p.endIdx = idx;
+  const r = cyclingRangeSlot(p.hours.slice(Math.min(p.startIdx, p.endIdx), Math.max(p.startIdx, p.endIdx) + 1), p.report, p.isState);
+  if (!r) return false;
+  if (!commit) { setCyclingRangeOverlay(plot, r, p.isState); return true; }
+  const ex = p.groups?.find(g => g.ages.length === r.ages.length && g.ages[0] === r.ages[0]);
+  const el = ex ? [...plot.querySelectorAll("[data-cycling-hour]")].find(h => Number(h.dataset.cyclingHour) === ex.ageH) : null;
+  S.cyclingExpandedRun = null;
+  setCyclingRangeOverlay(plot, ex ? null : r, p.isState, el);
+  S.cyclingSelection = { ageH: r.ageH, ages: r.ages, burstIds: r.burstIds, scope: plot.dataset.cyclingScope, ...(ex ? {} : { range: true }) };
+  setCyclingReadoutDom(plot, cyclingHourReadoutData(r, p.report));
+  return true;
 }
 
 function stepCyclingHour(plot, key) {
   const hours = [...plot.querySelectorAll("[data-cycling-hour]")];
   if (!hours.length || !plot?.dataset?.cyclingScope) return false;
-  const curIdx = hours.findIndex(h => h.classList.contains("selected"));
-  let nextIdx;
-  if (key === "Home") nextIdx = 0;
-  else if (key === "End") nextIdx = hours.length - 1;
-  else if (key === "ArrowLeft") nextIdx = curIdx < 0 ? hours.length - 1 : Math.max(0, curIdx - 1);
-  else if (key === "ArrowRight") nextIdx = curIdx < 0 ? 0 : Math.min(hours.length - 1, curIdx + 1);
-  else if (key === "Enter" || key === " ") {
-    return applyCyclingHourSlot(plot, curIdx >= 0 ? hours[curIdx] : hours[hours.length - 1], { toggle: true });
-  } else return false;
-  return applyCyclingHourSlot(plot, hours[nextIdx], { toggle: false });
+  const cur = hours.findIndex(h => h.classList.contains("selected"));
+  const ages = cur < 0 && S.cyclingSelection?.scope === plot.dataset.cyclingScope ? S.cyclingSelection.ages : null;
+  if (key === "Enter" || key === " ") {
+    if (ages?.length) { clearCyclingSelection(plot); return true; }
+    return applyCyclingHourSlot(plot, hours[cur >= 0 ? cur : hours.length - 1], { toggle: true });
+  }
+  const edge = a => hours.findIndex(h => h.dataset.cyclingHours.split(",").includes(String(a)));
+  const aL = cur >= 0 ? cur : ages?.length ? edge(ages[0]) : -1;
+  const aR = cur >= 0 ? cur : ages?.length ? edge(ages[ages.length - 1]) : -1;
+  const ni = key === "Home" ? 0 : key === "End" ? hours.length - 1
+    : key === "ArrowLeft" ? (aL < 0 ? hours.length - 1 : Math.max(0, aL - 1))
+    : key === "ArrowRight" ? (aR < 0 ? 0 : Math.min(hours.length - 1, aR + 1)) : -1;
+  return ni >= 0 && applyCyclingHourSlot(plot, hours[ni], { toggle: false });
 }
 
 function histHtml(id, unit, name, source = "", identifySource = false, flow = null,
@@ -2785,6 +2840,7 @@ function scrubEnd(plot) {
   const pointer = S.trendPointer;
   if (pointer && pointer.plot !== plot) return;
   if (pointer) {
+    if (pointer.dragging) S.clickHold = false;
     S.trendPointer = null;
     try { plot.releasePointerCapture(pointer.id); } catch {}
   }
