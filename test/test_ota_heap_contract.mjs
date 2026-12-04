@@ -280,10 +280,9 @@ assert.equal(mcpDepth, 16, "MCP depth must remain tied to its early-reject recur
 assert.match(jsonGuard,
   /inline\s+cJSON\*\s+json_parse_document\(std::string_view\s+payload\)\s*\{\s*if\s*\(!json_payload_is_object\(payload\)\)\s*return nullptr;\s*return\s+json_parse_bounded\(\s*payload,\s*\[\]\(const char\* bytes,\s*size_t length,\s*const char\*\* end\)\s*noexcept\s*\{\s*return cJSON_ParseWithLengthOpts\(bytes,\s*length,\s*end,\s*false\);\s*\},\s*\[\]\(cJSON\* root\)\s*noexcept\s*\{\s*cJSON_Delete\(root\);\s*\},\s*JSON_MAX_DEPTH\s*\);\s*\}/,
   "the bounded adapter must bind its fourth argument to the same source depth as the frame multipliers");
-for (const owner of ["hp", "mqtt", "board", "env3", "diagnostics", "circulation"]) {
+for (const owner of ["hp", "mqtt", "board", "env3", "diagnostics"]) {
   const name = `httpd_config_${owner}`;
-  const expectedOwners = [`config_${owner}`, "config_document",
-    ...(owner === "circulation" ? ["circulation_parser"] : [])];
+  const expectedOwners = [`config_${owner}`, "config_document"];
   assert.deepEqual(stackBudgets.paths[name].symbols,
     [...expectedOwners, "cjson_parse_length_opts", "cjson_parse_value", "cjson_delete", "cjson_parse_string"]);
   assert.deepEqual(stackBudgets.paths[name].multipliers,
@@ -357,7 +356,6 @@ const namedHttpSymbols = {
   config_hp: ["set_hp", 3200], config_mqtt: ["set_mqtt", 2336],
   config_board: ["set_board", 2176], config_env3: ["set_env3", 1792],
   config_diagnostics: ["set_diagnostics", 1536],
-  config_circulation: ["set_circulation", 992], circulation_parser: ["parse_circulation_request", 1408],
   hp_query_probe: ["hp_query_probe", 2736], mcp_parser: ["mcp_parse", 256],
   config_save: ["config_save", 32], config_save_link: ["config_save_link", 32],
   config_save_if_current: ["config_save_if_current", 32],
@@ -1364,9 +1362,6 @@ assert.ok(transportPauseStart >= 0 && transportStop >= 0 &&
   "a successful transport stop must release BEFORE_CONNECT activity and paused state caches");
 assert.doesNotMatch(mqtt, /std::string\s+s_last_(?:modbus|weather|env3)_json\b/,
   "MQTT state deduplication must use fixed-size digests rather than heap-backed JSON string caches");
-assert.match(mqtt,
-  /s_inbound_queue\s*=\s*xQueueCreate\(CIRCULATION_QUEUE_DEPTH,\s*sizeof\(CirculationMqttFrameQueued\)\)/,
-  "inbound MQTT frames must share the static byte ring behind compact queue descriptors");
 const pollOnceBody = poll.slice(poll.indexOf("static void poll_once()"), pollStart);
 const pollStartBody = poll.slice(pollEnd, poll.indexOf("size_t hp_values_capacity(", pollEnd));
 assert.match(pollStartBody,

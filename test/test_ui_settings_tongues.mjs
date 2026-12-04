@@ -182,7 +182,7 @@ const sandbox = vm.createContext({
   MODEL_DESCRIPTIONS: {}, hasHist: () => false, checkupDuration: (seconds) => `${seconds} s`,
   histHtml: () => `<div class="vhist vhist-state">TIMELINE</div>`,
 });
-vm.runInContext(`${source}\nthis.__renderEsp32 = esp32CardHtml; this.__renderCirculation = circulationSettingsCardHtml;`, sandbox,
+vm.runInContext(`${source}\nthis.__renderEsp32 = esp32CardHtml; this.__renderDiagnostics = diagnosticsSettingsCardHtml;`, sandbox,
   { filename: "main/www/js/dashboard.js" });
 
 S.status = {
@@ -193,49 +193,12 @@ S.status = {
     supported: true, enabled: true, fresh: true,
     temperature_c: 20.2, humidity_pct: 46, pressure_hpa: 1009,
   },
-  circulation_source: {
-    configured: true, name: "Example circulation pump", has_value: true, fresh: true,
-    power_w: 4.2, age_s: 17, state: "on",
-  },
 };
-let circulationHtml = sandbox.__renderCirculation();
-let circulationButton = circulationHtml.match(/<button[^>]*data-act="circulation"[\s\S]*?<\/button>/)?.[0] || "";
-assert.match(circulationButton, /<span>Example circulation pump<\/span>/,
-  "the editable row header must identify the configured pump");
-// The VISIBLE face keeps the pump's name — the status must not take its place. It is scoped to the
-// span rather than the whole button on purpose: the row now states its condition in COLOUR too, and
-// DESIGN.md §9 requires a colour-only face to spell that condition out in its accessible name (the
-// accessible name below does exactly this). Asserting over the entire button conflated "the visible
-// text was replaced" with "the screen reader was told", and only the first is the rule.
-assert.doesNotMatch(circulationButton.match(/<span>[\s\S]*?<\/span>/)?.[0] || "",
-  /Läuft|Steht|Prüft|Nicht verfügbar/,
-  "the moment status belongs to the diagnostic tongue, not in place of the pump name");
-assert.match(circulationButton, /aria-label="[^"]*Example circulation pump · Läuft"/,
-  "a row whose face carries its condition in colour must say that condition in its accessible name");
-let circulationTongue = circulationHtml.match(/id="diagnostics-circulation-detail">([\s\S]*?)<\/div><\/div><\/div><\/div>/)?.[1] || "";
-assert.match(circulationTongue, /<span class="vdesc-n">Erkannter Zustand<\/span> Läuft/);
-assert.doesNotMatch(circulationTongue, /class="vhist/,
-  "a collapsed circulation tongue must not rebuild a cached history on every poll");
-S.descOpen.add("diagnostics:circulation");
-circulationHtml = sandbox.__renderCirculation();
-circulationTongue = circulationHtml.match(/id="diagnostics-circulation-detail">([\s\S]*?)<\/div><\/div><\/div><\/div>/)?.[1] || "";
-assert.match(circulationTongue, /<div class="vhist vhist-state">TIMELINE/,
-  "the current assessment and its categorical history must share the information tongue");
-
-S.status.circulation_source = {
-  configured: true, name: "Example circulation pump", has_value: false, error: "timeout",
-};
-circulationHtml = sandbox.__renderCirculation();
-circulationButton = circulationHtml.match(/<button[^>]*data-act="circulation"[\s\S]*?<\/button>/)?.[0] || "";
-circulationTongue = circulationHtml.match(/id="diagnostics-circulation-detail">([\s\S]*?)<\/div><\/div><\/div><\/div>/)?.[1] || "";
-assert.match(circulationButton, /Example circulation pump/,
-  "an MQTT outage must not replace the configured pump identity in the row header");
-assert.match(circulationTongue, /<span class="vdesc-n">Erkannter Zustand<\/span> Nicht verfügbar/,
-  "an unavailable source without a power sample must still expose its current status inside");
+let diagnosticsHtml = sandbox.__renderDiagnostics();
 
 // Gas-comparison settings row shares the diagnostics card and split-tongue pattern.
-let gasButton = circulationHtml.match(/<button[^>]*data-act="gas-comparison"[\s\S]*?<\/button>/)?.[0] || "";
-let gasTongue = circulationHtml.match(/id="diagnostics-gas-comparison-detail">([\s\S]*?)<\/div><\/div><\/div><\/div>/)?.[1] || "";
+let gasButton = diagnosticsHtml.match(/<button[^>]*data-act="gas-comparison"[\s\S]*?<\/button>/)?.[0] || "";
+let gasTongue = diagnosticsHtml.match(/id="diagnostics-gas-comparison-detail">([\s\S]*?)<\/div><\/div><\/div><\/div>/)?.[1] || "";
 assert.match(gasButton, /<span>Keine Tarife<\/span>/,
   "an unconfigured gas comparison must show its compact setup label");
 assert.match(gasButton, /\bdim\b/, "unconfigured tariffs stay subdued");
@@ -246,9 +209,9 @@ S.status.gas_comparison = {
   configured: true, elec_price: 0.32, gas_price: 0.11, gas_efficiency_pct: 88,
   break_even_az: 2.56, currency: "EUR",
 };
-circulationHtml = sandbox.__renderCirculation();
-gasButton = circulationHtml.match(/<button[^>]*data-act="gas-comparison"[\s\S]*?<\/button>/)?.[0] || "";
-gasTongue = circulationHtml.match(/id="diagnostics-gas-comparison-detail">([\s\S]*?)<\/div><\/div><\/div><\/div>/)?.[1] || "";
+diagnosticsHtml = sandbox.__renderDiagnostics();
+gasButton = diagnosticsHtml.match(/<button[^>]*data-act="gas-comparison"[\s\S]*?<\/button>/)?.[0] || "";
+gasTongue = diagnosticsHtml.match(/id="diagnostics-gas-comparison-detail">([\s\S]*?)<\/div><\/div><\/div><\/div>/)?.[1] || "";
 assert.match(gasButton, /<span>2,56<\/span>/,
   "configured tariffs summarize break-even AZ without repeating 88% Hs");
 assert.match(gasButton, /\bok\b/, "configured tariffs carry ok tone");
@@ -256,7 +219,7 @@ assert.doesNotMatch(gasTongue, /Wirkungsgrad/, "Settings tongue omits fixed effi
 assert.match(gasTongue, /<span class="vdesc-n">Strompreis<\/span> 0,3200 EUR\/kWh/);
 assert.match(gasTongue, /<span class="vdesc-n">Gaspreis<\/span> 0,1100 EUR\/kWh/);
 assert.match(gasTongue, /<span class="vdesc-n">Break-even-AZ<\/span> 2,56/);
-assert.doesNotMatch(circulationHtml, /data-act="power-meter"/,
+assert.doesNotMatch(diagnosticsHtml, /data-act="power-meter"/,
   "power-meter row must no longer render in the diagnostics settings card");
 
 // Protocol and Firmware use the same info-tongue contract while keeping their independent controls.
@@ -346,7 +309,6 @@ assert.doesNotMatch(fallbackDiagSelect, /value="modbus"/,
   "unconfigured Modbus must not reappear when available_sources is empty");
 S.status.diagnostics = { enabled: true };
 assert.ok(html.indexOf("card.fw_title") < 0, "translated card titles must be resolved");
-assert.match(html, /data-act="circulation"/, "the circulation editor stays reachable when diagnostics is on");
 S.status.diagnostics.enabled = false;
 html = sandbox.__renderEsp32();
 assert.match(html, /id="e32Diagnostics"[^]*<option value="off" selected>Aus<\/option>/,

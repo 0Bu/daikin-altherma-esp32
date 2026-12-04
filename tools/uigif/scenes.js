@@ -46,7 +46,6 @@ const DEMO = (() => {
     ["buh_step1", "BUH Step1"],
     ["buh_step2", "BUH Step2"],
     ["smart_grid_mode", "Smart Grid operation mode"],
-    ["circulation_state", "DHW circulation pump"],
   ].map(([id, label]) => ({ id, label }));
   const mbHistRows = [
     ["leaving_water", "Leaving water temperature"],
@@ -89,7 +88,6 @@ const DEMO = (() => {
     // Full Smart-Grid modes in tenths, like the real /history wire. All four manufacturer modes and
     // a missing raster are present so the inspector demo exercises every categorical phase.
     smart_grid_mode: [0, 0, 10, 10, 20, 20, 30, 30, null, 0, 20, 20],
-    circulation_state: [0, 0, 10, 10, 10, 0, 0, 10, 10, 0, 0, 0],
   };
   const env3HistBase = {
     env3_temperature: [198, 199, 201, 202, 204, 205, 204, 203, 202, 202, 203, 203],
@@ -104,13 +102,13 @@ const DEMO = (() => {
     // deliberate X10A outdoor-air gap, which makes the dual-source contract visible in an inspector.
     const state = id === "smart_grid_mode" || id === "bsh_state" || id === "defrost_state" ||
       id === "quiet_state" || id === "valve_dhw" || id === "valve_heat" ||
-      id === "water_flow_switch" || id === "circulation_state" || id.startsWith("buh_step");
+      id === "water_flow_switch" || id.startsWith("buh_step");
     const v = state || source === "env3" ? x : source === "modbus"
       ? x.map((n, i) => n == null ? 53 + i : n + (i % 3 === 0 ? 1 : 0))
       : x;
     const unit = state ? "" : id === "flow" ? "l/min" : id === "circuit_pressure" ? "bar"
       : id === "env3_humidity" ? "%" : id === "env3_pressure" ? "hPa" : "°C";
-    return { id, source: id === "circulation_state" ? "mqtt" : source,
+    return { id, source,
              label: id, dt: 300, unit, t0: 1768720920, b0: 5895736,
              v, held: source === "x10a" && id === "outdoor_air" ? [[3, 2]] : [] };
   };
@@ -297,8 +295,6 @@ const DEMO = (() => {
             bssid: "02:00:00:00:00:01", mac: "02:00:00:00:01:70", std: "Wi-Fi 5", rolled_back: false },
     mqtt: { configured: true, connected: true, tls: false, has_creds: true,
             broker: "mqtt://192.0.2.26:1883", error: "" },
-    circulation_source: { configured: true, name: "DHW circulation pump", has_value: true,
-                          fresh: true, state: "off", age_s: 3, power_w: 0 },
     syslog: { configured: false, resolved: false, reachable: false, host: "", port: 514, error: "" },
     ota: { channel: "release" },
     ntp: { server: "pool.ntp.org", synced: true, time: "2026-01-18T07:42:11Z" },

@@ -11,28 +11,16 @@ python3 test/mqtt_runtime/run.py --real-cjson managed_components/espressif__cjso
 
 `--root` can select a checkout explicitly. `CC` and `CXX` select the host compilers. Each run creates its own directory through Python `tempfile`, respecting `TMPDIR`. It retains complete source snapshots, binaries, dependency files, exact commands and a manifest with source/cJSON/header/fixture hashes. It never writes repository files, downloads dependencies or deletes shared files.
 
-Every entry of the 101-entry `scenarios` list in `run.py` contains named assertions; a full run prints one `PASS <scenario> (<n> named checks)` line per entry. The scenarios cover:
+Every entry of the 74-entry `scenarios` list in `run.py` contains named assertions; a full run prints one `PASS <scenario> (<n> named checks)` line per entry. The scenarios cover:
 
-- 31 `discovery_guard_*` scenarios verifying discovery payload bounds, schema validation, ingress/queue bounds, SUBACK/reconnect handling, denied-topic/QoS/shape guards, raw-crash cleanup and retry paths.
+- 28 `discovery_guard_*` scenarios verifying discovery payload bounds, schema validation, SUBACK/reconnect handling, denied-topic/QoS/shape guards, raw-crash cleanup and retry paths.
 
-- Real C++ allocation failure in circulation status snapshots: normal delay, released activity/mutex ownership, preserved values/source-time watermarks and successful later iteration.
-- Immediate source withdrawal after reconfiguration despite the next actual Config-copy allocation failure, followed by recovery.
 - Consecutive failures increment every skip counter, log once per episode and rearm only after successful work.
-- Both real cJSON production consumers: valid input, whitespace, quoted bracket/escape characters, depth16/17, malformed input, trailing data/NUL, wrong types, missing fields, and root/partial-tree allocation failures with balanced ownership.
-- Long synthetic circulation probe topic: the post-subscribe cleanup owner/generation commit remains allocation-free, and later inactive cleanup unsubscribes that exact topic once.
-- Saved circulation subscriptions: accepted SDK effects retain their exact cleanup owners without a subsequent allocation.
-- A saved circulation epoch changes inside the successful SDK call: stale status stays withdrawn, but the accepted topic remains owned and is unsubscribed once when disabled.
-- Failed first subscriptions and failed re-subscriptions: retain accepted or still-live prior owners, report incomplete subscription status, retry without resetting the source and eventually unsubscribe each accepted topic once.
-- Clean-session reconnect with an unchanged long accepted topic: a real C++ allocation failure in the circulation owner copy keeps resubscription pending. The failed call releases locks and the next production service restores the broker subscription, status and wire-value acceptance.
-- Rejected unsubscribe on deletion, replacement and both probe teardown paths: preserve exact live cleanup ownership, defer replacement effects until retirement succeeds and accept one eventual unsubscribe per topic.
-- One topic shared by saved circulation and probe owners: retiring each owner preserves the remaining subscription until the final owner releases it.
-- A new active probe starts before the prior inactive cleanup cycle: retire the previous owner before the new SDK effect, preserve it on rejection, and judge shared ownership from accepted subscriptions rather than saved configuration.
+- Overlapping transport pause and availability-withdrawal leases preserve armed/staged intent across preemption.
 - SDK-owned callbacks record the transport task's stack; caller-side error/disconnect callbacks cannot misfile that sample under the SDK or publisher slot.
 - Heartbeat emitter: inspect actual topic, payload length, QoS/retention and independently expected typed wire fields with real cJSON (including `outgoing_working_figure` for X10A and Modbus `working_figure` topics). Flat bounded SDK traces allocate no C++ storage.
 - Scalar HP/Crash helpers preserve first-source permission, current publication permission, confirmed source withdrawal and changed/dismissed crash evidence.
-- All five discovery builders round-trip accepted quote/backslash/UTF-8 topics through real cJSON; transport/source availability entries are checked, and default identities and unaffected fields remain stable.
-- Actual DATA fragments reach the queue and source owner only when complete and consecutive. Boundary sizes, source cutover, overflow, timestamp rollback and retained input without source time have independent assertions.
-- Probe captures belong to their original test generation; save proof expires with the original source observation even after clock rollback or queue delay.
+- All discovery builders round-trip accepted quote/backslash/UTF-8 topics through real cJSON; transport/source availability entries are checked, and default identities and unaffected fields remain stable.
 - Initial transport-start rejection retains the initialized client, backs off and restores inbound service without reboot; rejected event registration reports its cause before any unobserved transport can start.
 - Actual frozen retired heartbeat/crash and value-identity retirement under the current installation namespace: rejected enqueue, no PUBACK, wrong message id/epoch, same-client reconnect, outbox expiration and stopped/replaced transport retain the exact cursor. Source and discovery cleanup never admit QoS-1 tombstones concurrently. Replacement discovery waits for the required acknowledgements; ongoing source/heartbeat telemetry remains independent.
 - Retained-topic probes retry rejected subscriptions, preserve retained evidence past the probe deadline when deletion fails, wait for matching PUBACK, and retain cleanup ownership on rejected unsubscribe. A clean broker receives no empty publish.

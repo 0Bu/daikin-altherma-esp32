@@ -1,6 +1,6 @@
 ---
 name: absence-review
-description: Review firmware and web UI behavior when the MQTT broker, HomeHub, ENV III, circulation witness or X10A is unconfigured, removed or unreachable, including safe mode. Run the deterministic absence matrix and review source ownership and visible states. Use after optional-source changes. Report by default. Apply fixes only when requested.
+description: Review firmware and web UI behavior when the MQTT broker, HomeHub, ENV III or X10A is unconfigured, removed or unreachable, including safe mode. Run the deterministic absence matrix and review source ownership and visible states. Use after optional-source changes. Report by default. Apply fixes only when requested.
 ---
 
 # absence-review
@@ -13,7 +13,7 @@ because this skill activated. When a mutation is explicitly requested, keep it w
 report analysis, changes, and verification separately.
 
 Every source this firmware reads except the board itself is **optional**, and each can be absent
-independently of the others: the MQTT broker, circulation witness, HomeHub Modbus, ENV III and X10A. Safe
+independently of the others: the MQTT broker, HomeHub Modbus, ENV III and X10A. Safe
 mode removes all of them at once. Absence is not one state — it is a **cross product**, and it is
 where this project's gates are structurally blind.
 

@@ -81,14 +81,6 @@ inline ConfigBlob config_blob_from(const Config& c) {
     b.mqtt_user                      = c.mqtt_user;
     b.mqtt_pass                      = c.mqtt_pass;
     b.mqtt_base                      = c.mqtt_base;
-    b.circulation_name               = c.circulation_name;
-    b.circulation_topic              = c.circulation_topic;
-    b.circulation_power_path         = c.circulation_power_path;
-    b.circulation_time_path          = c.circulation_time_path;
-    b.circulation_max_age_s          = c.circulation_max_age_s;
-    b.circulation_on_tenths_w        = c.circulation_on_tenths_w;
-    b.circulation_off_tenths_w       = c.circulation_off_tenths_w;
-    b.circulation_confirm_s          = c.circulation_confirm_s;
     b.diagnostics_enabled            = c.diagnostics_enabled;
     b.diagnostics_generation         = c.diagnostics_generation;
     b.diagnostics_source             = static_cast<uint8_t>(c.diagnostics_source);

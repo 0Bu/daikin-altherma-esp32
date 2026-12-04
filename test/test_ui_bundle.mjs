@@ -42,7 +42,7 @@ const httpStatus = fs.readFileSync(new URL("../main/http_status.cpp", import.met
 const boardPresets = fs.readFileSync(new URL("../main/logic/board_presets.hpp", import.meta.url), "utf8");
 const mqttHa = fs.readFileSync(new URL("../main/mqtt_ha.cpp", import.meta.url), "utf8");
 const dialogs = [...html.matchAll(/<[^>]+class="[^"]*\bmodal-card\b[^"]*"[^>]+role="dialog"[^>]*>/g)].map((m) => m[0]);
-assert.equal(dialogs.length, 10, "every custom popup must remain identifiable as a dialog");
+assert.equal(dialogs.length, 9, "every custom popup must remain identifiable as a dialog");
 for (const dialog of dialogs)
   assert.match(dialog, /tabindex="-1"/, "popup focus must land on the dialog container, not an input");
 assert.match(app, /function openOverlay\(id\)[\s\S]*modal\.hidden = false;[\s\S]*querySelector\?\.\('\[role="dialog"\]'\)[\s\S]*focus\?\.\(\{ preventScroll: true \}\)/,
@@ -53,7 +53,7 @@ assert.match(app, /function closeOverlay\(id\)[\s\S]*hidden = true;[\s\S]*syncMo
   "all overlay close paths must also release the shared scroll lock");
 assert.doesNotMatch(app, /\b(?:confirm|alert)\s*\(/,
   "the shipped UI must use its accessible in-app decisions instead of native browser dialogs");
-for (const opener of ["openWifi", "openMqtt", "openCirculation", "openGasComparison", "openSyslog", "openNtp", "openHomehub", "openBoard", "openBug"])
+for (const opener of ["openWifi", "openMqtt", "openGasComparison", "openSyslog", "openNtp", "openHomehub", "openBoard", "openBug"])
   assert.match(app, new RegExp(`function ${opener}\\(\\)[\\s\\S]*?openPopup\\(\\"[^\\"]+\\"\\);`),
     `${opener} must use the no-field-autofocus popup path`);
 const gasComparisonHtml = html.slice(html.indexOf('id="gasComparisonModal"'), html.indexOf('id="syslogModal"'));
@@ -99,7 +99,7 @@ assert.match(app, /function diagnosticsRow\(diag\)[\s\S]*id="e32Diagnostics"[\s\
 assert.doesNotMatch(app,
   /Aus ist der Standard|unvollständig oder irreführend|Off is the default|incomplete or misleading/,
   "the diagnostics explainer must stay focused on what the feature enables");
-assert.match(httpConfig, /static esp_err_t set_diagnostics[\s\S]*diagnostics_next_generation[\s\S]*checkup_set_diagnostics[\s\S]*mqtt_circulation_reconfigure/,
+assert.match(httpConfig, /static esp_err_t set_diagnostics[\s\S]*diagnostics_next_generation[\s\S]*checkup_set_diagnostics/,
   "the master route must start a fresh generation and reconfigure every dependent producer live");
 assert.match(app, /if \(S\.status\?\.diagnostics\?\.enabled === true\)\s*\{\s*try\s*\{\s*checkup = checkupCardHtml\(checkupSourceReady\);/,
   "the whole dashboard diagnosis card must share the Firmware master opt-in");
@@ -201,10 +201,6 @@ assert.match(mqttHa,
   /MqttCleanupTopic::Env3Discovery[\s\S]*env3_discovery_topic\(s_prefix, s_node, ENV3_HA_SENSORS\[action.index\]\)/,
   "the ENV III cleanup queue must retract all retained HA discovery configs as well as state");
 
-// The circulation witness is a read-only exact MQTT mapping. It consumes actual active power,
-// not Shelly relay intent, and retains its separate live-test-before-persist safety boundary.
-assert.match(html, /id="circulationModal"[\s\S]*id="circTopic"[\s\S]*id="circPowerPath"[\s\S]*id="circTimePath"[\s\S]*id="circOn"[\s\S]*id="circOff"[\s\S]*id="circMaxAge"[\s\S]*id="circConfirm"/,
-  "circulation settings must expose the exact topic, JSON paths, freshness, hysteresis and confirmation");
 assert.match(html, /id="svR2t"[\s\S]*id="svValve2"[\s\S]*id="svFlowSwitch"[\s\S]*id="svR3t"/,
   "R2T, the heating-cooling valve, flow switch and R3T must remain visible in the plant schematic");
 const schematicGroup = (name) => html.match(
@@ -315,16 +311,6 @@ assert.match(html, /data-insp="ouhx"[\s\S]*id="svOuHx"/,
   "the outdoor heat-exchanger R4T must remain visible inside the outdoor unit");
 assert.match(app, /ouhx:[\s\S]*trend: "outdoor_heat_exchanger"/,
   "the outdoor heat-exchanger R4T inspector must expose its 24-hour history");
-assert.match(app, /circulationForm[^]*post\("\/test_circulation", input\)[^]*testResult\.test_proof[^]*post\("\/set_circulation", \{ \.\.\.input, test_proof: testResult\.test_proof \}\)/,
-  "circulation Save must test the exact live mapping before persisting it");
-assert.match(app, /\$\("circDeleteBtn"\)\.onclick[^]*post\("\/set_circulation", \{[^]*name: "", topic: "", power_path: "", timestamp_path: ""/,
-  "circulation Delete must clear the mapping without switching the plug");
-assert.match(httpConfig, /mqtt_circulation_test_proof_valid\(in\.test_proof, tested\)[\s\S]*Test this MQTT mapping successfully before saving/,
-  "a raw circulation-source POST must not bypass the live proof");
-assert.match(mqttHa, /decode_circulation_frame[\s\S]*power_path[\s\S]*timestamp_path/,
-  "the MQTT runtime must decode mapped active power and trusted source time");
-assert.doesNotMatch(mqttHa, /circulation[\s\S]{0,160}(?:command|switch|output)[\s\S]{0,80}(?:publish|write)/i,
-  "circulation diagnosis must not grow a Shelly actuation path");
 
 // Broker settings are test-before-persist too, but the test is performed synchronously by /set_mqtt:
 // an accepted non-empty broker must have completed MQTT CONNECT/auth. Heap pressure is retryable and

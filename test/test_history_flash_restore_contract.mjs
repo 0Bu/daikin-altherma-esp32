@@ -100,10 +100,9 @@ struct CheckupModbusFlashState {
  FlashOwned<uint16_t> restore_slot_count;
  FlashOwned<int64_t> newest_bucket;
 } s_flash_mb_checkup;
-std::atomic<bool> s_reset_requested{false},s_mb_reset_requested{false},s_circulation_reset_requested{false};
-std::atomic<uint32_t> s_circulation_fp{0};
+std::atomic<bool> s_reset_requested{false},s_mb_reset_requested{false};
 bool s_persist_dirty=false;
-struct ExistingStore {uint32_t circulation_fp=0;} existing_store;
+struct ExistingStore {int unused=0;} existing_store;
 ExistingStore& P(){return existing_store;}
 alignas(8) unsigned char s_flash_sector[HISTORY_FLASH_ERASE_BYTES];
 struct FlashTrendRestoreScratch {
@@ -197,9 +196,6 @@ void history_restore_cycling_runs_flash(){
 void history_restore_fault_flash(uint32_t wait){
  need(flash_depth==1&&history_depth==0&&wait==0,"fault restore must use the nonblocking flash owner");
 }
-void history_restore_dhw_flash(uint32_t wait){
- need(flash_depth==1&&history_depth==0&&wait==0,"tank-cooling restore must use the nonblocking flash owner");
-}
 void history_restore_modbus_heating_flash(uint32_t wait){
  need(flash_depth==1&&history_depth==0&&wait==0,"modbus heating restore must use the nonblocking flash owner");
 }
@@ -283,7 +279,7 @@ void run_restore(){
   need(s_flash_newest_bucket[static_cast<size_t>(HistoryJournalSource::X10a)]==1100,
        "target reset preserves the X10A restore endpoint");
   const HistorySample predecessor=222;
-  need(!history_splice_snapshot(HistorySource::Modbus,kHomeHubColumn,&predecessor,1,1,998,0),
+  need(!history_splice_snapshot(HistorySource::Modbus,kHomeHubColumn,&predecessor,1,1,998),
        "final splice refuses an old block while a HomeHub target reset is pending");
   s_flash_restore_ring=TREND_COUNT;
  }

@@ -17,11 +17,10 @@ X10A UART → detection/profile → poll cache ─┬→ HTTP /values → device
                                          └→ one-second diagnosis evidence
 HomeHub TCP → independent register cache ──┬→ separate HTTP/MQTT observations
                                          └→ independent history and plant context
-ENV III I²C → accessory cache ──────────────┬→ status/MQTT/history
-MQTT circulation → bounded witness input ───┴→ read-only plant diagnosis and source history
+ENV III I²C → accessory cache ───────────────→ status/MQTT/history
 ```
 
-X10A, HomeHub, ENV III and MQTT circulation keep independent identity, cache and liveness; HomeHub
+X10A, HomeHub and ENV III keep independent identity, cache and liveness; HomeHub
 never replaces X10A, and WiFi/Ethernet only carry observations. Presence, freshness, held-over
 state and validity remain separate facts—absent input never becomes zero, false or a fabricated
 source time.
@@ -40,8 +39,8 @@ tasks and transport.
 | Conversion and polling | `hp_convert.cpp`, `hp_poll.cpp` | converters, `ou_stale.hpp`, `raw_capture.hpp` |
 | HomeHub observations | `hp_modbus.cpp` | `modbus.hpp`, `modbus_plan.hpp`, `homehub_map.hpp`, `modbus_comp_starts.hpp` |
 | Local accessory | `env3.cpp` | `env3.hpp`, `outdoor_evidence.hpp` |
-| MQTT publishing and circulation input | `mqtt_ha.cpp`, `mqtt_retirement_store.cpp` | `ha_device.hpp`, `discovery.hpp`, `x10a_snapshot.hpp`, `mqtt_group.hpp`, `circulation_source.hpp` |
-| Plant checkup | `checkup.cpp` | `checkup.hpp`, `checkup_persist.hpp`, `fault_trace.hpp`, `fault_persist.hpp`, `dhw_loss_persist.hpp`, `cycling_persist.hpp`, `cycling_run_persist.hpp`, `instrument.hpp` |
+| MQTT publishing and retirement | `mqtt_ha.cpp`, `mqtt_retirement_store.cpp` | `ha_device.hpp`, `discovery.hpp`, `x10a_snapshot.hpp`, `mqtt_group.hpp` |
+| Plant checkup | `checkup.cpp` | `checkup.hpp`, `checkup_persist.hpp`, `fault_trace.hpp`, `fault_persist.hpp`, `cycling_persist.hpp`, `cycling_run_persist.hpp`, `instrument.hpp` |
 | Observation stores | `stop_observation_store.cpp`, `hydronic_observation_store.cpp`, `heater_context_store.cpp`, `limit_deficit_store.cpp` | `hydronic_hourly.hpp`, `hydronic_input.hpp`, `hydronic_observation.hpp`, `heater_context*.hpp`, `heater_independent_hour.hpp`, `heater_context_payload.hpp`, `limit_deficit*.hpp`, `json_output.hpp` |
 | History and duration evidence | `history.cpp`, `state_dwell.cpp` | `history.hpp`, `history_persist.hpp`, `state_dwell.hpp` |
 | HTTP and MCP | `http_server.cpp`, `http_common.cpp`, `http_status.cpp`, `http_config.cpp`, `http_ota.cpp`, `mcp_server.cpp` | `http_surface.hpp`, `http_request.hpp`, `mcp.hpp`, `redact.hpp` |
@@ -242,17 +241,17 @@ adoption only, not the flash scan.
 
 RAM adoption additionally checks source age, decode identity and witness identity; `history.epoch`
 and `boot_id` scope browser generations (`/history` returns 503 on stale snapshots). X10A, HomeHub
-and ENV III keep separate rasters; board memory and circulation witness share the X10A raster
+and ENV III keep separate rasters; board memory shares the X10A raster
 independently of heat-pump identity. X10A journal append/restore require resolved identity and no
 pending reset; `b0`/`boot_b0` align monotonic buckets before SNTP ([API.md](API.md#get-history)).
 Browser storage holds only a transient OTA render frame, never measurement history.
 
-### Checkup and DHW cooling persistence
+### Checkup persistence
 
 Completed diagnosis hours restore only from the dated flash journal after SNTP and full current-boot
 source/profile confirmation (`.noinit` hours are never adopted). X10A (`s_x10a`,
 `CHECKUP_PERSIST_MAGIC`) and Modbus (`s_modbus`, `CHECKUP_MODBUS_PERSIST_MAGIC`) use separate
-`.noinit` stores, 24 h `CheckupRing`/`DhwLossRing` rings, cycling traces and flash-journal sources
+`.noinit` stores, 24 h `CheckupRing` rings, cycling traces and flash-journal sources
 (`kCheckupModbusSource`, `kCyclingModbusTraceSource`), while `diagnostics_source` (`v21`) selects
 which store `/status.health` renders.
 
@@ -263,23 +262,14 @@ which store `/status.health` renders.
   conversion/plausibility/counting changes, or `CHECKUP_JOURNAL_LAYOUT_VERSION` for hourly record
   layout changes (earlier core layouts cannot supply independent mode totals, including the two byte
   layouts that shared one fingerprint).
-- **Consent, circulation & CT recovery**: First opt-in draws a durable non-zero generation; pausing
+- **Consent & CT recovery**: First opt-in draws a durable non-zero generation; pausing
   (`enabled: false`) keeps stores, closes open runs as censored and continues 24 h expiry. Each poll
-  binds independent X10A/Modbus/circulation consent epochs before collecting and rechecks under the
-  checkup mutex; circulation broker/mapping/interpretation identity gates only that source's DHW
-  buckets, timeline and handoff. On dual CT/INV X10A profiles, `seed_ct_unwired_from_ring_locked()`
+  binds independent X10A and Modbus consent epochs before collecting and rechecks under the
+  checkup mutex. On dual CT/INV X10A profiles, `seed_ct_unwired_from_ring_locked()`
   seeds `ct_state` to `Unwired` on flash restore or live sweeps when non-expired restored `X10aInv`
   (or `ENERGY_F_CT_UNWIRED`) energy buckets exist without `X10aCt`, preserving restored span and
   buckets across idle startup windows before compressor run-up. `DIAGNOSTICS.md` owns meanings;
   `PLANT.md` owns lifecycle and same-boot vs reboot caveats.
-- **DHW cooling & replay**: Completed tank-cooling windows use bounded static RAM per source and
-  single-page journal checkpoints (`API.md#dhw-cooling-timeline`, `kDhwTracePages = 8` index with
-  `TryOlder` fallback on future-dated/expired matching pages, `±2 s` wall-anchor tolerance, and
-  lossless read-only compatibility for legacy `DXT1`/`DMT1` (`circulation: unknown`) and
-  `DXR1`/`DMR1` barriers); reset barriers withdraw older checkpoints. A run completion replays from
-  its start hour when the cursor has passed it, while the boot index keeps each hour's newest saved
-  copy (including interrupted replay tails, `checkup_persist.hpp`). Each boot latches one wall label
-  per monotonic hour unless a clock step exceeds one hour.
 - **Expiration & shutdown**: Live hours expire 24 h after monotonic start; restored hours project
   23 h past saved end onto the boot monotonic clock. Because ESP-IDF runs shutdown handlers in
   reverse registration order (`history_start()` before `checkup_start()`), `esp_restart()` runs
@@ -400,13 +390,7 @@ local string outside the mutex, rechecks profile/identity/revision before encodi
 (deferring on drift and skipping missing/held rows), enforces the 12 KiB refusal ceiling, frees the
 string after synchronous QoS0 publish, and commits the digest only on accepted publish (`-1` retries).
 HomeHub and ENV III state topics likewise commit an 8-byte FNV-1a digest (`MqttPayloadDigest`) after
-accepted submission. Inbound circulation frames use a 3.5 KiB SPSC byte ring behind an 8-descriptor
-queue.
-
-The MQTT owner decodes circulation frames. Source epochs reject queued frames from an earlier
-binding. With diagnostics off, the saved mapping remains dormant and captured state clears.
-Saving the witness requires current proof bound to its behavioral fields. Retained MQTT without
-a valid source timestamp cannot establish freshness.
+accepted submission.
 
 ## Network lifecycle
 

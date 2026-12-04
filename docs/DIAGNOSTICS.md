@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: ea9585fadab664465c72a692acf510d8d1a278ee755729df68d43c499c863072 -->
+<!-- user-docs-contract: 09498c9ad24ee70cffa9873208340c170060f2908a4a397c5ab30774838af8a3 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -10,7 +10,7 @@ can stay active even while it is offline. With a gateway configured, X10A can be
 is connected, has answered within 30 seconds, or still has recorded diagnostic data. If both sources
 can be selected, the card uses your saved choice. With no gateway configured, it uses X10A.
 Switching between **X10A** and **Modbus** keeps both histories. Choosing **Off** pauses diagnostics
-and circulation recording and hides the Diagnostics card. The Model card becomes the default when
+and hides the Diagnostics card. The Model card becomes the default when
 available. Existing data ages out as usual. Re-enabling resumes the same 24 h history and starts
 any new run or candidate after the pause.
 In **Modbus** mode, X10A-only checks (`defrost`, `pressure`, `retries`, and passive
@@ -50,13 +50,11 @@ shares a clock hour with the previous saved hour; other open hours may be lost. 
 ages out even when polling stops (see
 [retention rules](ARCHITECTURE.md#history-and-diagnosis-persistence)). Changed source identity,
 incompatible saved-hour format, or changed measurement definition starts fresh hourly collection for
-that source, including tank cooling; changing the independent circulation witness clears only
-tank-cooling evidence, while switching between X10A and Modbus keeps both histories intact. Trend
-history and an unfinished tank-cooling handoff have separate compatibility rules (see
+that source, while switching between X10A and Modbus keeps both histories intact. Trend history keeps separate compatibility rules (see
 [PLANT.md](PLANT.md#reboot-and-persistence)).
 
 These are passive ordinary-operation observations. Five-minute trends cannot reconstruct complete
-compressor runs or quiet tank hours, and a day of observations is not a controlled commissioning test.
+compressor runs, and a day of observations is not a controlled commissioning test.
 [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md) separates external facts from project rules;
 [REPORTING.md](REPORTING.md) describes available reports.
 
@@ -90,39 +88,6 @@ descriptions are general Daikin hints, and a cleared code does not prove the und
 fixed. No generic normal target is shown for faults.
 
 **Evidence and limits:** [Unit-reported faults](DIAGNOSTIC_EVIDENCE.md#diagnosis-fault)
-
-<!-- user-docs: health_dhw_loss -->
-### Domestic-hot-water tank cooling
-
-**In plain language:** Open **DHW tank cooling** in **Plant diagnostics · 24 h** to see the tank sensor
-(R5T) 24-hour temperature trend, a labelled summary with the strongest recorded hourly cooling rate in
-**°C per hour** (equivalent to **K/h**), the 24-hour count of strong cooling phases (**≥ 0.8 K/h**)
-paired with external circulation pump overlap when configured, and highlighted cooling ranges under
-the curve (consecutive qualifying hours separated by at most 60 s are combined into one shaded range).
-Use the **DHW tank cooling** legend button to show or hide the shaded bands. Tapping a shaded range
-toggles a short explanation (two to three sentences) below the chart showing the span (plus duration,
-average, and peak hourly rate for multi-hour ranges), whether drops were sudden or steady, whether
-the optional external circulation pump ran or stayed off during those hours, and whether the internal
-heating pump stayed off (making active 3-way-valve heat draw unlikely) or ran.
-
-**Meaning:** Tank cooling is an observation-only result: it produces no summary **NOTE**, **OK**,
-or **WARNING** judgement. When the board is waiting for a qualifying one-hour window (`collecting`), a labelled header and
-concise status below the chart explain the wait; when no completed one-hour window was observed
-(`blocked`) or the active profile lacks the required signals (`unavailable`), the row omits the
-chart and states that status directly. Concise notices also appear when older readings at the
-displayed rate have no matching chart window or when current tank-cooling inputs are missing or
-stale (leaving marked windows historical). The optional external circulation witness keeps its own
-separate row under **Settings → Firmware**.
-
-**Important limit:** R5T is one point in a stratified tank and cannot measure whole-tank heat loss
-or prove a hot-water draw, diverter-valve fault, or single cause. Hot-water use can remove useful
-heat, and zero net cooling does not exclude heat loss. Neither a missing draw marker nor a valve
-command proves an undisturbed tank, and internal pump activity or external circulation overlap
-proves no cause. Charging, settling, invalid temperatures, and missing readings can exclude windows;
-unshaded chart time does not identify which occurred. A compatible software restart can preserve
-the settling timer, while unseen charging can still affect a later window.
-
-**Evidence and limits:** [Tank cooling](DIAGNOSTIC_EVIDENCE.md#diagnosis-dhw-loss)
 
 <!-- user-docs: health_cycling -->
 ### Compressor cycling

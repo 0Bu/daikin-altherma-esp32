@@ -8,7 +8,6 @@ import { startFixtureServer } from "../tools/browser/fixture_server.mjs";
 import { assertHistoryMotion, HISTORY_MOTION_MUTATIONS } from "./test_browser_history_motion.mjs";
 import { assertCyclingChart } from "./test_browser_cycling.mjs";
 import { assertFaultChart } from "./test_browser_fault.mjs";
-import { assertDhwTimeline } from "./test_browser_dhw.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pageFile = process.env.DAIKIN_BROWSER_PAGE;
@@ -327,7 +326,6 @@ async function assertLivePollFullDashboard(page, server, context) {
     const baseStatus = server.defaultStatus();
     const fullChecks = [
       { id: "cycling", verdict: "ok", evidence: "measured", starts: 2, observed_s: 86400, required_s: 86400 },
-      { id: "dhw_loss", verdict: "collecting", evidence: "measured", windows: 0, observed_s: 3600, required_s: 14400 },
       {
         id: "defrost", verdict: "info", evidence: "measured", count: 3, paired_count: 3, share_pct: 15,
         defrost_s: 151, run_s: 1000, observed_s: 86400, required_s: 86400,
@@ -1886,7 +1884,6 @@ async function assertPlantDiagnosis(page, context) {
       hist: new Map(S.hist), histPin: new Map(S.histPin),
       histHidden: new Map(S.histHidden), histEpoch: S.histEpoch,
       histIdentity: S.histIdentity, histUptime: S.histUptime, flowMinSelection: S.flowMinSelection,
-      dhwCoolSelection: S.dhwCoolSelection,
     };
     S.status = structuredClone(S.status);
     S.status.hp = { ...S.status.hp, connected: true };
@@ -1951,15 +1948,9 @@ async function assertPlantDiagnosis(page, context) {
     };
     S.status.health = {
       status: "warn", source: "x10a", full_span: true, span_s: 86400, source_fresh: true, source_age_s: 1,
-      available: 8, assessable: 2, evaluated: 2,
+      available: 7, assessable: 2, evaluated: 2,
       checks: [
         { id: "fault", verdict: "info", evidence: "manufacturer", active: 0 },
-        { id: "dhw_loss", verdict: "info", evidence: "heuristic", max_k_h: 1,
-          windows: 4, high_windows: 1, high_with_pump: 1, high_pump_off: 0,
-          quiet_high_windows: 1, draw_windows: 1, pump_windows: 2,
-          observed_s: 14285, required_s: 3600, circulation_known_s: 14285,
-          circulation_on_s: 3600, aborts: 3, abort_reasons: ["charge", "blind"],
-          best_aborted_s: 2400 },
         { id: "cycling", verdict: "ok", evidence: "observation", reason: "class_population_incomplete",
           starts: 17, mean_run_s: null, space_runs: 12, space_mean_run_s: 960,
           dhw_runs: 2, dhw_mean_run_s: 900, censored_runs: 3,
@@ -2061,15 +2052,14 @@ async function assertPlantDiagnosis(page, context) {
         cells: [["SPAN", 0, label], ["SPAN", 0, [count, share][i]]],
       })), `${context}: the defrost disclosure shows the two standard defrost measurement rows`);
     };
-    assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`), 8,
-      `${context}: render all 8 diagnosis disclosures under Diagnosis`);
+    assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`), 7,
+      `${context}: render all 7 diagnosis disclosures under Diagnosis`);
     assert.equal(await page.evaluate(`Boolean(
       document.querySelector("[data-desc='model:health_pressure']") &&
       document.querySelector("[data-desc='model:health_flow']") &&
-      document.querySelector("[data-desc='model:health_dhw_loss']") &&
       document.querySelector("[data-desc='model:health_heater']") &&
       document.querySelector("[data-desc='model:health_defrost']"))`), true,
-      `${context}: pressure, flow, DHW tank cooling, heater, and defrost diagnoses live in the Diagnosis card`);
+      `${context}: pressure, flow, heater, and defrost diagnoses live in the Diagnosis card`);
     assert.equal(await hasElement(defrostHint), false, `${context}: no defrost inspector jump button`);
     await expectDefrostPill("observation");
     await activateDashboardCardForSelector(page, "[data-desc='model:health_fault']");
@@ -2080,9 +2070,9 @@ async function assertPlantDiagnosis(page, context) {
       window.__browserDiagnosisSummaryOriginal = S.status.health.checks;
       S.status.health.checks = structuredClone(S.status.health.checks);
       S.status.health.checks[0].active = null;
-      Object.assign(S.status.health.checks[4], { verdict: "warn", min_bar: 0.4, confirmed_critical: true });
-      Object.assign(S.status.health.checks[6], { buh_s: 59, bsh_s: null, bsh_observed_s: 0 });
-      Object.assign(S.status.health.checks[7], { verdict: "ok", seen: 0, counters: [] });
+      Object.assign(S.status.health.checks[3], { verdict: "warn", min_bar: 0.4, confirmed_critical: true });
+      Object.assign(S.status.health.checks[5], { buh_s: 59, bsh_s: null, bsh_observed_s: 0 });
+      Object.assign(S.status.health.checks[6], { verdict: "ok", seen: 0, counters: [] });
       renderApp();
       return true;
     })()`);
@@ -2111,7 +2101,7 @@ async function assertPlantDiagnosis(page, context) {
         lastNormal: body.lastElementChild?.querySelector('.vdesc-n')?.innerText,
         text: Array.from(body.children, block => block.innerText) };
     })`);
-    assert.equal(blocks.length, 9, `${context}: include all 8 health rows plus the independent refrigerant observation`);
+    assert.equal(blocks.length, 8, `${context}: include all 7 health rows plus the independent refrigerant observation`);
     const normalLabel = await page.evaluate("t('normal.label')");
     for (const block of blocks) {
       if (block.id === "model:health_cycling") continue;
@@ -2193,7 +2183,7 @@ async function assertPlantDiagnosis(page, context) {
         assert.ok(block.text.every(text => text.trim()), `${context}/${block.id}: no empty block`);
         continue;
       }
-      if (["model:health_dhw_loss", "model:health_defrost", "model:health_flow", "model:health_heater"].includes(block.id)) {
+      if (["model:health_defrost", "model:health_flow", "model:health_heater"].includes(block.id)) {
         assert.ok(block.text.every(text => text.trim()), `${context}/${block.id}: no empty block`);
         assert.equal(block.lastNormal, normalLabel, `${context}/${block.id}: Normal last`);
         continue;
@@ -2641,7 +2631,7 @@ async function assertPlantDiagnosis(page, context) {
       "[data-desc='model:health_cycling']", ".vitem");
     // The same disclosure separates unavailable cycling data from a genuine observed zero.
     await page.evaluate(`(() => {
-      Object.assign(S.status.health.checks[2], { starts: null, verdict: 'unavailable', split: false,
+      Object.assign(S.status.health.checks[1], { starts: null, verdict: 'unavailable', split: false,
         space_runs: null, dhw_runs: null, censored_runs: null, hours: [] });
       renderApp(); return true;
     })()`);
@@ -2670,16 +2660,12 @@ async function assertPlantDiagnosis(page, context) {
       .closest('.card').querySelector('.section-badge')`);
     assert.equal(await diagnosisBadge(), null,
       `${context}: diagnosis card renders no header summary badge`);
-    assert.equal(await page.evaluate(`Boolean(document.querySelector("[data-desc='model:health_dhw_loss']"))`), true,
-      `${context}: Diagnosis card renders model:health_dhw_loss`);
-    assert.equal(await page.evaluate(`Boolean(document.querySelector(".checkup-dhw-detail"))`), false,
-      `${context}: legacy .checkup-dhw-detail must not exist`);
     await captureNativeEvidence(page, `${context}/expanded`);
     await captureNativeEvidence(page, `${context}/cycling`,
       "[data-desc='model:health_cycling']", ".vitem");
     // A finding stays in the defrost disclosure row inside Diagnosis; the schematic pill stays clean.
     await page.evaluate(`(() => {
-      const check = S.status.health.checks[3];
+      const check = S.status.health.checks[2];
       Object.assign(check, { verdict: 'info', evidence: 'heuristic', reason: null,
         count: 6, paired_count: 6, defrost_s: 1440, share_pct: 20 });
       renderApp(); return true;
@@ -2748,7 +2734,7 @@ async function assertPlantDiagnosis(page, context) {
     // Updating the daily defrost assessment keeps the existing plot mounted.
     await page.evaluate(`(() => {
       window.__browserDefrostPlot = document.querySelector(${JSON.stringify(defrostPlot)});
-      Object.assign(S.status.health.checks[3], { verdict: 'ok', defrost_s: 360, share_pct: 5 });
+      Object.assign(S.status.health.checks[2], { verdict: 'ok', defrost_s: 360, share_pct: 5 });
       renderApp(); return true;
     })()`);
     await defrostWait();
@@ -2827,7 +2813,7 @@ async function assertPlantDiagnosis(page, context) {
       h.source_age_s = 120;
       h.checks[0] = { id: 'fault', verdict: 'collecting', evidence: 'manufacturer',
         reason: 'source_stale', active: null };
-      h.checks[4].current_bar = null;
+      h.checks[3].current_bar = null;
       renderApp();
       return true;
     })()`);
@@ -2971,7 +2957,6 @@ async function assertPlantDiagnosis(page, context) {
       S.histIdentity = window.__browserDiagnosisOriginal.histIdentity;
       S.histUptime = window.__browserDiagnosisOriginal.histUptime;
       S.flowMinSelection = window.__browserDiagnosisOriginal.flowMinSelection;
-      S.dhwCoolSelection = window.__browserDiagnosisOriginal.dhwCoolSelection;
       delete window.__browserDiagnosisOriginal;
       delete window.__browserDefrostPlot;
       renderApp();
@@ -4228,7 +4213,6 @@ try {
   const modalTriggers = Object.freeze({
     wifiModal: "#connTile [data-edit='wifi']",
     mqttModal: "#connTile [data-edit='mqtt']",
-    circulationModal: "#settingsCards [data-act='circulation']",
     gasComparisonModal: "#settingsCards [data-act='gas-comparison']",
     syslogModal: "#connTile [data-edit='syslog']",
     ntpModal: "#connTile [data-edit='ntp']",
@@ -4286,9 +4270,9 @@ try {
       };
       return true;
     })()`);
-    await openModalWithKeyboard(page, "circulationModal", modalTriggers.circulationModal,
-      "selftest/desktop/pl/circulationModal");
-    await assertModalKeyboard(page, "circulationModal", "selftest/desktop/pl/circulationModal");
+    await openModalWithKeyboard(page, "gasComparisonModal", modalTriggers.gasComparisonModal,
+      "selftest/desktop/pl/gasComparisonModal");
+    await assertModalKeyboard(page, "gasComparisonModal", "selftest/desktop/pl/gasComparisonModal");
     console.log("browser modal-focus selftest passed: delayed focus and scroll lock were awaited");
   } else if (mutation === "route-hashchange-manual") {
     await page.viewport(viewports[1].width, viewports[1].height);
@@ -4298,9 +4282,9 @@ try {
       writeRoute("settings", null, { replace: true, parent: null });
       return true;
     })()`);
-    await openModalWithKeyboard(page, "circulationModal", modalTriggers.circulationModal,
-      "selftest/desktop/en/circulationModal");
-    await assertModalKeyboard(page, "circulationModal", "selftest/desktop/en/circulationModal");
+    await openModalWithKeyboard(page, "gasComparisonModal", modalTriggers.gasComparisonModal,
+      "selftest/desktop/en/gasComparisonModal");
+    await assertModalKeyboard(page, "gasComparisonModal", "selftest/desktop/en/gasComparisonModal");
     await page.evaluate(`(() => {
       window.__browserOtaDecision = askOtaInstall({
         current: "1.0.3-dev.14", available: "1.0.3-dev.20", available_channel: "dev"
@@ -4326,8 +4310,8 @@ try {
       writeRoute("settings", null, { replace: true, parent: null });
       return true;
     })()`);
-    await openModalWithKeyboard(page, "circulationModal", modalTriggers.circulationModal,
-      "selftest/desktop/de/circulationModal", { route: false });
+    await openModalWithKeyboard(page, "gasComparisonModal", modalTriggers.gasComparisonModal,
+      "selftest/desktop/de/gasComparisonModal", { route: false });
     throw new Error("route-isolation-bypass mutation unexpectedly survived the route gate");
   } else if (process.argv.includes("--history-only")) {
     for (const viewport of viewports) {
@@ -4392,13 +4376,6 @@ try {
     }
     assert.deepEqual(page.diagnostics, [], "status observations must emit no browser errors");
     console.log(`focused status rendering passed: ${browserLocales.length} locales; ${viewports.length} viewports`);
-  } else if (process.argv.includes("--dhw-only")) {
-    for (const viewport of viewports) {
-      await page.viewport(viewport.width, viewport.height);
-      await activateLocale(page, "en");
-      await assertDhwTimeline(page, server, `${viewport.name}/dhw`, { locales: viewport.name === "phone" });
-    }
-    assert.deepEqual(page.diagnostics, [], "DHW timeline states must emit no browser errors");
   } else if (process.argv.includes("--diagnosis-only") || process.argv.includes("--diagnosis-layout-only")) {
     // A focused rendering pass for diagnosis-copy iterations. The default full matrix below and
     // the supervisor's independent mutation controls remain unchanged.
@@ -4407,7 +4384,6 @@ try {
       if (!process.argv.includes("--diagnosis-layout-only")) {
         await activateLocale(page, "en");
         await assertCyclingChart(page, server, `${viewport.name}/diagnosis/cycling`);
-        await assertDhwTimeline(page, server, `${viewport.name}/diagnosis/dhw`, { locales: viewport.name === "phone" });
         await assertFaultChart(page, `${viewport.name}/diagnosis/fault/en`, viewport.name);
         await activateLocale(page, "de");
         await assertFaultChart(page, `${viewport.name}/diagnosis/fault/de`, viewport.name);
@@ -4468,9 +4444,6 @@ try {
       await assertWorkingFigure(page, `${viewport.name}/${locale}/working-figure`);
       if (locale === browserLocales[0]) {
         await assertCardValueColorConsistency(page, `${viewport.name}/${locale}/value-colors`);
-      }
-      if (!mutation && locale === "en") {
-        await assertDhwTimeline(page, server, `${viewport.name}/${locale}/dhw`, { locales: viewport.name === "phone" });
       }
       if (!mutation && (locale === "en" || locale === "de")) {
         await assertFaultChart(page, `${viewport.name}/${locale}/fault`, viewport.name);

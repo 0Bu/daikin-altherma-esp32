@@ -67,7 +67,7 @@ discard the draw's value or take a fresh draw on every enable must fail this gro
 Compiling controls alter the complete current translation units. The `ignore_present_types` and
 `truncate_integer` controls reproduce the configuration type regressions in the `wrong_types`
 and `integer_fields` groups. Other controls remove defenses for missing values, persistence,
-reconfiguration after a failed circulation write, probe admission, source domains, query and
+source domains, query and
 body framing, reset during the restart delay, link reconciliation and generation entropy. Both
 compiler runs exercise the same groups and controls. Only the selected assertion counts as
 rejection. Compilation failures, crashes and timeouts fail the harness.

@@ -314,7 +314,7 @@ fail-closed failure if container removal cannot be verified (retaining the owner
 snapshot); Docker's local cache retains the snapshot until normal cache cleanup.
 
 The source-absence matrix is part of the contract and UI globs. It independently removes the broker,
-circulation witness, HomeHub, ENV III and X10A, and includes safe mode. A missing
+HomeHub, ENV III and X10A, and includes safe mode. A missing
 input must remain absent/stale rather than becoming zero, current or a blocker attributed to another
 source. `tools/absence/selftest.sh` seeds failures in both halves.
 

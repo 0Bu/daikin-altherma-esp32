@@ -7,16 +7,9 @@
 // RAM-only completed hours and undated open-hour counters can therefore be lost on a restart.
 //
 // Each journal payload carries the detected profile, the existing X10A profile/pins/protocol
-// target fingerprint, independent circulation configuration, consent generation and exact interval
-// end. A circulation change retires only the tank-cooling evidence. The layout fingerprint binds
+// target fingerprint, consent generation and exact interval end. The layout fingerprint binds
 // the bucket geometry, row locators and counting thresholds. Old unscoped records fail closed.
 // A unit swap that leaves the detected profile and link unchanged remains indistinguishable.
-//
-// The RAM integrity predicate remains useful for a separately sealed, one-shot ongoing DHW
-// level filter written at an intentional esp_restart. Startup consumes the checkpoint once,
-// holds it only until current source confirmation. A carried candidate books the entire startup
-// gap plus the restart allowance as blind time; a settle/charge-only handoff adds no candidate
-// evidence. Undated completed pending counters are discarded. Edge state is never carried.
 #include "logic/checkup.hpp"
 #include "logic/availability.hpp"
 #include "logic/conv_override.hpp"
@@ -114,7 +107,7 @@ inline constexpr const char* checkup_restore_slug(CheckupRestore r) {
 // NOT COMMITTED retains the sealed counter's legacy integrity refusal and is last because that
 // counter means nothing until the record passes its other checks. It does not establish age or
 // admit completed RAM hours: startup retires those hours regardless of this verdict. Integrity
-// instead gates the separate one-shot DHW handoff. `Flash` is not a verdict of this function:
+// instead gates the separate one-shot fault handoff. `Flash` is not a verdict of this function:
 // later compatible absolute-age journal reconstruction reports it only after selecting evidence.
 inline constexpr CheckupRestore checkup_restore_verdict(
     uint32_t reset_reason, uint32_t magic, uint16_t version, uint32_t layout_fp,
@@ -133,14 +126,13 @@ inline constexpr CheckupRestore checkup_restore_verdict(
     return CheckupRestore::Accept;
 }
 
-// Whether the one-shot DHW handoff of the previous boot's esp_restart is still believed. It rides
+// Whether the one-shot handoff of the previous boot's esp_restart is still believed. It rides
 // the record but has its own seal, model and layout. Startup consumes it once and retires all
 // completed RAM hours independently. The retained legacy NotCommitted counter follows the other
 // integrity and consent checks and does not itself measure age, so it need not reject this separate
 // handoff. Its own scope and seal still must pass, and applying it waits for current-source
-// confirmation. Preserving a compatible settle timer prevents a candidate inside the charge guard;
-// every other refusal clears the handoff as well.
-inline constexpr bool checkup_restore_keeps_dhw_handoff(CheckupRestore r) {
+// confirmation.
+inline constexpr bool checkup_restore_keeps_handoff(CheckupRestore r) {
     return r == CheckupRestore::Accept || r == CheckupRestore::NotCommitted;
 }
 
@@ -159,8 +151,8 @@ inline uint32_t checkup_fp_loc(uint32_t crc, const CheckupLocator& l) {
 
 // Everything that decides what a stored counter MEANS. Geometry first (a bucket that changed size
 // or a ring that changed length cannot be read at all), then the row locators (which sensor a
-// counter was read from), then the constants that decide what gets counted — a DHW window length or
-// a high-loss threshold moving makes yesterday's `high_windows` a different statistic under the
+// counter was read from), then the constants that decide what gets counted — a cycling threshold
+// moving makes yesterday's starts/defrost counters a different statistic under the
 // same name, which is exactly the substitution a CRC cannot see. Bump for shared evidence changes
 // that row metadata cannot express. Core-only counting or byte layout changes use
 // CHECKUP_JOURNAL_LAYOUT_VERSION. Row-schema changes are bound separately.
@@ -172,9 +164,7 @@ inline uint32_t checkup_layout_fingerprint() {
     // endpoint from the preceding consent interval and cannot prove the corrected admission rule.
     crc = checkup_fp_u32(crc, CHECKUP_EVIDENCE_METHOD_VERSION);
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(CheckupBucket)));
-    crc = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(DhwLossBucket)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(CheckupRing)));
-    crc = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(DhwLossRing)));
     crc = checkup_fp_u32(crc, CHECKUP_BUCKETS);
     crc = checkup_fp_u32(crc, CHECKUP_COMPLETED_BUCKETS);
     crc = checkup_fp_u32(crc, CHECKUP_DT_S);
@@ -190,21 +180,6 @@ inline uint32_t checkup_layout_fingerprint() {
         for (int conv : {310, 311})
             crc = checkup_fp_u32(crc,
                                  static_cast<uint32_t>(checkup_retry_index(0x10u, off, conv) + 1));
-    crc = checkup_fp_u32(crc, DHW_LOSS_WINDOW_S);
-    crc = checkup_fp_u32(crc, DHW_LOSS_CLOSE_GRACE_S);
-    crc = checkup_fp_u32(crc, DHW_LOSS_ENDPOINT_DELTA_TENTHS);
-    crc = checkup_fp_u32(crc, DHW_LOSS_SETTLE_S);
-    crc = checkup_fp_u32(crc, DHW_LOSS_DRAW_WINDOW_S);
-    crc = checkup_fp_u32(crc, static_cast<uint32_t>(DHW_LOSS_DRAW_DROP_TENTHS));
-    crc = checkup_fp_u32(crc, static_cast<uint32_t>(DHW_LOSS_HIGH_TENTHS_K_H));
-    crc = checkup_fp_u32(crc, DHW_LOSS_BLIND_RUN_MAX_S);
-    crc = checkup_fp_u32(crc, DHW_LOSS_BLIND_MAX_PCT);
-    // The charge minimum changes which events armed a settle and therefore which hours became
-    // candidates. The semantic version above also binds a full day without any completed hour.
-    crc = checkup_fp_u32(crc, DHW_LOSS_CHARGE_MIN_S);
-    crc = checkup_fp_u32(crc, DHW_LOSS_CIRC_KNOWN_PCT);
-    crc = checkup_fp_u32(crc, DHW_LOSS_CIRC_MIN_ON_S);
-    crc = checkup_fp_u32(crc, DHW_LOSS_CIRC_OFF_SETTLE_S);
     crc = checkup_fp_u32(crc, CHECKUP_FLOW_RUNUP_S);
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(CHECKUP_BAR_WARN_TENTHS));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(CHECKUP_BAR_CRIT_TENTHS));
@@ -219,7 +194,7 @@ inline uint32_t checkup_layout_fingerprint() {
 // when the answer exists: the model is RAM-only by design and every boot re-runs the sweep, so at
 // checkup_start() nothing yet knows what is on the bus.
 //
-// First detection confirms this boot's source for later journal admission and the scoped DHW
+// First detection confirms this boot's source for later journal admission and the scoped fault
 // filter handoff. Later source changes retire the old window.
 inline uint32_t checkup_profile_name_crc(const char* profile_id) {
     uint32_t crc = CONFIG_CRC32_INIT;
@@ -367,31 +342,6 @@ inline uint32_t checkup_modbus_model_fingerprint(ModbusProfile profile, const Re
     return checkup_nonzero_fp(crc);
 }
 
-// The electrical circulation witness is independently configured. Its broker, value/time mapping
-// and interpretation must survive a reboot unchanged before yesterday's correlation can return.
-// A display name is intentionally absent: it changes neither the instrument nor its measurements.
-// Null and empty strings represent the same unconfigured field. Delimit every string so adjacent
-// field contents cannot alias; no allocation or credential copy is needed at the firmware caller.
-inline uint32_t checkup_dhw_source_fingerprint(const char* broker, const char* topic,
-                                               const char* power_path, const char* time_path,
-                                               uint32_t max_age_s, uint16_t on_tenths_w,
-                                               uint16_t off_tenths_w, uint32_t confirm_s) {
-    uint32_t      crc = CONFIG_CRC32_INIT;
-    const uint8_t nul = 0;
-    for (const char* field : {broker, topic, power_path, time_path}) {
-        size_t n = 0;
-        if (field)
-            while (field[n]) ++n;
-        if (n) crc = config_crc32_update(crc, reinterpret_cast<const uint8_t*>(field), n);
-        crc = config_crc32_update(crc, &nul, 1);
-    }
-    crc = checkup_fp_u32(crc, max_age_s);
-    crc = checkup_fp_u32(crc, on_tenths_w);
-    crc = checkup_fp_u32(crc, off_tenths_w);
-    crc = checkup_fp_u32(crc, confirm_s);
-    return checkup_nonzero_fp(crc);
-}
-
 // Stable non-zero identity for onboard X10A electrical power sources (CT clamps or INV+RPS),
 // using a domain tag distinct from checkup_modbus_pel_source_fingerprint() so X10A and Modbus
 // energy records never cross-admit. Returns 0 when the X10A profile provides neither source.
@@ -419,20 +369,19 @@ inline uint32_t checkup_modbus_pel_source_fingerprint(ModbusProfile profile) {
 struct CheckupJournalPayload {
     uint32_t model_fp  = 0;
     uint32_t source_fp = 0; // full detected X10A profile/link identity; zero is unsupported legacy
-    uint32_t dhw_source_fp          = 0; // independent circulation source/mapping/interpretation
     uint32_t diagnostics_generation = 0;
+    uint32_t pel_source_fp          = 0; // independent electrical energy source identity
     int64_t  end_unix_s             = -1;
     CheckupBucket checkup;
-    DhwLossBucket dhw;
-    uint32_t      pel_source_fp = 0; // independent electrical energy source identity
     EnergyBucket  energy;
 };
-static_assert(sizeof(CheckupJournalPayload) == 192,
-              "CheckupJournalPayload must remain 192 bytes with zero padding");
-static_assert(offsetof(CheckupJournalPayload, pel_source_fp) == 124,
-              "pel_source_fp must occupy the 4-byte slot directly after dhw");
-static_assert(offsetof(CheckupJournalPayload, energy) == 128,
-              "energy must follow pel_source_fp cleanly");
+static_assert(sizeof(CheckupJournalPayload) == 168,
+              "CheckupJournalPayload must remain 168 bytes with zero padding");
+static_assert(offsetof(CheckupJournalPayload, pel_source_fp) == 12,
+              "pel_source_fp must pack directly after diagnostics_generation");
+static_assert(offsetof(CheckupJournalPayload, end_unix_s) == 16,
+              "end_unix_s must stay 8-byte aligned without padding");
+static_assert(offsetof(CheckupJournalPayload, energy) == 104, "energy must follow checkup cleanly");
 static_assert(sizeof(CheckupJournalPayload) <= HISTORY_JOURNAL_PAYLOAD_BYTES,
               "CheckupJournalPayload must fit in one 192-byte history journal slot");
 
@@ -446,18 +395,19 @@ inline constexpr size_t CHECKUP_JOURNAL_WORDS =
     (sizeof(CheckupJournalPayload) + CHECKUP_JOURNAL_WORD_BYTES - 1) / CHECKUP_JOURNAL_WORD_BYTES;
 inline constexpr size_t CHECKUP_JOURNAL_PAYLOAD_BYTES =
     CHECKUP_JOURNAL_WORDS * CHECKUP_JOURNAL_WORD_BYTES;
-static_assert(CHECKUP_JOURNAL_WORDS == 96, "CheckupJournalPayload must occupy 96 uint16 words");
+static_assert(CHECKUP_JOURNAL_WORDS == 84, "CheckupJournalPayload must occupy 84 uint16 words");
 
 // The common journal version cannot name a change inside this source: its first three source ids
 // must remain compatible with already-written trend records.  Fold the diagnostic wire shape into
 // this source's identity instead, beside every threshold/locator already covered above.
 // The two original layouts shared one fingerprint. Layout 2 cannot supply independently
-// witnessed mode totals. Completed RAM hours retire at boot, and the DHW handoff stays compatible.
+// witnessed mode totals. Completed RAM hours retire at boot, and the handoff stays compatible.
 // Layout 4 requires 60 s confirmation before low/critical water pressure enters min_bar.
 // Layout 5 embeds pel_source_fp and EnergyBucket (WORKING_FIGURE_METHOD_VERSION).
 // Layout 6 packs the 5-bit per-counter retry increase mask into CheckupBucket.
 // Layout 7 extends EnergyBucket to 64 B (WORKING_FIGURE_METHOD_VERSION = 2).
-inline constexpr uint32_t CHECKUP_JOURNAL_LAYOUT_VERSION = 7;
+// Layout 8 retires dhw_source_fp and DhwLossBucket from CheckupJournalPayload (168 B).
+inline constexpr uint32_t CHECKUP_JOURNAL_LAYOUT_VERSION = 8;
 
 inline uint32_t checkup_journal_fingerprint() {
     uint32_t crc = CONFIG_CRC32_INIT;
@@ -471,15 +421,12 @@ inline uint32_t checkup_journal_fingerprint() {
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupBucket, cycling_outdoor)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, model_fp)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, source_fp)));
-    crc =
-        checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, dhw_source_fp)));
     crc = checkup_fp_u32(
         crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, diagnostics_generation)));
-    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, end_unix_s)));
-    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, checkup)));
-    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, dhw)));
     crc =
         checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, pel_source_fp)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, end_unix_s)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, checkup)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(CheckupJournalPayload, energy)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, dhw_heat_ws)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, dhw_elec_ws)));
@@ -513,7 +460,7 @@ inline constexpr int64_t checkup_journal_bucket(int64_t end_unix_s) {
 // Keep a whole completed interval only while its beginning remains inside the rolling day.
 // This matches 23 completed slots plus one open slot, including when the producer stops.
 // Future records are refused rather than slid to now. Derived results belong to the bucket
-// where they are recorded; their contributing samples can precede that bucket (e.g. DHW cooling).
+// where they are recorded.
 constexpr uint32_t    CHECKUP_RECORD_MAX_AGE_S = CHECKUP_WINDOW_S - CHECKUP_DT_S;
 inline constexpr bool checkup_journal_in_window(int64_t end_unix_s, int64_t now_unix_s) {
     return end_unix_s >= 0 && now_unix_s >= 0 && end_unix_s <= now_unix_s &&
@@ -680,15 +627,6 @@ inline bool checkup_journal_revision_emit(CheckupJournalRevision& r, int64_t tar
     return true;
 }
 
-// A DHW-only reset at monotonic hour `restart_bucket` emptied the DHW bucket of every hour
-// completed before it. The record for the completed hour `age` hours older than the newest one (the
-// pending hour is `current`) must then not carry the current circulation source's identity.
-inline constexpr bool checkup_journal_dhw_withheld(bool restart_armed, uint32_t restart_bucket,
-                                                   uint32_t current, size_t age) {
-    return restart_armed && static_cast<int64_t>(current) - 1 - static_cast<int64_t>(age) <
-                                static_cast<int64_t>(restart_bucket);
-}
-
 inline constexpr bool checkup_journal_energy_withheld(bool restart_armed, uint32_t restart_bucket,
                                                       uint32_t current, size_t age) {
     return restart_armed && static_cast<int64_t>(current) - 1 - static_cast<int64_t>(age) <
@@ -748,81 +686,6 @@ inline bool checkup_journal_index_retained(const CheckupJournalIndex& ix, size_t
            CHECKUP_JOURNAL_REVISION_SPAN;
 }
 
-// ── Intentional-reboot DHW handoff ──────────────────────────────────────────────────────────────
-// Separate from the completed-ring seal on purpose.  The normal seal must remain valid through an
-// unexpected panic while the open buckets change. The best-effort intentional-restart checkpoint
-// is consumed once at startup; applying its compatible filter waits for current-source
-// confirmation.
-inline constexpr uint32_t CHECKUP_DHW_HANDOFF_MAGIC   = 0x57484443u; // "CDHW" little-endian
-inline constexpr uint16_t CHECKUP_DHW_HANDOFF_VERSION = 3;
-
-struct DhwLossHandoffPayload {
-    uint32_t      source_fp     = 0; // bound independently from profile and consent
-    uint32_t      dhw_source_fp = 0; // bound to the circulation configuration across the restart
-    DhwLossCarry  candidate;
-    DhwLossBucket pending; // reserved layout field; undated completed counters retire on restart
-};
-
-inline uint32_t checkup_dhw_handoff_layout_fingerprint() {
-    uint32_t crc = CONFIG_CRC32_INIT;
-    crc          = checkup_fp_u32(crc, checkup_layout_fingerprint());
-    crc          = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(DhwLossCarry)));
-    crc          = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(DhwLossBucket)));
-    crc          = checkup_fp_u32(crc, DHW_LOSS_REBOOT_BLIND_S);
-    crc          = checkup_fp_u32(crc, DHW_LOSS_CARRY_SEGMENT);
-    crc          = checkup_fp_u32(crc, DHW_LOSS_CARRY_DRAW);
-    crc          = checkup_fp_u32(crc, DHW_LOSS_CARRY_DRAW_LIKE);
-    crc          = checkup_fp_u32(crc, DHW_LOSS_CARRY_PUMP_ON);
-    return config_crc32_final(crc);
-}
-
-// Field-wise rather than over raw structs: padding bytes are not evidence and must not decide
-// whether a valid handoff survives a compiler update.
-inline uint32_t checkup_dhw_handoff_crc(uint32_t model_fp, const DhwLossHandoffPayload& p) {
-    uint32_t crc          = CONFIG_CRC32_INIT;
-    crc                   = checkup_fp_u32(crc, model_fp);
-    crc                   = checkup_fp_u32(crc, p.source_fp);
-    crc                   = checkup_fp_u32(crc, p.dhw_source_fp);
-    const DhwLossCarry& c = p.candidate;
-    crc                   = checkup_fp_u32(crc, c.segment_elapsed_s);
-    crc                   = checkup_fp_u32(crc, c.draw_anchor_age_s);
-    crc                   = checkup_fp_u32(crc, c.segment_circulation_known_s);
-    crc                   = checkup_fp_u32(crc, c.segment_circulation_on_s);
-    crc                   = checkup_fp_u32(crc, c.settle_remaining_s);
-    crc                   = checkup_fp_u32(crc, c.charge_run_s);
-    crc                   = checkup_fp_u32(crc, c.segment_blind_s);
-    crc                   = checkup_fp_u32(crc, c.blind_run_s);
-    crc                   = checkup_fp_u32(crc, static_cast<uint16_t>(c.segment_start_tenths));
-    crc                   = checkup_fp_u32(crc, static_cast<uint16_t>(c.draw_anchor_tenths));
-    crc                   = checkup_fp_u32(crc, c.flags);
-
-    const DhwLossBucket& b = p.pending;
-    crc                    = checkup_fp_u32(crc, b.observed_s);
-    crc                    = checkup_fp_u32(crc, b.circulation_known_s);
-    crc                    = checkup_fp_u32(crc, b.circulation_on_s);
-    crc                    = checkup_fp_u32(crc, static_cast<uint16_t>(b.max_loss_tenths_k_h));
-    crc                    = checkup_fp_u32(crc, b.windows);
-    crc                    = checkup_fp_u32(crc, b.high_windows);
-    crc                    = checkup_fp_u32(crc, b.high_with_pump);
-    crc                    = checkup_fp_u32(crc, b.high_pump_off);
-    crc                    = checkup_fp_u32(crc, b.draw_windows);
-    crc                    = checkup_fp_u32(crc, b.pump_windows);
-    crc                    = checkup_fp_u32(crc, b.quiet_high_windows);
-    crc                    = checkup_fp_u32(crc, b.best_aborted_s);
-    crc                    = checkup_fp_u32(crc, b.aborts);
-    crc                    = checkup_fp_u32(crc, b.abort_reasons);
-    return config_crc32_final(crc);
-}
-
-inline bool checkup_dhw_handoff_valid(uint32_t magic, uint16_t version, uint32_t layout_fp,
-                                      uint32_t model_fp, uint32_t expected_model_fp,
-                                      uint32_t stored_crc, const DhwLossHandoffPayload& payload) {
-    return magic == CHECKUP_DHW_HANDOFF_MAGIC && version == CHECKUP_DHW_HANDOFF_VERSION &&
-           layout_fp == checkup_dhw_handoff_layout_fingerprint() && model_fp != 0 &&
-           model_fp == expected_model_fp &&
-           stored_crc == checkup_dhw_handoff_crc(model_fp, payload);
-}
-
 // Integrity and restoration are separate: a warm image never establishes completed-hour ages.
 inline constexpr CheckupRestore checkup_restore_route(CheckupRestore integrity) {
     return integrity == CheckupRestore::Accept || integrity == CheckupRestore::NotCommitted
@@ -843,16 +706,8 @@ inline bool checkup_journal_identity_matches(const CheckupJournalPayload& p, uin
            p.diagnostics_generation == generation;
 }
 
-// A changed circulation witness must not throw away unrelated X10A-backed checks. The caller can
-// admit the dated record above and substitute an empty DHW bucket when this independent scope
-// fails.
-inline bool checkup_journal_dhw_identity_matches(const CheckupJournalPayload& p,
-                                                 uint32_t                     dhw_source_fp) {
-    return dhw_source_fp != 0 && p.dhw_source_fp == dhw_source_fp;
-}
-
 // A changed electrical meter/CT/INV identity retires only the energy buckets while preserving
-// unrelated checkup and DHW observations.
+// unrelated checkup observations.
 inline bool checkup_journal_pel_identity_matches(const CheckupJournalPayload& p,
                                                  uint32_t                     pel_source_fp) {
     return pel_source_fp != 0 && p.pel_source_fp == pel_source_fp;
@@ -992,16 +847,15 @@ struct CheckupJournalSlotTimes {
     uint32_t restored_end_unix_s[CHECKUP_COMPLETED_BUCKETS] = {};
 };
 
-// Rebuild all three completed-hour rings over [earliest, latest] IN PLACE. Selected live hours
+// Rebuild both completed-hour rings over [earliest, latest] IN PLACE. Selected live hours
 // already hold their buckets, so the window is first laid out where each of them keeps its slot and
 // only the other slots receive a stored hour or a gap; clearing the ring first would need every
 // live hour copied beforehand. Every slot gets its restore deadline and any restored wall-clock
 // end. The arrays are then rotated together so the window's oldest hour sits in slot 0 and `head`
-// follows its newest: the layout of a cleared ring refilled in order, which checkup_aggregate,
-// dhw_loss_aggregate and working_figure_evaluate assume while a ring is not full. A reversed or
-// wider-than-ring window leaves the rings empty and every deadline zero. A circulation or
-// electrical-source reconfiguration retires only its own bucket; `dhw_retired` (return value) and
-// `energy_retired` tell the caller to restart those independent scopes.
+// follows its newest: the layout of a cleared ring refilled in order, which checkup_aggregate and
+// working_figure_evaluate assume while a ring is not full. A reversed or wider-than-ring window
+// leaves the rings empty and every deadline zero. An electrical-source reconfiguration retires only
+// its own bucket; `energy_retired` tells the caller to restart that independent scope.
 inline constexpr uint16_t CHECKUP_SEL_EMPTY = 0xFFFFu;
 inline constexpr uint16_t CHECKUP_SEL_LIVE  = 0xFFFEu;
 
@@ -1053,22 +907,19 @@ inline constexpr bool CHECKUP_REBUILD_NOEXCEPT = true;
 #endif
 
 [[gnu::noinline]] inline void
-checkup_reset_gap_slot(CheckupBucket& c, DhwLossBucket& d,
-                       EnergyBucket& e) noexcept(CHECKUP_REBUILD_NOEXCEPT) {
+checkup_reset_gap_slot(CheckupBucket& c, EnergyBucket& e) noexcept(CHECKUP_REBUILD_NOEXCEPT) {
     c = CheckupBucket{};
-    d = DhwLossBucket{};
     e = EnergyBucket{};
 }
 
 #if defined(__GNUC__) && !defined(__clang__) && defined(__XTENSA__)
 [[gnu::optimize("no-tree-loop-im")]]
 #endif
-inline bool checkup_journal_rebuild(
-    CheckupRing& ring, DhwLossRing& dhw, CheckupJournalSlotTimes& times,
-    const CheckupJournalLiveSpan& live, const CheckupJournalRecord* stored, size_t stored_count,
-    int64_t earliest, int64_t latest, int64_t now_unix_s, int64_t now_us, bool confirmed,
-    uint32_t model_fp, uint32_t source_fp, uint32_t generation, bool reset_requested,
-    uint32_t dhw_source_fp, bool dhw_reset_requested, EnergyRing& energy, uint32_t pel_source_fp,
+inline void checkup_journal_rebuild(
+    CheckupRing& ring, CheckupJournalSlotTimes& times, const CheckupJournalLiveSpan& live,
+    const CheckupJournalRecord* stored, size_t stored_count, int64_t earliest, int64_t latest,
+    int64_t now_unix_s, int64_t now_us, bool confirmed, uint32_t model_fp, uint32_t source_fp,
+    uint32_t generation, bool reset_requested, EnergyRing& energy, uint32_t pel_source_fp,
     bool energy_reset_requested, bool& energy_retired) noexcept(CHECKUP_REBUILD_NOEXCEPT) {
     constexpr size_t   kSlots              = CHECKUP_COMPLETED_BUCKETS;
     constexpr uint16_t kSelEmpty           = CHECKUP_SEL_EMPTY;
@@ -1086,7 +937,6 @@ inline bool checkup_journal_rebuild(
                                         confirmed,  reset_requested};
         start = checkup_journal_plan(sel, n, ctx);
     }
-    bool dhw_retired = false;
     energy_retired   = false;
     for (size_t j = 0; j < kSlots; ++j) {
         const size_t p         = (start + j) % kSlots;
@@ -1098,12 +948,7 @@ inline bool checkup_journal_rebuild(
             else
                 c.stored = &stored[sel[j]];
         }
-        if (c.live !=
-            SIZE_MAX) { // already in slot p, under the current circulation/energy identity
-            if (dhw_reset_requested || !dhw_source_fp) {
-                dhw.buf[p]  = DhwLossBucket{};
-                dhw_retired = true;
-            }
+        if (c.live != SIZE_MAX) { // already in slot p, under the current energy identity
             if (energy_reset_requested || !pel_source_fp) {
                 energy.buf[p]  = EnergyBucket{};
                 energy_retired = true;
@@ -1111,15 +956,11 @@ inline bool checkup_journal_rebuild(
             // Keep the boot-local deadline or its gap/expired marker. The wall label used to
             // select this slot may have clamped its end into a different hour.
         } else if (c.stored) {
-            const bool keep_dhw = !dhw_reset_requested && checkup_journal_dhw_identity_matches(
-                                                              c.stored->payload, dhw_source_fp);
             const bool keep_energy =
                 !energy_reset_requested &&
                 checkup_journal_pel_identity_matches(c.stored->payload, pel_source_fp);
             ring.buf[p]    = c.stored->payload.checkup;
-            dhw.buf[p]     = keep_dhw ? c.stored->payload.dhw : DhwLossBucket{};
             energy.buf[p]  = keep_energy ? c.stored->payload.energy : EnergyBucket{};
-            dhw_retired    = dhw_retired || !keep_dhw;
             energy_retired = energy_retired || !keep_energy;
             expiry_us[p] =
                 checkup_restore_expiry_us(c.stored->payload.end_unix_s, now_unix_s, now_us);
@@ -1127,17 +968,15 @@ inline bool checkup_journal_rebuild(
             restored_end_unix_s[p] =
                 end > 0 && end < UINT32_MAX ? static_cast<uint32_t>(end) : UINT32_MAX;
         } else {
-            checkup_reset_gap_slot(ring.buf[p], dhw.buf[p], energy.buf[p]);
+            checkup_reset_gap_slot(ring.buf[p], energy.buf[p]);
             expiry_us[p] = 0;
         }
     }
     std::rotate(ring.buf, ring.buf + start, ring.buf + kSlots);
-    std::rotate(dhw.buf, dhw.buf + start, dhw.buf + kSlots);
     std::rotate(energy.buf, energy.buf + start, energy.buf + kSlots);
     std::rotate(expiry_us, expiry_us + start, expiry_us + kSlots);
     std::rotate(restored_end_unix_s, restored_end_unix_s + start, restored_end_unix_s + kSlots);
-    ring.count = dhw.count = energy.count = static_cast<uint8_t>(n);
-    ring.head = dhw.head = energy.head = static_cast<uint8_t>(n % kSlots);
-    return dhw_retired;
+    ring.count = energy.count = static_cast<uint8_t>(n);
+    ring.head = energy.head = static_cast<uint8_t>(n % kSlots);
 }
 } // namespace daik::logic

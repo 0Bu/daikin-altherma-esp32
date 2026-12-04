@@ -751,11 +751,11 @@ def validate_status_numeric_calls(disassembly: str, budgets: dict[str, Any]) -> 
     serializer = re.compile(budgets["symbols"]["status_serializer"]["pattern"])
     direct = re.compile(r"^\s*[0-9a-f]+:\s+[0-9a-f]+\s+call8\s+[0-9a-f]+\s+<"
                         + re.escape(STATUS_HEALTH_NUMBER_SYMBOL) + r">\s*$")
-    # All 37 source invocations remain distinct direct calls.
-    if (len(references) != 37
+    # All 28 source invocations remain distinct direct calls.
+    if (len(references) != 28
             or any(not serializer.search(caller) or not direct.match(line)
                    for caller, line in references)):
-        raise BudgetError("diagnosis numeric calls: 37 direct serializer calls require review")
+        raise BudgetError("diagnosis numeric calls: 28 direct serializer calls require review")
 
 
 @lru_cache(maxsize=4)
@@ -828,7 +828,6 @@ def parse_frames(disassembly: str, budgets: dict[str, Any] | None = None) -> dic
             if any(re.match(pattern, current) for pattern in INLINED_DISCOVERY_HELPERS):
                 raise BudgetError(f"symbol {current}: newly outlined discovery continuation needs budget review")
             if "{lambda" not in current and current.startswith((
-                    "daik::logic::dhw_loss_aggregate(", "_ZN4daik5logic18dhw_loss_aggregate",
                     "daik::logic::checkup_apply_freshness(", "_ZN4daik5logic23checkup_apply_freshness")):
                 raise BudgetError(f"symbol {current}: newly outlined diagnosis continuation needs budget review")
             if re.match(r"^parse_(?:array|object)(?:[.$]|$)", current):
@@ -918,10 +917,6 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
         "checkup_expire_fingerprint": expire_fingerprint,
         "checkup_aggregate": ["cycling_aggregate", "cycling_fold"],
         "checkup_evaluate": ["checkup_evaluate", "checkup_summarize", "checkup_evidence_name"],
-        "checkup_dhw_progress": ["checkup_dhw_progress", "checkup_dhw_age"],
-        # These two wrappers are inlined into the report. Only their outlined descendants add
-        # stack below that frame.
-        "checkup_dhw_fold": ["checkup_dhw_fold"],
         "checkup_freshness": ["checkup_summarize", "checkup_evidence_name"],
         "cycling_hours": ["checkup_cycling_hours_locked", "room_time_now"],
         "cycling_hours_builder": ["checkup_cycling_hours_locked", "checkup_cycling_hours_build"],
@@ -933,16 +928,6 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
         "defrost_start_generation": ["defrost_start_copy", "defrost_poll_generation"],
         "checkup_fault_flags": ["fault_saved_flags", "fault_saved_window_flags"],
         "checkup_fault_flags_clock": ["fault_saved_flags", "room_time_now"],
-        # Optional DHW output is caller-owned heap storage. The clock and monotonic reads
-        # retain the projected-wall helper and its bracket. Clock-step invalidation retains
-        # only the projected-wall helper because the bracket has already returned.
-        "dhw_trace_expire": ["dhw_trace_copy", "dhw_trace_expire"],
-        "dhw_trace_clock": ["dhw_trace_copy", "dhw_trace_wall_locked", "dhw_trace_wall",
-                            "room_time_now"],
-        "dhw_trace_monotonic": ["dhw_trace_copy", "dhw_trace_wall_locked", "dhw_trace_wall",
-                                "dhw_trace_monotonic"],
-        "dhw_trace_wall_step": ["dhw_trace_copy", "dhw_trace_wall_locked", "dhw_trace_barrier"],
-        "dhw_trace_guard": ["dhw_trace_copy", "stop_atomic_bool_load"],
     }
     report_paths = {
         f"httpd_{transport}_{name}": [*prefix, *report, *tail]
@@ -1208,7 +1193,7 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
         raise BudgetError("diagnosis status source: reviewed decimal formatter call sites changed")
     formats = re.findall(r'\bappend_status_fmt_double\s*\(\s*j\s*,\s*"(?:[^"\\]|\\.)*"\s*,\s*"([^"]+)"',
                          status)
-    if (formats != ["%.2f", "%.2f", "%.2f", "%.6g"]
+    if (formats != ["%.2f", "%.2f", "%.2f"]
             or len(re.findall(r"\bappend_status_fmt_double\s*\(", status)) != len(formats) + 2):
         raise BudgetError("diagnosis status source: reviewed decimal formatter call sites changed")
     if (len(re.findall(r"\bcheckup_report\s*\(", status)) != 1
@@ -1219,16 +1204,10 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
                              r"heap_caps_malloc\(sizeof\(Trace\), MALLOC_CAP_8BIT\)\s*: nullptr;\s*"
                              r"std::unique_ptr<Trace, decltype\(&std::free\)> trace\(\s*"
                              r"trace_storage \? new \(trace_storage\) Trace : nullptr, std::free\);\s*"
-                             r"using DhwTrace\s*=\s*logic::DhwLossTimeline;\s*"
-                             r"void\* dhw_storage\s*=\s*trace_admitted\s*\?\s*"
-                             r"heap_caps_malloc\(sizeof\(DhwTrace\), MALLOC_CAP_8BIT\)\s*: nullptr;\s*"
-                             r"std::unique_ptr<DhwTrace, decltype\(&std::free\)> dhw_trace\(\s*"
-                             r"dhw_storage \? new \(dhw_storage\) DhwTrace : nullptr, std::free\);\s*"
                              r"logic::CheckupRestore\s+persist;\s*"
                              r"logic::DefrostStartReport\s+defrost_start;\s*"
                              r"const logic::CheckupReport hr\s*=\s*"
-                             r"checkup_report\(&hrs, trace\.get\(\), &persist, diag_effective,\s*"
-                             r"&defrost_start, dhw_trace\.get\(\)\);",
+                             r"checkup_report\(&hrs, trace\.get\(\), &persist, diag_effective, &defrost_start\);",
                              status)
             or re.search(r"\bcheckup_cycling_hours(?:_locked)?\s*\(", status)
             or len(re.findall(r"\bappend_status_json\(out, redact\)", status)) != 1
@@ -1282,34 +1261,26 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
             or re.search(r"\bexpire_restored_locked\s*\(", hours_body)):
         raise BudgetError("diagnosis status source: nested snapshot and separate expiry path changed")
     checkup_logic = stack_source_code(sources["main/logic/checkup.hpp"])
-    # The body scanner expects a brace-free signature. Ignore only this default argument.
-    evaluate_source = re.sub(r"(const DhwLossWindow& dhw)\s*=\s*\{\s*\}", r"\1", checkup_logic)
     aggregate_body = stack_function_body(checkup_logic, "checkup_aggregate")
-    dhw_aggregate_body = stack_function_body(checkup_logic, "dhw_loss_aggregate")
-    evaluate_body = stack_function_body(evaluate_source, "checkup_evaluate")
+    evaluate_body = stack_function_body(checkup_logic, "checkup_evaluate")
     freshness_body = stack_function_body(checkup_logic, "checkup_apply_freshness")
     summarize_body = stack_function_body(checkup_logic, "checkup_summarize")
-    progress_body = stack_function_body(checkup_logic, "dhw_loss_progress")
     for caller, callee in (
         (report_body, "cycling_snapshot_locked"),
         (report_body, "logic::checkup_aggregate"),
-        (report_body, "logic::dhw_loss_aggregate"),
         (report_body, "logic::checkup_evaluate"),
-        (report_body, "logic::dhw_loss_progress"),
         (report_body, "logic::checkup_apply_freshness"),
         (hours_body, "logic::checkup_cycling_hours"),
         (evaluate_body, "checkup_summarize"),
         (freshness_body, "checkup_summarize"),
         (summarize_body, "checkup_result_evidence_name"),
-        (progress_body, "dhw_loss_age_s"),
     ):
         if len(re.findall(r"\b" + re.escape(callee) + r"\s*\(", caller)) != 1:
             raise BudgetError(f"diagnosis status source: {callee} stack path changed")
-    for caller, bucket in ((aggregate_body, "CheckupBucket"), (dhw_aggregate_body, "DhwLossBucket")):
-        if (not re.search(r"auto fold = \[&w\]\(const " + bucket + r"& b\)", caller)
-                or len(re.findall(r"\bfold\s*\(", caller)) != 2):
-            raise BudgetError(f"diagnosis status source: {bucket} aggregate fold stack path changed")
-    if (len(re.findall(r"\bnum\s*\(", status)) != 37
+    if (not re.search(r"auto fold = \[&w\]\(const CheckupBucket& b\)", aggregate_body)
+            or len(re.findall(r"\bfold\s*\(", aggregate_body)) != 2):
+        raise BudgetError("diagnosis status source: CheckupBucket aggregate fold stack path changed")
+    if (len(re.findall(r"\bnum\s*\(", status)) != 28
             or not re.search(r"auto num = \[&j\]\(const char\* name, int v\) "
                              r"__attribute__\(\(noinline\)\)\s*\{", status)
             or not re.search(r"if \(v < 0\)\s*\{[^{}]*return;\s*\}\s*"
@@ -1546,7 +1517,8 @@ def validate_fault_flash_paths(budgets: dict[str, Any], sources: dict[str, str])
         if len(re.findall(r"\b" + callee + r"\s*\(", stack_function_body(source, caller))) != 1:
             raise BudgetError(f"fault journal source: {caller}/{callee} changed")
     reboot = stack_function_body(checkup, "checkup_reboot_save")
-    if not re.search(r"if\s*\(slot->fault_forgotten\.load\(std::memory_order_acquire\)\)[\s\S]*?"
+    if not re.search(r"if\s*\(!s_diagnostics_enabled\.load\(std::memory_order_acquire\)\s*\|\|\s*"
+                     r"slot->fault_forgotten\.load\(std::memory_order_acquire\)\)[\s\S]*?"
                      r"else\s*\{\s*fault_save_handoff_locked\(\*slot,\s*stop_now\);\s*\}", reboot):
         raise BudgetError("fault journal source: checkup_reboot_save factory-reset handoff suppression changed")
 
@@ -1940,15 +1912,11 @@ def validate_json_recursion(budgets: dict[str, Any], json_source: str,
         r"JSON_MAX_DEPTH\s*\);\s*\}")
     if not re.search(adapter, adapter_source):
         raise BudgetError("bounded cJSON adapter must bind JSON_MAX_DEPTH as its fourth argument")
-    for owner in ("hp", "mqtt", "board", "env3", "diagnostics", "circulation", "gas_comparison"):
+    for owner in ("hp", "mqtt", "board", "env3", "diagnostics", "gas_comparison"):
         name = f"httpd_config_{owner}"
         rule = budgets["paths"].get(name)
         if rule is None or rule["multipliers"] != {"cjson_parse_value": 17, "cjson_delete": 17}:
             raise BudgetError(f"path {name}: cJSON parse and simultaneous cleanup need depth + root")
-    for name in ("mqtt_circulation_parse", "mqtt_circulation_probe_parse"):
-        rule = budgets["paths"].get(name)
-        if rule is None or rule["multipliers"] != {"cjson_parse_value": 17, "cjson_delete": 17}:
-            raise BudgetError(f"path {name}: bounded shared cJSON recursion and cleanup need depth + root")
     rule = budgets["paths"].get("httpd_mcp_parse")
     if rule is None or rule["multipliers"] != {"mcp_json_value": 18}:
         raise BudgetError("path httpd_mcp_parse: MCP needs depth + root + early-reject frame")
@@ -2172,8 +2140,6 @@ def reviewed_mqtt_discovery_paths() -> dict[str, tuple[str, list[str], dict[str,
     callback("identifier_end", identifiers + ["mqtt_owner_end", "mqtt_owner_skip_ws"])
     callback("availability_topic", parser + ["mqtt_owner_availability_entry", "mqtt_owner_owned_topic",
                                                "mqtt_owner_topic_equals", "mqtt_owner_string_byte"])
-    callback("input_filter", event + ["mqtt_input_capture", "mqtt_input_filter", "mqtt_input_match",
-                                        "mqtt_owner_view_equal", "mqtt_input_lock", "mqtt_input_unlock"])
     paths["mqtt_discovery_owner_subscribe_tls"] = (
         "mqtt", ["mqtt_task", "mqtt_owner_service"], {}, SDK_TLS_LIMIT, 6144)
     paths["mqtt_discovery_owner_subscribe_callback"] = (
@@ -2198,10 +2164,7 @@ def validate_mqtt_discovery_paths(budgets: dict[str, Any], mqtt_source: str,
             raise BudgetError(f"MQTT discovery path {name}: caller/owner/recursion/envelope changed")
     mqtt = stack_source_code(mqtt_source)
     for parent, child in (("on_mqtt", "capture_discovery_owner_frame"),
-                          ("on_mqtt", "capture_circulation_frame"),
                           ("capture_discovery_owner_frame", "mqtt_discovery_payload_owned"),
-                          ("capture_circulation_frame", "discovery_topic_is_current_input"),
-                          ("capture_circulation_frame", "mqtt_discovery_namespace_topic"),
                           ("mqtt_task", "service_discovery_owner_guard"),
                           ("service_discovery_owner_guard", "esp_mqtt_client_subscribe")):
         if len(re.findall(r"\b" + child + r"\s*\(", stack_function_body(mqtt, parent))) != 1:
@@ -2209,8 +2172,8 @@ def validate_mqtt_discovery_paths(budgets: dict[str, Any], mqtt_source: str,
     callback = stack_function_body(mqtt, "on_mqtt")
     data = re.split(r"\bcase\s+MQTT_EVENT_DATA\s*:", callback)
     if (len(data) != 2 or "capture_discovery_owner_frame" in data[0]
-            or not re.search(r"capture_discovery_owner_frame\(e\);\s*capture_circulation_frame\(e\);", data[1])):
-        raise BudgetError("MQTT discovery source: parser/input callbacks must remain DATA-only siblings")
+            or not re.search(r"capture_discovery_owner_frame\(e\);", data[1])):
+        raise BudgetError("MQTT discovery source: parser callbacks must remain DATA-only siblings")
     if len(re.findall(r"esp_mqtt_client_register_event\([^;]+\bon_mqtt\s*,\s*nullptr\)", mqtt)) != 1:
         raise BudgetError("MQTT discovery source: SDK event registration changed")
     source = stack_source_code(owner_source)
@@ -2228,13 +2191,13 @@ def validate_mqtt_discovery_paths(budgets: dict[str, Any], mqtt_source: str,
 
 CONFIG_DOCUMENT_OWNERS = frozenset({
     "config_hp", "config_mqtt", "config_board", "config_env3",
-    "config_diagnostics", "config_circulation", "config_gas_comparison",
-    "circulation_parser", "hp_query_probe",
+    "config_diagnostics", "config_gas_comparison",
+    "hp_query_probe",
     "config_wifi", "config_syslog", "config_ntp",
 })
 CONFIG_DOCUMENT_PATHS = frozenset({
     "httpd_config_hp", "httpd_config_mqtt", "httpd_config_board", "httpd_config_env3",
-    "httpd_config_diagnostics", "httpd_config_circulation", "httpd_config_gas_comparison",
+    "httpd_config_diagnostics", "httpd_config_gas_comparison",
     "httpd_hp_query_probe", "httpd_config_save", "httpd_config_save_link", "httpd_config_board_save",
     "httpd_mqtt_tls",
     "httpd_i2c_read", "httpd_i2c_write", "httpd_i2c_receive",
@@ -2265,7 +2228,7 @@ STAGED_STACK_LIMITS = {"config_document": 48, "http_values_snapshot": 208,
                        "mqtt_modbus_count": 80, "mqtt_modbus_emit": 48}
 CONFIG_DOCUMENT_CALLS = {
     "set_wifi": 512, "set_mqtt": 512,
-    "parse_circulation_request": 1280, "set_diagnostics": 128, "set_gas_comparison": 512,
+    "set_diagnostics": 128, "set_gas_comparison": 512,
     "set_hp": 2048, "set_syslog": 512, "set_ntp": 256, "set_board": 512,
     "set_env3": 256, "set_ota": 128, "set_lang": 128, "hp_query_probe": 192,
 }
@@ -2577,11 +2540,9 @@ def validate_source_contract(budgets: dict[str, Any]) -> None:
     if budgets["symbols"].get("json_integer_to_chars") != {
             "pattern": "^" + re.escape(INTEGER_TO_CHARS_SYMBOL) + "$", "max_bytes": 48}:
         raise BudgetError("integer formatter path: exact ENTRY48 charconv wrapper rule changed")
-    mqtt_depth = r"json_payload_depth_ok\(std::string_view\(frame\.payload,\s*frame\.payload_len\)\)"
     mqtt_source = sources["main/mqtt_ha.cpp"]
-    if (len(re.findall(mqtt_depth, mqtt_source)) != 1
-            or len(re.findall(r"\bjson_payload_depth_ok\s*\(", mqtt_source)) != 1
-            or len(re.findall(r"\bcJSON_ParseWithLengthOpts\s*\(", mqtt_source)) != 1):
+    if (re.search(r"\bjson_payload_depth_ok\s*\(", mqtt_source)
+            or re.search(r"\bcJSON_Parse(?:WithLength(?:Opts)?)?\s*\(", mqtt_source)):
         raise BudgetError("MQTT cJSON source depth checks require review")
 
 
@@ -3621,10 +3582,6 @@ def self_test() -> None:
   18: 004136          entry a1, 1536
 00000385 <daik::set_gas_comparison(httpd_req*)>:
  385: 004136          entry a1, 1280
-00000019 <daik::set_circulation(httpd_req*)>:
-  19: 004136          entry a1, 976
-0000001a <daik::parse_circulation_request(httpd_req*, daik::CirculationRequest&)>:
-  1a: 004136          entry a1, 1408
 0000001b <daik::hp_query_probe(httpd_req*)>:
   1b: 004136          entry a1, 2720
 0000001c <daik::mcp_parse(char const*, int)>:
@@ -3663,7 +3620,7 @@ def self_test() -> None:
         'mulShiftAll64': 64,
         '__umul128': 32,
         'daik::rfc3339_utc[abi:cxx11](long long, long)': 128,
-        'void daik::append_status_rfc3339<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, long long)': 144,
+        '_ZN4daikL21append_status_rfc3339INS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbx$constprop$0': 160,
         'void daik::append_status_fmt_double<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, char const*, bool, double)': 112,
         'void daik::append_status_g6<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, double)': 32,
         'void daik::append_status_gas_comparison_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::Config const&)': 64,
@@ -3803,7 +3760,6 @@ def self_test() -> None:
         'daik::resolve_rwt_locator(daik::logic::ProfileView const&)': 64,
         'daik::checkup_modbus_confirm_source(daik::ModbusProfile, unsigned long)': 48,
         'unsigned long daik::logic::checkup_modbus_model_fingerprint<daik::def::HomeHubReg>(daik::ModbusProfile, daik::def::HomeHubReg const*, int)': 96,
-        'daik::logic::dhw_loss_adopt(daik::logic::DhwLossState&, daik::logic::DhwLossCarry const&, long long)': 128,
         'daik::checkup_record_modbus(daik::CachedValue const*, unsigned int, daik::ModbusProfile, unsigned long, unsigned long, bool, daik::ModbusProfileBasis, long long, unsigned long)': 192,
         'daik::record_modbus_heating_locked(daik::ModbusCheckupReadings const&, unsigned long, bool, unsigned long, long long)': 48,
         'daik::modbus_heating_wall_us()': 48,
@@ -3825,16 +3781,11 @@ def self_test() -> None:
         'daik::hydronic_observation_report()': 64,
         'daik::(anonymous namespace)::hydronic_store::wall_now()': 48,
         'daik::logic::checkup_modbus_coverage(daik::ModbusProfile, daik::ModbusProfileBasis)': 64,
-        'daik::(anonymous namespace)::commit_and_fold_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupSample const&, long long, unsigned long, bool)': 48,
+        'daik::(anonymous namespace)::commit_and_fold_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupSample const&, long long, unsigned long)': 48,
         'daik::(anonymous namespace)::fold_checkup_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupSample const&, long long)': 48,
         'daik::logic::checkup_step(daik::logic::CheckupState&, daik::logic::CheckupBucket&, daik::logic::CheckupSample const&, long long, daik::logic::CheckupRing*, daik::logic::CheckupCyclingTrace*, daik::logic::OutdoorSource)': 112,
-        'daik::logic::dhw_loss_step(daik::logic::DhwLossState&, daik::logic::DhwLossBucket&, daik::logic::CheckupSample const&, long long)': 48,
      'daik::json_append_literal_string_member(std::string&, char const*, std::string const&, char const*)': 48,
      'daik::ha_discovery_identity(std::string&, std::string const&, char const*, char const*)': 32,
-     '_ZN4daikL25service_circulation_frameERKNS_18ReferenceMqttFrameERKNS_6ConfigE$constprop$0': 64,
-     '_ZN4daikL31service_circulation_probe_frameERKNS_18ReferenceMqttFrameE$constprop$0': 64,
-     '_ZN4daikL24decode_circulation_frameERKNS_18ReferenceMqttFrameERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEESA_$constprop$0': 64,
-     'daik::service_circulation_subscription(daik::Config const&, unsigned long)': 64,
      'daik::build_client()': 64,
      'daik::mqtt_ha_start()': 64,
      'daik::service_requested_topic_cleanup(daik::Config const&)': 64,
@@ -3849,18 +3800,15 @@ def self_test() -> None:
      'daik::hp_query_detailed(unsigned char, daik::Protocol, unsigned char*, unsigned int, daik::HpQueryLogPolicy)': 64,
      'daik::hp_format(daik::ValueDef const&, unsigned char const*, int, int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&, daik::ValueDef const*, unsigned int, daik::SaturationWitness)': 64,
      'daik::history_record(daik::CachedValue const*, unsigned int, unsigned long)': 64,
-     'daik::checkup_report(daik::logic::CheckupCyclingHours*, daik::logic::CheckupCyclingTrace*, daik::logic::CheckupRestore*, daik::DiagnosticsSource, daik::logic::DefrostStartReport*, daik::logic::DhwLossTimeline*)': 64,
+     'daik::checkup_report(daik::logic::CheckupCyclingHours*, daik::logic::CheckupCyclingTrace*, daik::logic::CheckupRestore*, daik::DiagnosticsSource, daik::logic::DefrostStartReport*)': 64,
      'daik::copy_defrost_start_locked(daik::logic::DefrostStartReport&, long long)': 80,
      'daik::hp_poll_generation()': 32,
      'daik::defrost_air_supported(daik::logic::ProfileView const&)': 64,
      'daik::checkup_cycling_hours_locked(daik::(anonymous namespace)::CheckupSlot const&, long long)': 256,
      'daik::logic::checkup_cycling_hours(daik::logic::CheckupRing const&, bool)': 32,
-     'daik::logic::checkup_evaluate(daik::logic::CheckupWindow const&, daik::logic::CheckupCoverage const&, daik::FaultClass, daik::logic::DhwLossWindow const&, daik::logic::OutdoorSource)': 80,
+     'daik::logic::checkup_evaluate(daik::logic::CheckupWindow const&, daik::logic::CheckupCoverage const&, daik::FaultClass, daik::logic::OutdoorSource)': 80,
      'daik::logic::checkup_summarize(daik::logic::CheckupReport&)': 32,
      'daik::logic::checkup_result_evidence_name(daik::logic::CheckupCheck, daik::logic::CheckupCheckResult const&)': 32,
-     'daik::logic::dhw_loss_progress(daik::logic::DhwLossState const&, long long)': 48,
-     'daik::logic::dhw_loss_age_s(long long, long long, unsigned long)': 32,
-     '_ZZN4daik5logic18dhw_loss_aggregateERKNS0_11DhwLossRingEENKUlRKNS0_13DhwLossBucketEE_clES6_$isra$0': 32,
      'daik::checkup_reset_on_detect(daik::CheckupProfileLayout const&, unsigned long)': 64,
      'daik::logic::checkup_model_fingerprint(char const*, daik::logic::ProfileView const&)': 64,
      'daik::logic::checkup_schema_row_fingerprint(daik::logic::ProfileView const&, daik::ValueDef const&)': 32,
@@ -3895,7 +3843,6 @@ def self_test() -> None:
      'daik::history_flash_save()': 48,
      'daik::(anonymous namespace)::checkup_reboot_save()': 80,
      'daik::(anonymous namespace)::apply_reset_locked()': 112,
-     'daik::(anonymous namespace)::apply_dhw_reset_locked(daik::(anonymous namespace)::CheckupSlot&)': 32,
      'daik::set_wifi(httpd_req*)': 64,
      'daik::set_syslog(httpd_req*)': 64,
      'daik::set_ntp(httpd_req*)': 64,
@@ -3988,7 +3935,6 @@ def self_test() -> None:
      'daik::mqtt_cycle_gate(daik::MqttPublishGateState, bool&)': 64,
      'daik::crash_publication_changed()': 64,
      'esp_mqtt_task': 96,
-     'daik::service_circulation_probe_subscription(daik::Config const&)': 64,
      'daik::start_retained_cleanup_probe(std::string const&, std::atomic<bool>&, bool&, long long&, char const*)': 32,
      'daik::mqtt_publish(std::string const&, char const*, int, int, int)': 32,
      'daik::publish_x10a_state(daik::Config const&, bool)': 64,
@@ -3997,9 +3943,7 @@ def self_test() -> None:
      'daik::current_modbus_values(bool&)': 64,
      'daik::publish_heartbeat_discovery()': 64,
      'daik::retract_legacy_fixed()': 64,
-     'daik::history_record_circulation()': 48,
      'daik::history_record_board()': 48,
-     'daik::(anonymous namespace)::fold_circulation_locked(daik::CirculationPumpSample const&)': 32,
      'daik::(anonymous namespace)::advance_raster_locked(long long, unsigned long)': 48,
      'daik::build_flat_json[abi:cxx11](std::vector<daik::GroupedValue> const&)': 64,
      'daik::build_env3_mqtt_json[abi:cxx11](bool, float, float, float, unsigned long, unsigned long)': 64,
@@ -4222,7 +4166,6 @@ def self_test() -> None:
         'daik::config_crc32_update(unsigned long, unsigned char const*, unsigned int)': 32,
         'daik::logic::history_liveness_seal(daik::logic::HistoryLiveness&)': 32,
         'daik::logic::history_liveness_crc(daik::logic::HistoryLiveness const&)': 80,
-        'daik::service_circulation_frames(daik::Config const&)': 48,
         'esp_http_client_open': 48,
         'esp_http_client_connect': 48,
         'esp_http_client_fetch_headers': 32,
@@ -4248,9 +4191,6 @@ def self_test() -> None:
         'daik::detail::skip_ws(char const*, unsigned int, unsigned int&)': 32,
         'std::basic_string_view<char, std::char_traits<char> >::substr(unsigned int, unsigned int) const': 48,
         'bool std::operator==<char, std::char_traits<char> >(std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >)': 48,
-        'daik::capture_circulation_frame(esp_mqtt_event_t*)': 80,
-        'daik::discovery_topic_is_current_input(std::basic_string_view<char, std::char_traits<char> >)': 64,
-        'daik::discovery_topic_is_current_input(std::basic_string_view<char, std::char_traits<char> >)::{lambda(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)\x231}::operator()(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) const': 48,
         'daik::SemGuard::SemGuard(QueueDefinition*)': 32,
         'daik::SemGuard::~SemGuard()': 32,
         'daik::service_discovery_owner_guard()': 64,
@@ -4370,10 +4310,8 @@ def self_test() -> None:
     # stop frames and the complete caller sums are checked against the real ELF, not these bytes.
     for key, rule in stop_stack.SYMBOLS.items():
         name = exact_symbol_name(rule["pattern"])
-        # The five index helpers and distinct DHW functions use their measured ENTRY fixtures.
-        # In particular, the real pure evaluator stays48; the new traced frame is separately64.
-        extra_frames[name] = (rule["max_bytes"] if key.startswith(("stop_index_", "dhw_trace_"))
-                              or key == "dhw_loss_step" else 32)
+        # The five index helpers use their measured ENTRY fixtures.
+        extra_frames[name] = rule["max_bytes"] if key.startswith("stop_index_") else 32
 
     # Exact final-ELF anchors for the shared verifier and asynchronous HTTP upload.
     extra_frames.update({
@@ -4420,9 +4358,11 @@ def self_test() -> None:
         if key.startswith("limit_deficit_"):
             extra_frames.setdefault(exact_symbol_name(rule["pattern"]), rule["max_bytes"])
     for target, callers in heater_stack.rules.CALLBACK_REFERENCES.items():
-        extra_frames.setdefault(target, 32)
+        if f"<{target}>:" not in fixture:
+            extra_frames.setdefault(target, 32)
         for caller in callers:
-            extra_frames.setdefault(caller, 32)
+            if f"<{caller}>:" not in fixture:
+                extra_frames.setdefault(caller, 32)
     for index, (name, frame) in enumerate(extra_frames.items(), 0x1000):
         fixture += f"\n{index:08x} <{name}>:\n{index:x}: 004136 entry a1, {frame}\n"
         if name == 'daik::(anonymous namespace)::activate_update(daik::(anonymous namespace)::OtaUpdateResources&, esp_partition_t const*, char const*, daik::(anonymous namespace)::OtaUploadRequest*)':
@@ -4490,7 +4430,7 @@ def self_test() -> None:
 229: fff7a5 call8 200 <{double_body}>
 """
     number_calls = "".join(f"{0x3003 + offset:x}: fff7a5 call8 3000 <{STATUS_HEALTH_NUMBER_SYMBOL}>\n"
-                           for offset in range(37))
+                           for offset in range(28))
     fixture = fixture.replace("   3: 004136          entry a1, 2976\n",
                               "   3: 004136          entry a1, 2976\n" + number_calls)
     fixture = heater_stack.fixture_dispatch(fixture)
@@ -4581,10 +4521,6 @@ def self_test() -> None:
     assert selected["path:httpd_direct_checkup_aggregate"] == 4800
     assert selected["path:httpd_mcp_checkup_evaluate"] == 6080
     assert selected["path:httpd_direct_checkup_evaluate"] == 4848
-    assert selected["path:httpd_mcp_checkup_dhw_progress"] == 6016
-    assert selected["path:httpd_direct_checkup_dhw_progress"] == 4784
-    assert selected["path:httpd_mcp_checkup_dhw_fold"] == 5968
-    assert selected["path:httpd_direct_checkup_dhw_fold"] == 4736
     assert selected["path:httpd_mcp_checkup_freshness"] == 6000
     assert selected["path:httpd_direct_checkup_freshness"] == 4768
     assert selected["path:httpd_mcp_cycling_hours_builder"] == 6224
@@ -4607,7 +4543,6 @@ def self_test() -> None:
     assert selected["ota_health_task"] == 80
     assert selected["path:ota_health_gate"] == 2128
     assert selected["path:httpd_config_hp"] == 6528
-    assert selected["path:httpd_config_circulation"] == 5712
     assert selected["path:httpd_hp_query_probe"] == 4304
     assert selected["path:httpd_mcp_parse"] == 3536
     assert selected["path:httpd_config_save"] == 8048
@@ -4646,7 +4581,6 @@ def self_test() -> None:
     for index, original, replacement in (
         (0, "capture_discovery_owner_frame(e);", "other_capture(e);"),
         (0, "service_discovery_owner_guard();", "other_service();"),
-        (0, "!discovery_topic_is_current_input(", "!other_input_filter("),
         (1, "skip_json_value(json, len, pos, 1)", "skip_json_value(json, len, pos, 0)"),
         (1, "skip_json_value(json, len, pos, 2)", "skip_json_value(json, len, pos, 0)"),
         (2, "MAX_JSON_DEPTH = 8", "MAX_JSON_DEPTH = 9"),
@@ -4753,9 +4687,6 @@ def self_test() -> None:
                          ("httpd_direct_checkup_evaluate", "checkup_evaluate"),
                          ("httpd_mcp_checkup_evaluate", "checkup_summarize"),
                          ("httpd_mcp_checkup_evaluate", "checkup_evidence_name"),
-                         ("httpd_mcp_checkup_dhw_progress", "checkup_dhw_progress"),
-                         ("httpd_direct_checkup_dhw_progress", "checkup_dhw_age"),
-                         ("httpd_mcp_checkup_dhw_fold", "checkup_dhw_fold"),
                          ("httpd_direct_checkup_freshness", "checkup_summarize"),
                          ("httpd_direct_cycling_hours_builder", "checkup_cycling_hours_build"),
                          ("httpd_mcp_cycling_hours_builder", "checkup_cycling_hours_locked"),
@@ -4837,8 +4768,7 @@ def self_test() -> None:
         raise AssertionError("self-test accepted an evaluator path detached from the HTTP task")
     diagnosis_controls += 1
     for member in ("cycling_aggregate", "cycling_fold", "checkup_evaluate", "checkup_summarize",
-                   "checkup_evidence_name", "checkup_dhw_progress", "checkup_dhw_age",
-                   "checkup_dhw_fold", "checkup_cycling_hours_build", "cycling_layout_fingerprint",
+                   "checkup_evidence_name", "checkup_cycling_hours_build", "cycling_layout_fingerprint",
                    "status_bool_field", "status_uint_field", "status_int_field",
                    "status_quoted_field", "status_quoted_string", "status_escaped_string",
                    "status_utf8_sequence_length", "status_refrigerant_service",
@@ -4881,11 +4811,6 @@ def self_test() -> None:
          'append_status_fmt_double(j, prefix, "%a", valid, v);'),
         ("main/http_status.cpp", "checkup_report(&hrs, trace.get(), &persist, diag_effective,",
          "other_report(&hrs, trace.get(), &persist, diag_effective,"),
-        ("main/http_status.cpp", "&defrost_start, dhw_trace.get())", "&defrost_start, nullptr)"),
-        ("main/http_status.cpp", "trace_admitted ? heap_caps_malloc(sizeof(DhwTrace), MALLOC_CAP_8BIT) : nullptr",
-         "heap_caps_malloc(sizeof(DhwTrace), MALLOC_CAP_8BIT)"),
-        ("main/http_status.cpp", "using DhwTrace = logic::DhwLossTimeline;",
-         "logic::DhwLossTimeline dhw_stack{}; using DhwTrace = logic::DhwLossTimeline;"),
         ("main/mcp_server.cpp", "return http_send_status_json(req, response, suffix, false);", "return ESP_FAIL;"),
         ("main/mqtt_ha.cpp", "publish_heartbeat();", "other_heartbeat();"),
         ("main/checkup.cpp", "p.layout_fp              = logic::checkup_layout_fingerprint();",
@@ -4901,16 +4826,12 @@ def self_test() -> None:
         ("main/checkup.cpp", "if (hours) *hours = checkup_cycling_hours_locked(slot, now_us);",
          "if (hours) *hours = {};"),
         ("main/checkup.cpp", "logic::checkup_aggregate(slot.P().ring)", "other_aggregate(slot.P().ring)"),
-        ("main/checkup.cpp", "logic::dhw_loss_aggregate(slot.P().dhw)", "other_aggregate(slot.P().dhw)"),
         ("main/checkup.cpp", "logic::checkup_evaluate(", "other_evaluate("),
-        ("main/checkup.cpp", "logic::dhw_loss_progress(", "other_progress("),
         ("main/checkup.cpp", "logic::checkup_apply_freshness(", "other_freshness("),
         ("main/checkup.cpp", "logic::checkup_cycling_hours(slot.P().ring, slot.cov.rps)", "other_hours()"),
         ("main/logic/checkup.hpp", "fold(r.pending);", "other_fold(r.pending);"),
         ("main/logic/checkup.hpp", "checkup_summarize(r);", "other_summarize(r);"),
         ("main/logic/checkup.hpp", "checkup_result_evidence_name(id, c)", "other_evidence_name(id, c)"),
-        ("main/logic/checkup.hpp", "dhw_loss_age_s(now_us, st.segment_start_us,",
-         "other_age(now_us, st.segment_start_us,"),
     ):
         changed = dict(status_sources)
         changed[name] = changed[name].replace(before, after)
@@ -4925,7 +4846,7 @@ def self_test() -> None:
 
     for before, after in (
         ('__attribute__((noinline))', '__attribute__((always_inline))'),
-        ('num("windows", ck.b);', 'other_number("windows", ck.b);'),
+        ('num("mean_run_s", ck.b);', 'other_number("mean_run_s", ck.b);'),
         ('digits[20];', 'digits[19];'),
         ('JsonOut& out, uint64_t value', 'JsonOut& out, uint32_t value'),
         ('value /= 10;', 'value /= 16;'),
@@ -5174,8 +5095,6 @@ def self_test() -> None:
         numeric_disassembly_controls += 1
 
     for name in (
-        'daik::logic::dhw_loss_aggregate(daik::logic::DhwLossRing const&)',
-        '_ZN4daik5logic18dhw_loss_aggregateERKNS0_11DhwLossRingE$isra$0',
         'daik::logic::checkup_apply_freshness(daik::logic::CheckupReport&, bool, unsigned long, unsigned long)',
         '_ZN4daik5logic23checkup_apply_freshnessERNS0_13CheckupReportEbmm$constprop$0',
     ):
@@ -5655,15 +5574,6 @@ def self_test() -> None:
             pass
         else:
             raise AssertionError(f"self-test accepted {name}")
-    for path in ("mqtt_circulation_parse", "mqtt_circulation_probe_parse"):
-        changed_budgets = json.loads(json.dumps(budgets))
-        changed_budgets["paths"][path]["multipliers"]["cjson_delete"] = 16
-        try:
-            validate_json_recursion(changed_budgets, json_source, mcp_source, adapter_source)
-        except BudgetError as exc:
-            assert path in str(exc)
-        else:
-            raise AssertionError(f"self-test accepted reduced shared-parser cleanup depth in {path}")
     larger_default = json_source.replace("MQTT_JSON_MAX_DEPTH = JSON_MAX_DEPTH;",
                                         "MQTT_JSON_MAX_DEPTH = 32;")
     assert larger_default != json_source

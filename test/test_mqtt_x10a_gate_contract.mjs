@@ -15,11 +15,10 @@ const task = mqtt.slice(taskStart, taskEnd);
 const sample = task.indexOf("mqtt_cycle_gate(publish_gate, x10a_connected)");
 const withdrawal = task.indexOf('mqtt_publish(s_x10a_avail, "offline", 0, 1, 1)');
 const config = task.indexOf("const Config cycle_config = config()");
-const frames = task.indexOf("service_circulation_frames(cycle_config)");
 const gateAt = task.indexOf("if (gate.publish_cycle) {");
 assert.ok(task.indexOf("start_current_client()") < sample && sample < withdrawal &&
-  withdrawal < config && config < frames && frames < gateAt,
-"transport starts independently and source withdrawal precedes allocating Config/inbound work");
+  withdrawal < config && config < gateAt,
+"transport starts independently and source withdrawal precedes allocating Config work");
 assert.ok(task.indexOf("service_source_cleanup_evidence();") < config,
   "a low-heap Config failure must not discard broker cleanup ACK evidence");
 assert.match(mqtt,

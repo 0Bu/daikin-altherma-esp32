@@ -100,8 +100,7 @@ component. If the model or values remain wrong, collect a [bug report](REPORTING
   See [MODBUS_PROTOCOL.md](MODBUS_PROTOCOL.md).
 - **ENV III:** on a supported M5Stack preset, use **ESP32 → Hardware → Outdoor sensor**; see
   [BOARDS.md](BOARDS.md#m5stack-env-iii-outdoor-temperature-humidity-and-pressure) for pin limits.
-- **Plant diagnostics:** enable under **Settings → Firmware** (off by default), then configure any
-  optional circulation witness per [PLANT.md](PLANT.md).
+- **Plant diagnostics:** enable under **Settings → Firmware** (off by default); see [PLANT.md](PLANT.md).
 
 To update later, tap the header version or **Settings → Firmware** and review the offered version,
 channel, and changelog before confirming. An unreachable or invalid feed reports a check error, not

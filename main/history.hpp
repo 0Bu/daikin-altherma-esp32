@@ -101,13 +101,6 @@ void history_liveness_touch() noexcept;
 // no branch that can skip it.
 void history_record_board();
 
-// Feed the external MQTT circulation witness from the MQTT task's own one-second cadence. This is
-// deliberately separate from history_record(): an installation whose X10A bus is silent remains in
-// auto-detection and therefore has no X10A poll cycle, but its configured MQTT witness is still a
-// valid independent source and must keep its timeline moving.
-void history_record_circulation();
-
-
 // Feed one HomeHub cycle. The eleven paired measurements/states, Smart-Grid, and the twenty-three
 // standalone Modbus timelines named in logic/homehub_map.hpp (thirty-five rings total) are
 // buffered; non-trended fault-code rows do not acquire a chart. An empty cycle advances the
@@ -153,22 +146,9 @@ uint32_t history_x10a_identity(const char* profile, int32_t rx_pin, int32_t tx_p
 // durable /set_hp save.
 void history_modbus_reset(uint32_t target_fp) noexcept;
 
-// Start a new identity for the external circulation witness without discarding the independent
-// X10A/HomeHub histories. The new identity (logic::history_circulation_identity: the mapping,
-// thresholds and diagnostics consent of the LIVE configuration, zero when none) is derived here, so
-// call it after the configuration change has been saved. It retires the RAM ring at once, and it is
-// also what keeps the retired witness's samples out of a LATER restore: flash records name the
-// identity their circulation column was recorded under and the restore accepts only the current
-// one (HIST-01/b).
-void history_circulation_reset();
-
 // A diagnostics consent transition starts a new durable checkup generation. Forget the previous
 // journal cursor/restore index without touching the independent X10A/HomeHub/ENV III trend records.
 void history_checkup_reset();
-
-// Pause or resume diagnostics visibility for the circulation trend within the same consent
-// generation without wiping its accumulated 24-hour ring or journal identity.
-void history_set_diagnostics(bool enabled);
 
 // Copy trend `t`'s samples OLDEST-FIRST into `out`. Returns the count written (0 ..
 // HISTORY_SAMPLES, and 0 when the profile carries no such row or nothing has been recorded yet).

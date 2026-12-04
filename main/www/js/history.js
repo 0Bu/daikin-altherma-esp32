@@ -449,7 +449,7 @@ async function readHistory(id, source, key, epoch, previous, request) {
     // error for this cache period, not a reason to re-ask every status period; only "history
     // changed" waits for the next status lifetime below.
     const changed = j?.ok === false && j.error === "history changed; retry";
-    const expectedSource = id === "circulation_state" && source === "x10a" ? "mqtt" : source;
+    const expectedSource = source;
     const expectedEpoch = S.status?.history?.epoch;
     const expectedBoot = S.status?.boot_id;
     const legacy = !Number.isInteger(expectedEpoch) && j?.id === undefined && j?.source === undefined;
@@ -964,9 +964,8 @@ function historyView(id, source = "") {
     }));
     return alignedHistoryView(id, offered);
   }
-  const x10aName = id === "circulation_state" ? "MQTT" : "X10A";
   let offered = [
-    { source: "x10a", name: x10aName, h: hasHist(id) ? S.hist.get(id) : null },
+    { source: "x10a", name: "X10A", h: hasHist(id) ? S.hist.get(id) : null },
     { source: "modbus", name: "Modbus", h: hasModbusHist(id) ? S.hist.get(histCacheKey(id, "modbus")) : null },
     { source: "env3", name: "ENV III", h: hasEnv3Hist(id) ? S.hist.get(histCacheKey(id, "env3")) : null },
   ].filter((s) => !source || s.source === source);
@@ -1073,7 +1072,6 @@ const STATE_HIST = Object.freeze({
   valve_dhw: binStateHist("x10a", "valve-dhw", { offCls: "valve-space", total: "hist.valve_dhw_total",
     inactiveTotal: "hist.valve_space_total", active: "hist.valve_dhw", inactive: "hist.valve_space",
     aria: "hist.valve_aria", compactValueLabel: (v) => v === 0 ? "hist.valve_space" : v === 10 ? "hist.valve_dhw" : "" }),
-  circulation_state: namedBinHist("x10a", "circulation-on", "circ", "compact", { missing: "hist.circ_unavailable" }),
   valve_heat: binStateHist("x10a", "valve2-on", { total: "hist.valve2_on_total", inactiveTotal: "hist.valve2_off_total",
     active: "hist.valve2_on", inactive: "hist.valve2_off", aria: "hist.valve2_aria" }),
   water_flow_switch: namedBinHist("x10a", "flow-switch-on", "flow_switch", true),
@@ -1167,14 +1165,6 @@ function stateHistoryCurrent(id, source) {
   }
 
   if (source !== "x10a") return { present: false, value: null };
-  if (id === "circulation_state") {
-    if (S.transportUnavailable === "status") return { present: true, value: null };
-    const c = S.status?.circulation_source;
-    if (!c) return { present: false, value: null };
-    const value = c.configured && c.has_value && c.fresh
-      ? c.state === "on" ? 10 : c.state === "off" ? 0 : null : null;
-    return { present: true, value };
-  }
   if (!Array.isArray(S._values)) return { present: false, value: null };
   if (S.status?.hp?.connected === false) return { present: true, value: null };
   if (id === "smart_grid_mode") {
@@ -1382,7 +1372,7 @@ function stateHistHtml(id, name, view, wrap, cfg, cycling = null) {
   const hasMissing = visible.some((s) => stateRuns(s, null, cfg.classify).length > 0);
   const sourceItems = view.series.length > 1
     ? view.series.map((s) => histLegendHtml(view, s, histSourceClass(s.source)))
-    : (view.series[0]?.source === "modbus" || id === "circulation_state")
+    : view.series[0]?.source === "modbus"
       ? view.series.map((s) => `<span class="vhist-source${histSourceClass(s.source)}"><i></i>${esc(histSeriesLabel(s))}</span>`)
       : [];
   const levelText = (level) => level.raw || t(level.label);
@@ -1612,177 +1602,6 @@ function pressureFindingIndex(view, finding) {
   if (Number.isInteger(sample)) return -1;
   const index = Math.ceil(sample) + series.offset;
   return index >= 0 && series.v[index] === Math.round(finding.bar * 10) && !histHeld(series, index) ? index : -1;
-}
-
-const DHW_COOL_MERGE_GAP_S = 60;
-
-function dhwCoolingBands(view, dhw) {
-  const windows = dhw?.timeline?.windows;
-  const span = view ? (view.v.length - 1) * view.dt : 0;
-  if (!windows?.length || span <= 0 ||
-      !histVisibleSeries(view).some(s => s.source === dhw.source &&
-        s.v.some((v, i) => v != null && s.v[i + 1] != null))) return [];
-  const wall = Number.isFinite(view.t0) && Number.isFinite(dhw.timeline.unix_s);
-  const rel = view.t0 == null && !dhw.timeline.unix_s && dhw.timeline.live &&
-    !view.aged && !view.refreshFailed;
-  if (!wall && !rel) return [];
-  const groups = [];
-  for (const w of windows) {
-    if (!(w.rate_k_h >= 0.8)) continue;
-    let from, to, unixFrom = null, unixTo = null;
-    if (wall) {
-      unixFrom = dhw.timeline.unix_s - (dhw.timeline.window_end_s - w.start_s);
-      unixTo = dhw.timeline.unix_s - (dhw.timeline.window_end_s - w.end_s);
-      if (unixTo <= view.t0 || unixFrom >= view.t0 + span) continue;
-      from = Math.max(view.t0, unixFrom) - view.t0;
-      to = Math.min(view.t0 + span, unixTo) - view.t0;
-    } else {
-      const fromRel = span - (dhw.timeline.window_end_s - w.start_s);
-      const toRel = span - (dhw.timeline.window_end_s - w.end_s);
-      if (toRel <= 0 || fromRel >= span) continue;
-      from = Math.max(0, fromRel);
-      to = Math.min(span, toRel);
-    }
-    if (to <= from) continue;
-    const prev = groups.at(-1);
-    if (prev && w.start_s - prev.end_s <= DHW_COOL_MERGE_GAP_S) {
-      prev.end_s = w.end_s;
-      if (unixTo != null) prev.unixTo = unixTo;
-      prev.to = to;
-      prev.windows.push(w);
-    } else {
-      groups.push({
-        start_s: w.start_s,
-        end_s: w.end_s,
-        unixFrom,
-        unixTo,
-        windowEndS: dhw.timeline.window_end_s,
-        from,
-        to,
-        windows: [w],
-      });
-    }
-  }
-  if (!groups.length) return [];
-  const bands = [];
-  for (const g of groups) {
-    const x = (g.from / span) * HIST_W;
-    const width = ((g.to - g.from) / span) * HIST_W;
-    if (width <= 0) continue;
-    const wins = g.windows;
-    let maxRate = 0, weightedRate = 0, totalDur = 0;
-    let pump = false, draw = false;
-    for (const w of wins) {
-      if (w.rate_k_h > maxRate) maxRate = w.rate_k_h;
-      const dur = Math.max(1, w.end_s - w.start_s);
-      weightedRate += w.rate_k_h * dur;
-      totalDur += dur;
-      pump = pump || !!w.pump_marker;
-      draw = draw || !!w.draw_marker;
-    }
-    bands.push({
-      start_s: g.start_s,
-      end_s: g.end_s,
-      unixFrom: g.unixFrom,
-      unixTo: g.unixTo,
-      windowEndS: g.windowEndS,
-      windows: wins,
-      rate_k_h: maxRate,
-      avg_k_h: totalDur > 0 ? weightedRate / totalDur : maxRate,
-      pump_marker: pump,
-      draw_marker: draw,
-      circulation: wins.length === 1 ? wins[0].circulation : undefined,
-      x,
-      width,
-    });
-  }
-  if (!bands.length) return [];
-  const peakRate = Math.max(...bands.map(b => b.rate_k_h));
-  return bands.map(b => ({ ...b, isPeak: b.rate_k_h === peakRate }));
-}
-
-function dhwCoolingTime(time, b) {
-  if (b.unixFrom != null && b.unixTo != null) return flowMinimumTime(time, b.unixFrom, b.unixTo);
-  const rel = s => {
-    const ageH = Math.max(0, b.windowEndS - s) / 3600;
-    return ageH < 0.05 ? t("hist.now") : t("hist.rel", histFmt1(ageH));
-  };
-  return `${rel(b.start_s)} – ${rel(b.end_s)}`;
-}
-
-function dhwCoolingHeader(time, b) {
-  const range = dhwCoolingTime(time, b);
-  const count = b.windows?.length || 1;
-  if (count <= 1) return `${range} · ${checkupFmt1(b.rate_k_h)} °C/h`;
-  const avgFmt = checkupFmt1(b.avg_k_h);
-  const maxFmt = checkupFmt1(b.rate_k_h);
-  const hours = t("hist.duration_h", count.toLocaleString(LANG));
-  const rate = avgFmt === maxFmt
-    ? `${avgFmt} °C/h`
-    : t("check.dhw.range_rate", `${avgFmt} °C/h`, `${maxFmt} °C/h`);
-  return `${range} (${hours}) · ${rate}`;
-}
-
-function clearDhwCoolingSelection(plot) {
-  S.dhwCoolSelection = null;
-  if (!plot) return;
-  for (const b of plot.querySelectorAll("[data-dhw-band]")) b.classList.remove("selected");
-  const readout = plot.closest(".vhist")?.querySelector(".vhist-dhw-readout");
-  if (readout) {
-    readout.hidden = true;
-    const strong = readout.querySelector("strong");
-    const span = readout.querySelector("span");
-    if (strong) strong.textContent = "";
-    if (span) span.textContent = "";
-  }
-}
-
-function toggleDhwCoolingOverlay() {
-  S.dhwCoolHidden = !S.dhwCoolHidden;
-  if (S.dhwCoolHidden) S.dhwCoolSelection = null;
-  cancelHistoryGesture();
-  S.clickHold = false;
-  S.inspHistSig = null;
-  renderTrendHosts();
-}
-
-function selectDhwCooling(plot, clientX, clientY, tolerance = 0) {
-  if (clientX == null || S.dhwCoolHidden) return false;
-  const bands = [...plot.querySelectorAll("[data-dhw-band]")];
-  if (!bands.length) return false;
-  const svg = plot.querySelector("svg");
-  const bounds = svg?.getBoundingClientRect();
-  const curve = svg ? [...svg.querySelectorAll("#dhwCoolingClip path")] : [];
-  if (!bounds?.width || !bounds?.height || !curve.length) return false;
-  let picked = null, best = tolerance;
-  for (const b of bands) {
-    const r = b.getBoundingClientRect();
-    const distance = Math.max(0, r.left - clientX, clientX - r.right);
-    if (!r.width || distance > best || (picked && distance === best)) continue;
-    const x = Math.min(r.right, Math.max(r.left, clientX));
-    const point = new DOMPoint((x - bounds.left) / bounds.width * HIST_W,
-      (clientY - bounds.top) / bounds.height * HIST_H);
-    if (!curve.some(area => area.isPointInFill(point))) continue;
-    picked = b;
-    best = distance;
-  }
-  if (!picked) return false;
-  if (picked.classList.contains("selected")) {
-    clearDhwCoolingSelection(plot);
-    return true;
-  }
-  S.dhwCoolSelection = {
-    start_s: Number(picked.dataset.dhwStart),
-    end_s: Number(picked.dataset.dhwBand),
-    source: plot.dataset.dhwSource || "",
-    epoch: Number(plot.dataset.dhwEpoch || 0),
-  };
-  for (const b of bands) b.classList.toggle("selected", b === picked);
-  const readout = plot.closest(".vhist").querySelector(".vhist-dhw-readout");
-  readout.hidden = false;
-  readout.querySelector("strong").textContent = picked.dataset.dhwHeader;
-  readout.querySelector("span").textContent = picked.dataset.dhwReadout;
-  return true;
 }
 
 function cyclingPlotAlignment(view, cycling, isState = false) {
@@ -2127,7 +1946,7 @@ function stepCyclingHour(plot, key) {
 }
 
 function histHtml(id, unit, name, source = "", identifySource = false, flow = null,
-                  { pressureDiagnosis = false, finding, findingExplanation = "", dhw = null, cycling = null } = {}) {
+                  { pressureDiagnosis = false, finding, findingExplanation = "", cycling = null } = {}) {
   const offeredX = (!source || source === "x10a") && hasHist(id);
   const offeredM = (!source || source === "modbus") && hasModbusHist(id);
   const offeredE = (!source || source === "env3") && hasEnv3Hist(id);
@@ -2154,7 +1973,6 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
   // changed later contributes explicit null gaps, never a shorter axis or fabricated flat data.
   const full  = n * view.dt >= 23.5 * 3600;
   const flowBands = id === "flow" ? flowMinimumBands(view, flow) : [];
-  const dhwBands = id === "dhw_tank" ? dhwCoolingBands(view, dhw) : [];
   const cyc = id === "comp_rps" && cycling ? cyclingChartChrome(view, cycling, false) : null;
   const scale = histScale(allPts, n, id);
   const { lo, hi, X, Y } = scale;
@@ -2168,13 +1986,12 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
   // numeric trend uses the same visual grammar while a gap remains a real gap. Multiple sources use
   // the same geometry and are made more transparent by the wrapper class below. A run of ONE sample
   // still gets a dot because there is no interval whose area or upper edge could honestly be drawn.
-  let line = "", area = "", dots = "", flowCurveArea = "", dhwCurveArea = "";
+  let line = "", area = "", dots = "", flowCurveArea = "";
   for (const s of visible) {
     const pts = s.v.map((x) => x == null ? null : x / 10);
     const [l, a, d] = histRuns(pts, n, X, Y, histSourceClass(s.source), 1.6, isPressure && s.source === "x10a");
     line += l; area += a; dots += d;
     if (flowBands.length && s.source === flow.source) flowCurveArea = a;
-    if (dhwBands.length && s.source === dhw.source) dhwCurveArea = a;
   }
   // The "now" marker is an HTML element, not an SVG circle: the SVG is stretched non-uniformly, so
   // a circle in it would render as an ellipse. Percentage positioning maps onto the same 0..HIST_H
@@ -2268,41 +2085,6 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
       `<strong>${selected ? esc(flowMinimumTime(time, selected.from, selected.to)) : ""}</strong>` +
       `<span>${selected ? esc(explanation) : ""}</span></div>`;
   }
-  let dhwSvg = "", dhwAttr = "", dhwReadout = "";
-  if (dhwBands.length && dhwCurveArea) {
-    legendItems.push(`<button type="button" data-dhw-cool-show class="vhist-source vhist-legend-dhw-cool"` +
-      ` aria-pressed="${!S.dhwCoolHidden}"><i aria-hidden="true"></i>${esc(t("check.dhw_loss"))}</button>`);
-    if (!S.dhwCoolHidden) {
-      const time = new Intl.DateTimeFormat(LANG, { dateStyle: "short", timeStyle: "short" });
-      const sel = S.dhwCoolSelection;
-      const selectedDhw = sel?.source === dhw.source &&
-        sel?.epoch === dhw.timeline.epoch
-        ? (dhwBands.find(b => b.end_s === sel.end_s) ||
-           (Number.isFinite(sel.start_s)
-             ? dhwBands.find(b => b.start_s === sel.start_s) ||
-               dhwBands.find(b => b.start_s < sel.end_s && b.end_s > sel.start_s)
-             : null))
-        : null;
-      if (selectedDhw) {
-        sel.start_s = selectedDhw.start_s;
-        sel.end_s = selectedDhw.end_s;
-      }
-      const dhwWindows = dhwBands.map(b => {
-        const header = dhwCoolingHeader(time, b);
-        const explanation = checkupDhwCoolingExplanation(b);
-        return `<rect class="vhist-dhw-band${b.isPeak ? " is-peak" : ""}${b === selectedDhw ? " selected" : ""}"` +
-          ` x="${b.x.toFixed(3)}" y="0" width="${b.width.toFixed(3)}" height="${HIST_H}"` +
-          ` data-dhw-start="${b.start_s}" data-dhw-band="${b.end_s}" data-dhw-rate="${b.rate_k_h}"` +
-          ` data-dhw-header="${esc(header)}" data-dhw-readout="${esc(explanation)}"/>`;
-      }).join("");
-      dhwSvg = `<defs><clipPath id="dhwCoolingClip">${dhwCurveArea}</clipPath></defs>` +
-        `<g clip-path="url(#dhwCoolingClip)">${dhwWindows}</g>`;
-      dhwAttr = ` data-dhw-source="${esc(dhw.source)}" data-dhw-epoch="${esc(String(dhw.timeline.epoch))}"`;
-      dhwReadout = `<div class="vhist-flow-readout vhist-dhw-readout" role="status"${selectedDhw ? "" : " hidden"}>` +
-        `<strong>${selectedDhw ? esc(dhwCoolingHeader(time, selectedDhw)) : ""}</strong>` +
-        `<span>${selectedDhw ? esc(checkupDhwCoolingExplanation(selectedDhw)) : ""}</span></div>`;
-    }
-  }
   if (cyc) legendItems.push(...cyc.legend);
   if (isPressure) {
     legendItems.push(
@@ -2350,15 +2132,15 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
   return wrap(heading + legend +
     `<div class="vhist-graph${grid.yAxis ? " vhist-has-y" : ""}${cyc?.step?.y2Axis ? " vhist-has-y2" : ""}">` + grid.yAxis +
       histTipsHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0, aux) +
-      `<div class="vhist-plot" data-hist="${esc(id)}"${sourceAttr}${pressureAttr}${histRevision(view)}${flowAttr}${dhwAttr}${cyc?.attr || ""} data-n="${n}" tabindex="0" role="img"` +
+      `<div class="vhist-plot" data-hist="${esc(id)}"${sourceAttr}${pressureAttr}${histRevision(view)}${flowAttr}${cyc?.attr || ""} data-n="${n}" tabindex="0" role="img"` +
         ` aria-label="${esc(t(pi >= 0 ? "hist.aria_pinned" : "hist.aria", chartName || id, pi >= 0 ? scrubText(view, pi, true, aux) : ""))}"` +
         `${showExplanation ? ' aria-describedby="checkupPressureExplanation"' : ""}>` +
-        `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${threshBands}${cyc?.hourHtml || ""}${grid.svg}${threshLines}${phaseBands}${area}${flowSvg}${dhwSvg}${line}${dots}${cyc?.step?.pathHtml || ""}</svg>` +
+        `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${threshBands}${cyc?.hourHtml || ""}${grid.svg}${threshLines}${phaseBands}${area}${flowSvg}${line}${dots}${cyc?.step?.pathHtml || ""}</svg>` +
         threshHtml + nowDots + findingMark + pinCross + pinMarks +
         `<span class="vhist-cross vhist-live" hidden></span>` +
         view.series.map((s) => `<span class="vhist-mark vhist-live${histSourceClass(s.source)}" data-source="${s.source}" hidden></span>`).join("") +
       `</div>` + (cyc?.step?.y2Axis || "") + axis + histTimesHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0) +
-    `</div>` + flowReadout + dhwReadout + (cyc?.hint || "") + (cyc?.readout || "") +
+    `</div>` + flowReadout + (cyc?.hint || "") + (cyc?.readout || "") +
     (showExplanation ? `<div class="vhist-note vhist-pressure-explanation" id="checkupPressureExplanation">${findingExplanation}</div>` : "") +
     histUnavailableHtml(view) +
     (modbusFlowUnverified(view) ? `<div class="vhist-note">${esc(t("hist.modbus_flow_unverified"))}</div>` : ""),
@@ -2955,8 +2737,6 @@ function replaceHistoryHtml(host, html) {
   if (focused && active.isConnected) active.focus({ preventScroll: true });
   else if (focused && active?.hasAttribute?.("data-flow-min-show"))
     host.querySelector("[data-flow-min-show]")?.focus({ preventScroll: true });
-  else if (focused && active?.hasAttribute?.("data-dhw-cool-show"))
-    host.querySelector("[data-dhw-cool-show]")?.focus({ preventScroll: true });
   else if (focused && active?.hasAttribute?.("data-cycling-bands-show"))
     host.querySelector("[data-cycling-bands-show]")?.focus({ preventScroll: true });
   else if (focused && runRow)
@@ -3370,9 +3150,6 @@ const MODEL_DESCRIPTIONS = {
   // the wrong conclusion from a correct number.
   health_fault: {
     what: "Shows error and warning codes reported by the heat pump; short descriptions are general Daikin hints, and a cleared code does not prove the cause was fixed." },
-  health_dhw_loss: {
-    what: "Largest accepted hourly temperature drop at tank sensor R5T.",
-    normal: "Windows ≥0.8 K/h are highlighted on the tank chart. R5T is one point in a stratified tank, not measured tank energy. Internal pump and draw-like markers suggest possible causes without proving one or ruling out other losses." },
   health_cycling: {
     what: "Counts compressor starts and completed run lengths, plots cumulative starts as a step line over compressor activity, and highlights bursts of short heating runs. Gaps in readings can miss starts.",
     normal: "There is no fixed normal number of starts. With enough data, this check considers completed heating runs averaging at least 10 minutes long enough." },
@@ -3457,7 +3234,6 @@ function toggleDesc(btn) {
       S.cyclingExpandedRun = null;
     }
     if (key === "model:health_flow") S.flowMinSelection = null;
-    if (key === "model:health_dhw_loss") S.dhwCoolSelection = null;
     if (key === "model:health_fault") {
       S.faultCodes.clear();
       S.faultSnapKeys = null;

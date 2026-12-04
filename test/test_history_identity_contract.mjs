@@ -9,7 +9,6 @@ for (const [name, next] of [
   ["void history_reset()", "void history_reset_on_detect"],
   ["void history_reset_on_detect", "void history_modbus_reset"],
   ["void history_modbus_reset", "uint32_t history_modbus_generation"],
-  ["void history_circulation_reset", "void history_checkup_reset"],
 ]) {
   const body = functionBody(name, next);
   assert.match(body, /Lock lk\(s_mtx\)/, name + " reset must share the sample lock");
@@ -34,24 +33,14 @@ assert.match(http, /history_snapshot_epoch != history_epoch\(\)/,
 assert.match(http,
   /if \(history_snapshot_epoch == 0\) \{[\s\S]{0,160}?history unavailable[\s\S]{0,200}?if \(history_snapshot_epoch != history_epoch\(\)\) \{[\s\S]{0,160}?history changed; retry/,
   "a missing snapshot identity must not be reported as a retryable history change");
-assert.match(http, /circulation_source_status\(c\)/);
-assert.equal((history.match(/circulation_generation = circulation_source_generation\(\)/g) || []).length, 2);
-assert.match(history, /circulation_generation != circulation_source_generation\(\)\) return/);
-assert.equal((history.match(/circulation_generation == circulation_source_generation\(\)/g) || []).length, 2,
-  "mixed recording retains independent X10A rows but skips a retired circulation witness");
 const checkup = read("main/checkup.cpp");
-assert.match(checkup, /dhw_generation != s_dhw_identity_generation\.load\(\)/);
-assert.match(checkup, /circulation_generation != circulation_source_generation\(\)/);
-assert.match(checkup, /circulation_pump_sample\(\)/);
-// Per-cycle poll/MQTT paths bind the witness by its applied epoch alone; a Config copy here would be
+// Per-cycle paths must not copy Config; a Config copy here would be
 // permanent heap churn on every sweep.
 assert.doesNotMatch(checkup, /config\(\)/, "checkup_record must not copy Config per cycle");
-for (const [name, next] of [
-  ["void history_record_circulation()", "\nvoid "],
-  ["void history_record(const CachedValue*", "\nvoid "],
-]) {
-  assert.doesNotMatch(functionBody(name, next), /config\(\)/,
-    name + " must not copy Config per cycle");
+{
+  const body = functionBody("void history_record(const CachedValue*", "\nvoid ");
+  assert.doesNotMatch(body, /config\(\)/,
+    "history_record must not copy Config per cycle");
 }
 
 // ── The flash journal writer (HIST-01/a, HIST-02) ────────────────────────────────────────────────
@@ -170,7 +159,7 @@ assert.match(appendFn,
   /flash_append_record_at\(r, slot\);[\s\S]*const bool\s+stop_owned\s*=\s*logic::observation_append_owned\(r\.header\);[\s\S]*const bool\s+hydronic_owned\s*=\s*logic::hydronic_append_owned\(r\.header\);/,
   "append dispatch captures builder ownership after the flash write transaction");
 assert.match(appendFn,
-  /flash_note_append_success\(slot\);[\s\S]*if \(!flash_is_heater_owned\(r\.header\) && !ld_owned\)\s*\{\s*if \(!flash_is_manifest\(r\.header\) && !stop_owned && !hydronic_owned &&\s+!flash_cycling_owned\(r\.header\)\)\s*\{\s*if \(!flash_fault_owned\(r\.header\) && !flash_dhw_owned\(r\.header, false\) &&\s+!flash_dhw_owned\(r\.header, true\)\)\s+s_flash_ahead_logged\[flash_modbus_checkup_owned\(r\.header\)\s*\?\s*kCheckupModbusSource\s*:\s*r\.header\.source\]\s*=\s*false;/,
+  /flash_note_append_success\(slot\);[\s\S]*if \(!flash_is_heater_owned\(r\.header\) && !ld_owned\)\s*\{\s*if \(!flash_is_manifest\(r\.header\) && !stop_owned && !hydronic_owned &&\s+!flash_cycling_owned\(r\.header\)\)\s*\{\s*if \(!flash_fault_owned\(r\.header\)\)\s+s_flash_ahead_logged\[flash_modbus_checkup_owned\(r\.header\)\s*\?\s*kCheckupModbusSource\s*:\s*r\.header\.source\]\s*=\s*false;/,
   "only appending a source's own data releases its ahead-of-clock latch; manifests, observations and both heater/limit formats cannot");
 assert.match(appendFn, /if \(flash_is_heater_owned\(r\.header\)\) flash_heater_append_outcome\(true\);/,
   "retention yield defers a pinned heater piece cleanly");
@@ -270,100 +259,6 @@ const httpConfig = read("main/http_config.cpp");
 const historyHeader = read("main/history.hpp");
 const mqttHa = read("main/mqtt_ha.cpp");
 
-// HIST-01/b: a circulation remap or consent change is DURABLE. The sealed region carries the
-// identity of the ring it holds; flash records carry the identity of the circulation column; the
-// restore and the splice honour it. Without any one of these a later restore splices the retired
-// witness's samples back (the defect: RAM-only reset, journal untouched).
-// (Version 4 added the age guards; the exact current value is pinned by the host suite. This test
-// only needs the version to have moved past the layout that lacked the identity.)
-assert.match(persistHeader, /HISTORY_PERSIST_VERSION\s*=\s*(?:[3-9]|\d{2,})\s*;/,
-  "the .noinit layout gained a sealed field: the persist version must move off 2");
-assert.match(history, /uint32_t circulation_fp;/, "the sealed region names the circulation identity");
-assert.match(functionBody("inline uint32_t history_persist_crc()", "// Called at the end of every record cycle"),
-  /&P\(\)\.circulation_fp/, "the seal must cover the circulation identity it is compared with");
-assert.match(functionBody("inline void persist_wipe(", "uint32_t current_mb_target_fp()"),
-  /P\(\)\.circulation_fp\s*=\s*circulation_fp/);
-// The ring's identity follows its reset, not the request: it is the identity of what the ring HOLDS.
-{
-  const body = functionBody("inline void reset_circulation_locked(", "inline void fold_circulation_locked(");
-  assert.match(body, /s_circulation_reset_requested\.exchange\(false\)/);
-  assert.match(body, /P\(\)\.circulation_fp\s*=\s*s_circulation_fp\.load\(\)/,
-    "consuming a circulation reset moves the ring's identity to the requested one");
-  assert.ok(body.indexOf("reset_with_gaps") < body.indexOf("P().circulation_fp ="),
-    "the identity moves with the reset, after the old samples are gone");
-}
-// A reset request publishes the NEW identity (derived from the saved configuration, outside the
-// history lock) together with its deferred reset, under the one mutex the folds share.
-{
-  const body = functionBody("void history_circulation_reset", "void history_checkup_reset");
-  assert.match(body, /with_config\(\s*\[\]\(const Config& c\)\s*\{\s*return logic::history_circulation_identity\(c\);\s*\}\)/,
-    "the identity is derived from the live configuration by the pure rule");
-  const lock = body.indexOf("Lock lk(s_mtx)");
-  assert.ok(body.indexOf("with_config(") >= 0 && body.indexOf("with_config(") < lock,
-    "the config mutex is taken and released before the history lock");
-  assert.ok(lock < body.indexOf("s_circulation_fp.store(identity)") &&
-            body.indexOf("s_circulation_fp.store(identity)") < body.indexOf("s_circulation_reset_requested.store(true)") &&
-            body.indexOf("s_circulation_reset_requested.store(true)") < body.indexOf("bump_history_epoch()"),
-    "identity and pending flag are published together under the history lock");
-}
-// Startup: the sealed ring's identity is compared with the configured one on an adopted RAM image,
-// and a mismatch drops ONLY the circulation ring; a wiped start records the configured identity.
-{
-  const body = functionBody("void history_start()", "const char* history_persist_state()");
-  assert.match(body, /want_circulation_fp\s*=\s*logic::history_circulation_identity\(boot_config\)/);
-  assert.match(body, /s_circulation_fp\.store\(want_circulation_fp\)/);
-  const mismatch = body.search(/if \(P\(\)\.circulation_fp != want_circulation_fp\) \{/);
-  assert.ok(mismatch >= 0, "an adopted image is compared with the configured witness identity");
-  const block = body.slice(mismatch, body.indexOf('"history: circulation RAM ring rejected', mismatch));
-  assert.match(block, /if \(!circulation_trend\(logic::TRENDS\[t\]\)\) continue;/,
-    "only the circulation ring is retired by an identity mismatch");
-  assert.doesNotMatch(block, /mb_ring|env3_ring|x10a_target_fp/);
-  assert.match(block, /P\(\)\.circulation_fp\s*=\s*want_circulation_fp/);
-  assert.match(body, /persist_wipe\(want_fp,[^;]*want_circulation_fp,\s*s_env3_enabled\)/);
-  assert.match(functionBody("bool history_flash_forget()", "static void history_flash_start()"),
-    /persist_wipe\([^;]*s_circulation_fp\.load\(\),\s*s_env3_enabled\)/);
-}
-// Writer: an X10A record names the identity of the circulation ring it was assembled from — the
-// RING's identity (sealed, moves at the consumed reset), never the requested one — after the
-// pending-reset guards that already stop the scope being stamped over an old unit's samples.
-{
-  const stampAt = builder.indexOf("history_journal_set_circulation_identity(");
-  assert.ok(stampAt > x10aGuard && stampAt > modbusGuard, "the identity is stamped after the guards");
-  assert.match(builder, /history_journal_set_circulation_identity\(h,\s*P\(\)\.circulation_fp\)/);
-  assert.doesNotMatch(builder, /history_journal_set_circulation_identity\(h,\s*s_circulation_fp/,
-    "stamping the REQUESTED identity would label the retired witness's samples as the new one's");
-  const x10aBranch = builder.slice(builder.indexOf("if (src == HistorySource::X10a) {"), stampAt);
-  assert.match(x10aBranch, /history_journal_set_scope\(h,\s*s_x10a_target_fp\.load\(\)\)/,
-    "the identity is part of the X10A branch only");
-  assert.equal((history.match(/history_journal_set_circulation_identity\(/g) || []).length, 1,
-    "only the X10A data record carries the identity; manifests, HomeHub and ENV III keep it erased");
-}
-// Restore: the identity is read ONCE per batch, gates the circulation COLUMN per record through the
-// pure rule, a block no record fed is not spliced, and the splice re-checks under the lock.
-{
-  assert.match(trendRestore, /circ_now\s*=\s*s_circulation_fp\.load\(\)/);
-  assert.match(trendRestore, /circ_pending\s*=\s*s_circulation_reset_requested\.load\(\)/);
-  assert.match(trendRestore,
-    /if \(x10a && !logic::history_x10a_column_restorable\(\s*first_idx \+ b,\s*record_circulation,\s*circ_now,\s*circ_pending\)\)\s*continue;/,
-    "every column of every record goes through the pure per-column rule, and a refusal skips it");
-  assert.match(trendRestore,
-    /history_journal_circulation_identity\(r\.header\)/, "the record's own stamp is what is compared");
-  assert.ok(trendRestore.indexOf("circ_now") < trendRestore.indexOf("flash_read_record("),
-    "the identity is read before any record, not per record");
-  assert.match(trendRestore, /!circ_fed\[b\]\)\s*continue;/, "an unfed circulation block is not spliced");
-  assert.match(trendRestore, /history_splice_snapshot\([^;]*circ_now\)/,
-    "the splice is told which identity the block was assembled for");
-  const splice = functionBody("static bool history_splice_snapshot(", "size_t history_label(");
-  const guardAt = splice.search(/history_trend_is_circulation\(idx\)/);
-  assert.ok(guardAt >= 0 && guardAt < splice.indexOf("splice_locked("),
-    "the circulation guard precedes the splice");
-  assert.match(splice,
-    /!logic::history_circulation_restore_allowed\(circulation_identity,\s*P\(\)\.circulation_fp,\s*s_circulation_reset_requested\.load\(\)\)\)\s*return false;/,
-    "the splice refuses while a reset is pending AND when the ring's identity is not the block's");
-}
-// The identity is never read from the live configuration on the sample hot paths.
-assert.doesNotMatch(functionBody("static bool history_splice_snapshot(", "size_t history_label("), /config\(\)/);
-
 // HIST-01/d: the X10A scope takes no input from the trend catalog or from a profile's rows. It stamps
 // every X10A record as a whole, so an input that moved with a TRENDS insertion, reorder or decode fix
 // would discard every X10A series on each such change (the value itself is pinned in test_logic.cpp).
@@ -434,4 +329,4 @@ for (const [name, next, ring, commit] of [
   assert.match(route, /b0\s*=\s*history_meta\.oldest_bucket/);
 }
 
-console.log("history snapshot epoch, epoch-bound circulation admission, journal writer and durable identity contracts pass");
+console.log("history snapshot epoch, journal writer and durable identity contracts pass");

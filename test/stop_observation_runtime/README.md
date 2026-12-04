@@ -22,7 +22,7 @@ Restored loss notices survive their original hour's expiry and another modeled r
 Reader cases verify scratch reuse, independently owned output, CRC/commit/manifest refusal and
 failed physical reads.
 The compatibility case prints actual host POD/index/queue sizes and verifies the existing core
-80-byte bucket and 192-byte journal payload. A full run executes 46 cases and 3 compiling
+80-byte bucket and 168-byte journal payload. A full run executes 46 cases and 3 compiling
 forget/publication controls.
 
 `reset_before_commit` deliberately proves a persistence limit: a same-scope reset is immediately

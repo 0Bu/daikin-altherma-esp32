@@ -35,7 +35,6 @@ function harness({ configured = true, failure = "", secure = true, extraStatus =
   const rawStatus = {
     wifi: { ssid: configured ? PRIVATE : "", ip: configured ? PRIVATE : "", mac: PRIVATE },
     mqtt: { broker: configured ? PRIVATE : "" },
-    circulation_source: { name: configured ? PRIVATE : "", topic: configured ? PRIVATE : "" },
     ntp: { server: configured ? PRIVATE : "" }, syslog: { host: configured ? PRIVATE : "" },
     ...(extraStatus || {}),
   };

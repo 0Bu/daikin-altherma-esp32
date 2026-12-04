@@ -36,8 +36,6 @@ const S = {
   // (logic/history.hpp's history_pin_index).
   histPin: new Map(),
   flowMinSelection: null,
-  dhwCoolSelection: null,
-  dhwCoolHidden: false,
   cyclingSelection: null,
   cyclingExpandedRun: null,
   faultCodes: new Set(),
@@ -135,7 +133,6 @@ function invalidateHistSources() {
   (S.histAwait ||= new Map()).clear();
   S.histPin.clear();
   S.flowMinSelection = null;
-  S.dhwCoolSelection = null;
   S.cyclingSelection = null;
   S.cyclingExpandedRun = null;
   S.faultCodes?.clear();
@@ -151,7 +148,7 @@ function syncHistSources() {
   const s = S.status;
   if (!s) return S.histEpoch || 0;
   const hp = s.hp || {}, detect = s.detect || {}, mb = s.modbus || {};
-  const env = s.env3 || {}, circ = s.circulation_source || {};
+  const env = s.env3 || {};
   // Configuration/identity only: transient connected/fresh flags and changing measurements do not
   // reset rings. A reboot retires index pins even if the device restores compatible history.
   const identity = JSON.stringify([
@@ -159,8 +156,7 @@ function syncHistSources() {
     detect.valid, detect.capacity_kw, detect.capacity_kw_iu, detect.ou_eeprom,
     mb.host, mb.port, mb.unit_id, mb.enabled, mb.profile,
     env.enabled, env.supported, env.sda, env.scl,
-    s.diagnostics?.enabled, circ.configured, circ.topic, circ.power_path, circ.timestamp_path,
-    circ.max_age_s, circ.on_threshold_w, circ.off_threshold_w, circ.confirm_s, s.mqtt?.broker,
+    s.diagnostics?.enabled, s.mqtt?.broker,
   ]);
   const uptime = Number.isFinite(s.uptime_s) ? s.uptime_s : null;
   if ((S.histIdentity != null && identity !== S.histIdentity) ||
@@ -186,7 +182,6 @@ const TITLE = { settings: () => t("nav.settings") };
 const POPUP_ROUTES = Object.freeze({
   wifiModal: "wifi",
   mqttModal: "mqtt",
-  circulationModal: "circulation-pump",
   gasComparisonModal: "gas-comparison",
   syslogModal: "syslog",
   ntpModal: "ntp",
@@ -355,7 +350,6 @@ function goBack() {
 function openPopupForRoute(id) {
   if (id === "wifiModal") openWifi();
   else if (id === "mqttModal") openMqtt();
-  else if (id === "circulationModal") openCirculation();
   else if (id === "gasComparisonModal") openGasComparison();
   else if (id === "syslogModal") openSyslog();
   else if (id === "ntpModal") openNtp();
@@ -367,7 +361,6 @@ function openPopupForRoute(id) {
 function closePopupForRoute(id) {
   if (id === "wifiModal") closeWifi();
   else if (id === "mqttModal") closeMqtt();
-  else if (id === "circulationModal") closeCirculation();
   else if (id === "gasComparisonModal") closeGasComparison();
   else if (id === "syslogModal") closeSyslog();
   else if (id === "ntpModal") closeNtp();

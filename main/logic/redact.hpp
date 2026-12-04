@@ -23,11 +23,7 @@
 // Deliberately NOT redacted, because they identify the FIRMWARE rather than the reporter:
 // version, app_elf_sha256, uptime, heap, the X10A pins, the detected model. And not wifi.rssi /
 // wifi.connected / syslog.port either — the point of the report is that those still answer.
-// The circulation source's path selectors are user-typed.
-// A generic path can look structural (`thermostat.current_temperature_c`), but it can just as
-// legitimately spell `zones.<room>.temp`, naming a room, person or device. Structure is not worth
-// leaking identity into a public issue, so paths follow the source names/topics through the same
-// field-level substitution.
+// User-typed reference-source topics and JSON paths can still name a room, person, or device.
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -39,13 +35,11 @@ namespace daik {
 // BSSID) or a missing field.
 inline constexpr const char* REDACTED = "<redacted>";
 
-// The sixteen /status values http_status.cpp passes through redact_identifier (via its jstr_r
+// The twelve /status values http_status.cpp passes through redact_identifier (via its jstr_r
 // wrapper). This array is the machine-readable source for tools/redact/check_diag_coverage.py
 // (`--list` prints it); the audit also compares docs/REPORTING.md's public table with it:
 //   wifi.ssid  wifi.ip  wifi.bssid  wifi.mac  mqtt.broker  mqtt.base
 //   net.ip  net.eth.ip  net.eth.mac
-//   circulation_source.name  circulation_source.topic  circulation_source.power_path
-//   circulation_source.timestamp_path
 //   syslog.host  ntp.server  modbus.host
 // modbus.host joined the set with the HomeHub transport (legacy-32): it is a LAN address, whether
 // typed manually or filled by discovery. MQTT source names, topics and paths can encode
@@ -75,15 +69,11 @@ inline constexpr std::string_view REDACTED_STATUS_FIELD_NAMES[] = {
     "net.ip",
     "net.eth.ip",
     "net.eth.mac",
-    "circulation_source.name",
-    "circulation_source.topic",
-    "circulation_source.power_path",
-    "circulation_source.timestamp_path",
     "syslog.host",
     "ntp.server",
     "modbus.host",
 };
-inline constexpr std::size_t REDACTED_STATUS_FIELDS = 16;
+inline constexpr std::size_t REDACTED_STATUS_FIELDS = 12;
 static_assert(REDACTED_STATUS_FIELDS ==
               sizeof(REDACTED_STATUS_FIELD_NAMES) / sizeof(REDACTED_STATUS_FIELD_NAMES[0]));
 
@@ -97,8 +87,8 @@ inline std::string redact_or(const std::string& value, bool on) {
 // builder wraps its identifier fields in.
 //
 // An UNSET field carries nothing to hide, and "<redacted>" over one manufactures an identifier that
-// does not exist: a report from a device with no circulation witness or HomeHub would read exactly
-// like a report that has both and scrubbed them. That is the first question triage asks of a frozen
+// does not exist: a report from a device without HomeHub would read exactly like a report that has
+// it and scrubbed it. That is the first question triage asks of a frozen
 // report ($bug-triage) — which optional sources is this installation even running — and answering
 // it wrongly costs a round trip to the reporter for a fact the payload already had. mqtt.broker is
 // the sharpest case: empty IS the disabled state, so the redacted form asserted a broker on every

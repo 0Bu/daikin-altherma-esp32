@@ -169,7 +169,7 @@ assert.equal(goodResult.lockScopes, 1);
 assert.equal(goodResult.violations.length, 0);
 
 const prod = findMutexClientViolations(mqttSource);
-assert.ok(prod.lockScopes >= 10, `expected >= 10 s_mtx lock scopes, found ${prod.lockScopes}`);
+assert.ok(prod.lockScopes >= 4, `expected >= 4 s_mtx lock scopes, found ${prod.lockScopes}`);
 assert.equal(
   prod.violations.length,
   0,

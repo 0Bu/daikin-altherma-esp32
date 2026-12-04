@@ -119,8 +119,8 @@ export function renderWireSnapshots(wires) {
       expand: ["model:health_cycling"],
     },
     {
-      name: "dhw-x10a",
-      status: wireMap.get("dhw-x10a"),
+      name: "cycling-partial",
+      status: wireMap.get("cycling-partial"),
       values: baseValues,
       insp: "tank",
       expand: [],
@@ -222,11 +222,9 @@ export function renderWireSnapshots(wires) {
       assert.ok(checkupHtml.includes("Modbus"),
         `${sc.name}: Modbus checkupCardHtml must name Modbus source`);
     }
-    if (sc.name === "dhw-x10a") {
-      assert.equal(checkupHtml.includes("model:health_dhw_loss"), true,
-        `${sc.name}: checkupCardHtml must include health_dhw_loss`);
-      assert.ok(checkupHtml.includes(ui.t("check.dhw.maximum")),
-        `${sc.name}: diagnosis card must render strongest tank cooling`);
+    if (sc.name === "cycling-partial") {
+      assert.equal(checkupHtml.includes("model:health_dhw_loss"), false,
+        `${sc.name}: checkupCardHtml must not include retired health_dhw_loss`);
       assert.equal(doc.getElementById("inspFlowDiagnosis"), null,
         `${sc.name}: #inspFlowDiagnosis must not exist in schematic inspector`);
     }

@@ -170,7 +170,6 @@ try {
       checkupDefrostCheck,
       checkupMetricValue, checkupValue,
       checkupCardHtml, refrigerantServiceRowHtml, checkupDetailHtml,
-      checkupDhwReport, checkupDhwBriefHtml, checkupDhwCoolingExplanation,
       checkupHeaterReport, checkupHeaterBriefHtml,
       checkupCyclingReport, cyclingHourSummary, cyclingHourDetailHtml, cyclingHourSlots, cyclingVisibleBursts,
       cyclingRangeSlot, cyclingPlotCtx, cyclingHourIndex, setCyclingRangeOverlay,
@@ -256,12 +255,6 @@ try {
     { id: "defrost", verdict: "ok", defrost_s: 10, run_s: 100 },
     { id: "defrost", verdict: "ok", count: 2 },
     { id: "defrost", verdict: "ok", count: -1 },
-    { id: "dhw_loss", verdict: "collecting", blocked: true, aborts: 1, abort_reasons: ["blind"], best_aborted_s: 300, required_s: 3600 },
-    { id: "dhw_loss", verdict: "collecting", blocked: false, windows: 0, required_s: 3600 },
-    { id: "dhw_loss", verdict: "collecting", blocked: false, windows: 2, required_s: 3600 },
-    { id: "dhw_loss", verdict: "ok", max_k_h: 0.4, windows: 4, high_windows: null },
-    { id: "dhw_loss", verdict: "info", max_k_h: 1.1, windows: 4, high_windows: 2 },
-    { id: "dhw_loss", verdict: "info", max_k_h: 1.1, windows: 0, high_windows: 1 },
     { id: "pressure", verdict: "warn", min_bar: 0.5 },
     { id: "pressure", verdict: "info", min_bar: 0.8 },
     { id: "pressure", verdict: "ok", current_bar: 1.6, min_bar: 1.5 },
@@ -527,9 +520,6 @@ try {
       timeline: { unix_s: 1794582660, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
         episodes: [{ code: "E5", unit: "outdoor", start_s: 3600, end_s: 7200, ongoing: false }],
         segments: [[0, 3600, 1], [3600, 7200, 2]] } },
-    { id: "dhw_loss", verdict: "ok", evidence: "measured", max_k_h: 0.7, windows: 4, high_windows: 0,
-      observed_s: 86400, required_s: 14400,
-      timeline: { unix_s: 1794582660, source: "x10a", windows: [{ end_s: 82800, rate_k_h: 0.7, pump: true, draw: false }] } },
     { id: "pressure", verdict: "info", min_bar: 0.8, current_bar: 1.2, observed_s: 3600, required_s: 3600 },
     { id: "flow", verdict: "ok", min_l_min: 14.0, observed_s: 3600, required_s: 3600,
       hydronic: { confirmed: true, current: true, dated: true, samples: 5, spread_k: { min: 1.5, mean: 2.0, max: 3.0 } } },
@@ -614,20 +604,6 @@ try {
     ui.S.status.health = { source, source_fresh: fresh, persist: "fresh", checks: [ck] };
     ui.checkupHeaterBriefHtml(ui.checkupHeaterReport(which));
   }
-  ui.S.status.diagnostics = { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] };
-  ui.S.status.health = {
-    source: "x10a", source_fresh: true, persist: "fresh",
-    checks: [{ id: "dhw_loss", verdict: "ok", max_k_h: 2.1, windows: 3, observed_s: 10800,
-      timeline: { epoch: 1, window_end_s: 86400, since_s: 0, observed_end_s: 86400, unix_s: 1794582660, live: true,
-        windows: [{ start_s: 79200, end_s: 82800, rate_k_h: 2.1, observed_s: 3600, pump_marker: true, draw_marker: false }] } }],
-  };
-  const covDhw = ui.checkupDhwReport();
-  ui.checkupDhwBriefHtml(covDhw, true);
-  ui.checkupDhwBriefHtml({ source: "x10a", maxRate: null, blocked: true, unsupported: false, stale: false }, false);
-  ui.checkupDhwBriefHtml({ source: "x10a", maxRate: null, blocked: false, unsupported: true, stale: false }, false);
-  ui.checkupDhwBriefHtml({ source: "x10a", maxRate: null, blocked: false, unsupported: false, stale: false }, false);
-  for (const [pump_marker, draw_marker] of [[true, true], [true, false], [false, true], [false, false]])
-    ui.checkupDhwCoolingExplanation({ pump_marker, draw_marker });
 
   // 2. Execute main/www/mcp_dashboard.js across secure + insecure legacyCopy(true/false) paths.
   const mcpJs = fs.readFileSync(path.join(ROOT, "main/www/mcp_dashboard.js"), "utf8");

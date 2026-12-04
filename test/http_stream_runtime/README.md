@@ -50,8 +50,8 @@ adapter; target radio behavior and SDK-internal allocations require separate dev
 `legacy_handlers.json` freezes original functions from commit `e99da78f…` only for compiling
 negative controls. Restoring old history/redaction bodies reproduces their post-send error-response
 defects; restoring the old live Dwell serializer/getter reproduces its mixed-state metadata.
-Additional compiling controls (52 mutations total) remove individual stream, snapshot, epoch,
-DHW/heater/hydronic/heating-minimum, `config_unreadable`, `status_schema_version`, code and UTF-8
+Additional compiling controls remove individual stream, snapshot, epoch,
+heater/hydronic/heating-minimum, `config_unreadable`, `status_schema_version`, code and UTF-8
 guards. Scan controls restore the old whole-body handler and remove its exception boundary.
 UBSan has an explicit signed-overflow tripwire. Local tests do not establish sockets, FreeRTOS
 scheduling, on-target allocation sizes/heap/stack, physical source truth or device acceptance.

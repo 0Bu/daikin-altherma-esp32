@@ -30,42 +30,6 @@ const chunkSink = read("main/logic/chunk_sink.hpp");
 const redact = read("main/logic/redact.hpp");
 const mqttPublishGate = read("main/logic/mqtt_publish_gate.hpp");
 
-// Preserve the circulation receiver's independent epoch, decode and allocation boundaries.
-const captureFrame = mqtt.slice(mqtt.indexOf("static void capture_circulation_frame("),
-  mqtt.indexOf("struct DecodedCirculationFrame"));
-assert.match(captureFrame,
-  /if \(e->current_data_offset == 0\) \{[\s\S]*?s_inbound_rx\.circulation_epoch\s*=\s*s_circulation_requested_epoch\.load/,
-  "a fragmented circulation frame must keep the epoch of its first fragment");
-const decoder = mqtt.slice(mqtt.indexOf("decode_circulation_frame("),
-  mqtt.indexOf("static MqttSourceFreshness circulation_frame_freshness("));
-assert.match(decoder, /JsonGuard root\(cJSON_ParseWithLengthOpts/,
-  "MQTT parsed input trees must unwind through a scoped owner");
-assert.doesNotMatch(decoder, /cJSON_Delete\(root\)/);
-assert.match(mqtt,
-  /const uint32_t circulation_epoch\s*=\s*s_circulation_requested_epoch\.load[\s\S]{0,130}?const Config cycle_config = config\(\)/,
-  "capture the circulation request epoch before copying Config");
-const circulationFrames = mqtt.slice(mqtt.indexOf("void service_circulation_frame("),
-  mqtt.indexOf("void service_circulation_frames("));
-assert.match(circulationFrames,
-  /circulation_request_current_locked\(frame\.circulation_epoch, c\)[\s\S]*?candidate\s*=\s*s_circulation_status/,
-  "circulation decoding must snapshot only the matching applied Config and frame request");
-assert.match(circulationFrames,
-  /if \(!circulation_request_current_locked\(frame\.circulation_epoch, c\)\) return;\s*s_circulation_status\s*=\s*std::move\(candidate\);\s*s_circulation_tracker\s*=\s*tracker;\s*s_circulation_source_time\s*=\s*source_time;/,
-  "circulation raw values, counters, tracker and source clock must commit atomically after staging");
-assert.doesNotMatch(circulationFrames, /s_circulation_status\.[a-z_]+\s*(?:=|\+\+)/,
-  "circulation allocation failure must preserve every field of the previous raw aggregate");
-const circulationReconfigure = mqtt.slice(mqtt.indexOf("void mqtt_circulation_reconfigure("),
-  mqtt.indexOf("void mqtt_request_modbus_cleanup()"));
-assert.match(circulationReconfigure,
-  /if \(lk\.acquired\(\)\) \{\s*reset_circulation_status_locked\(configured\);/,
-  "circulation status reset requires the shared lock");
-assert.ok(circulationReconfigure.indexOf("reset_circulation_status_locked(configured)") >= 0 &&
-  circulationReconfigure.indexOf("history_circulation_reset()") >
-    circulationReconfigure.indexOf("reset_circulation_status_locked(configured)"),
-  "circulation reconfigure must withdraw the old witness before invalidating its consumers");
-assert.doesNotMatch(circulationReconfigure, /s_circulation_source_time\.(reset|accept)/,
-  "policy/consent/label wakeups cannot roll back the circulation accepted source clock");
-
 // ── 1. The BOARD's own trends have ONE owner, and it is not the heat pump ───────────────────────
 // free_heap/max_alloc describe the ESP32. They used to be folded inside history_record(), which is
 // reached only from poll_once(), which the poll task calls only once a profile is RESOLVED — so a
@@ -165,39 +129,15 @@ assert.ok(detectSnapshotAt >= 0 && detectModeGuardAt > detectSnapshotAt &&
   "closes auto->concrete between poll_task's branch and the worker snapshot");
 
 assert.match(checkupPersist,
-  /checkup_restore_keeps_dhw_handoff\(CheckupRestore r\) \{\s*return r == CheckupRestore::Accept \|\| r == CheckupRestore::NotCommitted;/,
-  "an integrity-valid one-shot DHW candidate survives a not-committed completed-hour refusal");
+  /checkup_restore_keeps_handoff\(CheckupRestore r\) \{\s*return r == CheckupRestore::Accept \|\| r == CheckupRestore::NotCommitted;/,
+  "an integrity-valid one-shot handoff survives a not-committed completed-hour refusal");
 
-// Only the ongoing DHW candidate may cross an intentional reboot. Completed pending counters
-// have no absolute age and must be cleared both when sealing and when staging a valid handoff.
-// The shutdown lock remains bounded: a busy observer can cost a candidate, never strand OTA.
-assert.match(checkup, /constexpr logic::DhwLossBucket\s+kEmptyDhwLossBucket\{\};/,
-  "the empty pending-counter template retains the production bucket defaults");
+// Checkup persistence consumes any handoff cleanly and retires undated completed RAM hours.
 assert.match(checkup,
-  /void checkup_reboot_save\(\)[\s\S]*?(?:Lock\s+lk\(s_mtx,\s*pdMS_TO_TICKS\(200\)\)|xSemaphoreTake\(s_mtx,\s*pdMS_TO_TICKS\(200\)\))[\s\S]*?dhw_loss_checkpoint\(slot->dhw_state,[\s\S]*?h\.payload\.pending\s*=\s*kEmptyDhwLossBucket/,
-  "intentional reboot must checkpoint only the ongoing DHW candidate and clear undated pending counters under a bounded lock");
-assert.doesNotMatch(checkup, /h\.payload\.pending\s*=\s*slot->P\(\)\.dhw\.pending/,
-  "undated completed pending counters must not enter the reboot checkpoint");
-assert.match(checkup,
-  /checkup_restore_keeps_dhw_handoff\(integrity\)[\s\S]*?checkup_dhw_handoff_valid\([\s\S]*?slot\.boot_handoff\s*=\s*slot\.P\(\)\.dhw_handoff\.payload;\s*slot\.boot_handoff\.pending\s*=\s*kEmptyDhwLossBucket/,
-  "startup must stage only an integrity-valid candidate and explicitly discard its undated pending counters");
-assert.doesNotMatch(checkup, /P\(\)\.dhw\.pending\s*=\s*(?:slot\.P\(\)\.dhw_handoff\.payload|slot\.boot_handoff)\.pending/,
-  "startup must not restore undated completed pending counters");
-assert.match(checkup,
-  /if \(s_x10a\.source_confirmed && s_x10a\.boot_handoff_valid[\s\S]*?s_diagnostics_enabled\.load\(std::memory_order_acquire\)[\s\S]*?s_x10a\.boot_handoff_model == fp[\s\S]*?s_x10a\.boot_handoff\.source_fp == source_fp[\s\S]*?s_x10a\.boot_handoff\.dhw_source_fp == s_x10a\.dhw_source_fp\) \{\s*logic::dhw_loss_adopt\(s_x10a\.dhw_state,\s*s_x10a\.boot_handoff\.candidate,\s*esp_timer_get_time\(\)\)/,
-  "DHW adoption requires current consent, matching model/link and circulation identities, and the real boot clock");
-assert.match(checkup,
-  /slot\.P\(\)\.dhw_handoff\.magic = 0;[\s\S]*?slot\.source_confirmed\s*=\s*false;[\s\S]*?persist_wipe\(slot\);/,
-  "startup must consume the one-shot handoff before producers and retire undated completed RAM hours");
-// Adoption may retain only a charge/settle deadline, or reject a carried segment after the blind
-// allowance. A neutral applied-checkpoint log must not claim that every candidate resumed.
-assert.match(checkup,
-  /scoped DHW filter checkpoint applied; undated completed counters(?:\s|"\s*")*discarded/,
-  "the applied-checkpoint log must stay neutral when adoption discards or only carries settle state");
-assert.doesNotMatch(checkup, /scoped DHW candidate resumed/,
-  "a rejected or settle-only handoff must never be logged as a resumed candidate");
+  /void slot_start\([\s\S]*?slot\.source_confirmed\s*=\s*false;[\s\S]*?persist_wipe\(slot\);/,
+  "startup must consume any one-shot handoff before producers and retire undated completed RAM hours");
 assert.match(checkup, /esp_register_shutdown_handler\(checkup_reboot_save\)/,
-  "checkup_start must register the intentional-reboot DHW handoff");
+  "checkup_start must register the intentional-reboot shutdown handler");
 
 // ── 1c. Every .noinit region must be UNINITIALISED storage ─────────────────────────────────────
 // `__NOINIT_ATTR` places an object in a NOLOAD section; it does NOT stop C++ from initialising it.
@@ -228,16 +168,6 @@ for (const f of ["main/history.cpp", "main/checkup.cpp", "main/state_dwell.cpp"]
 }
 
 // ── 2. An unconfigured source is stated by ABSENCE, never by an empty chart ─────────────────────
-// The circulation ring used to be labelled unconditionally, so /status.history.rows offered a trend
-// the device could never fill and the Diagnostics card drew "no readings yet" under a row reading
-// "not configured". Its two siblings were already gated; this is that rule for the third.
-// The window is bounded rather than "the very next line": the branch also carries the persistence
-// seal's dirty bookkeeping (legacy-391), and pinning adjacency would make this fail for a change that
-// cannot affect what it asserts. What it still asserts is the thing that matters — inside the
-// not-configured branch, the label is cleared.
-assert.match(history,
-  /fold_circulation_locked[\s\S]*?if \(!circulation\.configured\) \{[\s\S]{0,240}?tr\.label\[0\] = '\\0';/,
-  "an unconfigured circulation witness must clear its trend label so /status stops offering it");
 assert.match(status, /if \(mb\.enabled\) \{[\s\S]*?HOMEHUB_HISTORIES/,
   "HomeHub trends must be offered only while that stack is enabled");
 assert.match(status, /if \(env_enabled\) \{[\s\S]*?ENV3_HISTORIES/,
@@ -248,18 +178,6 @@ assert.match(historyRoute,
   /const Config active_config = config\(\);\s*env3_configured = active_config\.env3_enabled && env3_board_supported\(active_config\);[\s\S]*?env3_source && \(!env3_configured \|\| env_t < 0\)/,
   "an explicitly requested ENV III history must fail closed while the source is disabled");
 
-// ── 3. A never-started task must not make a CONFIGURED source read as absent ────────────────────
-// `configured` answers "did the user set this up", which is a fact about the CONFIG. Reading it off
-// a task-maintained status struct would report false whenever that task does not exist — no broker,
-// or safe mode — and the UI would then offer to set up something already set up.
-for (const [block, field] of [
-  ["circulation_source", "c.circulation_topic"],
-]) {
-  const escField = field.replace(/[.]/g, "\\.");
-  const re = new RegExp(`(?:"${block}\\\\":\\{\\\\"configured\\\\":";\\s*\\n\\s*j \\+= ${escField}\\.empty\\(\\) \\? "false" : "true";|(?:append_status_)?bfield\\((?:j,\\s*)?"\\\\"${block}\\\\":\\{\\\\"configured\\\\":",\\s*!${escField}\\.empty\\(\\)\\);)`);
-  assert.match(status, re,
-    `/status.${block}.configured must come from the config, not from a task's status struct`);
-}
 // config_save() must not discover another allocation failure after the first durable write. Stage
 // both serialized blobs and the exact RAM successor first; publication after the writes is a noexcept
 // move. The sequence is config_save_transaction(), which save_whole() runs for both config_save and
@@ -639,7 +557,7 @@ assert.ok(mainSrc.indexOf("heap_guard_begin()") < mainSrc.indexOf("safe_mode_act
 // a new lifetime even if a second client restores identical config before the next status poll.
 const historySource = read("main/history.cpp");
 for (const fn of ["history_reset()", "history_reset_on_detect(uint32_t identity_fp)",
-  "history_modbus_reset(uint32_t target_fp) noexcept", "history_circulation_reset()",
+  "history_modbus_reset(uint32_t target_fp) noexcept",
   "history_checkup_reset()", "history_flash_forget()"]) {
   const at = historySource.indexOf(fn);
   const next = historySource.indexOf("\n}", at);
@@ -648,9 +566,6 @@ for (const fn of ["history_reset()", "history_reset_on_detect(uint32_t identity_
 }
 assert.match(historySource, /uint32_t history_epoch\(\) noexcept[\s\S]*?memory_order_acquire/);
 assert.match(historySource, /compare_exchange_weak[\s\S]*?memory_order_release/);
-
-assert.doesNotMatch(read("main/mqtt_ha.hpp"), /\bcirculation_source_status\(\);/,
-  "circulation status must not regain a Config-copying no-argument overload");
 
 // Checkup accumulation never copies Config directly via config() and enforces strict separation
 // between HomeHub Modbus and X10A electrical power without falling back from Modbus to X10A.

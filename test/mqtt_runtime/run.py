@@ -89,8 +89,7 @@ scenarios = ['discovery_guard_clean', 'discovery_guard_default', 'discovery_guar
              'discovery_guard_migration_rearm', 'discovery_guard_session_binding',
              'discovery_guard_descendant', 'discovery_guard_availability_descendant',
              'discovery_guard_raw_crash_cleanup', 'discovery_guard_raw_crash_notable',
-             'discovery_guard_ingress_burst', 'discovery_guard_ingress_exact',
-             'discovery_guard_ingress_epoch', 'discovery_guard_retry_deleted',
+             'discovery_guard_retry_deleted',
              'discovery_guard_retry_stop', 'discovery_guard_retry_protected',
              'discovery_guard_retry_legacy_fixed', 'discovery_guard_count',
              'transport_source_lifecycle', 'independent_source_reconnect',
@@ -106,23 +105,13 @@ scenarios = ['discovery_guard_clean', 'discovery_guard_default', 'discovery_guar
              'profile_retirement_scan_bounds', 'retirement_early_ack',
              'retirement_after_gate_withdrawal', 'startup_failure_recovery',
              'startup_preserves_concurrent_pause', 'event_registration_failure',
-             'circulation_oom_recovery', 'reconfigure_config_oom', 'failure_episodes',
-             'real_json_consumers', 'circulation_probe_postsubscribe_oom',
-             'circulation_saved_postsubscribe_oom', 'circulation_saved_epoch_change',
-             'circulation_saved_retry', 'circulation_saved_replacement_failure',
-             'circulation_saved_reconnect_oom', 'circulation_unsubscribe_rejection',
-             'circulation_replace_unsubscribe_rejection', 'probe_unsubscribe_rejection',
-             'probe_disabled_unsubscribe_rejection', 'shared_subscription_owners',
-             'probe_active_replacement', 'probe_active_replacement_retire_rejection',
-             'probe_saved_config_without_owner', 'probe_active_shared_prior_owner',
+             'failure_episodes',
              'sdk_event_stack_owner', 'outgoing_heartbeat',
              'outgoing_stop_context_output', 'outgoing_stop_task_recovery',
              'outgoing_heater_context', 'outgoing_heater_populations', 'outgoing_heater_seams',
              'outgoing_heater_maximum', 'outgoing_heater_failures',
              'outgoing_heater_task_recovery', 'outgoing_working_figure', 'scalar_snapshot_helpers',
-             'discovery_topic_roundtrip', 'callback_fragments', 'callback_payload_bounds',
-             'callback_epoch_cutover', 'callback_queue_full', 'callback_timestamp_order',
-             'probe_capture_generation', 'probe_proof_expiry']
+             'discovery_topic_roundtrip', 'transport_pause_ownership']
 if args.scenario:
     assert set(args.scenario) <= set(scenarios), 'unknown requested scenario'
     scenarios = [scenario for scenario in scenarios if scenario in args.scenario]
@@ -373,8 +362,8 @@ mutations = [
      'transport_resume.wait_s = transport_resume.backoff_s;',
      '', 'INITIAL_START_FAILURE_DELAYS_FIRST_RETRY', 1),
     ('startup-clobbers-pause-state', 'startup_preserves_concurrent_pause',
-     '    s_inbound_ring_produced = 0;\n    s_inbound_ring_pos      = 0;',
-     '    s_transport_pause_state.store(0, std::memory_order_release);\n    s_inbound_ring_produced = 0;\n    s_inbound_ring_pos      = 0;',
+     '    s_x10a_publish_required.store(!c.mqtt_uri.empty(), std::memory_order_release);',
+     '    s_transport_pause_state.store(0, std::memory_order_release);\n    s_x10a_publish_required.store(!c.mqtt_uri.empty(), std::memory_order_release);',
      'STARTUP_PRESERVES_CONCURRENT_PAUSE_LEASE', 1),
     ('startup-ignores-concurrent-tls-pause', 'startup_preserves_concurrent_pause',
      '''    if (mqtt_initial_start_deferred(transport_pause_requested(), competing_tls_active())) {
@@ -385,19 +374,6 @@ mutations = [
     ('event-registration-rejection-ignored', 'event_registration_failure',
      'on_mqtt, nullptr) != ESP_OK', 'on_mqtt, nullptr) == ESP_OK',
      'REGISTRATION_FAILURE_CANNOT_START_UNOBSERVED_CLIENT', 1),
-    ('probe-predecessor-generation', 'probe_capture_generation',
-     'frame.probe_generation != s_circulation_probe.generation ||', '',
-     'PRETEST_QUEUED_FRAME_CANNOT_PROVE_SUCCESSOR_TEST', 1),
-    ('probe-original-observation-expiry', 'probe_proof_expiry',
-     's_circulation_probe.clock.current(now_unix_s, now_ms, candidate.max_age_s) &&',
-     '(static_cast<void>(now_unix_s), static_cast<void>(now_ms), true) &&',
-     'PROOF_EXPIRES_WITH_ORIGINAL_OBSERVATION', 1),
-    ('probe-arrival-as-now', 'probe_proof_expiry',
-     '''frame.received_ms, now_unix_s,
-                               static_cast<uint64_t>(esp_timer_get_time() / 1000),''',
-     '''frame.received_ms, (static_cast<void>(now_unix_s), frame.received_unix_s),
-                               frame.received_ms,''',
-     'QUEUE_DELAY_CANNOT_REFRESH_STALE_PROBE_EVIDENCE', 1),
     ('heartbeat-wrong-topic', 'outgoing_heartbeat',
      'mqtt_publish(s_heartbeat, js.c_str(), static_cast<int>(js.size()), 0, 0);',
      'mqtt_publish(s_crash, js.c_str(), static_cast<int>(js.size()), 0, 0);',
@@ -433,126 +409,12 @@ mutations = [
      'id == MQTT_EVENT_BEFORE_CONNECT || id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DATA)',
      'id == MQTT_EVENT_BEFORE_CONNECT || id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DATA || id == MQTT_EVENT_ERROR)',
      'CALLER_EVENT_DOES_NOT_MISFILE_SDK_STACK', 1),
-    ('circulation-time-retention', 'circulation_oom_recovery',
-     'candidate   = s_circulation_status;',
-     's_circulation_source_time.reset(); candidate   = s_circulation_status;',
-     'OOM_PRESERVES_CIRCULATION_TIME_WATERMARK', 1),
     ('failure-episode-rearm', 'failure_episodes',
      'failures.succeeded();', '/* mutation: never rearm a recovered failure episode */',
      'NEW_FAILURE_EPISODE_LOGS_AGAIN_AFTER_RECOVERY', 1),
     ('failure-episode-log-rate', 'failure_episodes',
      'if (failures.first_failure())', 'if (true)',
      'CONSECUTIVE_FAILURES_LOG_ONCE_PER_EPISODE', 2),
-    ('circulation-probe-allocating-owner', 'circulation_probe_postsubscribe_oom',
-     's_circulation_probe_subscribed_topic.swap(candidate.topic);',
-     's_circulation_probe_subscribed_topic = candidate.topic;',
-     'CIRCULATION_PROBE_SUBSCRIPTION_CLEANUP_OWNERSHIP', 1),
-    ('circulation-saved-allocating-owner', 'circulation_saved_postsubscribe_oom',
-     'if (id >= 0) s_circulation_subscribed_topic.swap(prepared_owner);',
-     'if (id >= 0) s_circulation_subscribed_topic = prepared_owner;',
-     'SAVED_CIRCULATION_SUBSCRIPTION_CLEANUP_OWNERSHIP', 1),
-    ('circulation-epoch-before-owner', 'circulation_saved_epoch_change',
-     '''    if (id >= 0) s_circulation_subscribed_topic.swap(prepared_owner);
-    s_circulation_subscription_retry = id < 0;
-    set_circulation_sub_state_locked(epoch, id >= 0, id >= 0 ? "" : "MQTT subscribe failed",
-                                     id < 0);''',
-     '''    s_circulation_subscription_retry = id < 0;
-    {
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        if (id >= 0) s_circulation_subscribed_topic.swap(prepared_owner);
-        s_circulation_status.subscribed = id >= 0;
-        s_circulation_status.error      = id >= 0 ? "" : "MQTT subscribe failed";
-        if (id < 0) s_circulation_status.errors++;
-    }''',
-     'CIRCULATION_EPOCH_CHANGE_RETAINS_ACCEPTED_CLEANUP_OWNER', 1),
-    ('circulation-reconnect-oom-consumes-force', 'circulation_saved_reconnect_oom',
-     '''    if (force) {
-        // Keep the reconnect request through any later allocation failure. The prior cleanup
-        // owner can still match even though a clean broker session needs a new SUBSCRIBE.
-        s_circulation_subscription_retry = true;''',
-     '''    if (force) {
-        /* mutation: lose the reconnect request before allocating preparation */''',
-     'CIRCULATION_RECONNECT_OOM_NEXT_CYCLE_RESUBSCRIBES_TOPIC', 1),
-    ('circulation-owner-equality-bypasses-retry', 'circulation_saved_retry',
-     '''    if (!force && !s_circulation_subscription_retry &&
-        s_circulation_subscribed_topic == c.circulation_topic) return;''',
-     '''    if (!force && s_circulation_subscribed_topic == c.circulation_topic) return;''',
-     'CIRCULATION_PRIOR_OWNER_EQUALITY_DOES_NOT_BYPASS_RETRY', 1),
-    ('circulation-drop-owner-on-rejected-unsubscribe', 'circulation_unsubscribe_rejection',
-     'if (retired) s_circulation_subscribed_topic.clear();',
-     's_circulation_subscribed_topic.clear();',
-     'CIRCULATION_REJECTED_UNSUBSCRIBE_RETAINS_EXACT_LIVE_OWNER', 1),
-    ('probe-drop-owner-on-rejected-unsubscribe', 'probe_unsubscribe_rejection',
-     '''    if (!active) {
-        retire_circulation_probe_subscription();
-        s_circulation_probe_task_generation = 0;
-        return;
-    }''',
-     '''    if (!active) {
-        (void)retire_circulation_probe_subscription();
-        s_circulation_probe_subscribed_topic.clear();
-        s_circulation_probe_task_generation = 0;
-        return;
-    }''',
-     'PROBE_REJECTED_UNSUBSCRIBE_RETAINS_EXACT_LIVE_OWNER', 1),
-    ('disabled-probe-drop-owner-on-rejected-unsubscribe', 'probe_disabled_unsubscribe_rejection',
-     '''        retire_circulation_probe_subscription();
-        s_circulation_probe_task_generation = 0;
-        if (signal && s_circulation_probe_sem)''',
-     '''        (void)retire_circulation_probe_subscription();
-        s_circulation_probe_subscribed_topic.clear();
-        s_circulation_probe_task_generation = 0;
-        if (signal && s_circulation_probe_sem)''',
-     'PROBE_REJECTED_UNSUBSCRIBE_RETAINS_EXACT_LIVE_OWNER', 1),
-    ('circulation-drop-shared-probe-protection', 'shared_subscription_owners',
-     '''            s_circulation_subscribed_topic == s_circulation_probe_subscribed_topic ||
-            esp_mqtt_client_unsubscribe''',
-     '''            esp_mqtt_client_unsubscribe''',
-     'CIRCULATION_RETIRE_PRESERVES_SHARED_PROBE_OWNER', 1),
-    ('probe-drop-active-prior-retirement', 'probe_active_replacement',
-     '''    if (!s_circulation_probe_subscribed_topic.empty() &&
-        s_circulation_probe_subscribed_topic != candidate.topic) {
-        if (!retire_circulation_probe_subscription()) {
-            Lock lk(s_mtx);
-            if (s_circulation_probe.active && s_circulation_probe.generation == generation) {
-                s_circulation_probe.subscribed = false;
-                s_circulation_probe.error      = "MQTT unsubscribe failed";
-            }
-            return;
-        }
-    }''',
-     '/* mutation: replace a prior active probe owner without retiring it */',
-     'PROBE_ACTIVE_REPLACEMENT_RETIRES_OLD_OWNER_BEFORE_NEW_SUBSCRIBE', 1),
-    ('probe-ignore-active-retirement-rejection', 'probe_active_replacement_retire_rejection',
-     '''        if (!retire_circulation_probe_subscription()) {
-            Lock lk(s_mtx);
-            if (s_circulation_probe.active && s_circulation_probe.generation == generation) {''',
-     '''        (void)retire_circulation_probe_subscription();
-        if (false) {
-            Lock lk(s_mtx);
-            if (s_circulation_probe.active && s_circulation_probe.generation == generation) {''',
-     'PROBE_ACTIVE_REJECTED_RETIRE_RETAINS_OWNER_AND_DEFERS_NEW_EFFECT', 1),
-    ('probe-saved-configuration-pretends-to-own', 'probe_saved_config_without_owner',
-     '''    if (id >= 0 && candidate.topic != s_circulation_subscribed_topic)''',
-     '''    if (id >= 0 && candidate.topic != saved.circulation_topic)''',
-     'PROBE_ACCEPTED_SAVED_CONFIG_TOPIC_RETAINS_OWN_CLEANUP_IDENTITY', 1),
-    ('probe-inactive-configuration-pretends-to-own', 'probe_saved_config_without_owner',
-     '''    if (!active) {
-        retire_circulation_probe_subscription();
-        s_circulation_probe_task_generation = 0;
-        return;
-    }''',
-     '''    if (!active) {
-        const bool retired =
-            s_circulation_probe_subscribed_topic.empty() || !s_connected ||
-            s_circulation_probe_subscribed_topic == saved.circulation_topic ||
-            esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) >= 0;
-        if (retired) s_circulation_probe_subscribed_topic.clear();
-        s_circulation_probe_task_generation = 0;
-        return;
-    }''',
-     'PROBE_CONFIGURED_BUT_UNOWNED_SAVED_TOPIC_IS_CLEANED_EXACTLY_ONCE', 1),
 ]
 mutations.append(('discovery-ownership-bypass', 'discovery_guard_weather',
                   'state == DiscoveryOwnerState::Encoded;',
@@ -583,16 +445,6 @@ mutations.extend([
     ('discovery-retry-legacy-fixed-release-omitted', 'discovery_guard_retry_legacy_fixed',
      'if (blocked) s_retirement_delivery.abandon_discovery_for_operator_migration(owner);',
      '(void)blocked;', 'DISCOVERY_BLOCKED_EXPIRED_LEGACY_FIXED_CURSOR_IS_MIGRATION_SKIPPED', 1),
-])
-mutations.extend([
-    ('discovery-ingress-unfiltered', 'discovery_guard_ingress_burst',
-     '''!discovery_topic_is_current_input(
-            std::string_view(e->topic, static_cast<size_t>(e->topic_len)))) {''',
-     'false) {', 'DISCOVERY_159_CONFIG_BURST_NEVER_DISPLACES_THREE_INTERLEAVED_INPUTS', 1),
-    ('discovery-ingress-explicit-owner-ignored', 'discovery_guard_ingress_exact',
-     'return !binding.empty() && topic == std::string_view(binding);',
-     '(void)topic; (void)binding; return false;',
-     'DISCOVERY_EXACT_SAVED_CIRCULATION_RECEIVES_EARLY_RETAINED_DATA', 1),
 ])
 header_mutations = [
     ('heater-time-only-observation-lost', 'outgoing_heater_seams',

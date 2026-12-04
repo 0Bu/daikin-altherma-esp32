@@ -31,13 +31,6 @@ const fetch = async (url, options = {}) => {
       code: "env3_sht30_not_found",
       error: "ENV III temperature/humidity sensor not found on the selected pins",
     }, 422);
-  if (url === "/test_circulation") {
-    if (fetchState.mode === "circ_test_reject")
-      return response(false, { error: "No fresh pump-power value received before timeout" }, 422);
-    return response(true, {
-      ok: true, test_proof: 83, power_w: 5.7, state: "on", retained: false,
-    });
-  }
   if (fetchState.mode === "mqtt_base_reject" && url === "/set_mqtt")
     return response(false, {
       code: "mqtt_base_not_sluggable",
@@ -147,7 +140,7 @@ vm.runInContext(`${source}
     S, MODALS, ROUTED_MODALS, TRANSIENT_MODALS, POPUP_ROUTES, notices, wire, initNavigation,
     applyRouteFromLocation, hydrateRoutedPopup, askOtaInstall, settleOtaDecision,
     otaFail, paintOtaAlert, dismissOtaAlert,
-    openWifi, openMqtt, openCirculation, openGasComparison,
+    openWifi, openMqtt, openGasComparison,
     openSyslog, openNtp, openHomehub, openBoard, openBug,
     refreshStatus: productionRefreshStatus,
     realStatusReader: () => { refreshStatus = productionRefreshStatus; },
@@ -157,12 +150,6 @@ const ui = context.__ui;
 ui.S.status = {
   wifi: { ssid: "ExampleNet" },
   mqtt: { broker: "192.0.2.27:1883", has_creds: false, base: "daikin-altherma-esp32", base_custom: false },
-  circulation_source: {
-    configured: true, name: "DHW circulation",
-    topic: "fixture/circulation/status",
-    power_path: "apower", timestamp_path: "aenergy.minute_ts",
-    max_age_s: 120, on_threshold_w: 3.0, off_threshold_w: 1.0, confirm_s: 60,
-  },
   gas_comparison: { configured: false, gas_efficiency_pct: 88, currency: "EUR" },
   syslog: {},
   ntp: { server: "pool.ntp.org" },
@@ -191,7 +178,6 @@ ui.S.status = {
 const cases = [
   { name: "Wi-Fi", modal: "wifiModal", open: "openWifi", cancel: "wfCancel", backdrop: "wifiBackdrop", form: "wifiForm", url: "/set_wifi" },
   { name: "MQTT", modal: "mqttModal", open: "openMqtt", cancel: "mqCancel", backdrop: "mqttBackdrop", form: "mqttForm", url: "/set_mqtt" },
-  { name: "Circulation pump", modal: "circulationModal", open: "openCirculation", cancel: "circCancel", backdrop: "circulationBackdrop", form: "circulationForm", url: "/set_circulation", customSave: true },
   { name: "Gas comparison", modal: "gasComparisonModal", open: "openGasComparison", cancel: "gcCancel", backdrop: "gasComparisonBackdrop", form: "gasComparisonForm", url: "/set_gas_comparison", customSave: true },
   { name: "Syslog", modal: "syslogModal", open: "openSyslog", cancel: "slCancel", backdrop: "syslogBackdrop", form: "syslogForm", url: "/set_syslog" },
   { name: "NTP", modal: "ntpModal", open: "openNtp", cancel: "ntpCancel", backdrop: "ntpBackdrop", form: "ntpForm", url: "/set_ntp" },
@@ -362,7 +348,6 @@ const delegatedTarget = (selector, key, value) => ({
 // missing action branch otherwise leaves a perfectly rendered pencil/row inert.
 for (const entry of [
   ["settingsCards", "[data-act]", "act", "board", "boardModal"],
-  ["settingsCards", "[data-act]", "act", "circulation", "circulationModal"],
   ["settingsCards", "[data-act]", "act", "gas-comparison", "gasComparisonModal"],
   ["connTile", "[data-edit]", "edit", "wifi", "wifiModal"],
   ["connTile", "[data-edit]", "edit", "mqtt", "mqttModal"],
@@ -586,15 +571,7 @@ const settle = async () => {
   await new Promise((resolve) => setImmediate(resolve));
 };
 const configureValid = (item) => {
-  if (item.modal === "circulationModal") {
-    document.getElementById("circTopic").value = "fixture/circulation/status";
-    document.getElementById("circPowerPath").value = "apower";
-    document.getElementById("circTimePath").value = "aenergy.minute_ts";
-    document.getElementById("circMaxAge").value = "120";
-    document.getElementById("circOn").value = "3.0";
-    document.getElementById("circOff").value = "1.0";
-    document.getElementById("circConfirm").value = "60";
-  } else if (item.modal === "gasComparisonModal") {
+  if (item.modal === "gasComparisonModal") {
     document.getElementById("gcElecPrice").value = "0.3200";
     document.getElementById("gcGasPrice").value = "0.1050";
     document.getElementById("gcCurrency").value = "EUR";
@@ -614,14 +591,7 @@ for (const item of cases.filter((entry) => entry.form)) {
   assert.equal(document.body.classList.contains("modal-open"), false,
     `${item.name}: accepted Save must release background scrolling`);
   assert.ok(fetchState.calls.some((call) => call.url === item.url), `${item.name}: Save must call ${item.url}`);
-  if (item.modal === "circulationModal") {
-    assert.deepEqual(fetchState.calls.map((call) => call.url), ["/test_circulation", "/set_circulation"],
-      "one circulation-source Save must run live test before persistence");
-    assert.equal(fetchState.calls[1]?.body?.test_proof, 83,
-      "circulation-source persistence must present the exact live proof");
-    assert.equal(fetchState.calls[0]?.body?.power_path, "apower");
-    assert.equal(fetchState.calls[0]?.body?.timestamp_path, "aenergy.minute_ts");
-  } else if (item.modal === "gasComparisonModal") {
+  if (item.modal === "gasComparisonModal") {
     assert.deepEqual(fetchState.calls.map((call) => call.url), ["/set_gas_comparison"],
       "gas comparison Save must persist directly");
   }
@@ -638,66 +608,6 @@ for (const item of cases.filter((entry) => entry.form)) {
     `${item.name}: rejected Save must keep background scrolling locked`);
   assert.equal(ui.S.busy, false, `${item.name}: rejected Save must release busy state`);
 }
-
-// Circulation-source Save follows the same proof boundary, but its proof is actual active power.
-// Delete removes only the read-only observer mapping; there is no device switch request.
-const circulationSource = cases.find((item) => item.modal === "circulationModal");
-fetchState.mode = "circ_test_reject";
-fetchState.calls.length = 0;
-ui.S.busy = false;
-open(circulationSource);
-configureValid(circulationSource);
-await document.getElementById("circulationForm").fire("submit");
-await settle();
-assert.deepEqual(fetchState.calls.map((call) => call.url), ["/test_circulation"],
-  "a failed live power test must not persist the circulation source");
-assert.equal(document.getElementById("circulationModal").hidden, false);
-assert.equal(document.getElementById("circError").hidden, false);
-assert.equal(ui.S.busy, false);
-
-fetchState.mode = "ok";
-fetchState.calls.length = 0;
-ui.S.busy = false;
-open(circulationSource);
-// Accepted circulation Save retires the old chart/pin before /status catches up.
-configureValid(circulationSource);
-const settingsHost = document.getElementById("settingsCards");
-const settingsQuery = settingsHost.querySelectorAll;
-let previousCirculationPlot = { remove() { previousCirculationPlot = null; } };
-settingsHost.querySelectorAll = function (selector) {
-  if (selector === "#diagnostics-circulation-detail .vhist")
-    return previousCirculationPlot ? [previousCirculationPlot] : [];
-  return settingsQuery.call(this, selector);
-};
-ui.S.hist.set("circulation_state", { at: Date.now(), v: [10] });
-ui.S.histPin.set("circulation_state", { i: 0, gen: 1 });
-await document.getElementById("circulationForm").fire("submit");
-await settle();
-assert.equal(ui.S.hist.has("circulation_state"), false);
-assert.equal(ui.S.histPin.has("circulation_state"), false);
-assert.equal(previousCirculationPlot, null, "accepted Save must remove the mounted Settings plot immediately");
-settingsHost.querySelectorAll = settingsQuery;
-fetchState.calls.length = 0;
-ui.S.busy = false;
-open(circulationSource);
-assert.equal(document.getElementById("circDeleteBtn").disabled, false);
-document.getElementById("circTopic").value = "unsaved/draft";
-ui.S.hist.set("circulation_state", { at: Date.now(), v: [10] });
-await document.getElementById("circDeleteBtn").fire("click");
-await settle();
-assert.equal(ui.S.hist.has("circulation_state"), false, "accepted pump-source Delete must retire old history immediately");
-assert.deepEqual(fetchState.calls.map((call) => call.url), ["/set_circulation"],
-  "circulation Delete must not run the live-test endpoint");
-assert.deepEqual(fetchState.calls[0]?.body, {
-  name: "", topic: "", power_path: "", timestamp_path: "", max_age_s: 120,
-  on_threshold_w: 3, off_threshold_w: 1, confirm_s: 60, test_proof: 0,
-}, "circulation Delete must submit the explicit empty observer mapping");
-assert.equal(document.getElementById("circulationModal").hidden, true);
-open(circulationSource);
-assert.equal(document.getElementById("circTopic").value, "");
-assert.equal(document.getElementById("circPowerPath").value, "apower");
-assert.equal(document.getElementById("circTimePath").value, "aenergy.minute_ts");
-assert.equal(document.getElementById("circDeleteBtn").disabled, true);
 
 // ENV III now belongs to the Board Hardware form. Custom/Seeed hide and disable the entire
 // accessory section; Atom reveals it. No-sensor and board hardware are persisted atomically.
@@ -1022,40 +932,5 @@ for (const order of ["discovery-first", "rejection-first"]) {
 }
 fetchState.mode = "ok";
 
-// A delete acknowledgement belongs to the status/source frame on which Delete was chosen. An
-// intervening real status can already contain another session's new mapping and its new history.
-ui.realStatusReader();
-for (const [modal, button, key, endpoint] of [
-  ["circulationModal", "circDeleteBtn", "circulation_source", "/set_circulation"],
-]) {
-  fetchState.mode = "source_delete"; fetchState.pending = new Map();
-  ui.S.busy = false;
-  const original = { ...ui.S.status, version: "source-delete-fixture", app_elf_sha256: "fixture-elf",
-    boot_id: "0123456789abcdef", ui: { lang: "de" },
-    [key]: { configured: true, name: "Original", topic: "fixture/original", max_age_s: 600 } };
-  const initial = ui.refreshStatus(false);
-  fetchState.pending.get("/status").resolve(response(true, original)); await initial;
-  open(cases.find((item) => item.modal === modal));
-  const deletion = document.getElementById(button).fire("click"); await settle();
-  const acknowledgement = fetchState.pending.get(endpoint);
-  assert.ok(acknowledgement, "the real Delete handler must have issued its POST");
-  const replacement = { ...original[key], name: "New mapping", topic: "fixture/new-source" };
-  const next = { ...original, [key]: replacement };
-  const newer = ui.refreshStatus(false);
-  fetchState.pending.get("/status").resolve(response(true, next)); await newer;
-  ui.S.hist.set("new-source", { v: [42] });
-  ui.S.histPin.set("new-source", { i: 0, gen: 1 });
-  const epoch = ui.S.histEpoch;
-  const reads = fetchState.calls.filter((call) => call.url === "/status").length;
-  acknowledgement.resolve(response(true, { saved: true })); await settle();
-  assert.equal(ui.S.status[key], replacement, "a delayed Delete cannot clear a newer accepted mapping");
-  assert.equal(ui.S.histEpoch, epoch, "a delayed Delete cannot retire the newer source's history");
-  assert.equal(ui.S.hist.has("new-source"), true); assert.equal(ui.S.histPin.has("new-source"), true);
-  assert.equal(fetchState.calls.filter((call) => call.url === "/status").length, reads + 1,
-    "the guarded reconciliation read must run even when the optimistic clear loses ownership");
-  fetchState.pending.get("/status").resolve(response(true, next)); await deletion;
-  assert.equal(ui.S.status[key], replacement); assert.equal(ui.S.busy, false);
-  assert.equal(document.getElementById(modal).hidden, true);
-}
 fetchState.mode = "ok";
-console.log(`UI use cases: ${cases.length} routed modals + ${ui.TRANSIENT_MODALS.length} transient decision, navigation, Cancel/backdrop/Escape, accepted/rejected/invalid Save paths, UTF-8 credential boundaries, pending-save lifetime and source-owned Delete acknowledgements`);
+console.log(`UI use cases: ${cases.length} routed modals + ${ui.TRANSIENT_MODALS.length} transient decision, navigation, Cancel/backdrop/Escape, accepted/rejected/invalid Save paths, UTF-8 credential boundaries, and pending-save lifetime`);

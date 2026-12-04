@@ -72,13 +72,17 @@ assert.match(activeModels, /json_append_quoted\(j, row\.label\)/,
 assert.match(status, /models_active_requested\(req\)[\s\S]*h_active_model_values\(req\)/,
   "GET /models?active=1 must dispatch through the existing trusted-LAN model route");
 
-// All user-entered JSON selectors must use the redacting writer. The redaction audit covers
-// count/list drift and never-wrapped new Config strings; this pins the current high-risk set by name.
-for (const member of [
-  "circulation_power_path", "circulation_time_path",
+// All user-entered network/service selectors must use the redacting writer. The redaction audit covers
+// count/list drift and never-wrapped new Config strings; this pins the high-risk set by expression.
+for (const expr of [
+  "jstr_r(c.wifi_ssid, redact)",
+  "jstr_r(m.broker, redact)",
+  "jstr_r(sy.host, redact)",
+  "jstr_r(ts.server, redact)",
+  "jstr_r(config_modbus_host(c), redact)",
 ]) {
-  assert.match(status, new RegExp(`jstr_r\\(c\\.${member}, redact\\)`),
-    `${member} must be redacted in public bug reports`);
+  assert.ok(status.includes(expr),
+    `${expr} must be redacted in public bug reports`);
 }
 
 console.log("http security contract: ok");

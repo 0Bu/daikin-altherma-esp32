@@ -42,11 +42,9 @@ const fixture = () => ({
   modbus: { host: "hub-a", port: 502, unit_id: 1 },
   env3: { supported: true, enabled: true, sda: 2, scl: 1 },
   board: { preset_id: "atom_s3_lite" }, diagnostics: { enabled: true },
-  circulation_source: { configured: true, topic: "pump/a", power_path: "watts",
-    timestamp_path: "time", max_age_s: 120, on_threshold_w: 3, off_threshold_w: 1, confirm_s: 60 },
   history: {
     epoch: 1,
-    rows: ["dhw_tank", "leaving_water", "return_water", "free_heap", "max_alloc", "circulation_state"]
+    rows: ["dhw_tank", "leaving_water", "return_water", "free_heap", "max_alloc"]
       .map((id) => ({ id, label: id })),
     modbus_rows: ["dhw_tank", "disinfection_state"].map((id) => ({ id, label: id })),
     env3_rows: [{ id: "env3_temperature", label: "Temperature" }],
@@ -72,7 +70,7 @@ const sample = (value, epoch = 1, boot_id = "boot-a") => ({
 const historyReply = (request, body) => {
   const query = new URL(request.url, "http://device").searchParams;
   const id = query.get("row");
-  const source = query.get("source") || (id === "circulation_state" ? "mqtt" : "x10a");
+  const source = query.get("source") || "x10a";
   request.resolve(Response.json({ id, source, ...body }));
 };
 const reply = (request, value, epoch = 1, boot_id = "boot-a") =>

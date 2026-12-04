@@ -115,18 +115,6 @@ assert.ok(catchRegion.indexOf("s_mqtt_skipped.fetch_add(1") >= 0 &&
 assert.equal(occurrences(mqtt, "publish skipped at"), 2,
   "the heap snapshot must be logged from both the std::exception and the unknown-exception handler");
 
-// ── The circulation decoder owns its bounded cJSON tree ───────────────────────────────────────
-const circDecodeStarts = [...mqtt.matchAll(/static\s+__attribute__\(\(noinline\)\)\s+DecodedCirculationFrame\s+decode_circulation_frame\(/g)];
-assert.equal(circDecodeStarts.length, 1, "one noinline circulation decoder must remain");
-const circDecodeStart = circDecodeStarts[0].index;
-const circDecodeEnd = mqtt.indexOf("static MqttSourceFreshness circulation_frame_freshness(", circDecodeStart);
-assert.ok(circDecodeStart >= 0 && circDecodeEnd > circDecodeStart,
-  "decode_circulation_frame must exist in mqtt_ha.cpp");
-const circDecode = mqtt.slice(circDecodeStart, circDecodeEnd);
-assert.match(circDecode, /JsonGuard\s+root\s*\(\s*cJSON_ParseWithLength/,
-  "decode_circulation_frame must wrap cJSON_ParseWithLength in JsonGuard RAII");
-assert.ok(!circDecode.includes("cJSON_Delete(root)"),
-  "decode_circulation_frame must rely on JsonGuard RAII, not manual cJSON_Delete");
 // ── MQTT coordinates its publisher and transport with OTA ─────────────────────────────────────
 const mqttHoldStart = mqtt.search(
   /static __attribute__\(\(noinline\)\) bool\s+mqtt_network_hold_step\(/);

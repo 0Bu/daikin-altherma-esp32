@@ -103,7 +103,7 @@ before = inputs([OUT / 'preflight.d', OUT / 'cjson.d'])
 source_text, ota_text = SOURCE.read_text(), OTA_SOURCE.read_text()
 binary = compile(SOURCE, 'production')
 baseline = command([binary])
-if 'PASS total=19 assertions=4645\n' not in baseline.stdout:
+if 'PASS total=19 assertions=3943\n' not in baseline.stdout:
     raise RuntimeError('the current behavioral group inventory changed\n' + baseline.stdout)
 print(baseline.stdout, end='')
 
@@ -181,10 +181,6 @@ mutations = [
      'if (actual == HttpConfigFieldType::Missing) return false;', 'missing_and_disabled'),
     ('ignore_wifi_save_failure', 'wifi', 'if (!config_save(c)) {',
      'if ((static_cast<void>(config_save(c)), false)) {', 'persistence_failure'),
-    ('early_circulation_runtime', 'circulation',
-     'if (!config_save(c)) return send_write_failed(req);\n    if (evidence_mapping_changed) mqtt_circulation_reconfigure(!c.circulation_topic.empty());',
-     'if (evidence_mapping_changed) mqtt_circulation_reconfigure(!c.circulation_topic.empty());\n    if (!config_save(c)) return send_write_failed(req);',
-     'persistence_failure'),
     ('ignore_env_preflight', 'env', 'if (!env_allowed) return env_result;',
      'static_cast<void>(env_allowed); static_cast<void>(env_result);', 'preflight_failures'),
     ('mix_durability_domains', 'source',
@@ -237,11 +233,11 @@ mutations = [
 ]
 for tag, target, old, new, case in mutations:
     config_source, ota_source = SOURCE, OTA_SOURCE
-    if target in ('source', 'wifi', 'env', 'board', 'pins', 'circulation'):
+    if target in ('source', 'wifi', 'env', 'board', 'pins'):
         text = source_text
-        if target in ('wifi', 'env', 'board', 'pins', 'circulation'):
+        if target in ('wifi', 'env', 'board', 'pins'):
             function = {'wifi': 'set_wifi', 'env': 'set_env3', 'board': 'set_board',
-                        'pins': 'send_local_pins_save_failure', 'circulation': 'set_circulation'}[target]
+                        'pins': 'send_local_pins_save_failure'}[target]
             start = text.index('static esp_err_t ' + function + '(')
             end = text.index('\nstatic ', start + 1) if target != 'wifi' else text.index('\n// ── /set_mqtt', start)
             scope = replace_once(text[start:end], old, new, tag)
@@ -288,7 +284,7 @@ for tag, target, old, new, case in mutations:
 after = inputs([OUT / 'production.d', OUT / 'cjson.d'])
 if after != before:
     raise RuntimeError('compile inputs changed during the run')
-if len(controls) != 26:
+if len(controls) != 25:
     raise RuntimeError('the complete compiling negative-control inventory changed')
 record = {'compiler': compiler, 'c_compiler': c_compiler,
           'compiler_commands': {'c': CC, 'cxx': CXX},
