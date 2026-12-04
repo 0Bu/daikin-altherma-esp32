@@ -257,8 +257,6 @@ function retireMountedHistory() {
     const slots = [...host.querySelectorAll("[data-chart]"),
       ...(settings?.querySelectorAll("[data-chart]") || [])];
     if (inspector) slots.push(inspector);
-    for (const plot of settings?.querySelectorAll("#diagnostics-circulation-detail .vhist") || [])
-      plot.remove();
     for (const slot of slots) {
       slot.textContent = "";
     }
@@ -672,56 +670,8 @@ function firmwareRow(version) {
     `<div class="vdesc-p">${esc(t("card.firmware_help"))}</div>`);
 }
 
-function circulationSourceStatus(c, mqtt) {
-  if (S.transportUnavailable === "status")
-    return { key: "unavailable", text: t("circ.unavailable"), cls: "dim" };
-  if (!c.configured) return { key: "not_configured", text: t("circ.not_configured"), cls: "dim" };
-  if (!mqtt.configured) return { key: "broker_off", text: t("circ.broker_off"), cls: "err" };
-  if (c.error) return { key: "unavailable", text: t("circ.unavailable"), cls: "err" };
-  if (c.has_value && c.fresh) {
-    return { key: "live", cls: "ok",
-      text: c.state === "on" ? t("circ.running")
-          : c.state === "off" ? t("circ.stopped") : t("circ.checking") };
-  }
-  if (c.has_value) return { key: "stale", text: t("circ.stale"), cls: "warn" };
-  return { key: "waiting", text: t("circ.waiting"), cls: "warn" };
-}
-
-function circulationSettingsCardHtml() {
-  const c = S.status?.circulation_source || {};
-  const mqtt = S.status?.mqtt || {};
-  const status = circulationSourceStatus(c, mqtt);
-  const value = status.text;
-  let body = `<div class="vdesc-p">${esc(t("circ.settings_help"))}</div>`;
-  if (c.configured) {
-    const source = c.name || "MQTT";
-    body = descNoteHtml(t("circ.detail.source"), source);
-    if (c.has_value && S.transportUnavailable !== "status") {
-      const power = Number(c.power_w).toLocaleString(LANG,
-        { maximumFractionDigits: 1 });
-      body += descNoteHtml(t("circ.detail.power"), `${power} W`);
-    }
-    // The row header identifies WHICH pump is configured. Its current assessment belongs here with
-    // the evidence, including waiting/error states that do not have a power value yet.
-    body += descNoteHtml(t("circ.detail.state"), value);
-    if (c.has_value && S.transportUnavailable !== "status" && Number.isFinite(c.age_s))
-      body += descNoteHtml(t("circ.detail.age"), checkupDuration(c.age_s));
-    body += `<div class="vdesc-p">${esc(t("circ.settings_help"))}</div>`;
-  }
-  if (S.stage !== "dashboard" && S.descOpen.has("diagnostics:circulation"))
-    body += typeof histHtml === "function" ? histHtml("circulation_state", "", t("circ.row")) : "";
-  const sourceName = c.configured ? (c.name || "MQTT") : t("circ.not_configured");
-  // On an UNCONFIGURED row the name IS the status ("Not configured"), so appending it again reads as
-  // "Not configured · Not configured" to a screen reader. Append the condition only where it says
-  // something the name does not.
-  const ariaState = value === sourceName ? "" : ` · ${value}`;
-  const right = `<button class="settings-split-action vrow-val settings-wrap ${status.cls}" type="button" ` +
-    `data-act="circulation" aria-label="${esc(`${t("circ.title")}: ${sourceName}${ariaState}`)}">` +
-    `<span>${esc(sourceName)}</span>${editIcon}</button>`;
-  const circRow = settingsInfoRow("diagnostics:circulation", "diagnostics-circulation-detail",
-    t("circ.row"), right, body, "", "circulation_state");
-
-  return vcard(t("settings.diagnostics"), circRow + gasComparisonSettingsRowHtml());
+function diagnosticsSettingsCardHtml() {
+  return vcard(t("settings.diagnostics"), gasComparisonSettingsRowHtml());
 }
 
 const wfNum = (v) => typeof v === "number" && Number.isFinite(v);
@@ -769,8 +719,8 @@ function gasComparisonSettingsRowHtml() {
     t("wf.gas.row"), right, body);
 }
 
-// Settings cards rendered below Connections: THREE permanent ESP32-family cards, the plant-
-// diagnostics card. The circulation source remains dormant until enabled in the Firmware card.
+// Settings cards rendered below Connections: THREE permanent ESP32-family cards, plus the
+// plant-diagnostics card when enabled in the Firmware card.
 // ESP32 = the board itself (its onboard hardware and its own
 // health — uptime + the two memory curves). Protokoll = the X10A link (whether the bus answers, the
 // framing it speaks, and the RX/TX pins). Firmware = the running version, the update feed it follows,
@@ -825,7 +775,7 @@ function esp32CardHtml() {
     diagnosticsRow(s.diagnostics || diagnosticsEnabled);
   return vcard("ESP32", esp32Rows) + vcard(t("card.proto_title"), protoRows) +
          vcard(t("card.fw_title"), fwRows) +
-         (diagnosticsEnabled ? circulationSettingsCardHtml() : "");
+         (diagnosticsEnabled ? diagnosticsSettingsCardHtml() : "");
 }
 
 // How long the board has been up (/status.uptime_s — seconds since boot, esp_timer). TWO units at
@@ -1020,7 +970,6 @@ function statusCardsHtml() {
 // Inventory of visible diagnoses in firmware order.
 const CHECKUP_ROW = {
   fault:    "check.fault",
-  dhw_loss: "check.dhw_loss",
   cycling:  "check.cycling",
   defrost:  "check.defrost",
   pressure: "check.pressure",
@@ -2310,137 +2259,6 @@ function checkupStatusText(c) {
   return t(`check.status.${checkupStatusKey(c)}`);
 }
 
-function checkupDhwHasRate(c) {
-  return c.verdict !== "unavailable" && c.blocked !== true &&
-         Number.isFinite(c.max_k_h) && c.max_k_h >= 0 &&
-         Number.isFinite(c.windows) && c.windows >= 1;
-}
-
-// Timed DHW windows are separate from the persisted diagnosis totals. No scalar, journal
-// bucket or previous browser snapshot can reconstruct exact evidence.
-function checkupDhwTimeline(c) {
-  const trace = c?.timeline;
-  const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
-  if (!trace || !uint(trace.epoch) || !trace.epoch || !uint(trace.window_end_s) ||
-      !uint(trace.since_s) || trace.since_s > trace.window_end_s ||
-      !(trace.observed_end_s === null || (uint(trace.observed_end_s) &&
-        trace.observed_end_s >= trace.since_s && trace.observed_end_s <= trace.window_end_s)) ||
-      (trace.unix_s != null && (!uint(trace.unix_s) || !trace.unix_s)) ||
-      typeof trace.live !== "boolean" || (trace.live && trace.observed_end_s === null) ||
-      !Array.isArray(trace.windows) || trace.windows.length > 24)
-    return null;
-  let end = trace.since_s;
-  for (const w of trace.windows) {
-    if (!w || !uint(w.start_s) || !uint(w.end_s) || w.start_s < end ||
-        w.end_s - w.start_s < 3600 || w.end_s - w.start_s > 3631 ||
-        w.end_s <= trace.window_end_s - 86400 || w.end_s > trace.window_end_s ||
-        !Number.isFinite(w.rate_k_h) || w.rate_k_h < 0 ||
-        !uint(w.observed_s) || w.observed_s > w.end_s - w.start_s ||
-        typeof w.pump_marker !== "boolean" || typeof w.draw_marker !== "boolean" ||
-        (w.circulation !== undefined && !["unknown", "on", "off", "off_settled"].includes(w.circulation))) return null;
-    end = w.end_s;
-  }
-  return trace;
-}
-
-function checkupDhwReport(checkOverride = null, reportOverride = null) {
-  if (!checkOverride) {
-    if (S.status?.diagnostics?.enabled !== true || S.otaCached || S.transportUnavailable === "status")
-      return null;
-  }
-  const health = reportOverride || S.status?.health;
-  if (health?.persist === "unknown" || (!checkOverride && !Array.isArray(health?.checks))) return null;
-  const c = checkOverride || health.checks.find(c => c?.id === "dhw_loss");
-  const source = health?.source || S.status?.diagnostics?.effective_source || "x10a";
-  if (!c || (source !== "x10a" && source !== "modbus")) return null;
-  const hasRate = checkupDhwHasRate(c);
-  const maxRate = hasRate ? c.max_k_h : null;
-  const timeline = checkupDhwTimeline(c);
-  const blocked = c.blocked === true;
-  const unsupported = c.verdict === "unavailable";
-  const stale = health?.source_fresh === false || c.reason === "source_stale" ||
-    (timeline ? !timeline.live : false);
-  const circ = S.status?.circulation_source;
-  const nonNegInt = n => Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
-  return {
-    source, maxRate, timeline, blocked, unsupported, stale,
-    windows: nonNegInt(c.windows),
-    highWindows: nonNegInt(c.high_windows),
-    highWithPump: nonNegInt(c.high_with_pump),
-    highPumpOff: nonNegInt(c.high_pump_off),
-    circOnS: nonNegInt(c.circulation_on_s),
-    circKnownS: nonNegInt(c.circulation_known_s),
-    circConfigured: circ?.configured === true,
-    circName: typeof circ?.name === "string" ? circ.name.trim() : "",
-  };
-}
-
-function checkupDhwCoolingExplanation(w) {
-  const wins = Array.isArray(w?.windows) && w.windows.length ? w.windows : [w];
-  const total = wins.length;
-  if (total === 1) {
-    const one = wins[0];
-    const parts = [t(one.draw_marker ? "check.dhw.shape_step" : "check.dhw.shape_steady")];
-    if (one.circulation === "on") parts.push(t("check.dhw.circ_on"));
-    else if (one.circulation === "off_settled") parts.push(t("check.dhw.circ_off"));
-    parts.push(t(one.pump_marker ? "check.dhw.pump_on" : "check.dhw.pump_off"));
-    return parts.join(" ");
-  }
-  const drawCount = wins.filter(x => x.draw_marker).length;
-  const circOnCount = wins.filter(x => x.circulation === "on").length;
-  const circOffSettledCount = wins.filter(x => x.circulation === "off_settled").length;
-  const pumpOnCount = wins.filter(x => x.pump_marker).length;
-  const totalFmt = total.toLocaleString(LANG);
-  const parts = [
-    drawCount === 0 ? t("check.dhw.shape_steady")
-      : drawCount === total ? t("check.dhw.shape_step_range")
-      : t("check.dhw.shape_mixed", drawCount.toLocaleString(LANG), totalFmt),
-  ];
-  if (circOnCount === total) parts.push(t("check.dhw.circ_on_range"));
-  else if (circOnCount > 0) parts.push(t("check.dhw.circ_on_part", circOnCount.toLocaleString(LANG), totalFmt));
-  else if (circOffSettledCount === total) parts.push(t("check.dhw.circ_off"));
-  parts.push(
-    pumpOnCount === 0 ? t("check.dhw.pump_off")
-      : pumpOnCount === total ? t("check.dhw.pump_on_range")
-      : t("check.dhw.pump_on_part", pumpOnCount.toLocaleString(LANG), totalFmt),
-  );
-  return parts.join(" ");
-}
-
-function checkupDhwBriefHtml(dhw, hasVisibleBands) {
-  if (!dhw) return "";
-  const sourceLabel = dhw.source === "modbus" ? "Modbus" : "X10A";
-  if (dhw.maxRate !== null) {
-    let summary = "";
-    if (dhw.highWindows > 0) {
-      let line = t("check.dhw.summary_phases", dhw.highWindows.toLocaleString(LANG));
-      if (dhw.circConfigured && dhw.circKnownS > 0) {
-        const label = dhw.circName ? `${t("check.dhw.circ_label")} (${dhw.circName})` : t("check.dhw.circ_label");
-        if (dhw.highWithPump > 0) {
-          line += " " + t("check.dhw.summary_circ_on", label,
-            dhw.highWithPump.toLocaleString(LANG), dhw.highWindows.toLocaleString(LANG));
-        } else if (dhw.highPumpOff > 0) {
-          line += " " + t("check.dhw.summary_circ_off", label);
-        }
-      }
-      summary = `<p>${esc(line)}</p>`;
-    }
-    return checkupDiagnosisResultHtml(`${t("check.dhw.maximum")} · ${sourceLabel}`, `${checkupFmt1(dhw.maxRate)} °C/h`) +
-      summary +
-      (dhw.maxRate >= 0.8 && !hasVisibleBands ? `<p>${esc(t("check.dhw.locations_missing"))}</p>` : "") +
-      (dhw.stale ? `<p>${esc(t("check.dhw.stale"))}</p>` : "");
-  }
-  if (dhw.blocked) {
-    return checkupDiagnosisResultHtml(`${t("check.dhw_loss")} · ${sourceLabel}`, "—") +
-      `<p>${esc(t("check.dhw.no_window"))}</p>`;
-  }
-  if (dhw.unsupported) {
-    return checkupDiagnosisResultHtml(`${t("check.dhw_loss")} · ${sourceLabel}`, t("check.status.unavailable"));
-  }
-  return checkupDiagnosisResultHtml(`${t("check.dhw_loss")} · ${sourceLabel}`, t("check.status.collecting")) +
-    `<p>${esc(t("check.dhw.waiting"))}</p>`;
-}
-
 function pressureDiagnosis(d = S.live, checkOverride = null, reportOverride = null) {
   const settings = S.status?.diagnostics;
   const report = reportOverride || S.status?.health;
@@ -2585,22 +2403,6 @@ function checkupPeriodStaleHtml(c, report) {
   return notes.length ? descParaHtml(esc(notes.join(" · "))) : "";
 }
 
-function checkupDhwDetailHtml(c, fullSpan, report) {
-  const dhw = checkupDhwReport(c, report);
-  const dhwView = dhw && S.hist ? historyView("dhw_tank", dhw.source) : null;
-  const hasDhwBands = dhw && dhwView ? dhwCoolingBands(dhwView, dhw).length > 0 : false;
-  if (!dhw || !dhw.timeline?.windows?.some(w => w.rate_k_h >= 0.8) ||
-      (S.dhwCoolSelection && (S.dhwCoolSelection.source !== dhw.source ||
-                              S.dhwCoolSelection.epoch !== dhw.timeline.epoch)))
-    S.dhwCoolSelection = null;
-  const description = MODEL_DESCRIPTIONS.health_dhw_loss;
-  const copy = modelDescriptionCopy("health_dhw_loss");
-  const base = LANG === "de" && description.de ? description.de : description;
-  const normal = copy ? copy[1] : base.normal;
-  const brief = dhw ? `<div class="checkup-diagnosis-brief">${checkupDhwBriefHtml(dhw, hasDhwBands)}</div>` : "";
-  return brief + checkupPeriodStaleHtml(c, report) + descNoteHtml(t("normal.label"), normal);
-}
-
 function checkupFlowDetailHtml(c, fullSpan, report) {
   const flow = checkupFlowReport(c, report);
   if (!flow || flow.minimum === null || (S.flowMinSelection &&
@@ -2690,7 +2492,6 @@ function checkupDetailHtml(c, fullSpan = c.full_span === true, report = {}) {
   if (c.id === "fault") return checkupFaultDetailHtml(c, report);
   if (c.id === "cycling") return checkupCyclingDetailHtml(c, report);
   if (c.id === "retries") return checkupRetriesDetailHtml(c, report);
-  if (c.id === "dhw_loss") return checkupDhwDetailHtml(c, fullSpan, report);
   if (c.id === "flow") return checkupFlowDetailHtml(c, fullSpan, report);
   if (c.id === "pressure") return checkupPressureDetailHtml(c, fullSpan, report);
   if (c.id === "heater") return checkupHeaterDetailHtml(c, fullSpan, report);
@@ -2801,9 +2602,6 @@ function checkupMetricValue(c, report = S.status?.health) {
       }
       if (c.active == null) return t("check.fault_unknown");
       return t("check.fault_none");
-    case "dhw_loss":
-      if (c.blocked === true) return "";
-      return checkupDhwHasRate(c) ? `${checkupFmt1(c.max_k_h)} °C/h` : "";
     case "cycling":
       return Number.isInteger(c.starts) && c.starts >= 0
         ? checkupCyclingCountPrefix(c.starts) + t("check.starts", c.starts) : "";
@@ -2862,7 +2660,6 @@ function checkupValue(c, report = S.status?.health) {
   const st = checkupStatusText(c);
   if (c?.id === "fault") return checkupFaultRow(c).text;
   if (!c || c.verdict === "unavailable") return st;
-  if (c.id === "dhw_loss" && c.blocked === true) return "—";
   if (c.id === "cycling")
     return Number.isFinite(c.starts) && c.starts >= 0
       ? checkupCyclingCountPrefix(c.starts) + c.starts.toLocaleString(LANG) : st;
@@ -2887,11 +2684,6 @@ function checkupRowHistoryHtml(descKey, id, unit, label) {
     return histHtml(isModbus ? "compressor_state" : "comp_rps",
       isModbus ? "" : "rps", label, isModbus ? "modbus" : "x10a",
       false, null, { cycling });
-  }
-  if (descKey === "model:health_dhw_loss") {
-    const dhw = checkupDhwReport();
-    const source = dhw?.source || S.status?.health?.source || S.status?.diagnostics?.effective_source || "x10a";
-    return histHtml("dhw_tank", "°C", label, source, false, null, { dhw });
   }
   if (descKey === "model:health_defrost") {
     return checkupDefrostCheck(S.status) ? histHtml("defrost_state", "", label, "x10a") : "";
@@ -2940,11 +2732,6 @@ function checkupCardHtml(includeHealth = true) {
             (isModbus ? hasModbusHist("compressor_state") : hasHist("comp_rps"))) {
           trendId = isModbus ? "compressor_state" : "comp_rps";
           histUnit = isModbus ? "" : "rps";
-        } else if (c.id === "dhw_loss") {
-          const dhwSource = isModbus ? "modbus" : "x10a";
-          if (isModbus ? hasModbusHist("dhw_tank") : hasHist("dhw_tank")) {
-            trendId = "dhw_tank"; histUnit = "°C"; trendSource = dhwSource;
-          }
         } else if (c.id === "defrost" && hasHist("defrost_state") && checkupDefrostCheck(S.status)) {
           trendId = "defrost_state";
         } else if (c.id === "pressure" && hasHist("water_pressure")) {

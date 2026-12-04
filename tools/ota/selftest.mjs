@@ -832,14 +832,10 @@ try {
       replaceOnce("main/mqtt_ha.cpp",
         "static std::atomic<uint32_t> s_transport_pause_state{0};",
         "static std::atomic<bool> s_transport_pause_requested{false};\nstatic std::atomic<uint32_t> s_transport_pause_state{0};")],
-    ["MQTT inbound queue allocates eight worst-case frame buffers instead of byte-ring descriptors", () =>
-      replaceOnce("main/mqtt_ha.cpp",
-        "s_inbound_queue = xQueueCreate(CIRCULATION_QUEUE_DEPTH, sizeof(CirculationMqttFrameQueued));",
-        "s_inbound_queue = xQueueCreate(CIRCULATION_QUEUE_DEPTH, sizeof(CirculationMqttFrame));")],
     ["mqtt_ha_start wipes an acquired OTA transport pause lease", () =>
       replaceOnce("main/mqtt_ha.cpp",
-        "    s_inbound_ring_produced = 0;\n    s_inbound_ring_pos      = 0;",
-        "    s_transport_pause_state.store(0, std::memory_order_release);\n    s_inbound_ring_produced = 0;\n    s_inbound_ring_pos      = 0;")],
+        "    MqttStartupActivity startup_activity;",
+        "    MqttStartupActivity startup_activity;\n    s_transport_pause_state.store(0, std::memory_order_release);")],
     ["mqtt_task spawns initial esp-mqtt transport despite active OTA pause", () =>
       replaceOnce("main/mqtt_ha.cpp",
         "    if (mqtt_initial_start_deferred(transport_pause_requested(), competing_tls_active())) {\n        s_transport_paused.store(true, std::memory_order_release);\n    } else if (!start_current_client()) {",

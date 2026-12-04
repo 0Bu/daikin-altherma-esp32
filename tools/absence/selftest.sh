@@ -13,13 +13,10 @@
 #
 #   firmware (test_source_absence_contract.mjs)
 #     1. the board's memory trends folded inside the heat pump's poll cycle
-#     2. the circulation ring labelled even with no source configured
 #     4. an unset identifier redacted into existence
 #   browser (test_ui_absence_matrix.mjs)
 #     6. a configured HomeHub reported as disabled because its task is not running (safe mode) —
 #        /status.modbus.enabled is the one optional-source flag reporting a TASK, not the config
-#     7. a cleared broker left unnamed on the circulation row, the state it answered with
-#        "waiting for a message" forever
 #   firmware, appended (numbers keep growing rather than being re-grouped — a seed's number is how
 #   it is referred to elsewhere, so renumbering costs more than the tidier ordering is worth)
 #     9. the heap watchdog gated behind the detect/sweep branch — seed 1's defect one feature over,
@@ -201,24 +198,6 @@ PY
 expect_red "board trends recorded only once a profile is resolved" run_contract
 restore
 
-# 2. Label the circulation ring unconditionally again, so /status offers a trend the device cannot
-#    fill and the card draws "no readings yet" under a row that says "not configured".
-python3 - "$TMP/main/history.cpp" <<'PY'
-import re, sys
-p = sys.argv[1]
-s = open(p).read()
-seed = re.sub(r"        if \(!circulation\.configured\) \{\n"
-              r"            if \(tr\.label\[0\] \|\| tr\.unit\[0\]\) s_persist_dirty = true;\n"
-              r"            tr\.label\[0\] = '\\0';\n"
-              r"            tr\.unit\[0\] += '\\0';\n"
-              r"            continue;\n"
-              r"        \}\n", "", s, count=1)
-assert seed != s, "seed 2 did not apply — the guard moved"
-open(p, "w").write(seed)
-PY
-expect_red "an unconfigured circulation witness still offered a trend" run_contract
-restore
-
 # 4. Redact an unset identifier into existence again — the bug report then claims a broker, a room
 #    source and a HomeHub on a device that has none.
 python3 - "$TMP/main/http_status.cpp" <<'PY'
@@ -245,22 +224,6 @@ assert seed != s, "seed 6 did not apply — the HomeHub row's off-state moved"
 open(p, "w").write(seed)
 SEED6
 expect_red "a configured HomeHub reported as disabled while its task is stopped" run_ui
-restore
-
-# 7. Drop the broker branch from the circulation row's status ladder. The row then answers a cleared
-#    broker with "waiting for a message" again — the defect verbatim, and the one the room source one
-#    row above it never had.
-python3 - "$TMP/main/www/js/dashboard.js" <<'SEED7'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-seed = s.replace(
-    '  if (!mqtt.configured) return { key: "broker_off", text: t("circ.broker_off"), cls: "err" };\n',
-    "", 1)
-assert seed != s, "seed 7 did not apply — the broker branch moved"
-open(p, "w").write(seed)
-SEED7
-expect_red "a cleared broker unnamed on the circulation row" run_ui
 restore
 
 # 9. Seed 1's defect, one feature over: the HEAP WATCHDOG moved behind the detect/sweep branch. It
@@ -1196,59 +1159,6 @@ PY4
 expect_red "a wiped dwell table counting from esp_timer's zero" run_contract
 restore
 
-# 98. A literal age origin instead of the real current-boot monotonic clock.
-python3 - "$TMP/main/checkup.cpp" <<'PY4'
-import re, sys
-p = sys.argv[1]
-s = open(p).read()
-seed, count = re.subn(
-    r"logic::dhw_loss_adopt\(s_x10a\.dhw_state,\s*s_x10a\.boot_handoff\.candidate,\s*esp_timer_get_time\(\)\)",
-    "logic::dhw_loss_adopt(s_x10a.dhw_state, s_x10a.boot_handoff.candidate, 0)",
-    s, count=1)
-assert count == 1, "seed 98 did not apply — scoped DHW adoption moved"
-open(p, "w").write(seed)
-PY4
-expect_red "the DHW adoption forgetting the current boot uptime" run_contract
-restore
-
-# 99. A pending bucket handed to adoption would turn board-side restart loss into a plant discard.
-python3 - "$TMP/main/checkup.cpp" <<'PY4'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-old = "logic::dhw_loss_adopt(s_x10a.dhw_state, s_x10a.boot_handoff.candidate,"
-seed = s.replace(old, "logic::dhw_loss_adopt(s_x10a.dhw_state, s_x10a.P().dhw.pending, s_x10a.boot_handoff.candidate,", 1)
-assert seed != s, "seed 99 did not apply — scoped DHW adoption moved"
-open(p, "w").write(seed)
-PY4
-expect_red "the DHW adoption handed the pending bucket" run_contract
-restore
-
-# 100. Current source-scope admission withdrawn from the candidate handoff.
-python3 - "$TMP/main/checkup.cpp" <<'PY4'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-seed = s.replace("s_x10a.boot_handoff.source_fp == source_fp", "true", 1)
-assert seed != s, "seed 100 did not apply — handoff source admission moved"
-open(p, "w").write(seed)
-PY4
-expect_red "DHW handoff adoption without current source scope" run_contract
-restore
-
-# 101. Completed undated counters restored from the checkpoint instead of discarded.
-python3 - "$TMP/main/checkup.cpp" <<'PY4'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-old = "slot.boot_handoff.pending = kEmptyDhwLossBucket;"
-seed = s.replace(old, "slot.P().dhw.pending = slot.boot_handoff.pending;", 1)
-assert seed != s, "seed 101 did not apply — handoff pending clear moved"
-open(p, "w").write(seed)
-PY4
-expect_red "restoring undated completed DHW pending counters" run_contract
-restore
-
 # 102. The elapsed guard tightened from `>= 0` to `> 0`, the "unset" reading of the clock. esp_timer's
 #      zero is the adopted table's origin (seed 95's neighbour), so the first fold books dt = 0 and
 #      the boot-to-first-fold interval is unbooked again. Seeds 95-97 pin who WRITES the clock and
@@ -1380,18 +1290,6 @@ assert n == 1, "seed 110 did not apply - the guard moved"
 open(p, "w").write(seed)
 PY4
 expect_red "a count computed for a raster with no rings" run_contract
-restore
-
-# 111. Neutral checkpoint application replaced by a false unconditional candidate-resume claim.
-python3 - "$TMP/main/checkup.cpp" <<'PY4'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-seed = s.replace("scoped DHW filter checkpoint applied", "scoped DHW candidate resumed", 1)
-assert seed != s, "seed 111 did not apply — checkpoint log moved"
-open(p, "w").write(seed)
-PY4
-expect_red "a discarded or settle-only DHW checkpoint logged as a resumed candidate" run_contract
 restore
 
 # 112. An eligible journal candidate was evicted by the fixed ring or displaced by live data,

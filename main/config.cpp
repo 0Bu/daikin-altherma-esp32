@@ -253,29 +253,6 @@ void config_load() {
         }
         if (b.has_diagnostics_source)
             c.diagnostics_source = diagnostics_source_from_int(b.diagnostics_source);
-        if (b.has_circulation && b.circulation_on_tenths_w <= UINT16_MAX &&
-            b.circulation_off_tenths_w <= UINT16_MAX && b.circulation_confirm_s <= UINT16_MAX) {
-            const uint16_t on_w      = static_cast<uint16_t>(b.circulation_on_tenths_w);
-            const uint16_t off_w     = static_cast<uint16_t>(b.circulation_off_tenths_w);
-            const uint16_t confirm_s = static_cast<uint16_t>(b.circulation_confirm_s);
-            const char*    why       = nullptr;
-            if (circulation_source_config_valid(b.circulation_name, b.circulation_topic,
-                                                b.circulation_power_path, b.circulation_time_path,
-                                                b.circulation_max_age_s, on_w, off_w, confirm_s,
-                                                &why)) {
-                c.circulation_name         = std::move(b.circulation_name);
-                c.circulation_topic        = std::move(b.circulation_topic);
-                c.circulation_power_path   = std::move(b.circulation_power_path);
-                c.circulation_time_path    = std::move(b.circulation_time_path);
-                c.circulation_max_age_s    = b.circulation_max_age_s;
-                c.circulation_on_tenths_w  = on_w;
-                c.circulation_off_tenths_w = off_w;
-                c.circulation_confirm_s    = confirm_s;
-            } else {
-                diag_printf("config: invalid circulation source ignored (%s)\n",
-                            why ? why : "invalid config");
-            }
-        }
         c.syslog_host = std::move(b.syslog_host);
         c.syslog_port = b.syslog_port;
         c.ntp_server  = std::move(b.ntp_server);

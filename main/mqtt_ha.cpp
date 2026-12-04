@@ -35,7 +35,7 @@
 //     crash IS reported it drives one diagnostic HA entity — a "dump waiting" flag (the reset
 //     reason is the heartbeat's own "Reset Reason" sensor, so a crash entity for it would be a
 //     duplicate). Reason/backtrace only; never the raw dump or any secret.
-// Read-only circulation subscriptions use exact topics. Bounded migration probes also look for
+// Bounded migration probes look for
 // actually-retained <base>/state, <base>/modbus/status and resolved <base>/crash payloads; a clean
 // broker receives no empty publish on any of them. No-op if mqtt_uri is empty. Memory-safe:
 // discovery is one small publish per value; the state JSON is a single few-KB build, guarded
@@ -83,7 +83,6 @@
 #include "logic/mqtt_publish_gate.hpp"
 #include "logic/ota_quiesce.hpp" // stand aside while an OTA TLS op owns the heap (legacy-380)
 #include "logic/payload_complete.hpp"
-#include "logic/mqtt_source.hpp"
 #include "logic/mqtt_weather_retirement.hpp"
 #include "logic/reset_reason.hpp"
 #include "esp_mac.h"
@@ -141,8 +140,6 @@ static std::atomic<bool>        s_connected{false};
 static std::atomic<bool>        s_announce{false};   // set on connect -> task re-announces (consumed
                                                      // once via exchange(false) so a reconnect can't
                                                      // be lost to a racing clear)
-static std::atomic<bool>        s_circulation_reconfigure{false};
-static std::atomic<bool>        s_circulation_probe_reconfigure{false};
 // Queue the retired forecast once per boot, with bounded retry and PUBACK tracking.
 static std::atomic<bool>        s_weather_cleanup_requested{true};
 static std::atomic<bool>        s_modbus_cleanup_requested{false};
@@ -170,106 +167,9 @@ static bool start_current_client();
 static bool mqtt_publish(const std::string& topic, const char* payload, int len, int qos,
                          int retain);
 
-// MQTT_EVENT_DATA runs on esp-mqtt's unguarded event task. It therefore only copies into this one
-// bounded frame and posts it to a queue; JSON parsing and all std::string work stay on the
-// exception-guarded mqtt_task. 1024 B comfortably covers the 435 B Shelly test payload while
-// keeping an accidentally huge subscribed document from consuming the ESP32 heap.
-//
-// Eight bounded descriptors absorb live/probe circulation bursts before the next task tick.
-static constexpr size_t CIRCULATION_QUEUE_DEPTH        = 8;
-static constexpr size_t CIRCULATION_PAYLOAD_MAX        = 1024;
-static constexpr size_t DISCOVERY_OWNER_PAYLOAD_MAX = 2048;
-static constexpr size_t CIRCULATION_PAYLOAD_RING_BYTES = 3584;
-struct CirculationMqttFrame {
-    char     topic[MQTT_SOURCE_TOPIC_MAX + 1]     = {0};
-    char     payload[CIRCULATION_PAYLOAD_MAX + 1] = {0};
-    size_t payload_len = 0;
-    uint64_t received_ms = 0;
-    int64_t received_unix_s = -1;
-    uint32_t circulation_epoch                 = 0;
-    uint32_t probe_generation                  = 0;
-    bool   retained = false;
-};
-// Variable-length inbound topics and payloads share one static SPSC ring rather than allocating
-// eight worst-case 1,256-byte frames in internal heap (~6 KiB net DRAM reclaimed).
-// Zero default init keeps static scratch metadata descriptors in BSS; callers populate all fields.
-struct CirculationMqttFrameQueued {
-    int64_t  received_unix_s   = 0;
-    uint64_t received_ms       = 0;
-    uint32_t circulation_epoch = 0;
-    uint32_t probe_generation  = 0;
-    uint16_t ring_offset       = 0;
-    uint16_t topic_len         = 0;
-    uint16_t payload_len       = 0;
-    bool     retained          = false;
-};
-static_assert(sizeof(CirculationMqttFrameQueued) <= 48,
-              "inbound frame queue descriptor must stay compact");
-static QueueHandle_t         s_inbound_queue = nullptr;
-static uint8_t               s_inbound_payload_ring[CIRCULATION_PAYLOAD_RING_BYTES]{};
-static uint32_t              s_inbound_ring_produced = 0; // esp-mqtt event task only
-static size_t                s_inbound_ring_pos      = 0; // esp-mqtt event task only
-static std::atomic<uint32_t> s_inbound_ring_consumed{0};  // mqtt_task updates, event task acquires
-static CirculationMqttFrameQueued s_inbound_rx_meta{};    // esp-mqtt event task only
-static CirculationMqttFrameQueued s_inbound_task_meta{};  // mqtt_task only
-// These scratch objects are never consumed before the event path fills their metadata or the
-// task receives a complete frame from its queue. A zero-only startup image keeps their buffers in
-// BSS; time_now always replaces the event timestamp, including -1 before clock synchronization.
-constexpr CirculationMqttFrame circulation_frame_scratch() {
-    CirculationMqttFrame frame;
-    frame.received_unix_s = 0;
-    return frame;
-}
-// esp-mqtt delivers one packet's fragments sequentially on its single event task. Sharing one
-// event-task reassembly union avoids keeping a separate 1,256-byte CirculationMqttFrame static
-// alongside the 2,048-byte discovery-owner reassembly buffer.
-union EventMqttRxScratch {
-    CirculationMqttFrame circulation;
-    char               discovery[DISCOVERY_OWNER_PAYLOAD_MAX];
-    constexpr EventMqttRxScratch() : circulation(circulation_frame_scratch()) {}
-};
-static EventMqttRxScratch  s_event_rx;
-static CirculationMqttFrame& s_inbound_rx         = s_event_rx.circulation;
-static CirculationMqttFrame  s_inbound_task_frame = circulation_frame_scratch(); // mqtt_task-owned
-static bool                  s_inbound_rx_active  = false;
-static bool                s_event_rx_discovery_active = false;
-static size_t                s_inbound_rx_received       = 0;
-// Written by the event task, read + reported by mqtt_task — the same split as the flags above, and
-// std::atomic for the reason stated there. Relaxed ordering: it is a counter, ordering nothing and
-// synchronising nothing, and taking a lock on the event task is what this hand-off exists to avoid.
-static std::atomic<uint32_t>       s_inbound_dropped{0};
-static uint32_t                    s_inbound_dropped_reported = 0;
-static std::array<std::string, 34> s_mqtt_strings;
-static CirculationSourceStatus  s_circulation_status;
-static CirculationPowerTracker s_circulation_tracker;
-static SourceTimestampHighWater s_circulation_source_time; // guarded by s_mtx
-static_assert(std::is_nothrow_move_assignable<CirculationSourceStatus>::value,
-              "circulation status commits must not allocate or throw");
-static std::atomic<uint32_t> s_circulation_requested_epoch{1};
-static uint32_t              s_circulation_applied_epoch = 0; // guarded by s_mtx
-struct CirculationProbeState {
-    CirculationSourceTestConfig config;
-    uint32_t generation=0;
-    bool active=false, subscribed=false, passed=false, retained=false;
-    double power_w=0.0;
-    CirculationPowerState state=CirculationPowerState::Unknown;
-    CirculationTestProofClock   clock;
-    std::string error;
-};
-static CirculationProbeState s_circulation_probe;
-static std::atomic<uint32_t> s_circulation_probe_capture_generation{0};
-static SemaphoreHandle_t     s_circulation_probe_sem              = nullptr;
-static std::string&          s_circulation_subscribed_topic       = s_mqtt_strings[0];
-static bool                  s_circulation_subscription_retry     = false; // mqtt_task only
-static std::string&          s_circulation_probe_subscribed_topic = s_mqtt_strings[1];
-static uint32_t              s_circulation_probe_task_generation  = 0;
-static std::string&          s_circulation_binding_topic          = s_mqtt_strings[2];
-static std::string&          s_circulation_binding_power_path     = s_mqtt_strings[3];
-static std::string&          s_circulation_binding_time_path      = s_mqtt_strings[4];
-static bool                  s_circulation_capture_enabled        = false;
-static uint32_t s_circulation_runtime_max_age_s = CIRC_SOURCE_MAX_AGE_DEFAULT_S; // guarded by s_mtx
-static uint16_t s_circulation_on_tenths_w = 0, s_circulation_off_tenths_w = 0;
-static uint32_t s_circulation_confirm_s = 0; // applied policy, guarded by s_mtx
+static constexpr size_t            DISCOVERY_OWNER_PAYLOAD_MAX = 2048;
+static char                        s_discovery_owner_rx_buf[DISCOVERY_OWNER_PAYLOAD_MAX]{};
+static std::array<std::string, 29> s_mqtt_strings;
 
 // RAII guard around s_mtx (same idiom as config.cpp / hp_poll.cpp). Replaces the raw take/give pairs
 // so a throw on a reader (the broker copy in mqtt_status) can't strand the mutex and wedge every
@@ -281,33 +181,33 @@ using Lock = SemGuard;
 } // namespace
 
 // Persisted so the pointers handed to esp-mqtt (and reused by the task) stay valid.
-static std::string& s_uri                   = s_mqtt_strings[5];
-static std::string& s_user                  = s_mqtt_strings[6];
-static std::string& s_pass                  = s_mqtt_strings[7];
-static std::string& s_node                  = s_mqtt_strings[8];
-static std::string& s_board                 = s_mqtt_strings[9];
-static std::string& s_base                  = s_mqtt_strings[10];
-static std::string& s_prefix                = s_mqtt_strings[11];
-static std::string& s_avail                 = s_mqtt_strings[12];
-static std::string& s_x10a_avail            = s_mqtt_strings[13];
-static std::string& s_x10a                  = s_mqtt_strings[14];
-static std::string& s_modbus                = s_mqtt_strings[15];
-static std::string& s_retired_forecast      = s_mqtt_strings[16];
-static std::string& s_env3                  = s_mqtt_strings[17];
-static std::string& s_retired_weather       = s_mqtt_strings[18];
-static std::string& s_retired_modbus_status = s_mqtt_strings[19];
-static std::string& s_legacy_state          = s_mqtt_strings[20];
-static std::string& s_heartbeat             = s_mqtt_strings[21];
-static std::string& s_crash                 = s_mqtt_strings[22];
-static std::string& s_heater_buh_topic      = s_mqtt_strings[29];
-static std::string& s_heater_bsh_topic      = s_mqtt_strings[30];
-static std::string& s_wf_x10a_topic         = s_mqtt_strings[31];
-static std::string& s_wf_modbus_topic       = s_mqtt_strings[32];
-static std::string& s_limit_deficit_topic   = s_mqtt_strings[33];
+static std::string& s_uri                   = s_mqtt_strings[0];
+static std::string& s_user                  = s_mqtt_strings[1];
+static std::string& s_pass                  = s_mqtt_strings[2];
+static std::string& s_node                  = s_mqtt_strings[3];
+static std::string& s_board                 = s_mqtt_strings[4];
+static std::string& s_base                  = s_mqtt_strings[5];
+static std::string& s_prefix                = s_mqtt_strings[6];
+static std::string& s_avail                 = s_mqtt_strings[7];
+static std::string& s_x10a_avail            = s_mqtt_strings[8];
+static std::string& s_x10a                  = s_mqtt_strings[9];
+static std::string& s_modbus                = s_mqtt_strings[10];
+static std::string& s_retired_forecast      = s_mqtt_strings[11];
+static std::string& s_env3                  = s_mqtt_strings[12];
+static std::string& s_retired_weather       = s_mqtt_strings[13];
+static std::string& s_retired_modbus_status = s_mqtt_strings[14];
+static std::string& s_legacy_state          = s_mqtt_strings[15];
+static std::string& s_heartbeat             = s_mqtt_strings[16];
+static std::string& s_crash                 = s_mqtt_strings[17];
+static std::string& s_heater_buh_topic      = s_mqtt_strings[24];
+static std::string& s_heater_bsh_topic      = s_mqtt_strings[25];
+static std::string& s_wf_x10a_topic         = s_mqtt_strings[26];
+static std::string& s_wf_modbus_topic       = s_mqtt_strings[27];
+static std::string& s_limit_deficit_topic   = s_mqtt_strings[28];
 static std::string& s_announced_profile =
-    s_mqtt_strings[23]; // profile we last published discovery for (mqtt_task only)
+    s_mqtt_strings[18]; // profile we last published discovery for (mqtt_task only)
 static std::string& s_discovered_profile =
-    s_mqtt_strings[24]; // survives reconnect's reannounce reset
+    s_mqtt_strings[19]; // survives reconnect's reannounce reset
 // Store provenance never restores Config or detection. Bit 0 records a real scoped predecessor
 // load in this boot; saving a same-boot record cannot claim reboot restoration.
 enum : uint32_t {
@@ -328,11 +228,11 @@ static MqttRetirementRecord   s_retirement_record, s_retirement_staged;
 static int64_t                s_retirement_load_retry_us = 0, s_retirement_save_retry_us = 0;
 static uint32_t               s_retirement_log_state           = UINT32_MAX;
 static constexpr int64_t      RETIREMENT_STORE_RETRY_US        = 5 * 1000 * 1000;
-static std::string&           s_retiring_profile_target        = s_mqtt_strings[25];
+static std::string&           s_retiring_profile_target        = s_mqtt_strings[20];
 static size_t                 s_retiring_profile_row           = 0;
 static size_t                 s_retiring_profile_shape         = 0;
 static bool                   s_retiring_current_unpublishable = false;
-static std::string&           s_current_profile_retired        = s_mqtt_strings[26];
+static std::string&           s_current_profile_retired        = s_mqtt_strings[21];
 static MqttRetirementIdentity s_retiring_identity;
 static MqttRetirementScan     s_retiring_scan;
 static bool                   s_retiring_identity_ready    = false;
@@ -382,13 +282,13 @@ static int64_t           s_crash_probe_deadline_us = 0;               // mqtt_ta
 static bool         s_legacy_fixed_retracted = false; // heartbeat + crash entities: once per boot
 static size_t       s_legacy_fixed_step      = 0;
 static std::string& s_stale_values_profile =
-    s_mqtt_strings[27]; // value entities: the profile they were
+    s_mqtt_strings[22]; // value entities: the profile they were
                         // retracted for ("" = not yet). Keyed on the
                         // profile, not a bool, because the row set IS
                         // the profile: a re-detect (POST /detect, or
                         // an ambiguous first fingerprint settling)
                         // brings rows the earlier pass never saw.
-static std::string& s_stale_values_pending_profile = s_mqtt_strings[28];
+static std::string& s_stale_values_pending_profile = s_mqtt_strings[23];
 static size_t       s_stale_values_step            = 0;
 // Written false by the event task on DISCONNECT, written true + read by the publish task -> atomic.
 static std::atomic<bool> s_heartbeat_announced{
@@ -409,7 +309,6 @@ static constexpr uint32_t         DISCOVERY_OWNER_CONFIG_MAX  = 512;
 static constexpr uint32_t         DISCOVERY_OWNER_QUIET_MS = 5000, DISCOVERY_OWNER_TOTAL_MS = 30000;
 static size_t                s_discovery_owner_received = 0, s_discovery_owner_total = 0;
 static bool                       s_discovery_owner_rx_active   = false;
-static bool                       s_discovery_owner_uses_inbound_rx = false;
 static std::atomic<bool>     s_discovery_owner_fragment_pending{false};
 static std::atomic<uint32_t> s_discovery_owner_last_data_ms{0}, s_discovery_owner_started_ms{0};
 static std::atomic<uint32_t> s_discovery_owner_configs{0};
@@ -446,7 +345,6 @@ static void capture_discovery_owner_frame(esp_mqtt_event_handle_t e) noexcept {
     if (e->current_data_offset == 0) {
         if (s_discovery_owner_rx_active) discovery_owner_block(); // interrupted document
         s_discovery_owner_rx_active   = false;
-        s_discovery_owner_uses_inbound_rx = false;
         s_discovery_owner_fragment_pending.store(false, std::memory_order_release);
         if (!e->topic || e->topic_len <= 0 ||
             !mqtt_discovery_namespace_topic(
@@ -463,20 +361,6 @@ static void capture_discovery_owner_frame(esp_mqtt_event_handle_t e) noexcept {
         s_discovery_owner_total     = static_cast<size_t>(e->total_data_len);
         s_discovery_owner_received  = 0;
         s_discovery_owner_rx_active = true;
-        // Payloads <= CIRCULATION_PAYLOAD_MAX reassemble in s_event_rx.circulation.payload so a
-        // discovery packet that also matches an explicit input topic shares one active union
-        // member; larger discovery payloads (> 1024 B) are always rejected by
-        // capture_circulation_frame.
-        s_discovery_owner_uses_inbound_rx = s_discovery_owner_total <= CIRCULATION_PAYLOAD_MAX;
-        if (s_discovery_owner_uses_inbound_rx) {
-            if (s_event_rx_discovery_active) {
-                new (&s_event_rx.circulation) CirculationMqttFrame(circulation_frame_scratch());
-                s_event_rx_discovery_active = false;
-            }
-        } else if (!s_event_rx_discovery_active) {
-            new (&s_event_rx.discovery) char[DISCOVERY_OWNER_PAYLOAD_MAX];
-            s_event_rx_discovery_active = true;
-        }
         s_discovery_owner_fragment_pending.store(true, std::memory_order_release);
         if (s_discovery_owner_state.load(std::memory_order_acquire) ==
                 DiscoveryOwnerState::Pending &&
@@ -488,27 +372,22 @@ static void capture_discovery_owner_frame(esp_mqtt_event_handle_t e) noexcept {
     if (e->current_data_offset < 0 || e->data_len <= 0 || !e->data ||
         static_cast<size_t>(e->current_data_offset) != s_discovery_owner_received ||
         e->total_data_len != static_cast<int>(s_discovery_owner_total) ||
-        static_cast<size_t>(e->data_len) > s_discovery_owner_total - s_discovery_owner_received ||
-        (s_discovery_owner_uses_inbound_rx == s_event_rx_discovery_active)) {
+        static_cast<size_t>(e->data_len) > s_discovery_owner_total - s_discovery_owner_received) {
         discovery_owner_block();
-        s_discovery_owner_rx_active   = false;
-        s_discovery_owner_uses_inbound_rx = false;
+        s_discovery_owner_rx_active = false;
         s_discovery_owner_fragment_pending.store(false, std::memory_order_release);
         return;
     }
-    char* const payload_buf =
-        s_discovery_owner_uses_inbound_rx ? s_event_rx.circulation.payload : s_event_rx.discovery;
-    std::memcpy(payload_buf + s_discovery_owner_received, e->data,
+    std::memcpy(s_discovery_owner_rx_buf + s_discovery_owner_received, e->data,
                 static_cast<size_t>(e->data_len));
     s_discovery_owner_received += static_cast<size_t>(e->data_len);
     s_discovery_owner_last_data_ms.store(static_cast<uint32_t>(esp_timer_get_time() / 1000),
                                          std::memory_order_release);
     if (s_discovery_owner_received == s_discovery_owner_total) {
-        if (!mqtt_discovery_payload_owned(payload_buf, s_discovery_owner_total, s_base, s_node,
-                                          s_board))
+        if (!mqtt_discovery_payload_owned(s_discovery_owner_rx_buf, s_discovery_owner_total, s_base,
+                                          s_node, s_board))
             discovery_owner_block();
-        s_discovery_owner_rx_active   = false;
-        s_discovery_owner_uses_inbound_rx = false;
+        s_discovery_owner_rx_active = false;
         s_discovery_owner_fragment_pending.store(false, std::memory_order_release);
     }
 }
@@ -1961,575 +1840,6 @@ static __attribute__((noinline)) void publish_heartbeat() {
     mqtt_publish(s_heartbeat, js.c_str(), static_cast<int>(js.size()), 0, 0);   // not retained
 }
 
-// Namespace replay also delivers discovery configs. They belong to the ownership guard, unless
-// this exact topic is additionally an active explicit input. These bounded comparisons borrow
-// only applied binding strings under the existing RAII mutex; the event callback allocates none.
-[[gnu::noinline]] static bool discovery_topic_is_current_input(std::string_view topic) {
-    if (!s_mtx) return false;
-    Lock       lk(s_mtx);
-    const auto matches = [topic](const std::string& binding) noexcept {
-        return !binding.empty() && topic == std::string_view(binding);
-    };
-    if (s_circulation_capture_enabled &&
-        mqtt_source_epoch_current(s_circulation_requested_epoch.load(std::memory_order_acquire),
-                                  s_circulation_applied_epoch,
-                                  s_circulation_requested_epoch.load(std::memory_order_acquire)) &&
-        matches(s_circulation_binding_topic))
-        return true;
-    const uint32_t generation =
-        s_circulation_probe_capture_generation.load(std::memory_order_acquire);
-    return generation != 0 && s_circulation_probe.active &&
-           s_circulation_probe.generation == generation &&
-           matches(s_circulation_probe.config.topic);
-}
-
-// Reassemble a possibly-fragmented MQTT DATA event without allocating. Unrelated discovery does
-// not consume the source queue; the explicit-input decision is bound to the first fragment.
-static void capture_circulation_frame(esp_mqtt_event_handle_t e) {
-    if (e && e->current_data_offset == 0 && e->topic && e->topic_len > 0 &&
-        mqtt_discovery_namespace_topic(
-            std::string_view(e->topic, static_cast<size_t>(e->topic_len)), s_prefix, s_node) &&
-        !discovery_topic_is_current_input(
-            std::string_view(e->topic, static_cast<size_t>(e->topic_len)))) {
-        s_inbound_rx_active = false;
-        return;
-    }
-    if (!e || !s_inbound_queue || e->total_data_len <= 0 ||
-        e->total_data_len > static_cast<int>(CIRCULATION_PAYLOAD_MAX)) {
-        s_inbound_rx_active = false;
-        return;
-    }
-    if (e->current_data_offset == 0 && s_event_rx_discovery_active) {
-        new (&s_event_rx.circulation) CirculationMqttFrame(circulation_frame_scratch());
-        s_event_rx_discovery_active = false;
-    }
-    if (e->current_data_offset == 0) {
-        s_inbound_rx.circulation_epoch =
-            s_circulation_requested_epoch.load(std::memory_order_acquire);
-        s_inbound_rx.probe_generation =
-            s_circulation_probe_capture_generation.load(std::memory_order_acquire);
-        s_inbound_rx_received = 0;
-        s_inbound_rx_active =
-            e->topic && e->topic_len > 0 && e->topic_len <= static_cast<int>(MQTT_SOURCE_TOPIC_MAX);
-        if (!s_inbound_rx_active) return;
-        std::memcpy(s_inbound_rx.topic, e->topic, static_cast<size_t>(e->topic_len));
-        s_inbound_rx.topic[e->topic_len] = '\0';
-        s_inbound_rx.payload_len         = static_cast<size_t>(e->total_data_len);
-        s_inbound_rx.retained            = e->retain != 0;
-        s_inbound_rx.received_ms         = static_cast<uint64_t>(esp_timer_get_time() / 1000);
-        int32_t received_sub_ms = 0;
-        time_now(s_inbound_rx.received_unix_s, received_sub_ms);
-    }
-    if (!s_inbound_rx_active || s_event_rx_discovery_active ||
-        !mqtt_fragment_fits(e->current_data_offset, e->data_len, e->total_data_len,
-                            s_inbound_rx_received, s_inbound_rx.payload_len,
-                            CIRCULATION_PAYLOAD_MAX) ||
-        (e->data_len > 0 && !e->data)) {
-        s_inbound_rx_active = false;
-        return;
-    }
-    if (e->data_len > 0)
-        std::memcpy(s_inbound_rx.payload + e->current_data_offset, e->data,
-                    static_cast<size_t>(e->data_len));
-    s_inbound_rx_received += static_cast<size_t>(e->data_len);
-    if (s_inbound_rx_received == s_inbound_rx.payload_len) {
-        s_inbound_rx.payload[s_inbound_rx.payload_len] = '\0';
-        const size_t   topic_len                       = std::strlen(s_inbound_rx.topic);
-        const size_t   total_len                       = topic_len + s_inbound_rx.payload_len;
-        const uint32_t consumed = s_inbound_ring_consumed.load(std::memory_order_acquire);
-        const uint32_t used     = s_inbound_ring_produced - consumed;
-        bool           enqueued = false;
-        if (topic_len > 0 && topic_len <= MQTT_SOURCE_TOPIC_MAX &&
-            mqtt_ring_can_reserve(used, CIRCULATION_PAYLOAD_RING_BYTES, total_len)) {
-            const size_t after_topic =
-                mqtt_ring_write(s_inbound_payload_ring, CIRCULATION_PAYLOAD_RING_BYTES,
-                                s_inbound_ring_pos, s_inbound_rx.topic, topic_len);
-            const size_t after_payload =
-                mqtt_ring_write(s_inbound_payload_ring, CIRCULATION_PAYLOAD_RING_BYTES, after_topic,
-                                s_inbound_rx.payload, s_inbound_rx.payload_len);
-            s_inbound_rx_meta.received_unix_s   = s_inbound_rx.received_unix_s;
-            s_inbound_rx_meta.received_ms       = s_inbound_rx.received_ms;
-            s_inbound_rx_meta.circulation_epoch = s_inbound_rx.circulation_epoch;
-            s_inbound_rx_meta.probe_generation  = s_inbound_rx.probe_generation;
-            s_inbound_rx_meta.ring_offset       = static_cast<uint16_t>(s_inbound_ring_pos);
-            s_inbound_rx_meta.topic_len         = static_cast<uint16_t>(topic_len);
-            s_inbound_rx_meta.payload_len       = static_cast<uint16_t>(s_inbound_rx.payload_len);
-            s_inbound_rx_meta.retained          = s_inbound_rx.retained;
-            if (xQueueSend(s_inbound_queue, &s_inbound_rx_meta, 0) == pdTRUE) {
-                s_inbound_ring_pos = after_payload;
-                s_inbound_ring_produced += static_cast<uint32_t>(total_len);
-                enqueued = true;
-            }
-        }
-        if (!enqueued) s_inbound_dropped.fetch_add(1, std::memory_order_relaxed);
-        s_inbound_rx_active = false;
-    }
-}
-
-static cJSON* mqtt_source_json_item(cJSON* root, const std::string& path) {
-    cJSON* node = root;
-    size_t pos = 0;
-    char   key[MQTT_SOURCE_KEY_MAX + 1];
-    while (pos < path.size()) {
-        const size_t dot = path.find('.', pos);
-        const size_t end = dot == std::string::npos ? path.size() : dot;
-        const size_t len = end - pos;  // validated by POST/load contract; still fail closed here
-        if (len == 0 || len > MQTT_SOURCE_KEY_MAX || !cJSON_IsObject(node)) return nullptr;
-        std::memcpy(key, path.data() + pos, len);
-        key[len] = '\0';
-        node = cJSON_GetObjectItemCaseSensitive(node, key);
-        if (!node) return nullptr;
-        pos = dot == std::string::npos ? path.size() : dot + 1;
-    }
-    return node;
-}
-
-static bool mqtt_source_payload_timestamp(cJSON* item, int64_t& unix_s, const char*& source) {
-    if (cJSON_IsString(item) && item->valuestring &&
-        mqtt_source_parse_rfc3339(item->valuestring, unix_s)) {
-        source = "payload_rfc3339";
-        return true;
-    }
-    if (cJSON_IsNumber(item) && std::isfinite(item->valuedouble) &&
-        item->valuedouble == std::floor(item->valuedouble) &&
-        item->valuedouble >= 0 && item->valuedouble <= 4133980800.0) {
-        unix_s = static_cast<int64_t>(item->valuedouble);
-        source = "payload_unix_s";
-        return true;
-    }
-    return false;
-}
-
-struct DecodedCirculationFrame {
-    bool valid=false;
-    double power_w=0.0;
-    int64_t source_unix_s=-1;
-    const char* timestamp_source="payload_unix_s";
-    const char* error=nullptr;
-};
-
-static __attribute__((noinline)) DecodedCirculationFrame
-decode_circulation_frame(const CirculationMqttFrame& frame, const std::string& power_path,
-                         const std::string& timestamp_path) {
-    DecodedCirculationFrame out;
-    if (frame.payload_len == 0 ||
-        !json_payload_strings_ok(std::string_view(frame.payload, frame.payload_len))) {
-        out.error = "payload is not valid JSON";
-        return out;
-    }
-    if (!json_payload_depth_ok(std::string_view(frame.payload, frame.payload_len))) {
-        out.error = "payload nesting depth exceeded";
-        return out;
-    }
-    const char* parse_end = nullptr;
-    JsonGuard root(cJSON_ParseWithLengthOpts(frame.payload, frame.payload_len, &parse_end, false));
-    if (!root) { out.error = "payload is not valid JSON"; return out; }
-    const char* payload_end = frame.payload + frame.payload_len;
-    if (!parse_end || parse_end < frame.payload || parse_end > payload_end ||
-        !json_suffix_is_whitespace(
-            std::string_view(parse_end, static_cast<size_t>(payload_end - parse_end)))) {
-        out.error = "payload has trailing data";
-        return out;
-    }
-    cJSON* power = mqtt_source_json_item(root.get(), power_path);
-    if (!cJSON_IsNumber(power) || !std::isfinite(power->valuedouble) ||
-        power->valuedouble < 0.0 || power->valuedouble > CIRC_SOURCE_POWER_MAX_W) {
-        out.error = "Power path is missing, not numeric or out of range";
-        return out;
-    }
-    cJSON* timestamp = mqtt_source_json_item(root.get(), timestamp_path);
-    if (!mqtt_source_payload_timestamp(timestamp, out.source_unix_s, out.timestamp_source)) {
-        out.error = "Timestamp path is missing or not RFC3339/Unix seconds";
-        return out;
-    }
-    if (frame.received_unix_s >= 0 &&
-        out.source_unix_s > frame.received_unix_s + MQTT_SOURCE_FUTURE_TOLERANCE_S) {
-        out.error = "Source timestamp is in the future";
-        return out;
-    }
-    out.power_w = power->valuedouble;
-    out.valid = true;
-    return out;
-}
-
-static MqttSourceFreshness circulation_frame_freshness(const CirculationMqttFrame&    frame,
-                                                       const DecodedCirculationFrame& decoded,
-                                                       uint32_t                       max_age_s) {
-    int64_t now_unix_s = -1;
-    int32_t now_sub_ms = 0;
-    time_now(now_unix_s, now_sub_ms);
-    return mqtt_source_freshness(true, frame.retained, true, decoded.source_unix_s,
-                                 frame.received_ms, now_unix_s,
-                                 static_cast<uint64_t>(esp_timer_get_time() / 1000), max_age_s);
-}
-
-static void reset_circulation_status_locked(bool configured) {
-    s_circulation_status = CirculationSourceStatus{};
-    s_circulation_status.configured = configured;
-    s_circulation_tracker.reset();
-}
-
-static bool circulation_epoch_current_locked(uint32_t epoch) {
-    return mqtt_source_epoch_current(epoch, s_circulation_applied_epoch,
-                                     s_circulation_requested_epoch.load(std::memory_order_acquire));
-}
-
-static bool circulation_request_current_locked(uint32_t epoch, const Config& c) {
-    return circulation_epoch_current_locked(epoch) &&
-           c.circulation_topic == s_circulation_binding_topic &&
-           c.circulation_power_path == s_circulation_binding_power_path &&
-           c.circulation_time_path == s_circulation_binding_time_path &&
-           (c.diagnostics_enabled && !c.circulation_topic.empty()) ==
-               s_circulation_capture_enabled &&
-           c.circulation_max_age_s == s_circulation_runtime_max_age_s &&
-           c.circulation_on_tenths_w == s_circulation_on_tenths_w &&
-           c.circulation_off_tenths_w == s_circulation_off_tenths_w &&
-           c.circulation_confirm_s == s_circulation_confirm_s;
-}
-
-[[gnu::noinline]] static void set_circulation_sub_state_locked(uint32_t epoch, bool subscribed,
-                                                               const char* err, bool count_err) {
-    Lock lk(s_mtx);
-    if (!circulation_epoch_current_locked(epoch)) return;
-    s_circulation_status.subscribed = subscribed;
-    if (err) s_circulation_status.error = err;
-    if (count_err) s_circulation_status.errors++;
-}
-
-static void service_circulation_subscription(const Config& c, uint32_t epoch) {
-    const bool configured      = !c.circulation_topic.empty();
-    const bool capture_enabled = c.diagnostics_enabled && configured;
-    bool       changed         = false;
-    {
-        Lock lk(s_mtx);
-        if (epoch != s_circulation_requested_epoch.load(std::memory_order_acquire)) return;
-        changed = c.circulation_topic != s_circulation_binding_topic ||
-                  c.circulation_power_path != s_circulation_binding_power_path ||
-                  c.circulation_time_path != s_circulation_binding_time_path ||
-                  capture_enabled != s_circulation_capture_enabled;
-    }
-    std::array<std::string, 3> binding;
-    if (changed) binding = {c.circulation_topic, c.circulation_power_path, c.circulation_time_path};
-    {
-        Lock lk(s_mtx);
-        if (epoch != s_circulation_requested_epoch.load(std::memory_order_acquire)) return;
-        if (changed) {
-            const bool mapping_changed =
-                c.circulation_topic != s_circulation_binding_topic ||
-                c.circulation_power_path != s_circulation_binding_power_path ||
-                c.circulation_time_path != s_circulation_binding_time_path;
-            s_circulation_binding_topic.swap(binding[0]);
-            s_circulation_binding_power_path.swap(binding[1]);
-            s_circulation_binding_time_path.swap(binding[2]);
-            s_circulation_capture_enabled = capture_enabled;
-            reset_circulation_status_locked(configured);
-            if (mapping_changed) s_circulation_source_time.reset();
-        }
-        s_circulation_runtime_max_age_s = c.circulation_max_age_s;
-        s_circulation_on_tenths_w       = c.circulation_on_tenths_w;
-        s_circulation_off_tenths_w      = c.circulation_off_tenths_w;
-        s_circulation_confirm_s         = c.circulation_confirm_s;
-        s_circulation_status.configured = configured;
-        s_circulation_applied_epoch     = epoch;
-    }
-
-    if (!capture_enabled) {
-        s_circulation_reconfigure.exchange(false);
-        const bool retired =
-            s_circulation_subscribed_topic.empty() || !s_connected ||
-            s_circulation_subscribed_topic == s_circulation_probe_subscribed_topic ||
-            esp_mqtt_client_unsubscribe(s_client, s_circulation_subscribed_topic.c_str()) >= 0;
-        if (retired) s_circulation_subscribed_topic.clear();
-        s_circulation_subscription_retry = !retired;
-        set_circulation_sub_state_locked(epoch, false,
-                                         retired ? nullptr : "MQTT unsubscribe failed", false);
-        return;
-    }
-
-    const char* invalid = nullptr;
-    if (!circulation_source_config_valid(
-            c.circulation_name, c.circulation_topic, c.circulation_power_path,
-            c.circulation_time_path, c.circulation_max_age_s, c.circulation_on_tenths_w,
-            c.circulation_off_tenths_w, c.circulation_confirm_s, &invalid)) {
-        set_circulation_sub_state_locked(
-            epoch, false, invalid ? invalid : "invalid circulation source config", true);
-        return;
-    }
-
-    const bool force = s_circulation_reconfigure.exchange(false);
-    if (force) {
-        // Keep the reconnect request through any later allocation failure. The prior cleanup
-        // owner can still match even though a clean broker session needs a new SUBSCRIBE.
-        s_circulation_subscription_retry = true;
-        // Reconnects and persisted threshold/age changes both require a fresh, confirmed state.
-        // A previously confirmed ON/OFF must not cross either boundary as current evidence.
-        Lock lk(s_mtx);
-        if (!circulation_epoch_current_locked(epoch)) return;
-        reset_circulation_status_locked(configured);
-    }
-    if (!s_connected) {
-        set_circulation_sub_state_locked(epoch, false, nullptr, false);
-        return;
-    }
-    if (!force && !s_circulation_subscription_retry &&
-        s_circulation_subscribed_topic == c.circulation_topic)
-        return;
-    std::string prepared_owner = c.circulation_topic;
-    if (!s_circulation_subscribed_topic.empty() &&
-        s_circulation_subscribed_topic != c.circulation_topic) {
-        if (s_circulation_subscribed_topic != s_circulation_probe_subscribed_topic &&
-            esp_mqtt_client_unsubscribe(s_client, s_circulation_subscribed_topic.c_str()) < 0) {
-            s_circulation_subscription_retry = true;
-            set_circulation_sub_state_locked(epoch, false, "MQTT unsubscribe failed", true);
-            return;
-        }
-        s_circulation_subscribed_topic.clear();
-    }
-
-    const int id = esp_mqtt_client_subscribe(s_client, c.circulation_topic.c_str(), 0);
-    if (id >= 0) s_circulation_subscribed_topic.swap(prepared_owner);
-    s_circulation_subscription_retry = id < 0;
-    set_circulation_sub_state_locked(epoch, id >= 0, id >= 0 ? "" : "MQTT subscribe failed",
-                                     id < 0);
-    if (id >= 0) {
-        diag_printf("mqtt: circulation power subscription active\n");
-    }
-}
-
-[[gnu::noinline]] static bool retire_circulation_probe_subscription() {
-    const bool retired =
-        s_circulation_probe_subscribed_topic.empty() || !s_connected ||
-        s_circulation_probe_subscribed_topic == s_circulation_subscribed_topic ||
-        esp_mqtt_client_unsubscribe(s_client, s_circulation_probe_subscribed_topic.c_str()) >= 0;
-    if (retired) s_circulation_probe_subscribed_topic.clear();
-    return retired;
-}
-
-static void service_circulation_probe_subscription(const Config& saved) {
-    if (!saved.diagnostics_enabled) {
-        bool signal = false;
-        {
-            Lock lk(s_mtx);
-            signal                     = s_circulation_probe.active;
-            s_circulation_probe.active = false;
-            s_circulation_probe.passed = false;
-            s_circulation_probe.error  = "Plant diagnostics are disabled";
-        }
-        retire_circulation_probe_subscription();
-        s_circulation_probe_task_generation = 0;
-        if (signal && s_circulation_probe_sem) xSemaphoreGive(s_circulation_probe_sem);
-        return;
-    }
-    if (!s_connected) return;
-    if (s_circulation_probe_reconfigure.exchange(false)) s_circulation_probe_task_generation = 0;
-    bool                        active     = false;
-    uint32_t                    generation = 0;
-    CirculationSourceTestConfig candidate;
-    {
-        Lock lk(s_mtx);
-        active     = s_circulation_probe.active;
-        generation = s_circulation_probe.generation;
-        if (active) candidate = s_circulation_probe.config;
-    }
-    if (!active) {
-        retire_circulation_probe_subscription();
-        s_circulation_probe_task_generation = 0;
-        return;
-    }
-    if (s_circulation_probe_task_generation == generation) return;
-    // A second Test can arrive before the previous inactive probe's cleanup cycle. Retire that
-    // owner before replacing it; a rejected SDK unsubscribe keeps the identity for the next tick.
-    if (!s_circulation_probe_subscribed_topic.empty() &&
-        s_circulation_probe_subscribed_topic != candidate.topic) {
-        if (!retire_circulation_probe_subscription()) {
-            Lock lk(s_mtx);
-            if (s_circulation_probe.active && s_circulation_probe.generation == generation) {
-                s_circulation_probe.subscribed = false;
-                s_circulation_probe.error      = "MQTT unsubscribe failed";
-            }
-            return;
-        }
-    }
-    // Re-subscribe UNCONDITIONALLY, including when this exact topic is already the saved source's.
-    // This asks the broker to deliver the retained value again, so pressing Test has a bounded
-    // answer instead of depending on when the source happens to publish next. Skipping it here made
-    // re-testing an unchanged mapping wait for a live publish inside the 12 s window, so an
-    // on-change-only meter answered 422 and /set_circulation then refused the save with the proof
-    // gate — the mapping blamed for the probe.
-    const int id = esp_mqtt_client_subscribe(s_client, candidate.topic.c_str(), 0);
-    // Configuration alone does not prove another owner exists: its SDK subscribe may have failed.
-    // Commit the accepted cleanup identity before the status-generation check, without allocation.
-    if (id >= 0 && candidate.topic != s_circulation_subscribed_topic)
-        s_circulation_probe_subscribed_topic.swap(candidate.topic);
-    bool signal = false;
-    {
-        Lock lk(s_mtx);
-        if (s_circulation_probe.active && s_circulation_probe.generation == generation) {
-            s_circulation_probe.subscribed = id >= 0;
-            if (id < 0) {
-                s_circulation_probe.active = false;
-                s_circulation_probe.error = "MQTT subscribe failed";
-                signal = true;
-            }
-        }
-    }
-    s_circulation_probe_task_generation = generation;
-    if (signal && s_circulation_probe_sem) xSemaphoreGive(s_circulation_probe_sem);
-}
-
-static __attribute__((noinline)) void
-service_circulation_probe_frame(const CirculationMqttFrame& frame) {
-    // Topic ownership is checked under the lock; decoding only needs the two paths and limits.
-    struct {
-        std::string power_path, timestamp_path;
-        uint32_t    max_age_s   = 0;
-        uint16_t    on_tenths_w = 0, off_tenths_w = 0;
-    } candidate;
-    uint32_t generation = 0;
-    {
-        Lock lk(s_mtx);
-        if (!s_circulation_probe.active ||
-            frame.probe_generation != s_circulation_probe.generation ||
-            frame.topic != s_circulation_probe.config.topic)
-            return;
-        candidate.power_path     = s_circulation_probe.config.power_path;
-        candidate.timestamp_path = s_circulation_probe.config.timestamp_path;
-        candidate.max_age_s      = s_circulation_probe.config.max_age_s;
-        candidate.on_tenths_w    = s_circulation_probe.config.on_tenths_w;
-        candidate.off_tenths_w   = s_circulation_probe.config.off_tenths_w;
-        generation               = s_circulation_probe.generation;
-    }
-    const DecodedCirculationFrame decoded =
-        decode_circulation_frame(frame, candidate.power_path, candidate.timestamp_path);
-    const uint64_t           tested_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
-    const MqttSourceFreshness freshness =
-        decoded.valid ? circulation_frame_freshness(frame, decoded, candidate.max_age_s)
-                      : MqttSourceFreshness{};
-    bool signal = false;
-    {
-        Lock lk(s_mtx);
-        if (!s_circulation_probe.active || s_circulation_probe.generation != generation) return;
-        if (!decoded.valid) {
-            s_circulation_probe.error = decoded.error ? decoded.error : "Source value is invalid";
-            return;
-        }
-        if (!freshness.fresh) {
-            s_circulation_probe.error =
-                freshness.reason ? freshness.reason : "Source value is stale";
-            return;
-        }
-        s_circulation_probe.active   = false;
-        s_circulation_probe.passed = true;
-        s_circulation_probe.retained = frame.retained;
-        s_circulation_probe.power_w = decoded.power_w;
-        s_circulation_probe.state = circulation_power_class(
-            decoded.power_w, candidate.on_tenths_w, candidate.off_tenths_w);
-        s_circulation_probe.clock = {tested_ms, freshness.age_s, decoded.source_unix_s, true};
-        s_circulation_probe.error.clear();
-        signal = true;
-    }
-    if (signal && s_circulation_probe_sem) xSemaphoreGive(s_circulation_probe_sem);
-}
-
-static __attribute__((noinline)) void service_circulation_frame(const CirculationMqttFrame& frame,
-                                                                const Config&               c) {
-    if (!c.diagnostics_enabled || c.circulation_topic.empty() ||
-        frame.topic != c.circulation_topic) return;
-    CirculationSourceStatus  candidate;
-    CirculationPowerTracker  tracker;
-    SourceTimestampHighWater source_time;
-    {
-        Lock lk(s_mtx);
-        if (!circulation_request_current_locked(frame.circulation_epoch, c)) return;
-        candidate   = s_circulation_status;
-        tracker     = s_circulation_tracker;
-        source_time = s_circulation_source_time;
-    }
-    candidate.messages++;
-    const DecodedCirculationFrame decoded = decode_circulation_frame(
-        frame, c.circulation_power_path, c.circulation_time_path);
-    if (!decoded.valid) {
-        candidate.error = decoded.error ? decoded.error : "Source value is invalid";
-        candidate.errors++;
-        candidate.rejections++;
-    } else if (!source_time.allows(decoded.source_unix_s)) {
-        candidate.error = "Source timestamp moved backward";
-        candidate.errors++;
-        candidate.rejections++;
-    } else {
-        const MqttSourceFreshness freshness =
-            circulation_frame_freshness(frame, decoded, c.circulation_max_age_s);
-        if (!freshness.fresh) {
-            candidate.error = freshness.reason ? freshness.reason : "Source value is stale";
-            candidate.rejections++;
-        } else {
-            if (candidate.has_value && (frame.received_ms < candidate.received_ms ||
-                                        frame.received_ms - candidate.received_ms >
-                                            static_cast<uint64_t>(c.circulation_max_age_s) * 1000))
-                tracker.reset();
-            tracker.observe(decoded.power_w, frame.received_ms, c.circulation_on_tenths_w,
-                            c.circulation_off_tenths_w, c.circulation_confirm_s);
-            candidate.power_w          = decoded.power_w;
-            candidate.received_ms      = frame.received_ms;
-            candidate.received_unix_s  = frame.received_unix_s;
-            candidate.source_unix_s    = decoded.source_unix_s;
-            candidate.retained         = frame.retained;
-            candidate.has_source_time  = true;
-            candidate.has_value        = true;
-            candidate.timestamp_source = decoded.timestamp_source;
-            candidate.state            = tracker.confirmed;
-            candidate.error.clear();
-            (void)source_time.accept(decoded.source_unix_s);
-        }
-    }
-    // Error/timestamp strings and tracker updates are staged. The request guard prevents an old
-    // decoder from repopulating a deleted/replaced source; OOM preserves all prior raw evidence.
-    Lock lk(s_mtx);
-    if (!circulation_request_current_locked(frame.circulation_epoch, c)) return;
-    s_circulation_status      = std::move(candidate);
-    s_circulation_tracker     = tracker;
-    s_circulation_source_time = source_time;
-}
-
-// Each source handler is a sibling. The queue dispatcher owns no mapping or status snapshot.
-static __attribute__((noinline)) void service_circulation_frames(const Config& c) {
-    if (!s_inbound_queue) return;
-    const uint32_t dropped = s_inbound_dropped.load(std::memory_order_relaxed);
-    if (dropped != s_inbound_dropped_reported) {
-        diag_printf("mqtt: %lu inbound source frame(s) dropped — queue full\n",
-                    static_cast<unsigned long>(dropped - s_inbound_dropped_reported));
-        s_inbound_dropped_reported = dropped;
-    }
-    while (xQueueReceive(s_inbound_queue, &s_inbound_task_meta, 0) == pdTRUE) {
-        if (s_inbound_task_meta.topic_len == 0 ||
-            s_inbound_task_meta.topic_len > MQTT_SOURCE_TOPIC_MAX ||
-            s_inbound_task_meta.payload_len == 0 ||
-            s_inbound_task_meta.payload_len > CIRCULATION_PAYLOAD_MAX ||
-            s_inbound_task_meta.ring_offset >= CIRCULATION_PAYLOAD_RING_BYTES)
-            continue;
-        const size_t after_topic = mqtt_ring_read(
-            s_inbound_payload_ring, CIRCULATION_PAYLOAD_RING_BYTES, s_inbound_task_meta.ring_offset,
-            s_inbound_task_frame.topic, s_inbound_task_meta.topic_len);
-        s_inbound_task_frame.topic[s_inbound_task_meta.topic_len] = '\0';
-        (void)mqtt_ring_read(s_inbound_payload_ring, CIRCULATION_PAYLOAD_RING_BYTES, after_topic,
-                             s_inbound_task_frame.payload, s_inbound_task_meta.payload_len);
-        s_inbound_task_frame.payload[s_inbound_task_meta.payload_len] = '\0';
-        s_inbound_task_frame.payload_len       = s_inbound_task_meta.payload_len;
-        s_inbound_task_frame.received_ms       = s_inbound_task_meta.received_ms;
-        s_inbound_task_frame.received_unix_s   = s_inbound_task_meta.received_unix_s;
-        s_inbound_task_frame.circulation_epoch = s_inbound_task_meta.circulation_epoch;
-        s_inbound_task_frame.probe_generation  = s_inbound_task_meta.probe_generation;
-        s_inbound_task_frame.retained          = s_inbound_task_meta.retained;
-        s_inbound_ring_consumed.fetch_add(
-            static_cast<uint32_t>(s_inbound_task_meta.topic_len) +
-                static_cast<uint32_t>(s_inbound_task_meta.payload_len),
-            std::memory_order_release);
-        if (!c.diagnostics_enabled) continue;
-        service_circulation_probe_frame(s_inbound_task_frame);
-        service_circulation_frame(s_inbound_task_frame, c);
-    }
-}
-
 // esp-mqtt owns its transport/TLS task, so the firmware publish-cycle acknowledgement alone cannot
 // describe a handshake or reconnect. MQTT_EVENT_BEFORE_CONNECT runs synchronously on that task
 // immediately before esp_transport_connect(). It must not wait here: the callback owns esp-mqtt's
@@ -2552,9 +1862,7 @@ static void on_mqtt(void*, esp_event_base_t, int32_t id, void* data) {
         break;
     case MQTT_EVENT_CONNECTED:
         s_discovery_owner_admitted_session.store(0, std::memory_order_release);
-        s_discovery_owner_rx_active   = false;
-        s_discovery_owner_uses_inbound_rx = false;
-        s_inbound_rx_active               = false;
+        s_discovery_owner_rx_active = false;
         s_discovery_owner_fragment_pending.store(false, std::memory_order_release);
         s_discovery_owner_configs.store(0, std::memory_order_relaxed);
         s_discovery_owner_last_data_ms.store(0, std::memory_order_release);
@@ -2575,9 +1883,7 @@ static void on_mqtt(void*, esp_event_base_t, int32_t id, void* data) {
         // tracked.
         s_connected.store(true, std::memory_order_release);
         s_connected_session_epoch.fetch_add(1, std::memory_order_release);
-        s_announce                      = true;
-        s_circulation_reconfigure       = true;
-        s_circulation_probe_reconfigure = true;
+        s_announce = true;
         set_status(true, nullptr);
         diag_printf("mqtt: transport client connected\n");
         s_transport_connecting.store(false, std::memory_order_release);
@@ -2587,10 +1893,6 @@ static void on_mqtt(void*, esp_event_base_t, int32_t id, void* data) {
         s_connected           = false;
         s_heartbeat_announced = false;
         set_status(false, nullptr);
-        {
-            Lock lk(s_mtx);
-            s_circulation_status.subscribed = false;
-        }
         diag_printf("mqtt: disconnected (will retry)\n");
         s_transport_connecting.store(false, std::memory_order_release);
         break;
@@ -2641,7 +1943,6 @@ static void on_mqtt(void*, esp_event_base_t, int32_t id, void* data) {
     case MQTT_EVENT_DATA: {
         auto* e = static_cast<esp_mqtt_event_handle_t>(data);
         capture_discovery_owner_frame(e);
-        capture_circulation_frame(e);
         if (e && retained_cleanup_candidate(s_legacy_state, e->topic, e->topic_len,
                                             e->retain, e->total_data_len,
                                             e->current_data_offset)) {
@@ -2796,17 +2097,7 @@ static void mqtt_task(void*) {
             service_discovery_owner_guard();
             service_discovery_admission_reset();
             publish_stage = "config";
-            const uint32_t circulation_epoch =
-                s_circulation_requested_epoch.load(std::memory_order_acquire);
             const Config cycle_config = config();
-            publish_stage = "subscriptions";
-            service_circulation_subscription(cycle_config, circulation_epoch);
-            service_circulation_probe_subscription(cycle_config);
-            service_circulation_frames(cycle_config);
-            // The circulation witness is MQTT-owned and remains meaningful while X10A auto-detect
-            // is backing off on a silent bus. Record it on this task's independent one-second tick;
-            // tying it to hp_poll would leave /status.history.rows empty exactly in that case.
-            if (cycle_config.diagnostics_enabled) history_record_circulation();
             const RetainedCleanupCycle cleanup_cycle =
                 service_requested_topic_cleanup(cycle_config);
             // HA may have been offline for the connect-time tombstones. Repeat only the permanently
@@ -3118,10 +2409,10 @@ void mqtt_ha_start() {
     s_x10a_publish_required.store(!c.mqtt_uri.empty(), std::memory_order_release);
     s_mtx = xSemaphoreCreateMutex();
     if (!s_mtx) {
-        // HTTP is already serving /status, and the bridge writes std::strings (broker, the
-        // circulation error text) that it copies. Without the mutex every such write would race a
-        // reader, so the bridge stays off this boot rather than running unsynchronized; the
-        // statuses keep their defaults, which no one writes.
+        // HTTP is already serving /status, and the bridge writes std::strings (broker) that it
+        // copies. Without the mutex every such write would race a reader, so the bridge stays off
+        // this boot rather than running unsynchronized; the statuses keep their defaults, which no
+        // one writes.
         diag_printf("mqtt: status mutex alloc failed — MQTT bridge disabled this boot\n");
         return;
     }
@@ -3129,29 +2420,10 @@ void mqtt_ha_start() {
         // Under the lock even at startup: mqtt_status() and friends start locking the moment s_mtx
         // exists, and httpd was started before this bridge.
         Lock lk(s_mtx);
-        s_status.configured             = !c.mqtt_uri.empty();
-        s_status.broker                 = c.mqtt_uri;
-        s_circulation_status.configured = !c.circulation_topic.empty();
-        s_circulation_runtime_max_age_s = c.circulation_max_age_s;
+        s_status.configured = !c.mqtt_uri.empty();
+        s_status.broker     = c.mqtt_uri;
     }
-    // The circulation test shares std::strings with the HTTP task, so it also needs its own
-    // hand-off semaphore; s_mtx is guaranteed above.
-    s_circulation_probe_sem = xSemaphoreCreateBinary();
-    if (!s_circulation_probe_sem)
-        diag_printf("mqtt: circulation-source test semaphore alloc failed\n");
     if (!s_status.configured) return;
-
-    // Preserve any concurrent OTA lease. The HTTP server may already have requested one.
-    s_inbound_ring_produced = 0;
-    s_inbound_ring_pos      = 0;
-    s_inbound_ring_consumed.store(0, std::memory_order_release);
-    s_inbound_queue = xQueueCreate(CIRCULATION_QUEUE_DEPTH, sizeof(CirculationMqttFrameQueued));
-    if (!s_inbound_queue) {
-        Lock lk(s_mtx);
-        s_circulation_status.error = "receive queue alloc failed";
-        s_circulation_status.errors++;
-        diag_printf("mqtt: circulation receive queue alloc failed\n");
-    }
 
     // Resolved ONCE, here, because every topic root and the HA node id below derive from it — a
     // second copy of the empty-means-default rule is how one of them would end up on another base.
@@ -3179,21 +2451,21 @@ void mqtt_ha_start() {
         const char* suffix;
     };
     static constexpr BaseTopicInit kBaseTopics[] = {
-        {12, "/status"},                     // s_avail
-        {13, "/x10a/status"},                // s_x10a_avail
-        {14, "/x10a"},                       // s_x10a
-        {15, "/modbus"},                     // s_modbus
-        {16, "/weather/openmeteo/forecast"}, // s_retired_forecast
-        {18, "/weather_forecast"},           // s_retired_weather
-        {19, "/modbus/status"},              // s_retired_modbus_status
-        {20, "/state"},                      // s_legacy_state
-        {21, "/heartbeat"},                  // s_heartbeat
-        {22, "/crash"},                      // s_crash
-        {29, "/heater/buh"},                 // s_heater_buh_topic
-        {30, "/heater/bsh"},                 // s_heater_bsh_topic
-        {31, "/working_figure"},             // s_wf_x10a_topic
-        {32, "/modbus/working_figure"},      // s_wf_modbus_topic
-        {33, "/retries/limits"},             // s_limit_deficit_topic
+        {7, "/status"},                      // s_avail
+        {8, "/x10a/status"},                 // s_x10a_avail
+        {9, "/x10a"},                        // s_x10a
+        {10, "/modbus"},                     // s_modbus
+        {11, "/weather/openmeteo/forecast"}, // s_retired_forecast
+        {13, "/weather_forecast"},           // s_retired_weather
+        {14, "/modbus/status"},              // s_retired_modbus_status
+        {15, "/state"},                      // s_legacy_state
+        {16, "/heartbeat"},                  // s_heartbeat
+        {17, "/crash"},                      // s_crash
+        {24, "/heater/buh"},                 // s_heater_buh_topic
+        {25, "/heater/bsh"},                 // s_heater_bsh_topic
+        {26, "/working_figure"},             // s_wf_x10a_topic
+        {27, "/modbus/working_figure"},      // s_wf_modbus_topic
+        {28, "/retries/limits"},             // s_limit_deficit_topic
     };
     for (const auto& t : kBaseTopics) {
         std::string& dst = s_mqtt_strings[t.slot];
@@ -3286,182 +2558,6 @@ bool mqtt_transport_network_quiesced() {
            s_transport_paused.load(std::memory_order_acquire);
 }
 
-CirculationSourceStatus circulation_source_status(const Config& c) {
-    CirculationSourceStatus st;
-    if (s_mtx) {
-        Lock lk(s_mtx);
-        if (circulation_request_current_locked(
-                s_circulation_requested_epoch.load(std::memory_order_acquire), c))
-            st = s_circulation_status;
-    }
-    st.configured = !c.circulation_topic.empty();
-    const uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
-    int64_t now_unix_s = -1;
-    int32_t now_sub_ms = 0;
-    time_now(now_unix_s, now_sub_ms);
-    const MqttSourceFreshness freshness =
-        mqtt_source_freshness(st.has_value, st.retained, st.has_source_time, st.source_unix_s,
-                              st.received_ms, now_unix_s, now_ms, c.circulation_max_age_s);
-    st.fresh = freshness.fresh;
-    st.age_known = freshness.age_known;
-    st.age_s = freshness.age_s;
-    st.freshness_reason = freshness.reason ? freshness.reason : "no_value";
-    if (!st.fresh) st.state = CirculationPowerState::Unknown;
-    return st;
-}
-
-uint32_t circulation_source_generation() {
-    return s_circulation_requested_epoch.load(std::memory_order_acquire);
-}
-
-CirculationPumpSample circulation_pump_sample() {
-    // Poll-task hot path: copy only POD under the MQTT mutex. Calling circulation_source_status()
-    // here would copy several std::strings plus the whole Config every sweep, creating permanent
-    // heap churn merely to obtain two booleans. The applied-epoch check alone withdraws a replaced
-    // source as soon as its reconfiguration is requested, so no Config snapshot is needed here.
-    bool configured = false, has_value = false, retained = false, has_source_time = false;
-    uint64_t received_ms = 0;
-    int64_t source_unix_s = -1;
-    uint32_t max_age_s = CIRC_SOURCE_MAX_AGE_DEFAULT_S;
-    CirculationPowerState state = CirculationPowerState::Unknown;
-    {
-        Lock           lk(s_mtx);
-        const uint32_t requested = s_circulation_requested_epoch.load(std::memory_order_acquire);
-        if (!circulation_epoch_current_locked(requested)) return {false, false, false};
-        configured      = s_circulation_capture_enabled && s_circulation_status.configured;
-        has_value       = s_circulation_status.has_value;
-        retained = s_circulation_status.retained;
-        has_source_time = s_circulation_status.has_source_time;
-        received_ms = s_circulation_status.received_ms;
-        source_unix_s = s_circulation_status.source_unix_s;
-        state = s_circulation_status.state;
-        max_age_s = s_circulation_runtime_max_age_s;
-    }
-    const uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000);
-    int64_t now_unix_s = -1;
-    int32_t now_sub_ms = 0;
-    time_now(now_unix_s, now_sub_ms);
-    const bool fresh = mqtt_source_freshness(has_value, retained, has_source_time, source_unix_s,
-                                             received_ms, now_unix_s, now_ms, max_age_s)
-                           .fresh;
-    return {configured, fresh && state != CirculationPowerState::Unknown,
-            fresh && state == CirculationPowerState::On};
-}
-
-CirculationSourceTestResult mqtt_circulation_test(
-    const CirculationSourceTestConfig& candidate, uint32_t timeout_ms) {
-    CirculationSourceTestResult result;
-    if (!s_mtx || !s_circulation_probe_sem) {
-        result.error = "Circulation source test is unavailable";
-        return result;
-    }
-    if (!s_connected) { result.error = "MQTT broker is not connected"; return result; }
-
-    CirculationSourceTestConfig prepared = candidate;
-    xSemaphoreTake(s_circulation_probe_sem, 0);
-    uint32_t generation = 0;
-    {
-        Lock lk(s_mtx);
-        if (s_circulation_probe.active) {
-            result.error = "Another circulation source test is already running";
-            return result;
-        }
-        generation = s_circulation_probe.generation + 1;
-        if (generation == 0 || generation > 0x7fffffffu) generation = 1;
-        s_circulation_probe.passed = false;
-        s_circulation_probe.clock  = {};
-        s_circulation_probe.config.topic.swap(prepared.topic);
-        s_circulation_probe.config.power_path.swap(prepared.power_path);
-        s_circulation_probe.config.timestamp_path.swap(prepared.timestamp_path);
-        s_circulation_probe.config.max_age_s = prepared.max_age_s;
-        s_circulation_probe.config.on_tenths_w = prepared.on_tenths_w;
-        s_circulation_probe.config.off_tenths_w = prepared.off_tenths_w;
-        s_circulation_probe.config.confirm_s = prepared.confirm_s;
-        s_circulation_probe.generation = generation;
-        s_circulation_probe.active = true;
-        s_circulation_probe.subscribed = false;
-        s_circulation_probe.retained = false;
-        s_circulation_probe.power_w = 0.0;
-        s_circulation_probe.state = CirculationPowerState::Unknown;
-        s_circulation_probe.error.clear();
-        s_circulation_probe_capture_generation.store(generation, std::memory_order_release);
-    }
-    s_circulation_probe_reconfigure = true;
-    xSemaphoreTake(s_circulation_probe_sem, pdMS_TO_TICKS(timeout_ms));
-    {
-        Lock lk(s_mtx);
-        if (s_circulation_probe.generation == generation && s_circulation_probe.passed) {
-            result.passed = true;
-            result.retained = s_circulation_probe.retained;
-            result.power_w = s_circulation_probe.power_w;
-            result.state = s_circulation_probe.state;
-            result.proof = generation;
-        } else if (s_circulation_probe.generation == generation) {
-            s_circulation_probe.active = false;
-            result.error = s_circulation_probe.error.empty()
-                         ? "No fresh value received before the test timed out"
-                         : s_circulation_probe.error;
-        } else {
-            result.error = "Circulation source test was replaced";
-        }
-    }
-    s_circulation_probe_reconfigure = true;
-    return result;
-}
-
-bool mqtt_circulation_test_proof_valid(uint32_t proof,
-                                       const CirculationSourceTestConfig& candidate) {
-    if (!s_mtx || proof == 0) return false;
-    const uint64_t now_ms     = static_cast<uint64_t>(esp_timer_get_time() / 1000);
-    int64_t        now_unix_s = -1;
-    int32_t        now_sub_ms = 0;
-    time_now(now_unix_s, now_sub_ms);
-    Lock lk(s_mtx);
-    return s_circulation_probe.passed && s_circulation_probe.generation == proof &&
-           s_circulation_probe.clock.current(now_unix_s, now_ms, candidate.max_age_s) &&
-           s_circulation_probe.config.topic == candidate.topic &&
-           s_circulation_probe.config.power_path == candidate.power_path &&
-           s_circulation_probe.config.timestamp_path == candidate.timestamp_path &&
-           s_circulation_probe.config.max_age_s == candidate.max_age_s &&
-           s_circulation_probe.config.on_tenths_w == candidate.on_tenths_w &&
-           s_circulation_probe.config.off_tenths_w == candidate.off_tenths_w &&
-           s_circulation_probe.config.confirm_s == candidate.confirm_s;
-}
-
-void mqtt_circulation_set_diagnostics(bool configured) {
-    Lock     lk(s_mtx);
-    uint32_t next = s_circulation_requested_epoch.load(std::memory_order_relaxed) + 1;
-    s_circulation_requested_epoch.store(next ? next : 1, std::memory_order_release);
-    s_circulation_reconfigure       = true;
-    s_circulation_probe_reconfigure = true;
-    if (lk.acquired()) {
-        reset_circulation_status_locked(configured);
-        s_circulation_probe.active = false;
-        s_circulation_probe.passed = false;
-        s_circulation_probe_capture_generation.store(0, std::memory_order_release);
-    }
-}
-
-void mqtt_circulation_reconfigure(bool configured) {
-    {
-        Lock     lk(s_mtx);
-        uint32_t next = s_circulation_requested_epoch.load(std::memory_order_relaxed) + 1;
-        s_circulation_requested_epoch.store(next ? next : 1, std::memory_order_release);
-        s_circulation_reconfigure       = true;
-        s_circulation_probe_reconfigure = true;
-        // Without the mutex no task publishes a status; leave the defaults and the probe untouched
-        // rather than writing state a poll-task reader could observe unsynchronised.
-        if (lk.acquired()) {
-            reset_circulation_status_locked(configured);
-            s_circulation_probe.active = false;
-            s_circulation_probe.passed = false;
-            s_circulation_probe_capture_generation.store(0, std::memory_order_release);
-        }
-    }
-    // Withdraw the old witness first, then change consumer identity without nesting their locks.
-    checkup_dhw_reset();
-    history_circulation_reset();
-}
 
 void mqtt_request_modbus_cleanup() { s_modbus_cleanup_requested = true; }
 

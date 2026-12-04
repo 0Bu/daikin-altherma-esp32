@@ -190,16 +190,17 @@ constexpr bool history_row_identity_changed(const char* stored_label, int resolv
 // own memory, which has no register, no profile and no held-over state — it is sampled directly by
 // the recorder on the same cadence.
 enum class TrendKind : uint8_t {
-    Row,              // a decoded value from the poll cache, addressed by (reg, off, unit)
-    BinaryState,      // an exact bit row; the latest observed state wins inside the open bucket
-    BinaryEvent,      // an exact bit row; any observed ON is retained for the open 5-minute bucket
-    SmartGridMode,    // four-state combination of X10A Smart-Grid contact 1 + contact 2
-    FreeHeap,         // esp_get_free_heap_size()
-    MaxAlloc,         // largest CONTIGUOUS free block — the real OOM ceiling on this board
-    CirculationState, // external MQTT power witness, latest confirmed ON/OFF
-    ElectricalPower,  // single-sweep X10A electrical input estimate (I x 230 V, kW)
-    Cop,              // single-sweep X10A heating/DHW COP estimate (cop_plan boundary pairing)
-    EnumState,        // categorical text enum row encoded as tenths (index * 10)
+    Row           = 0, // a decoded value from the poll cache, addressed by (reg, off, unit)
+    BinaryState   = 1, // an exact bit row; the latest observed state wins inside the open bucket
+    BinaryEvent   = 2, // an exact bit row; any observed ON is retained for the open 5-minute bucket
+    SmartGridMode = 3, // four-state combination of X10A Smart-Grid contact 1 + contact 2
+    FreeHeap      = 4, // esp_get_free_heap_size()
+    MaxAlloc      = 5, // largest CONTIGUOUS free block — the real OOM ceiling on this board
+    // Value 6 is retired (former CirculationState); keep later discriminators pinned for OTA flash
+    // migration.
+    ElectricalPower = 7, // single-sweep X10A electrical input estimate (I x 230 V, kW)
+    Cop             = 8, // single-sweep X10A heating/DHW COP estimate (cop_plan boundary pairing)
+    EnumState       = 9, // categorical text enum row encoded as tenths (index * 10)
 };
 
 // `reg`/`off`/`unit` are the LOCATOR for an ordinary Row (see the header note). BinaryState and
@@ -326,7 +327,6 @@ inline constexpr TrendDef TRENDS[] = {
     // Both are in KiB: bytes would overflow the int16 ring at 32.8 kB of heap.
     {"free_heap", TrendKind::FreeHeap, 0, 0, "KiB", "Free heap"},
     {"max_alloc", TrendKind::MaxAlloc, 0, 0, "KiB", "Largest free block"},
-    {"circulation_state", TrendKind::CirculationState, 0, 0, "", "DHW circulation pump"},
     // Single-sweep derived plant curves. Evaluated inside history_record() from one poll sweep's
     // fresh rows rather than reconstructed in the browser across five independent last-wins rings,
     // so a transient CT phase drop, page timeout or mid-bucket heater pulse can never cross-mix
@@ -345,8 +345,7 @@ inline constexpr TrendDef TRENDS[] = {
 constexpr size_t TREND_COUNT = sizeof(TRENDS) / sizeof(TRENDS[0]);
 
 constexpr HistoryRingEncoding trend_ring_encoding(const TrendDef& d) {
-    return (d.kind == TrendKind::BinaryState || d.kind == TrendKind::BinaryEvent ||
-            d.kind == TrendKind::CirculationState)
+    return (d.kind == TrendKind::BinaryState || d.kind == TrendKind::BinaryEvent)
                ? HistoryRingEncoding::Bit2
            : (d.kind == TrendKind::SmartGridMode || d.kind == TrendKind::EnumState)
                ? HistoryRingEncoding::State8
@@ -362,8 +361,8 @@ constexpr size_t trend_ring_offset(size_t idx) {
 
 inline constexpr size_t TREND_POOL_BYTES = trend_ring_offset(TREND_COUNT);
 
-// 41 trends in a packed `.noinit` sample pool: 23 x 576 B int16 + 3 x 288 B State8 + 15 x 72 B
-// Bit2 = 15,192 bytes of sample buffer (plus compact metadata/label/unit per entry in history.cpp).
+// 40 trends in a packed `.noinit` sample pool: 23 x 576 B int16 + 3 x 288 B State8 + 14 x 72 B
+// Bit2 = 15,120 bytes of sample buffer (plus compact metadata/label/unit per entry in history.cpp).
 // The ceiling is a deliberate stop sign, not a hardware limit: `.noinit` static storage does not
 // compete for the largest CONTIGUOUS free heap block, while still consuming total internal DRAM.
 // Raise it only with the same arithmetic in hand, and measure /status.sys (free_heap, max_alloc)
@@ -372,7 +371,7 @@ inline constexpr size_t TREND_POOL_BYTES = trend_ring_offset(TREND_COUNT);
 // MEASURED: packing categorical state and enum timelines from 576 B to 72 B (Bit2) and 288 B
 // (State8) reclaims ~16.6 KiB across X10A and HomeHub combined so OTA TLS maintains >= 56 KiB free
 // internal heap without dropping any trend series.
-static_assert(TREND_POOL_BYTES == 15192,
+static_assert(TREND_POOL_BYTES == 15120,
               "X10A packed trend pool changed — re-check the memory budget");
 
 // A board metric in bytes, as the ring stores it: tenths of a KiB (~102-byte resolution, finer than

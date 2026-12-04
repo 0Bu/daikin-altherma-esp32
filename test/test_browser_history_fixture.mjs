@@ -61,7 +61,6 @@ export const HISTORY_MOTION_ROWS = Object.freeze([
   { id: "smart_grid_mode", label: "Smart Grid operation mode", value: 2, enum: "smart_grid_mode", kind: "contacts" },
   { id: "free_heap", label: "Free heap", value: 180, unit: "KiB", kind: "board" },
   { id: "max_alloc", label: "Largest free block", value: 96, unit: "KiB", kind: "board" },
-  { id: "circulation_state", label: "DHW circulation pump", value: 1, binary: true, kind: "mqtt" },
   { id: "pel", label: "Electrical input (estimated)", value: 2.8, unit: "kW", kind: "derived" },
   { id: "cop", label: "COP (estimated)", value: 3.1, unit: "", kind: "derived" },
   { id: "ou_op_mode", label: "Operation Mode", value: "Heating", reg: 0x10, enum: "ou_op_mode" },
@@ -176,11 +175,6 @@ export function makeHistoryMotionFixture(originalStatus, lang = "en") {
     env3: { ...status.env3, supported: true, enabled: true, connected: true,
       sda: 5, scl: 6, fresh: true, age_s: 0, error: "", samples: 288, errors: 0,
       temperature_c: 8.2, humidity_pct: 72, pressure_hpa: 1013 },
-    circulation_source: { configured: true, name: "Example circulation pump", topic: "fixture/circulation",
-      power_path: "power", timestamp_path: "timestamp", max_age_s: 300,
-      on_threshold_w: 5, off_threshold_w: 2, confirm_s: 30,
-      subscribed: true, has_value: true, power_w: 25, fresh: true, state: "on", age_s: 0,
-      source_at: END, source_unix_s: END, timestamp_source: "source", retained: false },
   });
   const histories = {};
   for (const row of HISTORY_MOTION_ROWS) histories[`x10a:${row.id}`] = ring(row, "x10a");

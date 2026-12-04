@@ -11,7 +11,6 @@
 #include "led_pattern.hpp"  // LedType — the indicator back-end, now a runtime choice not a Kconfig one
 #include "ota_channel.hpp"  // OtaChannel — which published feed this device follows
 #include "modbus.hpp"       // MODBUS_TCP_PORT / MODBUS_DEFAULT_UNIT — the mb_* field defaults
-#include "circulation_source.hpp"
 #include "gas_comparison.hpp"
 #include "ui_lang.hpp"      // UiLang — the web UI's manual language override (else browser-detected)
 
@@ -120,21 +119,9 @@ struct Config {
     // fact: two boards sharing it share their retained topics, their metrics series and their Home
     // Assistant device — silently, since every individual value stays plausible (legacy-215).
     std::string mqtt_base;
-    // Independent, read-only electrical witness for the potable-water circulation pump.  The
-    // board subscribes to the exact MQTT status topic already consumed by observability; it never
-    // queries VictoriaMetrics and never controls the relay.  Empty topic disables attribution while
-    // the X10A-only tank-loss observation remains available.
-    std::string circulation_name;
-    std::string circulation_topic;
-    std::string circulation_power_path;
-    std::string circulation_time_path;
-    uint32_t    circulation_max_age_s = CIRC_SOURCE_MAX_AGE_DEFAULT_S;
-    uint16_t    circulation_on_tenths_w = CIRC_SOURCE_ON_TENTHS_W_DEFAULT;
-    uint16_t    circulation_off_tenths_w = CIRC_SOURCE_OFF_TENTHS_W_DEFAULT;
-    uint16_t    circulation_confirm_s = CIRC_SOURCE_CONFIRM_DEFAULT_S;
     // One explicit, device-wide consent boundary for optional plant diagnostics. OFF is both the
     // first-boot and every pre-v19 migration default: ordinary X10A/HomeHub values keep running,
-    // but the 24 h checkup and its MQTT circulation input do not subscribe, record or publish.
+    // but the 24 h checkup does not record or publish.
     // A runtime consent epoch rejects in-flight samples across transitions. Pause and resume keep
     // the persisted generation, so eligible history can be restored after re-enabling.
     bool              diagnostics_enabled    = false;
@@ -731,16 +718,6 @@ inline bool validate(const Config& c, std::string& reason, int max_gpio = 48, bo
     if (c.mb_host.size() > CONFIG_BLOB_MAX_STR) { reason = "mb_host is too long"; return false; }
     if (c.mb_port < 1 || c.mb_port > 65535)   { reason = "mb_port out of range"; return false; }
     if (c.mb_unit_id < 1 || c.mb_unit_id > 247) { reason = "mb_unit_id out of range"; return false; }
-    const char* circulation_why = nullptr;
-    if (!circulation_source_config_valid(c.circulation_name, c.circulation_topic,
-                                         c.circulation_power_path, c.circulation_time_path,
-                                         c.circulation_max_age_s,
-                                         c.circulation_on_tenths_w,
-                                         c.circulation_off_tenths_w,
-                                         c.circulation_confirm_s, &circulation_why)) {
-        reason = circulation_why ? circulation_why : "invalid circulation source config";
-        return false;
-    }
     const char* gas_why = nullptr;
     if (!gas_comparison_config_valid(c.elec_price_tenth_mill, c.gas_price_tenth_mill,
                                      c.tariff_currency, &gas_why)) {

@@ -54,23 +54,8 @@ uint32_t                         mb_fault_reset_token  = 0;
 uint32_t                         mb_fault_ack          = 0;
 daik::logic::CheckupFaultTrace   mb_fault_restored;
 
-struct DhwJournalPort {
-    daik::logic::DhwLossTracePage offer{};
-    daik::logic::DhwLossTrace     restored{};
-    uint32_t                      pending       = 0;
-    uint32_t                      ack           = 0;
-    uint32_t                      after_barrier = 0;
-    unsigned                      restore_calls = 0;
-    bool                          reset_pending = false;
-    bool                          confirmed     = true;
-    bool                          restore_busy  = false;
-    bool                          scope_matches = true;
-};
-DhwJournalPort     dhw_ports[2];
-bool               dhw_forgotten          = false;
-constexpr unsigned dhw_seed_uptime_s      = 7230;
-constexpr unsigned dhw_reboot_delay_s     = 600;
-constexpr uint32_t dhw_circulation_fps[2] = {505, 606};
+constexpr unsigned journal_seed_uptime_s  = 7230;
+constexpr unsigned journal_reboot_delay_s = 600;
 struct ModbusHeatingJournalPort {
     daik::logic::ModbusHeatingFlowPage offer{};
     daik::logic::ModbusHeatingFlowPage restored{};
@@ -166,8 +151,6 @@ void   time_now(int64_t& seconds, int32_t& ms) {
 size_t                heap_largest_internal_block() { return 30000; }
 uint32_t              hp_poll_generation() { return 7; }
 bool                  hp_poll_generation_matches(uint32_t generation) { return generation == 7; }
-uint32_t              circulation_source_generation() { return 1; }
-CirculationPumpSample circulation_pump_sample() { return {}; }
 void                  checkup_stop_context_expire(int64_t) { ++journal_sdk::stop_expiry; }
 
 void                      checkup_hydronic_expire(int64_t) {}
@@ -238,12 +221,12 @@ bool checkup_flash_next(int64_t, int64_t, int64_t& bucket, logic::CheckupJournal
     if (source == DiagnosticsSource::Modbus) {
         if (!mb_core_pending) return false;
         bucket  = mb_core_bucket;
-        payload = {mb_cycling_model, mb_cycling_source, 0, 11, bucket * 3600, {}, {}, 0, {}};
+        payload = {mb_cycling_model, mb_cycling_source, 0, 11, bucket * 3600, {}, {}};
         return true;
     }
     if (!journal_sdk::core_pending) return false;
     bucket  = journal_sdk::core_bucket;
-    payload = {202, 101, 0, 11, bucket * 3600, {}, {}, 0, {}};
+    payload = {202, 101, 0, 11, bucket * 3600, {}, {}};
     return true;
 }
 void checkup_flash_appended(int64_t, DiagnosticsSource source) {
@@ -432,52 +415,6 @@ CheckupFlashRestoreResult checkup_fault_restore(const logic::CheckupFaultTrace& 
     return CheckupFlashRestoreResult::Restored;
 }
 void checkup_fault_forget() { fault_forgotten = true; }
-
-bool checkup_dhw_trace_checkpoint(logic::DhwLossTracePage& page, uint32_t& token, TickType_t,
-                                  DiagnosticsSource source) {
-    const auto& port = dhw_ports[source == DiagnosticsSource::Modbus];
-    if (dhw_forgotten || !port.pending) return false;
-    token = port.pending;
-    page  = port.reset_pending ? logic::DhwLossTracePage{} : port.offer;
-    return true;
-}
-bool checkup_dhw_trace_reset_pending(DiagnosticsSource source) {
-    return dhw_ports[source == DiagnosticsSource::Modbus].reset_pending;
-}
-void checkup_dhw_trace_checkpoint_appended(uint32_t token, DiagnosticsSource source) {
-    auto& port = dhw_ports[source == DiagnosticsSource::Modbus];
-    port.ack   = token;
-    if (token == port.pending) {
-        port.pending       = port.reset_pending ? port.after_barrier : 0;
-        port.reset_pending = false;
-    }
-}
-bool checkup_dhw_trace_restore_ready(DiagnosticsSource source) {
-    return dhw_ports[source == DiagnosticsSource::Modbus].confirmed;
-}
-CheckupFlashRestoreResult checkup_dhw_trace_restore(const logic::DhwLossTracePage& page, TickType_t,
-                                                    DiagnosticsSource              source) {
-    const bool is_mb = source == DiagnosticsSource::Modbus;
-    auto&      port  = dhw_ports[is_mb];
-    ++port.restore_calls;
-    if (dhw_forgotten || port.reset_pending || !port.scope_matches)
-        return CheckupFlashRestoreResult::Ignored;
-    if (!port.confirmed || !journal_sdk::synced || port.restore_busy)
-        return CheckupFlashRestoreResult::Deferred;
-    if (page.model_fp != (is_mb ? mb_cycling_model : cycling_model) ||
-        page.source_fp != (is_mb ? mb_cycling_source : cycling_source) ||
-        page.diagnostics_generation != cycling_generation ||
-        page.dhw_source_fp != dhw_circulation_fps[is_mb])
-        throw std::runtime_error("tank-cooling port received another logical source");
-    const auto uptime = static_cast<uint32_t>(sdk::now_us / 1000000);
-    const auto unix_s = static_cast<uint32_t>(journal_sdk::unix_origin) + uptime;
-    if (logic::dhw_loss_trace_page_future_or_expired(page, uptime, unix_s))
-        return CheckupFlashRestoreResult::TryOlder;
-    return logic::dhw_loss_trace_restore(port.restored, page, uptime, unix_s)
-               ? CheckupFlashRestoreResult::Restored
-               : CheckupFlashRestoreResult::Ignored;
-}
-void checkup_dhw_trace_forget() { dhw_forgotten = true; }
 
 bool checkup_modbus_heating_checkpoint(logic::ModbusHeatingFlowPage& page, uint32_t& token,
                                        TickType_t, bool periodic_due, bool shutdown) {
@@ -1423,82 +1360,20 @@ void verify_fault_barrier_journal(const char* nor_path) {
             "fault_barrier_retires_x10a_while_modbus_survives");
 }
 
-void offer_dhw_window(bool is_mb, uint32_t token, uint16_t rate) {
-    auto&      port                   = dhw_ports[is_mb];
-    const auto uptime                 = static_cast<uint32_t>(sdk::now_us / 1000000);
-    port.pending                      = token;
-    port.offer                        = {};
-    port.offer.model_fp               = is_mb ? mb_cycling_model : cycling_model;
-    port.offer.source_fp              = is_mb ? mb_cycling_source : cycling_source;
-    port.offer.dhw_source_fp          = dhw_circulation_fps[is_mb];
-    port.offer.diagnostics_generation = cycling_generation;
-    port.offer.unix_s                 = static_cast<uint32_t>(journal_sdk::unix_origin) + uptime;
-    port.offer.count                  = 1;
-    const DhwLossTraceWindow window{uptime - 3630, uptime - 30, rate, 3595, !is_mb, is_mb};
-    require(dhw_loss_trace_pack(port.offer.records[0], window, uptime),
-            "tank_cooling_fixture_encodes_an_exact_completed_hour");
-}
-void dhw_shutdown_checkpoint_after_barrier() {
-    boot();
-    sdk::now_us = dhw_seed_uptime_s * 1000000LL;
-    offer_dhw_window(false, 9, 21);
-    dhw_ports[0].pending       = 8;
-    dhw_ports[0].after_barrier = 9;
-    dhw_ports[0].reset_pending = true;
-    core_backlog               = 13;
-    journal_sdk::core_pending  = true;
-    journal_sdk::core_bucket   = journal_sdk::unix_origin / 3600 - 13;
-
-    history_flash_save();
-    require(dhw_ports[0].ack == 9 && !dhw_ports[0].pending,
-            "tank_cooling_shutdown_commits_replacement_after_barrier");
-    require(journal_sdk::core_appended == 12 && core_backlog == 1 && journal_sdk::core_pending,
-            "tank_cooling_shutdown_uses_no_ordinary_drain_slots");
-    FlashJournalRecord record;
-    require(flash_read_record(0, record) == ESP_OK && flash_record_physically_valid(record) &&
-                record.header.catalog_fp == dhw_loss_trace_schema(false, true),
-            "tank_cooling_shutdown_barrier_is_durable");
-    require(flash_read_record(1, record) == ESP_OK && flash_record_physically_valid(record) &&
-                record.header.catalog_fp == dhw_loss_trace_schema(false, false),
-            "tank_cooling_shutdown_replacement_is_independent_committed_page");
-}
-void require_dhw_restored_window(bool is_mb, uint16_t rate) {
-    DhwLossTimeline snapshot;
-    require(dhw_ports[is_mb].restored.snapshot(snapshot, sdk::now_us, 15) && snapshot.count == 1 &&
-                !snapshot.live && !snapshot.observed,
-            "tank_cooling_checkpoint_restores_history_without_live_freshness");
-    const auto&    window = snapshot.windows[0];
-    const uint32_t now_s  = static_cast<uint32_t>(sdk::now_us / 1000000);
-    require(snapshot.window_end_s - window.start_s == now_s + dhw_reboot_delay_s + 3630 &&
-                snapshot.window_end_s - window.end_s == now_s + dhw_reboot_delay_s + 30 &&
-                window.rate_tenths == rate && window.observed_s == 3595 &&
-                window.pump_marker != is_mb && window.draw_marker == is_mb,
-            "tank_cooling_restore_preserves_time_rate_coverage_and_both_markers");
-}
-
 void seed_combined_diagnostic_journal(const char* nor_path, const std::string& phase) {
     boot();
-    sdk::now_us        = dhw_seed_uptime_s * 1000000LL;
+    sdk::now_us        = journal_seed_uptime_s * 1000000LL;
     cycling_run_offers = 1;
     cycling_offer_unix_s =
         static_cast<uint32_t>(journal_sdk::unix_origin + cycling_offer_through_s);
-    offer_dhw_window(false, 7, 21);
-    offer_dhw_window(true, 8, 17);
 
-    require(history_flash_service_journal(3, 0) == 3 && history_flash_service_journal(3, 0) == 3 &&
-                history_flash_service_journal(3, 0) == 1,
-            "combined_journal_dispatches_all_seven_pages_in_bounded_polls");
-    require(s_flash_cycling_runs.committed_stop_s == 20 && dhw_ports[0].ack == 7 &&
-                dhw_ports[1].ack == 8 && s_flash_next_sequence == 8 &&
+    require(history_flash_service_journal(3, 0) == 3 && history_flash_service_journal(3, 0) == 2,
+            "combined_journal_dispatches_all_five_pages_in_bounded_polls");
+    require(s_flash_cycling_runs.committed_stop_s == 20 && s_flash_next_sequence == 6 &&
                 !journal_sdk::core_appended && s_flash_last_bucket[3] == INT64_MIN,
             "combined_journal_acknowledges_each_logical_owner_with_one_shared_cursor");
 
-    if (phase == "dhw-fence") {
-        dhw_ports[0].pending       = 9;
-        dhw_ports[0].reset_pending = true;
-        require(history_flash_service_journal(3, 0) == 1 && dhw_ports[0].ack == 9,
-                "combined_journal_commits_x10a_tank_fence");
-    } else if (phase == "cycling-fence") {
+    if (phase == "cycling-fence") {
         cycling_reset_token = 9;
         require(history_flash_service_journal(3, 0) == 1 && cycling_ack == 9,
                 "combined_journal_commits_x10a_cycling_fence");
@@ -1506,17 +1381,15 @@ void seed_combined_diagnostic_journal(const char* nor_path, const std::string& p
         sdk::now_us += 10000000;
         cycling_offer_unix_s += 10;
         cycling_offer_through_s += 10;
-        cycling_run_offers         = 12;
-        dhw_ports[0].pending       = 9;
-        dhw_ports[0].reset_pending = true;
-        core_backlog               = 13;
-        journal_sdk::core_pending  = true;
-        journal_sdk::core_bucket   = journal_sdk::unix_origin / 3600 - core_backlog;
-        tear_run_checkpoint        = true;
+        cycling_run_offers        = 12;
+        fault_reset_token         = 9;
+        core_backlog              = 13;
+        journal_sdk::core_pending = true;
+        journal_sdk::core_bucket  = journal_sdk::unix_origin / 3600 - core_backlog;
+        tear_run_checkpoint       = true;
 
         history_flash_save();
-        require(dhw_ports[0].ack == 9 && !dhw_ports[0].pending,
-                "failed_optional_run_does_not_preempt_pending_tank_fence");
+        require(fault_ack == 9, "failed_optional_run_does_not_preempt_pending_fault_fence");
         require(journal_sdk::core_appended == 12 && core_backlog == 1,
                 "failed_optional_run_does_not_preempt_ordinary_drain");
         require(!tear_run_checkpoint && s_flash_fail_total == 1 &&
@@ -1529,10 +1402,10 @@ void seed_combined_diagnostic_journal(const char* nor_path, const std::string& p
 void restore_combined_diagnostic_journal(const char* nor_path, const std::string& phase) {
     read_nor_file(nor_path);
     const auto anchor = static_cast<uint32_t>(journal_sdk::unix_origin - kCyclingOfferLagS);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    journal_sdk::unix_origin += journal_seed_uptime_s + journal_reboot_delay_s;
     boot(false);
     const bool     torn_run               = phase == "shutdown-run-torn";
-    const unsigned expected_next_sequence = torn_run ? 25 : phase == "normal" ? 8 : 9;
+    const unsigned expected_next_sequence = torn_run ? 23 : phase == "normal" ? 6 : 7;
     require(!journal_sdk::writes && !journal_sdk::erases &&
                 s_flash_next_sequence == expected_next_sequence,
             "combined_journal_cold_scan_keeps_the_committed_head_without_writes");
@@ -1544,260 +1417,6 @@ void restore_combined_diagnostic_journal(const char* nor_path, const std::string
                     cycling_run_restored_starts.front() == anchor + 10,
                 "combined_journal_cold_scan_restores_dated_run_details");
     }
-    if (phase == "dhw-fence" || torn_run) {
-        require(!dhw_ports[0].restored.count && !dhw_ports[0].restore_calls,
-                "combined_journal_tank_fence_withdraws_only_x10a_tank_history");
-    } else {
-        require_dhw_restored_window(false, 21);
-    }
-    require_dhw_restored_window(true, 17);
-}
-
-void seed_dhw_journal(const char* nor_path) {
-    boot();
-    sdk::now_us = dhw_seed_uptime_s * 1000000LL;
-    offer_dhw_window(false, 7, 21);
-    offer_dhw_window(true, 8, 17);
-    require(history_flash_service_journal(2, 0) == 2 && dhw_ports[0].ack == 7 &&
-                dhw_ports[1].ack == 8,
-            "tank_cooling_checkpoints_commit_and_acknowledge_independently");
-
-    sdk::now_us += 60 * 1000000LL;
-    offer_dhw_window(false, 9, 30);
-    journal_sdk::fail_write = journal_sdk::writes + 2; // NOR body written, commit word withheld.
-    require(history_flash_service_journal(1, 0) == 0 && dhw_ports[0].pending == 9 &&
-                dhw_ports[0].ack == 7,
-            "torn_tank_cooling_checkpoint_keeps_revision_pending");
-    write_nor_file(nor_path);
-}
-void restore_dhw_journal(const char* nor_path) {
-    read_nor_file(nor_path);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
-    journal_sdk::synced    = false;
-    dhw_ports[0].confirmed = false;
-    stop_observation_start(true, 11);
-    history_start();
-    stop_observation_bind(101, 202, 404, 7);
-    history_service_flash_restore();
-    require(s_flash_scan_ok && !dhw_ports[0].restore_calls && !dhw_ports[1].restore_calls,
-            "tank_cooling_restore_waits_for_synchronized_wall_clock");
-
-    journal_sdk::synced = true;
-    for (unsigned i = 0; i < HISTORY_FLASH_TOTAL_RINGS / 4 + 6; ++i)
-        history_service_flash_restore();
-    require(s_flash_restore_done && !s_flash_dhw[0].restore_done && s_flash_dhw[1].restore_done &&
-                !dhw_ports[0].restore_calls && !dhw_ports[0].restored.count,
-            "tank_cooling_restore_waits_for_each_own_source");
-    require_dhw_restored_window(true, 17);
-    const auto reads = journal_sdk::reads;
-    history_service_flash_restore();
-    history_service_flash_restore();
-    require(journal_sdk::reads == reads, "unconfirmed_tank_source_does_not_reread_nor");
-    sdk::now_us = dhw_seed_uptime_s * 1000000LL;
-    offer_dhw_window(false, 10, 12);
-    require(history_flash_service_journal(1, 0) == 0 && dhw_ports[0].pending == 10,
-            "tank_cooling_append_cannot_replace_checkpoint_pending_restore");
-    dhw_ports[0].confirmed    = true;
-    dhw_ports[0].restore_busy = true;
-    history_service_flash_restore();
-    const auto deferred_reads = journal_sdk::reads;
-    require(dhw_ports[0].restore_calls == 1 && !s_flash_dhw[0].restore_done,
-            "tank_cooling_restore_can_defer_after_read");
-    dhw_ports[0].restore_busy = false;
-    history_service_flash_restore();
-    require(journal_sdk::reads == deferred_reads,
-            "deferred_tank_restore_waits_before_rereading_nor");
-    sdk::now_us += 10 * 1000000LL;
-    history_service_flash_restore();
-    require_dhw_restored_window(false, 21); // Incomplete newest NOR body was ignored.
-
-    journal_sdk::synced        = false;
-    dhw_ports[0].pending       = 11;
-    dhw_ports[0].reset_pending = true;
-    history_flash_save();
-    require(dhw_ports[0].ack == 11 && !dhw_ports[0].reset_pending && !dhw_ports[1].ack,
-            "tank_cooling_shutdown_commits_only_reset_barrier_without_wall_time");
-    // Keep a valid head after the barrier. The damaged-barrier replay needs both records to
-    // survive the next write without the shared cursor erasing their sector.
-    journal_sdk::synced       = true;
-    journal_sdk::core_pending = true;
-    journal_sdk::core_bucket  = journal_sdk::unix_origin / 3600;
-    require(history_flash_service_journal(1, 0) == 1 && journal_sdk::core_appended == 1,
-            "tank_cooling_fixture_keeps_trusted_head_after_barrier");
-    write_nor_file(nor_path);
-}
-void verify_dhw_barrier_journal(const char* nor_path) {
-    read_nor_file(nor_path);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
-    boot(false);
-    require(s_flash_dhw[0].restore_done && !dhw_ports[0].restore_calls &&
-                !dhw_ports[0].restored.count,
-            "tank_cooling_committed_barrier_withdraws_older_windows");
-    require_dhw_restored_window(true, 17);
-}
-void verify_dhw_damaged_barrier_journal(const char* nor_path) {
-    read_nor_file(nor_path);
-    bool damaged = false;
-    for (size_t slot = 0; slot < HISTORY_JOURNAL_SLOT_COUNT; ++slot) {
-        const size_t       offset = history_journal_slot_offset(slot);
-        FlashJournalRecord record;
-        std::memcpy(&record, journal_sdk::flash.data() + offset, sizeof(record));
-        if (record.header.catalog_fp != dhw_loss_trace_schema(false, true) ||
-            record.header.commit != HISTORY_JOURNAL_COMMITTED)
-            continue;
-        const uint64_t damaged_sequence = record.header.sequence ^ (uint64_t{1} << 63);
-        std::memcpy(journal_sdk::flash.data() + offset + offsetof(HistoryJournalHeader, sequence),
-                    &damaged_sequence, sizeof(damaged_sequence));
-        damaged = true;
-        break;
-    }
-    require(damaged, "tank_cooling_fixture_damages_committed_barrier_sequence");
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
-    boot(false);
-    require(s_flash_dhw[0].restore_done && s_flash_dhw[0].damaged_barriers_fp &&
-                !dhw_ports[0].restore_calls,
-            "tank_cooling_damaged_barrier_withholds_older_restore");
-    require_dhw_restored_window(true, 17);
-
-    sdk::now_us = dhw_seed_uptime_s * 1000000LL;
-    offer_dhw_window(false, 31, 19);
-    const auto next = s_flash_next_sequence;
-    require(history_flash_service_journal(1, 0) == 1 && dhw_ports[0].ack == 31 &&
-                s_flash_next_sequence == next + 1 && s_flash_dhw[0].fence == 0,
-            "tank_cooling_data_commits_without_trusting_corrupt_barrier_sequence");
-    write_nor_file(nor_path);
-}
-void verify_dhw_recovered_after_damage(const char* nor_path) {
-    read_nor_file(nor_path);
-    journal_sdk::unix_origin += 2 * (dhw_seed_uptime_s + dhw_reboot_delay_s);
-    boot(false);
-    require(s_flash_dhw[0].damaged_barriers_fp && dhw_ports[0].restored.count == 1,
-            "tank_cooling_new_checkpoint_restores_while_damaged_barrier_remains");
-    require_dhw_restored_window(false, 19);
-}
-void verify_dhw_incompatible_journal(const char* nor_path) {
-    read_nor_file(nor_path);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
-    dhw_ports[0].scope_matches = false;
-    boot(false);
-    require(s_flash_dhw[0].restore_done && dhw_ports[0].restore_calls &&
-                !dhw_ports[0].restored.count,
-            "tank_cooling_incompatible_scope_stops_restore_without_splicing");
-    require_dhw_restored_window(true, 17);
-}
-
-void write_raw_dhw_v1_record(uint16_t slot, uint64_t sequence, bool is_mb, bool barrier,
-                             uint32_t unix_s, uint16_t rate, DhwCircState circ) {
-    FlashJournalRecord rec{};
-    std::memset(&rec, 0xff, sizeof(rec));
-    DhwLossTracePage page{};
-    if (!barrier) {
-        page.model_fp                  = is_mb ? mb_cycling_model : cycling_model;
-        page.source_fp                 = is_mb ? mb_cycling_source : cycling_source;
-        page.dhw_source_fp             = dhw_circulation_fps[is_mb];
-        page.diagnostics_generation    = cycling_generation;
-        page.unix_s                    = unix_s;
-        page.count                     = 1;
-        const uint32_t           frame = DHW_LOSS_TRACE_RESTORE_OFFSET_S;
-        const DhwLossTraceWindow w{frame - 3630, frame - 30, rate, 3595, !is_mb, is_mb, circ};
-        require(dhw_loss_trace_pack(page.records[0], w, frame), "dhw_v1_fixture_encodes_window");
-    }
-    auto& h       = rec.header;
-    h.magic       = HISTORY_JOURNAL_MAGIC;
-    h.version     = HISTORY_JOURNAL_VERSION;
-    h.source      = static_cast<uint8_t>(HistoryJournalSource::Checkup);
-    h.flags       = 0;
-    h.catalog_fp  = dhw_loss_trace_schema_v1(is_mb, barrier);
-    h.crc         = 0;
-    h.commit      = HISTORY_JOURNAL_COMMITTED;
-    h.value_count = sizeof(page) / sizeof(HistorySample);
-    h.slot_bytes  = HISTORY_JOURNAL_SLOT_BYTES;
-    h.sequence    = sequence;
-    h.bucket      = page.unix_s / CHECKUP_DT_S;
-    h.dt_s        = 3600;
-    h.rings[0]    = TREND_COUNT;
-    h.rings[1]    = HOMEHUB_HISTORY_COUNT;
-    h.rings[2]    = ENV3_HISTORY_COUNT;
-    std::memcpy(rec.payload, &page, sizeof(page));
-    h.crc = history_journal_crc_bytes(h, rec.payload, sizeof(page));
-    std::memcpy(journal_sdk::flash.data() + history_journal_slot_offset(slot), &rec, sizeof(rec));
-}
-
-void seed_dhw_future_fallback(const char* nor_path) {
-    boot();
-    sdk::now_us = dhw_seed_uptime_s * 1000000LL;
-    offer_dhw_window(false, 7, 21);
-    require(history_flash_service_journal(1, 0) == 1 && dhw_ports[0].ack == 7,
-            "dhw_future_fallback_commits_older_valid_page");
-    sdk::now_us += 60 * 1000000LL;
-    offer_dhw_window(false, 9, 44);
-    dhw_ports[0].offer.unix_s += 7200;
-    require(history_flash_service_journal(1, 0) == 1 && dhw_ports[0].ack == 9,
-            "dhw_future_fallback_commits_future_newer_page");
-    write_nor_file(nor_path);
-}
-
-void restore_dhw_future_fallback(const char* nor_path) {
-    read_nor_file(nor_path);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
-    stop_observation_start(true, 11);
-    history_start();
-    stop_observation_bind(101, 202, 404, 7);
-    require(s_flash_scan_ok, "dhw_future_fallback_scans_nor");
-    history_service_flash_restore();
-    require(!s_flash_dhw[0].restore_done && s_flash_dhw[0].restore_index == 1 &&
-                dhw_ports[0].restore_calls == 1 && !dhw_ports[0].restored.count,
-            "dhw_future_newest_defers_to_predecessor");
-    history_service_flash_restore();
-    require(s_flash_dhw[0].restore_done && dhw_ports[0].restore_calls == 2,
-            "dhw_older_valid_page_restores_after_future_fallback");
-    require_dhw_restored_window(false, 21);
-}
-
-void seed_dhw_v1_upgrade(const char* nor_path, const std::string& phase) {
-    boot();
-    const uint32_t wall_s = static_cast<uint32_t>(journal_sdk::unix_origin) + dhw_seed_uptime_s;
-    write_raw_dhw_v1_record(0, 1, false, false, wall_s, 19, DhwCircState::Unknown);
-    write_raw_dhw_v1_record(1, 2, true, false, wall_s, 27, DhwCircState::Unknown);
-    if (phase == "upgrade") {
-        // A DXT1 record with non-zero v2 circ bits must fail v1 validation and fall back to slot 0.
-        write_raw_dhw_v1_record(2, 3, false, false, wall_s + 60, 55, DhwCircState::On);
-    } else if (phase == "dxr1-barrier") {
-        write_raw_dhw_v1_record(2, 3, false, true, 0, 0, DhwCircState::Unknown);
-    } else {
-        throw std::runtime_error("unknown_case");
-    }
-    write_nor_file(nor_path);
-}
-
-void restore_dhw_v1_upgrade(const char* nor_path, const std::string& phase) {
-    read_nor_file(nor_path);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
-    boot(false);
-    if (phase == "dxr1-barrier") {
-        require(s_flash_dhw[0].restore_done && s_flash_dhw[0].fence == 3 &&
-                    !dhw_ports[0].restore_calls && !dhw_ports[0].restored.count,
-                "dxr1_barrier_blocks_older_dxt1_data");
-        require_dhw_restored_window(true, 27);
-        return;
-    }
-    require(phase == "upgrade", "unknown_case");
-    require(s_flash_dhw[0].restore_done && s_flash_dhw[1].restore_done &&
-                dhw_ports[0].restored.windows[0].circ == DhwCircState::Unknown &&
-                dhw_ports[1].restored.windows[0].circ == DhwCircState::Unknown,
-            "dxt1_and_dmt1_restore_losslessly");
-    require_dhw_restored_window(false, 19);
-    require_dhw_restored_window(true, 27);
-
-    sdk::now_us = dhw_seed_uptime_s * 1000000LL;
-    offer_dhw_window(false, 20, 33);
-    const uint16_t slot_written = static_cast<uint16_t>(s_flash_next_slot);
-    require(history_flash_service_journal(1, 0) == 1 && dhw_ports[0].ack == 20,
-            "v1_upgrade_writes_new_checkpoint");
-    FlashJournalRecord written;
-    require(flash_read_record(slot_written, written) == ESP_OK &&
-                written.header.catalog_fp == dhw_loss_trace_schema(false, false),
-            "v1_upgrade_emits_v2_dxt2_schema");
 }
 
 void seed_fault_future_fallback(const char* nor_path) {
@@ -1829,8 +1448,8 @@ void restore_fault_future_fallback(const char* nor_path) {
 
 void seed_modbus_heating_journal(const char* nor_path) {
     boot();
-    sdk::now_us          = dhw_seed_uptime_s * 1000000LL;
-    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + dhw_seed_uptime_s;
+    sdk::now_us          = journal_seed_uptime_s * 1000000LL;
+    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + journal_seed_uptime_s;
     auto&          offer = mb_heating_port.offer;
     offer                = {};
     offer.model_fp       = mb_cycling_model;
@@ -1855,7 +1474,7 @@ void seed_modbus_heating_journal(const char* nor_path) {
 
 void restore_modbus_heating_journal(const char* nor_path) {
     read_nor_file(nor_path);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    journal_sdk::unix_origin += journal_seed_uptime_s + journal_reboot_delay_s;
     journal_sdk::synced           = false;
     mb_heating_port.restore_ready = false;
     stop_observation_start(true, 11);
@@ -1890,7 +1509,7 @@ void restore_modbus_heating_journal(const char* nor_path) {
 
 void verify_modbus_heating_barrier_journal(const char* nor_path) {
     read_nor_file(nor_path);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    journal_sdk::unix_origin += journal_seed_uptime_s + journal_reboot_delay_s;
     boot(false);
     require(s_flash_modbus_heating.restore_done && !mb_heating_port.restore_calls &&
                 !mb_heating_port.restored.unix_s,
@@ -1899,8 +1518,8 @@ void verify_modbus_heating_barrier_journal(const char* nor_path) {
 
 void seed_defrost_start_journal(const char* nor_path) {
     boot();
-    sdk::now_us          = dhw_seed_uptime_s * 1000000LL;
-    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + dhw_seed_uptime_s;
+    sdk::now_us          = journal_seed_uptime_s * 1000000LL;
+    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + journal_seed_uptime_s;
     auto&          offer = defrost_start_port.offer;
     offer                = {};
     offer.model_fp       = cycling_model;
@@ -1923,7 +1542,7 @@ void seed_defrost_start_journal(const char* nor_path) {
 
 void restore_defrost_start_journal(const char* nor_path) {
     read_nor_file(nor_path);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    journal_sdk::unix_origin += journal_seed_uptime_s + journal_reboot_delay_s;
     journal_sdk::synced              = false;
     defrost_start_port.restore_ready = false;
     stop_observation_start(true, 11);
@@ -1958,7 +1577,7 @@ void restore_defrost_start_journal(const char* nor_path) {
 
 void verify_defrost_start_barrier_journal(const char* nor_path) {
     read_nor_file(nor_path);
-    journal_sdk::unix_origin += dhw_seed_uptime_s + dhw_reboot_delay_s;
+    journal_sdk::unix_origin += journal_seed_uptime_s + journal_reboot_delay_s;
     boot(false);
     require(s_flash_defrost_start.restore_done && !defrost_start_port.restore_calls &&
                 !defrost_start_port.restored.unix_s,
@@ -1967,8 +1586,8 @@ void verify_defrost_start_barrier_journal(const char* nor_path) {
 
 void flash_scratch_mutual_exclusion() {
     boot();
-    sdk::now_us          = dhw_seed_uptime_s * 1000000LL;
-    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + dhw_seed_uptime_s;
+    sdk::now_us          = journal_seed_uptime_s * 1000000LL;
+    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + journal_seed_uptime_s;
     cycling_offer_unix_s = now_s;
 
     require(history_flash_service_journal(3, 0) == 3 && s_flash_cycling.pending &&
@@ -2049,26 +1668,6 @@ int main(int argc, char** argv) {
             restore_fault_journal(argv[2]);
         else if (name == "verify_fault_barrier_journal" && argc == 3)
             verify_fault_barrier_journal(argv[2]);
-        else if (name == "seed_dhw_journal" && argc == 3)
-            seed_dhw_journal(argv[2]);
-        else if (name == "restore_dhw_journal" && argc == 3)
-            restore_dhw_journal(argv[2]);
-        else if (name == "verify_dhw_barrier_journal" && argc == 3)
-            verify_dhw_barrier_journal(argv[2]);
-        else if (name == "verify_dhw_damaged_barrier_journal" && argc == 3)
-            verify_dhw_damaged_barrier_journal(argv[2]);
-        else if (name == "verify_dhw_recovered_after_damage" && argc == 3)
-            verify_dhw_recovered_after_damage(argv[2]);
-        else if (name == "verify_dhw_incompatible_journal" && argc == 3)
-            verify_dhw_incompatible_journal(argv[2]);
-        else if (name == "seed_dhw_future_fallback" && argc == 3)
-            seed_dhw_future_fallback(argv[2]);
-        else if (name == "restore_dhw_future_fallback" && argc == 3)
-            restore_dhw_future_fallback(argv[2]);
-        else if (name == "seed_dhw_v1_upgrade" && argc == 4)
-            seed_dhw_v1_upgrade(argv[2], argv[3]);
-        else if (name == "restore_dhw_v1_upgrade" && argc == 4)
-            restore_dhw_v1_upgrade(argv[2], argv[3]);
         else if (name == "seed_fault_future_fallback" && argc == 3)
             seed_fault_future_fallback(argv[2]);
         else if (name == "restore_fault_future_fallback" && argc == 3)
@@ -2120,8 +1719,6 @@ int main(int argc, char** argv) {
             cycling_reset_before_trend_restore(true);
         else if (name == "cycling_reset_before_time_sync")
             cycling_reset_before_time_sync();
-        else if (name == "dhw_shutdown_checkpoint_after_barrier")
-            dhw_shutdown_checkpoint_after_barrier();
         else if (name == "flash_scratch_mutual_exclusion")
             flash_scratch_mutual_exclusion();
         else if (name == "forget_before_start")

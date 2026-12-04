@@ -14,8 +14,6 @@
 #include "logic/hydronic_input.hpp"
 #include "logic/stop_context_input.hpp"
 #include "safe_mode.hpp"   // safe_mode_active — nothing ages the window there
-#include "mqtt_ha.hpp"     // independent circulation-pump electrical witness
-#include "config.hpp"      // allocation-free circulation identity snapshot
 #include "def/homehub.hpp" // same HomeHub/Altherma4 register semantics as hp_modbus
 #include "def/overlay.hpp" // same resolved decoder rows as the poll engine
 #include "hp_modbus.hpp"   // mb_target_generation_matches
@@ -39,21 +37,9 @@ namespace daik {
 
 namespace {
 
-// The two rings and their seal, in .noinit DRAM — see logic/checkup_persist.hpp. Not initialised at
+// The rings and their seal, in .noinit DRAM — see logic/checkup_persist.hpp. Not initialised at
 // startup, which is the entire mechanism: whatever the previous boot left is what checkup_start()
-// gets to judge. Edge state stays an ordinary static and is never restored.  The DHW level-window
-// state is also reconstructed into an ordinary static, but only from the separately sealed one-shot
-// handoff an intentional esp_restart writes below.
-struct PersistedDhwHandoff {
-    uint32_t                     magic;
-    uint16_t                     version;
-    uint16_t                     reserved;
-    uint32_t                     layout_fp;
-    uint32_t                     model_fp;
-    uint32_t                     crc;
-    logic::DhwLossHandoffPayload payload;
-};
-
+// gets to judge. Edge state stays an ordinary static and is never restored.
 struct PersistedFaultHandoff {
     uint32_t                   magic;
     uint16_t                   version;
@@ -76,21 +62,19 @@ struct PersistedCheckup {
     int64_t  span_us; // lifecycle observed up to the last commit, carried as a duration
     uint32_t crc;
     logic::CheckupRing ring;
-    logic::DhwLossRing dhw;
     logic::EnergyRing  energy;
     // One-shot checkpoint written by esp_restart's shutdown handler.  It has its own seal because
     // ring integrity must remain usable to validate the handoff while this open state is changing.
     // checkup_start consumes it before any producer exists and retires all completed RAM hours.
-    PersistedDhwHandoff   dhw_handoff;
     PersistedFaultHandoff fault_handoff;
 };
 
 // UNINITIALISED STORAGE, and the UNION is what makes it that — history.cpp's PersistStore carries
 // the same construction for the same reason, and this file shipped the bug it exists to prevent.
 //
-// `CheckupRing`/`DhwLossRing` carry non-static data member initialisers, several of them non-zero
-// (`min_bar`/`max_loss_tenths_k_h` start at CHECKUP_ABSENT). A plain struct definition therefore
-// gets an implicit default constructor that RUNS at startup and re-initialises exactly those two
+// `CheckupRing` carries non-static data member initialisers, some non-zero
+// (`min_bar` starts at CHECKUP_ABSENT). A plain struct definition therefore
+// gets an implicit default constructor that RUNS at startup and re-initialises those
 // members — while `magic`, `version`, `layout_fp`, `model_fp`, `span_us` and `crc`, being bare
 // scalars with no initialiser, are left untouched in .noinit.
 //
@@ -112,8 +96,6 @@ __NOINIT_ATTR PersistStore s_store;
 __NOINIT_ATTR PersistStore s_mb_store;
 
 // Copy a read-only reset template without constructing the expanded state on a caller's stack.
-constexpr logic::DhwLossState      kFreshDhwLossState{};
-constexpr logic::DhwLossBucket     kEmptyDhwLossBucket{};
 constexpr logic::EnergyBucket      kEmptyEnergyBucket{};
 constexpr logic::EnergyAccumulator kEmptyEnergyAccumulator{};
 constexpr logic::EnergyCoverage    kEmptyEnergyCoverage{};
@@ -133,15 +115,10 @@ struct CheckupSlot {
     const PersistedCheckup& P() const { return store->v; }
 
     logic::CheckupState          state{};
-    logic::DhwLossState          dhw_state{};
     logic::CheckupRestore        persist_verdict  = logic::CheckupRestore::NoRecord;
     uint32_t                     model_fp         = 0;
     uint32_t                     source_fp        = 0;
-    uint32_t                     dhw_source_fp    = 0;
     bool                         source_confirmed = false;
-    logic::DhwLossHandoffPayload boot_handoff{};
-    uint32_t                     boot_handoff_model = 0;
-    bool                         boot_handoff_valid = false;
     // Exact expiry for reconstructed completed slots, including selected live intervals.
     // Current-boot completions carry the same deadline: a stopped producer must still lose old
     // hours.
@@ -180,36 +157,22 @@ struct CheckupSlot {
     int                      pressure_now   = -1;
     uint32_t                 pel_source_fp  = 0;
     std::atomic<bool>        reset_requested{false};
-    std::atomic<bool>        dhw_reset_requested{false};
     std::atomic<bool>        energy_reset_requested{false};
     // End of the newest COMPLETED bucket in this boot's monotonic clock.
     int64_t last_commit_us = kNoCommitUs;
-    // When DHW or energy evidence last restarted without the shared lifecycle, in this boot's
+    // When energy evidence last restarted without the shared lifecycle, in this boot's
     // monotonic clock.
-    int64_t dhw_scope_us           = -1;
     int64_t energy_scope_us        = -1;
     int64_t energy_carried_span_us = 0;
     uint8_t live_commit_count      = 0; // completed in THIS monotonic clock, max 23
     logic::CheckupJournalRevision revision{};
     std::atomic<int64_t>          revision_acked{INT64_MIN};
     int64_t                       journal_label_offset  = INT64_MIN;
-    bool                          dhw_restart_armed     = false;
-    uint32_t                      dhw_restart_bucket    = 0;
     bool                          energy_restart_armed  = false;
     uint32_t                      energy_restart_bucket = 0;
     int64_t                       seal_bucket           = INT64_MIN;
     int64_t                       seal_end_unix_s       = INT64_MIN;
     bool                          flash_pending         = false;
-
-    // Append optional runtime detail so existing field offsets and stack budgets stay unchanged.
-    // Exact windows use their own flash page, separate from hourly aggregates.
-    logic::DhwLossTrace   dhw_trace{};
-    std::atomic<bool>     dhw_trace_forgotten{false};
-    bool                  dhw_trace_restore_allowed = false;
-    uint32_t              dhw_trace_clock_anchor_s  = 0;
-    std::atomic<uint32_t> dhw_trace_barrier{0};
-    std::atomic<uint32_t> dhw_trace_barrier_acked{0};
-    std::atomic<uint32_t> dhw_trace_saved_end_s{0};
 
     CheckupSlot(PersistStore* st, uint32_t magic, bool mb)
         : store(st), persist_magic(magic), is_modbus(mb) {}
@@ -297,9 +260,7 @@ void expire_hydronic_locked(int64_t now_us) {
     }
 }
 
-std::atomic<uint32_t> s_requested_dhw_source_fp{0};
 SemaphoreHandle_t     s_mtx = nullptr;
-std::atomic<uint32_t> s_dhw_identity_generation{1};
 std::atomic<bool>     s_diagnostics_enabled{false};
 // Live admission epoch is independent of the durable consent identity: even a repeated saved
 // generation cannot let a poll begun before an off/on transition enter the new interval.
@@ -373,21 +334,6 @@ void retire_fault_locked(CheckupSlot& slot) {
     slot.fault_trace_dirty    = false;
     const uint32_t next       = slot.fault_reset_token.load(std::memory_order_relaxed) + 1u;
     slot.fault_reset_token.store(next ? next : 1u, std::memory_order_release);
-}
-
-constexpr uint32_t kDhwTraceBarrierToken = uint32_t{1} << 31;
-
-void arm_dhw_trace_barrier_locked(CheckupSlot& slot) {
-    const uint32_t next = (slot.dhw_trace_barrier.load(std::memory_order_relaxed) + 1u) &
-                          (kDhwTraceBarrierToken - 1u);
-    slot.dhw_trace_barrier.store(kDhwTraceBarrierToken | next, std::memory_order_release);
-}
-
-void retire_dhw_trace_locked(CheckupSlot& slot) {
-    slot.dhw_trace_restore_allowed = false;
-    slot.dhw_trace_clock_anchor_s  = 0;
-    slot.dhw_trace.reset();
-    arm_dhw_trace_barrier_locked(slot);
 }
 
 void retire_defrost_start_locked() {
@@ -539,15 +485,6 @@ bool cycling_trace_has_run(const logic::CheckupCyclingTrace& trace, int64_t shif
     return true;
 }
 
-uint32_t circulation_identity() {
-    return with_config([](const Config& c) {
-        return logic::checkup_dhw_source_fingerprint(
-            c.mqtt_uri.c_str(), c.circulation_topic.c_str(), c.circulation_power_path.c_str(),
-            c.circulation_time_path.c_str(), c.circulation_max_age_s, c.circulation_on_tenths_w,
-            c.circulation_off_tenths_w, c.circulation_confirm_s);
-    });
-}
-
 [[gnu::noinline]] uint32_t effective_pel_source_fp_locked(const CheckupSlot& slot) {
     if (slot.is_modbus) return logic::checkup_modbus_pel_source_fingerprint(slot.modbus_profile);
     return logic::checkup_x10a_pel_source_fingerprint(
@@ -647,10 +584,6 @@ uint32_t checkup_persist_crc(const CheckupSlot& slot) {
     crc = config_crc32_update(crc, &r.count, sizeof(r.count));
     crc = config_crc32_update(crc, &r.head, sizeof(r.head));
     crc = config_crc32_update(crc, &r.age_buckets, sizeof(r.age_buckets));
-    const auto& d   = p.dhw;
-    crc = config_crc32_update(crc, reinterpret_cast<const uint8_t*>(d.buf), sizeof(d.buf));
-    crc = config_crc32_update(crc, &d.count, sizeof(d.count));
-    crc = config_crc32_update(crc, &d.head, sizeof(d.head));
     const auto& e   = p.energy;
     crc = config_crc32_update(crc, reinterpret_cast<const uint8_t*>(e.buf), sizeof(e.buf));
     crc = config_crc32_update(crc, &e.count, sizeof(e.count));
@@ -684,13 +617,11 @@ void reset_run_ctx_locked() {
     s_run_ctx_trace.reset();
 }
 
-// `keep_handoff` spares the one-shot DHW checkpoint. Startup consumes it once and holds a
+// `keep_handoff` spares the one-shot handoff. Startup consumes it once and holds a
 // compatible filter until current-source confirmation; every other wipe clears its record.
 void persist_wipe(CheckupSlot& slot, bool keep_handoff = false) {
     slot.P().ring.reset();
-    slot.P().dhw.reset();
     slot.P().energy.reset();
-    slot.dhw_trace.reset();
     slot.cycling_trace.reset();
     slot.cycling_restored.reset();
     if (!slot.is_modbus) {
@@ -710,22 +641,19 @@ void persist_wipe(CheckupSlot& slot, bool keep_handoff = false) {
     ++slot.cycling_hours_epoch;
     slot.cycling_newest_bucket = 0;
     if (!keep_handoff) {
-        slot.P().dhw_handoff.magic   = 0;
         slot.P().fault_handoff.magic = 0;
     }
     slot.P().boots_since_commit =
         0; // reserved integrity counter; no completed RAM hours are adopted
     slot.last_commit_us         = kNoCommitUs;
     slot.live_commit_count      = 0;
-    slot.dhw_scope_us           = -1; // all rings restart together
     slot.energy_scope_us        = -1;
     slot.energy_carried_span_us = 0;
     slot.energy_acc             = kEmptyEnergyAccumulator;
     slot.source_last_us         = -1;
     slot.pressure_now           = -1;
     slot.revision               = {};    // the withdrawn hours have nothing left to re-append
-    slot.dhw_restart_armed      = false; // no hour older than the wipe remains to be appended
-    slot.energy_restart_armed   = false;
+    slot.energy_restart_armed   = false; // no hour older than the wipe remains to be appended
     slot.energy_restart_bucket  = 0;
     slot.seal_bucket = slot.seal_end_unix_s = INT64_MIN; // a wiped open hour has nothing to journal
     slot.flash_pending                      = false;
@@ -735,12 +663,9 @@ void persist_wipe(CheckupSlot& slot, bool keep_handoff = false) {
 
 bool apply_reset_locked(CheckupSlot& slot) {
     if (!slot.reset_requested.exchange(false)) return false;
-    slot.boot_handoff_valid       = false;
     slot.fault_boot_handoff_valid = false;
-    slot.dhw_reset_requested.store(false);
     slot.energy_reset_requested.store(false);
     slot.state     = logic::CheckupState{};
-    slot.dhw_state = kFreshDhwLossState;
     if (!slot.is_modbus) {
         s_stop_context = {};
         clear_hydronic_runtime_locked();
@@ -757,25 +682,6 @@ bool apply_reset_locked(CheckupSlot& slot) {
     slot.energy_restart_bucket  = 0;
     slot.pel_source_fp          = slot.source_confirmed ? effective_pel_source_fp_locked(slot) : 0;
     persist_wipe(slot); // clears rings and the checkpoint to withdraw the previous scope
-    return true;
-}
-
-bool apply_dhw_reset_locked(CheckupSlot& slot) {
-    if (!slot.dhw_reset_requested.exchange(false)) return false;
-    slot.boot_handoff_valid = false;
-    slot.P().dhw.reset();
-    retire_dhw_trace_locked(slot);
-    // The independent reset retires values, not the shared hourly geometry. Losing head/count
-    // would suppress even unrelated journal writes until both rings saturated again.
-    slot.P().dhw.head          = slot.P().ring.head;
-    slot.P().dhw.count         = slot.P().ring.count;
-    slot.dhw_source_fp         = s_requested_dhw_source_fp.load();
-    slot.dhw_state             = kFreshDhwLossState;
-    slot.dhw_scope_us          = esp_timer_get_time(); // the primary lifecycle keeps running
-    slot.dhw_restart_armed     = true;
-    slot.dhw_restart_bucket    = logic::checkup_bucket(slot.dhw_scope_us);
-    slot.P().dhw_handoff.magic = 0;
-    checkup_persist_seal(slot);
     return true;
 }
 
@@ -818,7 +724,7 @@ void fold_checkup_locked(CheckupSlot& slot, const logic::CheckupSample& s, int64
 }
 
 void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, int64_t now,
-                            uint32_t bucket, bool discard_dhw_sample) {
+                            uint32_t bucket) {
     slot.P().ring.observe(now);
 
     // Close the old hour before folding the current sample. For a continuous boundary, zero only
@@ -843,7 +749,6 @@ void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, in
         slot.P().energy.commit(slot.energy_acc.pending, skipped);
         slot.energy_acc.reset_pending(bucket, continuous_boundary ? now : -1);
         slot.P().ring.commit(skipped);
-        slot.P().dhw.commit(skipped);
         const int64_t completed_end_us =
             (static_cast<int64_t>(slot.state.bucket) + 1) * logic::CHECKUP_DT_S * 1000000LL;
         const int64_t completed_start_us =
@@ -868,11 +773,6 @@ void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, in
         fold_checkup_locked(slot, s, now);
     } else {
         fold_checkup_locked(slot, s, now);
-    }
-    if (!discard_dhw_sample) {
-        auto* const dhw_trace =
-            slot.dhw_trace_forgotten.load(std::memory_order_acquire) ? nullptr : &slot.dhw_trace;
-        logic::dhw_loss_step_traced(slot.dhw_state, slot.P().dhw.pending, s, dhw_trace, now);
     }
     if (!slot.state.have_bucket && slot.P().ring.count &&
         slot.cycling_newest_bucket != static_cast<int32_t>(bucket))
@@ -922,8 +822,7 @@ void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, in
 // Software restart: date the open hour so history_flash_save() can try to journal it.
 void seal_open_hour_locked(CheckupSlot& slot) {
     if (slot.seal_bucket != INT64_MIN || !slot.state.have_bucket || !slot.model_fp ||
-        !slot.source_confirmed || !slot.source_fp || slot.P().ring.count != slot.P().dhw.count ||
-        slot.P().ring.count != slot.P().energy.count)
+        !slot.source_confirmed || !slot.source_fp || slot.P().ring.count != slot.P().energy.count)
         return;
     int64_t unix_s = -1;
     int32_t ms     = 0;
@@ -953,7 +852,6 @@ void seal_open_hour_locked(CheckupSlot& slot) {
     payload                        = logic::CheckupJournalPayload{};
     payload.model_fp               = slot.model_fp;
     payload.source_fp              = slot.source_fp;
-    payload.dhw_source_fp          = slot.dhw_source_fp;
     payload.diagnostics_generation = s_diagnostics_generation;
     payload.end_unix_s             = end_unix_s;
     payload.pel_source_fp          = slot.pel_source_fp;
@@ -967,7 +865,6 @@ bool sealed_flash_next_locked(const CheckupSlot& slot, int64_t after_bucket, int
         return false;
     init_journal_payload_locked(slot, slot.seal_end_unix_s, payload);
     payload.checkup = slot.P().ring.pending;
-    payload.dhw     = slot.P().dhw.pending;
     payload.energy  = slot.energy_acc.pending;
     if (slot.state.have_bucket &&
         logic::checkup_journal_energy_withheld(
@@ -1021,7 +918,7 @@ void checkup_reboot_save() {
     // Bounded lock (200 ms): intentional reboot handoff must never strand an installed OTA image.
     Lock lk(s_mtx, pdMS_TO_TICKS(200));
     if (!lk) {
-        diag_printf("checkup: DHW reboot handoff skipped (checkup busy)\n");
+        diag_printf("checkup: reboot handoff skipped (checkup busy)\n");
         return;
     }
     if (s_diagnostics_generation == 0) return;
@@ -1029,7 +926,6 @@ void checkup_reboot_save() {
 
     for (auto* s : {&s_x10a, &s_modbus}) {
         apply_reset_locked(*s);
-        apply_dhw_reset_locked(*s);
         apply_energy_reset_locked(*s);
     }
     const int64_t stop_now = esp_timer_get_time();
@@ -1045,36 +941,12 @@ void checkup_reboot_save() {
         CheckupSlot* const slot = si ? &s_modbus : &s_x10a;
         seal_open_hour_locked(*slot);
 
-        if (!s_diagnostics_enabled.load(std::memory_order_acquire)) {
-            slot->P().dhw_handoff.magic   = 0;
-            slot->P().fault_handoff.magic = 0;
-            continue;
-        }
-        PersistedDhwHandoff& h  = slot->P().dhw_handoff;
-        h.magic                 = logic::CHECKUP_DHW_HANDOFF_MAGIC;
-        h.version               = logic::CHECKUP_DHW_HANDOFF_VERSION;
-        h.reserved              = 0;
-        h.layout_fp             = logic::checkup_dhw_handoff_layout_fingerprint();
-        h.model_fp              = slot->model_fp;
-        h.payload.candidate     = logic::dhw_loss_checkpoint(slot->dhw_state, stop_now);
-        h.payload.source_fp     = slot->source_confirmed ? slot->source_fp : 0;
-        h.payload.dhw_source_fp = slot->dhw_source_fp;
-        // Completed counters in the open hour have no durable age; never carry them across a boot.
-        h.payload.pending = kEmptyDhwLossBucket;
-        h.crc             = logic::checkup_dhw_handoff_crc(h.model_fp, h.payload);
-
-        if (slot->fault_forgotten.load(std::memory_order_acquire)) {
+        if (!s_diagnostics_enabled.load(std::memory_order_acquire) ||
+            slot->fault_forgotten.load(std::memory_order_acquire)) {
             slot->P().fault_handoff.magic = 0;
         } else {
             fault_save_handoff_locked(*slot, stop_now);
         }
-
-        diag_printf(
-            "%s: DHW reboot handoff saved (%u min candidate, %u completed window(s))\n",
-            slot->is_modbus ? "checkup(modbus)" : "checkup",
-            static_cast<unsigned>(
-                logic::dhw_loss_progress(slot->dhw_state, stop_now).candidate_observed_s / 60),
-            0u);
     }
 }
 
@@ -1169,10 +1041,9 @@ __attribute__((noinline)) void record_hydronic_locked(const CachedValue* values,
 }
 
 void slot_start(CheckupSlot& slot, bool diagnostics_enabled, uint32_t diagnostics_generation,
-                uint32_t dhw_fp, bool flash_pending) {
+                bool flash_pending) {
     slot.last_commit_us            = kNoCommitUs;
     slot.live_commit_count         = 0;
-    slot.dhw_source_fp             = dhw_fp;
     slot.modbus_profile            = ModbusProfile::Auto;
     slot.energy_cov                = kEmptyEnergyCoverage;
     slot.energy_acc                = kEmptyEnergyAccumulator;
@@ -1182,7 +1053,6 @@ void slot_start(CheckupSlot& slot, bool diagnostics_enabled, uint32_t diagnostic
     slot.energy_restart_bucket     = 0;
     slot.cycling_restore_allowed   = !safe_mode_active();
     slot.fault_restore_allowed     = !safe_mode_active();
-    slot.dhw_trace_restore_allowed = !safe_mode_active();
     const uint32_t want_fp         = logic::checkup_layout_fingerprint();
     const uint32_t reason          = static_cast<uint32_t>(esp_reset_reason());
     slot.persist_verdict           = logic::checkup_restore_verdict(
@@ -1191,20 +1061,8 @@ void slot_start(CheckupSlot& slot, bool diagnostics_enabled, uint32_t diagnostic
         slot.P().diagnostics_generation, diagnostics_generation, slot.P().boots_since_commit,
         slot.persist_magic);
     const logic::CheckupRestore integrity = slot.persist_verdict;
-    slot.boot_handoff_valid =
-        logic::checkup_restore_keeps_dhw_handoff(integrity) && slot.P().source_fp != 0 &&
-        slot.P().dhw_handoff.payload.source_fp == slot.P().source_fp &&
-        logic::checkup_dhw_handoff_valid(slot.P().dhw_handoff.magic, slot.P().dhw_handoff.version,
-                                         slot.P().dhw_handoff.layout_fp,
-                                         slot.P().dhw_handoff.model_fp, slot.P().model_fp,
-                                         slot.P().dhw_handoff.crc, slot.P().dhw_handoff.payload);
-    if (slot.boot_handoff_valid) {
-        slot.boot_handoff         = slot.P().dhw_handoff.payload;
-        slot.boot_handoff.pending = kEmptyDhwLossBucket;
-        slot.boot_handoff_model   = slot.P().model_fp;
-    }
     slot.fault_boot_handoff_valid =
-        logic::checkup_restore_keeps_dhw_handoff(integrity) && slot.P().source_fp != 0 &&
+        logic::checkup_restore_keeps_handoff(integrity) && slot.P().source_fp != 0 &&
         slot.P().fault_handoff.payload.source_fp == slot.P().source_fp &&
         logic::checkup_fault_handoff_valid(
             slot.P().fault_handoff.magic, slot.P().fault_handoff.version,
@@ -1216,7 +1074,6 @@ void slot_start(CheckupSlot& slot, bool diagnostics_enabled, uint32_t diagnostic
         slot.fault_boot_handoff_tail_gap_s = slot.P().fault_handoff.tail_gap_s;
     }
     // Consume before any producer or detection exists. A second panic cannot replay the handoff.
-    slot.P().dhw_handoff.magic   = 0;
     slot.P().fault_handoff.magic = 0;
     slot.source_confirmed        = false;
     slot.model_fp                = 0;
@@ -1233,17 +1090,13 @@ void slot_start(CheckupSlot& slot, bool diagnostics_enabled, uint32_t diagnostic
 }
 
 void slot_set_diagnostics(CheckupSlot& slot, bool enabled, bool generation_changed) {
-    slot.boot_handoff_valid       = false;
     slot.fault_boot_handoff_valid = false;
     if (generation_changed) {
         retire_cycling_locked(slot);
         retire_fault_locked(slot);
-        retire_dhw_trace_locked(slot);
         slot.reset_requested.store(false);
-        slot.dhw_reset_requested.store(false);
         slot.energy_reset_requested.store(false);
         slot.state                  = logic::CheckupState{};
-        slot.dhw_state              = kFreshDhwLossState;
         slot.cov                    = logic::CheckupCoverage{};
         slot.fault_now              = daik::FaultClass::Unknown;
         slot.energy_acc             = kEmptyEnergyAccumulator;
@@ -1268,7 +1121,6 @@ void slot_set_diagnostics(CheckupSlot& slot, bool enabled, bool generation_chang
         slot.fault_trace.record(esp_timer_get_time(),
                                 logic::FaultSampleDetail{logic::FaultTraceKind::Gap});
     slot.energy_acc.reset_continuity();
-    slot.dhw_state      = kFreshDhwLossState;
     slot.fault_now      = daik::FaultClass::Unknown;
     slot.pressure_now   = -1;
     slot.source_last_us = -1;
@@ -1365,17 +1217,15 @@ void checkup_start(bool diagnostics_enabled, uint32_t diagnostics_generation) {
     s_limit_deficit_allow_restore = true;
     s_limit_deficit_read_fence_us = -1;
     limit_deficit_start(diagnostics_enabled, diagnostics_generation);
-    const uint32_t dhw_fp = circulation_identity();
-    s_requested_dhw_source_fp.store(dhw_fp);
     s_diagnostics_enabled.store(diagnostics_enabled, std::memory_order_release);
     s_diagnostics_generation    = diagnostics_generation;
     const bool flash_pending    = history_checkup_flash_pending();
     const bool mb_flash_pending = history_modbus_checkup_flash_pending();
-    slot_start(s_x10a, diagnostics_enabled, diagnostics_generation, dhw_fp, flash_pending);
-    slot_start(s_modbus, diagnostics_enabled, diagnostics_generation, dhw_fp, mb_flash_pending);
+    slot_start(s_x10a, diagnostics_enabled, diagnostics_generation, flash_pending);
+    slot_start(s_modbus, diagnostics_enabled, diagnostics_generation, mb_flash_pending);
     const esp_err_t shutdown_err = esp_register_shutdown_handler(checkup_reboot_save);
     if (shutdown_err != ESP_OK)
-        diag_printf("checkup: DHW shutdown handler not registered (%s)\n",
+        diag_printf("checkup: shutdown handler not registered (%s)\n",
                     esp_err_to_name(shutdown_err));
 }
 
@@ -1457,7 +1307,6 @@ void checkup_reset() {
     if (!lk.acquired()) return;
     retire_cycling_locked(s_x10a);
     retire_fault_locked(s_x10a);
-    retire_dhw_trace_locked(s_x10a);
     retire_defrost_start_locked();
     // An explicit /detect or automatic-profile rewiring withdraws the old confirmation immediately.
     s_stop_context       = {};
@@ -1481,7 +1330,6 @@ void checkup_reset() {
     s_defrost_air_supported = false;
     s_rwt_supported         = false;
     // Consuming the reset on an unidentified cycle must not let the journal re-admit the old link.
-    s_x10a.boot_handoff_valid       = false;
     s_x10a.fault_boot_handoff_valid = false;
     s_x10a.source_confirmed         = false;
     s_x10a.source_fp                = 0;
@@ -1498,9 +1346,7 @@ void checkup_modbus_reset() {
     if (!lk.acquired()) return;
     retire_cycling_locked(s_modbus);
     retire_fault_locked(s_modbus);
-    retire_dhw_trace_locked(s_modbus);
     retire_modbus_heating_locked();
-    s_modbus.boot_handoff_valid       = false;
     s_modbus.fault_boot_handoff_valid = false;
     s_modbus.source_confirmed         = false;
     s_modbus.source_fp                = 0;
@@ -1587,23 +1433,7 @@ void checkup_profile_layout(const char* profile_id, CheckupProfileLayout& out) {
     slot.persist_verdict = logic::CheckupRestore::ModelChanged;
     retire_cycling_locked(slot);
     retire_fault_locked(slot);
-    retire_dhw_trace_locked(slot);
     slot.reset_requested.store(true);
-}
-
-[[gnu::noinline]] static bool dhw_handoff_eligible_locked(const CheckupSlot& slot, uint32_t fp,
-                                                          uint32_t source_fp) {
-    return slot.source_confirmed && slot.boot_handoff_valid && !slot.reset_requested.load() &&
-           !slot.dhw_reset_requested.load() &&
-           s_diagnostics_enabled.load(std::memory_order_acquire) && slot.boot_handoff_model == fp &&
-           slot.boot_handoff.source_fp == source_fp &&
-           slot.boot_handoff.dhw_source_fp == slot.dhw_source_fp;
-}
-
-[[gnu::noinline]] static void dhw_handoff_commit_log(const CheckupSlot& slot) {
-    diag_printf("%s: scoped DHW filter checkpoint applied; undated completed counters "
-                "discarded\n",
-                slot.is_modbus ? "checkup(modbus)" : "checkup");
 }
 
 void checkup_reset_on_detect(const CheckupProfileLayout& layout, uint32_t source_fp) {
@@ -1646,15 +1476,6 @@ void checkup_reset_on_detect(const CheckupProfileLayout& layout, uint32_t source
                               s_limit_deficit_allow_restore, !first);
     // The stored startup scope was only an expectation. This call confirms the current source.
     if (first) {
-        if (s_x10a.source_confirmed && s_x10a.boot_handoff_valid &&
-            !s_x10a.reset_requested.load() && !s_x10a.dhw_reset_requested.load() &&
-            s_diagnostics_enabled.load(std::memory_order_acquire) &&
-            s_x10a.boot_handoff_model == fp && s_x10a.boot_handoff.source_fp == source_fp &&
-            s_x10a.boot_handoff.dhw_source_fp == s_x10a.dhw_source_fp) {
-            logic::dhw_loss_adopt(s_x10a.dhw_state, s_x10a.boot_handoff.candidate,
-                                  esp_timer_get_time());
-            dhw_handoff_commit_log(s_x10a);
-        }
         if (fault_handoff_eligible_locked(s_x10a, fp, source_fp) &&
             logic::checkup_fault_handoff_decode(s_x10a.fault_restored, s_x10a.fault_boot_handoff)) {
             fault_handoff_commit_locked(s_x10a);
@@ -1664,7 +1485,6 @@ void checkup_reset_on_detect(const CheckupProfileLayout& layout, uint32_t source
         retire_confirm_slot_locked(s_x10a);
         retire_defrost_start_locked();
     }
-    s_x10a.boot_handoff_valid       = false;
     s_x10a.fault_boot_handoff_valid = false;
 }
 
@@ -1703,11 +1523,6 @@ void checkup_modbus_confirm_source(ModbusProfile profile, uint32_t source_fp) {
     s_modbus_heating_restored = false;
     const bool first          = modbus_confirm_commit_locked(profile, fp, source_fp);
     if (first) {
-        if (dhw_handoff_eligible_locked(s_modbus, fp, source_fp)) {
-            logic::dhw_loss_adopt(s_modbus.dhw_state, s_modbus.boot_handoff.candidate,
-                                  esp_timer_get_time());
-            dhw_handoff_commit_log(s_modbus);
-        }
         if (fault_handoff_eligible_locked(s_modbus, fp, source_fp) &&
             logic::checkup_fault_handoff_decode(s_modbus.fault_restored,
                                                 s_modbus.fault_boot_handoff)) {
@@ -1718,17 +1533,7 @@ void checkup_modbus_confirm_source(ModbusProfile profile, uint32_t source_fp) {
         retire_confirm_slot_locked(s_modbus);
         retire_modbus_heating_locked();
     }
-    s_modbus.boot_handoff_valid       = false;
     s_modbus.fault_boot_handoff_valid = false;
-}
-
-void checkup_dhw_reset() {
-    // The saved configuration is already committed when its MQTT owner calls this. Read it before
-    // acquiring the checkup mutex; no Config/string copy or nested config/checkup lock is needed.
-    s_requested_dhw_source_fp.store(circulation_identity());
-    s_dhw_identity_generation.fetch_add(1);
-    s_x10a.dhw_reset_requested.store(true);
-    s_modbus.dhw_reset_requested.store(true);
 }
 
 [[gnu::noinline]] static void capture_tenths(const CachedValue& cv, bool& seen, bool& known,
@@ -2050,7 +1855,6 @@ void checkup_record(const CachedValue* v, size_t n, bool rps_known, bool rps_run
 
     s.bar_ok  = reading(v, n, logic::CHECKUP_LOC_PRESSURE, s.bar_tenths);
     s.flow_ok = reading(v, n, logic::CHECKUP_LOC_FLOW, s.flow_tenths);
-    s.r5t_ok  = reading(v, n, logic::CHECKUP_LOC_R5T, s.r5t_tenths);
     // Page 0x20 can answer with the last run's outdoor value while the unit sleeps. The shared
     // evidence helper therefore requires THIS-cycle row presence plus a positively running RPS
     // witness. In particular, `held == false` with unknown RPS is not freshness.
@@ -2063,15 +1867,7 @@ void checkup_record(const CachedValue* v, size_t n, bool rps_known, bool rps_run
         s.outdoor                 = logic::outdoor_x10a_evidence(true, rps_known, rps_running,
                                                                  static_cast<double>(outdoor_tenths) / 10.0);
     }
-    const uint32_t dhw_generation         = s_dhw_identity_generation.load();
-    const uint32_t circulation_generation = circulation_source_generation();
-    // Allocation-free, including on the OOM catch and TLS hold paths: the applied source epoch
-    // alone withdraws a replaced witness, so no Config copy is needed on this per-cycle path.
-    const CirculationPumpSample circulation = circulation_pump_sample();
-    s.circulation_configured                = circulation.configured;
-    s.circulation_known                     = circulation.known;
-    s.circulation_on                        = circulation.on;
-    s.retry_expected_mask                   = coverage.retry_mask;
+    s.retry_expected_mask = coverage.retry_mask;
     logic::EnergyStepInput ein;
     energy_extract_input(v, n, rps_known, rps_running, s, outdoor_tenths, ein);
 
@@ -2126,9 +1922,6 @@ void checkup_record(const CachedValue* v, size_t n, bool rps_known, bool rps_run
         }
     }
     record_hydronic_locked(v, n, rps_known, rps_running, source_generation, sweep_started_us);
-    const bool discard_dhw_sample = apply_dhw_reset_locked(s_x10a) ||
-                                    dhw_generation != s_dhw_identity_generation.load() ||
-                                    circulation_generation != circulation_source_generation();
     const bool discard_energy_sample = apply_energy_reset_locked(s_x10a);
     // OOM/TLS callbacks report an observation gap, not a newly resolved empty profile. A genuine
     // unidentified-profile cycle still supplies confirmed empty coverage and withdraws capability.
@@ -2146,7 +1939,7 @@ void checkup_record(const CachedValue* v, size_t n, bool rps_known, bool rps_run
             s_x10a.fault_trace_dirty = true;
         s_x10a.fault_trace.observe_window(static_cast<uint32_t>(now / 1000000));
     }
-    commit_and_fold_locked(s_x10a, s, now, bucket, discard_dhw_sample);
+    commit_and_fold_locked(s_x10a, s, now, bucket);
     ein.now_us = now;
     fold_energy_locked(s_x10a, ein, bucket, discard_energy_sample);
 }
@@ -2228,9 +2021,6 @@ struct ModbusCheckupReadings {
                           row->kind == def::HomeHubValueKind::Altherma4CurrentOperationMode))
                     s.operating_mode = logic::CheckupOperatingMode::Other;
             }
-            break;
-        case 43:
-            s.r5t_ok = tenths(cv, s.r5t_tenths);
             break;
         case 44: {
             int outdoor_t = 0;
@@ -2338,13 +2128,6 @@ void checkup_record_modbus(const CachedValue* v, size_t n, ModbusProfile profile
 
     modbus_collect_sample(v, n, profile, cov, readings);
 
-    const uint32_t              dhw_generation         = s_dhw_identity_generation.load();
-    const uint32_t              circulation_generation = circulation_source_generation();
-    const CirculationPumpSample circulation            = circulation_pump_sample();
-    s.circulation_configured                           = circulation.configured;
-    s.circulation_known                                = circulation.known;
-    s.circulation_on                                   = circulation.on;
-
     const int64_t  now    = esp_timer_get_time();
     const uint32_t bucket = logic::checkup_bucket(now);
 
@@ -2355,9 +2138,6 @@ void checkup_record_modbus(const CachedValue* v, size_t n, ModbusProfile profile
     if (s_modbus.seal_bucket != INT64_MIN) return;
     if (apply_reset_locked(s_modbus)) return;
     if (!source_confirmed && !s_modbus.source_confirmed) return;
-    const bool discard_dhw_sample = apply_dhw_reset_locked(s_modbus) ||
-                                    dhw_generation != s_dhw_identity_generation.load() ||
-                                    circulation_generation != circulation_source_generation();
     const bool discard_energy_sample = apply_energy_reset_locked(s_modbus);
     if (source_confirmed) {
         s_modbus.cov        = cov;
@@ -2370,7 +2150,7 @@ void checkup_record_modbus(const CachedValue* v, size_t n, ModbusProfile profile
     if (n) s_modbus.source_last_us = now;
     if (s_modbus.source_confirmed && now >= 0)
         modbus_fault_trace_locked(readings.fault_code, readings.fault_sub, s.fault, now);
-    commit_and_fold_locked(s_modbus, s, now, bucket, discard_dhw_sample);
+    commit_and_fold_locked(s_modbus, s, now, bucket);
     modbus_fold_energy_locked(v, n, profile, s, now, bucket, discard_energy_sample);
 }
 
@@ -2573,7 +2353,6 @@ static void expire_restored_locked(CheckupSlot& slot) {
     for (size_t i = 0; i < logic::CHECKUP_COMPLETED_BUCKETS; ++i) {
         if (!logic::checkup_restored_expired(s_slot_times.expiry_us[i], now_us)) continue;
         slot.P().ring.buf[i]                = logic::CheckupBucket{};
-        slot.P().dhw.buf[i]                 = kEmptyDhwLossBucket;
         slot.P().energy.buf[i]              = kEmptyEnergyBucket;
         s_slot_times.expiry_us[i]           = logic::CHECKUP_EXPIRED_SLOT_US;
         s_slot_times.restored_end_unix_s[i] = 0;
@@ -2585,10 +2364,8 @@ static void expire_restored_locked(CheckupSlot& slot) {
     if (slot.state.have_bucket &&
         logic::checkup_restored_expired(logic::checkup_live_expiry_us(pending_start_us), now_us)) {
         slot.P().ring.pending = logic::CheckupBucket{};
-        slot.P().dhw.pending  = kEmptyDhwLossBucket;
         slot.energy_acc       = kEmptyEnergyAccumulator;
         slot.state            = logic::CheckupState{};
-        slot.dhw_state        = kFreshDhwLossState;
         slot.fault_now        = FaultClass::Unknown;
         slot.pressure_now     = -1;
         changed               = true;
@@ -2642,9 +2419,7 @@ bool checkup_has_data(DiagnosticsSource source) {
                                         logic::checkup_live_expiry_us(slot.source_last_us), now_us))
         return true;
     const auto window = logic::checkup_aggregate(slot.P().ring);
-    if (window.covered_s > 0) return true;
-    const auto dhw = logic::dhw_loss_aggregate(slot.P().dhw);
-    return dhw.windows > 0 || dhw.aborts > 0;
+    return window.covered_s > 0;
 }
 
 logic::CheckupCyclingEvidence checkup_cycling_evidence(DiagnosticsSource source) {
@@ -2666,48 +2441,6 @@ logic::CheckupCyclingEvidence checkup_cycling_evidence(DiagnosticsSource source)
         out = s_defrost_start.snapshot(now_us, hp_poll_generation());
 }
 
-// Keep the clock bracket out of the common report frame.
-[[gnu::noinline]] static uint32_t dhw_trace_wall_s(uint32_t uptime_s) {
-    const int64_t before_us = esp_timer_get_time();
-    int64_t       unix_s    = -1;
-    int32_t       ms        = 0;
-    time_now(unix_s, ms);
-    return logic::dhw_loss_wall_anchor_s(uptime_s, before_us, esp_timer_get_time(), unix_s, ms);
-}
-
-[[gnu::noinline]] static uint32_t dhw_trace_wall_locked(CheckupSlot& slot, uint32_t uptime_s) {
-    const uint32_t now = dhw_trace_wall_s(uptime_s);
-    if (!now || !slot.dhw_trace_clock_anchor_s) return now;
-    const uint64_t anchored = uint64_t{slot.dhw_trace_clock_anchor_s} + uptime_s;
-    if (anchored <= UINT32_MAX && now <= anchored + 2 && anchored <= uint64_t{now} + 2)
-        return static_cast<uint32_t>(anchored);
-
-    // A clock step must not re-date saved evidence or extend its lifetime on a later reboot.
-    // Withdraw the pre-boot prefix, preserving this boot's measurements and monotonic frame.
-    slot.dhw_trace.discard_restored();
-    slot.dhw_trace_clock_anchor_s = 0;
-    arm_dhw_trace_barrier_locked(slot);
-    return now;
-}
-
-// The caller owns the lock and the optional output.
-static __attribute__((noinline)) void copy_dhw_trace_locked(CheckupSlot&            slot,
-                                                            logic::DhwLossTimeline* dhw_trace,
-                                                            int64_t now_us, bool source_fresh) {
-    if (dhw_trace && slot.source_confirmed && !slot.dhw_reset_requested.load() &&
-        !slot.dhw_trace_forgotten.load(std::memory_order_acquire) && slot.cov.r5t &&
-        slot.cov.valve && slot.cov.pump && slot.cov.bsh && slot.dhw_trace.begun) {
-        const uint32_t unix_s =
-            dhw_trace_wall_locked(slot, static_cast<uint32_t>(now_us / 1000000));
-        if (slot.dhw_trace.snapshot(*dhw_trace, now_us, logic::CHECKUP_MAX_GAP_S)) {
-            dhw_trace->live   = dhw_trace->live && source_fresh;
-            dhw_trace->unix_s = unix_s;
-        }
-    }
-    // Forget can latch without this mutex while the clock read is in flight.
-    if (dhw_trace && slot.dhw_trace_forgotten.load(std::memory_order_acquire)) dhw_trace->clear();
-}
-
 [[gnu::noinline]] static bool slot_source_fresh(const CheckupSlot& slot, int64_t now_us,
                                                 uint32_t* age_s_out = nullptr) {
     const bool    have_source   = slot.source_last_us >= 0 && now_us >= slot.source_last_us;
@@ -2725,9 +2458,7 @@ static __attribute__((noinline)) void copy_dhw_trace_locked(CheckupSlot&        
 logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours,
                                     logic::CheckupCyclingTrace* trace,
                                     logic::CheckupRestore* persist, DiagnosticsSource source,
-                                    logic::DefrostStartReport* defrost,
-                                    logic::DhwLossTimeline*    dhw_trace) {
-    if (dhw_trace) dhw_trace->clear();
+                                    logic::DefrostStartReport* defrost) {
     if (hours) {
         hours->count = 0;
         hours->epoch = 0;
@@ -2764,26 +2495,10 @@ logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours,
     auto           window = logic::checkup_aggregate(slot.P().ring);
     window.flags     = static_cast<uint8_t>(window.flags | fault_saved_flags_locked(slot, now_us));
     window.full_span = span_s >= logic::CHECKUP_WINDOW_S;
-    if (dhw_trace) copy_dhw_trace_locked(slot, dhw_trace, now_us, source_fresh);
-    // The circulation reset can latch during the optional clock read. Fence the timeline,
-    // aggregate, scope age and progress together; only the producer consumes the reset.
-    const bool dhw_reset_pending = slot.dhw_reset_requested.load();
-    if (dhw_reset_pending && dhw_trace) dhw_trace->clear();
-    logic::DhwLossWindow dhw =
-        dhw_reset_pending ? logic::DhwLossWindow{} : logic::dhw_loss_aggregate(slot.P().dhw);
-    dhw.full_span = !dhw_reset_pending &&
-                    logic::dhw_loss_scope_full(window.full_span, slot.dhw_scope_us, now_us);
     logic::CheckupReport report = logic::checkup_evaluate(
-        window, slot.cov, source_fresh ? slot.fault_now : FaultClass::Unknown, dhw,
+        window, slot.cov, source_fresh ? slot.fault_now : FaultClass::Unknown,
         slot.is_modbus ? logic::OutdoorSource::HomeHub : logic::OutdoorSource::X10a);
     report.pressure_current_tenths = source_fresh ? slot.pressure_now : -1;
-    if (source_fresh && !dhw_reset_pending) {
-        const int64_t progress_us =
-            slot.dhw_state.last_us >= 0 ? std::min(now_us, slot.dhw_state.last_us) : now_us;
-        const logic::DhwLossProgress p = logic::dhw_loss_progress(slot.dhw_state, progress_us);
-        report.dhw_candidate_s         = p.candidate_observed_s;
-        report.dhw_settle_remaining_s  = p.settle_remaining_s;
-    }
     logic::checkup_apply_freshness(report, source_fresh, source_age_s, span_s);
     return report;
 }
@@ -2825,7 +2540,7 @@ bool checkup_flash_next(int64_t now_unix_s, int64_t after_bucket, int64_t& bucke
     Lock         lk(s_mtx, 0);
     if (!lk.acquired() || s_diagnostics_generation == 0 || slot.reset_requested.load() ||
         !slot.model_fp || !slot.source_confirmed || !slot.source_fp ||
-        slot.P().ring.count != slot.P().dhw.count || slot.P().ring.count != slot.P().energy.count)
+        slot.P().ring.count != slot.P().energy.count)
         return false;
 
     if (slot.last_commit_us != kNoCommitUs && slot.live_commit_count && slot.P().ring.count) {
@@ -2851,9 +2566,6 @@ bool checkup_flash_next(int64_t now_unix_s, int64_t after_bucket, int64_t& bucke
             const size_t ring_i = (static_cast<size_t>(slot.P().ring.head) +
                                    logic::CHECKUP_COMPLETED_BUCKETS - 1 - age) %
                                   logic::CHECKUP_COMPLETED_BUCKETS;
-            const size_t dhw_i = (static_cast<size_t>(slot.P().dhw.head) +
-                                  logic::CHECKUP_COMPLETED_BUCKETS - 1 - age) %
-                                 logic::CHECKUP_COMPLETED_BUCKETS;
             const size_t energy_i = (static_cast<size_t>(slot.P().energy.head) +
                                      logic::CHECKUP_COMPLETED_BUCKETS - 1 - age) %
                                     logic::CHECKUP_COMPLETED_BUCKETS;
@@ -2861,13 +2573,7 @@ bool checkup_flash_next(int64_t now_unix_s, int64_t after_bucket, int64_t& bucke
                 latest_end_unix_s - static_cast<int64_t>(age) * logic::CHECKUP_DT_S, target);
             init_journal_payload_locked(slot, end_unix_s, payload);
             payload.checkup = slot.P().ring.buf[ring_i];
-            payload.dhw     = slot.P().dhw.buf[dhw_i];
-            if (logic::checkup_journal_dhw_withheld(slot.dhw_restart_armed, slot.dhw_restart_bucket,
-                                                    current, age)) {
-                payload.dhw_source_fp = 0;
-                payload.dhw           = kEmptyDhwLossBucket;
-            }
-            payload.energy = slot.P().energy.buf[energy_i];
+            payload.energy  = slot.P().energy.buf[energy_i];
             if (logic::checkup_journal_energy_withheld(slot.energy_restart_armed,
                                                        slot.energy_restart_bucket, current, age)) {
                 payload.pel_source_fp = 0;
@@ -2909,7 +2615,7 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
     const int64_t                 now_us          = esp_timer_get_time();
     const bool                    reset_requested = slot.reset_requested.load();
     logic::CheckupJournalLiveSpan live;
-    if (P().ring.count && P().ring.count == P().dhw.count && P().ring.count == P().energy.count &&
+    if (P().ring.count && P().ring.count == P().energy.count &&
         slot.last_commit_us != kNoCommitUs && now_us >= slot.last_commit_us) {
         const int64_t latest_end   = now_unix_s - (now_us - slot.last_commit_us) / 1000000;
         const int64_t newest_label = latched_newest_locked(slot, latest_end);
@@ -2979,13 +2685,10 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
     if (!materialized) return fresh_if_pending();
 
     bool energy_retired = false;
-    if (logic::checkup_journal_rebuild(
-            P().ring, P().dhw, slot.slot_times, live, records, count, earliest_bucket,
-            latest_bucket, now_unix_s, now_us, slot.source_confirmed, slot.model_fp, slot.source_fp,
-            s_diagnostics_generation, reset_requested, slot.dhw_source_fp,
-            slot.dhw_reset_requested.load(), P().energy, slot.pel_source_fp, energy_reset_pending,
-            energy_retired))
-        slot.dhw_scope_us = now_us;
+    logic::checkup_journal_rebuild(
+        P().ring, slot.slot_times, live, records, count, earliest_bucket, latest_bucket, now_unix_s,
+        now_us, slot.source_confirmed, slot.model_fp, slot.source_fp, s_diagnostics_generation,
+        reset_requested, P().energy, slot.pel_source_fp, energy_reset_pending, energy_retired);
     if (energy_retired || earliest_energy_stored_end == INT64_MAX) {
         if (energy_retired) slot.energy_scope_us = now_us;
         slot.energy_carried_span_us = 0;
@@ -3236,111 +2939,10 @@ void checkup_cycling_forget() {
     checkup_fault_forget();
 }
 
-bool checkup_dhw_trace_reset_pending(DiagnosticsSource source) {
-    const CheckupSlot& slot = slot_for(source);
-    return slot.dhw_reset_requested.load() ||
-           slot.dhw_trace_barrier.load(std::memory_order_acquire) !=
-               slot.dhw_trace_barrier_acked.load(std::memory_order_acquire);
-}
-
-void checkup_dhw_trace_checkpoint_appended(uint32_t token, DiagnosticsSource source) {
-    CheckupSlot& slot = slot_for(source);
-    if (token & kDhwTraceBarrierToken) {
-        // The journal serializes writes and acknowledgments. Clear the watermark when the fence
-        // commits so an older in-flight data append cannot reinstate it after a clock step.
-        slot.dhw_trace_saved_end_s.store(0, std::memory_order_relaxed);
-        slot.dhw_trace_barrier_acked.store(token, std::memory_order_release);
-    } else {
-        slot.dhw_trace_saved_end_s.store(token, std::memory_order_release);
-    }
-}
-
-void checkup_dhw_trace_forget() {
-    s_x10a.dhw_trace_forgotten.store(true, std::memory_order_release);
-    s_modbus.dhw_trace_forgotten.store(true, std::memory_order_release);
-}
-
-bool checkup_dhw_trace_checkpoint(logic::DhwLossTracePage& page, uint32_t& token,
-                                  TickType_t wait_ticks, DiagnosticsSource source) {
-    if (!s_mtx) return false;
-    CheckupSlot& slot = slot_for(source);
-    Lock         lk(s_mtx, wait_ticks);
-    if (!lk.acquired() || slot.dhw_trace_forgotten.load(std::memory_order_acquire)) return false;
-    apply_dhw_reset_locked(slot);
-    const auto     uptime_s = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
-    const uint32_t unix_s   = (slot.dhw_trace.count || slot.dhw_trace_clock_anchor_s)
-                                  ? dhw_trace_wall_locked(slot, uptime_s)
-                                  : 0;
-    if (slot.dhw_trace_forgotten.load(std::memory_order_acquire)) return false;
-    const uint32_t barrier = slot.dhw_trace_barrier.load(std::memory_order_relaxed);
-    std::memset(&page, 0, sizeof(page));
-    if (barrier != slot.dhw_trace_barrier_acked.load(std::memory_order_acquire)) {
-        token = barrier;
-        return true;
-    }
-    if (!unix_s || slot.reset_requested.load() || !slot.source_confirmed ||
-        s_diagnostics_generation == 0)
-        return false;
-    auto&          trace  = slot.dhw_trace;
-    const uint32_t newest = trace.newest_end_s();
-    if (newest <= trace.frame_offset_s) return false;
-    token = newest - trace.frame_offset_s;
-    if (token & kDhwTraceBarrierToken ||
-        token <= slot.dhw_trace_saved_end_s.load(std::memory_order_acquire))
-        return false;
-    if (uptime_s > UINT32_MAX - trace.frame_offset_s) return false;
-    const uint32_t frame_s = uptime_s + trace.frame_offset_s;
-    trace.expire(frame_s);
-    if (!trace.count) return false;
-    page.unix_s                 = unix_s;
-    page.count                  = trace.count;
-    page.model_fp               = slot.model_fp;
-    page.source_fp              = slot.source_fp;
-    page.dhw_source_fp          = slot.dhw_source_fp;
-    page.diagnostics_generation = s_diagnostics_generation;
-    for (size_t i = 0; i < page.count; ++i)
-        if (!logic::dhw_loss_trace_pack(
-                page.records[i], trace.windows[(trace.head + i) % logic::DHW_LOSS_TRACE_CAPACITY],
-                frame_s))
-            return false;
-    if (slot.dhw_trace_forgotten.load(std::memory_order_acquire) || slot.dhw_reset_requested.load())
-        return false;
-    if (!slot.dhw_trace_clock_anchor_s && unix_s >= uptime_s)
-        slot.dhw_trace_clock_anchor_s = unix_s - uptime_s;
-    return true;
-}
-
-[[gnu::noinline]] bool checkup_dhw_trace_restore_ready(DiagnosticsSource source) {
+[[gnu::noinline]] static bool source_confirmed_ready(DiagnosticsSource source) {
     if (!s_mtx) return false;
     Lock lk(s_mtx, 0);
     return lk.acquired() && slot_for(source).source_confirmed;
-}
-
-CheckupFlashRestoreResult checkup_dhw_trace_restore(const logic::DhwLossTracePage& page,
-                                                    TickType_t                     wait_ticks,
-                                                    DiagnosticsSource              source) {
-    using Result = CheckupFlashRestoreResult;
-    if (!s_mtx) return Result::Deferred;
-    CheckupSlot& slot = slot_for(source);
-    Lock         lk(s_mtx, wait_ticks);
-    if (!lk.acquired()) return Result::Deferred;
-    const Result gate = restore_header_check_locked(
-        slot,
-        slot.dhw_trace_restore_allowed && !slot.dhw_trace_forgotten.load() &&
-            !slot.dhw_reset_requested.load() && page.dhw_source_fp == slot.dhw_source_fp,
-        true, page.model_fp, page.source_fp, page.diagnostics_generation);
-    if (gate != Result::Restored) return gate;
-    const auto     uptime_s = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
-    const uint32_t unix_s   = dhw_trace_wall_s(uptime_s);
-    if (slot.dhw_trace_forgotten.load() || slot.dhw_reset_requested.load()) return Result::Ignored;
-    if (!unix_s) return Result::Deferred;
-    if (logic::dhw_loss_trace_page_future_or_expired(page, uptime_s, unix_s))
-        return Result::TryOlder;
-    if (!logic::dhw_loss_trace_restore(slot.dhw_trace, page, uptime_s, unix_s))
-        return Result::Ignored;
-    slot.dhw_trace_clock_anchor_s  = unix_s - uptime_s;
-    slot.dhw_trace_restore_allowed = false;
-    return Result::Restored;
 }
 
 bool checkup_has_cycling_run_contexts(DiagnosticsSource source, uint32_t boot_s,
@@ -3534,7 +3136,7 @@ void checkup_modbus_heating_checkpoint_appended(uint32_t reset_token) {
 }
 
 bool checkup_modbus_heating_restore_ready() {
-    return checkup_dhw_trace_restore_ready(DiagnosticsSource::Modbus);
+    return source_confirmed_ready(DiagnosticsSource::Modbus);
 }
 
 CheckupFlashRestoreResult checkup_modbus_heating_restore(const logic::ModbusHeatingFlowPage& page,
@@ -3611,7 +3213,7 @@ void checkup_defrost_start_checkpoint_appended(uint32_t reset_token) {
 }
 
 bool checkup_defrost_start_restore_ready() {
-    return checkup_dhw_trace_restore_ready(DiagnosticsSource::X10a);
+    return source_confirmed_ready(DiagnosticsSource::X10a);
 }
 
 CheckupFlashRestoreResult checkup_defrost_start_restore(const logic::DefrostStartPage& page,

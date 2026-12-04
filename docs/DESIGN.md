@@ -40,7 +40,7 @@ is English-only, and the captive provisioning page is separate from the main UI 
 | `--ok`, `--warn`, `--err` | Connected/running, attention and fault states |
 | `--flow-hot`, `--flow-cold` | Thermal supply/return direction, independent of health |
 | `--src-mb` | HomeHub/Modbus provenance and `BOOST` `Recommended on` state (teal) |
-| `--env-pressure`, `--flow-observation`, `--dhw-cooling` | ENV III pressure series, flow heating-minimum windows (violet) and DHW cooling bands |
+| `--env-pressure`, `--flow-observation` | ENV III pressure series and flow heating-minimum windows (violet) |
 
 Brand colours identify actions; semantic colours identify states. Warm/cold pipe colours never
 claim a healthy or faulty plant. Theme follows `prefers-color-scheme`; light and dark are both
@@ -415,7 +415,7 @@ not establish identical readings. Translated Model rows have stable explanation 
 
 The optional 24-hour Plant diagnostics rows appear only after Firmware opt-in and while the active
 source (`X10A` or `Modbus`) is live or has retained/confirmed window state. Firmware supplies verdict, evidence class, coverage and limits; the browser adds no thresholds.
-Card rows cover all eight `/status.health` checks (`fault`, `dhw_loss`, `cycling`, `defrost`, `pressure`, `flow`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode, as well as `flow` when `unavailable`), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves (plus standalone non-diagnostic counter readouts such as observed Modbus compressor starts on fallback `compressor_state`) without diagnosis summaries, alert triangles, or diagnostic overlays.
+Card rows cover all seven `/status.health` checks (`fault`, `cycling`, `defrost`, `pressure`, `flow`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode, as well as `flow` when `unavailable`), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves (plus standalone non-diagnostic counter readouts such as observed Modbus compressor starts on fallback `compressor_state`) without diagnosis summaries, alert triangles, or diagnostic overlays.
 
 Collapsed rows show the primary measured value when available, or a status such as checking,
 measured, tentative or N/A.
@@ -430,7 +430,7 @@ distinct colors per fault code), filter chips and bar tap (`±20 px`) revealing 
 episode table on demand, followed by one description paragraph below without a generic Normal
 target.
 
-The `cycling` diagnosis row uses the same chart-first disclosure structure as `dhw_loss` and `flow`
+The `cycling` diagnosis row uses the same chart-first disclosure structure as `flow`
 while leaving the schematic compressor inspector (`INSPECT.comp`) unchanged. Keep the observed start
 count available when classification inputs are unsupported and distinguish unsupported inputs from
 temporarily insufficient readings:
@@ -504,32 +504,6 @@ lowest qualified heating flow (`X10A` or `Modbus` fallback), pump-only water-tem
 opening the legend shows its time and heating conditions directly below the plot (adjacent
 five-minute windows share a readout); the legend closes the readout on the second activation and
 reopens it at the next recorded window, including windows inside curve gaps.
-
-In the `dhw_loss` diagnosis row (when Plant diagnostics is enabled), the embedded `dhw_tank` chart
-renders only the single `dhw_tank` series matching the active diagnostics source (`X10A`, or `Modbus`
-when `X10A` is unavailable or `Modbus` is selected — never overlaying both sources together), with
-Smart Grid Boost and `BSH` auxiliary phases scoped to that same source and the standard single-source
-legend (**DHW tank cooling** toggle on `X10A`, plus the static `Modbus` badge on `Modbus`), while
-the Tank schematic inspector and value-list trend keep dual-source comparison. Shaded areas under
-the active `dhw_tank` curve mark completed 1-hour windows with `rate_k_h >= 0.8` K/h—merging
-consecutive qualifying hours separated by at most 60 s into one contiguous range—and visually
-distinguish the range(s) containing the strongest hourly rate and the active selection. The
-**DHW tank cooling** legend button toggles shaded-band visibility (`aria-pressed="false"` crosses out
-the legend label, closes any open readout, and lets chart taps pin timestamps normally). Tapping a
-shaded range on the chart toggles its selection (a second tap on the selected range or a tap outside
-dismisses it) to show the range's time span, single-hour rate or multi-hour duration with
-duration-weighted average and peak hourly rate in °C/h, and 2–3 plain-language, evidence-bounded
-sentences aggregating drop shape (`draw_marker`), external circulation overlap (`circulation`), and
-internal-pump exclusion (`pump_marker`) across the constituent hours, without elaborate breakdowns or
-energy calculation examples. Preserve selection during same-scope polling (including when a selected
-range grows by a newly completed adjacent hour) and clear it when no qualifying windows remain. Below
-the chart, a labelled summary shows the strongest recorded hourly rate (`°C/h`) plus 24-hour phase
-count and external-circulation correlation when configured—or a labelled header with the waiting,
-no-completed-window, or N/A status when no rate is available—plus concise notices when no chart
-window matches older readings at that rate or current tank-cooling inputs are stale or missing,
-followed by the **Normal** note. See the [API contract](API.md#dhw-cooling-timeline) for retention
-and scope and [tank-cooling guidance](DIAGNOSTICS.md#domestic-hot-water-tank-cooling) for
-interpretation.
 
 The `heater` diagnosis row shows a compact summary of reported 24-hour BUH/BSH runtime on its collapsed
 row and expands (without an embedded chart; live charts remain in the **BUH** and **BSH** schematic
@@ -703,7 +677,7 @@ enabled, Plant diagnostics.
 | ESP32 | Hardware editor, Uptime, Free memory and Largest free block; the two memory rows have recorded trends |
 | Protocol | X10A link, detected protocol, RX/TX and connection-gated Protocol diagnostics |
 | Firmware | Version/update check, channel, Language and default-off Plant diagnostics selector |
-| Plant diagnostics | Split rows and modals for **DHW circulation pump** (`Test`/`Save`/`Delete`) and **Gas comparison** (`Save`/`Clear`) under the master opt-in |
+| Plant diagnostics | **Gas comparison** (`Save`/`Clear`) row and modal under the master opt-in |
 
 Connections use green for connected, amber for transient attention, red for failure and neutral for
 disabled links. Each colour-coded indicator exposes its state in text or accessible name. A
@@ -733,14 +707,13 @@ IDs and concise meaning. Query disables for the complete round trip; show status
 valid payload, selected bytes and grouped converter results. There is no duplicate JSON preview.
 
 Firmware opt-in applies live (`Off` / `X10A` / `Modbus`). First opt-in starts a fresh generation;
-switching to `Off` pauses the checkup and circulation collection. Existing X10A, Modbus and
-circulation histories continue aging out. Switching between `X10A` and `Modbus` selects which
+switching to `Off` pauses the checkup. Existing X10A and Modbus histories continue aging out. Switching between `X10A` and `Modbus` selects which
 24-hour checkup store the dashboard card
 displays while both keep recording. Normal X10A/HomeHub bridging and passive refrigerant observation
 keep their separate lifecycle.
 
-Under **Plant diagnostics**, split Settings rows (`DHW circulation pump` and `Gas comparison`) open
-dedicated modals. **Gas comparison** opens **Gas tariffs** to configure electricity/gas unit prices
+Under **Plant diagnostics**, the **Gas comparison** row opens
+the **Gas tariffs** modal to configure electricity/gas unit prices
 and a curated 12-currency dropdown (`EUR`, `CHF`, `GBP`, `USD`, `PLN`, `CZK`, `SEK`, `NOK`, `DKK`,
 `UAH`, `JPY`, `CNY`) with **Save** and **Clear** actions that recalculate existing 24 h buckets
 immediately without clearing energy history. When unconfigured, `defaultTariffCurrency()` pre-selects

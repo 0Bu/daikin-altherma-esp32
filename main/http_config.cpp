@@ -1,11 +1,9 @@
 // POST config routes: /set_wifi, /set_mqtt,
-// /test_circulation, /set_circulation,
 // /set_syslog, /set_ntp, /set_hp,
 // /set_board, /set_env3, /set_ota, /set_lang, /set_diagnostics, /discover_homehub, /detect,
 // /hp/query.
 // Parse JSON, validate, then apply:
-// WiFi/MQTT/syslog/NTP/board persist to NVS and reboot; the optional circulation mapping persists
-// immediately and rebinds live while diagnostics are enabled;
+// WiFi/MQTT/syslog/NTP/board persist to NVS and reboot;
 // /set_hp persists the RX/TX pin cache (no reboot) but keeps the model session-only;
 // /set_ota and /set_lang persist their UI settings and apply them live; /detect re-runs detection
 // in RAM; /hp/query persists nothing at all — it is the free register probe, a one-shot read of a
@@ -558,106 +556,6 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
     }
 }
 
-static bool parse_tenths_bounded(cJSON* root, const char* key, double max_val, uint16_t fallback,
-                                 uint16_t& out, bool* present = nullptr) {
-    cJSON* item = cJSON_GetObjectItem(root, key);
-    if (present) *present = item != nullptr;
-    if (!item) {
-        out = fallback;
-        return true;
-    }
-    if (!cJSON_IsNumber(item) || !std::isfinite(item->valuedouble) || item->valuedouble < 0.0 ||
-        item->valuedouble > max_val)
-        return false;
-    const double tenths = item->valuedouble * 10.0;
-    if (std::fabs(tenths - std::round(tenths)) > 0.000001) return false;
-    out = static_cast<uint16_t>(std::round(tenths));
-    return true;
-}
-
-struct CirculationRequest {
-    std::string name, topic, power_path, time_path;
-    uint32_t max_age_s = CIRC_SOURCE_MAX_AGE_DEFAULT_S;
-    uint16_t on_tenths_w = CIRC_SOURCE_ON_TENTHS_W_DEFAULT;
-    uint16_t off_tenths_w = CIRC_SOURCE_OFF_TENTHS_W_DEFAULT;
-    uint16_t confirm_s = CIRC_SOURCE_CONFIRM_DEFAULT_S;
-    uint32_t test_proof = 0;
-};
-
-static bool parse_tenths_w(cJSON* root, const char* key, uint16_t fallback, uint16_t& out) {
-    return parse_tenths_bounded(root, key, 6553.5, fallback, out);
-}
-
-static const char* parse_circulation_request(httpd_req_t* req, CirculationRequest& out) {
-    const char* parse_error = nullptr;
-    JsonGuard   j(read_config_document(req, 1280, parse_error));
-    if (!j) return parse_error;
-    if (const char* error = config_request_field_error(
-            j, HttpConfigFieldType::String, {"name", "topic", "power_path", "timestamp_path"}))
-        return error;
-    out.name = js(j, "name");
-    out.topic = js(j, "topic");
-    out.power_path = js(j, "power_path");
-    out.time_path = js(j, "timestamp_path");
-    cJSON* age = cJSON_GetObjectItem(j, "max_age_s");
-    cJSON* confirm = cJSON_GetObjectItem(j, "confirm_s");
-    cJSON* proof = cJSON_GetObjectItem(j, "test_proof");
-    const bool age_ok = !age || (cJSON_IsNumber(age) && age->valuedouble == age->valueint &&
-                                 age->valueint >= 0);
-    const bool confirm_ok = !confirm || (cJSON_IsNumber(confirm) &&
-        confirm->valuedouble == confirm->valueint && confirm->valueint >= 0 &&
-        confirm->valueint <= UINT16_MAX);
-    const bool proof_ok = !proof || (cJSON_IsNumber(proof) && proof->valuedouble >= 0 &&
-        proof->valuedouble <= 2147483647.0 && proof->valuedouble == std::floor(proof->valuedouble));
-    if (age_ok && age) out.max_age_s = static_cast<uint32_t>(age->valueint);
-    if (confirm_ok && confirm) out.confirm_s = static_cast<uint16_t>(confirm->valueint);
-    if (proof_ok && proof) out.test_proof = static_cast<uint32_t>(proof->valuedouble);
-    const bool on_ok = parse_tenths_w(j, "on_threshold_w",
-                                     CIRC_SOURCE_ON_TENTHS_W_DEFAULT, out.on_tenths_w);
-    const bool off_ok = parse_tenths_w(j, "off_threshold_w",
-                                      CIRC_SOURCE_OFF_TENTHS_W_DEFAULT, out.off_tenths_w);
-    j.reset();
-    if (!age_ok) return "Maximum age must be a whole number";
-    if (!confirm_ok) return "Confirmation time must be a whole number";
-    if (!proof_ok) return "Test proof must be a whole number";
-    if (!on_ok || !off_ok) return "Power thresholds must use at most one decimal place";
-    if (out.topic.empty()) {
-        out.power_path.clear();
-        out.time_path.clear();
-    }
-    const char* why = nullptr;
-    if (!circulation_source_config_valid(out.name, out.topic, out.power_path, out.time_path,
-                                         out.max_age_s, out.on_tenths_w, out.off_tenths_w,
-                                         out.confirm_s, &why))
-        return why ? why : "invalid circulation source config";
-    return nullptr;
-}
-
-static CirculationSourceTestConfig circulation_test_config(const CirculationRequest& in) {
-    return {in.topic, in.power_path, in.time_path, in.max_age_s,
-            in.on_tenths_w, in.off_tenths_w, in.confirm_s};
-}
-
-static esp_err_t test_circulation(httpd_req_t* req) {
-    if (!config_diagnostics_enabled())
-        return send_err(req, "409 Conflict", "Enable plant diagnostics before testing this source");
-    CirculationRequest in;
-    if (const char* error = parse_circulation_request(req, in)) return send_bad_req(req, error);
-    if (in.topic.empty()) return send_bad_req(req, "MQTT topic is required for a test");
-    const CirculationSourceTestResult result =
-        mqtt_circulation_test(circulation_test_config(in), 12000);
-    if (!result.passed)
-        return send_err(req, "422 Unprocessable Entity",
-                        result.error.empty() ? "No fresh MQTT value received" : result.error.c_str());
-    char response[256];
-    std::snprintf(response, sizeof(response),
-                  "{\"ok\":true,\"test_proof\":%lu,\"power_w\":%.6g,"
-                  "\"state\":\"%s\",\"retained\":%s}",
-                  static_cast<unsigned long>(result.proof), result.power_w,
-                  circulation_power_state_name(result.state), result.retained ? "true" : "false");
-    return http_send_json(req, response);
-}
-
 // POST /set_diagnostics {enabled?:boolean, source?:"x10a"|"modbus"}.
 // First opt-in (enabled:true when diagnostics_generation == 0) draws a non-zero generation;
 // enabled:false pauses collection while keeping collected 24 h X10A/Modbus stores (aging out
@@ -712,12 +610,6 @@ static esp_err_t set_diagnostics(httpd_req_t* req) {
         checkup_set_diagnostics(next_enabled, c.diagnostics_generation);
         if (generation_chg)
             history_checkup_reset();
-        else
-            history_set_diagnostics(next_enabled);
-        if (generation_chg)
-            mqtt_circulation_reconfigure(!c.circulation_topic.empty());
-        else
-            mqtt_circulation_set_diagnostics(!c.circulation_topic.empty());
         diag_printf("diagnostics: %s (generation %lu, source %s)\n",
                     next_enabled ? "enabled" : "disabled",
                     static_cast<unsigned long>(c.diagnostics_generation),
@@ -726,37 +618,6 @@ static esp_err_t set_diagnostics(httpd_req_t* req) {
     }
     if (!config_save(c)) return send_err(req, "500 Internal Server Error", "config write failed");
     diag_printf("diagnostics: display source %s\n", diagnostics_source_name(c.diagnostics_source));
-    return http_send_json(req, "{\"ok\":true,\"saved\":true,\"reboot\":false}");
-}
-
-static esp_err_t set_circulation(httpd_req_t* req) {
-    CirculationRequest in;
-    if (const char* error = parse_circulation_request(req, in)) return send_bad_req(req, error);
-    const CirculationSourceTestConfig tested = circulation_test_config(in);
-    if (!in.topic.empty() && !mqtt_circulation_test_proof_valid(in.test_proof, tested))
-        return send_err(req, "409 Conflict", "Test this MQTT mapping successfully before saving");
-
-    Config c = config();
-    const bool evidence_mapping_changed =
-        c.circulation_topic != in.topic || c.circulation_power_path != in.power_path ||
-        c.circulation_time_path != in.time_path || c.circulation_max_age_s != in.max_age_s ||
-        c.circulation_on_tenths_w != in.on_tenths_w ||
-        c.circulation_off_tenths_w != in.off_tenths_w || c.circulation_confirm_s != in.confirm_s;
-    if (!evidence_mapping_changed && c.circulation_name == in.name) {
-        return http_send_json(req, "{\"ok\":true,\"saved\":false,\"reboot\":false}");
-    }
-    const bool mapping_disabled = in.topic.empty();
-    c.circulation_name          = std::move(in.name);
-    c.circulation_topic         = std::move(in.topic);
-    c.circulation_power_path    = std::move(in.power_path);
-    c.circulation_time_path     = std::move(in.time_path);
-    c.circulation_max_age_s     = in.max_age_s;
-    c.circulation_on_tenths_w   = in.on_tenths_w;
-    c.circulation_off_tenths_w  = in.off_tenths_w;
-    c.circulation_confirm_s     = in.confirm_s;
-    if (!config_save(c)) return send_write_failed(req);
-    if (evidence_mapping_changed) mqtt_circulation_reconfigure(!c.circulation_topic.empty());
-    diag_printf("mqtt: circulation power mapping saved%s\n", mapping_disabled ? " (disabled)" : "");
     return http_send_json(req, "{\"ok\":true,\"saved\":true,\"reboot\":false}");
 }
 
@@ -1483,8 +1344,6 @@ void http_register_config(httpd_handle_t s, HttpSurface surface) {
     // re-detect are trusted-LAN only, so a nearby radio client cannot reconfigure the device.
     http_register_on(s, surface, "/set_wifi", HTTP_POST, set_wifi);
     http_register_on(s, surface, "/set_mqtt", HTTP_POST, set_mqtt);
-    http_register_on(s, surface, "/test_circulation", HTTP_POST, test_circulation);
-    http_register_on(s, surface, "/set_circulation", HTTP_POST, set_circulation);
     http_register_on(s, surface, "/set_gas_comparison", HTTP_POST, set_gas_comparison);
     http_register_on(s, surface, "/set_syslog", HTTP_POST, set_syslog);
     http_register_on(s, surface, "/set_ntp", HTTP_POST, set_ntp);

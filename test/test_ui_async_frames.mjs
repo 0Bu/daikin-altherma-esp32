@@ -296,19 +296,18 @@ console.log("UI config reboot probes: shared status/image leases, serial deadlin
   });
   vm.runInContext(`
     settingsInfoRow = (...args) => JSON.stringify(args);
-    this.views = { circulationSettingsCardHtml, connLinks, renderSettings };
+    this.views = { diagnosticsSettingsCardHtml, connLinks, renderSettings };
   `, h.context);
   const v = h.context.views;
   h.S.status = frame("en", {
     mqtt: { configured: true, connected: true }, wifi: { connected: true, ssid: "test-wifi" },
-    circulation_source: { configured: true, has_value: true, fresh: true, state: "on", power_w: 4.5, age_s: 1 } });
+    gas_comparison: { configured: true, elec_price: 0.32, gas_price: 0.105, currency: "EUR", break_even_az: 2.68 } });
   const config = JSON.stringify(h.S.status);
   for (const unavailable of [null, "values", "status", null]) {
     h.S.transportUnavailable = unavailable;
     const current = unavailable !== "status";
-    const circ = v.circulationSettingsCardHtml();
-    assert.equal(circ.includes("4.5 W"), current);
-    assert.equal(circ.includes("circ.running"), current);
+    const diag = v.diagnosticsSettingsCardHtml();
+    assert.ok(diag.includes("2.68"), "settings card keeps configured draft tariff");
     assert.equal(v.connLinks().some(link => link.cls === "ok"), current);
     if (!current) assert.ok(v.connLinks().every(link => !link.detail && !link.value.includes("signal")),
       "a lost status frame must not invent per-service errors or retain a current radio-strength claim");

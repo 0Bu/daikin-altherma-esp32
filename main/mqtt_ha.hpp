@@ -3,12 +3,10 @@
 // when credentials are present — no silent plaintext fallback), streams one discovery config
 // per value on (re)connect (logic/discovery.hpp), republishes retained heat-pump state when its
 // value set changes, and publishes each fresh ENV III sample on its own retained topic with three
-// discovery entities (temperature, humidity, pressure). Read-only: no command subscriptions —
-// exact inbound subscriptions observe the potable-water circulation witness. No-op if mqtt_uri is
-// empty.
+// discovery entities (temperature, humidity, pressure). Read-only: no command subscriptions.
+// No-op if mqtt_uri is empty.
 #include <cstdint>
 #include <string>
-#include "logic/circulation_source.hpp"
 
 namespace daik {
 
@@ -57,45 +55,6 @@ bool mqtt_transport_network_quiesced();
 // the clean stop, because an install can restart the board before that client reconnects
 // (logic/mqtt_publish_gate.hpp). Resume discards an intent that no stop consumed.
 void mqtt_transport_withdraw_online_on_pause();
-
-// Independent read-only power witness for the potable-water circulation pump.  It shares the
-// configured MQTT client but has its own exact topic, parser, freshness and test proof.
-struct CirculationSourceStatus {
-    bool configured=false, subscribed=false, has_value=false, retained=false, has_source_time=false;
-    bool fresh=false, age_known=false;
-    double power_w=0.0;
-    uint64_t received_ms=0, age_s=0;
-    int64_t received_unix_s=-1, source_unix_s=-1;
-    uint32_t messages=0, errors=0, rejections=0;
-    CirculationPowerState state=CirculationPowerState::Unknown;
-    std::string timestamp_source, freshness_reason, error;
-};
-// Only a Config-taking getter exists: a convenience overload would copy the whole Config on every
-// call and invite that churn back into per-cycle poll/telemetry paths.
-CirculationSourceStatus circulation_source_status(const Config& expected);
-uint32_t                circulation_source_generation();
-
-struct CirculationPumpSample { bool configured=false, known=false, on=false; };
-CirculationPumpSample circulation_pump_sample();
-
-struct CirculationSourceTestConfig {
-    std::string topic, power_path, timestamp_path;
-    uint32_t max_age_s=0;
-    uint16_t on_tenths_w=0, off_tenths_w=0, confirm_s=0;
-};
-struct CirculationSourceTestResult {
-    bool passed=false, retained=false;
-    double power_w=0.0;
-    CirculationPowerState state=CirculationPowerState::Unknown;
-    uint32_t proof=0;
-    std::string error;
-};
-CirculationSourceTestResult mqtt_circulation_test(const CirculationSourceTestConfig& candidate,
-                                                  uint32_t timeout_ms);
-bool mqtt_circulation_test_proof_valid(uint32_t proof,
-                                       const CirculationSourceTestConfig& candidate);
-void                        mqtt_circulation_set_diagnostics(bool configured);
-void                        mqtt_circulation_reconfigure(bool configured);
 
 // Explicit source/consent changes own these retained-topic tombstones independently of X10A.
 // Requests stay pending across broker outages and are

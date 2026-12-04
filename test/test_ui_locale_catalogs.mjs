@@ -63,7 +63,7 @@ const faultCodePackCodes = ["de", ...lazyDomainCodes];
 const annotatedDomainCodes = ["zh", "ja", "nb", "sv", "fi"];
 const englishKeys = Object.keys(catalog.en).sort();
 const englishKeyOrder = Object.keys(catalog.en);
-assert.equal(englishKeys.length, 1065, "the test must track the complete current UI catalog");
+assert.equal(englishKeys.length, 996, "the test must track the complete current UI catalog");
 for (const [code, source] of localeSources) {
   const sections = [`INSPECT_I18N.${code}`, `MODEL_DESCRIPTION_I18N.${code}`]
     .map(marker => source.indexOf(marker)).filter(index => index >= 0);
@@ -167,53 +167,6 @@ for (const code of codes) {
     assert.ok(rendered.includes(sample), `${code}/${key} must preserve its argument`);
     if (code !== "en") {
       assert.notEqual(rendered, catalog.en[key](sample), `${code}/${key} falls back to English`);
-    }
-  }
-  for (const key of [
-    "check.dhw_loss", "check.dhw.maximum", "check.dhw.waiting",
-    "check.dhw.no_window", "check.dhw.locations_missing", "check.dhw.stale",
-    "check.dhw.shape_step", "check.dhw.shape_step_range", "check.dhw.shape_steady",
-    "check.dhw.circ_on", "check.dhw.circ_on_range", "check.dhw.circ_off",
-    "check.dhw.pump_off", "check.dhw.pump_on", "check.dhw.pump_on_range",
-    "check.dhw.circ_label",
-  ]) {
-    const val = dict[key];
-    assert.equal(typeof val, "string", `${code}/${key} must be a string`);
-    assert.ok(val.trim(), `${code}/${key} is empty`);
-    if (code !== "en") assert.notEqual(val, catalog.en[key], `${code}/${key} falls back to English`);
-  }
-  for (const key of [
-    "check.dhw.shape_step", "check.dhw.shape_step_range", "check.dhw.shape_steady",
-    "check.dhw.circ_on", "check.dhw.circ_on_range", "check.dhw.circ_off",
-    "check.dhw.pump_off", "check.dhw.pump_on", "check.dhw.pump_on_range",
-  ]) {
-    const sentences = dict[key].split(/[.!?。！？]+/).filter(s => s.trim());
-    assert.equal(sentences.length, 1,
-      `${code}/${key} must be one sentence so combined readout stays <= 3 sentences (saw ${sentences.length})`);
-  }
-  assert.notEqual(dict["check.dhw.shape_step"], dict["check.dhw.shape_steady"], `${code} step vs steady`);
-  assert.notEqual(dict["check.dhw.shape_step_range"], dict["check.dhw.shape_steady"], `${code} step_range vs steady`);
-  assert.notEqual(dict["check.dhw.circ_on"], dict["check.dhw.circ_off"], `${code} circ_on vs circ_off`);
-  assert.notEqual(dict["check.dhw.circ_on_range"], dict["check.dhw.circ_off"], `${code} circ_on_range vs circ_off`);
-  assert.notEqual(dict["check.dhw.pump_off"], dict["check.dhw.pump_on"], `${code} pump_off vs pump_on`);
-  assert.notEqual(dict["check.dhw.pump_off"], dict["check.dhw.pump_on_range"], `${code} pump_off vs pump_on_range`);
-  for (const [key, args] of [
-    ["check.dhw.range_rate", ["1.1 °C/h", "1.4 °C/h"]],
-    ["check.dhw.shape_mixed", [2, 3]],
-    ["check.dhw.circ_on_part", [2, 3]],
-    ["check.dhw.pump_on_part", [2, 3]],
-    ["check.dhw.summary_phases", [3]],
-    ["check.dhw.summary_circ_on", [dict["check.dhw.circ_label"], 2, 3]],
-    ["check.dhw.summary_circ_off", [dict["check.dhw.circ_label"]]],
-  ]) {
-    assert.equal(typeof dict[key], "function", `${code}/${key} must be a formatter function`);
-    const rendered = dict[key](...args);
-    assert.ok(typeof rendered === "string" && rendered.trim(), `${code}/${key} rendered empty`);
-    if (code !== "en") assert.notEqual(rendered, catalog.en[key](...args), `${code}/${key} falls back to English`);
-    if (["check.dhw.shape_mixed", "check.dhw.circ_on_part", "check.dhw.pump_on_part"].includes(key)) {
-      const sentences = rendered.split(/[.!?。！？]+/).filter(s => s.trim());
-      assert.equal(sentences.length, 1,
-        `${code}/${key} must be one sentence so combined readout stays <= 3 sentences (saw ${sentences.length})`);
     }
   }
   for (const key of ["check.retry_hero_none", "check.retry_hero_seen"]) {
@@ -356,7 +309,7 @@ const faultSchema = tableLiteral(descriptionsSource,
 const descriptionSchema = tableLiteral(descriptionsSource, "const DESCRIPTIONS = [", "\n];");
 const modelSchema = tableLiteral(historySource, "const MODEL_DESCRIPTIONS = {", "\n};");
 assert.equal(descriptionSchema.length, 131, "specialist-copy gate must track every value description");
-assert.deepEqual(Object.keys(modelSchema), ["health_fault", "health_dhw_loss", "health_cycling",
+assert.deepEqual(Object.keys(modelSchema), ["health_fault", "health_cycling",
   "health_defrost", "health_pressure", "health_flow", "health_heater", "health_retries",
   "free_heap", "max_alloc", "capacity", "capacity_iu", "candidates", "candidates_nocap",
   "oueeprom"], "model-description locale order drifted");
@@ -498,9 +451,6 @@ for (const code of codes.slice(2)) {
   assert.equal(modelCopy.health_retries.length, 1,
     `${code} health_retries must not retain a generic normal sentence`);
   const joined = (id) => modelCopy[id].join(" ");
-  assert.match(joined("health_dhw_loss"), /0[,.]8/, `${code} loses the 0.8 K/h project threshold`);
-  assert.doesNotMatch(joined("health_dhw_loss"), /1[,.]85/,
-    `${code} must not revive the removed upper cooling detection limit`);
   assert.doesNotMatch(joined("health_cycling").replace("10", ""), /\d|X10A|Daikin|rps/,
     `${code} cycling model copy must stay in plain language`);
   assert.match(modelCopy.health_cycling[1], /10/, `${code} loses the ten-minute reference for heating`);
@@ -765,6 +715,6 @@ assert.match(status,
   /http_send_gzip\(req,\s*"text\/javascript; charset=utf-8",\s*asset\.start,\s*asset\.end\)/,
   "locale route must serve the checked gzip artifacts");
 assert.match(status, /"\/locale\.js", HTTP_GET, h_locale/);
-assert.match(server, /cfg\.max_uri_handlers = 39/);
+assert.match(server, /cfg\.max_uri_handlers = 37/);
 
 console.log(`UI locales: ${codes.length} catalogs × ${englishKeys.length} keys; lazy assets bounded and routed`);

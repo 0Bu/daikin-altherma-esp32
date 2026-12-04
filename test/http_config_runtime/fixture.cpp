@@ -58,7 +58,6 @@ bool   deny_after_boot_id = false, deny_rejection_allocations = false;
 bool   tracking = false, durable_started = false, network = true, dns_ok = true, tcp_ok = true;
 bool   semaphore_ok = true, mqtt_init_ok = true, mqtt_connected = true, mqtt_error = false;
 bool   mqtt_register_ok = true, mqtt_start_ok = true, mqtt_wait_ok = true, semaphore_given = false;
-bool   proof_ok                 = true;
 size_t largest_block            = 65536;
 daik::Env3ProbeResult env_probe = daik::Env3ProbeResult::Ok;
 daik::Env3Status      env_status;
@@ -140,9 +139,6 @@ void reset() {
     current.mb_port                     = 502;
     current.mb_unit_id                  = 1;
     current.mb_discovery_done           = true;
-    current.circulation_topic           = "fixture/old-circ";
-    current.circulation_power_path      = "apower";
-    current.circulation_time_path       = "timestamp";
     current.diagnostics_enabled         = true;
     current.diagnostics_generation      = 9;
     current.ota_channel                 = daik::OtaChannel::Release;
@@ -173,7 +169,7 @@ void reset() {
     fail_next_array           = false;
     deny_after_boot_id = deny_rejection_allocations = false;
     network = dns_ok = tcp_ok = semaphore_ok = mqtt_init_ok = mqtt_connected = true;
-    mqtt_register_ok = mqtt_start_ok = mqtt_wait_ok = proof_ok = true;
+    mqtt_register_ok = mqtt_start_ok = mqtt_wait_ok = true;
     mqtt_error = semaphore_given = false;
     largest_block                = 65536;
     env_probe                    = daik::Env3ProbeResult::Ok;
@@ -201,9 +197,6 @@ const Route routes[] = {
     {"mqtt", daik::set_mqtt,
      R"({"broker":"mqtts://fixture.invalid","user":"new-user","pass":"new-pass","base":"fixture-new-base"})",
      true},
-    {"circ", daik::set_circulation,
-     R"({"name":"Pump","topic":"fixture/new-circ","power_path":"apower","timestamp_path":"timestamp","test_proof":83})",
-     false},
     {"diagnostics", daik::set_diagnostics, R"({"enabled":false})", false},
     {"hp", daik::set_hp, R"({"rx":9,"tx":10})", false},
     {"homehub", daik::set_hp, R"({"mb_host":"fixture-hh.invalid","mb_port":1502,"mb_unit_id":2})",
@@ -410,7 +403,6 @@ ReservedPins net_eth_reserved_pins() { return {}; }
 bool         net_is_up() { return fixture::network; }
 size_t       heap_largest_internal_block() { return fixture::largest_block; }
 void         diag_printf(const char*, ...) {}
-void         mqtt_circulation_reconfigure(bool) { ++fixture::runtime_changes; }
 void         mqtt_request_modbus_cleanup() { ++fixture::runtime_changes; }
 void         checkup_set_diagnostics(bool, uint32_t g) { fixture::checkup_generation(g); }
 void         checkup_reset() { ++fixture::runtime_changes; }
@@ -440,8 +432,6 @@ uint32_t history_x10a_identity(const char* profile, int32_t rx, int32_t tx, char
 }
 void history_checkup_reset() { ++fixture::runtime_changes; }
 void history_set_diagnostics(bool) { ++fixture::runtime_changes; }
-void history_circulation_reset() { ++fixture::runtime_changes; }
-void mqtt_circulation_set_diagnostics(bool) { ++fixture::runtime_changes; }
 void history_modbus_reset(uint32_t) noexcept { ++fixture::runtime_changes; }
 void hp_poll_reconfigure() { ++fixture::runtime_changes; }
 void mb_reconfigure(bool) noexcept { ++fixture::runtime_changes; }
@@ -454,16 +444,6 @@ Env3Status      env3_status() { return fixture::env_status; }
 Env3ProbeResult env3_probe(int, int) {
     ++fixture::env_probes;
     return fixture::env_probe;
-}
-bool mqtt_circulation_test_proof_valid(uint32_t proof, const CirculationSourceTestConfig&) {
-    return fixture::proof_ok && proof == 83;
-}
-CirculationSourceTestResult mqtt_circulation_test(const CirculationSourceTestConfig&, uint32_t) {
-    CirculationSourceTestResult result;
-    result.passed  = true;
-    result.proof   = 83;
-    result.power_w = 5;
-    return result;
 }
 esp_err_t http_send_json(httpd_req_t* request, const char* body) {
     // The harness records bytes in a string. Exclude that copy from the handler's budget.
@@ -629,15 +609,6 @@ const Field fields[] = {
     {"mqtt", "pass", 's'},
     {"mqtt", "base", 's'},
     {"mqtt", "clear_creds", 'b'},
-    {"circ", "name", 's'},
-    {"circ", "topic", 's'},
-    {"circ", "power_path", 's'},
-    {"circ", "timestamp_path", 's'},
-    {"circ", "max_age_s", 'i'},
-    {"circ", "confirm_s", 'i'},
-    {"circ", "test_proof", 'i'},
-    {"circ", "on_threshold_w", 'n'},
-    {"circ", "off_threshold_w", 'n'},
     {"diagnostics", "enabled", 'b'},
     {"hp", "profile", 's'},
     {"hp", "rx", 'i'},
@@ -703,13 +674,6 @@ void bounds_and_modes() {
         {"wifi", "pass", R"("seven12")"},
         {"mqtt", "base", R"("bad/#")"},
         {"mqtt", "broker", R"("mqtt://fixture.invalid")"},
-        {"circ", "power_path", R"("bad path")"},
-        {"circ", "timestamp_path", R"("")"},
-        {"circ", "max_age_s", "9"},
-        {"circ", "max_age_s", "3601"},
-        {"circ", "confirm_s", "0"},
-        {"circ", "confirm_s", "601"},
-        {"circ", "on_threshold_w", "1"},
         {"hp", "profile", R"("unknown-profile")"},
         {"hp", "rx", "10"},
         {"hp", "rx", "49"},
@@ -741,10 +705,8 @@ void bounds_and_modes() {
         const char* field;
         unsigned    size;
     };
-    for (const auto& bound :
-         {Length{"wifi", "ssid", 33}, Length{"wifi", "pass", 64}, Length{"circ", "name", 49},
-          Length{"circ", "topic", 193}, Length{"circ", "power_path", 129},
-          Length{"homehub", "mb_host", 513}}) {
+    for (const auto& bound : {Length{"wifi", "ssid", 33}, Length{"wifi", "pass", 64},
+                              Length{"homehub", "mb_host", 513}}) {
         const auto& candidate = route(bound.route);
         prepare(candidate);
         const std::string value = "\"" + std::string(bound.size, 'a') + "\"";
@@ -825,10 +787,10 @@ void request_scratch() {
         size_t  capacity;
     };
     const RequestScope scopes[] = {
-        {daik::set_wifi, 512},        {daik::set_mqtt, 512},  {daik::set_circulation, 1280},
-        {daik::set_diagnostics, 128}, {daik::set_hp, 2048},   {daik::set_syslog, 512},
-        {daik::set_ntp, 256},         {daik::set_board, 512}, {daik::set_env3, 256},
-        {daik::set_ota, 128},         {daik::set_lang, 128},  {daik::hp_query_probe, 192},
+        {daik::set_wifi, 512},  {daik::set_mqtt, 512},       {daik::set_diagnostics, 128},
+        {daik::set_hp, 2048},   {daik::set_syslog, 512},     {daik::set_ntp, 256},
+        {daik::set_board, 512}, {daik::set_env3, 256},       {daik::set_ota, 128},
+        {daik::set_lang, 128},  {daik::hp_query_probe, 192},
     };
     for (const auto& scope : scopes) {
         reset();
@@ -880,7 +842,7 @@ void ingress() {
     }
 }
 void missing_and_disabled() {
-    for (const char* name : {"mqtt", "circ", "syslog", "ntp", "hp", "board", "env3"}) {
+    for (const char* name : {"mqtt", "syslog", "ntp", "hp", "board", "env3"}) {
         const auto& candidate = route(name);
         prepare(candidate);
         const auto response = invoke(candidate.handler, "{}");
@@ -889,8 +851,6 @@ void missing_and_disabled() {
             check(current.mqtt_uri.empty() && current.mqtt_user == "old-user" &&
                       current.mqtt_base == "fixture-old-base",
                   "missing MQTT broker disables while credentials/base remain");
-        if (std::strcmp(name, "circ") == 0)
-            check(current.circulation_topic.empty(), "missing circulation topic disables mapping");
         if (std::strcmp(name, "syslog") == 0)
             check(current.syslog_host.empty() && current.syslog_port == 514,
                   "missing syslog host disables with default port");
@@ -920,13 +880,6 @@ void special_chars() {
     check(response.status == "200 OK" && current.wifi_ssid == " \"é\\網 " &&
               current.wifi_pass == "ääää",
           "SSID/password quote/backslash/space/Unicode bytes changed");
-    prepare(route("circ"));
-    const auto source = invoke(
-        daik::set_circulation,
-        R"({"name":"Pump \"A\" \\ é","topic":"fixture/a\"b\\c","power_path":"switch.apower","timestamp_path":"ts","test_proof":83})");
-    check(source.status == "200 OK" && current.circulation_name == "Pump \"A\" \\ é" &&
-              current.circulation_topic == "fixture/a\"b\\c",
-          "escaped source identity changed or broke JSON response");
     for (const auto& candidate : routes) {
         prepare(candidate);
         const auto with_extra =
@@ -992,10 +945,6 @@ void preflight_failures() {
     prepare(env);
     env_probe = daik::Env3ProbeResult::Qmp6988Unavailable;
     rejection(env, env.valid, "422 Unprocessable Entity");
-    const auto& circ = route("circ");
-    prepare(circ);
-    proof_ok = false;
-    rejection(circ, circ.valid, "409 Conflict");
 }
 void hp_revisions() {
     const auto& candidate = route("hp");

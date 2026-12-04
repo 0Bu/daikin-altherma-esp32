@@ -58,15 +58,6 @@ assert.match(firmwareHistory,
   "HomeHub rings must use the same boot-aligned raster when enabled later");
 assert.match(firmwareHistory, /void history_record\([^)]*\) \{\s*if \(!s_mtx\) return;\s*if \(!v\) n = 0;/m,
   "an empty X10A sweep must still advance board histories and the shared gap raster");
-assert.match(firmwareHistory,
-  /void history_record_circulation\(\)[\s\S]*advance_raster_locked\(now_us, bucket\);[\s\S]*fold_circulation_locked\(circulation\);/,
-  "the MQTT witness must own a lightweight recorder that advances the common raster without X10A");
-const circulationFramesAt = mqtt.indexOf("service_circulation_frames(cycle_config);");
-const circulationHistoryAt = mqtt.indexOf("history_record_circulation();", circulationFramesAt);
-const ordinaryPublishAt = mqtt.indexOf("if (gate.publish_cycle)", circulationHistoryAt);
-assert.ok(circulationFramesAt >= 0 && circulationHistoryAt > circulationFramesAt &&
-  ordinaryPublishAt > circulationHistoryAt,
-"circulation history must tick on the independent subscriber path before X10A state publication");
 
 const S = {
   status: { history: {
@@ -86,7 +77,6 @@ const S = {
       { id: "valve_heat", label: "2way valve(On:Heat_Off:Cool)" },
       { id: "water_flow_switch", label: "Water flow switch" },
       { id: "smart_grid_mode", label: "Smart Grid operation mode" },
-      { id: "circulation_state", label: "DHW circulation pump" },
     ],
     modbus_rows: [
       { id: "dhw_tank", label: "Domestic Hot Water temperature" },
@@ -111,7 +101,7 @@ let historyFetchError = false;
 function historyReply(url, body) {
   const q = new URL(url, "http://device").searchParams;
   const id = q.get("row");
-  return Response.json({ id, source: q.get("source") || (id === "circulation_state" ? "mqtt" : "x10a"),
+  return Response.json({ id, source: q.get("source") || "x10a",
     epoch: S.status?.history?.epoch, boot_id: S.status?.boot_id, ...body });
 }
 const labels = {
@@ -1196,29 +1186,6 @@ delete S.otaCached;
 }
 delete S._modbus;
 
-// The external circulation witness is a three-outcome history: confirmed running, confirmed
-// stopped, or unavailable evidence. The configured name lives in the Settings row; the chart legend
-// names its transport and must keep absent MQTT evidence visible instead of colouring it stopped.
-S.hist.set("circulation_state", { at: 1, gen: 1, dt: 300, unit: "", t0: 1768720000, b0: 200,
-  held: [], v: [null, 0, 0, 10, 10, null] });
-const circulationView = h.historyView("circulation_state");
-const circulationHtml = h.histHtml("circulation_state", "", "Warmwasser-Zirkulationspumpe");
-assert.equal(circulationView.series[0].name, "MQTT");
-assert.match(circulationHtml, /class="vhist-source"><i><\/i>MQTT<\/span>/);
-assert.match(circulationHtml, /vhist-state-on state-off/);
-assert.match(circulationHtml, /vhist-state-on circulation-on/);
-assert.match(circulationHtml, /vhist-state-gap/);
-for (const label of ["Läuft", "Steht", "Nicht verfügbar"])
-  assert.match(circulationHtml, new RegExp(`>${label}<`), `${label} must be an explicit timeline state`);
-assert.doesNotMatch(circulationHtml, /nicht verfügbar|Lücke|vhist-gap|vhist-idle/,
-  "lower time axis omits unavailable-interval counters");
-assert.equal(h.scrubText(circulationView, 0), "",
-  "an absent pump sample omits unavailable text from tooltip");
-assert.equal(h.histReadout(circulationView, 0), "",
-  "an absent pump sample leaves the tooltip bubble empty");
-assert.match(h.scrubText(circulationView, 1), /^\d{2}:\d{2}–\d{2}:\d{2} · Steht$/);
-assert.match(h.scrubText(circulationView, 3), /^\d{2}:\d{2}–\d{2}:\d{2} · Läuft$/);
-
 // BSH is also categorical. Only the X10A track renders while X10A is available; Modbus is fallback-only.
 S.hist.set("bsh_state", { at: 1, gen: 1, dt: 300, unit: "", t0: 1768720000, b0: 200,
   held: [], v: [0, 10, 0, 10] });
@@ -1432,13 +1399,10 @@ assert.doesNotMatch(valve2Html, /Kühlstellung|Heizstellung|>Kühlen<|>Heizen</)
 assert.match(h.scrubText(valve2View, 0), /^\d{2}:\d{2}–\d{2}:\d{2} · Aus$/);
 assert.match(h.scrubText(valve2View, 2), /^\d{2}:\d{2}–\d{2}:\d{2} · An$/);
 
-// Every categorical timeline uses the same live-cap contract, including derived BUH and the MQTT
-// circulation witness. Structural concepts are mandatory; no label matching or cross-source
+// Every categorical timeline uses the same live-cap contract, including derived BUH.
+// Structural concepts are mandatory; no label matching or cross-source
 // borrowing may turn an unavailable current state into a plausible one.
 S.status.hp = { connected: true };
-S.status.circulation_source = {
-  configured: true, has_value: true, fresh: true, state: "on",
-};
 S._values = [
   { concept: "defrost_state", binary: true, value: 1 },
   { concept: "quiet_state", binary: true, value: 1 },
@@ -1470,7 +1434,6 @@ const liveStateCases = [
   ["disinfection_state", "modbus", 10],
   ["buh_state", "x10a", 20],
   ["valve_dhw", "x10a", 10],
-  ["circulation_state", "x10a", 10],
   ["valve_heat", "x10a", 10],
   ["water_flow_switch", "x10a", 10],
 ];
@@ -1490,7 +1453,6 @@ assert.match(h.histHtml("bsh_state", "", "Heizstab"),
 delete S._values;
 delete S._modbus;
 delete S.status.hp;
-delete S.status.circulation_source;
 
 // Bucket alignment, not array index: Modbus starts one raster later and must leave the first slot
 // empty rather than sliding its first sample under the older X10A point.
@@ -1689,8 +1651,8 @@ for (const enabled of [false, true]) {
 }
 assert.equal(S.hist.has(homehubKey), false, "disabled → A must retire the old A cache");
 
-// Row ids stay stable when the X10A instrument or circulation witness changes. Identity comes from
-// their actual status/configuration, never from a different label invented by the browser.
+// Row ids stay stable when the X10A instrument changes. Identity comes from
+// its actual status/configuration, never from a different label invented by the browser.
 S.hist.set("dhw_tank", x10a);
 S.status.hp.rx = 44;
 h.syncHistSources();
@@ -1699,13 +1661,6 @@ S.hist.set("dhw_tank", x10a);
 S.status.profile.id = "fixture-b";
 h.syncHistSources();
 assert.equal(S.hist.has("dhw_tank"), false, "a new X10A profile must retire the old ring");
-S.status.circulation_source = { configured: true, topic: "fixture/pump-a", power_path: "power" };
-h.syncHistSources();
-S.hist.set("circulation_state", x10a);
-S.status.circulation_source.topic = "fixture/pump-b";
-h.syncHistSources();
-assert.equal(S.hist.has("circulation_state"), false,
-  "changing a circulation witness must retire history even though its row id is unchanged");
 S.hist.set("free_heap", x10a);
 S.histPin.set("free_heap", { i: 0, gen: 1 });
 S.status.uptime_s = 2;

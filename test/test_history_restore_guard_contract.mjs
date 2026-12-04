@@ -177,8 +177,7 @@ assert.match(bookFn, /P\(\)\.mb_ring\) r\.append_gaps\(gaps\[1\]\)/);
 assert.match(bookFn, /P\(\)\.env3_ring\) r\.append_gaps\(gaps\[2\]\)/);
 assert.match(history, /#include "logic\/state_dwell\.hpp"/);
 const dwellBlind = Number(raw("main/logic/state_dwell.hpp").match(/DWELL_REBOOT_BLIND_S\s*=\s*(\d+);/)[1]);
-const dhwBlind = Number(raw("main/logic/checkup.hpp").match(/DHW_LOSS_REBOOT_BLIND_S\s*=\s*(\d+);/)[1]);
-assert.equal(dwellBlind, dhwBlind, "one restart allowance across the state ages, the DHW handoff and this");
+assert.equal(dwellBlind, 5, "the state-dwell restart blind allowance stays 5s");
 
 // The counter and the ENV III flag are inside the seal.
 const crcBody = body(history, "inline uint32_t history_persist_crc()");
@@ -288,11 +287,7 @@ assert.match(cStart, /slot\.source_confirmed = false;/);
 assert.match(cStart, /slot\.source_fp = 0;/);
 assert.match(cStart, /persist_wipe\(slot\);/);
 assert.match(cStart, /checkup_restore_route\(integrity\)/);
-assert.doesNotMatch(cStart, /carried_span_us = slot\.P\(\)\.span_us|dhw_loss_adopt\(/);
-assert.ok(cStart.indexOf("slot.P().dhw_handoff.magic = 0;") < cStart.indexOf("persist_wipe(slot);"));
-assert.match(checkup, /constexpr logic::DhwLossBucket\s+kEmptyDhwLossBucket\{\};/);
-assert.match(checkup, /constexpr logic::DhwLossState\s+kFreshDhwLossState\{\};/);
-assert.match(cStart, /slot\.boot_handoff\.pending = kEmptyDhwLossBucket;/);
+assert.doesNotMatch(cStart, /carried_span_us = slot\.P\(\)\.span_us/);
 const explicitReset = body(checkup, "void checkup_reset()");
 assert.match(explicitReset, /s_x10a\.source_confirmed = false;/);
 assert.match(explicitReset, /s_x10a\.source_fp = 0;/);
@@ -330,25 +325,6 @@ assert.match(detect, /s_x10a\.model_fp = fp;/,
   "the core identity derived from the shared view must become the active model fingerprint");
 assert.match(detect, /s_stop_inputs = stop_inputs;/,
   "the source-bound plan derived from the shared view must become the active stop-input plan");
-assert.match(detect, /if \(s_x10a\.source_confirmed && s_x10a\.boot_handoff_valid/);
-assert.match(detect, /s_x10a\.boot_handoff\.source_fp == source_fp/);
-assert.match(detect, /s_x10a\.boot_handoff\.dhw_source_fp == s_x10a\.dhw_source_fp/,
-  "an intentional restart cannot revive a candidate from a replaced circulation witness");
-assert.match(detect, /!s_x10a\.reset_requested\.load\(\) &&\s*!s_x10a\.dhw_reset_requested\.load\(\)/);
-assert.match(detect, /s_x10a\.boot_handoff_valid = false;/);
-assert.match(body(checkup, "void checkup_reboot_save()"), /h\.payload\.pending = kEmptyDhwLossBucket;/);
-assert.match(body(checkup, "void checkup_reboot_save()"), /h\.payload\.dhw_source_fp = slot->dhw_source_fp;/);
-const circulationIdentity = body(checkup, "uint32_t circulation_identity()");
-assert.match(circulationIdentity, /with_config\(/);
-for (const field of ["mqtt_uri", "circulation_topic", "circulation_power_path", "circulation_time_path",
-  "circulation_max_age_s", "circulation_on_tenths_w", "circulation_off_tenths_w", "circulation_confirm_s"])
-  assert.ok(circulationIdentity.includes("c." + field), "DHW witness identity must include " + field);
-assert.doesNotMatch(circulationIdentity, /config\(\)|circulation_name/,
-  "the identity must not copy Config or change when a display name changes");
-const dhwReset = body(checkup, "bool apply_dhw_reset_locked(");
-assert.match(dhwReset, /slot\.P\(\)\.dhw\.head = slot\.P\(\)\.ring\.head;/);
-assert.match(dhwReset, /slot\.P\(\)\.dhw\.count = slot\.P\(\)\.ring\.count;/,
-  "DHW-only reset keeps the shared hourly geometry and unrelated persistence writable");
 const cFlash = body(checkup, "CheckupFlashRestoreResult checkup_flash_restore(");
 assert.match(explicitReset, /s_x10a\.persist_verdict = logic::CheckupRestore::ModelChanged;/);
 assert.match(cFlash, /if \(logic::checkup_flash_restore_retired\(slot\.persist_verdict\)\) return CheckupFlashRestoreResult::Ignored;/);
@@ -360,11 +336,11 @@ assert.match(cFlash, /logic::checkup_journal_choose\(/);
 assert.doesNotMatch(checkup, /s_restore_live/,
   "this boot's completed hours compete in place, never through a static copy");
 assert.match(cFlash,
-  /if \(logic::checkup_journal_rebuild\( ?P\(\)\.ring, P\(\)\.dhw, slot\.slot_times, live, records, count, earliest_bucket, latest_bucket, now_unix_s, now_us, slot\.source_confirmed, slot\.model_fp, slot\.source_fp, s_diagnostics_generation, reset_requested, slot\.dhw_source_fp, slot\.dhw_reset_requested\.load\(\), P\(\)\.energy, slot\.pel_source_fp, energy_reset_pending, energy_retired\)\) slot\.dhw_scope_us = now_us;/,
-  "a mismatched circulation mapping must retire DHW alone, while admitting dated checks");
+  /logic::checkup_journal_rebuild\( ?P\(\)\.ring, slot\.slot_times, live, records, count, earliest_bucket, latest_bucket, now_unix_s, now_us, slot\.source_confirmed, slot\.model_fp, slot\.source_fp, s_diagnostics_generation, reset_requested, P\(\)\.energy, slot\.pel_source_fp, energy_reset_pending, energy_retired\)/,
+  "checkup rebuild keeps dated checks and energy restoration separated cleanly");
 assert.match(cFlash,
   /if \(energy_retired \|\| earliest_energy_stored_end == INT64_MAX\) \{ if \(energy_retired\) slot\.energy_scope_us = now_us;/,
-  "a mismatched electrical identity must retire energy alone while admitting dated checkup and DHW checks");
+  "a mismatched electrical identity must retire energy alone while admitting dated checkup hours");
 assert.doesNotMatch(cFlash, /\.reset\(\);/, "the rebuild must not clear the live hours it keeps");
 const noMaterialized = cFlash.indexOf("if (!materialized)");
 assert.ok(noMaterialized >= 0 && noMaterialized < cFlash.indexOf("logic::checkup_journal_rebuild("),
@@ -381,20 +357,17 @@ assert.ok(Number.isInteger(payloadSize) && payloadSize <= 192,
 assert.match(persistCheckup,
   /static_assert\(sizeof\(CheckupJournalPayload\) <= HISTORY_JOURNAL_PAYLOAD_BYTES,/,
   "CheckupJournalPayload must statically remain within one 192-byte history journal slot");
-const persistRebuild = body(code("main/logic/checkup_persist.hpp"), "inline bool checkup_journal_rebuild(");
+const persistRebuild = body(code("main/logic/checkup_persist.hpp"), "inline void checkup_journal_rebuild(");
 assert.match(persistRebuild, /checkup_restore_expiry_us/);
-assert.match(persistRebuild,
-  /const bool keep_dhw = !dhw_reset_requested && checkup_journal_dhw_identity_matches\( ?c\.stored->payload, dhw_source_fp\);/,
-  "a stored hour keeps DHW evidence only under the current circulation identity");
 assert.match(persistRebuild,
   /const bool keep_energy = !energy_reset_requested && checkup_journal_pel_identity_matches\( ?c\.stored->payload, pel_source_fp\);/,
   "a stored hour keeps energy evidence only under the current electrical-source identity");
 assert.match(persistRebuild,
-  /ring\.buf\[p\] = c\.stored->payload\.checkup; dhw\.buf\[p\] = keep_dhw \? c\.stored->payload\.dhw : DhwLossBucket\{\}; energy\.buf\[p\] = keep_energy \? c\.stored->payload\.energy : EnergyBucket\{\}; dhw_retired = dhw_retired \|\| !keep_dhw; energy_retired = energy_retired \|\| !keep_energy;/,
-  "a pel_source_fp mismatch must retire only energy while retaining ring and dhw checkup hours");
+  /ring\.buf\[p\] = c\.stored->payload\.checkup; energy\.buf\[p\] = keep_energy \? c\.stored->payload\.energy : EnergyBucket\{\}; energy_retired = energy_retired \|\| !keep_energy;/,
+  "a pel_source_fp mismatch must retire only energy while retaining ring checkup hours");
 assert.match(persistRebuild,
-  /std::rotate\(ring\.buf, ring\.buf \+ start, ring\.buf \+ kSlots\); std::rotate\(dhw\.buf, dhw\.buf \+ start, dhw\.buf \+ kSlots\); std::rotate\(energy\.buf, energy\.buf \+ start, energy\.buf \+ kSlots\); std::rotate\(expiry_us, expiry_us \+ start, expiry_us \+ kSlots\); std::rotate\(restored_end_unix_s, restored_end_unix_s \+ start, restored_end_unix_s \+ kSlots\); ring\.count = dhw\.count = energy\.count = static_cast<uint8_t>\(n\); ring\.head = dhw\.head = energy\.head = static_cast<uint8_t>\(n % kSlots\);/,
-  "a ring that is not full keeps its oldest hour in slot 0, which all three aggregates read first");
+  /std::rotate\(ring\.buf, ring\.buf \+ start, ring\.buf \+ kSlots\); std::rotate\(energy\.buf, energy\.buf \+ start, energy\.buf \+ kSlots\); std::rotate\(expiry_us, expiry_us \+ start, expiry_us \+ kSlots\); std::rotate\(restored_end_unix_s, restored_end_unix_s \+ start, restored_end_unix_s \+ kSlots\); ring\.count = energy\.count = static_cast<uint8_t>\(n\); ring\.head = energy\.head = static_cast<uint8_t>\(n % kSlots\);/,
+  "a ring that is not full keeps its oldest hour in slot 0, which both aggregates read first");
 assert.match(persistRebuild,
   /const size_t p = \(start \+ j\) % kSlots; restored_end_unix_s\[p\] = 0;/,
   "unrestored slots start without a stored wall time");
@@ -435,16 +408,6 @@ assert.match(cReport, /source_fresh \? slot\.fault_now : FaultClass::Unknown/,
 assert.match(cReport, /logic::checkup_apply_freshness\(report, source_fresh, source_age_s, span_s\);/,
   "the pure freshness policy receives read-time source age and actual lifecycle span");
 assert.match(cReport,
-  /copy_dhw_trace_locked\(slot, dhw_trace, now_us, source_fresh\);.*const bool dhw_reset_pending = slot\.dhw_reset_requested\.load\(\);/,
-  "the report observes a reset that latched during the optional clock read");
-assert.equal([...cReport.matchAll(/slot\.dhw_reset_requested\.load\(\)/g)].length, 1,
-  "one reset decision keeps the DHW report internally consistent");
-assert.match(cReport, /dhw\.full_span = !dhw_reset_pending && logic::dhw_loss_scope_full\(/,
-  "a pending reset clears elapsed time from the previous DHW scope");
-assert.match(cReport,
-  /if \(source_fresh && !dhw_reset_pending\) \{[^}]*report\.dhw_candidate_s = p\.candidate_observed_s;[^}]*report\.dhw_settle_remaining_s = p\.settle_remaining_s;/,
-  "DHW progress requires a fresh source and the same admitted scope as the chart");
-assert.match(cReport,
   /logic::checkup_apply_freshness\(report, source_fresh, source_age_s, span_s\); return report; \}$/,
   "no later report population may reintroduce current state after the freshness gate");
 assert.match(body(checkup, "void expire_restored_locked(CheckupSlot& slot) {"),
@@ -467,7 +430,7 @@ assert.equal(count(task, /checkup_record_poll_gap\(generation\);/g), 3,
 assert.equal(count(task, /checkup_record_poll_gap\(generation, true\);/g), 1,
   "the unidentified-profile path still explicitly withdraws profile capability");
 
-// The blind-time and DHW-scope rules in logic/checkup.hpp are host-tested; these pin the facts the
+// The blind-time rules in logic/checkup.hpp are host-tested; these pin the facts the
 // target glue feeds them. An empty sweep (a held or failed cycle) is the one blind sample: neither
 // a constant nor a later overwrite may replace it.
 assert.match(cRecord, /s\.x10a_blind = !n;/,
@@ -476,19 +439,8 @@ assert.match(body(checkup, "void checkup_record_modbus("), /s\.x10a_blind = !n;/
   "the Modbus sample's blindness must come from the empty-sweep condition");
 assert.equal(count(checkup, /\.x10a_blind =/g), 2,
   "no other assignment may override the empty-sweep blindness of either source sample");
-// Every restart of DHW evidence without the shared lifecycle stamps its scope start, so a DHW
-// window cannot claim full-day coverage across that restart.
-assert.match(dhwReset, /slot\.dhw_scope_us = esp_timer_get_time\(\);/,
-  "the DHW-only reset must stamp the DHW scope start");
-assert.match(cFlash, /energy_reset_pending, energy_retired\)\) slot\.dhw_scope_us = now_us;/,
-  "a restore that refuses DHW identity must stamp the DHW scope at the restore instant");
-assert.match(persistRebuild, /dhw_retired = dhw_retired \|\| !keep_dhw;/);
-assert.match(persistRebuild, /if \(dhw_reset_requested \|\| !dhw_source_fp\) \{ dhw\.buf\[p\] = DhwLossBucket\{\}; dhw_retired = true; \}/,
-  "a kept live hour loses only its DHW bucket when the circulation identity is gone");
 assert.match(cFlash, /const int64_t now_us = esp_timer_get_time\(\);/,
   "the restore instant must be the current monotonic time");
-assert.equal(count(checkup, /slot\.dhw_scope_us = /g), 3,
-  "the DHW scope changes only at the shared wipe, the DHW-only reset and the refused restore");
 
 // The consent generation the journal admission compares: the first opt-in from the default 0 takes
 // the platform random draw, so a counter restarted after a lost config cannot re-admit old records.
@@ -554,28 +506,20 @@ assert.match(cFlash, /live\.newest_label = newest_label; live\.newest_end_unix_s
 assert.match(body(code("main/logic/checkup_persist.hpp"), "inline constexpr int64_t checkup_journal_live_end("),
   /return checkup_journal_end_in_bucket\( live\.newest_end_unix_s - static_cast<int64_t>\(live\.count - 1 - k\) \* CHECKUP_DT_S, checkup_journal_live_label\(live, k\)\);/,
   "a live hour's end stays inside the bucket its latched label names");
-// A DHW-only restart empties the hours before it: an append made later never presents them as
-// the current circulation source's evidence.
-assert.match(dhwReset, /slot\.dhw_restart_armed = true; slot\.dhw_restart_bucket = logic::checkup_bucket\(slot\.dhw_scope_us\);/,
-  "the DHW-only reset records its monotonic hour");
-assert.match(flashNext,
-  /if \(logic::checkup_journal_dhw_withheld\(slot\.dhw_restart_armed, slot\.dhw_restart_bucket, current, age\)\) \{ payload\.dhw_source_fp = 0; payload\.dhw = kEmptyDhwLossBucket; \}/,
-  "pre-restart hours carry no DHW identity");
 const energyReset = body(checkup, "bool apply_energy_reset_locked(");
 assert.match(energyReset, /slot\.P\(\)\.energy\.head = slot\.P\(\)\.ring\.head; slot\.P\(\)\.energy\.count = slot\.P\(\)\.ring\.count;/,
-  "energy-only reset keeps the shared hourly geometry so checkup and DHW persistence stay writable");
+  "energy-only reset keeps the shared hourly geometry so checkup persistence stays writable");
 assert.match(energyReset, /slot\.energy_restart_armed = true; slot\.energy_restart_bucket = logic::checkup_bucket\(slot\.energy_scope_us\);/,
   "the energy-only reset records its monotonic hour");
 assert.match(flashNext,
   /if \(logic::checkup_journal_energy_withheld\(slot\.energy_restart_armed, slot\.energy_restart_bucket, current, age\)\) \{ payload\.pel_source_fp = 0; payload\.energy = kEmptyEnergyBucket; \}/,
-  "pre-restart hours withhold old electrical identity while retaining ring and dhw buckets");
+  "pre-restart hours withhold old electrical identity while retaining ring buckets");
 assert.match(body(checkup, "bool sealed_flash_next_locked("),
   /logic::checkup_journal_energy_withheld\( slot\.energy_restart_armed, slot\.energy_restart_bucket, slot\.state\.bucket \+ 1, 0\)\) \{ payload\.pel_source_fp = 0; payload\.energy = kEmptyEnergyBucket; \}/,
   "sealed open hour withholds old electrical identity after an energy-only reset");
 assert.match(persistRebuild,
   /if \(energy_reset_requested \|\| !pel_source_fp\) \{ energy\.buf\[p\] = EnergyBucket\{\}; energy_retired = true; \}/,
   "a kept live hour loses only its energy bucket when the electrical identity is gone");
-assert.match(body(checkup, "void persist_wipe("), /slot\.dhw_restart_armed = false;/);
 const appendAt2 = body(history, "esp_err_t flash_append_record_at(");
 assert.match(appendAt2,
   /s_flash_last_bucket\[src\] = r\.header\.bucket;[^}]*if \(src == static_cast<size_t>\(logic::HistoryJournalSource::Checkup\)\) checkup_flash_appended\(r\.header\.bucket\);/,
@@ -605,8 +549,9 @@ assert.ok(startup.indexOf("daik::history_start();") >= 0 &&
   startup.indexOf("daik::history_start();") < startup.indexOf("daik::checkup_start("),
   "the checkup shutdown handler must register after history's drain so it runs first");
 const rebootSave = body(checkup, "void checkup_reboot_save()");
-assert.ok(rebootSave.indexOf("apply_dhw_reset_locked(s_x10a);") < rebootSave.indexOf("seal_open_hour_locked(*slot);") &&
-          rebootSave.indexOf("apply_dhw_reset_locked(s_modbus);") < rebootSave.indexOf("seal_open_hour_locked(*slot);"),
+assert.ok(rebootSave.indexOf("apply_reset_locked(*s);") >= 0 &&
+          rebootSave.indexOf("apply_energy_reset_locked(*s);") >= 0 &&
+          rebootSave.indexOf("apply_energy_reset_locked(*s);") < rebootSave.indexOf("seal_open_hour_locked(*slot);"),
   "queued resets retire the open hour before it can be sealed");
 const sealOpen = body(checkup, "void seal_open_hour_locked(");
 assert.match(sealOpen, /time_now\(unix_s, ms\);/);
@@ -622,7 +567,7 @@ assert.ok(flashNext.indexOf("checkup_journal_next_target") <
   flashNext.lastIndexOf("sealed_flash_next_locked"), "every live target is appended first");
 const sealedNext = body(checkup, "bool sealed_flash_next_locked(");
 assert.match(sealedNext, /logic::checkup_seal_emits\(slot\.seal_bucket, after_bucket\)/);
-assert.match(sealedNext, /payload\.checkup = slot\.P\(\)\.ring\.pending; payload\.dhw = slot\.P\(\)\.dhw\.pending;/);
+assert.match(sealedNext, /payload\.checkup = slot\.P\(\)\.ring\.pending;/);
 assert.match(body(checkup, "void persist_wipe("), /slot\.seal_bucket = slot\.seal_end_unix_s = INT64_MIN;/,
   "a wipe leaves no sealed hour to journal");
 

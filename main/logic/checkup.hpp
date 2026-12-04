@@ -6,9 +6,9 @@
 // once a month: *did the observed data contain anything worth following up?* That answer is a small
 // number of COUNTED EVENTS and WINDOW MINIMA — how often the compressor started, how much of its
 // runtime went into defrosting, how low the water pressure got — none of which any single reading
-// can express. It is deliberately NOT a certificate that the whole plant is healthy: X10A plus an
-// independent circulation-pump power witness still cannot prove
-// refrigerant charge, sensor calibration, hydraulic cleanliness, air path or seasonal efficiency.
+// can express. It is deliberately NOT a certificate that the whole plant is healthy: X10A alone
+// still cannot prove refrigerant charge, sensor calibration, hydraulic cleanliness, air path or
+// seasonal efficiency.
 //
 // Issue legacy-208 asked for it. This header is the half that can be decided; main/checkup.cpp is
 // the storage, and main/www/js/dashboard.js is the card. What legacy-208 asked for and this
@@ -57,10 +57,6 @@
 //     (page, offset, converter) identities: conv 311 also names unrelated quantities elsewhere.
 //
 // ── WHAT IS NOT BUILT, AND WHY ──────────────────────────────────────────────────────────────────
-//   * 3-WAY VALVE LEAKAGE from the DHW tank's cooling rate. The rate is now observed, but never
-//     relabelled as a valve verdict: measured external circulation power can explain correlation or
-//     establish that high loss persisted with that pump off; it still cannot distinguish gravity
-//     circulation/check valve, a draw, insulation or a leaking diverter by itself.
 //   * AN ABSOLUTE MINIMUM-FLOW THRESHOLD. The manufacturer's minimum is per model (the catalog
 //   spans
 //     3 kW to 18 kW), and one number laid across 44 profiles would never fire on the large units
@@ -75,7 +71,6 @@
 #include <cstdint>
 #include <cstdlib>
 
-#include "dhw_loss_trace.hpp" // optional exact completed-window detail, independent of persisted buckets
 #include "fault_state.hpp"   // FaultClass — the fault check composes conv 203's own class table
 #include "modbus_profile.hpp" // ModbusProfile — structural capability selection for HomeHub/Altherma 4
 #include "ou_stale.hpp"      // ou_is_rps_witness — the compressor witness, called not restated
@@ -124,16 +119,15 @@ inline constexpr CheckupLocator CHECKUP_LOC_PUMP     = {0x60, 12, 301};  // "Wat
 inline constexpr CheckupLocator CHECKUP_LOC_PRESSURE = {0x62, 11, 105};  // "Water pressure" (bar)
 inline constexpr CheckupLocator CHECKUP_LOC_FLOW     = {0x62,  9, 105};  // "Flow sensor (l/min)"
 inline constexpr CheckupLocator CHECKUP_LOC_VALVE    = {0x60, 12, 306};  // 1=DHW, 0=space
-inline constexpr CheckupLocator CHECKUP_LOC_R5T      = {0x61, 10, 105};  // DHW tank sensor, 0.1 °C
 inline constexpr CheckupLocator CHECKUP_LOC_IU_MODE  = {0x60,  2, 315};  // Heating/Cooling/DHW
 inline constexpr CheckupLocator CHECKUP_LOC_OUTDOOR  = {0x20,  0, 105};  // R1T outdoor air, 0.1 °C
 
 // Fixed inputs consumed by checkup, including optional outdoor context (which has no capability
 // flag). RPS witnesses, fault classes and retry counters use their shared predicates separately.
 inline constexpr CheckupLocator CHECKUP_INPUT_LOCATORS[] = {
-    CHECKUP_LOC_BSH,     CHECKUP_LOC_PUMP,    CHECKUP_LOC_PRESSURE, CHECKUP_LOC_FLOW,
-    CHECKUP_LOC_VALVE,   CHECKUP_LOC_IU_MODE, CHECKUP_LOC_R5T,      CHECKUP_LOC_OUTDOOR,
-    CHECKUP_LOC_DEFROST, CHECKUP_LOC_BUH1,    CHECKUP_LOC_BUH2,
+    CHECKUP_LOC_BSH,   CHECKUP_LOC_PUMP,    CHECKUP_LOC_PRESSURE, CHECKUP_LOC_FLOW,
+    CHECKUP_LOC_VALVE, CHECKUP_LOC_IU_MODE, CHECKUP_LOC_OUTDOOR,  CHECKUP_LOC_DEFROST,
+    CHECKUP_LOC_BUH1,  CHECKUP_LOC_BUH2,
 };
 
 // Does this row carry the value a locator addresses? Three exact comparisons; no matching, no
@@ -502,15 +496,12 @@ struct CheckupSample {
     bool pump_known    = false, pump_on      = false;
     bool valve_known   = false, valve_dhw    = false;
     CheckupOperatingMode operating_mode = CheckupOperatingMode::Unknown;
-    bool circulation_configured = false;
-    bool circulation_known = false, circulation_on = false;
     // Caller context retained for sampling compatibility. Cycling applies the same bounded
     // missing-witness rule to entirely blind and partially unreadable sweeps.
     bool x10a_blind = false;
 
     bool bar_ok  = false;  int bar_tenths  = 0;
     bool flow_ok = false;  int flow_tenths = 0;
-    bool r5t_ok  = false;  int r5t_tenths  = 0;
     OutdoorEvidence outdoor; // fresh X10A 0x20 only; optional context, never a gate
 
     FaultClass fault = FaultClass::Unknown;             // Unknown when no conv-203 row was read
@@ -789,584 +780,6 @@ inline bool checkup_pause_state(CheckupState& st, CheckupBucket& b, CheckupRing*
     st.have_bucket             = have_bucket;
     st.bucket                  = bucket;
     return reseal;
-}
-
-// ── DHW tank cooling / external circulation correlation ───────────────────────────────────────
-// Kept in its own compact ring with a separate evidence clock. Only
-// completed one-hour net temperature drops are retained. Charge/settling segments do not
-// contribute observed seconds. Pump activity and draw-like drops qualify the observation rather
-// than erasing it: this sensor cannot distinguish standing loss from other cooling mechanisms.
-struct DhwLossBucket {
-    uint16_t observed_s = 0;
-    uint16_t circulation_known_s = 0;
-    uint16_t circulation_on_s = 0;
-    int16_t max_loss_tenths_k_h = CHECKUP_ABSENT;
-    // WHAT THE PLANT REFUSED, not only what it granted. Everything above counts hours that COMPLETED;
-    // with none of them the check reported `0 min of 6 h` and nothing else, which is the same reading
-    // a board that booted a minute ago gives. The three fields below are the difference between
-    // "not yet" and "not here": how many candidate hours were discarded, WHY, and how far the best
-    // one got before it was. Without them a plant that structurally cannot grant a quiet hour is
-    // indistinguishable from one that simply has not yet — and the check would say `collecting`
-    // forever, which reads as "wait a little longer" when the truth is "never on this plant".
-    uint16_t best_aborted_s = 0;
-    uint8_t aborts = 0;
-    uint8_t abort_reasons = 0;   // DHW_ABORT_* bits, OR-folded — a mask, never a ranking it cannot afford
-    uint8_t windows = 0;
-    uint8_t high_windows = 0;
-    uint8_t high_with_pump = 0;
-    uint8_t high_pump_off = 0;
-    uint8_t draw_windows       = 0;
-    uint8_t pump_windows       = 0;
-    uint8_t quiet_high_windows = 0;
-};
-
-// Context counts add 96 bytes to the 24-bucket ring, keeping net cooling visible without
-// mislabelling draw-like or pump-active hours as undisturbed standing-loss measurements.
-constexpr size_t DHW_LOSS_BYTES = sizeof(DhwLossBucket) * CHECKUP_BUCKETS;
-static_assert(DHW_LOSS_BYTES <= 480, "DHW loss ring exceeded its static-memory budget");
-
-// Why a candidate hour was discarded. A MASK on the bucket: several causes inside one hour are all
-// true, and folding them to "the last one" would name whichever fired nearest the commit.
-constexpr uint8_t DHW_ABORT_CHARGE  = 1u << 0;  // tank charge witness (3-way valve on DHW, or BSH)
-constexpr uint8_t DHW_ABORT_PUMP    = 1u << 1;  // internal circulation pump stirred the hydronics
-constexpr uint8_t DHW_ABORT_DRAW    = 1u << 2;  // R5T fell like a draw, not like a standing loss
-constexpr uint8_t DHW_ABORT_READING = 1u << 3;  // R5T outside the plausible band
-constexpr uint8_t DHW_ABORT_BLIND   = 1u << 4;  // too much of the hour went unobserved
-
-inline const char* dhw_abort_reason_name(uint8_t bit) {
-    switch (bit) {
-        case DHW_ABORT_CHARGE:  return "charge";
-        case DHW_ABORT_PUMP:    return "pump";
-        case DHW_ABORT_DRAW:    return "draw";
-        case DHW_ABORT_READING: return "reading";
-        case DHW_ABORT_BLIND:   return "blind";
-        default:                return "";
-    }
-}
-
-struct DhwLossRing {
-    DhwLossBucket buf[CHECKUP_COMPLETED_BUCKETS] = {};
-    uint8_t count = 0;
-    uint8_t head = 0;
-    DhwLossBucket pending;
-
-    void reset() {
-        for (auto& b : buf) b = DhwLossBucket{};
-        count = head = 0;
-        pending = DhwLossBucket{};
-    }
-    void push(const DhwLossBucket& b) {
-        buf[head] = b;
-        head = static_cast<uint8_t>((head + 1) % CHECKUP_COMPLETED_BUCKETS);
-        if (count < CHECKUP_COMPLETED_BUCKETS) count++;
-    }
-    void commit(uint32_t skipped) {
-        push(pending);
-        for (uint32_t i = 0; i < skipped && i < CHECKUP_COMPLETED_BUCKETS; i++)
-            push(DhwLossBucket{});
-        pending = DhwLossBucket{};
-    }
-};
-
-constexpr uint32_t DHW_LOSS_SETTLE_S = 45 * 60; // issue legacy-349 method after a tank charge
-// Adjacent readable endpoints must agree within two sensor steps. This rejects an isolated
-// spike as an hourly endpoint without erasing a sustained real draw or steady rapid cooling.
-constexpr int DHW_LOSS_ENDPOINT_DELTA_TENTHS = 2;
-
-struct DhwLossState {
-    int64_t last_us = -1;
-    int64_t segment_start_us = -1;
-    int64_t draw_anchor_us = -1;
-    // A reboot restarts esp_timer at zero, so an adopted candidate cannot express its earlier
-    // start as an absolute timestamp in this boot.  The already-observed age rides separately and
-    // the new boot's monotonic delta is added to it.  Zero during an ordinary uninterrupted boot.
-    uint32_t segment_carried_s = 0;
-    uint32_t draw_anchor_carried_s = 0;
-    int segment_start_tenths = 0;
-    int draw_anchor_tenths = 0;
-    uint32_t segment_circulation_known_s = 0;
-    uint32_t segment_circulation_on_s = 0;
-    uint32_t circulation_off_run_s = 0;
-    uint32_t settle_remaining_s = 0;
-    // How long the charge witness has stood UNBROKEN. A charge earns the 45-minute settle only past
-    // DHW_LOSS_CHARGE_MIN_S; see the constant. Deliberately NOT cleared by reset_segment(), which is
-    // about the candidate hour — this is about the witness, and the two ended together only by
-    // accident of the old code.
-    uint32_t charge_run_s = 0;
-    // Seconds inside the candidate segment during which the plant was NOT OBSERVED — a page that
-    // timed out this sweep, or a gap past CHECKUP_MAX_GAP_S. Tracked rather than fatal; see
-    // dhw_loss_step's blindness rule.
-    uint32_t segment_blind_s = 0;
-    uint32_t blind_run_s = 0;
-    // A FRESH filter cannot know whether a charge ended just before its first sample, so it waits
-    // one settle before its first candidate. Not a charge settle: progress never reports it, it
-    // books no abort, and only dhw_loss_adopt (a sealed handoff that carries the real settle)
-    // clears it.
-    uint32_t hold_remaining_s = DHW_LOSS_SETTLE_S;
-    bool     segment_draw_like = false;
-    bool     segment_pump_on   = false;
-    int      endpoint_tenths   = 0;
-    bool     endpoint_known    = false;
-
-    void reset_segment() {
-        segment_start_us = draw_anchor_us = -1;
-        segment_carried_s = draw_anchor_carried_s = 0;
-        segment_circulation_known_s = segment_circulation_on_s = 0;
-        segment_blind_s = 0;
-        segment_draw_like = segment_pump_on = false;
-    }
-};
-
-constexpr uint32_t DHW_LOSS_WINDOW_S      = 3600; // R5T resolves only 0.1 K
-static_assert(DHW_LOSS_WINDOW_S * DHW_LOSS_TRACE_CAPACITY == DHW_LOSS_TRACE_WINDOW_S,
-              "Recheck exact-window trace capacity when changing the evaluator window");
-// Two normal polling intervals allow one isolated bad endpoint and its confirmation to recover.
-// Never reinterpret an arbitrarily long candidate as one hourly observation.
-constexpr uint32_t DHW_LOSS_CLOSE_GRACE_S = 2 * CHECKUP_MAX_GAP_S;
-constexpr uint32_t DHW_LOSS_DRAW_WINDOW_S = 10 * 60;
-// Project filter: any positive charge witness discards the candidate. At least 120 seconds
-// of witness also starts a 45-minute settling allowance. A discontinuous positive sample takes
-// that conservative allowance immediately. This duration does not prove how much heat entered
-// the tank; a shorter or partially unseen charge can still affect the next candidate.
-constexpr uint32_t DHW_LOSS_CHARGE_MIN_S = 120;
-// Four tenths within the ten-minute anchor marks a possible draw. Continuous cooling near
-// 1.9 K/h also meets this shape: keep the measured rate and report the ambiguity as context.
-constexpr int      DHW_LOSS_DRAW_DROP_TENTHS = 4;
-constexpr int      DHW_LOSS_HIGH_TENTHS_K_H = 8;         // project heuristic, not a Daikin limit
-// Missing rows are blind time, not proof of a charge or an off state. A candidate tolerates
-// at most 120 consecutive blind seconds and 10% in total, subtracting them from observed time.
-// These project allowances can miss a charge within a gap. Settling is spent only on samples
-// that read both witnesses, an unread stretch beside a seen witness counts as charge time, and a
-// fresh state holds one settle before its first candidate (it cannot see a charge that just ended).
-// An integrity-valid, source-matched intentional-reboot handoff retains the remaining settle.
-// See the DHW limitations in docs/DIAGNOSTIC_EVIDENCE.md; no allowance proves the tank was idle.
-constexpr uint32_t DHW_LOSS_BLIND_RUN_MAX_S = 120;
-constexpr uint32_t DHW_LOSS_BLIND_MAX_PCT   = 10;
-constexpr uint32_t DHW_LOSS_CIRC_KNOWN_PCT = 90;
-constexpr uint32_t DHW_LOSS_CIRC_MIN_ON_S = 5 * 60;
-constexpr uint32_t DHW_LOSS_CIRC_OFF_SETTLE_S = 2 * 3600;
-// The device cannot measure its own downtime.  Intentional esp_restart() on this board is a few
-// seconds, so use the same bounded, explicit blind allowance as the persisted state-age table.  It
-// advances wall-clock age but never observed evidence. It covers the downtime only; the uptime the
-// new boot has already spent before the adoption is measured and booked on top
-// (dhw_loss_adopt_blind_s).
-constexpr uint32_t DHW_LOSS_REBOOT_BLIND_S = 5;
-
-constexpr uint8_t DHW_LOSS_CARRY_SEGMENT = 1u << 0;
-constexpr uint8_t DHW_LOSS_CARRY_DRAW     = 1u << 1;
-constexpr uint8_t DHW_LOSS_CARRY_DRAW_LIKE = 1u << 2;
-constexpr uint8_t DHW_LOSS_CARRY_PUMP_ON   = 1u << 3;
-
-// Wire-neutral checkpoint of the in-flight filter.  Absolute esp_timer timestamps cannot cross a
-// reboot; ages can.  The storage seal lives in checkup_persist.hpp, while these translations stay
-// beside the state machine they must agree with and are host-tested without ESP-IDF.
-struct DhwLossCarry {
-    uint32_t segment_elapsed_s = 0;
-    uint32_t draw_anchor_age_s = 0;
-    uint32_t segment_circulation_known_s = 0;
-    uint32_t segment_circulation_on_s = 0;
-    uint32_t settle_remaining_s = 0;
-    uint32_t charge_run_s = 0;
-    uint32_t segment_blind_s = 0;
-    uint32_t blind_run_s = 0;
-    int16_t segment_start_tenths = 0;
-    int16_t draw_anchor_tenths = 0;
-    uint8_t flags = 0;
-};
-
-inline uint32_t dhw_loss_age_s(int64_t now_us, int64_t anchor_us, uint32_t carried_s = 0) {
-    if (anchor_us < 0 || now_us < anchor_us) return carried_s;
-    const uint64_t live = static_cast<uint64_t>(now_us - anchor_us) / 1000000u;
-    const uint64_t total = static_cast<uint64_t>(carried_s) + live;
-    return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
-}
-
-inline DhwLossCarry dhw_loss_checkpoint(const DhwLossState& st, int64_t now_us) {
-    DhwLossCarry c;
-    c.segment_circulation_known_s = st.segment_circulation_known_s;
-    c.segment_circulation_on_s = st.segment_circulation_on_s;
-    c.settle_remaining_s = st.settle_remaining_s;
-    // A charge in progress at the reboot keeps its accumulated run: restarting the clock would let a
-    // 40-minute charge that straddles an OTA look like a fresh blip and skip its settle entirely.
-    c.charge_run_s = st.charge_run_s;
-    c.segment_blind_s = st.segment_blind_s;
-    c.blind_run_s = st.blind_run_s;
-    c.segment_start_tenths = static_cast<int16_t>(st.segment_start_tenths);
-    c.draw_anchor_tenths = static_cast<int16_t>(st.draw_anchor_tenths);
-    if (st.segment_start_us >= 0) {
-        c.flags |= DHW_LOSS_CARRY_SEGMENT;
-        if (st.segment_draw_like) c.flags |= DHW_LOSS_CARRY_DRAW_LIKE;
-        if (st.segment_pump_on) c.flags |= DHW_LOSS_CARRY_PUMP_ON;
-        c.segment_elapsed_s = dhw_loss_age_s(now_us, st.segment_start_us,
-                                             st.segment_carried_s);
-    }
-    if (st.draw_anchor_us >= 0) {
-        c.flags |= DHW_LOSS_CARRY_DRAW;
-        c.draw_anchor_age_s = dhw_loss_age_s(now_us, st.draw_anchor_us,
-                                             st.draw_anchor_carried_s);
-    }
-    return c;
-}
-
-// Book `blind` unobserved seconds against the candidate segment. Returns false when the segment can
-// no longer be assembled out of what was actually seen, and the caller ends it.
-inline bool dhw_loss_blind_ok(DhwLossState& st, uint32_t blind) {
-    // Saturating, like the two event counters: a wrap would turn a permanently blind board into a
-    // segment that looks fully observed.
-    st.blind_run_s = std::min<uint32_t>(UINT32_MAX - blind, st.blind_run_s) + blind;
-    st.segment_blind_s = std::min<uint32_t>(UINT32_MAX - blind, st.segment_blind_s) + blind;
-    return st.blind_run_s <= DHW_LOSS_BLIND_RUN_MAX_S &&
-           st.segment_blind_s <= DHW_LOSS_WINDOW_S * DHW_LOSS_BLIND_MAX_PCT / 100;
-}
-
-// How much unobserved time an adoption at `now_us` has to book against the carried candidate.
-//
-// DHW_LOSS_REBOOT_BLIND_S covers the downtime, the stretch between the checkpoint and esp_timer's
-// zero. It does not cover the stretch after zero: esp_timer's zero is the start of this boot, and
-// adoption happens in checkup_reset_on_detect(), after current-source confirmation. `now_us` at
-// adoption therefore IS all unwatched boot time, including network startup and detection, whole
-// seconds, floored like every other absolute-instant quantisation here. Booked as the constant
-// alone, a boot that spent longer than DHW_LOSS_BLIND_RUN_MAX_S waiting for the network carried the
-// candidate straight through an unobserved interval that the run bound exists to refuse.
-// Saturating, and a clock that has not started (or a test passing zero) books no uptime.
-inline uint32_t dhw_loss_adopt_blind_s(int64_t now_us) {
-    const uint64_t uptime_s = now_us > 0 ? static_cast<uint64_t>(now_us) / 1000000u : 0;
-    const uint64_t total    = uptime_s + DHW_LOSS_REBOOT_BLIND_S;
-    return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
-}
-
-// A carried candidate that the booked unobserved time pushes past the blind bounds ends here with
-// reset_segment(), not dhw_loss_abort(), and the adoption takes no bucket: that discard is left out
-// of the discarded-window count on purpose. The count stays a count of the discards dhw_loss_step
-// observed. The time this adoption books is the restart allowance plus all boot time up to source
-// confirmation, a
-// board-side cause the blind reason cannot separate from a silent link (an unread stretch still
-// open at the restart can add to it); counting the discard would add a board-side entry whenever
-// a slow restart carries a candidate. The count therefore under-reports restarts and never
-// overclaims.
-inline void dhw_loss_adopt(DhwLossState& st, const DhwLossCarry& c, int64_t now_us) {
-    st = DhwLossState{};
-    st.last_us = now_us;
-
-    st.settle_remaining_s = c.settle_remaining_s;
-    st.hold_remaining_s   = 0; // the handoff carries the real settle: no fresh state
-    st.charge_run_s = c.charge_run_s;
-    st.blind_run_s        = c.blind_run_s; // an unread tail after a short witness still counts
-    if (!(c.flags & DHW_LOSS_CARRY_SEGMENT)) return;
-
-    // Elapsed AND blind, the same seconds on both sides: they advance the candidate's age and can
-    // never buy observed evidence. One value feeds the segment, the draw anchor and the blind
-    // budget so the three cannot disagree about how long this boot has been running unwatched.
-    const uint32_t blind = dhw_loss_adopt_blind_s(now_us);
-
-    st.segment_start_us = now_us;
-    st.segment_carried_s    = std::min<uint32_t>(UINT32_MAX - blind, c.segment_elapsed_s) + blind;
-    st.segment_start_tenths = c.segment_start_tenths;
-    st.segment_circulation_known_s = c.segment_circulation_known_s;
-    st.segment_circulation_on_s = c.segment_circulation_on_s;
-    st.segment_blind_s             = c.segment_blind_s;
-    st.segment_draw_like           = (c.flags & DHW_LOSS_CARRY_DRAW_LIKE) != 0;
-    st.segment_pump_on             = (c.flags & DHW_LOSS_CARRY_PUMP_ON) != 0;
-    // Attribution as "pump continuously off" cannot cross an interval nobody observed.
-    st.circulation_off_run_s = 0;
-
-    if (c.flags & DHW_LOSS_CARRY_DRAW) {
-        st.draw_anchor_us = now_us;
-        st.draw_anchor_carried_s =
-            std::min<uint32_t>(UINT32_MAX - blind, c.draw_anchor_age_s) + blind;
-        st.draw_anchor_tenths = c.draw_anchor_tenths;
-    }
-    if (!dhw_loss_blind_ok(st, blind)) st.reset_segment();
-}
-
-// Discard the candidate hour and RECORD that it happened. Only a LIVE candidate is an abort: the
-// settle branch calls reset_segment() on every one of its cycles, and counting those would report
-// 2250 discarded hours for one tank charge. The best-reached figure is folded here rather than at
-// the commit for the same reason it is worth keeping at all — the interesting candidate is the one
-// that was killed, not the one still running.
-inline void dhw_loss_abort(DhwLossState& st, DhwLossBucket& b, uint8_t reason, int64_t now_us) {
-    if (st.segment_start_us >= 0) {
-        const uint32_t elapsed = dhw_loss_age_s(now_us, st.segment_start_us, st.segment_carried_s);
-        const uint32_t observed = elapsed - std::min(elapsed, st.segment_blind_s);
-        if (observed > b.best_aborted_s)
-            b.best_aborted_s = static_cast<uint16_t>(std::min<uint32_t>(observed, UINT16_MAX));
-        b.aborts = checkup_add_u8(b.aborts, 1);
-        b.abort_reasons = static_cast<uint8_t>(b.abort_reasons | reason);
-    }
-    st.reset_segment();
-}
-
-struct DhwLossProgress {
-    uint32_t candidate_observed_s = 0;
-    uint32_t settle_remaining_s = 0;
-};
-
-inline DhwLossProgress dhw_loss_progress(const DhwLossState& st, int64_t now_us) {
-    DhwLossProgress p;
-    p.settle_remaining_s = st.settle_remaining_s;
-    if (st.segment_start_us < 0) return p;
-    const uint32_t elapsed = dhw_loss_age_s(now_us, st.segment_start_us,
-                                            st.segment_carried_s);
-    p.candidate_observed_s = elapsed - std::min(elapsed, st.segment_blind_s);
-    return p;
-}
-
-// One domain rule, compiled with or without optional detail. The traced instantiation is called
-// only with a non-null output; the aggregate-only instantiation has no trace pointer live range.
-template <bool Timed>
-[[gnu::always_inline]] inline void dhw_loss_step_impl(DhwLossState& st, DhwLossBucket& b,
-                                                      const CheckupSample& s, DhwLossTrace* trace,
-                                                      int64_t now_us) {
-    if constexpr (Timed)
-        trace->observe(now_us, s.r5t_ok && s.r5t_tenths >= 0 && s.r5t_tenths <= 900 &&
-                                   s.valve_known && s.pump_known && s.bsh_known);
-    uint32_t dt = 0;
-    uint32_t gap_s = 0;
-    bool continuous = false;
-    if (st.last_us >= 0 && now_us >= st.last_us) {
-        const int64_t gap_us = now_us - st.last_us;
-        gap_s = static_cast<uint32_t>(now_us / 1000000 - st.last_us / 1000000);
-        if (gap_us <= static_cast<int64_t>(CHECKUP_MAX_GAP_S) * 1000000) {
-            dt = gap_s;
-            continuous = true;
-        }
-    }
-    st.last_us = now_us;
-
-    // A single numerically plausible sample can still be a transient (for example 49, 0, 49).
-    // Require a second nearby reading before either end of a rate is established. An intentional
-    // restart deliberately starts this short confirmation afresh; the carried start was already
-    // confirmed. Charge/settle and context still process every sample immediately.
-    const bool endpoint_valid = s.r5t_ok && s.r5t_tenths >= 0 && s.r5t_tenths <= 900;
-    const bool endpoint_confirmed =
-        continuous && endpoint_valid && st.endpoint_known &&
-        std::abs(st.endpoint_tenths - s.r5t_tenths) <= DHW_LOSS_ENDPOINT_DELTA_TENTHS;
-    st.endpoint_known = endpoint_valid;
-    if (endpoint_valid) st.endpoint_tenths = s.r5t_tenths;
-
-    if (continuous && s.circulation_configured && s.circulation_known && !s.circulation_on)
-        st.circulation_off_run_s =
-            std::min<uint32_t>(UINT32_MAX - dt, st.circulation_off_run_s) + dt;
-    else
-        // Plain `else`: the condition this replaced was the exact De Morgan negation of the `if`,
-        // so it was unconditionally true where it was reached — stating it twice invited an edit to
-        // one half that silently stopped clearing the run.
-        st.circulation_off_run_s = 0;
-
-    const bool states_known = s.valve_known && s.pump_known && s.bsh_known;
-    // Any positive charge witness starts settling even when another state row timed out in this
-    // sweep. Requiring all three rows here would miss the charge and could admit its steep tail as
-    // tank loss as soon as the timed-out row recovered.
-    const bool heating_tank = (s.valve_known && s.valve_dhw) || (s.bsh_known && s.bsh_on);
-    if (heating_tank) {
-        // A gap cannot establish a short witness: conservatively apply the settling allowance. The
-        // unread stretch just before a continuous witness may have been charge time, so it counts.
-        const uint32_t seen =
-            continuous ? checkup_add_u32(st.blind_run_s, dt) : DHW_LOSS_CHARGE_MIN_S;
-        st.blind_run_s  = 0;
-        st.charge_run_s = std::min<uint32_t>(UINT32_MAX - seen, st.charge_run_s) + seen;
-        if (st.charge_run_s >= DHW_LOSS_CHARGE_MIN_S) st.settle_remaining_s = DHW_LOSS_SETTLE_S;
-        // Every positive witness ends the candidate; only a sustained witness arms settling.
-        dhw_loss_abort(st, b, DHW_ABORT_CHARGE, now_us);
-        return;
-    }
-    // AN UNREADABLE ROW IS NOT PROOF THE CHARGE ENDED — the same "unknown is not off" rule the
-    // witness itself follows, and the direction that matters most here. Both witnesses live on page
-    // 0x60; one timed-out sweep inside a real 40-minute charge would otherwise restart the
-    // two-minute clock, and a charge that finished within two minutes of that timeout would arm no
-    // settle at all and admit its own tail as standing tank loss — the false-leak direction this
-    // check must never fail in. At the reference installation's measured timeout rate (47 in 8.2 h)
-    // that is not a corner case. Staying armed across a blind stretch only ever spends MORE settle.
-    // The same rule after the witness: a short seen charge with an unread tail may have run on, so
-    // seen + tail past the bound arms the settle at the first sample that reads both witnesses.
-    if (s.valve_known && s.bsh_known) {
-        if (st.charge_run_s &&
-            checkup_add_u32(st.charge_run_s, st.blind_run_s) >= DHW_LOSS_CHARGE_MIN_S)
-            st.settle_remaining_s = DHW_LOSS_SETTLE_S;
-        st.charge_run_s = 0;
-    }
-    if (!continuous) {
-        // Past CHECKUP_MAX_GAP_S the firmware was not watching — a wedged read, a burst of timed-out
-        // pages, a reboot. That is BLIND time of a known length, not a plant state, so it is
-        // budgeted exactly like an unreadable row rather than discarding the hour outright.
-        if (!dhw_loss_blind_ok(st, gap_s)) dhw_loss_abort(st, b, DHW_ABORT_BLIND, now_us);
-        return;
-    }
-    if (st.settle_remaining_s || st.hold_remaining_s) {
-        // Spent only on samples that read both witnesses: an unread one may hide a charge still
-        // running, which is no settling. The fresh-state hold runs on the same clock. That unread
-        // time is blind time here too, so the witness rules above still see it.
-        if (s.valve_known && s.bsh_known) {
-            st.settle_remaining_s -= std::min(dt, st.settle_remaining_s);
-            st.hold_remaining_s -= std::min(dt, st.hold_remaining_s);
-            st.blind_run_s = 0;
-        } else {
-            st.blind_run_s = checkup_add_u32(st.blind_run_s, dt);
-        }
-        // Not an abort: the charge that armed this already booked one, and there is no candidate
-        // left to discard. Counting these would report one aborted hour per second of settling.
-        st.reset_segment();
-        return;
-    }
-
-    // Actual charge witnesses already returned above. The internal hydronic pump can run during
-    // space heating while R5T still observes the tank: retain that context, without inferring
-    // either a standing loss or hydraulic isolation from the valve command.
-    if (s.r5t_ok && (s.r5t_tenths < 0 || s.r5t_tenths > 900)) {
-        dhw_loss_abort(st, b, DHW_ABORT_READING, now_us);
-        return;
-    }
-    if (s.pump_known && s.pump_on) st.segment_pump_on = true;
-
-    // Nothing said the tank is busy — but did the sweep actually READ it? A page that did not answer
-    // leaves every row on it absent from this sample (hp_poll replaces the cache with the rows that
-    // answered), and the tank did not change state because a UART read timed out.
-    if (!states_known || !s.r5t_ok) {
-        if (!dhw_loss_blind_ok(st, dt)) dhw_loss_abort(st, b, DHW_ABORT_BLIND, now_us);
-        return;
-    }
-
-    if (st.blind_run_s) {
-        // Vision is back. Judge the whole unobserved stretch against the anchor that was standing
-        // when it began — a draw hidden inside it shows up here as one accumulated drop — and only
-        // then re-arm the anchor at a temperature that was actually measured.
-        if (st.draw_anchor_us >= 0 &&
-            st.draw_anchor_tenths - s.r5t_tenths >= DHW_LOSS_DRAW_DROP_TENTHS)
-            st.segment_draw_like = true;
-        st.draw_anchor_us = now_us;
-        st.draw_anchor_carried_s = 0;
-        st.draw_anchor_tenths = s.r5t_tenths;
-        st.blind_run_s = 0;
-    }
-
-    if (st.draw_anchor_us < 0 || now_us < st.draw_anchor_us ||
-        dhw_loss_age_s(now_us, st.draw_anchor_us, st.draw_anchor_carried_s) >
-            DHW_LOSS_DRAW_WINDOW_S) {
-        st.draw_anchor_us = now_us;
-        st.draw_anchor_carried_s = 0;
-        st.draw_anchor_tenths = s.r5t_tenths;
-    } else if (st.draw_anchor_tenths - s.r5t_tenths >= DHW_LOSS_DRAW_DROP_TENTHS) {
-        // A draw and rapid continuous cooling can have the same shape. Keep the net sensor
-        // change, mark the ambiguity, and start a new context anchor without resetting the hour.
-        st.segment_draw_like     = true;
-        st.draw_anchor_us = now_us;
-        st.draw_anchor_carried_s = 0;
-        st.draw_anchor_tenths = s.r5t_tenths;
-    }
-
-    if (st.segment_start_us < 0) {
-        if (!endpoint_confirmed) return;
-        st.segment_start_us = now_us;
-        st.segment_carried_s = 0;
-        st.segment_start_tenths = s.r5t_tenths;
-        st.segment_pump_on      = s.pump_on;
-        // Context before the confirmed start is outside this window, including an unconfirmed
-        // spike while waiting for its first endpoint.
-        st.segment_draw_like     = false;
-        st.draw_anchor_us        = now_us;
-        st.draw_anchor_carried_s = 0;
-        st.draw_anchor_tenths    = s.r5t_tenths;
-        return;
-    }
-    st.segment_pump_on = st.segment_pump_on || s.pump_on;
-    if (s.circulation_configured && s.circulation_known) {
-        st.segment_circulation_known_s =
-            std::min<uint32_t>(UINT32_MAX - dt, st.segment_circulation_known_s) + dt;
-        if (s.circulation_on)
-            st.segment_circulation_on_s =
-                std::min<uint32_t>(UINT32_MAX - dt, st.segment_circulation_on_s) + dt;
-    }
-
-    const uint32_t elapsed_s = dhw_loss_age_s(now_us, st.segment_start_us,
-                                              st.segment_carried_s);
-    if (elapsed_s > DHW_LOSS_WINDOW_S + DHW_LOSS_CLOSE_GRACE_S) {
-        dhw_loss_abort(st, b, DHW_ABORT_READING, now_us);
-        return;
-    }
-    if (elapsed_s < DHW_LOSS_WINDOW_S || !endpoint_confirmed) return;
-    const int drop_tenths = std::max(0, st.segment_start_tenths - s.r5t_tenths);
-    // The RATE is per wall-clock hour: both endpoints are measured and the tank cooled for the whole
-    // span whether or not the firmware was looking. The EVIDENCE CLOCK is not — observed_s counts
-    // only the seconds actually watched, so a window can never be assembled out of absence and
-    // `0 min of 6 h` keeps meaning what it says.
-    const uint32_t observed_s = elapsed_s - std::min(elapsed_s, st.segment_blind_s);
-    const int loss_tenths_k_h = static_cast<int>(
-        static_cast<uint64_t>(drop_tenths) * DHW_LOSS_WINDOW_S / elapsed_s);
-    b.observed_s = checkup_add_u16(b.observed_s, observed_s);
-    b.circulation_known_s = checkup_add_u16(
-        b.circulation_known_s, st.segment_circulation_known_s);
-    b.circulation_on_s = checkup_add_u16(b.circulation_on_s, st.segment_circulation_on_s);
-    b.windows = checkup_add_u8(b.windows, 1);
-    if (st.segment_draw_like) b.draw_windows = checkup_add_u8(b.draw_windows, 1);
-    if (st.segment_pump_on) b.pump_windows = checkup_add_u8(b.pump_windows, 1);
-    if (b.max_loss_tenths_k_h == CHECKUP_ABSENT ||
-        loss_tenths_k_h > b.max_loss_tenths_k_h)
-        b.max_loss_tenths_k_h = static_cast<int16_t>(loss_tenths_k_h);
-
-    const bool source_covered =
-        st.segment_circulation_known_s * 100u >= observed_s * DHW_LOSS_CIRC_KNOWN_PCT;
-    const DhwCircState circ =
-        (source_covered && st.segment_circulation_on_s >= DHW_LOSS_CIRC_MIN_ON_S) ? DhwCircState::On
-        : (source_covered && st.segment_circulation_on_s == 0)
-            ? (st.circulation_off_run_s >= DHW_LOSS_CIRC_OFF_SETTLE_S ? DhwCircState::OffSettled
-                                                                      : DhwCircState::Off)
-            : DhwCircState::Unknown;
-
-    if (loss_tenths_k_h >= DHW_LOSS_HIGH_TENTHS_K_H) {
-        b.high_windows = checkup_add_u8(b.high_windows, 1);
-        // Ordinary hot-water use can produce a large net drop. Only hours without either
-        // context marker carry the project hint; marked hours remain measured observations.
-        if (!st.segment_draw_like && !st.segment_pump_on)
-            b.quiet_high_windows = checkup_add_u8(b.quiet_high_windows, 1);
-        // Against the OBSERVED seconds, not the span: the witness is only decoded on cycles this
-        // segment could see, so measuring its coverage against blind time would charge it for
-        // silence on a different bus.
-        if (circ == DhwCircState::On)
-            b.high_with_pump = checkup_add_u8(b.high_with_pump, 1);
-        else if (circ == DhwCircState::OffSettled)
-            b.high_pump_off = checkup_add_u8(b.high_pump_off, 1);
-    }
-
-    // An adopted candidate's pre-reboot start is an age estimate, not an exact timestamp in this
-    // boot. Keep its aggregate evidence, but never manufacture a timeline window from that age.
-    if constexpr (Timed) {
-        if (!st.segment_carried_s)
-            trace->record(st.segment_start_us, now_us, loss_tenths_k_h, observed_s,
-                          st.segment_pump_on, st.segment_draw_like, circ);
-    }
-
-    // Adjacent, non-overlapping one-hour windows preserve the sensor resolution and keep every
-    // completed statistic inside exactly one hourly retention bucket.
-    st.segment_start_us = now_us;
-    st.segment_carried_s = 0;
-    st.segment_start_tenths = s.r5t_tenths;
-    st.segment_circulation_known_s = st.segment_circulation_on_s = 0;
-    // The blind budget is PER WINDOW like the two circulation counters beside it. Carrying it over
-    // would let the first hour's drop-outs spend the second hour's allowance, so a long quiet
-    // stretch would grow steadily more likely to be rejected the further into it the plant got.
-    st.segment_blind_s = 0;
-    st.segment_draw_like     = false;
-    st.segment_pump_on       = s.pump_on;
-    st.draw_anchor_us        = now_us;
-    st.draw_anchor_carried_s = 0;
-    st.draw_anchor_tenths    = s.r5t_tenths;
-}
-
-// Keep the real aggregate-only evaluator independently bounded, not a wrapper around traced work.
-[[gnu::noinline]] inline void dhw_loss_step(DhwLossState& st, DhwLossBucket& b,
-                                            const CheckupSample& s, int64_t now_us) {
-    dhw_loss_step_impl<false>(st, b, s, nullptr, now_us);
-}
-
-// The optional pointer precedes the aligned clock so all arguments fit Xtensa's registers.
-[[gnu::noinline]] inline void dhw_loss_step_traced(DhwLossState& st, DhwLossBucket& b,
-                                                   const CheckupSample& s, DhwLossTrace* trace,
-                                                   int64_t now_us) {
-    if (!trace) {
-        dhw_loss_step(st, b, s, now_us);
-        return;
-    }
-    dhw_loss_step_impl<true>(st, b, s, trace, now_us);
 }
 
 // Do not sample a pump's first minute as the day's hydraulic minimum. Ramp-up, valve motion and air
@@ -1952,59 +1365,6 @@ inline CheckupWindow checkup_aggregate(const CheckupRing& r) {
     return w;
 }
 
-struct DhwLossWindow {
-    uint32_t observed_s = 0;
-    uint32_t circulation_known_s = 0;
-    uint32_t circulation_on_s = 0;
-    uint32_t windows = 0;
-    uint32_t high_windows = 0;
-    uint32_t high_with_pump = 0;
-    uint32_t high_pump_off = 0;
-    uint32_t draw_windows        = 0;
-    uint32_t pump_windows        = 0;
-    uint32_t quiet_high_windows  = 0;
-    uint32_t aborts = 0;
-    uint32_t best_aborted_s = 0;   // the longest DISCARDED candidate, never a completed one
-    uint8_t  abort_reasons = 0;
-    int max_loss_tenths_k_h = CHECKUP_ABSENT;
-    // The DHW evidence itself spans 24 h (dhw_loss_scope_full). The X10A lifecycle alone does not
-    // say so: a DHW-only reset or restore empties this ring without restarting that one.
-    bool full_span = false;
-};
-
-// `scope_us` is when DHW evidence last restarted without the X10A lifecycle; negative when it never
-// did, and the shared lifecycle decides alone.
-constexpr bool dhw_loss_scope_full(bool lifecycle_full, int64_t scope_us, int64_t now_us) {
-    return lifecycle_full && (scope_us < 0 || now_us - scope_us >= CHECKUP_WINDOW_US);
-}
-
-[[gnu::always_inline]] inline DhwLossWindow dhw_loss_aggregate(const DhwLossRing& r) {
-    DhwLossWindow w;
-    auto fold = [&w](const DhwLossBucket& b) {
-        w.observed_s += b.observed_s;
-        w.circulation_known_s += b.circulation_known_s;
-        w.circulation_on_s += b.circulation_on_s;
-        w.windows += b.windows;
-        w.high_windows += b.high_windows;
-        w.high_with_pump += b.high_with_pump;
-        w.high_pump_off += b.high_pump_off;
-        w.draw_windows += b.draw_windows;
-        w.pump_windows += b.pump_windows;
-        w.quiet_high_windows += b.quiet_high_windows;
-        w.aborts += b.aborts;
-        w.abort_reasons = static_cast<uint8_t>(w.abort_reasons | b.abort_reasons);
-        if (b.best_aborted_s > w.best_aborted_s) w.best_aborted_s = b.best_aborted_s;
-        if (b.max_loss_tenths_k_h != CHECKUP_ABSENT &&
-            (w.max_loss_tenths_k_h == CHECKUP_ABSENT ||
-             b.max_loss_tenths_k_h > w.max_loss_tenths_k_h))
-            w.max_loss_tenths_k_h = b.max_loss_tenths_k_h;
-    };
-    const size_t oldest = r.count < CHECKUP_COMPLETED_BUCKETS ? 0 : r.head;
-    for (size_t i = 0; i < r.count; i++) fold(r.buf[(oldest + i) % CHECKUP_COMPLETED_BUCKETS]);
-    fold(r.pending);
-    return w;
-}
-
 // ── What the active profile can supply ──────────────────────────────────────────────────────────
 // Evidence from the ROWS, never from the model id — the argument logic/feature_gate.hpp makes and
 // measures: `generic` is the extreme case but not the only one, and an id check would have let a
@@ -2021,7 +1381,6 @@ struct CheckupCoverage {
     bool flow     = false;
     bool valve    = false;
     bool mode     = false;
-    bool r5t      = false;
     bool fault    = false;   // any conv-203 row
     bool retries  = false;   // any exact protection-counter identity from def/overlay.hpp
     uint8_t fault_rows = 0;  // every supported class row must be clear before "Normal" is established
@@ -2044,7 +1403,6 @@ inline void checkup_cover_row(CheckupCoverage& c, unsigned reg, unsigned off, in
     if (checkup_row_matches(CHECKUP_LOC_FLOW,     reg, off, conv)) c.flow = true;
     if (checkup_row_matches(CHECKUP_LOC_VALVE,    reg, off, conv)) c.valve = true;
     if (checkup_row_matches(CHECKUP_LOC_IU_MODE,  reg, off, conv)) c.mode = true;
-    if (checkup_row_matches(CHECKUP_LOC_R5T,      reg, off, conv)) c.r5t = true;
     if (checkup_is_fault_class(conv)) {
         c.fault = true;
         if (c.fault_rows < UINT8_MAX) c.fault_rows++;
@@ -2071,7 +1429,6 @@ checkup_modbus_coverage(ModbusProfile      profile,
     c.mode       = true; // Input 38: current operation mode (1 = heating, 2 = cooling, 0 = none)
     c.bsh        = true; // Input 32: DHW booster heater run
     c.pump       = true; // Input 30: circulation pump running
-    c.r5t        = true; // Input 43: DHW tank temperature
     c.fault      = true; // Input 21: unit abnormality (0 normal, 1 fault, 2 warning)
     c.fault_rows = 1;
     // Input 49 (/100 verified on affirmatively confirmed EKRHH only; never
@@ -2097,17 +1454,14 @@ enum class CheckupVerdict : uint8_t { Unavailable = 0, Ok = 1, Collecting = 2, I
 // them in the order it receives them, so there is exactly one definition of "what does a person read
 // first" — a second ordering table in the browser would be free to disagree with this one, and the
 // row a reader most needs (an active fault) is the one that must not end up sixth.
-enum class CheckupCheck : uint8_t {
-    Fault = 0, DhwLoss, Cycling, Defrost, Pressure, Flow, Heater, Retries
-};
-constexpr size_t CHECKUP_CHECK_COUNT = 8;
+enum class CheckupCheck : uint8_t { Fault = 0, Cycling, Defrost, Pressure, Flow, Heater, Retries };
+constexpr size_t CHECKUP_CHECK_COUNT = 7;
 
 // Stable wire ids — what /status.health prints and what the browser keys its copy on. Not the label:
 // labels are translated in the UI, ids are not.
 inline const char* checkup_check_id(CheckupCheck c) {
     switch (c) {
         case CheckupCheck::Cycling:  return "cycling";
-        case CheckupCheck::DhwLoss:  return "dhw_loss";
         case CheckupCheck::Defrost:  return "defrost";
         case CheckupCheck::Pressure: return "pressure";
         case CheckupCheck::Flow:     return "flow";
@@ -2128,8 +1482,6 @@ inline const char* checkup_evidence_name(CheckupCheck c) {
         return "heuristic"; // common project boundary, no model-matched limit
     case CheckupCheck::Cycling:
         return "heuristic";
-    case CheckupCheck::DhwLoss:
-        return "observation";
     case CheckupCheck::Defrost:
         return "heuristic";
     case CheckupCheck::Flow:
@@ -2199,7 +1551,6 @@ enum class CheckupReason : uint8_t {
     Unsupported,
     DayIncomplete,
     InputCoverage,
-    NoEligibleWindows,
     ClassUnavailable,
     ClassCoverage,
     HeatingRunsInsufficient,
@@ -2220,8 +1571,6 @@ inline const char* checkup_reason_name(CheckupReason reason) {
         return "day_incomplete";
     case CheckupReason::InputCoverage:
         return "input_coverage";
-    case CheckupReason::NoEligibleWindows:
-        return "no_eligible_windows";
     case CheckupReason::ClassUnavailable:
         return "class_unavailable";
     case CheckupReason::ClassCoverage:
@@ -2378,32 +1727,13 @@ struct CheckupReport : CheckupCyclingEvidence {
     bool              source_fresh        = false;
     uint32_t          pressure_min_unix_s = 0;
     int               pressure_current_tenths = -1;
-    // Progress inside the not-yet-creditable DHW hour.  Kept separate from observed_s: an hour is
-    // evidence only when all its exclusion gates survive to the end, but hiding a 59-minute
-    // candidate behind "0 min" made a successful OTA handoff look exactly like a reset.
-    uint32_t          dhw_candidate_s = 0;
-    uint32_t          dhw_settle_remaining_s = 0;
-    // The window's own account of what it discarded, and whether that has become a verdict. On the
-    // report rather than in CheckupCheckResult's a..g because those seven are full AND because they
-    // would cost the figure on all eight checks — dhw_candidate_s set that precedent. `dhw_blocked`
-    // is stated rather than inferred from `aborts > 0` beside an Unavailable verdict: a consumer
-    // reconstructing it would be a second copy of the rule, and the two Unavailable causes need
-    // OPPOSITE advice (a profile that cannot supply the rows is nothing the owner can act on; a
-    // plant that never stands still is).
-    uint32_t          dhw_aborts = 0;
-    uint32_t          dhw_best_aborted_s = 0;
-    uint32_t             dhw_draw_windows       = 0;
-    uint32_t             dhw_pump_windows       = 0;
-    uint32_t             dhw_quiet_high_windows = 0;
     int32_t           cycling_cooling_runs = -1;
     CheckupOutdoorReport cycling_outdoor;
     CheckupOutdoorReport defrost_outdoor;
     // True only when completed, classified heating runs carry the heuristic. Pooled starts/runtime
     // remain observations and never decide the result.
     bool              cycling_split = false;
-    uint8_t           dhw_abort_reasons = 0;
     uint8_t           retry_increased_mask = 0;
-    bool              dhw_blocked = false;
     bool              full_span = false;
     uint8_t           available = 0; // checks supported by the active profile
     uint8_t           assessable = 0;// supported checks with a bounded judgement (not raw observations)
@@ -2457,7 +1787,6 @@ inline void checkup_apply_freshness(CheckupReport& r, bool fresh, uint32_t age_s
                 c.reason  = CheckupReason::SourceStale;
             }
         }
-        r.dhw_candidate_s = 0;
     }
     checkup_summarize(r);
 }
@@ -2468,9 +1797,9 @@ inline void checkup_apply_freshness(CheckupReport& r, bool fresh, uint32_t age_s
 // `fault_now` is the class read on the LAST cycle, not a window aggregate: a fault that is active
 // right now and one that cleared three hours ago are different findings and must not collapse into
 // one verdict.
-inline __attribute__((noinline)) CheckupReport checkup_evaluate(
-    const CheckupWindow& w, const CheckupCoverage& cov, FaultClass fault_now,
-    const DhwLossWindow& dhw = {}, OutdoorSource outdoor_source = OutdoorSource::X10a) {
+inline __attribute__((noinline)) CheckupReport
+checkup_evaluate(const CheckupWindow& w, const CheckupCoverage& cov, FaultClass fault_now,
+                 OutdoorSource outdoor_source = OutdoorSource::X10a) {
     CheckupReport r;
     r.covered_s = w.covered_s;
     r.full_span = w.full_span;
@@ -2506,34 +1835,6 @@ inline __attribute__((noinline)) CheckupReport checkup_evaluate(
         x.f = f;
         x.g = g;
     };
-
-    // Net sensor cooling remains visible even in a draw-like or pump-active hour. Context
-    // qualifies the observation; it cannot turn one tank sensor into whole-tank calorimetry.
-    r.dhw_aborts = dhw.aborts;
-    r.dhw_abort_reasons = dhw.abort_reasons;
-    r.dhw_best_aborted_s = dhw.best_aborted_s;
-    r.dhw_draw_windows       = dhw.draw_windows;
-    r.dhw_pump_windows       = dhw.pump_windows;
-    r.dhw_quiet_high_windows = dhw.quiet_high_windows;
-    const bool dhw_supported = cov.r5t && cov.valve && cov.pump && cov.bsh;
-    // "No eligible window in 24 h" needs 24 h of DHW evidence scope, not only of X10A lifecycle.
-    r.dhw_blocked =
-        dhw_supported && w.full_span && dhw.full_span && dhw.windows == 0 && !dhw.high_windows;
-    if (!dhw_supported) {
-        set(CheckupCheck::DhwLoss, CheckupVerdict::Unavailable, 0, 0);
-    } else {
-        const auto verdict = dhw.windows ? CheckupVerdict::Ok
-                                         : (r.dhw_blocked ? CheckupVerdict::Unavailable
-                                                          : CheckupVerdict::Collecting);
-        set(CheckupCheck::DhwLoss, verdict, dhw.observed_s, 0,
-            dhw.max_loss_tenths_k_h == CHECKUP_ABSENT ? -1 : dhw.max_loss_tenths_k_h,
-            static_cast<int>(dhw.windows), static_cast<int>(dhw.high_windows),
-            static_cast<int>(dhw.high_with_pump), static_cast<int>(dhw.high_pump_off),
-            static_cast<int>(dhw.circulation_on_s), static_cast<int>(dhw.circulation_known_s));
-        auto& c            = r.checks[static_cast<size_t>(CheckupCheck::DhwLoss)];
-        c.observation_only = true;
-        c.reason = dhw.windows ? CheckupReason::ObservationOnly : CheckupReason::NoEligibleWindows;
-    }
 
     // Only complete, continuously classified space-heating runs decide cycling. Starts and
     // other classes remain observations; an unfinished run cannot dilute completed short runs.

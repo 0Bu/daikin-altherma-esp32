@@ -70,8 +70,6 @@ void   time_now(int64_t& seconds, int32_t& ms) {
 size_t                heap_largest_internal_block() { return 30000; }
 uint32_t              hp_poll_generation() { return 7; }
 bool                  hp_poll_generation_matches(uint32_t generation) { return generation == 7; }
-uint32_t              circulation_source_generation() { return 1; }
-CirculationPumpSample circulation_pump_sample() { return {}; }
 void                  checkup_stop_context_expire(int64_t) { ++journal_sdk::stop_expiry; }
 void                  checkup_hydronic_expire(int64_t) { ++journal_sdk::hydronic_expiry; }
 void                  checkup_heater_context_expire() {}
@@ -168,18 +166,6 @@ CheckupFlashRestoreResult checkup_fault_restore(const logic::CheckupFaultTrace&,
     return CheckupFlashRestoreResult::Ignored;
 }
 void checkup_fault_forget() {}
-bool checkup_dhw_trace_checkpoint(logic::DhwLossTracePage&, uint32_t&, TickType_t,
-                                  DiagnosticsSource) {
-    return false;
-}
-bool                      checkup_dhw_trace_reset_pending(DiagnosticsSource) { return false; }
-void                      checkup_dhw_trace_checkpoint_appended(uint32_t, DiagnosticsSource) {}
-bool                      checkup_dhw_trace_restore_ready(DiagnosticsSource) { return false; }
-CheckupFlashRestoreResult checkup_dhw_trace_restore(const logic::DhwLossTracePage&, TickType_t,
-                                                    DiagnosticsSource) {
-    return CheckupFlashRestoreResult::Ignored;
-}
-void checkup_dhw_trace_forget() {}
 bool checkup_modbus_heating_checkpoint(logic::ModbusHeatingFlowPage&, uint32_t&, TickType_t, bool,
                                        bool) {
     return false;

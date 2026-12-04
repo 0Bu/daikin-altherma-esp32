@@ -93,7 +93,7 @@ backoff. Failed event registration prevents transport start and reports an expli
 ## Outbound availability
 
 One client starts with the retained transport LWT immediately, without waiting for X10A. Bridge
-diagnostics, HomeHub, ENV III and the circulation witness keep their independent lifecycles.
+diagnostics, HomeHub and ENV III keep their independent lifecycles.
 X10A discovery uses `availability_mode: all`: both `<base>/status` and `<base>/x10a/status` must be
 online. Board discovery uses transport availability; accessory discovery also requires its own
 numeric reading, so missing accessory keys make that entity unavailable.
@@ -251,13 +251,6 @@ cycle interrupted by an allocation failure or the flat Modbus payload exceeding 
 bound; earlier topics in that cycle may already have published. `mqtt_quiesced` counts deliberate
 OTA pauses; `poll_skipped` counts sweeps not performed. These use `total_increasing`.
 Field/entity definitions: [`heartbeat.hpp`](../main/logic/heartbeat.hpp).
-
-## Circulation witness input
-
-The circulation observer reads actual active power in W and source time, not relay-command state.
-Its configurable on/off thresholds, max age and confirmation period produce bounded pump evidence.
-Saving requires a mapping-bound successful fresh test; it never switches the pump. Defaults are
-`apower`, `aenergy.minute_ts`, 3/1 W, 120 s age and 60 s confirmation.
 
 ## Crash summary
 

@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 3a4241772bc9ccea5cb729df37bec9243fb5ccf9d46371859f0af68cd8b46daa -->
+<!-- diagnostic-evidence-contract: bdddb26f2f96a9bb33bfc9d76fa42b15f22f5a2db83ac9ce7505fb4ddb8c3b0d -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -12,7 +12,7 @@ answers four questions.
 
 The feature is an explicit opt-in under Settings › Firmware (off by default). Enabling it starts a
 fresh evidence generation; turning it off pauses recording and hides the card while retaining
-collected 24-hour histories (which age out after 24 hours), stops live circulation sampling, and
+collected 24-hour histories (which age out after 24 hours), and
 closes any open run as censored without bridging paused time on resume. Only factory reset or a
 source/mapping change clears stored history. None of the results below is a recommendation, and
 polls begun before a consent transition cannot supply diagnosis evidence for the replacement state.
@@ -34,9 +34,7 @@ At read time, diagnoses publish elapsed span separately from usable signal cover
 sample age (`X10A` or `Modbus`). A source older than the 15-second project bound cannot support a
 current fault all-clear or reassuring assessment. Temporary TLS/allocation pauses add no coverage
 and do not withdraw profile capabilities; live, restored, and open evidence ages out even when
-polling stops ([status contract](API.md#history-and-24-hour-checks)). Independent DHW circulation
-identity binds broker, topic, value/time paths, and parameters; a mismatch retires only tank-cooling
-evidence, and hours completed before a circulation-only reset store without that identity.
+polling stops ([status contract](API.md#history-and-24-hour-checks)).
 [PLANT.md](PLANT.md#reboot-and-persistence) owns restoration and restart limits; HomeHub and ENV III
 remain separate instruments.
 
@@ -65,7 +63,7 @@ interface.
 ### Separate refrigerant service observation
 
 The UI names this row **Refrigerant (heating)** so an owner does not mistake it for a
-controller service mode. This object is deliberately outside the eight-diagnosis evidence matrix
+controller service mode. This object is deliberately outside the seven-diagnosis evidence matrix
 and `/status.health`. It is an **observation**, not a manufacturer limit, project heuristic, health
 verdict, or completion test. It starts automatically from ordinary read-only X10A polling during a
 suitable normal heating run and does not require the default-off Plant diagnostics consent because
@@ -183,7 +181,7 @@ is emitted while Plant diagnostics opt-in is enabled and either `diagnostics.eff
 `"modbus"` with a configured Modbus target (`modbus_diag_avail`).
 
 **Evidence boundary:** Pure water's volumetric heat capacity factor `4.186 kJ/(L·K)` (`4186.0 / 60.0` W
-per `(L/min)·K`) approximates liquid-phase water heat capacity (~`4.18 kJ/(kg·K)` in [E2]) at unit
+per `(L/min)·K`) approximates liquid-phase water heat capacity (~`4.18 kJ/(kg·K)` in [nist-water]) at unit
 density (`1 kg/L`); it is not calibrated calorimetry and overestimates water–glycol heat transfer
 (where glycol reduces specific heat capacity by roughly 6–8%).
 
@@ -345,7 +343,7 @@ scope of HomeHub Input `51`, unmonitored `BUH`/`BSH`/pump/standstill electricity
 documented OpenEnergyMonitor HX approach-offset proxy, and excluded fixed utility fees (annual chimney
 sweep, meter, standing base charges) remain outside what 24-hour telemetry proves.
 
-## Evidence matrix for all eight diagnoses
+## Evidence matrix for all seven diagnoses
 
 <a id="diagnosis-fault"></a>
 ### 1. Unit-reported fault (`fault`)
@@ -378,86 +376,8 @@ and [fault_persist.hpp](../main/logic/fault_persist.hpp).
 **Not established:** The supported classes are not a comprehensive plant-health test. No root
 cause, spontaneous recovery, absence of intervention or code-specific service conclusion is inferred.
 
-<a id="diagnosis-dhw-loss"></a>
-### 2. Domestic-hot-water tank cooling (`dhw_loss`)
-
-**External evidence:** EU standing loss is heat power at specified water and ambient temperatures;
-volume and standing loss are separate declared parameters ([E1], Article 2(17), Annex III section 7).
-Water's specific heat is approximately 4.18 kJ/(kg K) ([E2], liquid-phase heat capacity and molar mass).
-This supports an illustrative heat calculation, not whole-tank calorimetry from one sensor.
-HomeHub EKRHH Modbus exposes tank sensor R5T (43), circulation pump (30), tank booster heater BSH
-(32), and 3-way valve (37) as read-only input registers ([D3], Modbus input registers).
-
-**Firmware rule:** Complete one-hour windows retain the net temperature drop at tank sensor R5T,
-floored to 0.1 K/h; a net rise contributes zero cooling. Each endpoint needs two consecutive
-readable temperatures within 0.2 K, rejecting isolated jumps beyond that tolerance. Smaller
-excursions can still affect the rate and threshold crossing. Confirmation starts afresh after a
-reboot. A closing endpoint must confirm within 30 seconds after the hour; later confirmation
-discards the candidate rather than reporting a multi-hour average as an hour. Charging, implausible
-readings and excessive blind time discard a candidate. A charge witnessed for two minutes, or seen
-after an unmeasured gap, arms a 45-minute settle; unread time beside a witness counts toward those
-two minutes. A fresh filter also holds 45 minutes. Both timers advance only with readable valve and
-tank-heater witnesses.
-
-Internal water-pump activity and a drop of 0.4 K within a ten-minute anchor mark the completed
-window (`pump_marker` and `draw_marker`) instead of discarding its measured change. The latter can
-also be steady rapid cooling; it is not proof of a draw. `DhwLoss` has evidence class `observation`
-with `observation_only = true`: once at least one completed window exists it emits
-`CheckupVerdict::Ok` (`ObservationOnly`), while without a completed window it emits
-`CheckupVerdict::Collecting` (`NoEligibleWindows`) or, after a full DHW scope day with no
-completed window (`blocked = true`, `NoEligibleWindows`), `CheckupVerdict::Unavailable` (or
-`Unavailable` when required signals are unsupported). It never produces `CheckupVerdict::Info` /
-`NOTE`, and it is excluded from `assessable`/`evaluated` counts.
-
-The aggregate report retains `max_k_h`, `windows`, `high_windows`, `quiet_high_windows`,
-`draw_windows`, `pump_windows`, `high_with_pump`, `high_pump_off`, `circulation_on_s`,
-`circulation_known_s`, `blocked`, and abort counts/reasons, and can include a candidate carried
-across a restart whose exact original start was unavailable for plotting. Each timed record in
-`timeline.windows` pairs an accepted window's `start_s`/`end_s`, `rate_k_h`, `observed_s`,
-`pump_marker`, `draw_marker`, and per-window `circulation` state (`unknown`, `on`, `off`, or
-`off_settled`, packed into two bits of each 6-byte persisted window slot in schema `DXT2`/`DMT2`
-without increasing RAM or flash size; restore also retains lossless read-only compatibility for
-legacy `DXT1`/`DMT1` checkpoints with `circulation: unknown` and `DXR1`/`DMR1` barriers, bounded
-multi-page `TryOlder` fallback across up to eight indexed candidates when newer matching-identity
-pages are future-dated or expired, and ±2 s monotonic/wall clock drift tolerance on the timeline
-anchor). In the **DHW tank cooling** row under **Plant diagnostics · 24 h**, consecutive completed
-windows with `rate_k_h >= 0.8` K/h separated by at most 60 s are merged and shaded under the active
-source's `dhw_tank` curve as one contiguous cooling range (visually distinguishing the range(s)
-containing the peak hourly rate and selection), and the **DHW tank cooling** legend button toggles
-band visibility (`aria-pressed`). Tapping a shaded range toggles its selection (a second tap on the
-selected range or a tap outside dismisses it) to show the full time span, single-hour rate or
-multi-hour duration with duration-weighted average and peak hourly rate, and a 2-to-3-sentence readout
-bounded to aggregated drop shape (`draw_marker`), external circulation overlap (`circulation`,
-claiming settled-off only when every constituent hour settled off), and internal-pump exclusion
-(`pump_marker`). Below the chart, a labelled summary
-reports the active rate or status alongside 24-hour external circulation correlation when
-configured; the UI no longer displays the former energy calculation example.
-
-**Project boundary:** These thresholds (`0.8` K/h shading/high-rate threshold, `0.4` K / 10-minute
-draw-like anchor), endpoint confirmation with a 30-second closing grace, one-hour intervals and
-settling filters are project choices, not Daikin limits or the EU standing-loss test. Candidates
-tolerate at most 120 consecutive blind seconds and 10% blind time overall; coverage excludes blind
-seconds. External circulation overlap needs 90% known state and five minutes on; its pump-off
-label also needs two hours known off. It is distinct from the heat pump's internal water pump and
-establishes no cause.
-
-**Not established:** R5T is one point in a stratified tank. Net sensor cooling cannot establish
-whole-tank heat loss, wasted energy, actual replacement electricity, a failed valve or a cause.
-Draws may remove useful hot water; stratification, circulation and thermosiphoning can also change
-this temperature. Zero net cooling does not mean zero heat transfer. No marker proves hydraulic
-isolation, and no accepted window excludes losses in discarded intervals. Markers establish
-presence, not duration or cause. The timeline records no per-interval exclusion cause; aggregate
-abort reasons cannot label individual blanks, which mean only no timed completed window. Neither
-its lifecycle start nor the last complete input sample establishes continuous coverage. Unseen
-charging can still affect a later window. Missing replies or polling pauses establish no wiring defect.
-
-Changing circulation identity retires DHW evidence independently. A pause under the same consent
-keeps completed evidence and abort counts and discards the open candidate without recording an
-abort. See the [restart and admission rules](PLANT.md#reboot-and-persistence) and the
-[timeline contract](API.md#dhw-cooling-timeline) for retention and display scope.
-
 <a id="diagnosis-cycling"></a>
-### 3. Compressor cycling (`cycling`)
+### 2. Compressor cycling (`cycling`)
 
 **External evidence:** A test report commissioned by the UK Department of Energy and Climate Change
 studied one air-source and one ground-source heat pump with fixed compressor speeds. Runs shorter
@@ -622,7 +542,7 @@ closed valves, an external thermostat or oversizing. See the
 [history persistence contract](ARCHITECTURE.md#history-and-diagnosis-persistence).
 
 <a id="diagnosis-defrost"></a>
-### 4. Defrost events (`defrost`)
+### 3. Defrost events (`defrost`)
 
 **External evidence:** Daikin lists defrost as an operating mode and a manually activatable function;
 commissioning must maintain minimum water flow during defrost and backup-heater operation ([D1],
@@ -682,7 +602,7 @@ the optional outdoor context establishes blocked airflow, refrigerant shortage, 
 continuous weather coverage.
 
 <a id="diagnosis-pressure"></a>
-### 5. Lowest water pressure (`pressure`)
+### 4. Lowest water pressure (`pressure`)
 
 **External evidence:** For the Altherma 3 R W models listed in [D1], Daikin's troubleshooting
 procedure requires pump inlet pressure **above 1 bar** and names the pressure sensor, expansion
@@ -718,7 +638,7 @@ context, and decoding acceptance does not establish sensor accuracy. A current n
 cannot erase an earlier confirmed drop within the 24-hour window or explain its cause.
 
 <a id="diagnosis-flow"></a>
-### 6. Lowest water flow (`flow`)
+### 5. Lowest water flow (`flow`)
 
 **External evidence:** Minimum water flow is model-specific. [D1] states `12 l/min` and fault 7H for
 the listed Altherma 3 R W units (sections 6.4.3, 9.4.1, and 12.4). An Altherma 3 H HT F manual states
@@ -842,7 +762,7 @@ temperature difference alone establishes neither flow through a separator nor he
 buffer or extra electricity use.
 
 <a id="diagnosis-heater"></a>
-### 7. Electric backup and booster heaters (`heater`)
+### 6. Electric backup and booster heaters (`heater`)
 
 **External evidence:** Daikin documents several legitimate reasons for heater operation. Depending
 on configuration, the booster heater can support domestic-hot-water preparation, disinfection, or
@@ -895,7 +815,7 @@ operating reason. The owner's existing monitored electrical circuit cannot estab
 every heater supply.
 
 <a id="diagnosis-retries"></a>
-### 8. Protection-limit counter changes (`retries`)
+### 7. Protection-limit counter changes (`retries`)
 
 **External evidence:** The project register map contains five separate X10A counters for discharge
 temperature, compressor inverter current, high pressure, low pressure, and inverter-fin temperature,
@@ -1011,15 +931,7 @@ remain unknown.
 
 ### Regulation and research
 
-<a id="source-e1"></a>
-
-- **[E1]** European Commission, Regulation (EU) No 814/2013 on ecodesign requirements for water
-  heaters and hot-water storage tanks: [official EUR-Lex text][E1-web]. Sections used: Article 2(17),
-  Annex II section 2, and Annex III section 7.
-
-<a id="source-e2"></a>
-
-- **[E2]** NIST Chemistry WebBook, SRD 69, *Water*, CAS 7732-18-5: [official data][E2-web],
+- **NIST Chemistry WebBook**, SRD 69, *Water*, CAS 7732-18-5: [official data][nist-water],
   “Liquid Phase Heat Capacity (Shomate Equation)”, 298–500 K, and molecular weight 18.0153 g/mol.
   Underlying source: M. W. Chase Jr., *NIST-JANAF Thermochemical Tables*, fourth edition,
   1998. The equation gives approximately 4.18 kJ/(kg K) at 298.15–333.15 K; checked 25 October 2026.
@@ -1076,8 +988,6 @@ prove that a source is technically applicable; that remains the human part of th
 [D5]: #source-d5
 [D6]: #source-d6
 [D7]: #source-d7
-[E1]: #source-e1
-[E2]: #source-e2
 [R1]: #source-r1
 [R2]: #source-r2
 [D1-pdf]: https://my.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/EHBH-D6V%2C%20EHBH-D9W%2C%20EHBX-D6V%2C%20EHBX-D9W%2C%20ERGA04-08DV%2C%20ERGA04-08DVA_4PEN496758-1B_2019_10_Installer%20reference%20guide_English.pdf
@@ -1089,8 +999,7 @@ prove that a source is technically applicable; that remains the human part of th
 [D6-pdf]: https://www.daikin.co.uk/content/dam/document-library/installation-manuals/heat/air-to-water-heat-pump-low-temperature/ebla09-14dv3/EB_DLA09-14D3V3_W1_EB_DLA-D3V3_W1_Installation%20manual_4PEN620239-1B_English.pdf
 [D7-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-medium-temperature/elsh-e/ELSH%28B%29-E.ELSX%28B%29-E.ERRA-EV37.ERRA-EW17.ERRA08-12EV3.ERRA08-12EW1_Installer%20reference%20guide_4PEN759885-1C_English.pdf#page=49
 [monobloc-ca-pdf]: https://www.daikin.at/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/EBLQ05-07CV3-EDLQ04-07CV3_4PDE405544-1E_Installer%20Reference%20Guide_German.pdf
-[E1-web]: https://eur-lex.europa.eu/eli/reg/2013/814/oj/eng
-[E2-web]: https://webbook.nist.gov/cgi/cbook.cgi?ID=C7732185&Units=SI&Mask=2#Thermo-Condensed
+[nist-water]: https://webbook.nist.gov/cgi/cbook.cgi?ID=C7732185&Units=SI&Mask=2#Thermo-Condensed
 [oem-monitor]: https://docs.openenergymonitor.org/heatpumps/index.html
 [oem-carnot]: https://learn.openenergymonitor.org/sustainable-energy/energy/carnot-efficiency
 [R1-web]: https://www.gov.uk/government/publications/heat-pump-performance-effects-of-cycling
