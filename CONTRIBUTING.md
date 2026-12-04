@@ -12,9 +12,10 @@ and documentation are authoritative; open a new public issue when a present prob
 
 ## Local workflow
 
-1. Refresh `origin/main` and fast-forward local `main` (when its checkout is clean), then create an
-   `agent/` branch from current `main`. Keep existing local changes; never overwrite another
-   contributor's work. Rebase when `main` advances rather than merging it into the branch.
+1. As a general recommendation before starting new work, check `origin/main`, fast-forward local
+   `main` when clean, and create a fresh `agent/` branch from current `origin/main` (keep existing
+   local changes and never overwrite another contributor's work; rebase when `main` advances rather
+   than merging it into the branch).
 2. Make the smallest complete change. Add a focused test for new target-independent logic and
    update the document that owns the changed contract.
 3. Run the affected checks while developing, then the complete
