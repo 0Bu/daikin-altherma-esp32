@@ -24,7 +24,7 @@ reset() {
     cp main/logic/stop_context.hpp main/logic/stop_context_input.hpp \
        main/logic/observation_hourly.hpp main/logic/instrument.hpp main/logic/heartbeat.hpp main/logic/defrost_start.hpp \
        main/logic/fault_trace.hpp main/logic/fault_persist.hpp main/logic/cycling_run_context.hpp \
-       main/logic/cycling_run_persist.hpp main/logic/dhw_loss_trace.hpp main/logic/dhw_loss_persist.hpp \
+       main/logic/cycling_run_persist.hpp \
        main/logic/hydronic_observation.hpp main/logic/hydronic_input.hpp \
        main/logic/hydronic_hourly.hpp main/logic/hydronic_payload.hpp \
        main/logic/working_figure.hpp main/logic/gas_comparison.hpp \
@@ -78,9 +78,9 @@ echo "== 1. visible diagnosis without an evidence section =="
 reset
 patch_file "$WORK/docs/DIAGNOSTIC_EVIDENCE.md" <<'PY'
 import sys
-p = sys.argv[1]; s = open(p).read(); old = '### 5. Lowest water pressure (`pressure`)\n'
+p = sys.argv[1]; s = open(p).read(); old = '### 4. Lowest water pressure (`pressure`)\n'
 if old not in s: sys.exit(1)
-open(p, 'w').write(s.replace(old, '### 5. Lowest water pressure (`missing_pressure`)\n', 1))
+open(p, 'w').write(s.replace(old, '### 4. Lowest water pressure (`missing_pressure`)\n', 1))
 PY
 run_case "missing evidence section is caught" 1 "E001 pressure"
 
@@ -99,7 +99,7 @@ reset
 patch_file "$WORK/docs/DIAGNOSTIC_EVIDENCE.md" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
-a = s.index('<a id="diagnosis-fault">'); b = s.index('<a id="diagnosis-dhw-loss">', a)
+a = s.index('<a id="diagnosis-fault">'); b = s.index('<a id="diagnosis-cycling">', a)
 block = s[a:b]
 if '**Firmware rule:**' not in block: sys.exit(1)
 open(p, 'w').write(s[:a] + block.replace('**Firmware rule:**', '**Unclear rule:**', 1) + s[b:])
@@ -111,7 +111,7 @@ reset
 patch_file "$WORK/docs/DIAGNOSTIC_EVIDENCE.md" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
-a = s.index('<a id="diagnosis-fault">'); b = s.index('<a id="diagnosis-dhw-loss">', a)
+a = s.index('<a id="diagnosis-fault">'); b = s.index('<a id="diagnosis-cycling">', a)
 block = s[a:b]
 if '**Not established:**' not in block: sys.exit(1)
 open(p, 'w').write(s[:a] + block.replace('**Not established:**', '**Open question:**', 1) + s[b:])
@@ -123,7 +123,7 @@ reset
 patch_file "$WORK/docs/DIAGNOSTIC_EVIDENCE.md" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
-a = s.index('### 4. Defrost events (`defrost`)'); b = s.index('### 5. Lowest water pressure', a)
+a = s.index('### 3. Defrost events (`defrost`)'); b = s.index('### 4. Lowest water pressure', a)
 block = s[a:b]
 if '**Project boundary:**' not in block: sys.exit(1)
 open(p, 'w').write(s[:a] + block.replace('**Project boundary:**', '**Context:**', 1) + s[b:])
@@ -135,7 +135,7 @@ reset
 patch_file "$WORK/docs/DIAGNOSTIC_EVIDENCE.md" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
-a = s.index('### 7. Electric backup and booster heaters (`heater`)'); b = s.index('### 8. Protection-limit counter changes', a)
+a = s.index('### 6. Electric backup and booster heaters (`heater`)'); b = s.index('### 7. Protection-limit counter changes', a)
 block = s[a:b]
 if '[D1]' not in block: sys.exit(1)
 open(p, 'w').write(s[:a] + block.replace('[D1]', '[unlinked source]') + s[b:])
@@ -167,10 +167,6 @@ echo "== 9. implementation changed without evidence review =="
 reset
 printf '\n// selftest: changed diagnostic meaning\n' >> "$WORK/main/logic/checkup.hpp"
 run_case "stale review fingerprint is caught" 1 "E010 docs/DIAGNOSTIC_EVIDENCE.md"
-
-reset
-printf '\n// selftest: changed DHW timed-window retention\n' >> "$WORK/main/logic/dhw_loss_trace.hpp"
-run_case "changed DHW timeline source is caught" 1 "E010 docs/DIAGNOSTIC_EVIDENCE.md"
 
 echo "== 10. changed register evidence without review =="
 reset

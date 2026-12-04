@@ -33,7 +33,7 @@ skill/reviewer asserts:
 
 **Skills** (`.agents/skills/`):
 
-- **`$absence-review`** — verifies graceful degradation when optional sources (MQTT, HomeHub Modbus, ENV III, circulation witness, X10A) are absent/unconfigured, including safe mode. Verify against `main/logic/history.hpp`, `main/logic/redact.hpp`, `tools/absence/selftest.sh`, `scripts/run-contract-tests.sh`, `scripts/run-ui-use-case-tests.sh`. Absence must render as `—` or omit (never zero/substitute data).
+- **`$absence-review`** — verifies graceful degradation when optional sources (MQTT, HomeHub Modbus, ENV III, X10A) are absent/unconfigured, including safe mode. Verify against `main/logic/history.hpp`, `main/logic/redact.hpp`, `tools/absence/selftest.sh`, `scripts/run-contract-tests.sh`, `scripts/run-ui-use-case-tests.sh`. Absence must render as `—` or omit (never zero/substitute data).
 - **`$add-logic-test`** — pure IDF-free logic under `main/logic/` (`crc.hpp`, `convert.hpp`, `registers.hpp`, `config_model.hpp`, `discovery.hpp`) with `CHECK` in `test/test_logic.cpp`, verified via `scripts/run-mock-tests.sh` and `scripts/run-sanitizer-fuzz-tests.sh`.
 - **`$agentic-setup`** — reviews/modernizes agent support; pre-push `scripts/run-agentic-setup-audit.sh` reuses config and skill audits without a model turn or review stamp.
 - **`$bug-triage`** — frozen external issue triage. Verify against `scripts/gh-with-git-credentials.sh`, `main/logic/hexdump.hpp`, `main/logic/redact.hpp`, `docs/REPORTING.md`, `docs/SECURITY.md`, `scripts/run-mock-tests.sh`, `scripts/run-domain-audit.sh`. Never request coredumps publicly; check `last_crash.fault` first.

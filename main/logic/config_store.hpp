@@ -127,15 +127,9 @@ struct ConfigBlob {
     bool        has_ref_control = false;
     // v14 retired controller-mode byte stays at its historical offset.
     bool        has_dynamic_lwt = false;
-    // ── v15: independent MQTT power witness for the potable-water circulation pump ────────────
-    std::string circulation_name, circulation_topic, circulation_power_path,
-                circulation_time_path;
-    uint32_t    circulation_max_age_s = 120;
-    uint32_t    circulation_on_tenths_w = 30;
-    uint32_t    circulation_off_tenths_w = 10;
-    uint32_t    circulation_confirm_s = 60;
-    bool        has_circulation = false;
-    // Retired v10 forecast location slots. Decoded for compatibility, empty on new saves.
+    // v15 retired external circulation-witness slots stay empty/zero on the wire for v21 layout
+    // compatibility. Retired v10 forecast location slots. Decoded for compatibility, empty on new
+    // saves.
     bool        weather_enabled = false;
     int32_t     weather_latitude_e6 = 0;
     int32_t     weather_longitude_e6 = 0;
@@ -239,7 +233,7 @@ inline constexpr uint16_t CONFIG_BLOB_MAX_STR = 512;
 // field belongs in this list AND in test_config_blob_strings_fit()'s own field list, which is what
 // proves the invariant this exists for (fit() ⟹ the blob round-trips). Stated precisely because the
 // test cannot discover a member nobody added to it: C++ gives it no way to enumerate the struct, so
-// the `== 24` pin catches a field dropped from the TEST, not one added to the STRUCT and forgotten
+// the `== 20` pin catches a field dropped from the TEST, not one added to the STRUCT and forgotten
 // in both places.
 inline bool config_blob_strings_fit(const ConfigBlob& c) {
     for (const std::string* s : {&c.wifi_ssid,
@@ -260,10 +254,6 @@ inline bool config_blob_strings_fit(const ConfigBlob& c) {
                                  &c.ref_temp_time_path,
                                  &c.ref_temp_enabled_path,
                                  &c.ref_temp_hvac_mode_path,
-                                 &c.circulation_name,
-                                 &c.circulation_topic,
-                                 &c.circulation_power_path,
-                                 &c.circulation_time_path,
                                  &c.ref_temp_setpoint_topic,
                                  &c.ref_temp_time_topic})
         if (s->size() > CONFIG_BLOB_MAX_STR) return false;
@@ -445,16 +435,10 @@ inline std::vector<uint8_t> config_blob_serialize(const ConfigBlob& c) {
     detail::blob_put_str(v, c.ref_temp_hvac_mode_path);
     // v14 block: the retired controller-mode byte, always zero (see the field's comment above).
     v.push_back(0);
-    // v15 block. Thresholds are tenths of watts to keep the persisted representation exact and
-    // portable across host/newlib floating-point implementations.
-    detail::blob_put_str(v, c.circulation_name);
-    detail::blob_put_str(v, c.circulation_topic);
-    detail::blob_put_str(v, c.circulation_power_path);
-    detail::blob_put_str(v, c.circulation_time_path);
-    detail::blob_put_u32(v, c.circulation_max_age_s);
-    detail::blob_put_u32(v, c.circulation_on_tenths_w);
-    detail::blob_put_u32(v, c.circulation_off_tenths_w);
-    detail::blob_put_u32(v, c.circulation_confirm_s);
+    // v15 block: retired external circulation-witness slots, written empty/zero for v21 wire
+    // compatibility so older builds or existing NVS blobs retain identical field offsets.
+    for (int i = 0; i < 4; ++i) detail::blob_put_u16(v, 0);
+    for (int i = 0; i < 4; ++i) detail::blob_put_u32(v, 0);
     // v16 block: the installation's MQTT base topic. Written even when empty — empty IS the value
     // meaning "compile-time default", and the length prefix makes it one exact two-byte body.
     detail::blob_put_str(v, c.mqtt_base);
@@ -594,11 +578,12 @@ inline bool config_blob_deserialize(const uint8_t* d, size_t n, ConfigBlob& out)
         c.has_dynamic_lwt = true;
     }
     if (version >= 15) {
-        if (!get_str(c.circulation_name) || !get_str(c.circulation_topic) ||
-            !get_str(c.circulation_power_path) || !get_str(c.circulation_time_path) ||
-            !get_u32(c.circulation_max_age_s) || !get_u32(c.circulation_on_tenths_w) ||
-            !get_u32(c.circulation_off_tenths_w) || !get_u32(c.circulation_confirm_s)) return false;
-        c.has_circulation = true;
+        std::string retired_str;
+        uint32_t    retired_u32 = 0;
+        if (!get_str(retired_str) || !get_str(retired_str) || !get_str(retired_str) ||
+            !get_str(retired_str) || !get_u32(retired_u32) || !get_u32(retired_u32) ||
+            !get_u32(retired_u32) || !get_u32(retired_u32))
+            return false;
     }
     if (version >= 16) {
         if (!get_str(c.mqtt_base)) return false;

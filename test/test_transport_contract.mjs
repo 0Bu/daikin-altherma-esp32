@@ -220,7 +220,7 @@ assert.ok(/net_is_up\(\)/.test(syslog) && !/wifi_info\(\)\.connected/.test(syslo
 const status = code("main/http_status.cpp");
 const config = code("main/http_config.cpp");
 const setMqttStart = config.indexOf("static esp_err_t set_mqtt(");
-const setMqttEnd = config.indexOf("struct CirculationRequest", setMqttStart);
+const setMqttEnd = config.indexOf("static esp_err_t set_gas_comparison(", setMqttStart);
 assert.ok(setMqttStart >= 0 && setMqttEnd > setMqttStart,
   "the source contract must be able to isolate the MQTT save handler");
 const setMqtt = config.slice(setMqttStart, setMqttEnd);

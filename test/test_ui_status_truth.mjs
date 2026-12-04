@@ -143,8 +143,8 @@ for (const lang of ui.UI_LANGS) {
   ui.S.status.reference_temperature = { configured: true, name: "Retired MQTT room source" };
   ui.S.status.weather_forecast = { configured: true, fresh: true };
   const settings = ui.esp32CardHtml();
-  assert.match(settings, /data-act="circulation"/, lang+" circulation remains reachable");
-  assert.doesNotMatch(settings, /data-desc="dynamic:|data-act="(?:ref-temp|weather)"/,
+  assert.match(settings, /data-act="gas-comparison"/, lang+" diagnostics remain reachable");
+  assert.doesNotMatch(settings, /data-desc="dynamic:|data-act="(?:ref-temp|weather|circulation)"/,
     lang+" retired editors and card are absent");
   assert.doesNotMatch(settings, /Retired MQTT room source/);
 }

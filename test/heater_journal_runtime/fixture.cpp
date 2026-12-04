@@ -10,7 +10,6 @@
 #include "logic/checkup_persist.hpp"
 #include "logic/cycling_persist.hpp"
 #include "logic/cycling_run_persist.hpp"
-#include "logic/dhw_loss_persist.hpp"
 #include "logic/fault_persist.hpp"
 #include "rtos_guard.hpp"
 #include <array>
@@ -147,7 +146,6 @@ void diag_printf(const char*, ...) {
 void checkup_flash_appended(int64_t, DiagnosticsSource) { ++fixture::core_acks; }
 bool checkup_cycling_reset_pending(DiagnosticsSource) { return false; }
 bool checkup_fault_reset_pending(DiagnosticsSource) { return false; }
-bool checkup_dhw_trace_reset_pending(DiagnosticsSource) { return false; }
 bool checkup_modbus_heating_reset_pending() { return false; }
 bool checkup_defrost_start_reset_pending() { return false; }
 void stop_observation_flash_appended(int64_t, uint64_t, uint16_t,

@@ -228,10 +228,10 @@ an authorized signing invocation passes the offline key by path without wrapping
 
 ## Report redaction contract
 
-`GET /status?redact=1` masks the 16 identifying fields below with `<redacted>` at emission (unset
+`GET /status?redact=1` masks the 12 identifying fields below with `<redacted>` at emission (unset
 strings stay empty; keys, types and configured-source evidence remain). The redaction audit compares
 `main/logic/redact.hpp`, this table and the serializer. Redacted status omits `cycling.timeline`,
-`cycling.run_contexts`, `cycling.flow_typical_l_min`, `dhw_loss.timeline`, `fault.timeline` and
+`cycling.run_contexts`, `cycling.flow_typical_l_min`, `fault.timeline` and
 wall-clock `fault.latest.start_unix_s`/`fault.latest.end_unix_s`, and sets `flow.minimum_windows`
 and `flow.heating_minimum.minimum_windows` to `null` (while keeping hydronic aggregates and their
 first/last accepted timestamps). The dashboard and MCP `get_status` use unredacted status.
@@ -248,10 +248,6 @@ first/last accepted timestamps). The dashboard and MCP `get_status` use unredact
 | `net.ip` | the active transport's internal address |
 | `net.eth.ip` | the wired interface's internal address |
 | `net.eth.mac` | identifies this specific wired controller |
-| `circulation_source.name` | a name you typed for the circulation-pump meter |
-| `circulation_source.topic` | a path through your own broker — normally embeds the smart plug's device id |
-| `circulation_source.power_path` | user-typed JSON path; may contain room, person or device names |
-| `circulation_source.timestamp_path` | user-typed JSON path; may contain room, person or device names |
 | `syslog.host` | an internal hostname |
 | `ntp.server` | often an internal hostname too |
 | `modbus.host` | your saved HomeHub address, whether found automatically, typed manually or filled by manual Search |

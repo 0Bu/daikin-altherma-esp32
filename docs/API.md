@@ -7,7 +7,7 @@ privacy; [ARCHITECTURE.md](ARCHITECTURE.md) describes ownership. HTTP implementa
 
 ## Surface and errors
 
-The trusted-LAN route count of 39 includes assets, aliases (excluding query variants such as
+The trusted-LAN route count of 37 includes assets, aliases (excluding query variants such as
 `/models?active=1`) and the catch-all. The open setup AP serves only provisioning (`/`,
 `/index.html`, `/favicon.ico`, `/set_wifi` and captive GET fallback): withheld GETs serve setup,
 withheld POSTs return 404, and `/scan`, live data, non-WiFi configuration, OTA and MCP stay
@@ -119,19 +119,6 @@ Support requires an M5Stack board preset; readings are null unless fresh. `statu
 lists I2C candidate GPIOs (distinct from X10A `status.pins_avail`), reserving live X10A pins and
 offered before a board change; `/set_board` validates the full snapshot including LED/button claims.
 
-`circulation_source` fields:
-
-```text
-configured, name, topic, power_path, timestamp_path, max_age_s,
-on_threshold_w, off_threshold_w, confirm_s, subscribed, has_value, power_w, state,
-source_at, source_unix_s, timestamp_source, age_s, fresh, freshness_reason,
-retained, messages, errors, rejections, optional error
-```
-
-`state` is confirmed `on`, `off` or `unknown`, using hysteresis and the confirmation window. A single
-power spike or a reading in the hysteresis band is not proof of off/on. This independently measured
-DHW circulation witness runs only while plant diagnostics is enabled.
-
 `gas_comparison` fields (always emitted at top level):
 
 ```text
@@ -160,7 +147,7 @@ independently of X10A.
 `health` fields: `source`, `covered_s`, `span_s`, `source_fresh`, `source_age_s`, `persist`, `full_span`,
 `available`, `assessable`, `evaluated`, `checks`. `health.source` is the active display source
 (`"x10a"` or `"modbus"`, matching `diagnostics.effective_source`). Disabled diagnostics, a pending
-whole-source reset or an unreadable snapshot emit placeholder checks and suppress cycling and DHW
+whole-source reset or an unreadable snapshot emit placeholder checks and suppress cycling
 charts (fault history captures separately). `span_s` combines active window duration since first
 callback with restored duration (capped at 24 h; restore estimates from 1 h before the earliest
 selected record's end); `covered_s` reports observed source context, while each check keeps
@@ -189,7 +176,6 @@ Each `health.checks[]` item has `id`, `verdict` (`unavailable`, `collecting`, `o
 | Id | Evidence fields |
 |---|---|
 | `fault` | `active`, optional `latest`, optional `timeline` |
-| `dhw_loss` | `max_k_h`, `windows`, `high_windows`, `quiet_high_windows`, `draw_windows`, `pump_windows`, `high_with_pump`, `high_pump_off`, `circulation_on_s`, `circulation_known_s`, `candidate_s`, `settle_remaining_s`, `aborts`, `abort_reasons`, `best_aborted_s`, `blocked`, optional `timeline` |
 | `cycling` | `starts`, `mean_run_s`, `space_runs`, `space_mean_run_s`, `dhw_runs`, `dhw_mean_run_s`, `cooling_runs`, `censored_runs`, `censored_transition_runs`, `censored_handover_runs`, `censored_unreadable_runs`, `censored_restart_runs`, `censored_start_runs`, `classified_runtime_s`, `censored_runtime_s`, `runtime_saturated`, `split`, `hours_epoch`, `hours`, `outdoor_source`, `outdoor_min_c`, `outdoor_mean_c`, `outdoor_samples`, optional `timeline`, optional `run_contexts`, optional `flow_typical_l_min`, `stop_context` |
 | `defrost` | `count`, `share_pct`, `paired_count`, `defrost_s`, `run_s`, `outdoor_source`, `outdoor_min_c`, `outdoor_mean_c`, `outdoor_samples`, `last_observed_start` |
 | `pressure` | `min_bar`, `current_bar`, `min_unix_s`, `confirmed_low`, `confirmed_critical` |
@@ -199,52 +185,8 @@ Each `health.checks[]` item has `id`, `verdict` (`unavailable`, `collecting`, `o
 
 For `retries`, `counters` lists the stable slugs (`discharge_temp`, `inv_current`, `high_pressure`, `low_pressure`, `fin_temp`) for any of the five protection counters that strictly increased in the 24-hour window (empty when none increased or unavailable), and `limit_deficit` reports the independent X10A limiter-flag and settled pre-BUH space-heating target-deficit payload (or an unconfirmed placeholder in Modbus mode).
 
-For `dhw_loss`, `max_k_h` is the maximum completed one-hour **net sensor cooling**, not standing
-heat loss. `high_windows` counts rates ≥0.8 K/h and `quiet_high_windows` retains the count without
-internal-pump or draw-like markers; `dhw_loss` stays observation-only (`ok` / `observation_only` once
-a window completes, never `info`). `draw_windows` and `pump_windows` count all marked windows
-independently and can overlap; they do not identify the maximum's context. `blocked:true`
-with `unavailable`/`no_eligible_windows` means a full DHW evidence day without a completed window,
-even if no candidate could open. It does not establish signal coverage or a cause. The `reading`
-abort reason includes invalid temperatures and an unconfirmed closing endpoint after a 30-second
-grace. An unsupported profile also uses `unavailable`, with `blocked:false`.
-
-#### DHW cooling timeline
-<a id="dhw-cooling-timeline"></a>
-
-Optional `dhw_loss.timeline` carries up to 24 completed windows (including compatible flash
-records) when unredacted, diagnostics enabled, source confirmed and snapshot allocated under the
-values/TLS guard. New windows work without clock sync; restore requires SNTP, matching consent,
-source, profile and circulation identity. `window_end_s`, `since_s` and non-null `observed_end_s`
-are uint32 seconds.
-
-| Timeline field | Contract |
-|---|---|
-| `epoch` | Nonzero uint32 collection, reset or coordinate-frame generation for this boot/source (advances when clock step withdraws restored windows). |
-| `window_end_s` | Right edge in whole seconds on the timeline's monotonic frame. |
-| `since_s` | Collection start (extended back to earliest restored start; resets to first current-boot window or boot origin on clock-step withdrawal; never conveys continuous coverage). |
-| `observed_end_s` | Coordinate of last current-boot sample with plausible R5T and readable valve, internal-pump and tank-heater inputs, or null. |
-| `unix_s` | Optional synchronized Unix-seconds anchor **at `window_end_s`** (requires both surrounding monotonic bounds to map to the same wall second). |
-| `live` | Boolean freshness of complete DHW inputs and source against the 15-second limit before rounding. |
-| `windows` | Up to 24 completed windows, oldest first, non-overlapping. |
-
-Each `timeline.windows[]` item has `start_s`, `end_s` (uint32 seconds), `rate_k_h` (nonnegative, one
-decimal), `observed_s` (readable seconds), `pump_marker` (internal hydronic pump, **not** external
-circulation), `draw_marker` (temperature-shape observation, **not** proven draw) and `circulation`
-(`"unknown"`, `"on"`, `"off"`, `"off_settled"` under 90% coverage, 5 min ON and 2 h settled OFF).
-Quantized endpoint differences span `3600–3631 s` (retained for `(window_end_s - 86400, window_end_s]`);
-use `unix_s - window_end_s + s` when `unix_s` is present. A confirmed wall-clock reading within
-`±2 s` retains the wall anchor; larger drift withdraws restored windows and schedules a journal
-barrier ([PLANT.md](PLANT.md#reboot-and-persistence)).
-
-`windows:[]` means collection started without accepted completions; an omitted timeline means
-unsupported, reset, disabled, redacted, allocation-denied or unreadable (not zero cooling). Clients
-must scope UI caches to `boot_id`, `history.epoch`, `health.source` and `timeline.epoch` and clear
-selections when absent or invalidated ([DESIGN.md](DESIGN.md)). See
-[DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md#diagnosis-dhw-loss) for retention and limits.
-
 Unestablished numeric evidence is `null`. `reason` is empty or one of `unsupported`,
-`day_incomplete`, `input_coverage`, `no_eligible_windows`, `class_unavailable`, `class_coverage`,
+`day_incomplete`, `input_coverage`, `class_unavailable`, `class_coverage`,
 `heating_runs_insufficient`, `class_population_incomplete`, `observation_only`, `no_paired_runtime`,
 `defrost_events_insufficient`, `source_stale`.
 
@@ -715,8 +657,7 @@ keep paired X10A/Modbus series aligned by monotonic bucket, wall-clock slot or r
 assuming simultaneous sampling ([DESIGN.md](DESIGN.md)).
 `v` does not record an unknown compressor state: a sweep dropped after a stop leaves a gap, whereas
 another outdoor sample without a readable speed stays numeric without proving the page was current.
-The circulation-state trend is selected through `source=x10a` but reports its physical source as
-`"mqtt"` in the response. Catalog ids and source eligibility are in `main/logic/history.hpp` and
+Catalog ids and source eligibility are in `main/logic/history.hpp` and
 `homehub_map.hpp`.
 
 ## Catalog, probes and evidence
@@ -772,7 +713,7 @@ X10A link has its separate atomic `link` blob and revision-checked detection wri
 
 | NVS item | Purpose |
 |---|---|
-| `cfg` | Credentials and WiFi backup/rollback flags; MQTT/base, syslog, NTP, board identity, OTA channel, language, HomeHub/discovery latch, circulation mapping, ENV III, diagnostics consent/generation/source |
+| `cfg` | Credentials and WiFi backup/rollback flags; MQTT/base, syslog, NTP, board identity, OTA channel, language, HomeHub/discovery latch, ENV III, diagnostics consent/generation/source (keeping retired v15 circulation bytes zeroed for v21 wire compatibility) |
 | `gas` | Standalone gas-comparison tariff blob (`DKG1` v1: `elec_price`, `gas_price`, `currency`), written only by `/set_gas_comparison` so `cfg` remains v21 across downgrades or rollbacks |
 | `link` | Complete RX/TX/protocol/observation-identity cache; failed write preserves the previous complete entry. A rejected entry is reported in `/diag`; only detection (cached pair, build default, their swaps) or `/set_hp` rewrites it |
 | Legacy per-key credentials/services, `rx_pin`, `tx_pin`, `proto`, `board_set` | Read-only fallback inputs on devices upgraded from the per-key era; never written, removed only by a factory reset |
@@ -866,24 +807,12 @@ the revision has changed. Both refusals leave the submitted settings unwritten.
 `POST /set_diagnostics {enabled?:boolean, source?:"x10a"|"modbus"}` persists diagnostics state and
 applies live (at least one field is required; invalid `source` returns `400`). The first opt-in
 (`enabled:true` while `diagnostics_generation == 0`) draws a durable non-zero generation. Setting
-`enabled:false` pauses new checks and circulation collection. Existing X10A and Modbus diagnostic
-stores (checkup/DHW/cycling/stop-context/energy) and circulation history age out after 24 hours.
+`enabled:false` pauses new checks. Existing X10A and Modbus diagnostic stores
+(checkup/cycling/stop-context/energy) age out after 24 hours.
 Re-enabling resumes within the same generation without bridging the paused interval. Switching
 `source` between `"x10a"` and `"modbus"` updates the displayed card source without advancing
 `diagnostics_generation` or clearing collected X10A or Modbus history. In-flight diagnosis samples captured before a transition are
 rejected. X10A, HomeHub, history, ENV III and heartbeat remain active.
-
-`POST /test_circulation` fields: `name`, `topic`, `power_path`, `timestamp_path`, `max_age_s`,
-`on_threshold_w`, `off_threshold_w`, `confirm_s`. Diagnostics off is 409, empty topic 400. Probe the
-candidate mapping through the already connected MQTT client for up to 12 seconds;
-`{ok,test_proof,power_w,state,retained}` or 422. No config is written.
-
-`POST /set_circulation` replaces the complete mapping and adds `test_proof` to those fields.
-A non-empty topic needs a current proof
-bound to the seven behavioral fields and the original observation's `max_age_s` lifetime;
-clock rollback cannot extend it. Absent, expired or invalid proof is 409. Empty topic disables without
-proof. Save applies live; cosmetic renaming does not retire evidence. Unchanged mapping returns
-`saved:false,reboot:false`. Numeric bounds/decoder policy are in `logic/circulation_source.hpp`.
 
 `POST /set_gas_comparison` accepts optional `elec_price` (number, `0`–`99.9999`), `gas_price`
 (number, `0`–`99.9999`), `currency` (normalized to uppercase against the `gas_comparison`

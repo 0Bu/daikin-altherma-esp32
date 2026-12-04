@@ -11,11 +11,9 @@
 
 namespace adapter {
 daik::Config cfg;
-uint32_t     poll_generation = 7, circulation_generation = 11, mb_target_generation = 3;
-daik::CirculationPumpSample circulation{true, true, false};
-bool                        journal_pending = true, mb_journal_pending = true;
-unsigned                    circulation_samples = 0;
-void (*on_circulation)()                        = nullptr;
+uint32_t     poll_generation = 7, mb_target_generation = 3;
+bool         journal_pending = true, mb_journal_pending = true;
+unsigned     time_calls                         = 0;
 void (*on_time)()                               = nullptr;
 int64_t unix_origin                             = 1700000000;
 int32_t unix_offset_ms                          = 0;
@@ -33,6 +31,7 @@ bool history_modbus_checkup_flash_pending() { return adapter::mb_journal_pending
 bool safe_mode_active() { return false; }
 bool time_synced() { return adapter::clock_synced; }
 void time_now(int64_t& s, int32_t& ms) {
+    ++adapter::time_calls;
     if (adapter::on_time) {
         const auto f     = adapter::on_time;
         adapter::on_time = nullptr;
@@ -47,16 +46,6 @@ bool     hp_poll_generation_matches(uint32_t g) { return g == adapter::poll_gene
 uint32_t hp_poll_generation() { return adapter::poll_generation; }
 bool     mb_target_generation_matches(uint32_t g) noexcept {
     return g == adapter::mb_target_generation;
-}
-uint32_t              circulation_source_generation() { return adapter::circulation_generation; }
-CirculationPumpSample circulation_pump_sample() {
-    ++adapter::circulation_samples;
-    if (adapter::on_circulation) {
-        auto f                  = adapter::on_circulation;
-        adapter::on_circulation = nullptr;
-        f();
-    }
-    return adapter::circulation;
 }
 } // namespace daik
 namespace {
@@ -111,7 +100,6 @@ void reset_detect(const char* profile_id, uint32_t source_fp) {
     checkup_reset_on_detect(layout, source_fp);
 }
 void boot() {
-    adapter::cfg.circulation_topic = "synthetic/circulation";
     checkup_start(true, 23);
     reset_detect("altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw", 0x12345678);
 }
@@ -386,7 +374,7 @@ void generation_case(bool in_flight) {
     sample(1, rows, cov);
     sample(11, rows, cov);
     if (in_flight)
-        adapter::on_circulation = [] { ++adapter::poll_generation; };
+        adapter::on_time = [] { ++adapter::poll_generation; };
     else
         ++adapter::poll_generation;
     sample(21, rows, cov);
@@ -434,65 +422,13 @@ void consent_reset() {
     const auto     disabled = checkup_report(nullptr, nullptr, &persist);
     require(!disabled.source_fresh && disabled.available == 0, "disabled_no_observation");
     require(persist == CheckupRestore::DiagnosticsDisabled, "disabled_report_provenance");
-    const auto calls = adapter::circulation_samples;
+    const auto calls = adapter::time_calls;
     sample(21, rows, cov);
-    require(adapter::circulation_samples == calls, "disabled_does_not_sample_sources");
+    require(adapter::time_calls == calls, "disabled_does_not_sample_sources");
     checkup_set_diagnostics(true, 25);
     sample(31, rows, cov);
     sample(41, rows, cov);
     require(checkup_report()[CheckupCheck::Heater].a == 10, "consent_does_not_bridge_old_seconds");
-}
-void circulation_reset() {
-    boot();
-    auto cov  = coverage();
-    auto rows = heater("1", "0", "0");
-    rows.push_back(row(CHECKUP_LOC_PUMP, "0"));
-    rows.push_back(row(CHECKUP_LOC_VALVE, "0"));
-    rows.push_back(row(CHECKUP_LOC_R5T, "50.0"));
-    rows.push_back(row(CHECKUP_LOC_PRESSURE, "0.9"));
-    for (int64_t t = 1; t <= 7201; t += 10) sample(t, rows, cov);
-    const auto before = checkup_report();
-    require(before[CheckupCheck::DhwLoss].observed_s == 3600, "fixture_real_dhw_window_completed");
-    require(before[CheckupCheck::Heater].a > 6000, "fixture_real_core_seconds_accumulated");
-    adapter::cfg.circulation_topic = "synthetic/replaced";
-    ++adapter::circulation_generation;
-    checkup_dhw_reset();
-    const auto pending = checkup_report();
-    require(pending[CheckupCheck::DhwLoss].observed_s == 0,
-            "dhw_pending_reset_hides_old_observation");
-    require(pending[CheckupCheck::Heater].a == before[CheckupCheck::Heater].a &&
-                pending[CheckupCheck::Pressure].a == 9,
-            "dhw_reset_preserves_core");
-    sample(7211, rows, cov);
-    const auto after = checkup_report();
-    require(after[CheckupCheck::DhwLoss].observed_s == 0,
-            "dhw_consumed_reset_retires_old_observation");
-    require(after[CheckupCheck::Heater].a == before[CheckupCheck::Heater].a + 10,
-            "dhw_reset_core_clock_continues");
-    require(after[CheckupCheck::Pressure].a == 9, "dhw_reset_retains_pressure_finding");
-    CheckupJournalPayload payload;
-    int64_t               bucket = INT64_MIN;
-    require(checkup_flash_next(adapter::unix_origin + 7211, INT64_MIN, bucket, payload),
-            "dhw_reset_retains_journal_geometry");
-    require(payload.checkup.buh_s > 0 && payload.dhw_source_fp == 0 && payload.dhw.windows == 0,
-            "dhw_reset_journal_old_source_withheld");
-}
-void circulation_inflight() {
-    boot();
-    auto cov  = coverage();
-    auto rows = heater("0", "0", "0");
-    rows.push_back(row(CHECKUP_LOC_PUMP, "0"));
-    rows.push_back(row(CHECKUP_LOC_VALVE, "0"));
-    rows.push_back(row(CHECKUP_LOC_R5T, "50.0"));
-    for (int64_t t = 1; t <= 3001; t += 10) sample(t, rows, cov);
-    const auto before = checkup_report();
-    require(before.dhw_candidate_s > 0, "fixture_actual_dhw_candidate_open");
-    adapter::on_circulation = [] { ++adapter::circulation_generation; };
-    sample(3011, rows, cov);
-    const auto after = checkup_report();
-    require(after.dhw_candidate_s == before.dhw_candidate_s,
-            "circulation_epoch_discards_staged_dhw_sample");
-    require(after.source_age_s == 0, "circulation_epoch_preserves_core_source");
 }
 void pending_expiry() {
     boot();
@@ -629,11 +565,6 @@ void restored_expiry() {
         def::lookup_view("altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw"));
     p.source_fp              = 0x12345678;
     p.diagnostics_generation = 23;
-    p.dhw_source_fp          = checkup_dhw_source_fingerprint(
-        adapter::cfg.mqtt_uri.c_str(), adapter::cfg.circulation_topic.c_str(),
-        adapter::cfg.circulation_power_path.c_str(), adapter::cfg.circulation_time_path.c_str(),
-        adapter::cfg.circulation_max_age_s, adapter::cfg.circulation_on_tenths_w,
-        adapter::cfg.circulation_off_tenths_w, adapter::cfg.circulation_confirm_s);
     // Restore between polls with an admitted interval five seconds inside the horizon.
     sdk::now_us              = 120'000'000;
     const int64_t now        = adapter::unix_origin + 120;
@@ -793,7 +724,7 @@ void consent_staged_sample(const std::string& name) {
     if (lock)
         sdk::before_take = consent_off_on;
     else if (sampling)
-        adapter::on_circulation = consent_off_on;
+        adapter::on_time = consent_off_on;
     else
         consent_off_on();
     sdk::now_us = 21000000;
@@ -1100,355 +1031,6 @@ CachedValue mb_row(uint8_t offset, const char* value) {
     v.value = value;
     return v;
 }
-void dhw_trace_case(const std::string& name) {
-    require(name == "dhw_trace_capture" || name == "dhw_trace_pause" ||
-                name == "dhw_trace_source_reset" || name == "dhw_trace_circulation_reset" ||
-                name == "dhw_trace_forget" || name == "dhw_trace_forget_before_start" ||
-                name == "dhw_trace_forget_during_snapshot" ||
-                name == "dhw_trace_reset_during_snapshot" || name == "dhw_trace_unavailable" ||
-                name == "dhw_trace_restore_forward" || name == "dhw_trace_restore_backward" ||
-                name == "dhw_trace_checkpoint_clock_step" || name == "dhw_trace_clock_jitter",
-            "unknown_case");
-    auto take = [](DiagnosticsSource source, DhwLossTimeline& out) {
-        return checkup_report(nullptr, nullptr, nullptr, source, nullptr, &out);
-    };
-    DhwLossTimeline x, m;
-    if (name == "dhw_trace_unavailable") {
-        x.epoch = 99;
-        x.count = 24;
-        take(DiagnosticsSource::X10a, x);
-        require(!x.epoch && !x.count, "dhw_trace_absent_mutex_clears_output");
-    }
-    if (name == "dhw_trace_forget_before_start") checkup_dhw_trace_forget();
-    boot();
-    checkup_modbus_confirm_source(ModbusProfile::HomeHub, 0x11223344U);
-    const auto cov  = coverage();
-    auto       rows = heater("1", "0", "0");
-    rows.push_back(row(CHECKUP_LOC_PUMP, "0"));
-    rows.push_back(row(CHECKUP_LOC_VALVE, "0"));
-    rows.push_back(row(CHECKUP_LOC_R5T, "50.0"));
-    const std::vector<CachedValue> mb_rows{mb_row(30, "1"), mb_row(31, "0"), mb_row(32, "0"),
-                                           mb_row(37, "0"), mb_row(43, "48.0")};
-    auto                           mb_sample = [&](int64_t at_s) {
-        sdk::now_us = at_s * 1000000;
-        checkup_record_modbus(mb_rows.data(), mb_rows.size(), ModbusProfile::HomeHub,
-                                                        adapter::mb_target_generation, checkup_consent_epoch(), true);
-    };
-    for (int64_t sec = 1; sec <= 7201; sec += 10) {
-        sample(sec, rows, cov);
-        mb_sample(sec);
-    }
-    const auto before = take(DiagnosticsSource::X10a, x);
-    take(DiagnosticsSource::Modbus, m);
-    if (name == "dhw_trace_forget_before_start") {
-        require(!x.epoch && !m.epoch && !s_x10a.dhw_trace.begun && !s_modbus.dhw_trace.begun,
-                "dhw_trace_forget_before_start_suppresses_both_producers");
-        return;
-    }
-    require(x.epoch && m.epoch && x.count == 1 && m.count == 1,
-            "dhw_trace_both_real_source_windows");
-    require(x.windows[0].rate_tenths == 0 && !x.windows[0].pump_marker &&
-                m.windows[0].pump_marker && !x.windows[0].draw_marker,
-            "dhw_trace_context_is_source_specific");
-    require(before[CheckupCheck::DhwLoss].b == 1 && before[CheckupCheck::Heater].a > 6000,
-            "dhw_trace_does_not_change_aggregate_or_core");
-    const uint32_t xepoch = x.epoch, mepoch = m.epoch;
-    if (name == "dhw_trace_capture") {
-        require(x.live && x.observed && x.observed_end_s == 7201 && x.since_s == 1 &&
-                    x.windows[0].end_s - x.windows[0].start_s == 3600,
-                "dhw_trace_exact_window_and_collection_scope");
-        adapter::clock_synced = false;
-        take(DiagnosticsSource::X10a, x);
-        require(x.epoch == xepoch && x.count == 1 && !x.unix_s,
-                "dhw_trace_unsynced_clock_keeps_uptime_detail");
-        adapter::clock_synced = true;
-        for (int step : {86400, -86400}) {
-            adapter::unix_origin += step;
-            take(DiagnosticsSource::X10a, x);
-            require(x.count == 1 && x.unix_s == adapter::unix_origin + 7201,
-                    "dhw_trace_wall_steps_do_not_retime_or_expire_records");
-        }
-        sdk::now_us += 200000;
-        adapter::on_time = [] { sdk::now_us += 250000; };
-        take(DiagnosticsSource::X10a, x);
-        require(x.window_end_s == 7201 && x.unix_s == adapter::unix_origin + 7201,
-                "dhw_trace_agreeing_clock_bracket_keeps_wall_label");
-        adapter::on_time = [] { sdk::now_us += 5000000; };
-        take(DiagnosticsSource::X10a, x);
-        require(x.window_end_s == 7201 && x.count == 1 && !x.unix_s,
-                "dhw_trace_ambiguous_clock_bracket_keeps_relative_window");
-        sdk::before_take = [] { sdk::now_us += 20000000; };
-        take(DiagnosticsSource::X10a, x);
-        require(x.window_end_s == 7226 && !x.live && x.observed_end_s == 7201,
-                "dhw_trace_snapshot_clock_is_read_after_lock");
-        sdk::now_us = (static_cast<int64_t>(x.windows[0].end_s) + 86400) * 1000000;
-        take(DiagnosticsSource::X10a, x);
-        require(x.epoch == xepoch && !x.count && !x.live,
-                "dhw_trace_stopped_producer_expires_at_exact_cutoff");
-    } else if (name == "dhw_trace_checkpoint_clock_step") {
-        constexpr auto   source = DiagnosticsSource::X10a;
-        DhwLossTracePage checkpoint{};
-        uint32_t         token = 0;
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) && checkpoint.count == 1,
-                "fresh_tank_checkpoint_carries_completed_window");
-        checkup_dhw_trace_checkpoint_appended(token, source);
-        const auto prior_unix_s = checkpoint.unix_s;
-        adapter::unix_origin += 120;
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) &&
-                    dhw_loss_trace_page_valid(checkpoint, true),
-                "fresh_tank_checkpoint_clock_step_commits_barrier");
-        checkup_dhw_trace_checkpoint_appended(token, source);
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) &&
-                    checkpoint.count == 1 && checkpoint.unix_s == prior_unix_s + 120,
-                "fresh_tank_checkpoint_is_redated_without_new_completion");
-        checkup_dhw_trace_checkpoint_appended(token, source);
-        sdk::now_us += int64_t{CHECKUP_WINDOW_S} * 1000000;
-        take(source, x);
-        require(!x.count, "tank_checkpoint_window_has_expired_in_ram");
-        adapter::unix_origin -= 120;
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) &&
-                    dhw_loss_trace_page_valid(checkpoint, true),
-                "expired_tank_checkpoint_clock_step_commits_barrier");
-    } else if (name == "dhw_trace_clock_jitter") {
-        constexpr auto source = DiagnosticsSource::X10a;
-        using Result          = CheckupFlashRestoreResult;
-        DhwLossTracePage saved{};
-        saved.model_fp               = s_x10a.model_fp;
-        saved.source_fp              = s_x10a.source_fp;
-        saved.dhw_source_fp          = s_x10a.dhw_source_fp;
-        saved.diagnostics_generation = 23;
-        saved.unix_s                 = static_cast<uint32_t>(adapter::unix_origin - 30);
-        saved.count                  = 1;
-        require(dhw_loss_trace_pack(saved.records[0], {1, 3601, 21, 3591, true, true}, 3601),
-                "dhw_jitter_record_encodes");
-        auto future_page   = saved;
-        future_page.unix_s = static_cast<uint32_t>(adapter::unix_origin + 60);
-        require(checkup_dhw_trace_restore(future_page, 0, source) == Result::TryOlder,
-                "dhw_restore_future_page_returns_try_older");
-        auto expired_page   = saved;
-        expired_page.unix_s = static_cast<uint32_t>(adapter::unix_origin + sdk::now_us / 1000000 -
-                                                    DHW_LOSS_TRACE_WINDOW_S);
-        require(checkup_dhw_trace_restore(expired_page, 0, source) == Result::TryOlder,
-                "dhw_restore_expired_page_returns_try_older");
-        auto wrong_gen = saved;
-        ++wrong_gen.diagnostics_generation;
-        require(checkup_dhw_trace_restore(wrong_gen, 0, source) == Result::Ignored,
-                "dhw_restore_generation_mismatch_ignored");
-
-        require(checkup_dhw_trace_restore(saved, 0, source) == Result::Restored,
-                "dhw_jitter_restore_admits_valid_page");
-        take(source, x);
-        require(x.count == 2, "dhw_jitter_restore_includes_preboot_and_live_window");
-
-        // Tolerate +2 s and -2 s jitter relative to the anchor without discarding or arming a
-        // barrier.
-        adapter::unix_origin += 2;
-        take(source, x);
-        require(x.count == 2 && !checkup_dhw_trace_reset_pending(source),
-                "dhw_positive_2s_jitter_preserves_restored_prefix");
-        DhwLossTracePage checkpoint{};
-        uint32_t         token = 0;
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) &&
-                    checkpoint.count == 2 && !dhw_loss_trace_page_valid(checkpoint, true),
-                "dhw_positive_2s_jitter_does_not_arm_barrier");
-
-        adapter::unix_origin -= 4; // -2 s relative to original anchor
-        take(source, x);
-        require(x.count == 2 && !checkup_dhw_trace_reset_pending(source),
-                "dhw_negative_2s_jitter_preserves_restored_prefix");
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) &&
-                    checkpoint.count == 2 && !dhw_loss_trace_page_valid(checkpoint, true),
-                "dhw_negative_2s_jitter_does_not_arm_barrier");
-
-        // Exceeding +-2 s (±120 s step) withdraws restored prefix and commits barrier.
-        adapter::unix_origin += 120;
-        take(source, x);
-        require(x.count == 1 && x.windows[0].rate_tenths == 0 &&
-                    checkup_dhw_trace_reset_pending(source),
-                "dhw_120s_step_withdraws_restored_prefix_and_arms_barrier");
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) && token &&
-                    dhw_loss_trace_page_valid(checkpoint, true),
-                "dhw_120s_step_emits_barrier");
-        checkup_dhw_trace_checkpoint_appended(token, source);
-        require(!checkup_dhw_trace_reset_pending(source), "dhw_120s_step_barrier_acked");
-    } else if (name == "dhw_trace_restore_forward" || name == "dhw_trace_restore_backward") {
-        constexpr auto source = DiagnosticsSource::X10a;
-        using Result          = CheckupFlashRestoreResult;
-        DhwLossTracePage saved{};
-        saved.model_fp               = s_x10a.model_fp;
-        saved.source_fp              = s_x10a.source_fp;
-        saved.dhw_source_fp          = s_x10a.dhw_source_fp;
-        saved.diagnostics_generation = 23;
-        saved.unix_s                 = static_cast<uint32_t>(adapter::unix_origin - 30);
-        saved.count                  = 1;
-        require(dhw_loss_trace_pack(saved.records[0], {1, 3601, 21, 3591, true, true}, 3601),
-                "dhw_restore_exact_record_encodes");
-        require(checkup_dhw_trace_restore(saved, 0, DiagnosticsSource::Modbus) == Result::Ignored,
-                "dhw_restore_other_bus_rejected");
-        adapter::clock_synced = false;
-        require(checkup_dhw_trace_restore(saved, 0, source) == Result::Deferred,
-                "dhw_restore_waits_for_clock");
-        adapter::clock_synced = true;
-        require(checkup_dhw_trace_restore(saved, 0, source) == Result::Restored,
-                "dhw_restore_admits_matching_scope");
-        take(source, x);
-        require(x.count == 2 && x.unix_s - (x.window_end_s - x.windows[0].end_s) == saved.unix_s &&
-                    x.windows[0].observed_s == 3591 && x.windows[0].pump_marker &&
-                    x.windows[0].draw_marker && x.observed_end_s == x.window_end_s && x.live,
-                "dhw_restore_preserves_window_and_current_freshness");
-        DhwLossTracePage checkpoint{};
-        uint32_t         token = 0;
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) && token &&
-                    checkpoint.count == 2,
-                "dhw_checkpoint_includes_valid_restored_prefix");
-        const bool step_during_append = name == "dhw_trace_restore_forward";
-        if (!step_during_append) checkup_dhw_trace_checkpoint_appended(token, source);
-        adapter::unix_origin += step_during_append ? 120 : -120;
-        take(source, x);
-        require(x.count == 1 && x.windows[0].rate_tenths == 0 && x.live,
-                "dhw_clock_step_only_withdraws_restored_prefix");
-        if (step_during_append) checkup_dhw_trace_checkpoint_appended(token, source);
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) && token &&
-                    dhw_loss_trace_page_valid(checkpoint, true),
-                "dhw_clock_step_commits_barrier_before_recheckpoint");
-        checkup_dhw_trace_checkpoint_appended(token, source);
-        require(checkup_dhw_trace_checkpoint(checkpoint, token, 0, source) && checkpoint.count == 1,
-                "dhw_clock_step_recheckpoints_live_only");
-        DhwLossTrace rebooted;
-        require(dhw_loss_trace_restore(rebooted, checkpoint, 1, checkpoint.unix_s + 30) &&
-                    rebooted.snapshot(x, 1000000, CHECKUP_MAX_GAP_S) && x.count == 1 && !x.live,
-                "dhw_second_boot_does_not_restore_withdrawn_window");
-    } else if (name == "dhw_trace_pause") {
-        checkup_set_diagnostics(false, 23);
-        take(DiagnosticsSource::X10a, x);
-        require(!x.epoch && !x.count && s_x10a.dhw_trace.count == 1,
-                "dhw_trace_same_generation_pause_hides_without_erasing");
-        checkup_set_diagnostics(true, 23);
-        take(DiagnosticsSource::X10a, x);
-        require(x.epoch == xepoch && x.count == 1 && !x.live,
-                "dhw_trace_same_generation_resume_preserves_completed_only");
-        for (int64_t sec = 7211; sec <= 10811; sec += 10) sample(sec, rows, cov);
-        take(DiagnosticsSource::X10a, x);
-        require(x.count == 1, "dhw_trace_pause_does_not_bridge_unfinished_candidate");
-        checkup_set_diagnostics(true, 24);
-        take(DiagnosticsSource::X10a, x);
-        take(DiagnosticsSource::Modbus, m);
-        require(!x.epoch && !m.epoch && !s_x10a.dhw_trace.count && !s_modbus.dhw_trace.count,
-                "dhw_trace_new_consent_generation_clears_both_sources");
-        sample(10821, rows, cov);
-        take(DiagnosticsSource::X10a, x);
-        require(x.epoch != xepoch && x.since_s == 10821 && !x.count,
-                "dhw_trace_new_generation_begins_its_own_epoch");
-    } else if (name == "dhw_trace_source_reset") {
-        checkup_modbus_reset();
-        take(DiagnosticsSource::Modbus, m);
-        take(DiagnosticsSource::X10a, x);
-        require(!m.epoch && x.epoch == xepoch && x.count == 1,
-                "dhw_trace_modbus_reset_preserves_x10a_completion");
-        checkup_modbus_confirm_source(ModbusProfile::HomeHub, 0x22334455U);
-        mb_sample(7211); // reset-consuming old/new boundary is deliberately discarded
-        take(DiagnosticsSource::Modbus, m);
-        require(!m.epoch, "dhw_trace_full_reset_discards_consuming_sample");
-        mb_sample(7221);
-        take(DiagnosticsSource::Modbus, m);
-        require(m.epoch && m.epoch != mepoch && !m.count && m.since_s == 7221,
-                "dhw_trace_source_reconfirmation_starts_fresh_detail");
-        checkup_reset();
-        take(DiagnosticsSource::X10a, x);
-        DhwLossTimeline independent;
-        take(DiagnosticsSource::Modbus, independent);
-        require(!x.epoch && independent.epoch == m.epoch && independent.since_s == m.since_s,
-                "dhw_trace_x10a_reset_preserves_modbus_epoch");
-    } else if (name == "dhw_trace_circulation_reset") {
-        checkup_dhw_reset();
-        const auto pending = take(DiagnosticsSource::X10a, x);
-        take(DiagnosticsSource::Modbus, m);
-        require(!x.epoch && !m.epoch && pending[CheckupCheck::DhwLoss].b == 0 &&
-                    pending[CheckupCheck::Heater].a == before[CheckupCheck::Heater].a,
-                "dhw_trace_circulation_reset_hides_both_traces_only");
-        sample(7211, rows, cov);
-        mb_sample(7211);
-        take(DiagnosticsSource::X10a, x);
-        take(DiagnosticsSource::Modbus, m);
-        require(!x.epoch && !m.epoch, "dhw_trace_dhw_reset_discards_consuming_sample");
-        sample(7221, rows, cov);
-        mb_sample(7221);
-        take(DiagnosticsSource::X10a, x);
-        take(DiagnosticsSource::Modbus, m);
-        require(x.epoch && m.epoch && x.epoch != xepoch && m.epoch != mepoch && !x.count &&
-                    !m.count && x.since_s == 7221 && m.since_s == 7221,
-                "dhw_trace_circulation_reset_restarts_independent_epochs");
-        // Fill a complete day after the first DHW-only reset, while the core clocks keep running.
-        constexpr int64_t full_scope_s = 7211 + CHECKUP_WINDOW_S + 30;
-        for (int64_t sec = 7231; sec <= full_scope_s; sec += 10) {
-            sample(sec, rows, cov);
-            mb_sample(sec);
-        }
-        const auto x_full = take(DiagnosticsSource::X10a, x);
-        const auto m_full = take(DiagnosticsSource::Modbus, m);
-        require(x_full.full_span && m_full.full_span && x.count && m.count &&
-                    x_full.dhw_candidate_s > 0 && m_full.dhw_candidate_s > 0,
-                "dhw_trace_fixture_has_full_prior_scope_and_active_candidates");
-        checkup_dhw_reset();
-        const auto x_pending = take(DiagnosticsSource::X10a, x);
-        const auto m_pending = take(DiagnosticsSource::Modbus, m);
-        for (const auto* report : {&x_pending, &m_pending}) {
-            const auto& dhw = (*report)[CheckupCheck::DhwLoss];
-            require(report->full_span && report->source_fresh && !report->dhw_blocked &&
-                        dhw.verdict == CheckupVerdict::Collecting && dhw.b == 0 &&
-                        !report->dhw_candidate_s && !report->dhw_settle_remaining_s,
-                    "dhw_pending_reset_collects_despite_full_old_scope");
-        }
-        require(!x.epoch && !m.epoch &&
-                    x_pending[CheckupCheck::Heater].a == x_full[CheckupCheck::Heater].a &&
-                    s_x10a.dhw_reset_requested.load() && s_modbus.dhw_reset_requested.load(),
-                "dhw_pending_reset_hides_detail_without_consuming_reset_or_retiring_core");
-        sample(full_scope_s + 10, rows, cov);
-        mb_sample(full_scope_s + 10);
-        const auto x_reset = take(DiagnosticsSource::X10a, x);
-        const auto m_reset = take(DiagnosticsSource::Modbus, m);
-        require(!x.epoch && !m.epoch && !x_reset.dhw_blocked && !m_reset.dhw_blocked &&
-                    x_reset[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Collecting &&
-                    m_reset[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Collecting,
-                "dhw_consumed_reset_starts_new_scope_despite_full_core");
-    } else if (name == "dhw_trace_forget_during_snapshot" ||
-               name == "dhw_trace_reset_during_snapshot") {
-        adapter::on_time  = name == "dhw_trace_forget_during_snapshot"
-                                ? +[] { checkup_dhw_trace_forget(); }
-                                : +[] { checkup_dhw_reset(); };
-        const auto during = take(DiagnosticsSource::X10a, x);
-        take(DiagnosticsSource::Modbus, m);
-        if (name == "dhw_trace_reset_during_snapshot") {
-            require(during[CheckupCheck::DhwLoss].b == 0 &&
-                        during[CheckupCheck::DhwLoss].observed_s == 0 && !during.dhw_candidate_s &&
-                        !during.dhw_settle_remaining_s &&
-                        during[CheckupCheck::Heater].a == before[CheckupCheck::Heater].a,
-                    "dhw_reset_during_clock_read_retires_aggregate_and_progress");
-        }
-        require(!x.epoch && !m.epoch && !x.count && !m.count,
-                "dhw_trace_withdrawal_during_clock_read_clears_captured_output");
-    } else if (name == "dhw_trace_forget") {
-        checkup_dhw_trace_forget();
-        const int64_t prior_end = s_x10a.dhw_trace.last_us;
-        sample(7211, rows, cov);
-        mb_sample(7211);
-        take(DiagnosticsSource::X10a, x);
-        take(DiagnosticsSource::Modbus, m);
-        require(!x.epoch && !m.epoch && s_x10a.dhw_trace.last_us == prior_end &&
-                    s_modbus.dhw_trace.last_us == prior_end,
-                "dhw_trace_forget_immediately_suppresses_producer_and_report");
-    } else {
-        sdk::fail_take_once = true;
-        take(DiagnosticsSource::X10a, x);
-        require(!x.epoch && !x.count, "dhw_trace_lock_failure_clears_prior_output");
-        auto unsupported = cov;
-        unsupported.r5t  = false;
-        sample(7211, rows, unsupported);
-        take(DiagnosticsSource::X10a, x);
-        require(!x.epoch && !x.count, "dhw_trace_unsupported_profile_withholds_detail");
-    }
-}
-
 void modbus_dual_source() {
     boot();
     require(s_x10a.persist_magic == CHECKUP_PERSIST_MAGIC &&
@@ -1907,10 +1489,10 @@ void hydronic_case(const std::string& name) {
                     r.observation.totals.spread.sum_milli == 20000,
                 "hydronic_optional_command_preserves_joint_thermal_population");
         const auto core = checkup_report();
-        require(CHECKUP_CHECK_COUNT == 8 && core[CheckupCheck::Flow].a == 100 &&
+        require(CHECKUP_CHECK_COUNT == 7 && core[CheckupCheck::Flow].a == 100 &&
                     core[CheckupCheck::Flow].verdict == CheckupVerdict::Ok &&
                     r.secondary.samples == 0 && !r.secondary.source.conv,
-                "hydronic_preserves_eight_checks_and_old_flow_minimum");
+                "hydronic_preserves_seven_checks_and_old_flow_minimum");
         return;
     }
     if (name == "hydronic_age") {
@@ -2764,8 +2346,6 @@ int main(int argc, char** argv) {
             fault_and_modbus_cycling_restore_guards();
         else if (name.rfind("fault_", 0) == 0)
             fault_case(name);
-        else if (name.rfind("dhw_trace_", 0) == 0)
-            dhw_trace_case(name);
         else if (name == "source_freshness")
             source_freshness();
         else if (name == "defrost_start_context")
@@ -2784,10 +2364,6 @@ int main(int argc, char** argv) {
             reset_during_lock();
         else if (name == "consent_reset")
             consent_reset();
-        else if (name == "circulation_reset")
-            circulation_reset();
-        else if (name == "circulation_inflight")
-            circulation_inflight();
         else if (name == "pending_expiry")
             pending_expiry();
         else if (name == "report_without_mutex")

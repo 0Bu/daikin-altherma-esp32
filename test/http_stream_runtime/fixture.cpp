@@ -101,10 +101,7 @@ inline daik::logic::CheckupCyclingHours       cycling_hours{};
 inline daik::logic::CheckupCyclingTrace       cycling_trace{};
 inline daik::logic::CheckupRunContextSnapshot cycling_run_contexts{};
 inline bool                                   cycling_run_contexts_present = false;
-inline daik::logic::DhwLossTimeline           dhw_timelines[2]{};
-inline unsigned                               dhw_snapshot_calls[2]{}, checkup_report_calls = 0;
-inline bool                                   dhw_evidence_case   = false;
-inline unsigned                               dhw_snapshot_chunks = 0;
+inline unsigned                               checkup_report_calls         = 0;
 inline daik::CheckupFaultStatus               fault_status{};
 inline daik::logic::CheckupFaultTrace         fault_trace{};
 inline bool                                   fault_trace_present = false;
@@ -171,11 +168,8 @@ void reset() {
     cycling_trace                                    = {};
     cycling_run_contexts                             = {};
     cycling_run_contexts_present                     = false;
-    for (auto& timeline : dhw_timelines) timeline.clear();
-    dhw_snapshot_calls[0] = dhw_snapshot_calls[1] = checkup_report_calls = 0;
-    dhw_evidence_case                                                    = false;
-    dhw_snapshot_chunks                                                  = 0;
-    fault_status                                                         = {};
+    checkup_report_calls                             = 0;
+    fault_status                                     = {};
     fault_trace.reset();
     working_figure_x10a        = {};
     working_figure_modbus      = {};
@@ -232,7 +226,6 @@ esp_err_t invoke(httpd_req_t& req, const char* uri, esp_err_t (*handler)(httpd_r
     sdk::largest_allocation = 0;
     sdk::fail_allocation    = fail_at;
     trace_caps_calls = trace_caps_failures = largest_caps_allocation = 0;
-    dhw_snapshot_chunks                                              = 0;
     sdk::track_allocations                                           = true;
     active_request                                                   = &req;
     const auto result      = daik::handle_then_settle_body(&req);
@@ -512,8 +505,6 @@ Env3Status   env3_status() {
 MqttStatus              mqtt_status() { return {}; }
 MqttSkipStats           mqtt_skip_stats() { return {}; }
 uint32_t                mqtt_retirement_evidence() noexcept { return 0; }
-CirculationSourceStatus circulation_source_status(const Config&) { return {}; }
-CirculationPumpSample   circulation_pump_sample() { return {}; }
 SyslogStatus            syslog_status() { return {}; }
 HpStats                 hp_stats() {
     HpStats s;
@@ -618,43 +609,13 @@ bool checkup_has_data(DiagnosticsSource source) {
 logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours,
                                     logic::CheckupCyclingTrace* trace,
                                     logic::CheckupRestore* persist, DiagnosticsSource source,
-                                    logic::DefrostStartReport* defrost_context,
-                                    logic::DhwLossTimeline*    dhw_trace) {
+                                    logic::DefrostStartReport* defrost_context) {
     ++fixture::checkup_report_calls;
     fixture::last_checkup_report_source = source;
     if (hours) *hours = fixture::cycling_hours;
     if (trace) *trace = fixture::cycling_trace;
     if (persist) *persist = fixture::checkup_persist;
-    if (dhw_trace) {
-        const auto slot = source == DiagnosticsSource::Modbus ? 1 : 0;
-        ++fixture::dhw_snapshot_calls[slot];
-        *dhw_trace = fixture::dhw_timelines[slot];
-        if (fixture::active_request) fixture::dhw_snapshot_chunks = fixture::active_request->chunks;
-    }
     logic::CheckupReport report{};
-    if (fixture::dhw_evidence_case) {
-        // Deliberately unlike the timed records: hourly/restored aggregate maxima and counts are
-        // a separate population. Neither endpoint times nor bar heights may be reconstructed.
-        auto& dhw               = report.checks[static_cast<size_t>(logic::CheckupCheck::DhwLoss)];
-        dhw.verdict             = logic::CheckupVerdict::Info;
-        dhw.reason              = logic::CheckupReason::None;
-        dhw.observed_s          = 28000;
-        dhw.a                   = 45;
-        dhw.b                   = 8;
-        dhw.c                   = 3;
-        dhw.d                   = 2;
-        dhw.e                   = 1;
-        dhw.f                   = 600;
-        dhw.g                   = 7200;
-        report.dhw_draw_windows = 4;
-        report.dhw_pump_windows = 5;
-        report.dhw_quiet_high_windows = 1;
-        report.dhw_candidate_s        = 137;
-        report.dhw_settle_remaining_s = 19;
-        report.dhw_aborts             = 2;
-        report.dhw_best_aborted_s     = 119;
-        report.dhw_abort_reasons      = logic::DHW_ABORT_READING | logic::DHW_ABORT_BLIND;
-    }
     if (source == DiagnosticsSource::X10a) {
         if (defrost_context) *defrost_context = fixture::defrost_start;
         report.defrost_outdoor = fixture::defrost_outdoor;
@@ -889,54 +850,9 @@ int main(int argc, char** argv) {
         successful(req);
         emit(req, "cycling-expired");
     });
-    run("dhw_timeline_wire", [] {
-        using Timeline = daik::logic::DhwLossTimeline;
-        using Trace    = daik::logic::CheckupCyclingTrace;
-        check(sizeof(Timeline) == 408 && sizeof(daik::logic::DhwLossTraceWindow) == 16,
-              "DHW optional snapshot exceeded its bounded wire-test budget");
+    run("mcp_status_sweep", [] {
         current.diagnostics_enabled = true;
-        current.mb_host             = "homehub-fixture";
-        checkup_x10a_has_data = checkup_modbus_has_data = true;
-        dhw_evidence_case                               = true;
-        cycling_hours.epoch                             = 17;
-        cycling_hours.count                             = 2;
-        cycling_hours.pending_elapsed_s                 = 137;
-        cycling_hours.hours[0]                          = {3600, 1800, 900, 900, 2};
-        cycling_hours.hours[1]                          = {120, 60, 0, 60, 1};
-
-        auto& x10a          = dhw_timelines[0];
-        x10a.epoch          = 71;
-        x10a.window_end_s   = 172800;
-        x10a.since_s        = 80000;
-        x10a.observed_end_s = 172799;
-        x10a.unix_s         = 2000000000;
-        x10a.observed = x10a.live = true;
-        x10a.count                = 24;
-        for (uint32_t i = 0; i < x10a.count; ++i) {
-            // The first independently floored endpoint pair is 3631 s wide. Its completion is
-            // retained even though its real start precedes the frame's 86400 s left edge.
-            x10a.windows[i] = {i ? 86400 + i * 3600 : 86369,
-                               90000 + i * 3600,
-                               static_cast<uint16_t>((i * 7) % 25),
-                               static_cast<uint16_t>(i ? 3600 - (i % 5) * 19 : 3599),
-                               i % 2 != 0,
-                               i % 3 == 2,
-                               static_cast<daik::logic::DhwCircState>(i % 4)};
-        }
-        const auto full       = x10a;
-        auto&      modbus     = dhw_timelines[1];
-        modbus.epoch          = 83;
-        modbus.window_end_s   = 174000;
-        modbus.since_s        = 166000;
-        modbus.observed_end_s = 173999;
-        modbus.unix_s         = 1999999993;
-        modbus.observed       = true;
-        modbus.live           = false;
-        modbus.count          = 1;
-        modbus.windows[0]     = {
-            169400, 173000, 33, 3581, false, true, daik::logic::DhwCircState::OffSettled};
-
-        const auto framed = +[](httpd_req_t* req) {
+        const auto framed           = +[](httpd_req_t* req) {
             // The same pure framing helpers used by MCP get_status, not a second serializer.
             std::string prefix, suffix;
             daik::mcp_result_begin(prefix, "73");
@@ -945,137 +861,6 @@ int main(int argc, char** argv) {
             daik::mcp_result_end(suffix);
             return daik::http_send_status_json(req, prefix, suffix, false);
         };
-        auto send = [&](const char* name, bool visible, bool copied, bool mcp = false,
-                        bool redact = false) {
-            const auto     source          = current.diagnostics_source;
-            const auto     slot            = source == daik::DiagnosticsSource::Modbus ? 1 : 0;
-            const unsigned snapshots       = dhw_snapshot_calls[slot];
-            const unsigned other_snapshots = dhw_snapshot_calls[1 - slot];
-            const unsigned reports         = checkup_report_calls;
-            auto           req             = request();
-            check(invoke(req,
-                         mcp      ? "/mcp"
-                         : redact ? "/status?redact=1"
-                                  : "/status",
-                         mcp ? framed : daik::h_status) == ESP_OK,
-                  "DHW status or shared MCP builder failed");
-            successful(req);
-            check(checkup_report_calls == reports + 1 && last_checkup_report_source == source &&
-                      dhw_snapshot_calls[slot] == snapshots + (copied ? 1 : 0) &&
-                      dhw_snapshot_calls[1 - slot] == other_snapshots,
-                  "DHW snapshot mixed sources, was copied more than once, or bypassed admission");
-            const auto row = checkup_wire(req, "dhw_loss");
-            check((row.find("\"timeline\":") != std::string_view::npos) == visible,
-                  "DHW timeline must be an optional object, not null, empty or leaked on refusal");
-            check(row.find("\"max_k_h\":4.5,\"windows\":8") != std::string_view::npos &&
-                      checkup_wire(req, "cycling").find("\"hours_epoch\":17,\"hours\":[") !=
-                          std::string_view::npos,
-                  "optional DHW detail changed aggregate evidence or lost cycling hours");
-            check(sdk::largest_allocation <= 2048 && largest_caps_allocation <= 1024,
-                  "DHW status materialized an unbounded body or optional allocation");
-            emit(req, name);
-            return req;
-        };
-
-        auto maximum = send("dhw-x10a", true, true);
-        check(maximum.chunks >= dhw_snapshot_chunks + 2,
-              "the maximum DHW response must emit multiple bounded chunks after the snapshot");
-        const auto maximum_row = checkup_wire(maximum, "dhw_loss");
-        check(
-            maximum_row.find("{\"start_s\":86369,\"end_s\":90000,\"rate_k_h\":0.0,"
-                             "\"observed_s\":3599,\"pump_marker\":false,\"draw_marker\":false,"
-                             "\"circulation\":\"unknown\"}") != std::string_view::npos &&
-                maximum_row.find("\"observed_s\":3581,\"pump_marker\":true,\"draw_marker\":false,"
-                                 "\"circulation\":\"on\"}") != std::string_view::npos &&
-                maximum_row.find("\"observed_s\":3562,\"pump_marker\":false,\"draw_marker\":true,"
-                                 "\"circulation\":\"off\"}") != std::string_view::npos &&
-                maximum_row.find("\"circulation\":\"off_settled\"}") != std::string_view::npos,
-            "DHW wire lost a real 3631-second endpoint, numeric zero, coverage or paired markers");
-        size_t records = 0;
-        for (size_t pos = 0;
-             (pos = maximum_row.find("\"start_s\":", pos)) != std::string_view::npos; ++pos)
-            ++records;
-        unsigned dhw_allocations = 0;
-        check(trace_caps_calls <= 8, "optional allocation witness overflowed");
-        for (size_t i = 0; i < trace_caps_calls; ++i)
-            if (trace_caps_sizes[i] == sizeof(Timeline)) ++dhw_allocations;
-        check(records == 24 && maximum_row.size() > 3 * 1024 && dhw_allocations == 1,
-              "maximum DHW detail was truncated, synthesized, or not one bounded snapshot");
-        std::printf("DHW records=%zu row_bytes=%zu chunks=%u max_chunk=%zu "
-                    "largest_allocation=%zu largest_caps_allocation=%zu snapshot_bytes=%zu "
-                    "snapshot_chunks=%u\n",
-                    records, maximum_row.size(), maximum.chunks, maximum.max_chunk,
-                    sdk::largest_allocation, largest_caps_allocation, sizeof(Timeline),
-                    dhw_snapshot_chunks);
-        send("dhw-mcp-x10a", true, true, true);
-        current.diagnostics_source = daik::DiagnosticsSource::Modbus;
-        send("dhw-modbus", true, true);
-        send("dhw-mcp-modbus", true, true, true);
-        current.diagnostics_source = daik::DiagnosticsSource::X10a;
-
-        clock_synced  = false;
-        x10a.unix_s   = 0;
-        auto unsynced = send("dhw-no-sntp", true, true);
-        check(checkup_wire(unsynced, "dhw_loss").find("\"unix_s\":") == std::string_view::npos,
-              "DHW serializer invented a wall-clock anchor without SNTP");
-        x10a.clear();
-        x10a.epoch           = 73;
-        x10a.window_end_s    = 1800;
-        x10a.observed_end_s  = 1234; // Unknown flag wins over a residual scalar.
-        auto       empty     = send("dhw-empty-unobserved", true, true);
-        const auto empty_row = checkup_wire(empty, "dhw_loss");
-        check(empty_row.find("\"observed_end_s\":null,\"live\":false,\"windows\":[]}") !=
-                  std::string_view::npos,
-              "an eligible empty DHW frame must preserve unknown observation time");
-        check(maximum.response.size() > empty.response.size() + 2048 &&
-                  maximum.chunks >= empty.chunks + 2,
-              "24 DHW windows did not traverse multiple bounded transport chunks");
-        x10a.epoch        = 74;
-        x10a.window_end_s = x10a.observed_end_s = 0;
-        x10a.observed                           = true;
-        auto zero                               = send("dhw-empty-observed-zero", true, true);
-        check(checkup_wire(zero, "dhw_loss").find("\"observed_end_s\":0,") !=
-                  std::string_view::npos,
-              "known boot-time DHW observation zero became unknown");
-        x10a         = full;
-        x10a.epoch   = 0; // Even residual records cannot make an ineligible snapshot visible.
-        clock_synced = true;
-        send("dhw-epoch-zero", false, true);
-        x10a                        = full;
-        current.diagnostics_enabled = false;
-        send("dhw-disabled", false, false);
-        check(trace_caps_calls == 0, "disabled diagnosis allocated optional trace buffers");
-        current.diagnostics_enabled = true;
-        send("dhw-redacted", false, false, false, true);
-        check(trace_caps_calls == 0, "redacted status allocated optional trace buffers");
-
-        cycling_trace.unix_s       = 2000000000;
-        cycling_trace.window_end_s = 86400;
-        cycling_trace.end_s        = 86399;
-        cycling_trace.boot_s       = 451;
-        cycling_trace.live         = true;
-        cycling_trace.push(86359, Trace::Off);
-        cycling_trace.push(86369, Trace::Heat);
-        fail_trace_snapshot = true;
-        auto all_oom        = send("dhw-all-trace-oom", false, false);
-        check(trace_caps_failures >= 2 &&
-                  checkup_wire(all_oom, "cycling").find("\"timeline\":") == std::string_view::npos,
-              "all optional trace OOM did not preserve only the compact status");
-        fail_trace_snapshot = false;
-        fail_trace_size     = sizeof(Timeline);
-        auto dhw_oom        = send("dhw-only-oom", false, false);
-        check(trace_caps_failures == 1 &&
-                  checkup_wire(dhw_oom, "cycling").find("\"timeline\":{") != std::string_view::npos,
-              "DHW-only OOM removed the independently available cycling timeline");
-        send("dhw-mcp-only-oom", false, false, true);
-        fail_trace_size  = sizeof(Trace);
-        auto cycling_oom = send("dhw-cycling-oom", true, true);
-        check(trace_caps_failures == 1 && cycling_oom.chunks >= dhw_snapshot_chunks + 2 &&
-                  checkup_wire(cycling_oom, "cycling").find("\"timeline\":") ==
-                      std::string_view::npos,
-              "cycling-only OOM dropped or truncated the surviving DHW snapshot");
-        fail_trace_size = 0;
-        send("dhw-recovered", true, true);
         allocation_sweep("/status", daik::h_status);
         chunk_sweep("/status", daik::h_status);
         allocation_sweep("/mcp", framed);
@@ -2138,12 +1923,6 @@ int main(int argc, char** argv) {
         cycling_trace.boot_s       = 200;
         cycling_trace.live         = true;
         cycling_trace.push(86000, daik::logic::CheckupCyclingTrace::Heat);
-        auto& dhw        = dhw_timelines[0];
-        dhw.epoch        = 29;
-        dhw.window_end_s = dhw.observed_end_s = 86390;
-        dhw.observed = dhw.live = true;
-        dhw.count               = 1;
-        dhw.windows[0]          = {82000, 85600, 12, 3600, false, false};
         cycling_run_contexts.reset();
         cycling_run_contexts.flow_typical_tenths = 176;
         auto& e                                  = cycling_run_contexts.entries[0];
@@ -2171,8 +1950,6 @@ int main(int argc, char** argv) {
         check(invoke(req, "/status", daik::h_status) == ESP_OK, "run_contexts unredacted failed");
         successful(req);
         emit(req, "status-cycling-run-contexts");
-        check(checkup_wire(req, "dhw_loss").find("\"epoch\":29,") != std::string_view::npos,
-              "status dropped DHW detail when a cycling run context is available");
         check(req.response.find("\"flow_typical_l_min\":17.6,\"run_contexts\":[{\"at\":86000,"
                                 "\"mode\":\"space\",\"start_kind\":\"cooldown_restart\","
                                 "\"stop\":86168,\"stop_kind\":\"low_rps_above_target\","
@@ -2189,9 +1966,8 @@ int main(int argc, char** argv) {
               "run_contexts redacted failed");
         successful(req);
         check(req.response.find("\"run_contexts\"") == std::string::npos &&
-                  req.response.find("\"flow_typical_l_min\"") == std::string::npos &&
-                  checkup_wire(req, "dhw_loss").find("\"timeline\":") == std::string_view::npos,
-              "redacted /status leaked DHW detail or cycling run contexts");
+                  req.response.find("\"flow_typical_l_min\"") == std::string::npos,
+              "redacted /status leaked cycling run contexts");
 
         current.mb_host            = "192.0.2.50";
         current.diagnostics_source = daik::DiagnosticsSource::Modbus;

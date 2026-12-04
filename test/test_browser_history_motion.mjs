@@ -135,7 +135,7 @@ async function installHooks(page, mutation) {
   await page.evaluate("window.__motionWatchScalarGrid = (" + createScalarGridWitness.toString() + "); true");
   await evaluate(page, ({ mutation }) => {
     window.__motionHooks = { renderApp, histHtml, env3HistHtml, descAccordion,
-      circulationSettingsCardHtml, refreshValues, refreshStatus, replaceHistoryHtml };
+      diagnosticsSettingsCardHtml, refreshValues, refreshStatus, replaceHistoryHtml };
     const original = window.__motionHooks;
     window.__motionAllPolls = 0;
     let eager, detach, staleText;
@@ -159,12 +159,6 @@ async function installHooks(page, mutation) {
       const previous = window.__motionClosed;
       window.__motionClosed = !S.descOpen.has(args[0]);
       try { return (eager && window.__motionObserve ? eager : original.descAccordion)(...args); }
-      finally { window.__motionClosed = previous; }
-    };
-    circulationSettingsCardHtml = (...args) => {
-      const previous = window.__motionClosed;
-      window.__motionClosed = !S.descOpen.has("diagnostics:circulation");
-      try { return original.circulationSettingsCardHtml(...args); }
       finally { window.__motionClosed = previous; }
     };
     histHtml = (...args) => {
@@ -1265,7 +1259,7 @@ export async function assertHistoryMotion(page, server, context) {
       keys.filter(key => INSPECT[key].env3 || Object.prototype.hasOwnProperty.call(INSPECT[key], "trend")),
     { keys: NO_HISTORY_INSPECTORS }), [],
     context + ": no-history classification must reject newly declared trend metadata");
-    if (only && ![...Object.keys(INSPECTOR_TRENDS), "board", "circulation", "x10a-row",
+    if (only && ![...Object.keys(INSPECTOR_TRENDS), "board", "x10a-row",
       "modbus-numeric", "modbus-state"].includes(only))
       throw new Error("unknown history motion case: " + only);
     await mountFixture(page, server, fixture);
@@ -1322,9 +1316,6 @@ export async function assertHistoryMotion(page, server, context) {
         ['#settingsCards [data-desc="board:free_heap"]', '#settingsCards [data-desc="board:max_alloc"]'],
         ["free_heap", "max_alloc"], true);
     if (disclosureMutation) return;
-    if (!only || only === "circulation")
-      await disclosure(page, server, fixture, context + "/circulation",
-        ['#settingsCards [data-desc="diagnostics:circulation"]'], ["circulation_state"], true);
     if (!only || only === "modbus-state")
       await disclosure(page, server, fixture, context + "/modbus-state",
         ['#valueGroups [data-dashboard-card="modbus"] [data-trend="disinfection_state"]'], ["disinfection_state"]);
@@ -1345,7 +1336,7 @@ export async function assertHistoryMotion(page, server, context) {
     }
     console.log("history motion matrix passed: " + context + "; " +
       (only ? "focused " + only : `${Object.keys(INSPECTOR_TRENDS).length} history inspectors; ` +
-        `${NO_HISTORY_INSPECTORS.length} no-history routes; 5 disclosure paths; Modbus-only flow`) +
+        `${NO_HISTORY_INSPECTORS.length} no-history routes; 4 disclosure paths; Modbus-only flow`) +
       "; " + Math.round((performance.now() - started) / 1000) + " s");
   } finally {
     await evaluate(page, () => {
@@ -1374,7 +1365,7 @@ export async function assertHistoryMotion(page, server, context) {
       document.removeEventListener("keyup", window.__motionKey, true);
       const original = window.__motionHooks;
       renderApp = original.renderApp; histHtml = original.histHtml; env3HistHtml = original.env3HistHtml;
-      descAccordion = original.descAccordion; circulationSettingsCardHtml = original.circulationSettingsCardHtml;
+      descAccordion = original.descAccordion; diagnosticsSettingsCardHtml = original.diagnosticsSettingsCardHtml;
       refreshValues = original.refreshValues; refreshStatus = original.refreshStatus;
       replaceHistoryHtml = original.replaceHistoryHtml;
       delete INSPECT.__motionUnclassified;

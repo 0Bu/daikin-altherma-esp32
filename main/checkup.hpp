@@ -24,7 +24,6 @@
 #include "logic/cycling_run_context.hpp"
 #include "logic/cycling_run_persist.hpp"
 #include "logic/defrost_start_persist.hpp"
-#include "logic/dhw_loss_persist.hpp"
 #include "logic/fault_persist.hpp"
 #include "logic/fault_trace.hpp"
 #include "logic/heater_context_input.hpp"
@@ -47,16 +46,6 @@ namespace daik {
 using CheckupFlashRecord = logic::CheckupJournalRecord;
 
 enum class CheckupFlashRestoreResult : uint8_t { Deferred, Ignored, Restored, TryOlder };
-
-bool checkup_dhw_trace_checkpoint(logic::DhwLossTracePage& page, uint32_t& token,
-                                  TickType_t wait_ticks, DiagnosticsSource source);
-bool checkup_dhw_trace_reset_pending(DiagnosticsSource source);
-void checkup_dhw_trace_checkpoint_appended(uint32_t token, DiagnosticsSource source);
-bool checkup_dhw_trace_restore_ready(DiagnosticsSource source);
-CheckupFlashRestoreResult checkup_dhw_trace_restore(const logic::DhwLossTracePage& page,
-                                                    TickType_t                     wait_ticks,
-                                                    DiagnosticsSource              source);
-void                      checkup_dhw_trace_forget();
 
 bool checkup_modbus_heating_checkpoint(logic::ModbusHeatingFlowPage& page, uint32_t& token,
                                        TickType_t wait_ticks, bool periodic_due, bool shutdown);
@@ -196,23 +185,18 @@ void checkup_reset();
 // Start a new Modbus observation identity after HomeHub reconfiguration/deletion.
 void checkup_modbus_reset();
 
-// Start only the DHW-loss/circulation window over after its independent source, mapping or power
-// thresholds change. Other findings keep their already-collected 24-hour evidence.
-void checkup_dhw_reset();
-
 // True when the requested source has non-empty live or restored evidence in its slot.
 bool checkup_has_data(DiagnosticsSource source);
 
-// Copy the judged window, optional cycling/DHW detail, restore provenance, and the last
-// observed defrost start under one lock. DHW detail is current-boot runtime evidence only.
-// GET /status and MCP use this snapshot. Its POD storage does not allocate under the lock.
-// An unreadable snapshot has unknown provenance and carries no accumulated evidence.
-logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours     = nullptr,
-                                    logic::CheckupCyclingTrace* trace     = nullptr,
-                                    logic::CheckupRestore*      persist   = nullptr,
-                                    DiagnosticsSource           source    = DiagnosticsSource::X10a,
-                                    logic::DefrostStartReport*  defrost   = nullptr,
-                                    logic::DhwLossTimeline*     dhw_trace = nullptr);
+// Copy the judged window, optional cycling detail, restore provenance, and the last
+// observed defrost start under one lock. GET /status and MCP use this snapshot. Its POD storage
+// does not allocate under the lock. An unreadable snapshot has unknown provenance and carries no
+// accumulated evidence.
+logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours   = nullptr,
+                                    logic::CheckupCyclingTrace* trace   = nullptr,
+                                    logic::CheckupRestore*      persist = nullptr,
+                                    DiagnosticsSource           source  = DiagnosticsSource::X10a,
+                                    logic::DefrostStartReport*  defrost = nullptr);
 
 // Evaluate the 24 h working figure and gas-cost comparison for the requested source under one lock,
 // using the caller's Config snapshot without allocating.

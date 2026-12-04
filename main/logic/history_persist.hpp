@@ -88,7 +88,7 @@
 //
 // A refusal costs nothing the flash journal holds: it restores by wall clock as it always did. It
 // is a loss where the journal holds nothing — a board without the upper-flash `history` partition,
-// the board and circulation trends while no X10A identity has been detected and saved (the journal
+// the board trends while no X10A identity has been detected and saved (the journal
 // scopes the X10A source by it), and a board that never syncs SNTP — and for the open or still
 // undrained bucket. That is the fail-closed trade: a refused copy is empty, a misdated one is
 // wrong.
@@ -123,13 +123,9 @@ namespace daik::logic {
 // covers the RECORD LAYOUT alone; anything about the trend catalog is the fingerprint's job, which
 // is why this number has not had to move for a trend addition and should not be bumped for one.
 inline constexpr uint32_t HISTORY_PERSIST_MAGIC   = 0x54534948u;   // "HIST" little-endian
-// v2 bound the .noinit HomeHub rings to their target. v3 adds the circulation witness's evidence
-// identity to the sealed region (HIST-01/b): a v2 seal cannot name the identity of the circulation
-// ring it covers, so it is refused as a whole rather than adopted on trust. v4 seals the count of
-// boots that adopted the rings without committing (HIST-03/a), whether the ENV III sensor was
-// live (HIST-03/e) and the rounding residual each raster's last booking left (HIST-03/f): a v3 seal
-// can say none of them, so it is refused as a whole as well.
-inline constexpr uint16_t HISTORY_PERSIST_VERSION = 4;
+// v4 seals boot adoption/commit counts, ENV III liveness, and booking residuals. v5 retires the
+// circulation-witness identity field from the `.noinit` Persist seal.
+inline constexpr uint16_t HISTORY_PERSIST_VERSION = 5;
 
 // ── Flash-journal geometry ──────────────────────────────────────────────────────────────────────
 // The official 8 MB table gives the entire upper 4 MiB to history. Flash can clear bits with a
@@ -139,7 +135,7 @@ inline constexpr uint16_t HISTORY_PERSIST_VERSION = 4;
 // X10A persistence hostage.
 //
 // One record is page-aligned and large enough for the largest source's dense int16 vector. At the
-// current 32/13/3 rings this is 256 bytes: sixteen records share one erased sector. If the catalog
+// current 40/13/3 rings this is 256 bytes: sixteen records share one erased sector. If the catalog
 // grows past 48 rings in one source the manifest becomes the binding payload and the expression
 // moves the format to 512 bytes automatically; the checked 72-hour capacity below then fails before
 // a catalog can silently outgrow the reservation.
@@ -306,71 +302,6 @@ inline uint32_t history_journal_schema_fingerprint(const HistoryJournalHeader& h
     return static_cast<uint32_t>(h.pad[4]) | (static_cast<uint32_t>(h.pad[5]) << 8) |
            (static_cast<uint32_t>(h.pad[6]) << 16) |
            (static_cast<uint32_t>(h.pad[7]) << 24);
-}
-
-// ── The circulation witness's evidence identity (HIST-01/b) ─────────────────────────────────────
-// X10A source index 31 (`circulation_state`) is not an X10A reading: it is the external MQTT power
-// witness of the DHW circulation pump, and WHICH witness that was is a configuration fact the X10A
-// target fingerprint knows nothing about. Remapping the topic or the thresholds, or switching the
-// diagnostics consent, retires the RAM samples at once (history_circulation_reset) — but an X10A
-// record is scoped by the X10A target alone, so the retired topic's samples sat in the journal
-// under a scope that still matched and were spliced back after the next boot. The identity below
-// closes that: a record names the witness its circulation COLUMN was recorded under, and the column
-// is restored only for an exact match with the current, non-zero identity. Every other X10A column
-// of the same record is unaffected.
-//
-// Where it lives, and why that is rollback-safe. The header has 12 spare bytes, `pad` (header
-// offsets 52..63): pad[0..3] (offsets 52..55) carry the target scope of an X10A or HomeHub data
-// record, pad[4..7] (56..59) the schema fingerprint of a catalog MANIFEST, and nothing in any build
-// reads or writes pad[8..11] (60..63; not the `catalog_fp` at offset 8). The writer fills the
-// whole slot with 0xff before assigning fields, so every record ever written holds 0xffffffff
-// there. The previous firmware's acceptance reads only magic, version, commit, catalog, slot size,
-// raster, sequence, bucket, source, flags, rings and the scope in pad[0..3];
-// history_journal_crc_bytes() hashes the whole header as stored (it normalises only `crc` and
-// `commit`), so a record that carries the field verifies in the old reader exactly as it did in the
-// writer. A record from before the field reads back as 0xffffffff, which is never a valid identity.
-inline constexpr uint32_t HISTORY_CIRCULATION_NONE   = 0;           // not configured / consented
-inline constexpr uint32_t HISTORY_CIRCULATION_LEGACY = 0xffffffffu; // erased pad: pre-field record
-
-inline void history_journal_set_circulation_identity(HistoryJournalHeader& h, uint32_t identity) {
-    h.pad[8]  = static_cast<uint8_t>(identity);
-    h.pad[9]  = static_cast<uint8_t>(identity >> 8);
-    h.pad[10] = static_cast<uint8_t>(identity >> 16);
-    h.pad[11] = static_cast<uint8_t>(identity >> 24);
-}
-
-inline uint32_t history_journal_circulation_identity(const HistoryJournalHeader& h) {
-    return static_cast<uint32_t>(h.pad[8]) | (static_cast<uint32_t>(h.pad[9]) << 8) |
-           (static_cast<uint32_t>(h.pad[10]) << 16) | (static_cast<uint32_t>(h.pad[11]) << 24);
-}
-
-// May the circulation column of a record stamped `record_identity` be restored? Only for an exact
-// match with the current non-zero identity, and never while a circulation reset is pending (the
-// ring still holds the retired witness's samples until the reset is consumed). A record without the
-// field (0xffffffff), one written while no witness was configured (0) and one of another witness
-// all fail closed.
-inline constexpr bool history_circulation_restore_allowed(uint32_t record_identity,
-                                                          uint32_t current_identity,
-                                                          bool     reset_pending) {
-    return !reset_pending && current_identity != HISTORY_CIRCULATION_NONE &&
-           current_identity != HISTORY_CIRCULATION_LEGACY && record_identity == current_identity;
-}
-
-// Is X10A ring `index` the circulation witness's? The only X10A column whose samples come from
-// somewhere other than the heat pump's own bus or the board.
-inline constexpr bool history_trend_is_circulation(size_t index) {
-    return index < TREND_COUNT && TRENDS[index].kind == TrendKind::CirculationState;
-}
-
-// May X10A column `index` of a record stamped `record_identity` be restored? Every column but the
-// circulation one, which also needs the record's witness to be the current one. A record from
-// before the field existed therefore still restores all 31 other columns — the identity refuses
-// one column, not the record.
-inline constexpr bool history_x10a_column_restorable(size_t index, uint32_t record_identity,
-                                                     uint32_t current_identity,
-                                                     bool     reset_pending) {
-    return !history_trend_is_circulation(index) ||
-           history_circulation_restore_allowed(record_identity, current_identity, reset_pending);
 }
 
 // Structural validity which is deliberately independent of THIS build's catalog. It lets the scan
@@ -593,9 +524,9 @@ inline constexpr bool history_journal_retry_due(bool paused, int64_t now_us,
 // allowance for close, seam revision, reset barrier and shutdown partial hour; this is not a
 // measured maximum under unbounded churn. Both cycling traces add up to four slots per four-minute
 // checkpoint, finalized X10A run details add one slot per four-minute batch, and both fault traces
-// add one slot per fifteen-minute checkpoint. Each tank-cooling trace reserves one checkpoint
-// and one reset barrier per hour. Heater context adds two full two-heater cohorts (close plus
-// seam revision, three slots each) and one coalesced fence per hour. Modbus heating flow
+// add one slot per fifteen-minute checkpoint. Heater context adds two full two-heater cohorts
+// (close plus seam revision, three slots each) and one coalesced fence per hour. Modbus heating
+// flow
 // (`MHF1`/`MHR1`) adds one slot per fifteen-minute checkpoint, and defrost start context
 // (`DFS1`/`DFR1`) reserves one slot per hour. Repeated resets or shutdowns can shorten retention.
 inline constexpr size_t HISTORY_FLASH_CYCLING_MAX_PARTS         = 4;
@@ -608,7 +539,7 @@ inline constexpr size_t HISTORY_FLASH_FUTURE_SAMPLES =
     HISTORY_FLASH_FUTURE_HOURS * 60u * 60u / HISTORY_DT_S;
 inline constexpr size_t HISTORY_FLASH_FUTURE_RECORDS =
     HISTORY_FLASH_FUTURE_SAMPLES * 4u +
-    (2u + 2u + 4u + 4u + 2u * 2u + 7u + 1u +
+    (2u + 2u + 4u + 4u + 7u + 1u +
      2u * (3600u / HISTORY_FLASH_CYCLING_INTERVAL_S * HISTORY_FLASH_CYCLING_MAX_PARTS) +
      3600u / HISTORY_FLASH_CYCLING_RUN_INTERVAL_S + 2u * (3600u / HISTORY_FLASH_FAULT_INTERVAL_S) +
      3600u / HISTORY_FLASH_MODBUS_HEATING_INTERVAL_S) *
@@ -770,10 +701,10 @@ inline uint32_t history_fp_u32(uint32_t crc, uint32_t v) {
 //
 // It holds the monotonic instant of the last SIGN OF LIFE (the poll task's cycle, including the
 // cycles that skip all work, and the shutdown handler) and, per raster, the monotonic instant of
-// the last COMMIT. The three rasters are independent — X10A (which carries the board and the
-// circulation witness), HomeHub and ENV III close their buckets in different tasks — so one
-// stalled raster is not hidden by a healthy neighbour. Both instants are on the same boot's clock,
-// so their difference needs no wall clock and survives the reset.
+// the last COMMIT. The three rasters are independent — X10A (which carries the board trends),
+// HomeHub and ENV III close their buckets in different tasks — so one stalled raster is not hidden
+// by a healthy neighbour. Both instants are on the same boot's clock, so their difference needs no
+// wall clock and survives the reset.
 //
 // The difference IS the stall: the poll task signs on every cycle whatever the raster does, and
 // the shutdown handler signs at esp_restart, so (last sign of life) − (the boundary the newest
@@ -783,8 +714,8 @@ inline uint32_t history_fp_u32(uint32_t crc, uint32_t v) {
 // raster that holds samples has no recorded commit (or a commit after the last sign of life, which
 // no code path writes). Those are the only reasons a raster is refused or retired.
 //
-// The verdict is PER RASTER, and only the X10A raster refuses the region. It carries the board and
-// circulation trends and is fed at the top of every poll cycle, whatever the bus does, so it is the
+// The verdict is PER RASTER, and only the X10A raster refuses the region. It carries the board
+// trends and is fed at the top of every poll cycle, whatever the bus does, so it is the
 // one raster that is always meant to be running. HomeHub and ENV III are optional sources that can
 // go away without a reboot (a HomeHub disabled by /set_hp leaves its rings frozen, its task gone
 // and its pending reset never consumed; a task that failed to start never folds at all). An
@@ -937,42 +868,6 @@ inline constexpr bool history_env3_ring_adoptable(bool sealed_live, bool live_no
 
 inline constexpr bool history_env3_append_allowed(bool live_now, bool fed_this_boot) {
     return live_now && fed_this_boot;
-}
-
-// Neither sentinel (0 = no witness, 0xffffffff = a record from before the field) is ever produced
-// as the identity of a real witness: a hash that lands on one is moved off it.
-inline constexpr uint32_t history_circulation_identity_clamp(uint32_t hash) {
-    return hash == HISTORY_CIRCULATION_NONE || hash == HISTORY_CIRCULATION_LEGACY ? 1u : hash;
-}
-
-// The identity of the witness a configuration defines: every field that decides WHICH power stream
-// the circulation samples were derived from and HOW (topic, the JSON paths into it, the freshness
-// bound, the ON/OFF thresholds and their confirmation time), plus the diagnostics generation, which
-// separates consent generations (prior to first opt-in, generation is 0). Pausing diagnostics
-// (`diagnostics_enabled == false`) at a non-zero generation preserves the series identity so saved
-// 24-hour samples can resume without wiping. Exactly the set http_config.cpp's set_circulation
-// treats as an evidence-mapping change, and nothing else: the display name and every unrelated
-// setting leave it alone, and so does the MQTT broker connection (a broker change reconnects the
-// same topic without retiring the live ring, so the stored one follows the same rule). Zero before
-// first opt-in (`diagnostics_generation == 0`) or when unconfigured — no witness exists, so
-// nothing may be restored.
-//
-// Templated on the configuration type only so this header need not name Config; `c` is a
-// daik::Config.
-template <typename Cfg> inline uint32_t history_circulation_identity(const Cfg& c) {
-    if (c.diagnostics_generation == 0 || c.circulation_topic.empty())
-        return HISTORY_CIRCULATION_NONE;
-    uint32_t crc = CONFIG_CRC32_INIT;
-    crc          = history_fp_u32(crc, 0x43495231u); // "CIR1" circulation-identity contract
-    crc          = history_fp_u32(crc, c.diagnostics_generation);
-    crc          = history_fp_str(crc, c.circulation_topic.c_str());
-    crc          = history_fp_str(crc, c.circulation_power_path.c_str());
-    crc          = history_fp_str(crc, c.circulation_time_path.c_str());
-    crc          = history_fp_u32(crc, static_cast<uint32_t>(c.circulation_max_age_s));
-    crc          = history_fp_u32(crc, static_cast<uint32_t>(c.circulation_on_tenths_w));
-    crc          = history_fp_u32(crc, static_cast<uint32_t>(c.circulation_off_tenths_w));
-    crc          = history_fp_u32(crc, static_cast<uint32_t>(c.circulation_confirm_s));
-    return history_circulation_identity_clamp(config_crc32_final(crc));
 }
 
 // Stable identity of ONE stored series. The public trend id is the semantic anchor; the source and

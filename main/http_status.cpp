@@ -1243,44 +1243,6 @@ template <typename JsonOut>
 }
 
 template <typename JsonOut>
-[[gnu::noinline]] static void append_status_circulation_source(JsonOut& j, const Config& c,
-                                                               bool redact) {
-    const CirculationSourceStatus circulation = circulation_source_status(c);
-    j += "\"circulation_source\":{\"configured\":";
-    j += c.circulation_topic.empty() ? "false" : "true";
-    append_status_k_redacted(j, "name", jstr_r(c.circulation_name, redact));
-    append_status_k_redacted(j, "topic", jstr_r(c.circulation_topic, redact));
-    append_status_k_redacted(j, "power_path", jstr_r(c.circulation_power_path, redact));
-    append_status_k_redacted(j, "timestamp_path", jstr_r(c.circulation_time_path, redact));
-    append_status_k_u32(j, "max_age_s", c.circulation_max_age_s);
-    append_status_signed_tenths(j, "on_threshold_w", true, c.circulation_on_tenths_w);
-    append_status_signed_tenths(j, "off_threshold_w", true, c.circulation_off_tenths_w);
-    append_status_k_u32(j, "confirm_s", c.circulation_confirm_s);
-    append_status_k_bool(j, "subscribed", circulation.subscribed);
-    append_status_k_bool(j, "has_value", circulation.has_value);
-    append_status_fmt_double(j, ",\"power_w\":", "%.6g", circulation.has_value,
-                             circulation.power_w);
-    append_status_k_qcstr(j, "state", circulation_power_state_name(circulation.state));
-    append_status_rfc3339(j,
-                          ",\"source_at\":", circulation.has_value && circulation.has_source_time,
-                          circulation.source_unix_s);
-    append_status_opt_int(
-        j, ",\"source_unix_s\":", circulation.has_value && circulation.has_source_time,
-        circulation.source_unix_s);
-    append_status_opt_quoted(j, ",\"timestamp_source\":", circulation.has_value,
-                             circulation.timestamp_source);
-    append_status_k_opt_u32(j, "age_s", circulation.age_known, circulation.age_s);
-    append_status_k_bool(j, "fresh", circulation.fresh);
-    append_status_k_qsv(j, "freshness_reason", circulation.freshness_reason);
-    append_status_k_bool(j, "retained", circulation.has_value && circulation.retained);
-    append_status_k_u32(j, "messages", circulation.messages);
-    append_status_k_u32(j, "errors", circulation.errors);
-    append_status_k_u32(j, "rejections", circulation.rejections);
-    if (!circulation.error.empty()) append_status_k_qsv(j, "error", circulation.error);
-    j += "},";
-}
-
-template <typename JsonOut>
 [[gnu::noinline]] static void append_status_modbus_comp_starts(JsonOut& j) {
     const logic::ModbusCompStartsSnapshot cs = mb_comp_starts_snapshot();
     append_status_bfield(j, ",\"comp_starts\":{\"observed\":", cs.observed);
@@ -1357,34 +1319,6 @@ template <typename JsonOut>
                                    ENV3_HISTORIES[et].label);
         }
     }
-}
-
-template <typename JsonOut>
-[[gnu::noinline]] static void append_status_dhw_timeline(JsonOut&                      j,
-                                                         const logic::DhwLossTimeline* dhw_trace) {
-    auto tenths = [&j](const char* name, int t) { append_status_tenths_field(j, name, t); };
-    auto bfield = [&j](const char* prefix, bool v) { append_status_bfield(j, prefix, v); };
-    append_status_ufield(j, ",\"timeline\":{\"epoch\":", dhw_trace->epoch);
-    append_status_k_u32(j, "window_end_s", dhw_trace->window_end_s);
-    append_status_k_u32(j, "since_s", dhw_trace->since_s);
-    append_status_opt_uint(j, ",\"observed_end_s\":", dhw_trace->observed,
-                           dhw_trace->observed_end_s);
-    if (dhw_trace->unix_s) append_status_k_u32(j, "unix_s", dhw_trace->unix_s);
-    bfield(",\"live\":", dhw_trace->live);
-    j += ",\"windows\":[";
-    for (size_t wi = 0; wi < dhw_trace->count; ++wi) {
-        if (wi) j += ",";
-        const auto& w = dhw_trace->windows[wi];
-        append_status_ufield(j, "{\"start_s\":", w.start_s);
-        append_status_k_u32(j, "end_s", w.end_s);
-        tenths("rate_k_h", w.rate_tenths);
-        append_status_k_u32(j, "observed_s", w.observed_s);
-        bfield(",\"pump_marker\":", w.pump_marker);
-        bfield(",\"draw_marker\":", w.draw_marker);
-        append_status_k_qcstr(j, "circulation", logic::dhw_circ_state_name(w.circ));
-        j += "}";
-    }
-    j += "]}";
 }
 
 template <typename JsonOut>
@@ -1561,7 +1495,6 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
         ufield(",\"retirement_evidence\":", mqtt_retirement_evidence());
         j += "},";
     }
-    append_status_circulation_source(j, c, redact);
     append_status_gas_comparison_json(j, c);
     {
         const SyslogStatus sy = syslog_status();
@@ -1611,18 +1544,10 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
             trace_admitted ? heap_caps_malloc(sizeof(Trace), MALLOC_CAP_8BIT) : nullptr;
         std::unique_ptr<Trace, decltype(&std::free)> trace(
             trace_storage ? new (trace_storage) Trace : nullptr, std::free);
-        // A separate <=416-byte optional allocation avoids putting exact DHW windows into the
-        // shared report/task stack. Both chart buffers use the same checkup snapshot.
-        using DhwTrace = logic::DhwLossTimeline;
-        void* dhw_storage =
-            trace_admitted ? heap_caps_malloc(sizeof(DhwTrace), MALLOC_CAP_8BIT) : nullptr;
-        std::unique_ptr<DhwTrace, decltype(&std::free)> dhw_trace(
-            dhw_storage ? new (dhw_storage) DhwTrace : nullptr, std::free);
         logic::CheckupRestore      persist;
         logic::DefrostStartReport  defrost_start;
-        const logic::CheckupReport hr = checkup_report(&hrs, trace.get(), &persist, diag_effective,
-                                                       &defrost_start, dhw_trace.get());
-        if (!dhw_trace || !dhw_trace->epoch) dhw_trace.reset();
+        const logic::CheckupReport hr =
+            checkup_report(&hrs, trace.get(), &persist, diag_effective, &defrost_start);
         if (!trace || !trace->unix_s) trace.reset();
         append_status_qcstr(j,
                             "]},\"health\":{\"source\":", diagnostics_source_name(diag_effective));
@@ -1665,39 +1590,6 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
             append_status_k_u32(j, "observed_s", ck.observed_s);
             append_status_k_u32(j, "required_s", ck.required_s);
             switch (id) {
-            case logic::CheckupCheck::DhwLoss:
-                append_status_tenths_field(j, "max_k_h", ck.a);
-                num("windows", ck.b);
-                num("high_windows", ck.c);
-                num("high_with_pump", ck.d);
-                num("high_pump_off", ck.e);
-                num("draw_windows", ck.b < 0 ? -1 : static_cast<int>(hr.dhw_draw_windows));
-                num("pump_windows", ck.b < 0 ? -1 : static_cast<int>(hr.dhw_pump_windows));
-                num("quiet_high_windows",
-                    ck.b < 0 ? -1 : static_cast<int>(hr.dhw_quiet_high_windows));
-                num("circulation_on_s", ck.f);
-                num("circulation_known_s", ck.g);
-                append_status_k_u32(j, "candidate_s", hr.dhw_candidate_s);
-                append_status_k_u32(j, "settle_remaining_s", hr.dhw_settle_remaining_s);
-                append_status_k_u32(j, "aborts", hr.dhw_aborts);
-                append_status_k_u32(j, "best_aborted_s", hr.dhw_best_aborted_s);
-                append_status_k_bool(j, "blocked", hr.dhw_blocked);
-                j += ",\"abort_reasons\":[";
-                {
-                    bool first = true;
-                    for (uint8_t bit :
-                         {logic::DHW_ABORT_CHARGE, logic::DHW_ABORT_PUMP, logic::DHW_ABORT_DRAW,
-                          logic::DHW_ABORT_READING, logic::DHW_ABORT_BLIND}) {
-                        if (!(hr.dhw_abort_reasons & bit)) continue;
-                        if (!first) j += ",";
-                        first = false;
-                        json_append_quoted(j, logic::dhw_abort_reason_name(bit));
-                    }
-                }
-                j += "]";
-                if (dhw_trace && dhw_trace->epoch) append_status_dhw_timeline(j, dhw_trace.get());
-                dhw_trace.reset();
-                break;
             case logic::CheckupCheck::Cycling: {
                 num("starts", ck.a);
                 num("mean_run_s", ck.b);
@@ -2277,9 +2169,8 @@ union HttpdRouteScratch {
 static HttpdRouteScratch s_httpd_route_scratch;
 
 // GET /history?row=<trend id>[&source=x10a|modbus|env3] — one 24-hour series, oldest first.
-// X10A is the backwards-compatible default; the external circulation witness identifies itself as
-// MQTT, Modbus carries paired HomeHub measurements/state timelines, and ENV III owns three
-// independent outdoor-climate rings.
+// X10A is the backwards-compatible default; Modbus carries paired HomeHub measurements/state
+// timelines, and ENV III owns three independent outdoor-climate rings.
 //
 //   {"id":"outdoor_air","source":"x10a","label":"R1T-Outdoor air temp.","dt":300,
 //    "unit":"°C","t0":1784926349,"b0":5931421,"v":[131,null,…],
@@ -2458,12 +2349,7 @@ static esp_err_t h_history(httpd_req_t* req) {
     const char* id_str = modbus        ? logic::HOMEHUB_HISTORIES[mb_t].trend_id
                          : env3_source ? ENV3_HISTORIES[env_t].id
                                        : def_->id;
-    const bool  mqtt_source =
-        !modbus && !env3_source && def_->kind == logic::TrendKind::CirculationState;
-    const char* source_str = modbus        ? "modbus"
-                             : env3_source ? "env3"
-                             : mqtt_source ? "mqtt"
-                                           : "x10a";
+    const char* source_str = modbus ? "modbus" : env3_source ? "env3" : "x10a";
     char        boot_id[17];
     http_boot_id(boot_id);
     const std::string epoch_str = std::to_string(history_snapshot_epoch);

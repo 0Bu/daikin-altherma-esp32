@@ -25,7 +25,6 @@
 #include "logic/board_pins.hpp"
 #include "logic/board_presets.hpp"
 #include "logic/binary_semantics.hpp"
-#include "logic/circulation_source.hpp"
 #include "logic/ha_device.hpp"
 #include "logic/label_override.hpp"
 #include "logic/outdoor_evidence.hpp"
@@ -112,7 +111,6 @@
 #include "logic/fault_trace.hpp"
 #include "logic/fault_persist.hpp"
 #include "logic/defrost_start_persist.hpp"
-#include "logic/dhw_loss_persist.hpp"
 #include "logic/modbus_heating_persist.hpp"
 #include "logic/history_persist.hpp"
 #include "logic/lwt_select.hpp"
@@ -1731,10 +1729,7 @@ static void test_config_model() {
     CHECK(validate(c, why));
     c.mb_host = ""; // reset to default for the checks below
 
-    // Validate circulation failure + fixed-target heating-curve arming + std::string short copy.
-    c.circulation_topic = "bad/+/topic";
-    CHECK(!validate(c, why));
-    c.circulation_topic.clear();
+    // Validate std::string short copy + fixed reserved pins.
     {
         uint8_t padded[16]{};
         wifi_config_field_copy(padded, sizeof(padded), std::string("hi"));
@@ -2149,14 +2144,6 @@ static void test_config_transaction() {
         c.mqtt_user                = "mu";
         c.mqtt_pass                = "mp";
         c.mqtt_base                = "base/topic";
-        c.circulation_name         = "DHW circulation pump";
-        c.circulation_topic        = "t/pump";
-        c.circulation_power_path   = "$.w";
-        c.circulation_time_path    = "$.pts";
-        c.circulation_max_age_s    = 99;
-        c.circulation_on_tenths_w  = 111;
-        c.circulation_off_tenths_w = 22;
-        c.circulation_confirm_s    = 33;
         c.diagnostics_enabled      = true;
         c.diagnostics_generation   = 17;
         c.env3_enabled             = true;
@@ -2185,10 +2172,6 @@ static void test_config_transaction() {
         CHECK(b.mqtt_uri == "mqtt://u" && b.mqtt_user == "mu" && b.mqtt_pass == "mp");
         CHECK(b.mqtt_base == "base/topic");
         CHECK(b.ref_temp_topic.empty() && !b.weather_enabled);
-        CHECK(b.circulation_name == "DHW circulation pump" && b.circulation_topic == "t/pump");
-        CHECK(b.circulation_power_path == "$.w" && b.circulation_time_path == "$.pts");
-        CHECK(b.circulation_max_age_s == 99u && b.circulation_on_tenths_w == 111u);
-        CHECK(b.circulation_off_tenths_w == 22u && b.circulation_confirm_s == 33u);
         CHECK(b.diagnostics_enabled && b.diagnostics_generation == 17u);
         CHECK(b.env3_enabled && b.env3_sda == 7 && b.env3_scl == 8);
         CHECK(b.board_preset_id == static_cast<int32_t>(BoardPresetId::M5StackAtomS3Lite));
@@ -2905,7 +2888,6 @@ static void test_config_factory_seed() {
     current.mqtt_pass              = "mqtt-pass";
     current.mqtt_base              = "daikin-altherma-esp32/plant";
     current.syslog_port            = 1514;
-    current.circulation_topic      = "home/pump";
     current.diagnostics_enabled    = true;
     current.diagnostics_generation = 4;
     current.ui_lang                = UiLang::De;
@@ -2965,7 +2947,7 @@ static void test_config_factory_seed() {
         CHECK(!back.wifi_rollback_active && !back.wifi_rolled_back);
         CHECK(back.mqtt_uri.empty() && back.mqtt_user.empty() && back.mqtt_pass.empty());
         CHECK(back.mqtt_base.empty() && back.syslog_host.empty() && back.ntp_server.empty());
-        CHECK(back.ref_temp_topic.empty() && back.circulation_topic.empty());
+        CHECK(back.ref_temp_topic.empty());
         CHECK(!back.weather_enabled && back.weather_latitude_e6 == 0);
         CHECK(!back.diagnostics_enabled && back.diagnostics_generation == 0);
         CHECK(back.ui_lang == ui_lang_to_int(UiLang::Auto));
@@ -12079,36 +12061,12 @@ static void test_config_store() {
     CHECK(b.has_env3 && !b.env3_enabled && b.env3_sda == 2 && b.env3_scl == 1);
     CHECK(b.has_board_identity && b.board_user_set &&
           b.board_preset_id == static_cast<int32_t>(BoardPresetId::M5StackAtomS3Lite));
-    // v14's byte is RETIRED — only the "this blob was at least v14" witness survives it.
+    // v14's byte and v15's 24-byte circulation-witness slot are RETIRED — only the "this blob was
+    // at least v14" witness survives v14, and v15 emits four empty strings + four zero u32s.
     CHECK(b.has_dynamic_lwt);
-    CHECK(b.has_circulation && b.circulation_topic.empty() && b.circulation_max_age_s == 120 &&
-          b.circulation_on_tenths_w == 30 && b.circulation_off_tenths_w == 10 &&
-          b.circulation_confirm_s == 60);
     CHECK(b.has_ref_multi_source && b.ref_temp_setpoint_topic.empty() &&
           b.ref_temp_time_topic.empty() && b.ref_temp_fixed_setpoint_tenths == 0);
     CHECK(b.has_diagnostics && b.diagnostics_enabled && b.diagnostics_generation == 7);
-
-    // v15 is append-only: the complete source mapping and exact tenths-of-watt thresholds
-    // round-trip, while a genuine v14 blob remains readable and reports the source absent.
-    ConfigBlob circ;
-    circ.wifi_ssid                      = "net";
-    circ.circulation_name               = "DHW circulation";
-    circ.circulation_topic              = "fixture/circulation/status";
-    circ.circulation_power_path         = "apower";
-    circ.circulation_time_path          = "aenergy.minute_ts";
-    circ.circulation_max_age_s          = 120;
-    circ.circulation_on_tenths_w        = 30;
-    circ.circulation_off_tenths_w       = 10;
-    circ.circulation_confirm_s          = 60;
-    const std::vector<uint8_t> circ_buf = config_blob_serialize(circ);
-    ConfigBlob                 circ_rt;
-    CHECK(config_blob_deserialize(circ_buf.data(), circ_buf.size(), circ_rt));
-    CHECK(circ_rt.has_circulation && circ_rt.circulation_name == circ.circulation_name &&
-          circ_rt.circulation_topic == circ.circulation_topic &&
-          circ_rt.circulation_power_path == "apower" &&
-          circ_rt.circulation_time_path == "aenergy.minute_ts");
-    CHECK(circ_rt.circulation_max_age_s == 120 && circ_rt.circulation_on_tenths_w == 30 &&
-          circ_rt.circulation_off_tenths_w == 10 && circ_rt.circulation_confirm_s == 60);
 
     // v16's base topic is exercised after `restamp` and `out` come into scope, below.
     CHECK(b.has_mqtt_base && b.mqtt_base.empty());
@@ -12161,16 +12119,83 @@ static void test_config_store() {
     const size_t current_suffix_bytes =
         base_suffix_bytes + ref_multi_suffix_bytes + discovery_suffix_bytes +
         diagnostics_suffix_bytes + room_generation_suffix_bytes + diagnostics_source_suffix_bytes;
-    const size_t circ_suffix_bytes =
-        2 + circ.circulation_name.size() + 2 + circ.circulation_topic.size() + 2 +
-        circ.circulation_power_path.size() + 2 + circ.circulation_time_path.size() + 16;
-    std::vector<uint8_t> v14 = circ_buf;
-    v14.erase(v14.end() - 4 - (circ_suffix_bytes + current_suffix_bytes), v14.end() - 4);
+    constexpr size_t kV15SlotBytes = 24; // 4 empty strings (8 B) + 4 zero u32s (16 B)
+    ConfigBlob       net_only;
+    net_only.wifi_ssid              = "net";
+    net_only.mqtt_base              = "daikin-legacy";
+    net_only.mb_host                = "hub.local";
+    net_only.diagnostics_enabled    = true;
+    net_only.diagnostics_generation = 9;
+    net_only.ref_temp_generation    = 4;
+    net_only.diagnostics_source     = 1;
+    std::vector<uint8_t> v14        = config_blob_serialize(net_only);
+    const size_t         v14_tail   = v14.size() - 4;
+    v14.erase(v14.begin() +
+                  static_cast<std::ptrdiff_t>(
+                      v14_tail -
+                      (kV15SlotBytes + (net_only.mqtt_base.size() + 2) + ref_multi_suffix_bytes +
+                       discovery_suffix_bytes + diagnostics_suffix_bytes +
+                       room_generation_suffix_bytes + diagnostics_source_suffix_bytes)),
+              v14.begin() + static_cast<std::ptrdiff_t>(v14_tail));
     v14[4] = 14;
     restamp(v14);
     ConfigBlob v14_rt;
     CHECK(config_blob_deserialize(v14.data(), v14.size(), v14_rt));
-    CHECK(v14_rt.wifi_ssid == "net" && !v14_rt.has_circulation && v14_rt.circulation_topic.empty());
+    CHECK(v14_rt.wifi_ssid == "net" && v14_rt.has_dynamic_lwt && !v14_rt.has_mqtt_base);
+    // Synthetic v15..v21 wire blob carrying non-empty retired circulation strings + non-zero u32s:
+    // decoder must skip them cleanly and recover every v16..v21 trailing field losslessly.
+    {
+        std::vector<uint8_t> legacy_v21 = config_blob_serialize(net_only);
+        const size_t         v15_off =
+            legacy_v21.size() - 4 -
+            ((2 + net_only.mqtt_base.size()) + ref_multi_suffix_bytes + discovery_suffix_bytes +
+             diagnostics_suffix_bytes + room_generation_suffix_bytes +
+             diagnostics_source_suffix_bytes + kV15SlotBytes);
+        for (size_t k = 0; k < kV15SlotBytes; ++k) CHECK(legacy_v21[v15_off + k] == 0);
+        std::vector<uint8_t> retired_v15;
+        auto                 push_str = [&](const char* s) {
+            const uint16_t len = static_cast<uint16_t>(std::strlen(s));
+            retired_v15.push_back(static_cast<uint8_t>(len & 0xff));
+            retired_v15.push_back(static_cast<uint8_t>(len >> 8));
+            retired_v15.insert(retired_v15.end(), s, s + len);
+        };
+        auto push_u32 = [&](uint32_t v) {
+            retired_v15.push_back(static_cast<uint8_t>(v & 0xff));
+            retired_v15.push_back(static_cast<uint8_t>((v >> 8) & 0xff));
+            retired_v15.push_back(static_cast<uint8_t>((v >> 16) & 0xff));
+            retired_v15.push_back(static_cast<uint8_t>((v >> 24) & 0xff));
+        };
+        push_str("DHW circulation");
+        push_str("fixture/circulation/status");
+        push_str("apower");
+        push_str("aenergy.minute_ts");
+        push_u32(120);
+        push_u32(30);
+        push_u32(10);
+        push_u32(60);
+        legacy_v21.erase(legacy_v21.begin() + static_cast<std::ptrdiff_t>(v15_off),
+                         legacy_v21.begin() + static_cast<std::ptrdiff_t>(v15_off + kV15SlotBytes));
+        legacy_v21.insert(legacy_v21.begin() + static_cast<std::ptrdiff_t>(v15_off),
+                          retired_v15.begin(), retired_v15.end());
+        restamp(legacy_v21);
+        ConfigBlob upgraded;
+        CHECK(config_blob_deserialize(legacy_v21.data(), legacy_v21.size(), upgraded));
+        CHECK(upgraded.wifi_ssid == "net" && upgraded.mb_host == "hub.local");
+        CHECK(upgraded.has_mqtt_base && upgraded.mqtt_base == "daikin-legacy");
+        CHECK(upgraded.has_diagnostics && upgraded.diagnostics_enabled &&
+              upgraded.diagnostics_generation == 9u);
+        CHECK(upgraded.ref_temp_generation == 4u && upgraded.has_diagnostics_source &&
+              upgraded.diagnostics_source == 1u);
+        for (size_t keep_v15 : {size_t{2 + 15}, size_t{2 + 15 + 2 + 26}, retired_v15.size() - 2}) {
+            std::vector<uint8_t> trunc(legacy_v21.begin(),
+                                       legacy_v21.begin() +
+                                           static_cast<std::ptrdiff_t>(v15_off + keep_v15));
+            trunc.insert(trunc.end(), 4, 0);
+            trunc[4] = 15;
+            restamp(trunc);
+            CHECK(!config_blob_deserialize(trunc.data(), trunc.size(), upgraded));
+        }
+    }
     // Unknown version, CRC re-stamped: rejected by the version check alone — on BOTH sides of the
     // accepted range, so a future v3 blob written by a newer build is refused rather than
     // half-decoded by this one.
@@ -12328,7 +12353,7 @@ static void test_config_store() {
     ConfigBlob v15_rt;
     CHECK(config_blob_deserialize(v15.data(), v15.size(), v15_rt));
     CHECK(!v15_rt.has_mqtt_base && v15_rt.mqtt_base.empty() && v15_rt.wifi_ssid == "net");
-    CHECK(v15_rt.has_circulation); // every earlier block still decoded
+    CHECK(v15_rt.has_dynamic_lwt); // every earlier block still decoded
     // A genuine v18 blob has the HomeHub decision but no diagnostics consent. It migrates OFF with
     // a zero generation; a v19 stamp missing that complete five-byte block is truncated and
     // rejected.
@@ -12746,18 +12771,16 @@ static void test_config_blob_strings_fit() {
     max_all.wifi_ssid = max_all.wifi_pass = max_all.wifi_ssid_backup = max_all.wifi_pass_backup =
         max_all.mqtt_uri = max_all.mqtt_user = max_all.mqtt_pass = max_all.mqtt_base =
             max_all.syslog_host = max_all.ntp_server = max_all.mb_host = max_all.ref_temp_name =
-                max_all.ref_temp_topic = max_all.ref_temp_path  = max_all.ref_temp_setpoint_path =
-                    max_all.ref_temp_time_path                  = max_all.ref_temp_enabled_path =
-                        max_all.ref_temp_hvac_mode_path         = max_all.circulation_name =
-                            max_all.circulation_topic           = max_all.circulation_power_path =
-                                max_all.circulation_time_path   = max_all.ref_temp_setpoint_topic =
-                                    max_all.ref_temp_time_topic = at_max;
+                max_all.ref_temp_topic = max_all.ref_temp_path = max_all.ref_temp_setpoint_path =
+                    max_all.ref_temp_time_path                 = max_all.ref_temp_enabled_path =
+                        max_all.ref_temp_hvac_mode_path        = max_all.ref_temp_setpoint_topic =
+                            max_all.ref_temp_time_topic        = at_max;
     CHECK(config_blob_strings_fit(max_all));
     const std::vector<uint8_t> maxbuf = config_blob_serialize(max_all);
     ConfigBlob                 maxrt;
     CHECK(config_blob_deserialize(maxbuf.data(), maxbuf.size(), maxrt));
     CHECK(maxrt.mb_host == at_max && maxrt.wifi_ssid == at_max &&
-          maxrt.circulation_time_path == at_max);
+          maxrt.ref_temp_time_topic == at_max);
 
     // ONE field over the bound at a time: fit() must refuse it, AND the blob it would have produced
     // must genuinely be unreadable — that second half is what makes fit() a real guard rather than
@@ -12781,14 +12804,10 @@ static void test_config_blob_strings_fit() {
         &ConfigBlob::ref_temp_time_path,
         &ConfigBlob::ref_temp_enabled_path,
         &ConfigBlob::ref_temp_hvac_mode_path,
-        &ConfigBlob::circulation_name,
-        &ConfigBlob::circulation_topic,
-        &ConfigBlob::circulation_power_path,
-        &ConfigBlob::circulation_time_path,
         &ConfigBlob::ref_temp_setpoint_topic,
         &ConfigBlob::ref_temp_time_topic,
     };
-    CHECK(sizeof(kStrings) / sizeof(kStrings[0]) == 24);
+    CHECK(sizeof(kStrings) / sizeof(kStrings[0]) == 20);
     for (std::string ConfigBlob::*field : kStrings) {
         ConfigBlob c;
         c.wifi_ssid = "net";
@@ -13059,82 +13078,6 @@ static void test_checkup_outdoor_evidence() {
     CHECK(!outdoor_homehub_evidence(true, true, NAN).available);
     CHECK(!outdoor_evidence_valid({true, OutdoorSource::HomeHub, NAN}));
     CHECK(!outdoor_evidence_valid({true, OutdoorSource::None, 3.0}));
-}
-
-static void test_circulation_source() {
-    CirculationTestProofClock proof{100000, 5, 1000, true};
-    CHECK(proof.current(1005, 100000, 10));
-    CHECK(proof.current(1010, 105000, 10));
-    CHECK(!proof.current(1011, 106000, 10));
-    CHECK(!proof.current(1005, 106000, 10)); // wall-clock rollback cannot renew expired evidence
-    CHECK(!proof.current(1011, 100001, 10)); // a forward clock jump still expires source evidence
-    CHECK(!proof.current(-1, 100001, 10));
-    CHECK(!proof.current(1005, 99999, 10));
-    CHECK(!proof.current(1005, 100000, 4));
-    proof.valid = false;
-    CHECK(!proof.current(1005, 100000, 10));
-    proof = {100000, UINT64_MAX, 1000, true};
-    CHECK(!proof.current(1005, 100000, 10));
-    proof = {100000, 0, -1, true};
-    CHECK(!proof.current(1005, 100000, 10));
-    const char* why = nullptr;
-    CHECK(circulation_source_config_valid("DHW circulation", "fixture/circulation/status", "apower",
-                                          "aenergy.minute_ts", 120, 30, 10, 60, &why));
-    CHECK(circulation_source_config_valid("", "", "", "", 120, 30, 10, 60, &why));
-    CHECK(!circulation_source_config_valid("pump", "fixture/+/status", "apower",
-                                           "aenergy.minute_ts", 120, 30, 10, 60, &why));
-    CHECK(!circulation_source_config_valid("pump", "fixture/status", "apower", "aenergy.minute_ts",
-                                           120, 10, 10, 60, &why));
-    CHECK(std::string(why) == "ON threshold must be greater than OFF threshold");
-    CHECK(!circulation_source_config_valid("pump", "fixture/status", "apower", "aenergy.minute_ts",
-                                           9, 30, 10, 60, &why));
-    CHECK(!circulation_source_config_valid("pump", "fixture/status", "apower", "aenergy.minute_ts",
-                                           120, 30, 10, 0, &why));
-
-    CHECK(circulation_power_class(0.0, 30, 10) == CirculationPowerState::Off);
-    CHECK(circulation_power_class(1.0, 30, 10) == CirculationPowerState::Off);
-    CHECK(circulation_power_class(2.0, 30, 10) == CirculationPowerState::Unknown);
-    CHECK(circulation_power_class(3.0, 30, 10) == CirculationPowerState::On);
-    CHECK(circulation_power_class(5.7, 30, 10) == CirculationPowerState::On);
-    CHECK(circulation_power_class(-0.1, 30, 10) == CirculationPowerState::Unknown);
-
-    CirculationPowerTracker tracker;
-    tracker.observe(5.7, 1000, 30, 10, 60);
-    CHECK(tracker.confirmed == CirculationPowerState::Unknown); // one retained sample is no proof
-    tracker.observe(5.6, 60'999, 30, 10, 60);
-    CHECK(tracker.confirmed == CirculationPowerState::Unknown);
-    tracker.observe(5.6, 61'000, 30, 10, 60);
-    CHECK(tracker.confirmed == CirculationPowerState::On);
-    tracker.observe(2.0, 62'000, 30, 10, 60); // hysteresis preserves proof
-    CHECK(tracker.confirmed == CirculationPowerState::On);
-    tracker.observe(0.0, 70'000, 30, 10, 60);
-    tracker.observe(0.1, 130'000, 30, 10, 60);
-    CHECK(tracker.confirmed == CirculationPowerState::Off);
-
-    tracker.reset();
-    tracker.observe(0.0, 1'000, 30, 10, 60);
-    tracker.observe(0.1, 60'999, 30, 10, 60);
-    CHECK(tracker.confirmed == CirculationPowerState::Unknown);
-    tracker.observe(0.0, 61'000, 30, 10, 60);
-    CHECK(tracker.confirmed == CirculationPowerState::Off);
-
-    // The live Wilo witness is a pulsed load: roughly five seconds above 3 W followed by about
-    // 27 seconds at 0 W. The pulse train is operating evidence, not a new unconfirmed transition on
-    // every edge. It still takes the configured minute to prove ON, and a full quiet minute to turn
-    // the last confirmed ON state back to OFF.
-    tracker.reset();
-    tracker.observe(5.5, 1'000, 30, 10, 60);
-    tracker.observe(0.0, 6'000, 30, 10, 60);
-    tracker.observe(5.4, 33'000, 30, 10, 60);
-    tracker.observe(0.0, 38'000, 30, 10, 60);
-    tracker.observe(2.0, 45'000, 30, 10, 60); // hysteresis cannot prove OFF
-    tracker.observe(5.3, 65'000, 30, 10, 60);
-    CHECK(tracker.confirmed == CirculationPowerState::On);
-    tracker.observe(0.0, 70'000, 30, 10, 60);
-    tracker.observe(0.0, 129'999, 30, 10, 60);
-    CHECK(tracker.confirmed == CirculationPowerState::On);
-    tracker.observe(0.0, 130'000, 30, 10, 60);
-    CHECK(tracker.confirmed == CirculationPowerState::Off);
 }
 
 static void test_mcp() {
@@ -14373,10 +14316,10 @@ static void test_history_measurement_units() {
     // The unit upgrade changed accepted cache metadata, never the catalog bytes used by persisted
     // series ids. The fingerprint moved with the high-side trend's series id (B5,
     // test_history_identity; 0xa1783c86 was before it), from 0x537c75e6 to 0x15f5f2eb when Paket 1
-    // 0x97235e4f when water_pressure switched to 5-minute minimum folding (min_fold), and
+    // 0x97235e4f when water_pressure switched to 5-minute minimum folding (min_fold),
     // 0x95fd4696u when X10A mode/binary trends (34->41) and HomeHub mode/binary/abnormality
-    // timelines (17->35) landed.
-    CHECK(history_catalog_fingerprint() == 0x95fd4696u);
+    // timelines (17->35) landed, and 0xeb7762e5u after retiring circulation_state (41->40).
+    CHECK(history_catalog_fingerprint() == 0xeb7762e5u);
 }
 
 static void test_history() {
@@ -14844,7 +14787,7 @@ static void test_history() {
         CHECK(trend_ring_offset(0) == 0);
         CHECK(trend_ring_offset(TREND_COUNT) == TREND_POOL_BYTES);
         CHECK(trend_ring_offset(TREND_COUNT + 1) == TREND_POOL_BYTES);
-        CHECK(TREND_POOL_BYTES == 15192);
+        CHECK(TREND_POOL_BYTES == 15120);
         CHECK(history_ring_storage_bytes(HistoryRingEncoding::Bit2) == 72);
         CHECK(history_ring_storage_bytes(HistoryRingEncoding::State8) == 288);
         CHECK(history_ring_storage_bytes(HistoryRingEncoding::Int16) == 576);
@@ -14853,9 +14796,8 @@ static void test_history() {
         CHECK(trend_ring_encoding(TRENDS[19]) == HistoryRingEncoding::Bit2);
         CHECK(trend_ring_encoding(TRENDS[28]) == HistoryRingEncoding::State8);
         CHECK(trend_ring_encoding(TRENDS[29]) == HistoryRingEncoding::Int16);
-        CHECK(trend_ring_encoding(TRENDS[31]) == HistoryRingEncoding::Bit2);
-        CHECK(trend_ring_encoding(TRENDS[32]) == HistoryRingEncoding::Int16);
-        CHECK(trend_ring_encoding(TRENDS[34]) == HistoryRingEncoding::State8);
+        CHECK(trend_ring_encoding(TRENDS[31]) == HistoryRingEncoding::Int16);
+        CHECK(trend_ring_encoding(TRENDS[33]) == HistoryRingEncoding::State8);
 
         // Null / out-of-range fail closed.
         CHECK(history_packed_read(nullptr, HistoryRingEncoding::Bit2, 0) == HISTORY_NO_READING);
@@ -15010,7 +14952,6 @@ static void test_history() {
         // are listed so the static_assert keeps forcing a decision for every TRENDS entry.
         {"free_heap", 0, 0, 0},
         {"max_alloc", 0, 0, 0},
-        {"circulation_state", 0, 0, 0},
         {"pel", 0, 0, 0},
         {"cop", 0, 0, 0},
         {"ou_op_mode", 39, -1, 1},
@@ -15147,10 +15088,9 @@ static void test_history() {
     // --- the non-row trends: one derived state plus two BOARD figures ---------------------------
     // They share the table, the ring and the route with catalog trends and must not share their
     // locator failure modes. Every one carries its own label and resolves NO single catalog row.
-    int board_trends       = 0;
-    int state_trends       = 0;
-    int circulation_trends = 0;
-    int derived_trends     = 0;
+    int board_trends   = 0;
+    int state_trends   = 0;
+    int derived_trends = 0;
     for (size_t t = 0; t < TREND_COUNT; t++) {
         if (TRENDS[t].kind == TrendKind::Row || TRENDS[t].kind == TrendKind::BinaryState ||
             TRENDS[t].kind == TrendKind::BinaryEvent || TRENDS[t].kind == TrendKind::EnumState) {
@@ -15162,9 +15102,6 @@ static void test_history() {
         CHECK(found[t] == 0);
         if (TRENDS[t].kind == TrendKind::SmartGridMode) {
             state_trends++;
-            CHECK(TRENDS[t].unit[0] == '\0');
-        } else if (TRENDS[t].kind == TrendKind::CirculationState) {
-            circulation_trends++;
             CHECK(TRENDS[t].unit[0] == '\0');
         } else if (TRENDS[t].kind == TrendKind::ElectricalPower) {
             derived_trends++;
@@ -15179,7 +15116,6 @@ static void test_history() {
     }
     CHECK(board_trends == 2);
     CHECK(state_trends == 1);
-    CHECK(circulation_trends == 1);
     CHECK(derived_trends == 2);
     {
         // The locator of a board or derived trend is (0, 0) — which is a REAL byte window. Nothing
@@ -15515,446 +15451,6 @@ static void test_history() {
     }
 }
 
-// A DHW filter past its fresh-state hold (DIAG-02/a). The scenarios that start from this test the
-// filter's own rules; the hold has its own CHECKs in test_checkup().
-static logic::DhwLossState dhw_past_hold() {
-    logic::DhwLossState st;
-    st.hold_remaining_s = 0;
-    return st;
-}
-
-static void test_dhw_loss_trace() {
-    using namespace logic;
-    constexpr int64_t us = 1000000;
-    CHECK(sizeof(DhwLossTraceWindow) == 16);
-    CHECK(sizeof(DhwLossTrace) <= 416 && sizeof(DhwLossTimeline) <= 416);
-    CHECK(DHW_LOSS_WINDOW_S * DHW_LOSS_TRACE_CAPACITY == DHW_LOSS_TRACE_WINDOW_S);
-    // CheckupJournalPayload includes the 64 B working-figure energy bucket; the timed DHW journal
-    // page stays independent of aggregate and handoff layouts.
-    CHECK(sizeof(DhwLossBucket) == 20 && sizeof(CheckupJournalPayload) == 192);
-
-    constexpr int64_t frame_us = 100 * us;
-    constexpr int64_t unix_s   = 1'700'000'100;
-    CHECK(dhw_loss_wall_anchor_s(100, frame_us + 200000, frame_us + 450000, unix_s, 600) == unix_s);
-    CHECK(!dhw_loss_wall_anchor_s(100, frame_us, frame_us + 5 * us, unix_s + 5, 0));
-    // Even when monotonic reads agree, the time source's millisecond can straddle a second.
-    CHECK(!dhw_loss_wall_anchor_s(100, frame_us + 100500, frame_us + 100500, unix_s, 100));
-    CHECK(dhw_loss_wall_anchor_s(100, frame_us, frame_us, UINT32_MAX, 999) == UINT32_MAX);
-    CHECK(!dhw_loss_wall_anchor_s(100, frame_us - 1, frame_us, unix_s, 0));
-    CHECK(!dhw_loss_wall_anchor_s(100, frame_us + 1, frame_us, unix_s, 0));
-    CHECK(!dhw_loss_wall_anchor_s(100, frame_us, frame_us, -1, 0));
-    CHECK(!dhw_loss_wall_anchor_s(100, frame_us, frame_us, int64_t{UINT32_MAX} + 1, 0));
-    CHECK(!dhw_loss_wall_anchor_s(100, frame_us, frame_us, unix_s, -1));
-    CHECK(!dhw_loss_wall_anchor_s(100, frame_us, frame_us, unix_s, 1000));
-    CHECK(!dhw_loss_wall_anchor_s(100, frame_us + us, frame_us + us, 1, 0));
-
-    DhwLossTrace trace;
-    // Compact fixture notation below uses end+duration; production admission receives real
-    // endpoints.
-    auto record = [&trace](int64_t end_us, uint32_t duration_s, int rate, uint32_t observed,
-                           bool pump, bool draw) {
-        return trace.record(end_us - static_cast<int64_t>(duration_s) * 1000000, end_us, rate,
-                            observed, pump, draw);
-    };
-    DhwLossTimeline out;
-    out.epoch = 99;
-    out.count = 24;
-    CHECK(!trace.snapshot(out, 0, CHECKUP_MAX_GAP_S));
-    CHECK(out.epoch == 0 && out.count == 0 && !out.observed && !out.live);
-    CHECK(!record(3600 * us, 3600, 45, 3600, true, true));
-    trace.observe(-1, true);
-    trace.observe((int64_t{UINT32_MAX} + 1) * us, true);
-    CHECK(!trace.begun);
-    trace.observe(100 * us, false);
-    CHECK(trace.snapshot(out, 100 * us, CHECKUP_MAX_GAP_S));
-    CHECK(out.epoch == 1 && out.since_s == 100 && out.count == 0 && !out.observed);
-    CHECK(!trace.snapshot(out, -1, CHECKUP_MAX_GAP_S));
-    CHECK(!trace.snapshot(out, (int64_t{UINT32_MAX} + 1) * us, CHECKUP_MAX_GAP_S));
-    CHECK(!trace.snapshot(out, 99 * us, CHECKUP_MAX_GAP_S));
-    trace.observe(101 * us, true);
-    CHECK(trace.snapshot(out, 116 * us, CHECKUP_MAX_GAP_S) && out.live);
-    CHECK(out.observed && out.observed_end_s == 101);
-    CHECK(trace.snapshot(out, 117 * us, CHECKUP_MAX_GAP_S) && !out.live);
-
-    constexpr int64_t fractional_read_us = 118 * us + us / 4;
-    constexpr int64_t fresh_deadline_us  = fractional_read_us + CHECKUP_MAX_GAP_S * us;
-    trace.observe(fractional_read_us, true);
-    CHECK(!trace.snapshot(out, fractional_read_us - 1, CHECKUP_MAX_GAP_S));
-    CHECK(!out.epoch && !out.live);
-    trace.observe(fresh_deadline_us - us, false); // A more recent incomplete sweep earns no time.
-    CHECK(trace.snapshot(out, fresh_deadline_us, CHECKUP_MAX_GAP_S) && out.live);
-    CHECK(trace.snapshot(out, fresh_deadline_us + 1, CHECKUP_MAX_GAP_S) && !out.live);
-    CHECK(out.observed && out.observed_end_s == 118 && out.window_end_s == 133);
-
-    trace.observe(50 * us, false); // monotonic rollback retires, never re-dates, old evidence
-    CHECK(trace.epoch == 2 && trace.count == 0 && trace.since_s == 50 && !trace.observed);
-    trace.epoch = UINT32_MAX;
-    trace.reset();
-    CHECK(trace.epoch == 1 && !trace.begun && trace.count == 0);
-
-    trace.observe(0, true);
-    trace.observe(3600 * us, true);
-    CHECK(!record(-1, 3600, 45, 3600, false, false));
-    CHECK(!record((int64_t{UINT32_MAX} + 1) * us, 3600, 45, 3600, false, false));
-    CHECK(!record(3600 * us, 3599, 45, 3599, false, false));
-    CHECK(!record(3600 * us, UINT16_MAX + 1u, 45, 3600, false, false));
-    CHECK(!record(3600 * us, 3600, -1, 3600, false, false));
-    CHECK(!record(3600 * us, 3600, 901, 3600, false, false));
-    CHECK(!record(3600 * us, 3600, 45, 3601, false, false));
-    CHECK(!record(3599 * us, 3600, 45, 3600, false, false));
-    CHECK(!record(3601 * us, 3600, 45, 3600, false, false));
-    CHECK(record(3600 * us, 3600, 0, 3590, false, false)); // zero is measured, not absent
-    CHECK(!record(3600 * us, 3600, 45, 3600, true, true)); // duplicate/overlap
-    CHECK(trace.snapshot(out, 3600 * us, CHECKUP_MAX_GAP_S));
-    CHECK(out.count == 1 && out.windows[0].start_s == 0 && out.windows[0].end_s == 3600);
-    CHECK(out.windows[0].rate_tenths == 0 && out.windows[0].observed_s == 3590);
-    CHECK(!out.windows[0].pump_marker && !out.windows[0].draw_marker);
-    trace.reset();
-    trace.observe(100 * us, true);
-    trace.observe(3600 * us, true);
-    CHECK(!record(3600 * us, 3600, 45, 3600, false, false)); // before this epoch
-    CHECK(!trace.record(2 * us, us, 45, 0, false, false));   // reversed endpoints
-    trace.observe((UINT16_MAX + 1LL) * us, true);
-    CHECK(!trace.record(0, (UINT16_MAX + 1LL) * us, 45, 3600, false, false));
-
-    // Real subsecond endpoints must stay adjacent after independent whole-second quantization.
-    trace.reset();
-    trace.observe(1900000, true);
-    trace.observe(3602100001LL, true);
-    CHECK(!trace.record(1900000, 3602100000LL, 45, 3600, true, false));
-    trace.reset();
-    trace.observe(1900000, true);
-    trace.observe(3602100000LL, true);
-    CHECK(trace.record(1900000, 3602100000LL, 45, 3600, true, false));
-    trace.observe(7202200000LL, true);
-    CHECK(trace.record(3602100000LL, 7202200000LL, 44, 3600, false, true));
-    CHECK(trace.snapshot(out, 7202200000LL, CHECKUP_MAX_GAP_S));
-    CHECK(out.windows[0].start_s == 1 && out.windows[0].end_s == 3602);
-    CHECK(out.windows[1].start_s == out.windows[0].end_s && out.windows[1].end_s == 7202);
-    CHECK(out.windows[0].observed_s == 3600 && out.windows[0].rate_tenths == 45);
-    const uint32_t epoch_before_rollback = trace.epoch;
-    trace.observe(7202199999LL, false);
-    CHECK(trace.epoch != epoch_before_rollback && !trace.count && !trace.observed);
-    trace.reset();
-    trace.observe(1900000, true);
-    trace.observe(3632800000LL, true);
-    CHECK(trace.record(1900000, 3632800000LL, 44, 3630, false, false));
-    CHECK(trace.snapshot(out, 3632800000LL, CHECKUP_MAX_GAP_S));
-    CHECK(out.windows[0].end_s - out.windows[0].start_s == 3631); // evaluator duration is 3630
-
-    // More than a day of adjacent completions wraps without overwriting an unexpired window.
-    trace.reset();
-    trace.observe(0, true);
-    for (uint32_t hour = 1; hour <= 48; ++hour) {
-        trace.observe(hour * 3600LL * us, true);
-        CHECK(record(hour * 3600LL * us, 3600, static_cast<int>(hour), 3600, hour % 2 == 0,
-                     hour % 3 == 0));
-        CHECK(trace.count == std::min<uint32_t>(hour, 24));
-    }
-    CHECK(trace.snapshot(out, 48 * 3600LL * us, CHECKUP_MAX_GAP_S));
-    CHECK(out.count == 24 && out.windows[0].end_s == 25 * 3600);
-    CHECK(out.windows[23].end_s == 48 * 3600 && out.windows[23].rate_tenths == 48);
-    CHECK(out.windows[23].pump_marker && out.windows[23].draw_marker);
-    // An exact cutoff is excluded; stopped producers age on reads, not just the next poll.
-    CHECK(trace.snapshot(out, (49 * 3600LL - 1) * us, CHECKUP_MAX_GAP_S) && out.count == 24);
-    CHECK(trace.snapshot(out, 49 * 3600LL * us, CHECKUP_MAX_GAP_S) && out.count == 23);
-    CHECK(trace.snapshot(out, 72 * 3600LL * us, CHECKUP_MAX_GAP_S) && out.count == 0);
-    CHECK(!out.live && out.observed_end_s == 48 * 3600);
-    // Capacity rejection is defensive for inconsistent/fuzzed state; a real >=1h stream cannot hit
-    // it.
-    trace.reset();
-    trace.observe(0, true);
-    trace.observe(3600 * us, true);
-    trace.count             = 24;
-    trace.windows[23].end_s = 0; // corrupt-count fixture reaches the capacity guard, not overlap
-    CHECK(!record(3600 * us, 3600, 45, 3600, false, false));
-    trace.reset();
-
-    auto readable = [] {
-        CheckupSample s;
-        s.r5t_ok = s.valve_known = s.pump_known = s.bsh_known = true;
-        s.r5t_tenths                                          = 500;
-        return s;
-    };
-    // Null optional detail dispatches to the real aggregate-only evaluator, not an early no-op.
-    {
-        auto          st = dhw_past_hold();
-        DhwLossBucket b;
-        dhw_loss_step_traced(st, b, readable(), nullptr, 0);
-        dhw_loss_step_traced(st, b, readable(), nullptr, us);
-        CHECK(st.last_us == us && st.segment_start_us == us && b.windows == 0);
-    }
-    for (unsigned missing = 0; missing < 4; ++missing) {
-        auto          st = dhw_past_hold();
-        DhwLossBucket b;
-        DhwLossTrace  exact;
-        auto          sample = readable();
-        if (missing == 0) sample.r5t_tenths = -1;
-        if (missing == 1) sample.valve_known = false;
-        if (missing == 2) sample.pump_known = false;
-        if (missing == 3) sample.bsh_known = false;
-        dhw_loss_step_traced(st, b, sample, &exact, 0);
-        CHECK(exact.snapshot(out, 0, CHECKUP_MAX_GAP_S) && !out.observed && !out.live);
-        CHECK(exact.count == 0);
-    }
-    // Capture exactly where acceptance occurs, before context/start are reset for the next hour.
-    {
-        auto          st = dhw_past_hold();
-        DhwLossBucket b;
-        DhwLossTrace  exact;
-        auto          sample = readable();
-        for (int sec = 0; sec <= 7201; ++sec) {
-            sample.r5t_tenths = 500 - std::min(3600, std::max(0, sec - 1)) * 45 / 3600;
-            sample.pump_on    = sec == 100;
-            dhw_loss_step_traced(st, b, sample, &exact, sec * us);
-        }
-        CHECK(b.windows == 2 && exact.count == 2);
-        CHECK(b.max_loss_tenths_k_h == 45 && b.pump_windows == 1 && b.draw_windows == 1);
-        CHECK(exact.snapshot(out, 7201 * us, CHECKUP_MAX_GAP_S));
-        const auto& first = out.windows[0];
-        CHECK(first.start_s == 1 && first.end_s == 3601 && first.rate_tenths == 45);
-        CHECK(first.observed_s == 3600 && first.pump_marker && first.draw_marker);
-        const auto& second = out.windows[1];
-        CHECK(second.start_s == first.end_s && second.end_s == 7201);
-        CHECK(second.rate_tenths == 0 && !second.pump_marker && !second.draw_marker);
-    }
-    // Endpoint grace is the existing evaluator's actual interval, not a forced 60-minute bar.
-    for (bool late : {false, true}) {
-        auto          st = dhw_past_hold();
-        DhwLossBucket b;
-        DhwLossTrace  exact;
-        auto          sample = readable();
-        const int     finish = late ? 3632 : 3631;
-        for (int sec = 0; sec <= finish; ++sec) {
-            sample.r5t_tenths = 500 - std::min(3600, std::max(0, sec - 1)) * 12 / 3600;
-            sample.r5t_ok     = sec < 3601 || sec >= (late ? 3631 : 3630);
-            dhw_loss_step_traced(st, b, sample, &exact, sec * us);
-        }
-        CHECK(exact.count == (late ? 0 : 1));
-        CHECK(b.windows == exact.count);
-        if (!late) {
-            CHECK(exact.snapshot(out, finish * us, CHECKUP_MAX_GAP_S));
-            CHECK(out.windows[0].end_s - out.windows[0].start_s == 3630);
-            CHECK(out.windows[0].observed_s == b.observed_s);
-            CHECK(out.windows[0].rate_tenths == b.max_loss_tenths_k_h);
-        } else {
-            CHECK(b.aborts == 1 && (b.abort_reasons & DHW_ABORT_READING));
-        }
-    }
-    {
-        auto          st = dhw_past_hold();
-        DhwLossBucket b;
-        DhwLossTrace  exact;
-        auto          sample = readable();
-        dhw_loss_step_traced(st, b, sample, &exact, 0);
-        dhw_loss_step_traced(st, b, sample, &exact, us);
-        sample.valve_dhw = true;
-        dhw_loss_step_traced(st, b, sample, &exact, 2 * us);
-        CHECK(b.aborts == 1 && exact.count == 0);
-        sample.valve_dhw  = false;
-        sample.r5t_tenths = 901;
-        dhw_loss_step_traced(st, b, sample, &exact, 3 * us);
-        CHECK(exact.count == 0);
-    }
-    {
-        auto          st = dhw_past_hold();
-        DhwLossBucket b;
-        DhwLossTrace  exact;
-        auto          sample = readable();
-        for (int sec = 0; sec <= 500; ++sec) {
-            sample.r5t_ok = sec < 2;
-            dhw_loss_step_traced(st, b, sample, &exact, sec * us);
-        }
-        CHECK(b.aborts == 1 && (b.abort_reasons & DHW_ABORT_BLIND));
-        CHECK(exact.count == 0);
-    }
-    {
-        auto          prior = dhw_past_hold();
-        DhwLossBucket b;
-        auto          sample = readable();
-        for (int sec = 0; sec <= 1801; ++sec) dhw_loss_step(prior, b, sample, sec * us);
-        const auto   carry = dhw_loss_checkpoint(prior, 1801 * us);
-        DhwLossState adopted;
-        dhw_loss_adopt(adopted, carry, 100 * us);
-        CHECK(adopted.segment_carried_s > 0);
-        DhwLossTrace exact;
-        for (int sec = 100; sec <= 5400; ++sec)
-            dhw_loss_step_traced(adopted, b, sample, &exact, sec * us);
-        CHECK(b.windows == 2 && exact.count == 1); // carried hour has no fabricated same-boot start
-        CHECK(exact.snapshot(out, 5400 * us, CHECKUP_MAX_GAP_S));
-        CHECK(out.windows[0].start_s >= 100 &&
-              out.windows[0].end_s - out.windows[0].start_s == 3600);
-        CHECK(out.windows[0].circ == DhwCircState::Unknown);
-    }
-    // External circulation pump correlation states recorded directly by dhw_loss_step_traced.
-    {
-        auto st                       = dhw_past_hold();
-        auto sample                   = readable();
-        sample.circulation_configured = true;
-        sample.circulation_known      = true;
-        sample.circulation_on         = false;
-        DhwLossBucket b;
-        DhwLossTrace  exact;
-        // 1) Continuous off below 2 h -> Off
-        for (int sec = 0; sec <= 3601; ++sec) {
-            sample.r5t_tenths = 500 - sec * 12 / 3600;
-            dhw_loss_step_traced(st, b, sample, &exact, sec * us);
-        }
-        CHECK(exact.snapshot(out, 3601 * us, CHECKUP_MAX_GAP_S) && out.count == 1);
-        CHECK(out.windows[0].circ == DhwCircState::Off);
-        // 2) Next hour still off continuously past 2 h settle -> OffSettled
-        for (int sec = 3602; sec <= 7201; ++sec) {
-            sample.r5t_tenths = 488 - (sec - 3601) * 12 / 3600;
-            dhw_loss_step_traced(st, b, sample, &exact, sec * us);
-        }
-        CHECK(exact.snapshot(out, 7201 * us, CHECKUP_MAX_GAP_S) && out.count == 2);
-        CHECK(out.windows[1].circ == DhwCircState::OffSettled);
-        // 3) Third hour with circulation ON for >= 5 min -> On
-        for (int sec = 7202; sec <= 10801; ++sec) {
-            sample.circulation_on = (sec >= 7300 && sec < 7700);
-            sample.r5t_tenths     = 476 - (sec - 7201) * 12 / 3600;
-            dhw_loss_step_traced(st, b, sample, &exact, sec * us);
-        }
-        CHECK(exact.snapshot(out, 10801 * us, CHECKUP_MAX_GAP_S) && out.count == 3);
-        CHECK(out.windows[2].circ == DhwCircState::On);
-        CHECK(std::string_view(dhw_circ_state_name(DhwCircState::Unknown)) == "unknown");
-        CHECK(std::string_view(dhw_circ_state_name(DhwCircState::On)) == "on");
-        CHECK(std::string_view(dhw_circ_state_name(DhwCircState::Off)) == "off");
-        CHECK(std::string_view(dhw_circ_state_name(DhwCircState::OffSettled)) == "off_settled");
-        CHECK(std::string_view(dhw_circ_state_name(static_cast<DhwCircState>(4))) == "unknown");
-    }
-}
-
-static void test_dhw_loss_restore() {
-    using namespace logic;
-    constexpr uint32_t saved = 1795000000;
-    constexpr uint32_t frame = DHW_LOSS_TRACE_RESTORE_OFFSET_S;
-    constexpr int64_t  us    = 1000000;
-    DhwLossTracePage   page{};
-    CHECK(dhw_loss_trace_page_valid(page, true));
-    page.model_fp               = 1;
-    page.source_fp              = 2;
-    page.dhw_source_fp          = 3;
-    page.diagnostics_generation = 4;
-    page.unix_s                 = saved;
-    page.count                  = DHW_LOSS_TRACE_CAPACITY;
-    for (size_t i = 0; i < page.count; ++i) {
-        const auto     start = frame - DHW_LOSS_TRACE_WINDOW_S + static_cast<uint32_t>(i) * 3600;
-        const uint16_t rate  = i ? 45 : 0;
-        const auto     circ  = static_cast<DhwCircState>(i % 4);
-        CHECK(dhw_loss_trace_pack(
-            page.records[i], {start, start + 3600, rate, 3591, i % 2 == 1, i == 23, circ}, frame));
-    }
-    CHECK(dhw_loss_trace_page_valid(page, false));
-    CHECK(!dhw_loss_trace_page_valid(page, true));
-    DhwLossTrace trace;
-    trace.epoch = UINT32_MAX;
-    CHECK(!dhw_loss_trace_restore(trace, page, 10, saved + 9));     // future at boot
-    CHECK(!dhw_loss_trace_restore(trace, page, 10, saved + 86400)); // strict expiry
-    CHECK(!dhw_loss_trace_restore(trace, page, UINT32_MAX, saved));
-    CHECK(!dhw_loss_trace_restore(trace, page, 10, 9));
-    CHECK(dhw_loss_trace_restore(trace, page, 10, saved + 20));
-    trace.prepend_restored({1, 3601}); // full
-    DhwLossTimeline timeline;
-    CHECK(trace.snapshot(timeline, 10 * us, CHECKUP_MAX_GAP_S));
-    CHECK(!timeline.live && !timeline.observed && timeline.count == 24 && timeline.epoch == 1);
-    CHECK(timeline.window_end_s == frame + 10);
-    CHECK(timeline.windows[0].rate_tenths == 0 && timeline.windows[0].observed_s == 3591 &&
-          timeline.windows[0].circ == DhwCircState::Unknown);
-    CHECK(timeline.windows[1].circ == DhwCircState::On);
-    CHECK(timeline.windows[2].circ == DhwCircState::Off);
-    CHECK(timeline.windows[23].end_s == frame - 10 && timeline.windows[23].draw_marker &&
-          timeline.windows[23].pump_marker && timeline.windows[23].rate_tenths == 45 &&
-          timeline.windows[23].circ == DhwCircState::OffSettled);
-    CHECK(!dhw_loss_trace_restore(trace, page, 10, saved + 20));
-    trace.observe(12 * us, true);
-    CHECK(trace.snapshot(timeline, 12 * us, CHECKUP_MAX_GAP_S));
-    CHECK(timeline.live && timeline.observed_end_s == frame + 12 &&
-          timeline.windows[23].end_s == frame - 10);
-    trace.observe(3612 * us, true);
-    CHECK(trace.record(12 * us, 3612 * us, 15, 3600, false, true, DhwCircState::On));
-    CHECK(trace.snapshot(timeline, 3612 * us, CHECKUP_MAX_GAP_S) && timeline.count == 24 &&
-          timeline.windows[23].start_s == frame + 12 &&
-          timeline.windows[23].circ == DhwCircState::On);
-    CHECK(trace.snapshot(timeline, (3612 + 86400LL) * us, CHECKUP_MAX_GAP_S) &&
-          timeline.count == 0);
-    trace.epoch = UINT32_MAX;
-    trace.discard_restored();
-    CHECK(trace.epoch == 1 && trace.since_s == frame);
-    for (const uint32_t age : {82820u, 83500u}) {
-        trace.reset();
-        CHECK(dhw_loss_trace_restore(trace, page, 5, saved + age));
-        CHECK(trace.count == 1);
-    }
-
-    page.count = 1;
-    CHECK(
-        dhw_loss_trace_pack(page.records[0], {frame - 3631, frame, 900, 3630, true, false}, frame));
-    // Time may arrive after live windows. A new frame is adopted once and keeps real live
-    // freshness, with a visible gap from the restored endpoint to the first live window.
-    trace.reset();
-    trace.observe(0, true);
-    trace.observe(3600 * us, true);
-    CHECK(trace.record(0, 3600 * us, 0, 3600, false, false));
-    CHECK(dhw_loss_trace_restore(trace, page, 3600, saved + 3607));
-    CHECK(trace.snapshot(timeline, 3600 * us, CHECKUP_MAX_GAP_S) && timeline.count == 2);
-    CHECK(timeline.windows[0].end_s == frame - 7 && timeline.windows[0].rate_tenths == 900 &&
-          timeline.windows[0].end_s - timeline.windows[0].start_s == 3631);
-    CHECK(timeline.windows[1].start_s == frame && timeline.observed_end_s == frame + 3600);
-    trace.prepend_restored(timeline.windows[0]); // overlap
-    CHECK(trace.count == 2);
-    trace.discard_restored();
-    CHECK(trace.count == 1 && trace.windows[trace.head].start_s == frame);
-    // Rate > 900 overflows into the 10-bit rate field (bits 34..43 -> bytes 4..5).
-    const uint8_t saved_b5 = page.records[0][5];
-    page.records[0][5] |= 0x0f;
-    CHECK(!dhw_loss_trace_page_valid(page, false));
-    trace.reset();
-    CHECK(!dhw_loss_trace_restore(trace, page, 1, saved + 2));
-    page.records[0][5] = saved_b5;
-    page.count         = 2; // following old window overlaps or is out of order
-    CHECK(!dhw_loss_trace_page_valid(page, false));
-    for (const auto& invalid :
-         {DhwLossTraceWindow{10, 9}, DhwLossTraceWindow{1, frame + 1}, DhwLossTraceWindow{0, 3600},
-          DhwLossTraceWindow{frame - 3599, frame}, DhwLossTraceWindow{frame - 3632, frame},
-          DhwLossTraceWindow{frame - 3600, frame, 901},
-          DhwLossTraceWindow{frame - 3600, frame, 0, 3601},
-          DhwLossTraceWindow{frame - 3600, frame, 0, 3600, false, false,
-                             static_cast<DhwCircState>(4)}})
-        CHECK(!dhw_loss_trace_pack(page.records[0], invalid, frame));
-    {
-        DhwLossTrace invalid_trace;
-        invalid_trace.observe(0, true);
-        CHECK(!invalid_trace.record(0, 3600 * us, 0, 3600, false, false,
-                                    static_cast<DhwCircState>(4)));
-    }
-    DhwLossTraceWindow decoded;
-    CHECK(!dhw_loss_trace_unpack(page.records[0], 1, decoded));
-    page.reserved[0] = 1;
-    CHECK(!dhw_loss_trace_page_valid(page, false));
-    HistoryJournalHeader header{};
-    header.magic       = HISTORY_JOURNAL_MAGIC;
-    header.version     = HISTORY_JOURNAL_VERSION;
-    header.source      = static_cast<uint8_t>(HistoryJournalSource::Checkup);
-    header.catalog_fp  = dhw_loss_trace_schema(true, false);
-    header.value_count = sizeof(DhwLossTracePage) / sizeof(HistorySample);
-    header.slot_bytes  = HISTORY_JOURNAL_SLOT_BYTES;
-    header.dt_s        = 3600;
-    header.commit      = HISTORY_JOURNAL_COMMITTED;
-    header.sequence    = 1;
-    header.rings[0] = header.rings[1] = header.rings[2] = 1;
-    CHECK(dhw_loss_trace_header_matches(header, true));
-    CHECK(!dhw_loss_trace_header_matches(header, false));
-    header.catalog_fp = 0x31544d44u; // v1 DMT1 must be retired cleanly
-    CHECK(!dhw_loss_trace_header_matches(header, true));
-    header.catalog_fp = dhw_loss_trace_schema(false, true);
-    CHECK(dhw_loss_trace_header_matches(header, false));
-    header.source = static_cast<uint8_t>(HistoryJournalSource::X10a);
-    CHECK(!dhw_loss_trace_header_matches(header, false));
-    CHECK(dhw_loss_trace_schema(false, false) != dhw_loss_trace_schema(true, false));
-    CHECK(dhw_loss_trace_schema(false, false) != dhw_loss_trace_schema(false, true));
-}
-
 // ── The rolling X10A operating observation (logic/checkup.hpp, issue legacy-208)
 // ───────────────────── Three things are worth testing here and one of them is worth most of the
 // file:
@@ -15972,8 +15468,8 @@ static void test_dhw_loss_restore() {
 static void test_checkup_population() {
     using namespace logic;
     CHECK(sizeof(CheckupBucket) == 80 && CHECKUP_BYTES == 1920);
-    CHECK(sizeof(CheckupJournalPayload) == 192);
-    CHECK(sizeof(CheckupJournalRecord) * CHECKUP_COMPLETED_BUCKETS == 4600);
+    CHECK(sizeof(CheckupJournalPayload) == 168);
+    CHECK(sizeof(CheckupJournalRecord) * CHECKUP_COMPLETED_BUCKETS == 4048);
     CHECK(checkup_add_hour_s(3599, 2) == 3600);
     CHECK(checkup_add_hour_s(4095, UINT32_MAX) == 3600);
     CheckupBucket clamped;
@@ -16574,7 +16070,6 @@ static void test_checkup_evidence_overhaul() {
         {CheckupReason::Unsupported, "unsupported"},
         {CheckupReason::DayIncomplete, "day_incomplete"},
         {CheckupReason::InputCoverage, "input_coverage"},
-        {CheckupReason::NoEligibleWindows, "no_eligible_windows"},
         {CheckupReason::ClassUnavailable, "class_unavailable"},
         {CheckupReason::ClassCoverage, "class_coverage"},
         {CheckupReason::HeatingRunsInsufficient, "heating_runs_insufficient"},
@@ -16685,26 +16180,9 @@ static void test_checkup_evidence_overhaul() {
     checkup_outdoor_merge(bounded, completed.cycling_outdoor);
     CHECK(bounded.samples == CHECKUP_WINDOW_S && bounded.sum_tenths == original_sum);
 
-    // Mixed slow/fast cooling: retain both rates, marking the ambiguous fast hours.
-    // The observed maximum must not turn into a green tank verdict or an automatic loss alarm.
-    DhwLossState  tank;
-    DhwLossRing   cooling;
-    CheckupSample quiet;
-    quiet.valve_known = quiet.pump_known = quiet.bsh_known = quiet.r5t_ok = true;
-    for (int sec = 0; sec <= 86400; ++sec) {
-        if (sec && sec % 3600 == 0) cooling.commit(0);
-        const double drop =
-            0.3 * std::min(sec, 28800) / 3600.0 + 2.0 * std::max(0, sec - 28800) / 3600.0;
-        quiet.r5t_tenths = 800 - static_cast<int>(std::floor(drop * 10.0));
-        dhw_loss_step(tank, cooling.pending, quiet, static_cast<int64_t>(sec) * 1000000);
-    }
     CheckupCoverage cov;
-    cov.r5t = cov.valve = cov.pump = cov.bsh = true;
-    CheckupWindow window;
+    CheckupWindow   window;
     window.full_span = true;
-    const auto loss  = dhw_loss_aggregate(cooling);
-    CHECK(loss.windows >= 20 && loss.aborts == 0 && loss.high_windows > 0);
-    CHECK(loss.max_loss_tenths_k_h == 20 && loss.draw_windows > 0);
 
     // Pausing (`Off`) breaks interval/edge continuity and closes an open run as censored without
     // losing the already covered bucket seconds or bridging the paused stretch on resume.
@@ -16746,27 +16224,12 @@ static void test_checkup_evidence_overhaul() {
     CHECK(!run_pause_state.run_open && run_pause_state.have_bucket && run_pause_state.bucket == 1);
     CHECK(run_pause_ring.buf[0].censored_unreadable_runs == 1);
     CHECK(run_pause_ring.buf[0].censored_runtime_s == 10);
-    CHECK(loss.quiet_high_windows == 0);
-    auto report = checkup_evaluate(window, cov, FaultClass::Unknown, loss);
-    CHECK(report[CheckupCheck::DhwLoss].observation_only);
-    CHECK(std::string(checkup_result_evidence_name(
-              CheckupCheck::DhwLoss, report[CheckupCheck::DhwLoss])) == "observation");
-    CHECK(report.assessable == 0 && report.evaluated == 0);
-    DhwLossWindow notable       = loss;
-    notable.high_windows        = 1;
-    notable.quiet_high_windows  = 1;
-    notable.max_loss_tenths_k_h = 10;
-    const auto notable_report   = checkup_evaluate(window, cov, FaultClass::Unknown, notable);
-    CHECK(notable_report[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Ok);
-    CHECK(notable_report[CheckupCheck::DhwLoss].observation_only);
-    CHECK(notable_report[CheckupCheck::DhwLoss].reason == CheckupReason::ObservationOnly);
-    CHECK(notable_report.assessable == 0 && notable_report.evaluated == 0);
 
     cov       = CheckupCoverage{};
     cov.fault = cov.pressure = true;
     window.min_bar           = 15;
     window.bar_observed_s    = CHECKUP_REQUIRED_S;
-    report                   = checkup_evaluate(window, cov, FaultClass::Normal);
+    auto report              = checkup_evaluate(window, cov, FaultClass::Normal);
     checkup_apply_freshness(report, true, 1, CHECKUP_WINDOW_S + 10);
     CHECK(report.source_fresh && report.source_age_s == 1 && report.span_s == CHECKUP_WINDOW_S);
     CHECK(report.evaluated == 2 && report[CheckupCheck::Fault].verdict == CheckupVerdict::Ok &&
@@ -16788,37 +16251,13 @@ static void test_checkup_evidence_overhaul() {
     CHECK(report[CheckupCheck::Fault].verdict == CheckupVerdict::Info);
     CHECK(report[CheckupCheck::Fault].a == -1 && report.pressure_current_tenths == -1);
 
-    const auto fingerprint = [](const char* broker, const char* topic, const char* power,
-                                const char* clock, unsigned age, unsigned on, unsigned off,
-                                unsigned confirm) {
-        return checkup_dhw_source_fingerprint(broker, topic, power, clock, age, on, off, confirm);
-    };
-    const uint32_t fp = fingerprint("mqtt://broker", "pump", "power", "time", 60, 50, 20, 5);
-    CHECK(fp != 0 && fp == fingerprint("mqtt://broker", "pump", "power", "time", 60, 50, 20, 5));
-    CHECK(fp != fingerprint("mqtt://other", "pump", "power", "time", 60, 50, 20, 5));
-    CHECK(fp != fingerprint("mqtt://broker", "other", "power", "time", 60, 50, 20, 5));
-    CHECK(fp != fingerprint("mqtt://broker", "pump", "other", "time", 60, 50, 20, 5));
-    CHECK(fp != fingerprint("mqtt://broker", "pump", "power", "other", 60, 50, 20, 5));
-    CHECK(fp != fingerprint("mqtt://broker", "pump", "power", "time", 61, 50, 20, 5));
-    CHECK(fp != fingerprint("mqtt://broker", "pump", "power", "time", 60, 51, 20, 5));
-    CHECK(fp != fingerprint("mqtt://broker", "pump", "power", "time", 60, 50, 21, 5));
-    CHECK(fp != fingerprint("mqtt://broker", "pump", "power", "time", 60, 50, 20, 6));
-    // The CRC-zero preimage must never masquerade as an unsupported legacy witness identity.
-    CHECK(fingerprint("mqtt://broker", "pump", "power", "time", 60, 50, 20, 376147156) == 1);
-    CHECK(fingerprint(nullptr, nullptr, nullptr, nullptr, 0, 0, 0, 0) ==
-          fingerprint("", "", "", "", 0, 0, 0, 0));
-    CHECK(fingerprint("a", "bc", "", "", 0, 0, 0, 0) != fingerprint("ab", "c", "", "", 0, 0, 0, 0));
     CheckupJournalPayload stored;
     stored.model_fp               = 1;
     stored.source_fp              = 2;
     stored.diagnostics_generation = 3;
-    stored.dhw_source_fp          = fp;
     stored.end_unix_s             = 1'800'000'000;
     CHECK(checkup_journal_restore_admits(stored, checkup_journal_bucket(stored.end_unix_s),
                                          stored.end_unix_s + 3600, true, 1, 2, 3, false));
-    CHECK(checkup_journal_dhw_identity_matches(stored, fp));
-    CHECK(!checkup_journal_dhw_identity_matches(stored, fp ^ 1u));
-    CHECK(!checkup_journal_dhw_identity_matches(stored, 0));
     CHECK(checkup_live_expiry_us(-1) == 0);
     CHECK(checkup_live_expiry_us(0) == CHECKUP_WINDOW_US);
     CHECK(checkup_live_expiry_us(INT64_MAX) == INT64_MAX);
@@ -16986,22 +16425,8 @@ static void test_defrost_start_context() {
               .state == InstrumentState::Withheld);
 }
 
-static void test_checkup(bool with_trace) {
+static void test_checkup() {
     using namespace logic;
-    // The unchanged physics matrix below must exercise both compiled forms of the one rule.
-    // Detail may independently expire/backclock across fixtures; it must never affect aggregates.
-    // Static test-only context is visible inside the existing noncapturing fixture lambdas too.
-    static DhwLossTrace physics_trace;
-    static bool         traced = false;
-    traced                     = with_trace;
-    physics_trace.reset();
-    static const auto dhw_loss_step = [](DhwLossState& st, DhwLossBucket& bucket,
-                                         const CheckupSample& sample, int64_t now_us) {
-        if (traced)
-            logic::dhw_loss_step_traced(st, bucket, sample, &physics_trace, now_us);
-        else
-            logic::dhw_loss_step(st, bucket, sample, now_us);
-    };
 
     // --- the locator, and the collision it exists for ------------------------------------------
     {
@@ -17095,11 +16520,10 @@ static void test_checkup(bool with_trace) {
     CHECK(sizeof(CheckupOutdoorStats) == 12);
     CHECK(sizeof(CheckupBucket) == 80);
     CHECK(CHECKUP_BYTES == 1920);
-    CHECK(sizeof(DhwLossBucket) == 20 && DHW_LOSS_BYTES == 480);
     // history_restore_checkup_flash() reads up to 23 stored records into the 4 KiB sector scratch
     // and static_asserts that they fit (main/history.cpp).
-    CHECK(sizeof(CheckupJournalRecord) == 200);
-    CHECK(CHECKUP_COMPLETED_BUCKETS * sizeof(CheckupJournalRecord) == 4600);
+    CHECK(sizeof(CheckupJournalRecord) == 176);
+    CHECK(CHECKUP_COMPLETED_BUCKETS * sizeof(CheckupJournalRecord) == 4048);
 
     // --- 24h cycling timeline buckets + JSON streaming ------------------------------------------
     {
@@ -17357,7 +16781,7 @@ static void test_checkup(bool with_trace) {
         CheckupRing mb_ring;
         mb_ring.pending = mb_b;
         const CheckupReport mb_weather =
-            checkup_evaluate(checkup_aggregate(mb_ring), CheckupCoverage{}, FaultClass::Unknown, {},
+            checkup_evaluate(checkup_aggregate(mb_ring), CheckupCoverage{}, FaultClass::Unknown,
                              OutdoorSource::HomeHub);
         CHECK(mb_weather.cycling_outdoor.source == OutdoorSource::HomeHub);
         CHECK(mb_weather.cycling_outdoor.samples == 1 &&
@@ -18501,1000 +17925,6 @@ static void test_checkup(bool with_trace) {
         CHECK(r.buf[0].starts == 0 && (r.buf[0].flags & CHECKUP_F_FAULT) == 0);
     }
 
-    {
-        // A backwards clock is not continuous off-pump evidence in either compiled evaluator.
-        auto          st = dhw_past_hold();
-        DhwLossBucket b;
-        CheckupSample s;
-        s.r5t_ok = s.valve_known = s.pump_known = s.bsh_known = true;
-        s.r5t_tenths                                          = 500;
-        s.circulation_configured = s.circulation_known = true;
-        dhw_loss_step(st, b, s, 10'000'000);
-        dhw_loss_step(st, b, s, 11'000'000);
-        CHECK(st.segment_start_us == 11'000'000 && st.circulation_off_run_s == 1);
-        dhw_loss_step(st, b, s, 10'000'000);
-        CHECK(st.last_us == 10'000'000 && st.circulation_off_run_s == 0 && b.windows == 0 &&
-              b.observed_s == 0);
-    }
-    {
-        // A configured but unread external pump grants neither off/on nor known evidence seconds.
-        auto          st = dhw_past_hold();
-        DhwLossBucket b;
-        CheckupSample s;
-        s.r5t_ok = s.valve_known = s.pump_known = s.bsh_known = true;
-        s.r5t_tenths                                          = 500;
-        s.circulation_configured = s.circulation_known = true;
-        for (int sec = 0; sec <= 2; ++sec) dhw_loss_step(st, b, s, int64_t{sec} * 1'000'000);
-        CHECK(st.circulation_off_run_s == 2 && st.segment_circulation_known_s == 1);
-        s.circulation_known = false;
-        s.circulation_on =
-            true; // an unread stale value is not a current witness in either direction
-        dhw_loss_step(st, b, s, 3'000'000);
-        CHECK(st.circulation_off_run_s == 0 && st.segment_circulation_known_s == 1 &&
-              st.segment_circulation_on_s == 0 && st.segment_blind_s == 0);
-        // A numerically invalid tank reading on a continuous sample ends, never completes, it.
-        s.r5t_tenths = -1;
-        dhw_loss_step(st, b, s, 4'000'000);
-        CHECK(st.segment_start_us < 0 && b.aborts == 1 &&
-              (b.abort_reasons & DHW_ABORT_READING) != 0 && b.windows == 0 && b.observed_s == 0);
-    }
-    {
-        // DHW cooling is built from clean, non-overlapping one-hour R5T windows. With actual Shelly
-        // power known OFF continuously, a 1.0 K/h decline becomes attributable only after the
-        // independent two-hour off-settling guard; the first hour is still a real high-loss
-        // finding, just not yet an off-pump one.
-        DhwLossState  st = dhw_past_hold();
-        DhwLossBucket b;
-        CheckupSample s;
-        s.valve_known = s.pump_known = s.bsh_known = true;
-        s.valve_dhw = s.pump_on = s.bsh_on = false;
-        s.r5t_ok                           = true;
-        s.circulation_configured = s.circulation_known = true;
-        s.circulation_on                               = false;
-        for (int sec = 0; sec <= 2 * 3600 + 10; sec += 10) {
-            s.r5t_tenths = 500 - sec / 360; // exactly 1.0 K/h at 0.1 K resolution
-            dhw_loss_step(st, b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(b.windows == 2 && b.high_windows == 2 && b.max_loss_tenths_k_h == 10);
-        CHECK(b.high_with_pump == 0 && b.high_pump_off == 1);
-        CHECK(b.circulation_on_s == 0 && b.circulation_known_s >= 2 * 3600 - 10);
-
-        // The same measured loss with ~5.7 W continuously present is correlated with pump
-        // operation.
-        DhwLossState  on_st = dhw_past_hold();
-        DhwLossBucket on_b;
-        s.circulation_on = true;
-        for (int sec = 0; sec <= 3610; sec += 10) {
-            s.r5t_tenths = 500 - sec / 360;
-            dhw_loss_step(on_st, on_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(on_b.windows == 1 && on_b.high_with_pump == 1 && on_b.high_pump_off == 0);
-
-        // A 0.4 K step remains a measured net drop, with a draw-like marker.
-        // It must not become a standing-loss hint.
-        DhwLossState  draw_st = dhw_past_hold();
-        DhwLossBucket draw_b;
-        s.circulation_on = false;
-        for (int sec = 0; sec <= 3610; sec += 10) {
-            s.r5t_tenths = sec < 300 ? 500 : 496;
-            dhw_loss_step(draw_st, draw_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(draw_b.windows == 1 && draw_b.high_windows == 0);
-        CHECK(draw_b.draw_windows == 1 && draw_b.aborts == 0);
-        CHECK(draw_b.max_loss_tenths_k_h == 4 && draw_b.quiet_high_windows == 0);
-
-        // Regression: the old apparent-draw veto erased steady rates above ~1.85 K/h.
-        // All plausible net declines now complete; the context marker bounds their meaning.
-        auto windows_at = [](int tenths_per_h) {
-            DhwLossState  rs = dhw_past_hold();
-            DhwLossBucket rb;
-            CheckupSample r;
-            r.valve_known = r.pump_known = r.bsh_known = true;
-            r.valve_dhw = r.pump_on = r.bsh_on = false;
-            r.r5t_ok                           = true;
-            r.circulation_configured = r.circulation_known = true;
-            r.circulation_on                               = false;
-            for (int sec = 0; sec <= 4 * 3600; sec += 10) {
-                r.r5t_tenths = 900 - (sec * tenths_per_h) / 3600;
-                dhw_loss_step(rs, rb, r, static_cast<int64_t>(sec) * 1000000);
-            }
-            return static_cast<int>(rb.windows);
-        };
-        CHECK(windows_at(8) == 3);  // 0.8 K/h — the high-loss threshold itself, seen
-        CHECK(windows_at(12) == 3); // 1.2 K/h
-        CHECK(windows_at(18) == 3); // 1.8 K/h
-        CHECK(windows_at(19) == 3); // 1.9 K/h — formerly invisible
-        CHECK(windows_at(60) == 3); // 6.0 K/h — keep the measurement, without claiming its cause
-
-        // A positive tank-charge witness starts the 45-minute settling guard even when a different
-        // state row timed out in the same sweep. Recovering that row must not admit the charge
-        // tail.
-        DhwLossState  settle_st = dhw_past_hold();
-        DhwLossBucket settle_b;
-        s.valve_known = true;
-        s.valve_dhw   = true;
-        s.pump_known  = false;
-        s.bsh_known   = true;
-        s.bsh_on      = false;
-        s.r5t_tenths  = 500;
-        dhw_loss_step(settle_st, settle_b, s, 0);
-        CHECK(settle_st.settle_remaining_s == DHW_LOSS_SETTLE_S);
-        s.valve_dhw  = false;
-        s.pump_known = true;
-        dhw_loss_step(settle_st, settle_b, s, 10'000'000);
-        CHECK(settle_st.settle_remaining_s == DHW_LOSS_SETTLE_S - 10);
-        CHECK(settle_st.segment_start_us < 0 && settle_b.windows == 0);
-
-        // An intentional reboot checkpoints relative ages, not the old boot's esp_timer values.
-        // The candidate keeps every OBSERVED second, while the fixed reboot seam is booked as blind
-        // and therefore cannot buy evidence.  Another clean half-hour completes the original hour.
-        DhwLossState  ota_st = dhw_past_hold();
-        DhwLossBucket ota_b;
-        s.valve_known = s.pump_known = s.bsh_known = true;
-        s.valve_dhw = s.pump_on = s.bsh_on = false;
-        s.r5t_ok                           = true;
-        s.circulation_configured = s.circulation_known = true;
-        s.circulation_on                               = false;
-        for (int sec = 0; sec <= 1800; sec += 10) {
-            s.r5t_tenths = 500 - sec / 720;
-            dhw_loss_step(ota_st, ota_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(dhw_loss_progress(ota_st, 1800LL * 1000000).candidate_observed_s == 1790);
-        const DhwLossCarry carry = dhw_loss_checkpoint(ota_st, 1800LL * 1000000);
-        DhwLossState       adopted;
-        dhw_loss_adopt(adopted, carry, 0);
-        CHECK(adopted.segment_blind_s == DHW_LOSS_REBOOT_BLIND_S);
-        CHECK(dhw_loss_progress(adopted, 0).candidate_observed_s == 1790);
-        for (int sec = 10; sec <= 1810; sec += 10) {
-            s.r5t_tenths = 498 - sec / 720;
-            dhw_loss_step(adopted, ota_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(ota_b.windows == 1);
-        CHECK(ota_b.observed_s == 3600);
-
-        // Repeated dev-channel OTAs shorter than one hour used to make this check collect forever.
-        // Four 15-minute boots now finish one clean hour; each handoff preserves the pending bucket
-        // just as checkup.cpp's shutdown payload does.
-        DhwLossState  short_boot = dhw_past_hold();
-        DhwLossBucket short_pending;
-        unsigned      observed_total = 0;
-        for (int boot = 0; boot < 4; boot++) {
-            for (int sec = 10; sec <= 910; sec += 10) {
-                observed_total += 10;
-                s.r5t_tenths = 500 - static_cast<int>(observed_total / 720);
-                dhw_loss_step(short_boot, short_pending, s, static_cast<int64_t>(sec) * 1000000);
-            }
-            if (boot < 3) {
-                const DhwLossCarry handoff = dhw_loss_checkpoint(short_boot, 910LL * 1000000);
-                DhwLossState       next;
-                dhw_loss_adopt(next, handoff, 0);
-                short_boot = next;
-            }
-        }
-        CHECK(short_pending.windows == 1);
-        CHECK(short_pending.observed_s >= DHW_LOSS_WINDOW_S - 3 * DHW_LOSS_REBOOT_BLIND_S);
-        CHECK(short_pending.observed_s <= DHW_LOSS_WINDOW_S);
-
-        // Settling is a safety gate, not observed evidence.  It survives unchanged: downtime is
-        // unknown and therefore cannot be used to spend the remaining 45-minute guard.
-        const DhwLossCarry settle_carry = dhw_loss_checkpoint(settle_st, 10'000'000);
-        DhwLossState       settle_adopted;
-        dhw_loss_adopt(settle_adopted, settle_carry, 0);
-        CHECK(settle_adopted.settle_remaining_s == DHW_LOSS_SETTLE_S - 10);
-        CHECK(dhw_loss_progress(settle_adopted, 0).candidate_observed_s == 0);
-
-        // THE UPTIME BEFORE THE ADOPTION IS UNOBSERVED TOO. The checkpoint was taken at the old
-        // boot's esp_restart(); current-source confirmation later applies the held compatible
-        // candidate. Thus `now_us` at adoption includes this boot's unobserved startup time.
-        // The constant covers the downtime only; the uptime is booked on top, as elapsed AND
-        // blind, on the segment, the draw anchor and the blind budget alike.
-        CHECK(carry.segment_blind_s == 0 && carry.blind_run_s == 0);
-        CHECK((carry.flags & DHW_LOSS_CARRY_SEGMENT) && (carry.flags & DHW_LOSS_CARRY_DRAW));
-        CHECK(dhw_loss_adopt_blind_s(0) == DHW_LOSS_REBOOT_BLIND_S);
-        CHECK(dhw_loss_adopt_blind_s(-1) ==
-              DHW_LOSS_REBOOT_BLIND_S); // a clock that has not started
-        CHECK(dhw_loss_adopt_blind_s(999'999) == DHW_LOSS_REBOOT_BLIND_S); // whole seconds, floored
-        CHECK(dhw_loss_adopt_blind_s(20'999'999) == 20 + DHW_LOSS_REBOOT_BLIND_S);
-        CHECK(dhw_loss_adopt_blind_s(INT64_MAX) == UINT32_MAX); // saturates, never wraps
-
-        // A short boot (the ordinary OTA) keeps the candidate: 25 s are added to its age and to
-        // its blind time, the evidence clock does not move, and the next clean half hour still
-        // completes the window.
-        const int64_t quick_us = 20LL * 1000000;
-        DhwLossState  quick;
-        DhwLossBucket quick_b;
-        dhw_loss_adopt(quick, carry, quick_us);
-        CHECK(quick.segment_start_us == quick_us && quick.draw_anchor_us == quick_us);
-        CHECK(quick.segment_carried_s == carry.segment_elapsed_s + 20 + DHW_LOSS_REBOOT_BLIND_S);
-        CHECK(quick.draw_anchor_carried_s ==
-              carry.draw_anchor_age_s + 20 + DHW_LOSS_REBOOT_BLIND_S);
-        CHECK(quick.segment_blind_s == 20 + DHW_LOSS_REBOOT_BLIND_S);
-        CHECK(quick.blind_run_s == 20 + DHW_LOSS_REBOOT_BLIND_S);
-        CHECK(dhw_loss_progress(quick, quick_us).candidate_observed_s == 1790);
-        for (int sec = 30; sec <= 1810; sec += 10) {
-            s.r5t_tenths = 498 - sec / 720;
-            dhw_loss_step(quick, quick_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(quick_b.windows == 1);
-        // Evidence is the watched seconds before the restart (1790 s) plus the post-adoption
-        // cadence (the host feeds fully read samples from the adoption on; production's first
-        // cycles are empty ones, which book their interval as blind): the 25 booked blind
-        // advanced the age to the hour and bought nothing.
-        CHECK(quick_b.observed_s == 1790 + (1810 - 20));
-        // A kept adoption leaves the discard record alone as well: the candidate is still running.
-        CHECK(quick_b.aborts == 0 && quick_b.abort_reasons == 0 && quick_b.best_aborted_s == 0);
-
-        // A boot that waited for the network longer than the blind-run bound cannot vouch for the
-        // candidate: the unobserved run is past DHW_LOSS_BLIND_RUN_MAX_S, so the segment is
-        // discarded and no window is assembled out of the old observation.
-        //
-        // That discard is NOT entered in the discarded-window count: the adoption takes no bucket,
-        // because the cause is the restart allowance and the network start-up, a board-side cause
-        // the blind reason cannot separate from a silent link. The pending bucket the test owns
-        // holds what an earlier hour left, and it has to come out of the adoption, and out of the
-        // fresh candidate that follows, exactly as it went in.
-        const int64_t slow_us = 200LL * 1000000;
-        DhwLossState  slow;
-        DhwLossBucket slow_b;
-        slow_b.windows                  = 1;
-        slow_b.observed_s               = 3600;
-        slow_b.aborts                   = 2;
-        slow_b.abort_reasons            = DHW_ABORT_DRAW;
-        slow_b.best_aborted_s           = 3000;
-        const DhwLossBucket slow_before = slow_b;
-        dhw_loss_adopt(slow, carry, slow_us);
-        CHECK(slow.segment_start_us < 0 && slow.draw_anchor_us < 0);
-        CHECK(slow.blind_run_s == 200 + DHW_LOSS_REBOOT_BLIND_S);
-        CHECK(dhw_loss_progress(slow, slow_us).candidate_observed_s == 0);
-        CHECK(slow_b.aborts == slow_before.aborts &&
-              slow_b.abort_reasons == slow_before.abort_reasons &&
-              slow_b.best_aborted_s == slow_before.best_aborted_s);
-        for (int sec = 210; sec <= 2010; sec += 10) {
-            s.r5t_tenths = 498 - sec / 720;
-            dhw_loss_step(slow, slow_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(slow_b.windows == slow_before.windows);
-        CHECK(slow_b.observed_s == slow_before.observed_s);
-        // The fresh candidate after the discard is no abort either, so nothing in the record moved.
-        CHECK(slow_b.aborts == slow_before.aborts &&
-              slow_b.abort_reasons == slow_before.abort_reasons &&
-              slow_b.best_aborted_s == slow_before.best_aborted_s);
-
-        // The same unobserved time that ends the candidate AFTER the adoption is counted: the
-        // step's blind rule is the one place a blind discard is entered, with the seconds the
-        // candidate had really been watched. This is the under-count the adoption's exception
-        // leaves, pinned so that closing it is a decision and not a side effect.
-        DhwLossState  late;
-        DhwLossBucket late_b;
-        dhw_loss_adopt(late, carry, quick_us);
-        CHECK(late.segment_start_us >= 0);
-        CHECK(late_b.aborts == 0 && late_b.abort_reasons == 0 && late_b.best_aborted_s == 0);
-        dhw_loss_step(late, late_b, CheckupSample{}, quick_us + 100LL * 1000000);
-        CHECK(late.segment_start_us < 0);
-        CHECK(late_b.aborts == 1 && late_b.abort_reasons == DHW_ABORT_BLIND);
-        CHECK(late_b.best_aborted_s == 1790);
-
-        // The run bound is exact: the uptime plus the allowance may reach it, not pass it.
-        DhwLossState at_bound;
-        dhw_loss_adopt(at_bound, carry,
-                       static_cast<int64_t>(DHW_LOSS_BLIND_RUN_MAX_S - DHW_LOSS_REBOOT_BLIND_S) *
-                           1000000);
-        CHECK(at_bound.segment_start_us >= 0);
-        CHECK(at_bound.blind_run_s == DHW_LOSS_BLIND_RUN_MAX_S);
-        DhwLossState over_bound;
-        dhw_loss_adopt(
-            over_bound, carry,
-            static_cast<int64_t>(DHW_LOSS_BLIND_RUN_MAX_S - DHW_LOSS_REBOOT_BLIND_S + 1) * 1000000);
-        CHECK(over_bound.segment_start_us < 0);
-
-        // The per-window blind budget takes the same uptime: a candidate that arrives with all but
-        // 25 s of it spent survives a 20 s boot and not a 21 s one.
-        DhwLossCarry heavy = carry;
-        heavy.segment_blind_s =
-            DHW_LOSS_WINDOW_S * DHW_LOSS_BLIND_MAX_PCT / 100 - 20 - DHW_LOSS_REBOOT_BLIND_S;
-        DhwLossState heavy_ok;
-        dhw_loss_adopt(heavy_ok, heavy, 20LL * 1000000);
-        CHECK(heavy_ok.segment_start_us >= 0);
-        DhwLossState heavy_over;
-        dhw_loss_adopt(heavy_over, heavy, 21LL * 1000000);
-        CHECK(heavy_over.segment_start_us < 0);
-
-        // A carry without a candidate has nothing to book against, whatever the uptime.
-        DhwLossCarry idle;
-        idle.settle_remaining_s = 7;
-        DhwLossState idle_adopted;
-        dhw_loss_adopt(idle_adopted, idle, slow_us);
-        CHECK(idle_adopted.segment_start_us < 0 && idle_adopted.settle_remaining_s == 7);
-        CHECK(idle_adopted.segment_blind_s == 0 && idle_adopted.blind_run_s == 0);
-    }
-
-    {
-        // A CHARGE WITNESS TOO SHORT TO HAVE PUT HEAT IN COSTS NO SETTLING TIME.
-        //
-        // The settle exists because a freshly heated tank redistributes; that is a claim about heat
-        // entering the tank, and one poll cycle of "3-way valve on DHW" put none in. It used to arm
-        // the full 45 minutes anyway, so a blip and a 40-minute charge cost the identical 105
-        // minutes (settle + a fresh hour) — and a plant that blips more often than that reported
-        // `0 min of 6 h` forever with every input present and correct.
-        auto quiet = [](int tenths) {
-            CheckupSample s;
-            s.valve_known = s.pump_known = s.bsh_known = true;
-            s.r5t_ok                                   = true;
-            s.r5t_tenths                               = tenths;
-            return s;
-        };
-
-        // Continuous samples, so the "unmeasured gap counts as proven" branch is not what arms it.
-        DhwLossState  st = dhw_past_hold();
-        DhwLossBucket b;
-        int64_t       us = 0;
-        // Two quiet samples: the first only establishes continuity, the second opens the candidate.
-        for (int sec = 0; sec <= 10; sec++)
-            dhw_loss_step(st, b, quiet(500), static_cast<int64_t>(sec) * 1000000);
-        CHECK(st.segment_start_us >= 0);
-        for (int sec = 11; sec <= 40; sec++) { // 30 s of charge witness
-            us              = static_cast<int64_t>(sec) * 1000000;
-            CheckupSample s = quiet(500);
-            s.valve_dhw     = true;
-            dhw_loss_step(st, b, s, us);
-        }
-        CHECK(st.charge_run_s == 30);
-        CHECK(st.settle_remaining_s == 0); // under the two-minute bound
-        // …but the candidate still ended: the hydronics moved, so the tank was not standing.
-        CHECK(st.segment_start_us < 0);
-        CHECK(b.aborts == 1 && b.abort_reasons == DHW_ABORT_CHARGE);
-
-        // Past the bound the same witness is a charge again and earns the full settle.
-        for (int sec = 41; sec <= static_cast<int>(DHW_LOSS_CHARGE_MIN_S) + 15; sec++) {
-            us              = static_cast<int64_t>(sec) * 1000000;
-            CheckupSample s = quiet(500);
-            s.valve_dhw     = true;
-            dhw_loss_step(st, b, s, us);
-        }
-        CHECK(st.settle_remaining_s == DHW_LOSS_SETTLE_S);
-        // One charge is ONE discarded candidate, not one per second of it.
-        CHECK(b.aborts == 1);
-        // Dropping the witness releases the accumulated run, so two short blips never add up.
-        dhw_loss_step(st, b, quiet(500), us + 1000000);
-        CHECK(st.charge_run_s == 0);
-
-        // A TIMED-OUT SWEEP INSIDE A CHARGE DOES NOT RESTART THE CLOCK. Both witnesses ride page
-        // 0x60, so one silent page makes `heating_tank` false without the charge having stopped.
-        // Clearing the run there would mean a charge ending soon after a timeout armed NO settle
-        // and its own tail was measured as standing tank loss — a leak reported where there is
-        // none, which is the one direction this check must never fail in.
-        DhwLossState  blind_st = dhw_past_hold();
-        DhwLossBucket blind_b;
-        for (int sec = 0; sec <= 10; sec++)
-            dhw_loss_step(blind_st, blind_b, quiet(500), static_cast<int64_t>(sec) * 1000000);
-        for (int sec = 11; sec <= 110; sec++) { // 100 s of real charge
-            CheckupSample s = quiet(500);
-            s.valve_dhw     = true;
-            dhw_loss_step(blind_st, blind_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(blind_st.charge_run_s == 100 && blind_st.settle_remaining_s == 0);
-        { // page 0x60 misses one sweep
-            CheckupSample s = quiet(500);
-            s.valve_known = s.bsh_known = false;
-            dhw_loss_step(blind_st, blind_b, s, 111LL * 1000000);
-        }
-        CHECK(blind_st.charge_run_s == 100);     // NOT restarted
-        for (int sec = 112; sec <= 140; sec++) { // the charge continues
-            CheckupSample s = quiet(500);
-            s.valve_dhw     = true;
-            dhw_loss_step(blind_st, blind_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(blind_st.settle_remaining_s == DHW_LOSS_SETTLE_S);
-        // A READABLE not-charging sweep does clear it, so two separate blips never add up.
-        dhw_loss_step(blind_st, blind_b, quiet(500), 141LL * 1000000);
-        CHECK(blind_st.charge_run_s == 0);
-
-        // BSH is the second witness and is bounded identically.
-        DhwLossState  bsh_st = dhw_past_hold();
-        DhwLossBucket bsh_b;
-        for (int sec = 0; sec <= 10; sec++)
-            dhw_loss_step(bsh_st, bsh_b, quiet(500), static_cast<int64_t>(sec) * 1000000);
-        for (int sec = 11; sec <= 40; sec++) {
-            CheckupSample s = quiet(500);
-            s.bsh_on        = true;
-            dhw_loss_step(bsh_st, bsh_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(bsh_st.settle_remaining_s == 0 && bsh_b.abort_reasons == DHW_ABORT_CHARGE);
-
-        // AN UNMEASURED GAP COUNTS AS PROVEN CHARGE TIME. A witness seen across an interval nobody
-        // watched could have run for all of it, and guessing SHORT there would admit a real
-        // charge's tail as tank loss — the one direction that must stay impossible.
-        DhwLossState  gap_st;
-        DhwLossBucket gap_b;
-        CheckupSample charging = quiet(500);
-        charging.valve_dhw     = true;
-        dhw_loss_step(gap_st, gap_b, charging, 0); // first sample of a boot
-        CHECK(gap_st.settle_remaining_s == DHW_LOSS_SETTLE_S);
-
-        // A charge STRADDLING an intentional reboot keeps its accumulated run: restarting the clock
-        // would let a 40-minute charge that spans an OTA look like a fresh blip and skip its
-        // settle.
-        DhwLossState  span_st;
-        DhwLossBucket span_b;
-        dhw_loss_step(span_st, span_b, quiet(500), 0);
-        for (int sec = 1; sec <= 90; sec++) {
-            CheckupSample s = quiet(500);
-            s.valve_dhw     = true;
-            dhw_loss_step(span_st, span_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(span_st.settle_remaining_s == 0 && span_st.charge_run_s == 90);
-        DhwLossState resumed;
-        dhw_loss_adopt(resumed, dhw_loss_checkpoint(span_st, 90LL * 1000000), 0);
-        CHECK(resumed.charge_run_s == 90);
-        for (int sec = 1; sec <= 40; sec++) {
-            CheckupSample s = quiet(500);
-            s.valve_dhw     = true;
-            dhw_loss_step(resumed, span_b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(resumed.settle_remaining_s == DHW_LOSS_SETTLE_S);
-
-        // THE MEASURED DEFECT, END TO END. One ~1 s valve blip every 90 minutes over 24 h on an
-        // otherwise perfect standing tank: zero completed windows before this bound existed.
-        auto blips_every = [&quiet](uint32_t period_s) {
-            DhwLossState  s_st;
-            DhwLossBucket s_b;
-            for (uint64_t ms = 0; ms < 24ull * 3600 * 1000; ms += 1200) {
-                const uint32_t sec = static_cast<uint32_t>(ms / 1000);
-                CheckupSample  s   = quiet(558 - static_cast<int>(sec / 1200)); // 0.3 K/h
-                s.valve_dhw        = (sec % period_s) < 2;
-                dhw_loss_step(s_st, s_b, s, static_cast<int64_t>(ms) * 1000);
-            }
-            return s_b;
-        };
-        CHECK(blips_every(90 * 60).windows > 0);
-        // The blip still discards the candidate hour, so a plant blipping faster than the window
-        // itself still yields nothing — the fix is proportionality, not permissiveness.
-        CHECK(blips_every(45 * 60).windows == 0);
-        CHECK(blips_every(45 * 60).aborts > 0);
-    }
-
-    {
-        // DIAG-02/a: A CHARGE THE SWEEP SAW ONLY PART OF IS STILL A CHARGE, AND ITS SETTLE IS NOT
-        // SPENT BLIND. Page 0x60 carries both witnesses while R5T (0x61) can keep answering.
-        auto read = [](bool rows, bool charging) {
-            CheckupSample s;
-            s.valve_known = s.pump_known = s.bsh_known = rows;
-            s.valve_dhw                                = rows && charging;
-            s.r5t_ok                                   = true;
-            s.r5t_tenths                               = 500;
-            return s;
-        };
-        auto run = [&read](DhwLossState& st, DhwLossBucket& b, int64_t& t, int secs, bool rows,
-                           bool charging) {
-            for (int i = 0; i < secs; i++)
-                dhw_loss_step(st, b, read(rows, charging), t += 1'000'000);
-        };
-        {
-            // The charge end hid in an unread stretch: the settle waits for the witnesses.
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            int64_t       t = 0;
-            run(st, b, t, 10, true, false);
-            run(st, b, t, 180, true, true);
-            CHECK(st.settle_remaining_s == DHW_LOSS_SETTLE_S);
-            run(st, b, t, static_cast<int>(DHW_LOSS_SETTLE_S), false, false);
-            CHECK(st.settle_remaining_s == DHW_LOSS_SETTLE_S);
-            CheckupSample half = read(true, false);
-            half.bsh_known     = false; // one witness read is not both
-            dhw_loss_step(st, b, half, t += 1'000'000);
-            CHECK(st.settle_remaining_s == DHW_LOSS_SETTLE_S);
-            run(st, b, t, 1, true, false);
-            CHECK(st.settle_remaining_s == DHW_LOSS_SETTLE_S - 1);
-        }
-        {
-            // The charge START hid: only its last minute was seen, after ten unread minutes.
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            int64_t       t = 0;
-            run(st, b, t, 10, true, false);
-            run(st, b, t, 600, false, false);
-            run(st, b, t, 60, true, true);
-            CHECK(st.settle_remaining_s == DHW_LOSS_SETTLE_S);
-        }
-        {
-            // A short seen witness whose tail went unread may have run on: seen + tail past the
-            // bound arms the settle at the first sample that reads both witnesses again.
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            int64_t       t = 0;
-            run(st, b, t, 10, true, false);
-            run(st, b, t, 60, true, true);
-            run(st, b, t, 90, false, false);
-            CHECK(st.settle_remaining_s == 0);
-            run(st, b, t, 1, true, false);
-            CHECK(st.settle_remaining_s == DHW_LOSS_SETTLE_S - 1);
-        }
-        {
-            // A FRESH filter (boot without handoff, consent change, DHW reset) cannot see a charge
-            // that ended just before its first sample, so it holds one settle first. The hold is no
-            // charge settle in progress, books no abort, is not spent blind, and an adopted
-            // handoff, which carries the real settle, has none.
-            DhwLossState  st;
-            DhwLossBucket b;
-            int64_t       t = 0;
-            CHECK(st.hold_remaining_s == DHW_LOSS_SETTLE_S);
-            run(st, b, t, static_cast<int>(DHW_LOSS_SETTLE_S), true, false);
-            CHECK(st.hold_remaining_s == 1 && st.segment_start_us < 0);
-            CHECK(dhw_loss_progress(st, t).settle_remaining_s == 0);
-            CHECK(dhw_loss_progress(st, t).candidate_observed_s == 0);
-            run(st, b, t, 600, false, false);
-            CHECK(st.hold_remaining_s == 1);
-            run(st, b, t, 2, true, false);
-            CHECK(st.hold_remaining_s == 0 && st.segment_start_us >= 0);
-            CHECK(b.aborts == 0 && b.windows == 0);
-            DhwLossState adopted;
-            dhw_loss_adopt(adopted, DhwLossCarry{}, 0);
-            CHECK(adopted.hold_remaining_s == 0);
-
-            // End to end: a fresh filter 100 s after a charge, its settling tail falling 1.5 K/h
-            // for the rest of the 45 minutes, then 0.3 K/h standing loss. No hour may measure the
-            // tail.
-            DhwLossState  fresh;
-            DhwLossBucket fb;
-            for (int sec = 0; sec <= 3 * 3600; sec++) {
-                const int     since_end = 100 + sec;
-                const int     drop_mk   = since_end < 2700 ? 1500 * since_end / 3600
-                                                           : 1125 + 300 * (since_end - 2700) / 3600;
-                CheckupSample s         = read(true, false);
-                s.r5t_tenths            = (55000 - drop_mk) / 100;
-                dhw_loss_step(fresh, fb, s, static_cast<int64_t>(sec) * 1000000);
-            }
-            CHECK(fb.windows >= 1 && fb.high_windows == 0);
-        }
-        {
-            // While a settle or the hold is running, unread time is blind time too: the witness
-            // rules above must see it. Ten seconds of hold left, a minute of seen charge, then an
-            // unread 90 s tail: seen + tail is past the bound, exactly as without a hold.
-            DhwLossState  st;
-            DhwLossBucket b;
-            int64_t       t = 0;
-            run(st, b, t, static_cast<int>(DHW_LOSS_SETTLE_S) - 9, true, false);
-            CHECK(st.hold_remaining_s == 10);
-            run(st, b, t, 60, true, true);
-            run(st, b, t, 90, false, false);
-            CHECK(st.blind_run_s == 90);
-            run(st, b, t, 1, true, false);
-            CHECK(st.settle_remaining_s == DHW_LOSS_SETTLE_S - 1 && st.blind_run_s == 0);
-        }
-        {
-            // A planned restart carries that unread tail too: a minute of seen charge and a 70 s
-            // unread tail before the handoff still arm the settle at the first readable sample.
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            int64_t       t = 0;
-            run(st, b, t, 10, true, false);
-            run(st, b, t, 60, true, true);
-            run(st, b, t, 70, false, false);
-            CHECK(st.settle_remaining_s == 0 && st.blind_run_s == 70);
-            DhwLossState adopted;
-            dhw_loss_adopt(adopted, dhw_loss_checkpoint(st, t), 0);
-            CHECK(adopted.blind_run_s == 70);
-            int64_t t2 = 0;
-            run(adopted, b, t2, 1, true, false);
-            CHECK(adopted.settle_remaining_s == DHW_LOSS_SETTLE_S - 1);
-        }
-    }
-
-    {
-        // WHAT THE WINDOW DISCARDED, and the verdict that follows from it. Each disqualifier books
-        // its own reason so the card can name where to look; the settle's per-cycle reset does not,
-        // because the charge that armed it already booked one and there is no candidate left.
-        auto standing = []() {
-            CheckupSample s;
-            s.valve_known = s.pump_known = s.bsh_known = true;
-            s.r5t_ok                                   = true;
-            s.r5t_tenths                               = 500;
-            return s;
-        };
-        auto aborted_by = [&standing](void (*disturb)(CheckupSample&)) {
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            for (int sec = 0; sec <= 600; sec++) // 10 min of clean candidate
-                dhw_loss_step(st, b, standing(), static_cast<int64_t>(sec) * 1000000);
-            CheckupSample s = standing();
-            disturb(s);
-            dhw_loss_step(st, b, s, 601LL * 1000000);
-            return b;
-        };
-        const DhwLossBucket by_pump = aborted_by([](CheckupSample& s) { s.pump_on = true; });
-        CHECK(by_pump.aborts == 0 && by_pump.abort_reasons == 0);
-        // How far the best one got is what separates "close, but interrupted" from "never starts".
-        CHECK(by_pump.best_aborted_s == 0);
-        const DhwLossBucket by_reading = aborted_by([](CheckupSample& s) { s.r5t_tenths = 950; });
-        CHECK(by_reading.abort_reasons == DHW_ABORT_READING);
-        CHECK(by_reading.best_aborted_s == 600);
-        const DhwLossBucket by_draw = aborted_by([](CheckupSample& s) { s.r5t_tenths = 495; });
-        CHECK(by_draw.aborts == 0 && by_draw.abort_reasons == 0);
-        const DhwLossBucket by_blind = aborted_by([](CheckupSample& s) { s.r5t_ok = false; });
-        CHECK(by_blind.aborts == 0); // one unread sweep is inside the blind budget
-        {
-            // …but exhausting that budget is an abort, and it says so.
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            for (int sec = 0; sec <= 600; sec++)
-                dhw_loss_step(st, b, standing(), static_cast<int64_t>(sec) * 1000000);
-            for (int sec = 601; sec <= 601 + 2 * static_cast<int>(DHW_LOSS_BLIND_RUN_MAX_S);
-                 sec++) {
-                CheckupSample s = standing();
-                s.r5t_ok        = false;
-                dhw_loss_step(st, b, s, static_cast<int64_t>(sec) * 1000000);
-            }
-            CHECK(b.aborts == 1 && b.abort_reasons == DHW_ABORT_BLIND);
-        }
-        {
-            // The settle's own resets are not aborts: one charge, one discarded candidate.
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            for (int sec = 0; sec <= 600; sec++)
-                dhw_loss_step(st, b, standing(), static_cast<int64_t>(sec) * 1000000);
-            for (int sec = 601; sec <= 900; sec++) {
-                CheckupSample s = standing();
-                s.valve_dhw     = true;
-                dhw_loss_step(st, b, s, static_cast<int64_t>(sec) * 1000000);
-            }
-            for (int sec = 901; sec <= 1500; sec++) // settling, 10 min of it
-                dhw_loss_step(st, b, standing(), static_cast<int64_t>(sec) * 1000000);
-            CHECK(b.aborts == 1);
-        }
-
-        // A complete scoped day without a completed hour is unavailable, even if unstable
-        // endpoints never allowed a candidate to open. It says nothing about a plant defect.
-        CheckupCoverage cov;
-        cov.r5t = cov.valve = cov.pump = cov.bsh = true;
-        CheckupWindow w;
-        w.full_span = true;
-        DhwLossWindow dhw;
-        dhw.aborts         = 6;
-        dhw.abort_reasons  = DHW_ABORT_CHARGE | DHW_ABORT_PUMP;
-        dhw.best_aborted_s = 2400;
-        dhw.full_span      = true;
-        {
-            const CheckupReport r = checkup_evaluate(w, cov, FaultClass::Normal, dhw);
-            CHECK(r[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Unavailable);
-            CHECK(r[CheckupCheck::DhwLoss].reason == CheckupReason::NoEligibleWindows);
-            CHECK(r.dhw_blocked);
-            CHECK(r.dhw_aborts == 6);
-            CHECK(r.dhw_best_aborted_s == 2400);
-            CHECK(r.dhw_abort_reasons == (DHW_ABORT_CHARGE | DHW_ABORT_PUMP));
-            // Unavailable says nothing either way: it must not be counted as an assessable or
-            // evaluated check.
-            CHECK(r.assessable == 0 && r.evaluated == 0);
-        }
-        // DIAG-02/b: the X10A lifecycle alone does not license it. A DHW-only reset (a circulation
-        // remap) or a restore that dropped DHW hours restarts the DHW scope and not that lifecycle,
-        // so six aborts after a reset at 6 h of a full day are "not yet", never "not in 24 h".
-        {
-            DhwLossWindow restarted = dhw;
-            restarted.full_span =
-                dhw_loss_scope_full(w.full_span, 6 * 3600 * 1000000LL, CHECKUP_WINDOW_US);
-            CHECK(!restarted.full_span);
-            CHECK(!checkup_evaluate(w, cov, FaultClass::Normal, restarted).dhw_blocked);
-        }
-        volatile bool    lifecycle = true; // runtime values: each operand is a real branch
-        volatile int64_t never = -1, scope = 0;
-        CHECK(dhw_loss_scope_full(lifecycle, never, 0)); // no DHW-only restart: lifecycle decides
-        CHECK(!dhw_loss_scope_full(lifecycle, scope, CHECKUP_WINDOW_US - 1));
-        CHECK(dhw_loss_scope_full(lifecycle, scope, CHECKUP_WINDOW_US));
-        lifecycle = false;
-        CHECK(!dhw_loss_scope_full(lifecycle, never, CHECKUP_WINDOW_US));
-        CHECK(!dhw_loss_scope_full(lifecycle, scope, CHECKUP_WINDOW_US)); // never without it
-        // The discarded-attempt count cannot make an unsuccessful full day wait forever.
-        dhw.aborts = 5;
-        {
-            const CheckupReport r = checkup_evaluate(w, cov, FaultClass::Normal, dhw);
-            CHECK(r[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Unavailable);
-            CHECK(r.dhw_blocked);
-        }
-        // No confirmed opening (or no readable input) also means no completed hour. Missing
-        // coverage stays missing; this is not an all-clear or a claim about the cause.
-        dhw.aborts             = 0;
-        dhw.abort_reasons      = 0;
-        const auto no_attempts = checkup_evaluate(w, cov, FaultClass::Normal, dhw);
-        CHECK(no_attempts[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Unavailable);
-        CHECK(no_attempts.dhw_blocked && no_attempts.dhw_aborts == 0);
-        // An incomplete lifecycle is never blocked, however many candidates it lost.
-        dhw.aborts  = 50;
-        w.full_span = false;
-        CHECK(checkup_evaluate(w, cov, FaultClass::Normal, dhw)[CheckupCheck::DhwLoss].verdict ==
-              CheckupVerdict::Collecting);
-        // A completed high window stays an observation and is never withheld because the plant is
-        // also busy, nor does it raise a summary verdict.
-        w.full_span             = true;
-        dhw.windows             = 1;
-        dhw.high_windows        = 1;
-        dhw.quiet_high_windows  = 1;
-        dhw.max_loss_tenths_k_h = 12;
-        {
-            const CheckupReport r = checkup_evaluate(w, cov, FaultClass::Normal, dhw);
-            CHECK(r[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Ok);
-            CHECK(r[CheckupCheck::DhwLoss].observation_only);
-            CHECK(r[CheckupCheck::DhwLoss].reason == CheckupReason::ObservationOnly);
-            CHECK(r.assessable == 0 && r.evaluated == 0);
-            CHECK(!r.dhw_blocked);
-            // The account of what was discarded is still reported — it explains a thin sample.
-            CHECK(r.dhw_aborts == 50);
-        }
-        // A profile that cannot supply the rows is the OTHER Unavailable and must not claim this
-        // one: the two need opposite advice, so `dhw_blocked` distinguishes them.
-        cov.valve = false;
-        CHECK(!checkup_evaluate(w, cov, FaultClass::Normal, dhw).dhw_blocked);
-    }
-
-    {
-        // The handoff CRC covers the charge run, so a charge straddling a reboot cannot be silently
-        // dropped or forged by a stale record.
-        DhwLossHandoffPayload p;
-        p.candidate.charge_run_s = 90;
-        const uint32_t crc       = checkup_dhw_handoff_crc(7, p);
-        p.candidate.charge_run_s = 91;
-        CHECK(checkup_dhw_handoff_crc(7, p) != crc);
-        // …and the ring's new counters ride the same seal.
-        p.candidate.charge_run_s = 90;
-        p.pending.aborts         = 1;
-        CHECK(checkup_dhw_handoff_crc(7, p) != crc);
-        p.pending.aborts        = 0;
-        p.pending.abort_reasons = DHW_ABORT_PUMP;
-        CHECK(checkup_dhw_handoff_crc(7, p) != crc);
-        p.pending.abort_reasons  = 0;
-        p.pending.best_aborted_s = 60;
-        CHECK(checkup_dhw_handoff_crc(7, p) != crc);
-    }
-
-    {
-        // A PAGE THAT DID NOT ANSWER IS MISSING EVIDENCE, NOT A PLANT STATE. Every input this check
-        // needs rides the X10A sweep, where one timed-out read removes all of that page's rows from
-        // the cycle (hp_poll replaces the cache with the rows that answered) — valve/pump/BSH on
-        // 0x60, R5T on 0x61. Treating that second as ineligible discarded the whole accumulated
-        // hour, and on the reference installation (47 timeouts in 8.2 h of uptime) that meant the
-        // check reported `collecting`, 0 min of 6 h, on a plant whose rows were all present: the
-        // same 24 h replayed without the drop-outs yields 12 completed windows.
-        //
-        // One second of blindness per hour, at the poll cadence, on an otherwise perfect standing
-        // tank. `blind_at` returns the completed windows plus the seconds the window CLAIMS to have
-        // observed, because the second half is what keeps the first honest.
-        auto blind_at = [](int blind_from_s, int blind_len_s, bool drop_page_60,
-                           int* observed_out) {
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            CheckupSample s;
-            s.valve_dhw = s.pump_on = s.bsh_on = false;
-            s.circulation_configured = s.circulation_known = true;
-            s.circulation_on                               = false;
-            for (int sec = 0; sec <= 3700; sec++) {
-                const bool blind = sec >= blind_from_s && sec < blind_from_s + blind_len_s;
-                s.valve_known = s.pump_known = s.bsh_known = !(blind && drop_page_60);
-                s.r5t_ok                                   = !(blind && !drop_page_60);
-                s.r5t_tenths = 500 - sec / 720; // 0.5 K/h — a healthy standing tank
-                dhw_loss_step(st, b, s, static_cast<int64_t>(sec) * 1000000);
-            }
-            if (observed_out) *observed_out = b.observed_s;
-            return static_cast<int>(b.windows);
-        };
-        int observed = 0;
-        CHECK(blind_at(1800, 1, true, &observed) == 1);  // page 0x60 silent for one cycle
-        CHECK(observed == 3599);                         // the blind second is NOT claimed as seen
-        CHECK(blind_at(1800, 1, false, &observed) == 1); // page 0x61 (R5T) silent for one cycle
-        CHECK(observed == 3599);
-        CHECK(blind_at(1800, 30, true, &observed) == 1); // a 30 s burst is still only a gap
-        CHECK(observed == 3570);
-
-        // …but a window may not be assembled out of absence. Both bounds end the segment: a single
-        // unobserved RUN long enough to hide a tank charge, and a TOTAL past the 90%-evidence shape
-        // the circulation witness already uses.
-        CHECK(blind_at(1800, DHW_LOSS_BLIND_RUN_MAX_S + 1, true, nullptr) == 0);
-        int spread = 0;
-        {
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            CheckupSample s;
-            s.valve_dhw = s.pump_on = s.bsh_on = false;
-            s.circulation_configured = s.circulation_known = true;
-            for (int sec = 0; sec <= 3700; sec++) {
-                const bool blind = (sec % 6) == 0; // ~17% of the hour, every run short
-                s.valve_known = s.pump_known = s.bsh_known = !blind;
-                s.r5t_ok                                   = true;
-                s.r5t_tenths                               = 500 - sec / 720;
-                dhw_loss_step(st, b, s, static_cast<int64_t>(sec) * 1000000);
-            }
-            spread = b.windows;
-        }
-        CHECK(spread == 0);
-
-        // A draw-like change hidden inside a permitted blind run is still marked: the anchor
-        // standing when vision was lost is what the first sighted sample is judged against, before
-        // it is re-armed.
-        {
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            CheckupSample s;
-            s.valve_dhw = s.pump_on = s.bsh_on = false;
-            s.circulation_configured = s.circulation_known = true;
-            for (int sec = 0; sec <= 3700; sec++) {
-                const bool blind = sec >= 1800 && sec < 1830;
-                s.valve_known = s.pump_known = s.bsh_known = true;
-                s.r5t_ok                                   = !blind;
-                s.r5t_tenths = sec < 1800 ? 500 : 494; // 0.6 K vanished while unobserved
-                dhw_loss_step(st, b, s, static_cast<int64_t>(sec) * 1000000);
-            }
-            CHECK(b.windows == 1 && b.draw_windows == 1 && b.aborts == 0);
-            CHECK(b.observed_s == 3570 && b.max_loss_tenths_k_h == 6);
-        }
-
-        // An observed internal-pump state is context, not a reason to erase R5T.
-        {
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket b;
-            CheckupSample s;
-            s.valve_known = s.pump_known = s.bsh_known = true;
-            s.valve_dhw = s.bsh_on = false;
-            s.r5t_ok               = true;
-            for (int sec = 0; sec <= 3700; sec++) {
-                s.pump_on    = sec == 1800; // one second of space-heating circulation
-                s.r5t_tenths = 500 - sec / 720;
-                dhw_loss_step(st, b, s, static_cast<int64_t>(sec) * 1000000);
-            }
-            CHECK(b.windows == 1 && b.pump_windows == 1 && b.aborts == 0);
-        }
-    }
-
-    {
-        // Independent endpoint references: ordinary use and steady rapid cooling must remain
-        // visible, while neither a draw-like shape nor internal-pump activity is a loss alarm.
-        auto trace = [](int drop_tenths, bool step, bool pump) {
-            DhwLossState  st = dhw_past_hold();
-            DhwLossRing   ring;
-            CheckupSample s;
-            s.valve_known = s.pump_known = s.bsh_known = s.r5t_ok = true;
-            s.pump_on                                             = pump;
-            for (int sec = 0; sec <= 3601; ++sec) {
-                s.r5t_tenths = 600 - (step ? (sec >= 1800 ? drop_tenths : 0)
-                                           : drop_tenths * std::max(0, sec - 1) / 3600);
-                dhw_loss_step(st, ring.pending, s, static_cast<int64_t>(sec) * 1000000);
-            }
-            return dhw_loss_aggregate(ring);
-        };
-        CheckupCoverage cov;
-        cov.r5t = cov.valve = cov.pump = cov.bsh = true;
-        CheckupWindow scope;
-        for (const auto& w :
-             {trace(60, false, false), trace(36, false, true), trace(60, true, false),
-              trace(10, false, true), trace(60, true, true)}) {
-            CHECK(w.windows == 1 && w.observed_s == 3600 && w.aborts == 0);
-            CHECK(w.high_windows == 1 && w.quiet_high_windows == 0);
-            const auto report = checkup_evaluate(scope, cov, FaultClass::Unknown, w);
-            CHECK(report[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Ok);
-            CHECK(report[CheckupCheck::DhwLoss].observation_only);
-            CHECK(report.assessable == 0 && report.evaluated == 0);
-            CHECK(report.dhw_draw_windows == w.draw_windows);
-            CHECK(report.dhw_pump_windows == w.pump_windows);
-        }
-        CHECK(trace(60, false, false).max_loss_tenths_k_h == 60);
-        CHECK(trace(36, false, true).max_loss_tenths_k_h == 36);
-        CHECK(trace(60, true, false).draw_windows == 1);
-        CHECK(trace(10, false, true).pump_windows == 1);
-        CHECK(trace(60, true, true).draw_windows == 1 &&
-              trace(60, true, true).pump_windows == 1); // overlapping counts, not two hours
-        const auto quiet = trace(10, false, false);
-        CHECK(quiet.quiet_high_windows == 1 && quiet.draw_windows == 0);
-        const auto quiet_report = checkup_evaluate(scope, cov, FaultClass::Unknown, quiet);
-        CHECK(quiet_report[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Ok);
-        CHECK(quiet_report[CheckupCheck::DhwLoss].observation_only);
-        CHECK(quiet_report[CheckupCheck::DhwLoss].reason == CheckupReason::ObservationOnly);
-        CHECK(quiet_report.assessable == 0 && quiet_report.evaluated == 0);
-        const auto warming = trace(-10, false, false);
-        CHECK(warming.windows == 1 && warming.max_loss_tenths_k_h == 0);
-        CHECK(warming.high_windows == 0 && warming.quiet_high_windows == 0);
-
-        // An isolated plausible zero exactly at the closing seam must not become 60 K/h.
-        // The return jump needs confirmation too; a sustained real draw still passes above.
-        DhwLossState  spike = dhw_past_hold();
-        DhwLossBucket spike_bucket;
-        CheckupSample spike_sample;
-        spike_sample.valve_known = spike_sample.pump_known = spike_sample.bsh_known =
-            spike_sample.r5t_ok                            = true;
-        for (int sec = 0; sec <= 3603; ++sec) {
-            spike_sample.r5t_tenths = sec == 3601 ? 0 : 600;
-            dhw_loss_step(spike, spike_bucket, spike_sample, static_cast<int64_t>(sec) * 1000000);
-            if (sec >= 3601 && sec < 3603) CHECK(spike_bucket.windows == 0);
-        }
-        CHECK(spike_bucket.windows == 1 && spike_bucket.max_loss_tenths_k_h == 0);
-        CHECK(spike_bucket.quiet_high_windows == 0);
-
-        // An unconfirmed spike before the opening endpoint is outside the next window's context.
-        spike        = dhw_past_hold();
-        spike_bucket = DhwLossBucket{};
-        for (int sec = 0; sec <= 3604; ++sec) {
-            spike_sample.r5t_tenths = sec == 0   ? 500
-                                      : sec == 2 ? 0
-                                                 : 600 - std::max(0, sec - 4) / 360;
-            dhw_loss_step(spike, spike_bucket, spike_sample, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(spike_bucket.windows == 1 && spike_bucket.max_loss_tenths_k_h == 10);
-        CHECK(spike_bucket.draw_windows == 0 && spike_bucket.quiet_high_windows == 1);
-
-        // The opening endpoint needs the same protection, including a valid zero at first sight.
-        spike        = dhw_past_hold();
-        spike_bucket = DhwLossBucket{};
-        for (int sec = 0; sec <= 3602; ++sec) {
-            spike_sample.r5t_tenths = sec == 0 ? 0 : 600;
-            dhw_loss_step(spike, spike_bucket, spike_sample, static_cast<int64_t>(sec) * 1000000);
-        }
-        CHECK(spike_bucket.windows == 1 && spike_bucket.max_loss_tenths_k_h == 0);
-
-        // An unstable closing endpoint cannot turn six hours into one hourly rate. Allow
-        // two normal polling intervals for recovery, including confirmation exactly at the bound.
-        CHECK(DHW_LOSS_CLOSE_GRACE_S == 30);
-        auto unstable_close = [](int stable_at, int stable_tenths, int until) {
-            DhwLossState  st = dhw_past_hold();
-            DhwLossBucket bucket;
-            CheckupSample sample;
-            sample.valve_known = sample.pump_known = sample.bsh_known = sample.r5t_ok = true;
-            for (int sec = 0; sec <= until; ++sec) {
-                sample.r5t_tenths = sec <= 3600        ? 600 - sec / 360
-                                    : sec >= stable_at ? stable_tenths
-                                                       : (sec % 2 ? 587 : 590);
-                dhw_loss_step(st, bucket, sample, static_cast<int64_t>(sec) * 1000000);
-            }
-            return bucket;
-        };
-        const auto timely_close = unstable_close(3630, 590, 3631);
-        CHECK(timely_close.windows == 1 && timely_close.aborts == 0);
-        CHECK(timely_close.max_loss_tenths_k_h == 9); // actual 3630-second span, floored
-        const auto late_close = unstable_close(3631, 587, 3632);
-        CHECK(late_close.windows == 0 && late_close.aborts == 1);
-        CHECK(late_close.abort_reasons == DHW_ABORT_READING);
-        DhwLossRing rejected;
-        rejected.pending = late_close;
-        rejected.commit(0);
-        const auto rejected_day = dhw_loss_aggregate(rejected);
-        CHECK(rejected_day.aborts == 1 && rejected_day.abort_reasons == DHW_ABORT_READING);
-        CHECK(rejected_day.best_aborted_s == 3631 && rejected_day.windows == 0);
-        const auto hours_late = unstable_close(6 * 3600, 587, 6 * 3600 + 2);
-        CHECK(hours_late.windows == 0 && hours_late.aborts == 1);
-        CHECK(hours_late.max_loss_tenths_k_h == CHECKUP_ABSENT);
-
-        // Context survives a compatible restart, then clears with the completed hour or abort.
-        DhwLossState  st = dhw_past_hold();
-        DhwLossBucket b;
-        CheckupSample s;
-        s.valve_known = s.pump_known = s.bsh_known = s.r5t_ok = true;
-        for (int sec = 0; sec <= 1801; ++sec) {
-            s.pump_on    = sec == 600;
-            s.r5t_tenths = sec < 900 ? 600 : 580;
-            dhw_loss_step(st, b, s, static_cast<int64_t>(sec) * 1000000);
-        }
-        const auto carry = dhw_loss_checkpoint(st, 1801LL * 1000000);
-        CHECK((carry.flags & DHW_LOSS_CARRY_DRAW_LIKE) != 0);
-        CHECK((carry.flags & DHW_LOSS_CARRY_PUMP_ON) != 0);
-        DhwLossState resumed;
-        dhw_loss_adopt(resumed, carry, 0);
-        CHECK(resumed.segment_draw_like && resumed.segment_pump_on);
-        for (int sec = 1; sec <= 1800; ++sec)
-            dhw_loss_step(resumed, b, s, static_cast<int64_t>(sec) * 1000000);
-        CHECK(b.windows == 1 && b.draw_windows == 1 && b.pump_windows == 1);
-        CHECK(!resumed.segment_draw_like && !resumed.segment_pump_on);
-        s.valve_dhw = true;
-        dhw_loss_step(resumed, b, s, 1801LL * 1000000);
-        CHECK(resumed.segment_start_us < 0 && !resumed.segment_draw_like &&
-              !resumed.segment_pump_on);
-
-        DhwLossHandoffPayload handoff;
-        const auto            crc    = checkup_dhw_handoff_crc(7, handoff);
-        handoff.pending.draw_windows = 1;
-        CHECK(checkup_dhw_handoff_crc(7, handoff) != crc);
-        handoff.pending              = DhwLossBucket{};
-        handoff.pending.pump_windows = 1;
-        CHECK(checkup_dhw_handoff_crc(7, handoff) != crc);
-        handoff.pending                    = DhwLossBucket{};
-        handoff.pending.quiet_high_windows = 1;
-        CHECK(checkup_dhw_handoff_crc(7, handoff) != crc);
-    }
-
     // --- verdicts -------------------------------------------------------------------------------
     // Full capability and a complete evidence window unless a case says otherwise.
     CheckupCoverage full;
@@ -20072,34 +18502,18 @@ static void test_checkup(bool with_trace) {
         good.space_run_s = 12u * 3600;
         good.defrosts = good.paired_defrosts = CHECKUP_DEFROST_MIN_COUNT;
         CheckupCoverage all                  = full;
-        all.valve = all.mode = all.r5t = true;
-        DhwLossWindow clean_dhw;
-        clean_dhw.observed_s          = 6 * DHW_LOSS_WINDOW_S;
-        clean_dhw.circulation_known_s = clean_dhw.observed_s;
-        clean_dhw.windows             = 6;
-        clean_dhw.max_loss_tenths_k_h = 3;
-        const CheckupReport ok        = checkup_evaluate(good, all, FaultClass::Normal, clean_dhw);
+        all.valve = all.mode   = true;
+        const CheckupReport ok = checkup_evaluate(good, all, FaultClass::Normal);
         CHECK(ok[CheckupCheck::Fault].verdict == CheckupVerdict::Ok &&
               ok[CheckupCheck::Cycling].verdict == CheckupVerdict::Ok &&
               ok[CheckupCheck::Defrost].verdict == CheckupVerdict::Ok &&
               ok[CheckupCheck::Pressure].verdict == CheckupVerdict::Ok);
         CHECK(ok.full_span && ok.available == CHECKUP_CHECK_COUNT && ok.assessable == 4 &&
               ok.evaluated == 4); // current fault, heating runs, defrost ratio and pressure
-        DhwLossWindow high_dhw          = clean_dhw;
-        high_dhw.high_windows           = 1;
-        high_dhw.quiet_high_windows     = 1;
-        high_dhw.max_loss_tenths_k_h    = 12;
-        const CheckupReport ok_with_dhw = checkup_evaluate(good, all, FaultClass::Normal, high_dhw);
-        CHECK(ok_with_dhw[CheckupCheck::DhwLoss].verdict == CheckupVerdict::Ok);
-        CHECK(ok_with_dhw[CheckupCheck::DhwLoss].observation_only);
-        CHECK(ok_with_dhw[CheckupCheck::DhwLoss].reason == CheckupReason::ObservationOnly);
-        CHECK(ok_with_dhw[CheckupCheck::Fault].verdict == CheckupVerdict::Ok);
-        CHECK(ok_with_dhw.assessable == 4 && ok_with_dhw.evaluated == 4);
 
         CheckupWindow idle_no_ratio = good;
         idle_no_ratio.dfr_run_s     = 0;
-        const CheckupReport idle_defrost =
-            checkup_evaluate(idle_no_ratio, all, FaultClass::Normal, clean_dhw);
+        const CheckupReport idle_defrost = checkup_evaluate(idle_no_ratio, all, FaultClass::Normal);
         CHECK(idle_defrost[CheckupCheck::Defrost].verdict == CheckupVerdict::Ok);
         CHECK(idle_defrost.assessable == 3 && idle_defrost.evaluated == 3);
 
@@ -20130,14 +18544,13 @@ static void test_checkup(bool with_trace) {
         // support an absence conclusion and therefore stays outside the evaluated denominator.
         CheckupWindow retry_event = good;
         retry_event.flags |= CHECKUP_F_RETRY;
-        const CheckupReport with_retry =
-            checkup_evaluate(retry_event, all, FaultClass::Normal, clean_dhw);
+        const CheckupReport with_retry = checkup_evaluate(retry_event, all, FaultClass::Normal);
         CHECK(with_retry[CheckupCheck::Retries].verdict == CheckupVerdict::Info);
         CHECK(with_retry.assessable == 4 && with_retry.evaluated == 4);
         // These strings are the existing /status.health wire contract. Non-empty is insufficient:
         // a well-formed rename would make an older UI silently skip a row or misread a verdict.
         static const char* const kCheckIds[] = {
-            "fault", "dhw_loss", "cycling", "defrost", "pressure", "flow", "heater", "retries",
+            "fault", "cycling", "defrost", "pressure", "flow", "heater", "retries",
         };
         CHECK(sizeof(kCheckIds) / sizeof(kCheckIds[0]) == CHECKUP_CHECK_COUNT);
         for (size_t i = 0; i < CHECKUP_CHECK_COUNT; i++) {
@@ -20151,7 +18564,6 @@ static void test_checkup(bool with_trace) {
         CHECK(std::string(checkup_verdict_name(CheckupVerdict::Warn)) == "warn");
         CHECK(std::string(checkup_evidence_name(CheckupCheck::Fault)) == "device");
         CHECK(std::string(checkup_evidence_name(CheckupCheck::Pressure)) == "heuristic");
-        CHECK(std::string(checkup_evidence_name(CheckupCheck::DhwLoss)) == "observation");
         CHECK(std::string(checkup_evidence_name(CheckupCheck::Cycling)) == "heuristic");
         CHECK(std::string(checkup_evidence_name(CheckupCheck::Defrost)) == "heuristic");
         CHECK(std::string(checkup_evidence_name(CheckupCheck::Flow)) == "observation");
@@ -20188,14 +18600,11 @@ static void test_checkup(bool with_trace) {
         {&CHECKUP_LOC_PUMP, "water pump operation", 39},
         {&CHECKUP_LOC_PRESSURE, "water pressure", 39},
         {&CHECKUP_LOC_FLOW, "flow sensor", 39},
-        // The valve and the tank sensor were the two locators this table did not pin, and both now
-        // decide verdicts: the valve gates the cycling class split and, with R5T, the whole
-        // DHW-loss check. An unpinned locator is exactly the 0x60/12 collision waiting to be
-        // re-made — the valve shares its byte with six other flags and is separated only by its
-        // converter.
+        // The valve gates the cycling class split. An unpinned locator is the 0x60/12 collision
+        // waiting to be re-made — the valve shares its byte with six other flags and is separated
+        // only by its converter.
         {&CHECKUP_LOC_VALVE, "way valve", 39},
         {&CHECKUP_LOC_IU_MODE, "i/u operation mode", 39},
-        {&CHECKUP_LOC_R5T, "r5t", 39},
     };
     constexpr size_t kCheckupCount = sizeof(kCheckup) / sizeof(kCheckup[0]);
 
@@ -23259,7 +21668,6 @@ static void test_instrument_registry() {
         {&CHECKUP_LOC_PRESSURE, Instrument::WaterPressure},
         {&CHECKUP_LOC_FLOW, Instrument::Flow},
         {&CHECKUP_LOC_VALVE, Instrument::DhwValve},
-        {&CHECKUP_LOC_R5T, Instrument::DhwTank},
         {&CHECKUP_LOC_IU_MODE, Instrument::IuOperationMode},
         {&CHECKUP_LOC_OUTDOOR, Instrument::OutdoorAir},
     };
@@ -24051,19 +22459,6 @@ static void test_checkup_decoder_identity() {
     CHECK(history_x10a_target_fingerprint(b.profile_id, 44, 43, 'I') == link);
     CHECK(!checkup_flash_source_ready(true, 0, link, false));
 
-    // The independent intentional-restart filter requires the same strengthened model identity.
-    const DhwLossHandoffPayload handoff{};
-    const uint32_t              handoff_crc = checkup_dhw_handoff_crc(model_a, handoff);
-    CHECK(checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                    checkup_dhw_handoff_layout_fingerprint(), model_a, model_a,
-                                    handoff_crc, handoff));
-    CHECK(!checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                     checkup_dhw_handoff_layout_fingerprint(), model_a, model_b,
-                                     handoff_crc, handoff));
-    CHECK(!checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                     checkup_dhw_handoff_layout_fingerprint(), 0, 0,
-                                     checkup_dhw_handoff_crc(0, handoff), handoff));
-
     for (int mutation = 0; mutation < 4; ++mutation) {
         changed.assign(std::begin(original), std::end(original));
         if (mutation == 0) changed[0].size = 1;
@@ -24326,7 +22721,7 @@ static void test_checkup_persist() {
     // something else by them. The fingerprint has to be STABLE across calls and SENSITIVE to that.
     CHECK(checkup_layout_fingerprint() == fp);
     CHECK(fp != 0);
-    CHECK(fp == 0x2a7a0f15u); // Moved with EnergyBucket/EnergyRing/WORKING_FIGURE_METHOD_VERSION.
+    CHECK(fp == 0x9d28872eu); // Moved with retiring DHW-loss locators/fields.
 
     // The model identity is separate and is compared at detection. Different profile, different
     // window; the same profile re-detected on a fresh boot is the same unit and keeps its day.
@@ -24335,31 +22730,6 @@ static void test_checkup_persist() {
     CHECK(checkup_fixture_model("generic") != checkup_fixture_model(nullptr));
     // A prefix must not collide with the longer id it is a prefix of — the NUL is fed deliberately.
     CHECK(checkup_fixture_model("altherma_gshp") != checkup_fixture_model("altherma_gshp2"));
-
-    // The intentional-reboot handoff is separately sealed from the completed ring. Its reserved
-    // pending counters remain CRC-covered for layout integrity; startup discards them because
-    // they lack absolute ages. Only the compatible scoped ongoing filter can be handed over.
-    DhwLossHandoffPayload dhw_handoff;
-    dhw_handoff.candidate.flags                = DHW_LOSS_CARRY_SEGMENT | DHW_LOSS_CARRY_DRAW;
-    dhw_handoff.candidate.segment_elapsed_s    = 3590;
-    dhw_handoff.candidate.draw_anchor_age_s    = 120;
-    dhw_handoff.candidate.segment_start_tenths = 500;
-    dhw_handoff.candidate.draw_anchor_tenths   = 498;
-    dhw_handoff.pending.observed_s             = 3599;
-    dhw_handoff.pending.windows                = 1;
-    dhw_handoff.pending.max_loss_tenths_k_h    = 7;
-    const uint32_t model_fp                    = checkup_fixture_model("altherma3_r_erga");
-    const uint32_t handoff_fp                  = checkup_dhw_handoff_layout_fingerprint();
-    CHECK(handoff_fp == 0xa9a0aaaau); // Embeds checkup_layout_fingerprint().
-    const uint32_t handoff_crc = checkup_dhw_handoff_crc(model_fp, dhw_handoff);
-    CHECK(checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                    handoff_fp, model_fp, model_fp, handoff_crc, dhw_handoff));
-    CHECK(!checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                     handoff_fp, model_fp, model_fp ^ 1u, handoff_crc,
-                                     dhw_handoff));
-    dhw_handoff.pending.windows++;
-    CHECK(!checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                     handoff_fp, model_fp, model_fp, handoff_crc, dhw_handoff));
 
     // ── the carried lifecycle ────────────────────────────────────────────────────────────────────
     // first/latest_sample_us are MONOTONIC and restart at zero. The ring supports a carried
@@ -24428,21 +22798,21 @@ static void test_checkup_persist() {
     CHECK(checkup_modbus_journal_fingerprint() != checkup_journal_fingerprint());
 
     const CheckupCoverage hh_cov = checkup_modbus_coverage(rt(ModbusProfile::HomeHub));
-    CHECK(hh_cov.rps && hh_cov.valve && hh_cov.mode && hh_cov.bsh && hh_cov.pump && hh_cov.r5t &&
-          hh_cov.fault && hh_cov.fault_rows == 1 && hh_cov.flow && !hh_cov.defrost && !hh_cov.buh &&
+    CHECK(hh_cov.rps && hh_cov.valve && hh_cov.mode && hh_cov.bsh && hh_cov.pump && hh_cov.fault &&
+          hh_cov.fault_rows == 1 && hh_cov.flow && !hh_cov.defrost && !hh_cov.buh &&
           !hh_cov.pressure && !hh_cov.retries);
     const CheckupCoverage hh_fallback_cov =
         checkup_modbus_coverage(rt(ModbusProfile::HomeHub), ModbusProfileBasis::Fallback);
     CHECK(hh_fallback_cov.rps && hh_fallback_cov.valve && hh_fallback_cov.mode &&
-          hh_fallback_cov.bsh && hh_fallback_cov.pump && hh_fallback_cov.r5t &&
-          hh_fallback_cov.fault && !hh_fallback_cov.flow);
+          hh_fallback_cov.bsh && hh_fallback_cov.pump && hh_fallback_cov.fault &&
+          !hh_fallback_cov.flow);
     const CheckupCoverage hh_probing_cov =
         checkup_modbus_coverage(rt(ModbusProfile::HomeHub), ModbusProfileBasis::Probing);
     CHECK(!hh_probing_cov.rps && !hh_probing_cov.fault && !hh_probing_cov.flow);
     const CheckupCoverage a4_cov = checkup_modbus_coverage(rt(ModbusProfile::Altherma4));
-    CHECK(a4_cov.rps && a4_cov.valve && a4_cov.mode && a4_cov.bsh && a4_cov.pump && a4_cov.r5t &&
-          a4_cov.fault && a4_cov.fault_rows == 1 && !a4_cov.flow && !a4_cov.defrost &&
-          !a4_cov.buh && !a4_cov.pressure && !a4_cov.retries);
+    CHECK(a4_cov.rps && a4_cov.valve && a4_cov.mode && a4_cov.bsh && a4_cov.pump && a4_cov.fault &&
+          a4_cov.fault_rows == 1 && !a4_cov.flow && !a4_cov.defrost && !a4_cov.buh &&
+          !a4_cov.pressure && !a4_cov.retries);
     const CheckupCoverage none_cov = checkup_modbus_coverage(rt(ModbusProfile::Auto));
     CHECK(!none_cov.rps && !none_cov.fault && !none_cov.flow);
     const uint32_t hh_fp = checkup_modbus_model_fingerprint(
@@ -24499,27 +22869,6 @@ static void test_checkup_persist() {
     CHECK(checkup_journal_next_live_bucket(6, 6, 2) == INT64_MIN);
     CHECK(checkup_journal_next_live_bucket(INT64_MIN, 6, 0) == INT64_MIN);
     {
-        DhwLossRing dr;
-        dr.pending.max_loss_tenths_k_h = 5;
-        dr.pending.best_aborted_s      = 120;
-        CHECK(dhw_loss_aggregate(dr).max_loss_tenths_k_h == 5);
-
-        DhwLossBucket db{};
-        db.max_loss_tenths_k_h = 6;
-        db.best_aborted_s      = 150;
-        dr.push(db);
-        dr.pending.max_loss_tenths_k_h = 9;
-        dr.pending.best_aborted_s      = 300;
-        const auto dw1                 = dhw_loss_aggregate(dr);
-        CHECK(dw1.max_loss_tenths_k_h == 9 && dw1.best_aborted_s == 300);
-
-        for (size_t i = dr.count; i < CHECKUP_COMPLETED_BUCKETS; ++i) dr.push(db);
-        dr.head                        = 3;
-        dr.pending.max_loss_tenths_k_h = 4;
-        dr.pending.best_aborted_s      = 60;
-        const auto dw2                 = dhw_loss_aggregate(dr);
-        CHECK(dw2.max_loss_tenths_k_h == 6 && dw2.best_aborted_s == 150);
-
         CheckupRing cr;
         cr.pending.cycling_outdoor.samples    = 1;
         cr.pending.cycling_outdoor.min_tenths = 25;
@@ -24818,12 +23167,12 @@ static void test_checkup_journal_revisions() {
     CHECK(checkup_journal_revision_take(rev, INT64_MIN, 100, 10, 0, 100) == INT64_MIN &&
           !rev.armed);
 
-    // A DHW-only reset in monotonic hour 6 emptied the DHW buckets of hours 0..5. With hour 10
-    // pending, age 3 is hour 6 and keeps its identity; age 4 is hour 5 and loses it.
-    CHECK(!checkup_journal_dhw_withheld(rt<bool>(false), 6, 10, 4));
-    CHECK(!checkup_journal_dhw_withheld(rt<bool>(true), 6, 10, 3));
-    CHECK(checkup_journal_dhw_withheld(rt<bool>(true), 6, 10, 4));
-    CHECK(checkup_journal_dhw_withheld(rt<bool>(true), 6, 1, 0));
+    // An energy-only reset in monotonic hour 6 emptied the energy buckets of hours 0..5. With
+    // hour 10 pending, age 3 is hour 6 and keeps its identity; age 4 is hour 5 and loses it.
+    CHECK(!checkup_journal_energy_withheld(rt<bool>(false), 6, 10, 4));
+    CHECK(!checkup_journal_energy_withheld(rt<bool>(true), 6, 10, 3));
+    CHECK(checkup_journal_energy_withheld(rt<bool>(true), 6, 10, 4));
+    CHECK(checkup_journal_energy_withheld(rt<bool>(true), 6, 1, 0));
 
     // Boot index: newest copy per hour within anchor ± 22; scanning continues to anchor - 44.
     CheckupJournalIndex ix;
@@ -24989,22 +23338,19 @@ using namespace logic;
 // stored records and every admission input.
 struct CheckupRestoreCase {
     CheckupRing                       ring;
-    DhwLossRing                       dhw;
     EnergyRing                        energy;
     CheckupJournalSlotTimes           times;
     CheckupJournalLiveSpan            live;
     std::vector<CheckupJournalRecord> stored;
     int64_t                           earliest = 0, latest = 0, now_unix_s = 0, now_us = 0;
-    bool     confirmed = true, reset = false, dhw_reset = false, energy_reset = false;
-    uint32_t model = 0, source = 0, generation = 0, dhw_fp = 0, pel_fp = 0;
+    bool                              confirmed = true, reset = false, energy_reset = false;
+    uint32_t                          model = 0, source = 0, generation = 0, pel_fp = 0;
 };
 
 struct CheckupRestoreOut {
     CheckupRing             ring;
-    DhwLossRing             dhw;
     EnergyRing              energy;
     CheckupJournalSlotTimes times;
-    bool                    dhw_retired    = false;
     bool                    energy_retired = false;
 };
 
@@ -25018,7 +23364,6 @@ CheckupRestoreOut checkup_restore_reference(const CheckupRestoreCase& c) {
         CheckupJournalRecord rec;
         rec.payload.model_fp               = c.model;
         rec.payload.source_fp              = c.source;
-        rec.payload.dhw_source_fp          = c.dhw_fp;
         rec.payload.pel_source_fp          = c.pel_fp;
         rec.payload.diagnostics_generation = c.generation;
         const int64_t back                 = static_cast<int64_t>(c.live.count - 1 - i);
@@ -25026,23 +23371,18 @@ CheckupRestoreOut checkup_restore_reference(const CheckupRestoreCase& c) {
         rec.payload.end_unix_s             = checkup_journal_end_in_bucket(
             c.live.newest_end_unix_s - back * int64_t{CHECKUP_DT_S}, label);
         rec.payload.checkup = c.ring.buf[(oldest_i + i) % kSlots];
-        rec.payload.dhw     = c.dhw.buf[(oldest_i + i) % kSlots];
         rec.payload.energy  = c.energy.buf[(oldest_i + i) % kSlots];
         rec.bucket          = label;
         live.push_back(rec);
     }
     CheckupRestoreOut out;
     out.ring   = c.ring;
-    out.dhw    = c.dhw;
     out.energy = c.energy;
     out.ring.reset();
-    out.dhw.reset();
     out.energy.reset();
     out.ring.pending = c.ring.pending; // the former restore saved and put back the open hour
-    out.dhw.pending  = c.dhw.pending;
     for (int64_t b = c.earliest; b <= c.latest; b++) {
         CheckupBucket cb;
-        DhwLossBucket db;
         EnergyBucket  eb;
         int64_t       expiry     = 0;
         bool          from_flash = false;
@@ -25050,10 +23390,6 @@ CheckupRestoreOut checkup_restore_reference(const CheckupRestoreCase& c) {
                 b, live.data(), live.size(), c.stored.data(), c.stored.size(), c.now_unix_s,
                 c.confirmed, c.model, c.source, c.generation, c.reset, from_flash)) {
             cb = rec->payload.checkup;
-            if (!c.dhw_reset && checkup_journal_dhw_identity_matches(rec->payload, c.dhw_fp))
-                db = rec->payload.dhw;
-            else
-                out.dhw_retired = true;
             if (!c.energy_reset && checkup_journal_pel_identity_matches(rec->payload, c.pel_fp))
                 eb = rec->payload.energy;
             else
@@ -25070,7 +23406,6 @@ CheckupRestoreOut checkup_restore_reference(const CheckupRestoreCase& c) {
         }
         out.times.expiry_us[out.ring.head] = expiry;
         out.ring.push(cb);
-        out.dhw.push(db);
         out.energy.push(eb);
     }
     return out;
@@ -25079,14 +23414,13 @@ CheckupRestoreOut checkup_restore_reference(const CheckupRestoreCase& c) {
 CheckupRestoreOut checkup_restore_in_place(const CheckupRestoreCase& c) {
     CheckupRestoreOut out;
     out.ring   = c.ring;
-    out.dhw    = c.dhw;
     out.energy = c.energy;
     out.times  = c.times;
     for (auto& end : out.times.restored_end_unix_s) end = UINT32_MAX;
-    out.dhw_retired = checkup_journal_rebuild(
-        out.ring, out.dhw, out.times, c.live, c.stored.data(), c.stored.size(), c.earliest,
-        c.latest, c.now_unix_s, c.now_us, c.confirmed, c.model, c.source, c.generation, c.reset,
-        c.dhw_fp, c.dhw_reset, out.energy, c.pel_fp, c.energy_reset, out.energy_retired);
+    checkup_journal_rebuild(out.ring, out.times, c.live, c.stored.data(), c.stored.size(),
+                            c.earliest, c.latest, c.now_unix_s, c.now_us, c.confirmed, c.model,
+                            c.source, c.generation, c.reset, out.energy, c.pel_fp, c.energy_reset,
+                            out.energy_retired);
     return out;
 }
 
@@ -25094,33 +23428,26 @@ CheckupRestoreOut checkup_restore_in_place(const CheckupRestoreCase& c) {
 uint32_t checkup_restore_marker(const CheckupBucket& b) {
     return b.starts | (static_cast<uint32_t>(b.covered_s) << 8) | (b.space_run_s << 20);
 }
-uint32_t checkup_restore_marker(const DhwLossBucket& b) {
-    return b.observed_s | (static_cast<uint32_t>(b.windows) << 16);
-}
 bool checkup_restore_energy_equal(const EnergyBucket& a, const EnergyBucket& b) {
     return a.observed_s == b.observed_s && a.heat_ws == b.heat_ws && a.elec_ws == b.elec_ws;
 }
 
 // The same physical layout, slot by slot, as a cleared ring refilled in order: geometry, buckets,
-// deadlines and DHW/energy retirement. The aggregates the reports read must agree as well.
+// deadlines and energy retirement. The aggregates the reports read must agree as well.
 bool checkup_restore_same(const CheckupRestoreOut& ref, const CheckupRestoreOut& got) {
     if (ref.ring.count != got.ring.count || ref.ring.head != got.ring.head ||
-        ref.dhw.count != got.dhw.count || ref.dhw.head != got.dhw.head ||
         ref.energy.count != got.energy.count || ref.energy.head != got.energy.head ||
-        ref.dhw_retired != got.dhw_retired || ref.energy_retired != got.energy_retired)
+        ref.energy_retired != got.energy_retired)
         return false;
     for (size_t s = 0; s < CHECKUP_COMPLETED_BUCKETS; s++)
         if (checkup_restore_marker(ref.ring.buf[s]) != checkup_restore_marker(got.ring.buf[s]) ||
-            checkup_restore_marker(ref.dhw.buf[s]) != checkup_restore_marker(got.dhw.buf[s]) ||
             !checkup_restore_energy_equal(ref.energy.buf[s], got.energy.buf[s]) ||
             ref.times.expiry_us[s] != got.times.expiry_us[s] ||
             ref.times.restored_end_unix_s[s] != got.times.restored_end_unix_s[s])
             return false;
     const CheckupWindow rw = checkup_aggregate(ref.ring), gw = checkup_aggregate(got.ring);
-    const DhwLossWindow rd = dhw_loss_aggregate(ref.dhw), gd = dhw_loss_aggregate(got.dhw);
     return rw.covered_s == gw.covered_s && rw.starts == gw.starts &&
-           rw.space_run_s == gw.space_run_s && rd.observed_s == gd.observed_s &&
-           rd.windows == gd.windows;
+           rw.space_run_s == gw.space_run_s;
 }
 
 struct CheckupRestoreRng {
@@ -25206,13 +23533,13 @@ static void test_checkup_journal_rebuild_in_place() {
         CheckupRestoreCase c;
         c.ring.buf[3].starts = 9;
         c.times.expiry_us[3] = CHECKUP_EXPIRED_SLOT_US;
-        c.ring.count = c.dhw.count = 4;
-        c.earliest                 = bounds.first;
-        c.latest                   = bounds.second;
+        c.ring.count         = 4;
+        c.earliest           = bounds.first;
+        c.latest             = bounds.second;
 
         const CheckupRestoreOut out = checkup_restore_in_place(c);
-        CHECK(out.ring.count == 0 && out.dhw.count == 0 && out.ring.buf[3].starts == 0);
-        CHECK(out.times.expiry_us[3] == 0 && !out.dhw_retired);
+        CHECK(out.ring.count == 0 && out.ring.buf[3].starts == 0);
+        CHECK(out.times.expiry_us[3] == 0);
     }
 
     // Rotate two live slots around a restored one. A wall-hour clamp must neither move the
@@ -25227,8 +23554,8 @@ static void test_checkup_journal_rebuild_in_place() {
         c.earliest   = 498;
         c.latest     = 500;
         c.live       = {2, kSlots - 1, 500, 501 * hour + 2};
-        c.ring.count = c.dhw.count = 2;
-        c.ring.head = c.dhw.head      = 1;
+        c.ring.count                  = 2;
+        c.ring.head                   = 1;
         c.ring.buf[kSlots - 1].starts = 4;
         const int64_t live_expiry = c.now_us + (CHECKUP_RECORD_MAX_AGE_S - hour - 58) * 1'000'000LL;
         c.times.expiry_us[kSlots - 1] = live_expiry;
@@ -25277,7 +23604,7 @@ static void test_checkup_journal_rebuild_in_place() {
     // Differential check against the former copy-clear-push restore over seeded random states.
     CheckupRestoreRng rng{0x9e3779b97f4a7c15ull};
 
-    size_t compared = 0, moved = 0, production_shaped = 0, with_live = 0, retired = 0;
+    size_t compared = 0, moved = 0, production_shaped = 0, with_live = 0;
     size_t energy_retired_count = 0, admitted_live = 0, mismatch = 0;
     for (int iteration = 0; iteration < 20000; ++iteration) {
         CheckupRestoreCase c;
@@ -25286,8 +23613,6 @@ static void test_checkup_journal_rebuild_in_place() {
         c.generation   = generation;
         c.confirmed    = rng.chance(95);
         c.reset        = rng.chance(4);
-        c.dhw_fp       = rng.chance(80) ? 0x33u : 0;
-        c.dhw_reset    = rng.chance(10);
         c.pel_fp       = rng.chance(80) ? 0x77u : 0;
         c.energy_reset = rng.chance(10);
         c.now_unix_s   = 480'000 * hour + static_cast<int64_t>(rng.below(hour));
@@ -25296,20 +23621,17 @@ static void test_checkup_journal_rebuild_in_place() {
             c.ring.buf[s].starts       = static_cast<uint8_t>(s + 1);
             c.ring.buf[s].covered_s    = static_cast<uint16_t>(rng.below(3600));
             c.ring.buf[s].space_run_s  = static_cast<uint32_t>(rng.below(4000));
-            c.dhw.buf[s].observed_s    = static_cast<uint16_t>(s + 1);
-            c.dhw.buf[s].windows       = static_cast<uint8_t>(rng.below(200));
             c.energy.buf[s].observed_s = static_cast<uint16_t>(s + 1);
             c.energy.buf[s].heat_ws    = static_cast<int32_t>(rng.below(50000));
             c.energy.buf[s].elec_ws    = static_cast<uint32_t>(rng.below(20000));
             if (s % 5 != 0) c.times.expiry_us[s] = c.now_us + static_cast<int64_t>(s) * 1000;
         }
         c.ring.pending.covered_s = static_cast<uint16_t>(rng.below(3600));
-        c.dhw.pending.observed_s = static_cast<uint16_t>(rng.below(3600));
-        c.ring.count = c.dhw.count = c.energy.count = static_cast<uint8_t>(rng.below(kSlots + 1));
+        c.ring.count = c.energy.count = static_cast<uint8_t>(rng.below(kSlots + 1));
         // Production shape: every ring hour completed in this boot, and a ring that is not full
         // has its head at its count. Other shapes check the same layout from any starting point.
         const bool production = rng.chance(50);
-        c.ring.head = c.dhw.head = c.energy.head = static_cast<uint8_t>(
+        c.ring.head = c.energy.head = static_cast<uint8_t>(
             production && c.ring.count < kSlots ? c.ring.count : rng.below(kSlots));
         const int64_t newest_label =
             checkup_journal_bucket(c.now_unix_s) - 1 - static_cast<int64_t>(rng.below(3));
@@ -25327,14 +23649,12 @@ static void test_checkup_journal_rebuild_in_place() {
             rec.payload.model_fp  = rng.chance(92) ? model : 0x44u;
             rec.payload.source_fp = rng.chance(95) ? source : 0x55u;
             rec.payload.diagnostics_generation = rng.chance(97) ? generation : generation + 1;
-            rec.payload.dhw_source_fp          = rng.chance(85) ? 0x33u : 0x66u;
             rec.payload.pel_source_fp          = rng.chance(85) ? 0x77u : 0x88u;
             // -1 s: an end that belongs to the previous bucket, so the label is wrong.
             const int64_t into_hour = rng.chance(95) ? static_cast<int64_t>(rng.below(hour)) : -1;
             rec.payload.end_unix_s  = rec.bucket * hour + into_hour;
             rec.payload.checkup.starts      = static_cast<uint8_t>(100 + r);
             rec.payload.checkup.space_run_s = static_cast<uint32_t>(rng.below(4000));
-            rec.payload.dhw.observed_s      = static_cast<uint16_t>(100 + r);
             rec.payload.energy.observed_s   = static_cast<uint16_t>(100 + r);
             rec.payload.energy.heat_ws      = static_cast<int32_t>(1000 + r);
             rec.payload.energy.elec_ws      = static_cast<uint32_t>(400 + r);
@@ -25382,7 +23702,6 @@ static void test_checkup_journal_rebuild_in_place() {
         compared++;
         production_shaped += production;
         with_live += c.live.count != 0;
-        retired += got.dhw_retired;
         energy_retired_count += got.energy_retired;
         // A selected live hour whose slot differs from its window position had to move.
         bool any_moved = false;
@@ -25401,27 +23720,22 @@ static void test_checkup_journal_rebuild_in_place() {
     CHECK(compared > 10000 && production_shaped > 5000);
     CHECK(with_live > 5000);
     CHECK(moved > 1000); // live hours that cannot stay where a cleared ring would put them
-    CHECK(retired > 1000);
     CHECK(energy_retired_count > 1000);
 
     // Explicit selective invalidation: changing pel_source_fp resets ONLY energy while checkup
-    // and dhw survive intact; matching pel_source_fp preserves all three.
+    // survives intact; matching pel_source_fp preserves both.
     {
-        const uint32_t dhw_fp = 0x33u;
-        const uint32_t pel_a  = checkup_x10a_pel_source_fingerprint(true, true);
-        const uint32_t pel_b  = checkup_modbus_pel_source_fingerprint(ModbusProfile::HomeHub);
+        const uint32_t pel_a = checkup_x10a_pel_source_fingerprint(true, true);
+        const uint32_t pel_b = checkup_modbus_pel_source_fingerprint(ModbusProfile::HomeHub);
 
         CheckupJournalRecord stored_rec{498, {}};
         stored_rec.payload.model_fp               = model;
         stored_rec.payload.source_fp              = source;
-        stored_rec.payload.dhw_source_fp          = dhw_fp;
         stored_rec.payload.pel_source_fp          = pel_a;
         stored_rec.payload.diagnostics_generation = generation;
         stored_rec.payload.end_unix_s             = 498 * hour + 1800;
         stored_rec.payload.checkup.starts         = 7;
         stored_rec.payload.checkup.covered_s      = 3600;
-        stored_rec.payload.dhw.observed_s         = 3600;
-        stored_rec.payload.dhw.windows            = 2;
         stored_rec.payload.energy.observed_s      = 3600;
         stored_rec.payload.energy.heat_ws         = 14'400'000;
         stored_rec.payload.energy.elec_ws         = 3'600'000;
@@ -25431,7 +23745,6 @@ static void test_checkup_journal_rebuild_in_place() {
         same_pel.model      = model;
         same_pel.source     = source;
         same_pel.generation = generation;
-        same_pel.dhw_fp     = dhw_fp;
         same_pel.pel_fp     = pel_a;
         same_pel.now_unix_s = 499 * hour + 60;
         same_pel.now_us     = 1'000'000;
@@ -25439,18 +23752,16 @@ static void test_checkup_journal_rebuild_in_place() {
         same_pel.latest     = 498;
         same_pel.stored.push_back(stored_rec);
         const auto kept = checkup_restore_in_place(same_pel);
-        CHECK(!kept.dhw_retired && !kept.energy_retired);
+        CHECK(!kept.energy_retired);
         CHECK(kept.ring.buf[0].starts == 7 && kept.ring.buf[0].covered_s == 3600);
-        CHECK(kept.dhw.buf[0].observed_s == 3600 && kept.dhw.buf[0].windows == 2);
         CHECK(kept.energy.buf[0].observed_s == 3600 && kept.energy.buf[0].heat_ws == 14'400'000 &&
               kept.energy.buf[0].elec_ws == 3'600'000);
 
         CheckupRestoreCase changed_pel = same_pel;
         changed_pel.pel_fp             = pel_b;
         const auto selective           = checkup_restore_in_place(changed_pel);
-        CHECK(!selective.dhw_retired && selective.energy_retired);
+        CHECK(selective.energy_retired);
         CHECK(selective.ring.buf[0].starts == 7 && selective.ring.buf[0].covered_s == 3600);
-        CHECK(selective.dhw.buf[0].observed_s == 3600 && selective.dhw.buf[0].windows == 2);
         CHECK(selective.energy.buf[0].observed_s == 0 && selective.energy.buf[0].heat_ws == 0 &&
               selective.energy.buf[0].elec_ws == 0);
 
@@ -25458,17 +23769,15 @@ static void test_checkup_journal_rebuild_in_place() {
         CheckupRestoreCase live_reset = same_pel;
         live_reset.latest             = 499;
         live_reset.live               = {1, 0, 499, 499 * hour + 10};
-        live_reset.ring.count = live_reset.dhw.count = live_reset.energy.count = 1;
-        live_reset.ring.head = live_reset.dhw.head = live_reset.energy.head = 1;
-        live_reset.ring.buf[0].starts                                       = 3;
-        live_reset.dhw.buf[0].observed_s                                    = 1800;
-        live_reset.energy.buf[0].observed_s                                 = 1800;
-        live_reset.energy.buf[0].heat_ws                                    = 7'200'000;
-        live_reset.energy_reset                                             = true;
+        live_reset.ring.count = live_reset.energy.count = 1;
+        live_reset.ring.head = live_reset.energy.head = 1;
+        live_reset.ring.buf[0].starts                 = 3;
+        live_reset.energy.buf[0].observed_s           = 1800;
+        live_reset.energy.buf[0].heat_ws              = 7'200'000;
+        live_reset.energy_reset                       = true;
         const auto live_out = checkup_restore_in_place(live_reset);
-        CHECK(!live_out.dhw_retired && live_out.energy_retired);
+        CHECK(live_out.energy_retired);
         CHECK(live_out.ring.buf[0].starts == 7 && live_out.ring.buf[1].starts == 3);
-        CHECK(live_out.dhw.buf[0].observed_s == 3600 && live_out.dhw.buf[1].observed_s == 1800);
         CHECK(live_out.energy.buf[0].observed_s == 0 && live_out.energy.buf[1].observed_s == 0 &&
               live_out.energy.buf[1].heat_ws == 0);
     }
@@ -25595,9 +23904,9 @@ static void test_history_persist() {
     // longer on the direct fast path; they are read through their manifests
     // (test_history_identity pins both the mapping and how the old constant was built). B5,
     // the 13->17 Modbus ring expansion (0x537c75e6u -> 0x15f5f2ebu), X10A pel/cop (0x1047fbc2u),
-    // water_pressure min_fold (0x97235e4fu), and the 34/17 -> 41/35 expansion moved it to the
-    // current value.
-    CHECK(fp == 0x95fd4696u);
+    // water_pressure min_fold (0x97235e4fu), the 34/17 -> 41/35 expansion (0x95fd4696u), and
+    // retiring circulation_state (41 -> 40) moved it to the current value.
+    CHECK(fp == 0xeb7762e5u);
     const uint32_t sw = static_cast<uint32_t>(CrashReason::SW);
     CHECK(history_restore_verdict(sw, HISTORY_PERSIST_MAGIC, HISTORY_PERSIST_VERSION, fp, fp, 7,
                                   7) == HistoryRestore::Accept);
@@ -25633,11 +23942,11 @@ static void test_history_persist() {
     CHECK(history_fp_u32(CONFIG_CRC32_INIT, 1) != history_fp_u32(CONFIG_CRC32_INIT, 256));
 
     // --- the official 8 MB append journal -------------------------------------------------------
-    CHECK(HISTORY_FLASH_TOTAL_RINGS == 79);
+    CHECK(HISTORY_FLASH_TOTAL_RINGS == 78);
     CHECK(HISTORY_FLASH_PARTITION_BYTES == 4u * 1024u * 1024u);
     CHECK(HISTORY_FLASH_ERASE_BYTES == 4096);
     CHECK(HISTORY_JOURNAL_HEADER_BYTES == 64);
-    CHECK(HISTORY_JOURNAL_MAX_SOURCE_RINGS == 41);
+    CHECK(HISTORY_JOURNAL_MAX_SOURCE_RINGS == 40);
     CHECK(history_journal_slot_bytes(HISTORY_JOURNAL_HEADER_BYTES + 48 * sizeof(uint32_t)) == 256);
     CHECK(history_journal_slot_bytes(HISTORY_JOURNAL_HEADER_BYTES + 49 * sizeof(uint32_t)) == 512);
     CHECK(history_journal_slot_bytes(256) == 256);
@@ -25646,7 +23955,7 @@ static void test_history_persist() {
     CHECK(HISTORY_JOURNAL_SLOT_BYTES == 256);
     CHECK(HISTORY_JOURNAL_SLOTS_PER_SECTOR == 16);
     CHECK(HISTORY_JOURNAL_SLOT_COUNT == 16384);
-    CHECK(history_journal_source_rings(HistoryJournalSource::X10a) == 41);
+    CHECK(history_journal_source_rings(HistoryJournalSource::X10a) == 40);
     CHECK(history_journal_source_rings(HistoryJournalSource::Modbus) == 35);
     CHECK(history_journal_source_rings(HistoryJournalSource::Env3) == 3);
     CHECK(history_journal_source_rings(HistoryJournalSource::Checkup) == 0);
@@ -25772,7 +24081,7 @@ static void test_history_persist() {
     }
     CHECK(HISTORY_FLASH_FUTURE_HOURS == 72);
     CHECK(HISTORY_FLASH_FUTURE_SAMPLES == 864);
-    CHECK(HISTORY_FLASH_FUTURE_RECORDS == 15768);
+    CHECK(HISTORY_FLASH_FUTURE_RECORDS == 15480);
     CHECK(HISTORY_JOURNAL_SLOT_COUNT >= HISTORY_FLASH_FUTURE_RECORDS);
     CHECK(HISTORY_FLASH_PARTITION_OFFSET == 0x400000);
 
@@ -25959,13 +24268,12 @@ static void test_history_persist() {
 
     // The fourth source extends v1 without changing the first three ids or invalidating their old
     // records. Its own layout fingerprint, hourly raster and word-rounded payload width are all
-    // mandatory, and CRC covers the exact persisted CheckupBucket + DhwLossBucket bytes.
+    // mandatory, and CRC covers the exact persisted CheckupBucket + EnergyBucket bytes.
     CheckupJournalPayload checkup_payload;
     checkup_payload.model_fp                             = checkup_fixture_model("altherma3");
     checkup_payload.end_unix_s                           = 1'700'002'800;
     checkup_payload.checkup.rps_observed_s               = 3'599;
     checkup_payload.checkup.starts                       = 7;
-    checkup_payload.dhw.observed_s                       = 3'500;
     uint8_t checkup_words[CHECKUP_JOURNAL_PAYLOAD_BYTES] = {};
     std::memcpy(checkup_words, &checkup_payload, sizeof(checkup_payload));
     HistoryJournalHeader ch = jh;
@@ -26345,265 +24653,26 @@ static void test_history_persist() {
 }
 
 // ── HIST-01: the durable identity of what a stored sample MEANS ─────────────────────────────────
-// b) the circulation witness, c) the catalog fingerprint, d) HomeHub decoding and the X10A scope's
-// independence from the trend catalog, e) the metadata the /history route derives its time axis
-// from. Each block is written so that the defect it closes reproduces if the production rule is
-// taken out (the negative controls run exactly that).
+// b) the RAM persist version bump (v5), c) the catalog fingerprint, d) HomeHub decoding and the
+// X10A scope's independence from the trend catalog, e) the metadata the /history route derives its
+// time axis from. Each block is written so that the defect it closes reproduces if the production
+// rule is taken out (the negative controls run exactly that).
 static void test_history_identity() {
     using namespace logic;
 
-    // ── b) HIST-01/b: the circulation witness's identity ─────────────────────────────────────────
-    // The sealed .noinit region gained the identity (v3) and then the age guards (v4, HIST-03): a
-    // v2 or v3 seal must be refused as a whole.
-    CHECK(HISTORY_PERSIST_VERSION == 4);
-    for (const uint16_t older : {static_cast<uint16_t>(2), static_cast<uint16_t>(3)})
+    // ── b) HIST-01/b: sealed .noinit persist version bump (v5) and diagnostics generation wrap ──
+    CHECK(HISTORY_PERSIST_VERSION == 5);
+    for (const uint16_t older :
+         {static_cast<uint16_t>(2), static_cast<uint16_t>(3), static_cast<uint16_t>(4)})
         CHECK(history_restore_verdict(static_cast<uint32_t>(CrashReason::SW), HISTORY_PERSIST_MAGIC,
                                       older, history_catalog_fingerprint(),
                                       history_catalog_fingerprint(), 7,
                                       7) == HistoryRestore::WrongVersion);
-    Config witness;
-    witness.diagnostics_enabled      = true;
-    witness.diagnostics_generation   = 3;
-    witness.circulation_name         = "DHW circulation pump";
-    witness.circulation_topic        = "example/circulation/status";
-    witness.circulation_power_path   = "apower";
-    witness.circulation_time_path    = "aenergy.minute_ts";
-    witness.circulation_max_age_s    = 120;
-    witness.circulation_on_tenths_w  = 30;
-    witness.circulation_off_tenths_w = 10;
-    witness.circulation_confirm_s    = 60;
-    const uint32_t id                = history_circulation_identity(witness);
-    CHECK(id != HISTORY_CIRCULATION_NONE && id != HISTORY_CIRCULATION_LEGACY);
-    CHECK(history_circulation_identity(witness) == id);
-
-    // Every persisted field that defines the evidence source moves it ...
     {
-        const auto moves = [&](auto edit) {
-            Config c = witness;
-            edit(c);
-            return history_circulation_identity(c) != id;
-        };
-        CHECK(moves([](Config& c) { c.circulation_topic = "example/other/status"; }));
-        CHECK(moves([](Config& c) { c.circulation_power_path = "output"; }));
-        CHECK(moves([](Config& c) { c.circulation_time_path = "aenergy.by_minute"; }));
-        CHECK(moves([](Config& c) { c.circulation_max_age_s = 121; }));
-        CHECK(moves([](Config& c) { c.circulation_on_tenths_w = 31; }));
-        CHECK(moves([](Config& c) { c.circulation_off_tenths_w = 11; }));
-        CHECK(moves([](Config& c) { c.circulation_confirm_s = 61; }));
-        // ... including the consent interval: a re-enable is a new generation, so what an earlier
-        // interval recorded can never be restored into it even under an identical mapping.
-        CHECK(moves([](Config& c) {
-            c.diagnostics_generation = diagnostics_next_generation(c.diagnostics_generation, 7u);
-        }));
-        // (The generation never wraps back to the default-off value, so a consent interval is never
-        // confused with the pre-opt-in one.)
         volatile uint32_t last_generation = UINT32_MAX; // runtime values: the wrap is a real branch
         volatile uint32_t no_entropy      = 0;
         CHECK(diagnostics_next_generation(last_generation, 7u) == 1u);
         CHECK(diagnostics_next_generation(0, no_entropy) != 0u);
-        // Field boundaries are real: moving a character between the topic and the path differs.
-        CHECK(moves([](Config& c) {
-            c.circulation_topic      = "example/circulation/statusa";
-            c.circulation_power_path = "power";
-        }));
-    }
-    // ... and nothing else does. The display name is not evidence; neither is the broker the same
-    // topic is read from (a broker change reconnects the live ring without retiring it), nor any
-    // unrelated setting, nor a different MQTT source (the room reference).
-    {
-        const auto same = [&](auto edit) {
-            Config c = witness;
-            edit(c);
-            return history_circulation_identity(c) == id;
-        };
-        CHECK(same([](Config& c) { c.circulation_name = "DHW circulation"; }));
-        CHECK(same([](Config& c) { c.mqtt_uri = "mqtts://other-broker.local:8883"; }));
-        CHECK(same([](Config& c) { c.mqtt_base = "daikin-altherma-esp32-bench"; }));
-        CHECK(same([](Config& c) { c.profile = "generic"; }));
-        CHECK(same([](Config& c) { c.mb_host = "homehub.local"; }));
-    }
-    // Zero means "no witness": pre-opt-in (`diagnostics_generation == 0`), or not configured.
-    // Pausing (`diagnostics_enabled == false`) at a non-zero generation preserves identity.
-    {
-        Config off              = witness;
-        off.diagnostics_enabled = false;
-        CHECK(history_circulation_identity(off) == id);
-        Config pre_opt_in                 = off;
-        pre_opt_in.diagnostics_generation = 0;
-        CHECK(history_circulation_identity(pre_opt_in) == HISTORY_CIRCULATION_NONE);
-        Config unconfigured = witness;
-        unconfigured.circulation_topic.clear();
-        CHECK(history_circulation_identity(unconfigured) == HISTORY_CIRCULATION_NONE);
-    }
-    // Neither sentinel is ever produced as an identity.
-    // (Runtime values throughout this block: a constant argument lets the compiler fold the call
-    // and the branch never runs, which the coverage ratchet would count as untested.)
-    volatile uint32_t rt_none   = HISTORY_CIRCULATION_NONE;
-    volatile uint32_t rt_legacy = HISTORY_CIRCULATION_LEGACY;
-    volatile uint32_t rt_other  = 0x12345678u;
-    CHECK(history_circulation_identity_clamp(rt_none) == 1u);
-    CHECK(history_circulation_identity_clamp(rt_legacy) == 1u);
-    CHECK(history_circulation_identity_clamp(rt_other) == 0x12345678u);
-
-    // The column is the circulation witness's, and only that one is.
-    {
-        size_t circulation_columns = 0;
-        for (size_t i = 0; i < TREND_COUNT; i++) {
-            if (!history_trend_is_circulation(i)) continue;
-            circulation_columns++;
-            CHECK(std::strcmp(TRENDS[i].id, "circulation_state") == 0);
-        }
-        CHECK(circulation_columns == 1);
-        volatile size_t past_the_end = TREND_COUNT;
-        CHECK(!history_trend_is_circulation(past_the_end)); // out of range is not a column
-    }
-
-    // Restore needs an exact match with the current NON-ZERO identity, and no pending reset.
-    CHECK(history_circulation_restore_allowed(id, id, false));
-    CHECK(!history_circulation_restore_allowed(id, id, true));       // reset pending
-    CHECK(!history_circulation_restore_allowed(id ^ 1u, id, false)); // another witness
-    CHECK(!history_circulation_restore_allowed(HISTORY_CIRCULATION_LEGACY, id, false)); // pre-field
-    CHECK(
-        !history_circulation_restore_allowed(HISTORY_CIRCULATION_NONE, id, false)); // unconfigured
-    CHECK(!history_circulation_restore_allowed(id, HISTORY_CIRCULATION_NONE, false)); // opted out
-    CHECK(!history_circulation_restore_allowed(HISTORY_CIRCULATION_NONE, HISTORY_CIRCULATION_NONE,
-                                               false));                       // 0 == 0
-    CHECK(!history_circulation_restore_allowed(rt_legacy, rt_legacy, false)); // ff == ff
-
-    // The identity refuses one COLUMN, never the record: a legacy record restores the other 31.
-    {
-        size_t restorable_legacy = 0, restorable_other = 0, restorable_same = 0;
-        for (size_t i = 0; i < TREND_COUNT; i++) {
-            const bool circulation = history_trend_is_circulation(i);
-            const bool legacy =
-                history_x10a_column_restorable(i, HISTORY_CIRCULATION_LEGACY, id, false);
-            const bool other = history_x10a_column_restorable(i, id ^ 1u, id, false);
-            const bool same  = history_x10a_column_restorable(i, id, id, false);
-            CHECK(legacy == !circulation);
-            CHECK(other == !circulation);
-            CHECK(same);
-            restorable_legacy += legacy;
-            restorable_other += other;
-            restorable_same += same;
-        }
-        CHECK(restorable_legacy == TREND_COUNT - 1);
-        CHECK(restorable_other == TREND_COUNT - 1);
-        CHECK(restorable_same == TREND_COUNT);
-    }
-
-    // A restore replayed over records of two witnesses: remap from A to B, then reboot. Only B's
-    // buckets reach the circulation column; every other column keeps all of them.
-    {
-        const uint32_t witness_a   = id;
-        Config         remapped    = witness;
-        remapped.circulation_topic = "example/other/status";
-        const uint32_t witness_b   = history_circulation_identity(remapped);
-        CHECK(witness_a != witness_b);
-        struct Rec {
-            int      bucket;
-            uint32_t circulation_identity;
-        };
-        const Rec records[] = {{0, witness_a}, {1, witness_a}, {2, witness_a},
-                               {3, witness_b}, {4, witness_b}, {5, HISTORY_CIRCULATION_LEGACY}};
-        for (const uint32_t current : {witness_b, HISTORY_CIRCULATION_NONE}) {
-            size_t circulation_buckets = 0, other_buckets[TREND_COUNT] = {};
-            for (const Rec& r : records)
-                for (size_t col = 0; col < TREND_COUNT; col++) {
-                    if (!history_x10a_column_restorable(col, r.circulation_identity, current,
-                                                        false))
-                        continue;
-                    if (history_trend_is_circulation(col))
-                        circulation_buckets++;
-                    else
-                        other_buckets[col]++;
-                }
-            CHECK(circulation_buckets == (current == witness_b ? 2u : 0u));
-            for (size_t col = 0; col < TREND_COUNT; col++)
-                if (!history_trend_is_circulation(col)) CHECK(other_buckets[col] == 6);
-        }
-    }
-
-    // ROLLBACK READABILITY. The identity sits in pad[8..11] (header offsets 60..63; the scope is
-    // pad[0..3], offsets 52..55). The writer fills the whole slot with 0xff first, so every record
-    // ever written reads back 0xffffffff there; the previous firmware's acceptance reads none of
-    // those bytes, and its CRC hashes the header as stored.
-    {
-        const uint32_t catalog = history_catalog_fingerprint();
-        const uint32_t scope   = history_x10a_target_fingerprint("profile-a", 44, 43, 'I');
-        HistorySample  values[TREND_COUNT];
-        for (size_t i = 0; i < TREND_COUNT; i++) values[i] = static_cast<HistorySample>(i * 10);
-        const auto record = [&](bool with_identity, uint32_t identity) {
-            HistoryJournalHeader h;
-            std::memset(&h, 0xff, sizeof(h)); // flash_build_next_record's own slot fill
-            h.magic       = HISTORY_JOURNAL_MAGIC;
-            h.version     = HISTORY_JOURNAL_VERSION;
-            h.source      = static_cast<uint8_t>(HistoryJournalSource::X10a);
-            h.flags       = HISTORY_JOURNAL_FLAG_TARGET_SCOPED;
-            h.catalog_fp  = catalog;
-            h.crc         = 0;
-            h.commit      = HISTORY_JOURNAL_ERASED;
-            h.value_count = static_cast<uint16_t>(TREND_COUNT);
-            h.slot_bytes  = static_cast<uint16_t>(HISTORY_JOURNAL_SLOT_BYTES);
-            h.sequence    = 7;
-            h.bucket      = 5000;
-            h.dt_s        = HISTORY_DT_S;
-            h.rings[0]    = static_cast<uint16_t>(TREND_COUNT);
-            h.rings[1]    = static_cast<uint16_t>(HOMEHUB_HISTORY_COUNT);
-            h.rings[2]    = static_cast<uint16_t>(ENV3_HISTORY_COUNT);
-            h.reserved    = 0xffff;
-            history_journal_set_scope(h, scope);
-            if (with_identity) history_journal_set_circulation_identity(h, identity);
-            h.crc    = history_journal_crc(h, values, TREND_COUNT);
-            h.commit = HISTORY_JOURNAL_COMMITTED;
-            return h;
-        };
-        const HistoryJournalHeader legacy_record = record(false, 0);
-        const HistoryJournalHeader new_record    = record(true, id);
-
-        // What a record from before the field looks like, and what the field does not touch.
-        CHECK(history_journal_circulation_identity(legacy_record) == HISTORY_CIRCULATION_LEGACY);
-        CHECK(history_journal_circulation_identity(new_record) == id);
-        CHECK(history_journal_scope(new_record) == scope);
-        CHECK(history_journal_scope(legacy_record) == scope);
-        CHECK(history_journal_schema_fingerprint(new_record) == 0xffffffffu); // manifests only
-        for (size_t i = 0; i < 8; i++) CHECK(new_record.pad[i] == legacy_record.pad[i]);
-        {
-            // Everything outside pad[8..11] and the CRC it feeds is byte-identical.
-            HistoryJournalHeader a = legacy_record, b = new_record;
-            a.crc = b.crc = 0;
-            history_journal_set_circulation_identity(a, 0);
-            history_journal_set_circulation_identity(b, 0);
-            CHECK(std::memcmp(&a, &b, sizeof(a)) == 0);
-        }
-
-        // The PREVIOUS firmware's acceptance — the production predicates, unchanged by this work —
-        // reaches the same verdict on a record that carries the field as on one that does not, and
-        // the CRC it recomputes over the header as stored verifies.
-        for (const HistoryJournalHeader& h : {legacy_record, new_record}) {
-            CHECK(history_journal_trend_header_structural_matches(h));
-            CHECK(history_journal_header_matches_x10a_scoped(h, catalog, scope));
-            CHECK(history_journal_header_matches_scoped_layout(h, catalog,
-                                                               HistoryJournalSource::X10a));
-            CHECK(!history_journal_header_matches_x10a_scoped(h, catalog, scope ^ 1u));
-            CHECK(h.crc == history_journal_crc(h, values, TREND_COUNT));
-        }
-        // The CRC does cover the field: a flipped identity bit cannot pass for another witness.
-        {
-            HistoryJournalHeader tampered = new_record;
-            tampered.pad[9] ^= 0x01;
-            CHECK(tampered.crc != history_journal_crc(tampered, values, TREND_COUNT));
-            CHECK(new_record.crc != legacy_record.crc);
-        }
-        // A catalog manifest has no identity: bytes 8..11 stay erased next to its schema
-        // fingerprint.
-        {
-            HistoryJournalHeader manifest = legacy_record;
-            manifest.flags                = HISTORY_JOURNAL_FLAG_CATALOG_MANIFEST;
-            history_journal_set_schema_fingerprint(manifest, 0x0badf00du);
-            CHECK(history_journal_circulation_identity(manifest) == HISTORY_CIRCULATION_LEGACY);
-            CHECK(history_journal_schema_fingerprint(manifest) == 0x0badf00du);
-            CHECK(history_journal_scope(manifest) == scope);
-        }
     }
 
     // ── c) HIST-01/c: the catalog fingerprint follows the series ids ─────────────────────────────
@@ -26623,10 +24692,44 @@ static void test_history_identity() {
         for (size_t i = 0; i < ENV3_HISTORY_COUNT; i++)
             crc = history_fp_u32(crc, history_series_id(HistoryJournalSource::Env3, i));
         CHECK(history_catalog_fingerprint() == config_crc32_final(crc));
-        // Pinned: this is the generation the flash records of this build carry (was 0x15f5f2ebu
-        // on 32/17/3 before X10A pel and cop, 0x1047fbc2u on 34/17/3 before min_fold, and
-        // 0x97235e4fu on 34/17/3 with min_fold).
-        CHECK(history_catalog_fingerprint() == 0x95fd4696u);
+        CHECK(history_catalog_fingerprint() == 0xeb7762e5u);
+    }
+    {
+        // Upgrading from the 41/35/3 catalog (0x95fd4696, with retired circulation_state at slot
+        // 31) maps every surviving X10A series 1-to-1 through its manifest while dropping only
+        // slot 31 cleanly because TrendKind enum discriminators >= 7 stayed pinned.
+        constexpr size_t kPrev41   = 41;
+        constexpr size_t kCircSlot = 31;
+        const TrendDef   kRetiredCirc{"circulation_state",   static_cast<TrendKind>(6), 0, 0, "",
+                                    "DHW circulation pump"};
+        uint32_t         prev41_crc = CONFIG_CRC32_INIT;
+        prev41_crc                  = history_fp_u32(prev41_crc, HISTORY_DT_S);
+        prev41_crc                  = history_fp_u32(prev41_crc, HISTORY_SAMPLES);
+        prev41_crc                  = history_fp_u32(prev41_crc, kPrev41);
+        prev41_crc = history_fp_u32(prev41_crc, static_cast<uint32_t>(HOMEHUB_HISTORY_COUNT));
+        prev41_crc = history_fp_u32(prev41_crc, static_cast<uint32_t>(ENV3_HISTORY_COUNT));
+        uint32_t x10a_prev41[kPrev41] = {};
+        for (size_t i = 0; i < kPrev41; i++) {
+            const TrendDef& d = i < kCircSlot    ? TRENDS[i]
+                                : i == kCircSlot ? kRetiredCirc
+                                                 : TRENDS[i - 1];
+            x10a_prev41[i]    = history_x10a_series_id(d);
+            prev41_crc        = history_fp_u32(prev41_crc, x10a_prev41[i]);
+        }
+        for (size_t i = 0; i < HOMEHUB_HISTORY_COUNT; i++)
+            prev41_crc =
+                history_fp_u32(prev41_crc, history_series_id(HistoryJournalSource::Modbus, i));
+        for (size_t i = 0; i < ENV3_HISTORY_COUNT; i++)
+            prev41_crc =
+                history_fp_u32(prev41_crc, history_series_id(HistoryJournalSource::Env3, i));
+        CHECK(config_crc32_final(prev41_crc) == 0x95fd4696u);
+        for (size_t i = 0; i < TREND_COUNT; i++) {
+            const int expect = static_cast<int>(i < kCircSlot ? i : i + 1);
+            CHECK(history_series_index(x10a_prev41, kPrev41,
+                                       history_series_id(HistoryJournalSource::X10a, i)) == expect);
+        }
+        CHECK(history_series_index(x10a_prev41, kPrev41, x10a_prev41[kCircSlot]) ==
+              static_cast<int>(kCircSlot));
     }
     {
         // B5 / min_fold: the high-side trend and water_pressure (min_fold) changed what their
@@ -26687,9 +24790,15 @@ static void test_history_identity() {
         prev34_crc = history_fp_u32(prev34_crc, static_cast<uint32_t>(ENV3_HISTORY_COUNT));
         uint32_t x10a_prev34[kPrev34] = {};
         uint32_t mb_prev17[kPrevMb17] = {};
+        constexpr size_t kCircSlot            = 31;
+        const TrendDef   kRetiredCirc{"circulation_state",   static_cast<TrendKind>(6), 0, 0, "",
+                                    "DHW circulation pump"};
         for (size_t i = 0; i < kPrev34; i++) {
-            x10a_prev34[i] = history_series_id(HistoryJournalSource::X10a, i);
-            prev34_crc     = history_fp_u32(prev34_crc, x10a_prev34[i]);
+            const TrendDef& before = i < kCircSlot    ? TRENDS[i]
+                                     : i == kCircSlot ? kRetiredCirc
+                                                      : TRENDS[i - 1];
+            x10a_prev34[i]         = history_x10a_series_id(before);
+            prev34_crc             = history_fp_u32(prev34_crc, x10a_prev34[i]);
         }
         for (size_t i = 0; i < kPrevMb17; i++) {
             mb_prev17[i] = history_series_id(HistoryJournalSource::Modbus, i);
@@ -26700,10 +24809,13 @@ static void test_history_identity() {
                 history_fp_u32(prev34_crc, history_series_id(HistoryJournalSource::Env3, i));
         CHECK(config_crc32_final(prev34_crc) == 0x97235e4fu);
         CHECK(history_catalog_fingerprint() != 0x97235e4fu);
-        for (size_t i = 0; i < TREND_COUNT; i++)
+        for (size_t i = 0; i < TREND_COUNT; i++) {
+            const int expect = (i < kCircSlot)     ? static_cast<int>(i)
+                               : (i + 1 < kPrev34) ? static_cast<int>(i + 1)
+                                                   : -1;
             CHECK(history_series_index(x10a_prev34, kPrev34,
-                                       history_series_id(HistoryJournalSource::X10a, i)) ==
-                  (i < kPrev34 ? static_cast<int>(i) : -1));
+                                       history_series_id(HistoryJournalSource::X10a, i)) == expect);
+        }
         for (size_t i = 0; i < HOMEHUB_HISTORY_COUNT; i++)
             CHECK(history_series_index(mb_prev17, kPrevMb17,
                                        history_series_id(HistoryJournalSource::Modbus, i)) ==
@@ -26721,10 +24833,15 @@ static void test_history_identity() {
         prev34_crc                  = history_fp_u32(prev34_crc, kPrev34);
         prev34_crc                  = history_fp_u32(prev34_crc, kPrevMb17);
         prev34_crc = history_fp_u32(prev34_crc, static_cast<uint32_t>(ENV3_HISTORY_COUNT));
-        uint32_t x10a_prev34[kPrev34] = {};
-        uint32_t mb_prev17[kPrevMb17] = {};
+        uint32_t         x10a_prev34[kPrev34] = {};
+        uint32_t         mb_prev17[kPrevMb17] = {};
+        constexpr size_t kCircSlot            = 31;
+        const TrendDef   kRetiredCirc{"circulation_state",   static_cast<TrendKind>(6), 0, 0, "",
+                                    "DHW circulation pump"};
         for (size_t i = 0; i < kPrev34; i++) {
-            TrendDef before = TRENDS[i];
+            TrendDef before = i < kCircSlot    ? TRENDS[i]
+                              : i == kCircSlot ? kRetiredCirc
+                                               : TRENDS[i - 1];
             before.min_fold = false;
             x10a_prev34[i]  = history_x10a_series_id(before);
             prev34_crc      = history_fp_u32(prev34_crc, x10a_prev34[i]);
@@ -26738,10 +24855,14 @@ static void test_history_identity() {
                 history_fp_u32(prev34_crc, history_series_id(HistoryJournalSource::Env3, i));
         CHECK(config_crc32_final(prev34_crc) == 0x1047fbc2u);
         CHECK(history_catalog_fingerprint() != 0x1047fbc2u);
-        for (size_t i = 0; i < TREND_COUNT; i++)
+        for (size_t i = 0; i < TREND_COUNT; i++) {
+            const int expect =
+                (i + 1 < kPrev34 && !TRENDS[i].min_fold)
+                    ? static_cast<int>(i < kCircSlot ? i : i + 1)
+                    : (i < kCircSlot && !TRENDS[i].min_fold ? static_cast<int>(i) : -1);
             CHECK(history_series_index(x10a_prev34, kPrev34,
-                                       history_series_id(HistoryJournalSource::X10a, i)) ==
-                  (i < kPrev34 && !TRENDS[i].min_fold ? static_cast<int>(i) : -1));
+                                       history_series_id(HistoryJournalSource::X10a, i)) == expect);
+        }
         for (size_t i = 0; i < HOMEHUB_HISTORY_COUNT; i++)
             CHECK(history_series_index(mb_prev17, kPrevMb17,
                                        history_series_id(HistoryJournalSource::Modbus, i)) ==
@@ -26761,8 +24882,11 @@ static void test_history_identity() {
         prev32_crc = history_fp_u32(prev32_crc, static_cast<uint32_t>(ENV3_HISTORY_COUNT));
         uint32_t x10a_prev32[kPrev32] = {};
         uint32_t mb_prev17[kPrevMb17] = {};
+        constexpr size_t kCircSlot            = 31;
+        const TrendDef   kRetiredCirc{"circulation_state",   static_cast<TrendKind>(6), 0, 0, "",
+                                    "DHW circulation pump"};
         for (size_t i = 0; i < kPrev32; i++) {
-            TrendDef before = TRENDS[i];
+            TrendDef before = (i == kCircSlot) ? kRetiredCirc : TRENDS[i];
             before.min_fold = false;
             x10a_prev32[i]  = history_x10a_series_id(before);
             prev32_crc      = history_fp_u32(prev32_crc, x10a_prev32[i]);
@@ -26779,7 +24903,7 @@ static void test_history_identity() {
         for (size_t i = 0; i < TREND_COUNT; i++)
             CHECK(history_series_index(x10a_prev32, kPrev32,
                                        history_series_id(HistoryJournalSource::X10a, i)) ==
-                  (i < kPrev32 && !TRENDS[i].min_fold ? static_cast<int>(i) : -1));
+                  (i < kCircSlot && !TRENDS[i].min_fold ? static_cast<int>(i) : -1));
         for (size_t i = 0; i < HOMEHUB_HISTORY_COUNT; i++)
             CHECK(history_series_index(mb_prev17, kPrevMb17,
                                        history_series_id(HistoryJournalSource::Modbus, i)) ==
@@ -26787,7 +24911,7 @@ static void test_history_identity() {
 
         // The earlier hand-written 32/17/3 formula (0x22cedd55) stays readable through its
         // manifests too.
-        const auto previous_catalog_fp = [] {
+        const auto previous_catalog_fp = [&] {
             uint32_t crc = CONFIG_CRC32_INIT;
             crc          = history_fp_u32(crc, HISTORY_DT_S);
             crc          = history_fp_u32(crc, HISTORY_SAMPLES);
@@ -26795,7 +24919,7 @@ static void test_history_identity() {
             crc          = history_fp_u32(crc, kPrevMb17);
             crc          = history_fp_u32(crc, static_cast<uint32_t>(ENV3_HISTORY_COUNT));
             for (size_t i = 0; i < kPrev32; i++) {
-                const auto& d = TRENDS[i];
+                const auto& d = (i == kCircSlot) ? kRetiredCirc : TRENDS[i];
                 crc           = history_fp_str(crc, d.id);
                 crc           = history_fp_u32(crc, static_cast<uint32_t>(d.kind));
                 crc           = history_fp_u32(crc, d.reg);
@@ -26859,15 +24983,16 @@ static void test_history_identity() {
                                        history_series_id(HistoryJournalSource::Env3, i)) ==
                   static_cast<int>(i));
 
-        // X10A: 29 of today's 34 ids still match the frozen pre-manifest list (the newer pel/cop
-        // and circulation trends, circuit_pressure since B5, and water_pressure since min_fold each
-        // carry a distinct semantic id). The other columns remain restorable via manifest.
+        // X10A: 28 of today's 40 ids still match the frozen 31-entry pre-manifest list (the
+        // newer tank_preheat/mode/binary/pel/cop trends, circuit_pressure since B5, and
+        // water_pressure since min_fold each carry a distinct semantic id, and legacy
+        // circulation_state is retired). The other columns remain restorable via manifest.
         size_t mapped_x10a = 0;
         for (size_t i = 0; i < TREND_COUNT; i++)
             if (history_series_index(HISTORY_LEGACY_DISINFECTION_X10A_IDS, 31,
                                      history_series_id(HistoryJournalSource::X10a, i)) >= 0)
                 mapped_x10a++;
-        CHECK(mapped_x10a == 29);
+        CHECK(mapped_x10a == 28);
 
         // HomeHub: the previous build's ids — reproduced with its formula, which is also the one
         // that built the frozen pre-manifest list — match none of today's. Accepted, one-time.
@@ -27121,9 +25246,7 @@ static void test_history_identity() {
     // ── f) The acceptance predicates reject each damaged field ───────────────────────────────────
     // A record is accepted for what it says, field by field: damaging any one input of its
     // acceptance rejects it. The spare bytes are inputs only where a rule says so — the scope
-    // (pad[0..3]) of a data record, the schema fingerprint (pad[4..7]) of a manifest — and the
-    // circulation identity (pad[8..11]) is none, which is what keeps a record that carries it
-    // acceptable to the previous firmware.
+    // (pad[0..3]) of a data record, the schema fingerprint (pad[4..7]) of a manifest.
     {
         using H                        = HistoryJournalHeader;
         constexpr uint32_t kFp         = 0x00c0ffeeu;
@@ -27171,14 +25294,6 @@ static void test_history_identity() {
             each([](H& h) { h.rings[2] = HISTORY_MANIFEST_MAX_IDS + 1; });
         };
         constexpr size_t kDamage = 19;
-        // The identity bytes are not an input of any of them.
-        const auto identity_is_inert = [](const H& valid, auto accepts) {
-            for (const uint32_t identity : {0u, 1u, 0x12345678u, 0xfffffffeu}) {
-                H h = valid;
-                history_journal_set_circulation_identity(h, identity);
-                CHECK(accepts(h));
-            }
-        };
 
         // Dense record of a source without scope (ENV III), the generic acceptance.
         {
@@ -27216,7 +25331,6 @@ static void test_history_identity() {
             H empty           = dense; // a record and a catalog that agree on holding nothing
             empty.value_count = 0;
             CHECK(!history_journal_header_matches(empty, kFp, 0, HISTORY_DT_S));
-            identity_is_inert(dense, accepts);
         }
 
         // Scoped data record (X10A): the structural acceptance, independent of any catalog.
@@ -27256,7 +25370,6 @@ static void test_history_identity() {
             checkup.flags    = 0;
             checkup.reserved = checkup.value_count;
             CHECK(!accepts(checkup));
-            identity_is_inert(data, accepts);
             // The same record, read as a given catalog's layout, is stricter in exactly the
             // catalog and ring counts it names.
             const auto layout = [&](const H& h, uint16_t x, uint16_t m, uint16_t e) {
@@ -27308,7 +25421,6 @@ static void test_history_identity() {
             checkup.source   = static_cast<uint8_t>(HistoryJournalSource::Checkup);
             checkup.reserved = checkup.value_count;
             CHECK(!accepts(checkup));
-            identity_is_inert(manifest, accepts);
         }
     }
 }
@@ -30951,78 +29063,6 @@ static void test_history_adoption_booking() {
         CHECK(HISTORY_ADOPT_FLOOR_REACH_BUCKETS >= 2);
         CHECK(old_drained.dups > 0 && new_drained.floored == old_drained.dups);
     }
-
-    // ── c) the DHW handoff survives a refusal that only says "not aged" ─────────────────────────
-    // Legacy regression: a 30-minute charge ends ten minutes before an intentional restart.
-    // The former counter guard returned not_committed after RAM adoption without a completed hour;
-    // discarding the ongoing settle filter then started a candidate too early. Keep these predicate
-    // and state-filter controls. Current startup retires completed RAM hours and retains only a
-    // scoped one-shot filter, applied after current-source confirmation without pending counters.
-    {
-        const CheckupRestore all[] = {CheckupRestore::Accept,
-                                      CheckupRestore::NoRecord,
-                                      CheckupRestore::PowerCycle,
-                                      CheckupRestore::WrongVersion,
-                                      CheckupRestore::WrongLayout,
-                                      CheckupRestore::BadCrc,
-                                      CheckupRestore::ModelChanged,
-                                      CheckupRestore::SafeMode,
-                                      CheckupRestore::DiagnosticsDisabled,
-                                      CheckupRestore::DiagnosticsChanged,
-                                      CheckupRestore::NotCommitted,
-                                      CheckupRestore::Flash};
-        for (CheckupRestore r : all)
-            CHECK(checkup_restore_keeps_dhw_handoff(rt(r)) ==
-                  (r == CheckupRestore::Accept || r == CheckupRestore::NotCommitted));
-
-        auto quiet = [](int r5t) {
-            CheckupSample s;
-            s.valve_known = s.bsh_known = s.pump_known = true;
-            s.valve_dhw = s.bsh_on = s.pump_on = false;
-            s.r5t_ok                           = true;
-            s.r5t_tenths                       = r5t;
-            return s;
-        };
-        auto charging = [&quiet]() {
-            CheckupSample s = quiet(500);
-            s.valve_dhw     = true;
-            return s;
-        };
-        DhwLossState  st;
-        DhwLossBucket b;
-        int64_t       t = 0;
-        for (int i = 0; i < 1800; ++i, t += 1000000) dhw_loss_step(st, b, charging(), t);
-        for (int i = 0; i < 600; ++i, t += 1000000) dhw_loss_step(st, b, quiet(520), t);
-        const DhwLossCarry carry = dhw_loss_checkpoint(st, t);
-        CHECK(carry.settle_remaining_s > 2000 && carry.settle_remaining_s <= DHW_LOSS_SETTLE_S);
-
-        // The first moment, after the restart, a candidate segment begins.
-        auto first_candidate_s = [&](bool keep) {
-            DhwLossState  n;
-            DhwLossBucket nb;
-            const int64_t adopt = 6 * 1000000LL; // this boot's uptime at the adoption
-            if (keep) dhw_loss_adopt(n, carry, adopt);
-            int64_t u = adopt;
-            for (int i = 0; i < 4800; ++i, u += 1000000) {
-                dhw_loss_step(n, nb, quiet(520 - i / 120), u);
-                if (n.segment_start_us >= 0) return u / 1000000;
-            }
-            return static_cast<int64_t>(-1);
-        };
-        const CheckupRestore refusal   = CheckupRestore::NotCommitted;
-        const int64_t        old_start = first_candidate_s(rt(refusal) == CheckupRestore::Accept);
-        const int64_t new_start = first_candidate_s(checkup_restore_keeps_dhw_handoff(rt(refusal)));
-        // OLD (the handoff discarded, a fresh filter): a candidate hour used to start within
-        // seconds, inside the 45 minutes the charge is owed. The fresh-state hold (DIAG-02/a) now
-        // waits one full settle first, because a fresh filter cannot see a charge that ended just
-        // before it.
-        CHECK(old_start >= static_cast<int64_t>(DHW_LOSS_SETTLE_S));
-        // NEW: nothing starts before the carried settle is spent.
-        CHECK(new_start >= static_cast<int64_t>(carry.settle_remaining_s));
-        // A refusal that says the record cannot be believed keeps the old (discarding) behaviour.
-        CHECK(first_candidate_s(checkup_restore_keeps_dhw_handoff(rt(CheckupRestore::BadCrc))) ==
-              old_start);
-    }
 }
 
 // Fresh-instance reconstruction oracle: durable absolute endpoints, not boot counts, own age.
@@ -31321,31 +29361,6 @@ static void test_checkup_scoped_flash_age() {
     unrelated             = old;
     unrelated.value_count = HISTORY_JOURNAL_PAYLOAD_BYTES / sizeof(HistorySample) + 1;
     CHECK(!history_journal_checkup_header_structural_matches(unrelated, CHECKUP_DT_S));
-
-    DhwLossHandoffPayload handoff{};
-    handoff.source_fp                    = link_a;
-    handoff.candidate.settle_remaining_s = DHW_LOSS_SETTLE_S;
-    handoff.pending.windows              = 3;
-    const uint32_t sealed                = checkup_dhw_handoff_crc(model, handoff);
-    CHECK(checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                    checkup_dhw_handoff_layout_fingerprint(), model, model, sealed,
-                                    handoff));
-    CHECK(!checkup_dhw_handoff_valid(0, CHECKUP_DHW_HANDOFF_VERSION,
-                                     checkup_dhw_handoff_layout_fingerprint(), model, model, sealed,
-                                     handoff));
-    CHECK(!checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION - 1,
-                                     checkup_dhw_handoff_layout_fingerprint(), model, model, sealed,
-                                     handoff));
-    CHECK(!checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                     checkup_dhw_handoff_layout_fingerprint() ^ 1u, model, model,
-                                     sealed, handoff));
-    CHECK(!checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                     checkup_dhw_handoff_layout_fingerprint(), model, model_b,
-                                     sealed, handoff));
-    handoff.source_fp = link_b;
-    CHECK(!checkup_dhw_handoff_valid(CHECKUP_DHW_HANDOFF_MAGIC, CHECKUP_DHW_HANDOFF_VERSION,
-                                     checkup_dhw_handoff_layout_fingerprint(), model, model, sealed,
-                                     handoff));
 }
 
 namespace stop_context_host_tests {
@@ -37558,13 +35573,14 @@ static void test_working_figure_stage_ab() {
     // 1. Storage & layout invariants
     static_assert(sizeof(EnergyBucket) == 64 && alignof(EnergyBucket) == 4);
     static_assert(std::has_unique_object_representations_v<EnergyBucket>);
-    static_assert(sizeof(CheckupJournalPayload) == 192);
-    static_assert(CHECKUP_JOURNAL_WORDS == 96);
+    static_assert(sizeof(CheckupJournalPayload) == 168);
+    static_assert(CHECKUP_JOURNAL_WORDS == 84);
     CHECK(WORKING_FIGURE_METHOD_VERSION == 2);
     CHECK(CHECKUP_PERSIST_VERSION == 6);
-    CHECK(CHECKUP_JOURNAL_LAYOUT_VERSION == 7);
+    CHECK(CHECKUP_JOURNAL_LAYOUT_VERSION == 8);
 
-    // v5 / layout-v6 CheckupJournalRecord must be rejected by current journal fingerprint
+    // Layout v7 (192-byte payload / 96 words, before retiring DhwLossBucket) and mismatching
+    // catalog fingerprints must be rejected under Layout v8.
     {
         CheckupJournalPayload jp{};
         jp.pel_source_fp = 0x12345678u;
@@ -37588,6 +35604,24 @@ static void test_working_figure_stage_ab() {
         CHECK(history_journal_header_matches(hdr, checkup_journal_fingerprint(),
                                              CHECKUP_JOURNAL_WORDS, CHECKUP_DT_S));
         CHECK(!history_journal_header_matches(hdr, checkup_journal_fingerprint() ^ 1u,
+                                              CHECKUP_JOURNAL_WORDS, CHECKUP_DT_S));
+        CHECK(
+            !history_journal_header_matches(hdr, checkup_journal_fingerprint(), 96, CHECKUP_DT_S));
+        uint32_t v7_crc = CONFIG_CRC32_INIT;
+        v7_crc          = checkup_fp_u32(v7_crc, checkup_layout_fingerprint());
+        v7_crc          = checkup_fp_u32(v7_crc, 7u);
+        v7_crc          = checkup_fp_u32(v7_crc, WORKING_FIGURE_METHOD_VERSION);
+        v7_crc          = checkup_fp_u32(v7_crc, static_cast<uint32_t>(sizeof(EnergyBucket)));
+        v7_crc          = checkup_fp_u32(v7_crc, 192u);
+        const uint32_t       v7_fp  = config_crc32_final(v7_crc);
+        HistoryJournalHeader v7_hdr = hdr;
+        v7_hdr.catalog_fp           = v7_fp;
+        v7_hdr.value_count          = 96;
+        uint8_t v7_words[192]       = {};
+        v7_hdr.commit               = HISTORY_JOURNAL_ERASED;
+        v7_hdr.crc                  = history_journal_crc_bytes(v7_hdr, v7_words, sizeof(v7_words));
+        v7_hdr.commit               = HISTORY_JOURNAL_COMMITTED;
+        CHECK(!history_journal_header_matches(v7_hdr, checkup_journal_fingerprint(),
                                               CHECKUP_JOURNAL_WORDS, CHECKUP_DT_S));
         CHECK(
             !history_journal_header_matches(hdr, checkup_journal_fingerprint(), 80, CHECKUP_DT_S));
@@ -38609,90 +36643,6 @@ static void test_working_figure_ct_unwired_and_pel_kind() {
     }
 }
 
-static void test_dhw_loss_v1_migration_and_future_expired() {
-    using namespace daik::logic;
-    CHECK(dhw_loss_trace_schema_v1(false, false) == 0x31545844u);
-    CHECK(dhw_loss_trace_schema_v1(false, true) == 0x31525844u);
-    CHECK(dhw_loss_trace_schema_v1(true, false) == 0x31544d44u);
-    CHECK(dhw_loss_trace_schema_v1(true, true) == 0x31524d44u);
-
-    auto make_hdr = [](uint32_t schema) {
-        HistoryJournalHeader h{};
-        h.magic       = HISTORY_JOURNAL_MAGIC;
-        h.version     = HISTORY_JOURNAL_VERSION;
-        h.source      = static_cast<uint8_t>(HistoryJournalSource::Checkup);
-        h.catalog_fp  = schema;
-        h.value_count = sizeof(DhwLossTracePage) / sizeof(HistorySample);
-        h.slot_bytes  = HISTORY_JOURNAL_SLOT_BYTES;
-        h.dt_s        = 3600;
-        h.commit      = HISTORY_JOURNAL_COMMITTED;
-        h.sequence    = 1;
-        h.rings[0] = h.rings[1] = h.rings[2] = 1;
-        return h;
-    };
-
-    for (bool is_modbus : {false, true}) {
-        for (bool barrier : {false, true}) {
-            const auto v1 = make_hdr(dhw_loss_trace_schema_v1(is_modbus, barrier));
-            const auto v2 = make_hdr(dhw_loss_trace_schema(is_modbus, barrier));
-            CHECK(dhw_loss_trace_header_matches_v1(v1, is_modbus));
-            CHECK(!dhw_loss_trace_header_matches(v1, is_modbus));
-            CHECK(dhw_loss_trace_header_matches_any(v1, is_modbus));
-            CHECK(!dhw_loss_trace_header_matches_any(v1, !is_modbus));
-
-            CHECK(dhw_loss_trace_header_matches(v2, is_modbus));
-            CHECK(!dhw_loss_trace_header_matches_v1(v2, is_modbus));
-            CHECK(dhw_loss_trace_header_matches_any(v2, is_modbus));
-            CHECK(!dhw_loss_trace_header_matches_any(v2, !is_modbus));
-        }
-    }
-
-    constexpr uint32_t saved = 1795000000u;
-    constexpr uint32_t frame = DHW_LOSS_TRACE_RESTORE_OFFSET_S;
-    DhwLossTracePage   v1_page{};
-    CHECK(dhw_loss_trace_page_valid_v1(v1_page, true));
-    v1_page.model_fp               = 10;
-    v1_page.source_fp              = 20;
-    v1_page.dhw_source_fp          = 30;
-    v1_page.diagnostics_generation = 40;
-    v1_page.unix_s                 = saved;
-    v1_page.count                  = 1;
-    CHECK(dhw_loss_trace_pack(v1_page.records[0],
-                              {frame - 3600, frame, 25, 3590, true, false, DhwCircState::Unknown},
-                              frame));
-    CHECK((v1_page.records[0][5] & 0xc0u) == 0);
-    CHECK(dhw_loss_trace_page_valid_v1(v1_page, false));
-    CHECK(dhw_loss_trace_page_valid(v1_page, false));
-
-    DhwLossTrace    trace;
-    DhwLossTimeline timeline;
-    CHECK(dhw_loss_trace_restore(trace, v1_page, 10, saved + 30));
-    CHECK(trace.snapshot(timeline, 10'000'000LL, CHECKUP_MAX_GAP_S) && timeline.count == 1 &&
-          timeline.windows[0].circ == DhwCircState::Unknown &&
-          timeline.windows[0].rate_tenths == 25);
-
-    // Non-zero bits 46..47 fail _v1 while valid v2 passes dhw_loss_trace_page_valid.
-    for (DhwCircState circ : {DhwCircState::On, DhwCircState::Off, DhwCircState::OffSettled}) {
-        DhwLossTracePage v2_page = v1_page;
-        CHECK(dhw_loss_trace_pack(v2_page.records[0],
-                                  {frame - 3600, frame, 25, 3590, true, false, circ}, frame));
-        CHECK((v2_page.records[0][5] & 0xc0u) != 0);
-        CHECK(!dhw_loss_trace_page_valid_v1(v2_page, false));
-        CHECK(dhw_loss_trace_page_valid(v2_page, false));
-    }
-
-    // dhw_loss_trace_page_future_or_expired boundaries
-    CHECK(dhw_loss_trace_page_future_or_expired(v1_page, 11, 10)); // unix_s < now_s
-    CHECK(dhw_loss_trace_page_future_or_expired(v1_page, 10,
-                                                saved + 9)); // page.unix_s > unix_s - now_s
-    CHECK(!dhw_loss_trace_page_future_or_expired(v1_page, 10, saved + 10)); // exact boot boundary
-    CHECK(!dhw_loss_trace_page_future_or_expired(v1_page, 10, saved + DHW_LOSS_TRACE_WINDOW_S - 1));
-    CHECK(dhw_loss_trace_page_future_or_expired(v1_page, 10, saved + DHW_LOSS_TRACE_WINDOW_S));
-    auto bad_v1        = v1_page;
-    bad_v1.reserved[0] = 1;
-    CHECK(!dhw_loss_trace_page_valid_v1(bad_v1, false));
-}
-
 static void test_modbus_heating_persistence() {
     using namespace daik::logic;
     constexpr int64_t  kSec      = 1'000'000LL;
@@ -39233,6 +37183,112 @@ void test_modbus_comp_starts() {
     }
 }
 
+static void test_checkup_and_history_edge_guards() {
+    CHECK(checkup_add_u8(250, 10) == 255);
+    CHECK(checkup_add_u8(1, 2) == 3);
+    CHECK(checkup_add_u16(65530, 10) == 65535);
+    CHECK(checkup_add_u16(1, 2) == 3);
+    CHECK(checkup_add_u32(UINT32_MAX - 2u, 10u) == UINT32_MAX);
+    CHECK(checkup_add_u32(1u, 2u) == 3u);
+
+    {
+        CheckupState  st{};
+        CheckupBucket b{};
+        CHECK(!checkup_close_run(st, b));
+        st.run_open       = true;
+        st.run_class_pure = false;
+        st.run_cause      = CheckupCensorCause::None;
+        st.run_started_us = 1000000LL;
+        st.last_us        = 3500000LL;
+        CHECK(!checkup_close_run(st, b));
+        CHECK(b.censored_unreadable_runs == 1);
+        CHECK(b.censored_runtime_s == 3);
+    }
+    {
+        CheckupRing ring{};
+        ring.count                  = 2;
+        ring.head                   = 0;
+        ring.buf[0].min_bar         = 12;
+        ring.buf[0].min_bar_unix_s  = 0;
+        ring.buf[1].min_bar         = 12;
+        ring.buf[1].min_bar_unix_s  = 200;
+        ring.pending.min_bar        = 12;
+        ring.pending.min_bar_unix_s = 150;
+        const CheckupWindow agg     = checkup_aggregate(ring);
+        CHECK(agg.min_bar == 12);
+        CHECK(agg.min_bar_unix_s == 150);
+        CHECK(ring.retained_bucket(0, 3) == nullptr);
+        CHECK(ring.retained_bucket(0, CHECKUP_COMPLETED_BUCKETS + 2) == nullptr);
+        ring.observe(-1LL);
+        ring.observe(1000LL);
+        ring.observe(500LL);
+    }
+    {
+        CheckupState  st{};
+        CheckupBucket b{};
+        CheckupSample s{};
+        s.buh_known           = true;
+        s.buh_on              = true;
+        s.bsh_known           = true;
+        s.bsh_on              = true;
+        s.defrost_known       = true;
+        s.defrost_on          = false;
+        s.rps_known           = true;
+        s.rps_running         = false;
+        s.pump_known          = true;
+        s.pump_on             = true;
+        s.flow_ok             = true;
+        s.flow_tenths         = 150;
+        s.retry_expected_mask = 1u;
+        for (int t = 0; t <= 80; t += 10) {
+            if (t == 80) {
+                s.buh_on      = false;
+                s.bsh_on      = false;
+                s.flow_tenths = 120;
+            }
+            checkup_step(st, b, s, static_cast<int64_t>(t) * 1000000LL);
+        }
+        CHECK(b.buh_s == 70);
+        CHECK(b.bsh_s == 70);
+        CHECK(b.min_flow == 120);
+    }
+
+    const char* volatile null_str = nullptr;
+    CHECK(!checkup_text_equal(null_str, "a"));
+    CHECK(!checkup_text_equal("a", null_str));
+    CHECK(!trend_cstr_eq(null_str, "a"));
+    CHECK(!trend_cstr_eq("a", null_str));
+    {
+        const uint8_t regs[1]  = {0xffu};
+        const uint8_t offs[1]  = {0u};
+        const char*   units[1] = {""};
+        CHECK(trend_select(TRENDS[0], regs, offs, units, nullptr, 1) == -1);
+    }
+    {
+        HistoryDerivedCoverage cov{};
+        cov.ct_expected = 1;
+        CHECK(history_electrical_power(cov, 1, -1, false, 0, false, false).source ==
+              PelSource::None);
+    }
+
+    const uint32_t valid_ids[1] = {12345u};
+    const uint32_t zero_id[1]   = {0u};
+    uint32_t       scratch_ids[64]{};
+    CHECK(history_series_list_fingerprint(HistoryJournalSource::X10a, nullptr, 1) == 0u);
+    CHECK(history_series_list_fingerprint(HistoryJournalSource::X10a, valid_ids, 0) == 0u);
+    CHECK(history_series_list_fingerprint(HistoryJournalSource::X10a, valid_ids,
+                                          HISTORY_MANIFEST_MAX_IDS + 1) == 0u);
+    CHECK(!history_series_ids_valid(nullptr, 1));
+    CHECK(!history_series_ids_valid(valid_ids, 0));
+    CHECK(!history_series_ids_valid(valid_ids, HISTORY_MANIFEST_MAX_IDS + 1));
+    CHECK(!history_series_ids_valid(zero_id, 1));
+    CHECK(history_series_index(zero_id, 1, 1u) == -1);
+    CHECK(history_series_index(valid_ids, 1, 0u) == -1);
+    CHECK(history_current_series_ids(static_cast<HistoryJournalSource>(99), scratch_ids, 64) == 0u);
+    CHECK(history_current_series_ids(HistoryJournalSource::X10a, nullptr, 64) == 0u);
+    CHECK(history_current_series_ids(HistoryJournalSource::X10a, scratch_ids, 1) == 0u);
+}
+
 int main() {
     test_heater_context_cohort();
     test_heater_independent_hour();
@@ -39270,7 +37326,6 @@ int main() {
     test_env3();
     test_mqtt_source();
     test_checkup_outdoor_evidence();
-    test_circulation_source();
     test_gas_comparison();
     test_working_figure();
     test_mcp();
@@ -39298,10 +37353,7 @@ int main() {
     test_history_measurement_units();
     test_history();
     test_defrost_start_context();
-    test_checkup(false);
-    test_checkup(true);
-    test_dhw_loss_trace();
-    test_dhw_loss_restore();
+    test_checkup();
     test_checkup_population();
     test_checkup_evidence_overhaul();
     test_no_publish();
@@ -39403,10 +37455,10 @@ int main() {
     test_limit_deficit_hourly_and_payload();
     test_working_figure_stage_ab();
     test_working_figure_ct_unwired_and_pel_kind();
-    test_dhw_loss_v1_migration_and_future_expired();
     test_modbus_heating_persistence();
     test_defrost_start_persistence();
     test_modbus_comp_starts();
+    test_checkup_and_history_edge_guards();
     if (g_failures == 0) {
         std::printf("all logic tests passed\n");
         return 0;

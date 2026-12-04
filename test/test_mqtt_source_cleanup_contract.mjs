@@ -233,13 +233,12 @@ assert.match(periodic, /work < 8/,
 const taskStart = mqtt.indexOf("static void mqtt_task(void*)");
 const taskEnd = mqtt.indexOf("static bool build_client(", taskStart);
 const task = mqtt.slice(taskStart, taskEnd);
-const refs = task.indexOf("service_circulation_frames(cycle_config)");
 const requestedCleanup = task.indexOf("service_requested_topic_cleanup(cycle_config)");
 const periodicRetirement = task.indexOf('publish_stage = "retire"', requestedCleanup);
 const ordinaryGate = task.indexOf("if (gate.publish_cycle)", requestedCleanup);
-assert.ok(refs >= 0 && requestedCleanup > refs && periodicRetirement > requestedCleanup &&
+assert.ok(requestedCleanup >= 0 && periodicRetirement > requestedCleanup &&
   ordinaryGate > periodicRetirement,
-"source tombstones and periodic retirement must run with inbound MQTT, outside X10A authority");
+"source tombstones and periodic retirement must run outside X10A authority");
 const retirementBody = task.slice(periodicRetirement, ordinaryGate);
 assert.match(retirementBody,
   /if \(ha_retire_elapsed_s >= HA_RETIRE_INTERVAL_S\)[\s\S]*?if \(!s_periodic_discovery_pending\) request_periodic_discovery_retirement\(\);\s*ha_retire_elapsed_s = 0/,

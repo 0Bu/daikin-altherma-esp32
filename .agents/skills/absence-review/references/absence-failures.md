@@ -13,11 +13,7 @@ drove every modal:
   exactly the board someone was debugging, the two heap curves that answer "is the heap drifting"
   were absent from `/status.history.rows` entirely. An unrelated feature disappeared because a
   *different* subsystem was unreachable.
-* The circulation row answered a **cleared broker** with "waiting for a message" instead of naming
-  the missing broker.
-* An **unconfigured** circulation witness was still offered a 24-hour chart, so its tongue read "no
-  readings yet" under a row reading "not configured".
-* `?redact=1` **invented identifiers**: a device with no witness, HomeHub or syslog collector produced
+* `?redact=1` **invented identifiers**: a device with no HomeHub or syslog collector produced
   a report indistinguishable from one that hid configured services.
 
 None of these is visible in a value, a converter, a payload schema or a pixel. They are visible in

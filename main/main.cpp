@@ -154,13 +154,6 @@ static void boot_sequence() {
     // — rather than racing two lazy creators on first boot.
     daik::history_start();
     daik::checkup_start(cfg.diagnostics_enabled, cfg.diagnostics_generation);
-    // The circulation-power ring is diagnosis evidence, not general X10A history. Clear any
-    // pre-opt-in ring on fresh configs; when paused within a non-zero generation, keep the ring
-    // intact while hiding its trend label until re-enabled.
-    if (cfg.diagnostics_generation == 0)
-        daik::history_circulation_reset();
-    else if (!cfg.diagnostics_enabled)
-        daik::history_set_diagnostics(false);
     // same rule: judge .noinit before a producer task exists
     daik::dwell_start(); // and the per-row state ages, judged on the same terms
     daik::http_start();  // esp_http_server on :80 (web UI + config + OTA + MCP)

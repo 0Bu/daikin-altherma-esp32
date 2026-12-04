@@ -159,7 +159,7 @@ phases = ["prepare_read", "prepare_erase", "body", "commit", "readback",
 cases = ["commit_rejected", "core_ahead", "nor_contract", "restore_before_pending_bucket",
          "poll_during_shutdown_claim", "cycling_reset_before_last_page",
          "cycling_reset_before_trend_restore", "cycling_reset_after_trace_restore",
-         "cycling_reset_before_time_sync", "dhw_shutdown_checkpoint_after_barrier",
+         "cycling_reset_before_time_sync",
          "flash_scratch_mutual_exclusion",
          "read_admission", "sequence_rejections",
          "core_sequence_prepare", "core_sequence_readback", "core_sequence_commit_error",
@@ -182,9 +182,6 @@ for case in cases:
         raise RuntimeError("Unexpected semantic outcome: " + case)
 transport_evidence = []
 pending_cases = ["checkup_pending_healthy", "checkup_pending_forget"]
-dhw_recovery_cases = ["verify_dhw_damaged_barrier_journal", "verify_dhw_recovered_after_damage"]
-dhw_cases = ["seed_dhw_journal", "verify_dhw_incompatible_journal",
-             "restore_dhw_journal", "verify_dhw_barrier_journal", *dhw_recovery_cases]
 if not args.expect_red or args.expect_red_case == "late-correction":
     transport = OUT / "late-correction.synthetic-nor.bin"
     paired_cases = ["seed_late_correction", "restore_late_correction"]
@@ -236,7 +233,7 @@ if not args.expect_red:
         transport_evidence.append({"path": str(run_transport), "sha256": digest(run_transport),
                                    "bytes": run_transport.stat().st_size,
                                    "only_cross_process_state": "synthetic NOR partition bytes"})
-    for phase in ["normal", "dhw-fence", "cycling-fence", "shutdown-run-torn"]:
+    for phase in ["normal", "cycling-fence", "shutdown-run-torn"]:
         combined_transport = OUT / f"combined-diagnostics-{phase}.synthetic-nor.bin"
         for case in ["seed_combined_diagnostic_journal", "restore_combined_diagnostic_journal"]:
             label = f"{case}_{phase}"
@@ -278,60 +275,6 @@ if not args.expect_red:
     transport_evidence.append({"path": str(fault_transport), "sha256": digest(fault_transport),
                                "bytes": fault_transport.stat().st_size,
                                "only_cross_process_state": "synthetic NOR partition bytes"})
-    dhw_transport = OUT / "dhw-trace.synthetic-nor.bin"
-    dhw_before_barrier = OUT / "dhw-before-barrier.synthetic-nor.bin"
-    dhw_recovered = OUT / "dhw-recovery-after-damage.synthetic-nor.bin"
-    for case in dhw_cases:
-        if case == "verify_dhw_damaged_barrier_journal":
-            dhw_recovered.write_bytes(dhw_transport.read_bytes())
-        image = dhw_recovered if case in dhw_recovery_cases else dhw_transport
-        result = execute(baseline, case, case, [image])
-        expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
-        results.append({"case": case, "exit_code": result.returncode,
-                        "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
-        print(result.stdout, end="", flush=True)
-        if not expected:
-            (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
-            raise RuntimeError("Unexpected tank-cooling journal outcome: " + case)
-        if case == "seed_dhw_journal":
-            dhw_before_barrier.write_bytes(dhw_transport.read_bytes())
-    transport_evidence.append({"path": str(dhw_transport), "sha256": digest(dhw_transport),
-                               "bytes": dhw_transport.stat().st_size,
-                               "only_cross_process_state": "synthetic NOR partition bytes"})
-    transport_evidence.append({"path": str(dhw_before_barrier), "sha256": digest(dhw_before_barrier),
-                               "bytes": dhw_before_barrier.stat().st_size,
-                               "only_cross_process_state": "synthetic NOR partition bytes"})
-    transport_evidence.append({"path": str(dhw_recovered), "sha256": digest(dhw_recovered),
-                               "bytes": dhw_recovered.stat().st_size,
-                               "only_cross_process_state": "synthetic NOR partition bytes"})
-    dhw_future_transport = OUT / "dhw-future-fallback.synthetic-nor.bin"
-    for case in ["seed_dhw_future_fallback", "restore_dhw_future_fallback"]:
-        result = execute(baseline, case, case, [dhw_future_transport])
-        expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
-        results.append({"case": case, "exit_code": result.returncode,
-                        "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
-        print(result.stdout, end="", flush=True)
-        if not expected:
-            (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
-            raise RuntimeError("Unexpected tank-cooling future fallback outcome: " + case)
-    transport_evidence.append({"path": str(dhw_future_transport), "sha256": digest(dhw_future_transport),
-                               "bytes": dhw_future_transport.stat().st_size,
-                               "only_cross_process_state": "synthetic NOR partition bytes"})
-    for phase in ["upgrade", "dxr1-barrier"]:
-        v1_transport = OUT / f"dhw-v1-{phase}.synthetic-nor.bin"
-        for case in ["seed_dhw_v1_upgrade", "restore_dhw_v1_upgrade"]:
-            label = f"{case}_{phase}"
-            result = execute(baseline, case, label, [v1_transport, phase])
-            expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
-            results.append({"case": label, "exit_code": result.returncode,
-                            "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
-            print(result.stdout, end="", flush=True)
-            if not expected:
-                (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
-                raise RuntimeError("Unexpected tank-cooling v1 migration outcome: " + label)
-        transport_evidence.append({"path": str(v1_transport), "sha256": digest(v1_transport),
-                                   "bytes": v1_transport.stat().st_size,
-                                   "only_cross_process_state": "synthetic NOR partition bytes"})
     fault_future_transport = OUT / "fault-future-fallback.synthetic-nor.bin"
     for case in ["seed_fault_future_fallback", "restore_fault_future_fallback"]:
         result = execute(baseline, case, case, [fault_future_transport])
@@ -379,13 +322,11 @@ for case in ["unknown_case", "data_unknown", "barrier_unknown",
              "seed_modbus_checkup_journal", "restore_modbus_checkup_journal",
              "verify_modbus_barrier_journal",
              "seed_fault_journal", "restore_fault_journal", "verify_fault_barrier_journal",
-             "seed_dhw_future_fallback", "restore_dhw_future_fallback",
              "seed_fault_future_fallback", "restore_fault_future_fallback",
              "seed_modbus_heating_journal", "restore_modbus_heating_journal",
              "verify_modbus_heating_barrier_journal",
              "seed_defrost_start_journal", "restore_defrost_start_journal",
-             "verify_defrost_start_barrier_journal",
-             *dhw_cases]:
+             "verify_defrost_start_barrier_journal"]:
     result = execute(baseline, case, case)
     ok = oracle_failed(result, case, "unknown_case")
     unknowns.append({"case": case, "pass": ok})
@@ -436,9 +377,6 @@ if not args.expect_red:
         ("reject_reset_before_time_sync", "if (!s_flash_restore_done || !time_synced()) {",
          "if (!time_synced()) return 0;\n    if (!s_flash_restore_done) {",
          ["cycling_reset_before_time_sync"], "shutdown_commits_undated_reset_without_observations"),
-        ("skip_dhw_checkpoint_after_shutdown_barrier", "const size_t leaf_budget = max_records ? 2 : 1;",
-         "const size_t leaf_budget = 1;", ["dhw_shutdown_checkpoint_after_barrier"],
-         "tank_cooling_shutdown_commits_replacement_after_barrier"),
         ("bypass_shared_scratch_guard_in_fault",
          "    const FlashTraceScratchOwner want_owner = fault_trace_owner_for(is_modbus);\n"
          "    if (cs.pending && !cs.reset_token && reset_pending) {\n"
@@ -453,21 +391,6 @@ if not args.expect_red:
          "    }\n"
          "    if (false) return false;",
          ["flash_scratch_mutual_exclusion"], "shared_flash_scratch_guards_in_flight_cycling"),
-        ("trust_corrupt_dhw_barrier_sequence",
-         "            const uint32_t seed =\n"
-         "                ds.damaged_barriers_fp ? ds.damaged_barriers_fp : CONFIG_CRC32_INIT;",
-         "            ds.fence = h.sequence;\n            const uint32_t seed =\n"
-         "                ds.damaged_barriers_fp ? ds.damaged_barriers_fp : CONFIG_CRC32_INIT;",
-         ["verify_dhw_damaged_barrier_journal"],
-         "tank_cooling_data_commits_without_trusting_corrupt_barrier_sequence"),
-        ("require_erasure_after_dhw_barrier_damage",
-         "(ds.damaged_barriers_fp && page.damaged_barriers_fp != ds.damaged_barriers_fp)",
-         "(ds.damaged_barriers_fp)", ["verify_dhw_recovered_after_damage"],
-         "tank_cooling_new_checkpoint_restores_while_damaged_barrier_remains"),
-        ("reread_dhw_while_restore_deferred",
-         "esp_timer_get_time() < ds.restore_retry_us ||\n                            !checkup_dhw_trace_restore_ready(source)",
-         "false ||\n                            !checkup_dhw_trace_restore_ready(source)",
-         ["restore_dhw_journal"], "deferred_tank_restore_waits_before_rereading_nor"),
         ("anchor_at_late_fold",
          "return wall_bucket_of_instant_locked(logic::history_raster_boundary_us(commit_us));",
          "return wall_bucket_of_instant_locked(commit_us);",
@@ -524,12 +447,6 @@ if not args.expect_red:
         for case in controls:
             if case in pending_cases:
                 control_inputs = [transport]
-            elif case == "restore_dhw_journal":
-                control_inputs = [dhw_before_barrier]
-            elif case == "verify_dhw_recovered_after_damage":
-                control_inputs = [dhw_recovered]
-            elif case in dhw_cases:
-                control_inputs = [dhw_transport]
             else:
                 control_inputs = []
             result = execute(binary, case, name + "-" + case,

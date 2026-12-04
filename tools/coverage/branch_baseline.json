@@ -2783,6 +2783,31 @@
       },
       "test_source_sha256": "a7480541e280bc3fb15df4beb9e2eb08bcff28efc78e89b68995bb425e50ccfa",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Remove dhw_loss diagnosis, circulation_source mapping, and deleted headers (circulation_source.hpp, dhw_loss_persist.hpp, dhw_loss_trace.hpp); update checkup, checkup_persist, config_model, config_store, config_transaction, history, history_persist, and mqtt_source branch inventories with monotonic or improved ratios across Clang 17, GCC 13, and GCC 15.",
+      "sources": {
+        "main/logic/checkup.hpp": "7dd00991fbf824b7364d97a51f58351efa1da0a52ab5d8cda0ec01704eb8abbe",
+        "main/logic/checkup_persist.hpp": "f82d7bf6693e3d8fb959aa64fb6a8c4a8f83e0f7afe6e126ec45a6757eba4257",
+        "main/logic/config_model.hpp": "1a6aba6982bb8dc39eccc252719bfd908b1c53183158d8c55c2bb84e576d9a35",
+        "main/logic/config_store.hpp": "5c58787e330b6fd7107030439c6686280b5be75f5f2d9b95707e5912639e1ecf",
+        "main/logic/config_transaction.hpp": "a5d0b60e589c72013f144aae9df51024d6500045fb6d7c575c8b9b4d994c9b47",
+        "main/logic/history.hpp": "ee3b2f5c7d384517a4591acf5c3e1cf48085079cc8a1ee09d6356d797d38de57",
+        "main/logic/history_persist.hpp": "2271cf94286285963af630096ae7fc9d37c78948742fe34b0a7a4df00270864b",
+        "main/logic/mqtt_source.hpp": "35d9f5cf39b34ac93a4d7a71593197ec54fa1f5ae2f15c19d29981fbea218c9c"
+      },
+      "test_source_sha256": "061d2e39d2723a0180016a3673eb44f83a26825295d4bb3b9725b3527e058949",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2821,32 +2846,28 @@
         "taken": 6
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1389,
-        "taken": 1327
+        "outcomes": 1022,
+        "taken": 978
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 371,
-        "taken": 371
+        "outcomes": 349,
+        "taken": 349
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 272,
         "taken": 144
       },
-      "main/logic/circulation_source.hpp": {
-        "outcomes": 64,
-        "taken": 53
-      },
       "main/logic/config_model.hpp": {
-        "outcomes": 308,
-        "taken": 279
+        "outcomes": 294,
+        "taken": 269
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 542,
-        "taken": 375
+        "outcomes": 528,
+        "taken": 370
       },
       "main/logic/config_transaction.hpp": {
-        "outcomes": 106,
-        "taken": 87
+        "outcomes": 98,
+        "taken": 83
       },
       "main/logic/conv_override.hpp": {
         "outcomes": 26,
@@ -2899,14 +2920,6 @@
       "main/logic/detect_identity.hpp": {
         "outcomes": 30,
         "taken": 29
-      },
-      "main/logic/dhw_loss_persist.hpp": {
-        "outcomes": 106,
-        "taken": 94
-      },
-      "main/logic/dhw_loss_trace.hpp": {
-        "outcomes": 103,
-        "taken": 103
       },
       "main/logic/diag_tail.hpp": {
         "outcomes": 184,
@@ -2993,12 +3006,12 @@
         "taken": 14
       },
       "main/logic/history.hpp": {
-        "outcomes": 444,
+        "outcomes": 442,
         "taken": 436
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 516,
-        "taken": 466
+        "outcomes": 498,
+        "taken": 460
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 82,
@@ -3169,8 +3182,8 @@
         "taken": 62
       },
       "main/logic/mqtt_source.hpp": {
-        "outcomes": 172,
-        "taken": 110
+        "outcomes": 132,
+        "taken": 86
       },
       "main/logic/mqtt_uri.hpp": {
         "outcomes": 36,
@@ -3359,32 +3372,28 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1587,
-        "taken": 1509
+        "outcomes": 1146,
+        "taken": 1099
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 453,
-        "taken": 453
+        "outcomes": 411,
+        "taken": 411
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
         "taken": 162
       },
-      "main/logic/circulation_source.hpp": {
-        "outcomes": 64,
-        "taken": 53
-      },
       "main/logic/config_model.hpp": {
-        "outcomes": 342,
-        "taken": 314
+        "outcomes": 336,
+        "taken": 309
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 516,
-        "taken": 388
+        "outcomes": 510,
+        "taken": 387
       },
       "main/logic/config_transaction.hpp": {
-        "outcomes": 104,
-        "taken": 89
+        "outcomes": 96,
+        "taken": 85
       },
       "main/logic/conv_override.hpp": {
         "outcomes": 30,
@@ -3437,14 +3446,6 @@
       "main/logic/detect_identity.hpp": {
         "outcomes": 32,
         "taken": 31
-      },
-      "main/logic/dhw_loss_persist.hpp": {
-        "outcomes": 130,
-        "taken": 115
-      },
-      "main/logic/dhw_loss_trace.hpp": {
-        "outcomes": 104,
-        "taken": 104
       },
       "main/logic/diag_tail.hpp": {
         "outcomes": 206,
@@ -3531,12 +3532,12 @@
         "taken": 16
       },
       "main/logic/history.hpp": {
-        "outcomes": 526,
-        "taken": 523
+        "outcomes": 524,
+        "taken": 522
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 599,
-        "taken": 545
+        "outcomes": 573,
+        "taken": 531
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 94,
@@ -3707,8 +3708,8 @@
         "taken": 68
       },
       "main/logic/mqtt_source.hpp": {
-        "outcomes": 200,
-        "taken": 131
+        "outcomes": 158,
+        "taken": 106
       },
       "main/logic/mqtt_uri.hpp": {
         "outcomes": 52,
@@ -3897,32 +3898,28 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1587,
-        "taken": 1509
+        "outcomes": 1146,
+        "taken": 1099
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 453,
-        "taken": 453
+        "outcomes": 411,
+        "taken": 411
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
         "taken": 162
       },
-      "main/logic/circulation_source.hpp": {
-        "outcomes": 64,
-        "taken": 53
-      },
       "main/logic/config_model.hpp": {
-        "outcomes": 342,
-        "taken": 314
+        "outcomes": 336,
+        "taken": 309
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 516,
-        "taken": 388
+        "outcomes": 510,
+        "taken": 387
       },
       "main/logic/config_transaction.hpp": {
-        "outcomes": 104,
-        "taken": 89
+        "outcomes": 96,
+        "taken": 85
       },
       "main/logic/conv_override.hpp": {
         "outcomes": 30,
@@ -3975,14 +3972,6 @@
       "main/logic/detect_identity.hpp": {
         "outcomes": 32,
         "taken": 31
-      },
-      "main/logic/dhw_loss_persist.hpp": {
-        "outcomes": 130,
-        "taken": 115
-      },
-      "main/logic/dhw_loss_trace.hpp": {
-        "outcomes": 104,
-        "taken": 104
       },
       "main/logic/diag_tail.hpp": {
         "outcomes": 206,
@@ -4069,12 +4058,12 @@
         "taken": 16
       },
       "main/logic/history.hpp": {
-        "outcomes": 524,
-        "taken": 521
+        "outcomes": 522,
+        "taken": 520
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 597,
-        "taken": 543
+        "outcomes": 571,
+        "taken": 529
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 94,
@@ -4245,8 +4234,8 @@
         "taken": 68
       },
       "main/logic/mqtt_source.hpp": {
-        "outcomes": 200,
-        "taken": 131
+        "outcomes": 158,
+        "taken": 106
       },
       "main/logic/mqtt_uri.hpp": {
         "outcomes": 52,
@@ -4435,32 +4424,28 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1587,
-        "taken": 1509
+        "outcomes": 1146,
+        "taken": 1099
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 453,
-        "taken": 453
+        "outcomes": 411,
+        "taken": 411
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
         "taken": 162
       },
-      "main/logic/circulation_source.hpp": {
-        "outcomes": 64,
-        "taken": 53
-      },
       "main/logic/config_model.hpp": {
-        "outcomes": 342,
-        "taken": 314
+        "outcomes": 336,
+        "taken": 309
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 516,
-        "taken": 388
+        "outcomes": 510,
+        "taken": 387
       },
       "main/logic/config_transaction.hpp": {
-        "outcomes": 104,
-        "taken": 89
+        "outcomes": 96,
+        "taken": 85
       },
       "main/logic/conv_override.hpp": {
         "outcomes": 30,
@@ -4513,14 +4498,6 @@
       "main/logic/detect_identity.hpp": {
         "outcomes": 32,
         "taken": 31
-      },
-      "main/logic/dhw_loss_persist.hpp": {
-        "outcomes": 130,
-        "taken": 115
-      },
-      "main/logic/dhw_loss_trace.hpp": {
-        "outcomes": 104,
-        "taken": 104
       },
       "main/logic/diag_tail.hpp": {
         "outcomes": 206,
@@ -4607,12 +4584,12 @@
         "taken": 16
       },
       "main/logic/history.hpp": {
-        "outcomes": 524,
-        "taken": 521
+        "outcomes": 522,
+        "taken": 520
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 597,
-        "taken": 543
+        "outcomes": 571,
+        "taken": 529
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 94,
@@ -4783,8 +4760,8 @@
         "taken": 68
       },
       "main/logic/mqtt_source.hpp": {
-        "outcomes": 200,
-        "taken": 131
+        "outcomes": 158,
+        "taken": 106
       },
       "main/logic/mqtt_uri.hpp": {
         "outcomes": 52,

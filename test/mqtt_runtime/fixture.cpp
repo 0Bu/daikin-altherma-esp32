@@ -240,9 +240,6 @@ uint32_t              mb_cache_generation() { return adapter::modbus_generation;
 Env3Status            env3_status() {
     return adapter::env;
 }
-void                  history_record_circulation() {}
-void                  history_circulation_reset() {}
-void                  checkup_dhw_reset() {}
 logic::CheckupCyclingEvidence checkup_cycling_evidence(DiagnosticsSource source) {
     return source == DiagnosticsSource::Modbus ? adapter::modbus_cycling : adapter::cycling;
 }
@@ -311,12 +308,6 @@ void initial_config(const char* base = nullptr) {
         adapter::cfg.mqtt_base.assign(80, 'm'); // ordinary Config copy must allocate
     adapter::cfg.profile                        = "auto";
     adapter::cfg.diagnostics_enabled            = true;
-    adapter::cfg.circulation_name               = "DHW circulation";
-    adapter::cfg.circulation_topic              = "circulation";
-    adapter::cfg.circulation_power_path         = "power";
-    adapter::cfg.circulation_time_path          = "time";
-    adapter::cfg.circulation_max_age_s          = 600;
-    adapter::cfg.circulation_confirm_s          = 1;
     daik::mqtt_ha_start();
     require(sdk::task_fn != nullptr, "MQTT_TASK_CREATED");
 }
@@ -345,8 +336,6 @@ void startup_failure_recovery() {
             require(sdk::start_calls == 3 && daik::s_client_running.load() &&
                               daik::mqtt_status().connected,
                           "START_FAILURE_RECOVERS_WITHOUT_REBOOT");
-            require(daik::s_circulation_status.subscribed,
-                    "START_FAILURE_RECOVERY_SERVICES_INBOUND_WITHOUT_X10A");
             throw StopTask{};
         }
     };
@@ -408,113 +397,36 @@ void event_registration_failure() {
             "REGISTRATION_FAILURE_REPORTS_ITS_ACTUAL_CAUSE");
 }
 
-void circulation_oom_recovery() {
-    initial_config();
-    feed("circulation", R"({"power":50,"time":1700000100})");
-    sdk::ticks += 1000;
-    feed("circulation", R"({"power":50,"time":1700000101})");
-    feed("circulation", R"({"power":"invalid","time":1700000101})");
-    sdk::on_delay = [](TickType_t delay) {
-        check_cycle(delay);
-        if (sdk::delays == 1) {
-            require(daik::s_circulation_status.has_value &&
-                        daik::s_circulation_status.has_source_time &&
-                        daik::s_circulation_status.power_w == 50 &&
-                        daik::s_circulation_status.source_unix_s == 1700000101 &&
-                        daik::s_circulation_status.error.size() > 32,
-                    "CIRCULATION_ALLOCATING_SNAPSHOT_SEEDED");
-            require(daik::s_circulation_status.state == daik::CirculationPowerState::On &&
-                        daik::s_circulation_tracker.confirmed == daik::CirculationPowerState::On,
-                    "CIRCULATION_CONFIRMED_ON_BASELINE_SEEDED");
-            feed("circulation", R"({"power":99,"time":1700000102})");
-            sdk::fail_locked_new = true;
-        } else if (sdk::delays == 2) {
-            require(sdk::failed_news == 1 && sdk::allocation_fail_lock_depth == 1,
-                    "REAL_CPP_ALLOCATION_FAILED_UNDER_STATUS_LOCK");
-            require(daik::mqtt_skip_stats().skipped == 1, "OOM_COUNTED_ONCE");
-            require(daik::s_circulation_status.has_value &&
-                        daik::s_circulation_status.has_source_time &&
-                        daik::s_circulation_status.power_w == 50 &&
-                        daik::s_circulation_status.source_unix_s == 1700000101 &&
-                        daik::s_circulation_status.messages == 3 &&
-                        daik::s_circulation_status.errors == 1,
-                    "OOM_PRESERVES_LAST_GOOD_CIRCULATION_STATE");
-            require(daik::s_circulation_status.state == daik::CirculationPowerState::On &&
-                        daik::s_circulation_tracker.confirmed == daik::CirculationPowerState::On,
-                    "OOM_PRESERVES_CIRCULATION_CONFIRMED_STATE_AND_TRACKER");
-            require(!daik::s_circulation_source_time.allows(1700000100),
-                    "OOM_PRESERVES_CIRCULATION_TIME_WATERMARK");
-            feed("circulation", R"({"power":55,"time":1700000103})");
-        } else if (sdk::delays == 3) {
-            require(daik::s_circulation_status.power_w == 55 &&
-                        daik::s_circulation_status.source_unix_s == 1700000103 &&
-                        daik::s_circulation_status.messages == 4 &&
-                        daik::s_circulation_status.error.empty(),
-                    "CIRCULATION_RECOVERS_ON_NEXT_SUCCESSFUL_ITERATION");
-            require(daik::mqtt_skip_stats().skipped == 1 && sdk::resets >= 3 && sdk::samples == 3,
-                    "RECOVERY_RETAINS_COUNT_AND_FEEDS_WATCHDOG");
-            throw StopTask{};
-        }
-    };
-    try {
-        sdk::task_fn(nullptr);
-    } catch (const StopTask&) {}
-}
 void failure_episodes() {
     initial_config();
-    feed("circulation", R"({"power":20,"time":1700000100})");
-    feed("circulation", R"({"power":"invalid","time":1700000100})");
     sdk::on_delay = [](TickType_t delay) {
         check_cycle(delay);
         switch (sdk::delays) {
         case 1:
-            require(daik::s_circulation_status.has_value &&
-                        daik::s_circulation_status.error.size() > 32,
-                    "EPISODE_ALLOCATING_LAST_GOOD_STATE_SEEDED");
-            feed("circulation", R"({"power":90,"time":1700000101})");
-            sdk::fail_locked_new = true;
+            sdk::fail_next_new = true;
             break;
         case 2:
             require(sdk::failed_news == 1 && daik::mqtt_skip_stats().skipped == 1 &&
                         adapter::skipped_logs == 1,
                     "FIRST_FAILURE_COUNTS_AND_LOGS_EPISODE");
-            require(daik::s_circulation_status.power_w == 20 &&
-                        daik::s_circulation_status.source_unix_s == 1700000100,
-                    "FIRST_FAILURE_PRESERVES_LAST_GOOD_STATE");
-            feed("circulation", R"({"power":91,"time":1700000102})");
-            sdk::fail_locked_new = true;
+            sdk::fail_next_new = true;
             break;
         case 3:
             require(sdk::failed_news == 2 && daik::mqtt_skip_stats().skipped == 2,
                     "CONSECUTIVE_FAILURES_COUNT_EACH_SKIPPED_CYCLE");
             require(adapter::skipped_logs == 1, "CONSECUTIVE_FAILURES_LOG_ONCE_PER_EPISODE");
-            require(daik::s_circulation_status.power_w == 20 &&
-                        daik::s_circulation_status.source_unix_s == 1700000100,
-                    "CONSECUTIVE_FAILURES_PRESERVE_LAST_GOOD_STATE");
-            feed("circulation", R"({"power":21,"time":1700000103})");
             break;
         case 4:
-            require(daik::s_circulation_status.power_w == 21 &&
-                        daik::s_circulation_status.source_unix_s == 1700000103,
+            require(daik::mqtt_skip_stats().skipped == 2,
                     "SUCCESSFUL_ITERATION_RECOVERS_AND_REARMS_EPISODE");
-            feed("circulation", R"({"power":"invalid","time":1700000104})");
-            feed("circulation", R"({"power":92,"time":1700000104})");
             sdk::fail_next_new = true;
             break;
         case 5:
             require(sdk::failed_news == 3 && daik::mqtt_skip_stats().skipped == 3 &&
                         adapter::skipped_logs == 2,
                     "NEW_FAILURE_EPISODE_LOGS_AGAIN_AFTER_RECOVERY");
-            require(daik::s_circulation_status.power_w == 21 &&
-                        daik::s_circulation_status.source_unix_s == 1700000103,
-                    "NEW_FAILURE_EPISODE_PRESERVES_LAST_GOOD_STATE");
-            feed("circulation", R"({"power":22,"time":1700000105})");
             break;
         case 6:
-            require(daik::s_circulation_status.power_w == 22 &&
-                        daik::s_circulation_status.source_unix_s == 1700000105 &&
-                        daik::s_circulation_status.error.empty(),
-                    "SECOND_EPISODE_RECOVERS_ON_SUCCESSFUL_ITERATION");
             require(daik::mqtt_skip_stats().skipped == 3 && adapter::skipped_logs == 2 &&
                         sdk::samples == 6,
                     "EPISODES_RETAIN_ALL_COUNTS_AND_SAMPLE_EVERY_ITERATION");
@@ -525,602 +437,10 @@ void failure_episodes() {
         sdk::task_fn(nullptr);
     } catch (const StopTask&) {}
 }
-void reconfigure_config_oom() {
-    initial_config();
-    feed("circulation", R"({"power":50,"time":1700000100})");
-    sdk::on_delay = [](TickType_t delay) {
-        check_cycle(delay);
-        if (sdk::delays == 1) {
-            require(daik::circulation_source_status(adapter::cfg).has_value,
-                    "CIRCULATION_BASELINE_PRESENT");
-            daik::mqtt_circulation_reconfigure(true);
-            require(!daik::circulation_source_status(adapter::cfg).has_value,
-                    "RECONFIGURATION_WITHDRAWS_BEFORE_NEXT_TASK_ITERATION");
-            sdk::fail_next_new = true;
-        } else if (sdk::delays == 2) {
-            require(sdk::failed_news == 1 && sdk::allocation_fail_lock_depth == 0,
-                    "REAL_CPP_CONFIG_ALLOCATION_FAILED");
-            require(daik::mqtt_skip_stats().skipped == 1 &&
-                        std::strstr(adapter::last_skip, "config"),
-                    "CONFIG_OOM_COUNTED_AND_REPORTED");
-            require(!daik::circulation_source_status(adapter::cfg).has_value,
-                    "CONFIG_OOM_DOES_NOT_REPUBLISH_WITHDRAWN_SOURCE_STATE");
-            require(!daik::s_circulation_source_time.allows(1700000099),
-                    "CONFIG_OOM_PRESERVES_CIRCULATION_TIME_WATERMARK");
-            feed("room", R"({"temperature":21,"time":1700000102,"enabled":true})");
-            feed("circulation", R"({"power":55,"time":1700000102})");
-        } else if (sdk::delays == 3) {
-            require(daik::circulation_source_status(adapter::cfg).power_w == 55 &&
-                        daik::circulation_source_status(adapter::cfg).source_unix_s == 1700000102,
-                    "CIRCULATION_RECONFIGURATION_RECOVERS_ON_SUCCESS");
-            require(daik::mqtt_skip_stats().skipped == 1, "RECOVERY_DOES_NOT_INVENT_NEW_OOM");
-            throw StopTask{};
-        }
-    };
-    try {
-        sdk::task_fn(nullptr);
-    } catch (const StopTask&) {}
-}
-void circulation_probe_postsubscribe_oom() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string synthetic_topic = "mem02-public-probe/" + std::string(120, 'p');
-    {
-        daik::Lock lk(daik::s_mtx);
-        daik::s_circulation_probe.config.topic          = synthetic_topic;
-        daik::s_circulation_probe.config.power_path     = "power";
-        daik::s_circulation_probe.config.timestamp_path = "time";
-        daik::s_circulation_probe.config.max_age_s      = 600;
-        daik::s_circulation_probe.config.on_tenths_w    = 100;
-        daik::s_circulation_probe.config.off_tenths_w   = 50;
-        daik::s_circulation_probe.config.confirm_s      = 1;
-        daik::s_circulation_probe.generation            = 42;
-        daik::s_circulation_probe.active                = true;
-        daik::s_circulation_probe.subscribed            = false;
-    }
-    std::string fresh_owner;
-    daik::s_circulation_probe_subscribed_topic.swap(fresh_owner);
-    daik::s_circulation_probe_task_generation = 0;
-    require(daik::s_circulation_probe_subscribed_topic.empty() &&
-                daik::s_circulation_probe_subscribed_topic.capacity() < synthetic_topic.size(),
-            "CIRCULATION_PROBE_NO_PRIOR_OWNER_CAPACITY");
-    const int before_subscribes     = sdk::subscribe_calls;
-    sdk::reject_new_after_subscribe = true;
-    bool threw                      = false;
-    try {
-        daik::service_circulation_probe_subscription(adapter::cfg);
-    } catch (const std::bad_alloc&) {
-        threw = true;
-    }
-    const bool allocation_refusal_still_armed = sdk::fail_next_new;
-    sdk::fail_next_new                        = false;
-    require(sdk::subscribe_calls == before_subscribes + 1 &&
-                std::strcmp(sdk::last_subscribed_topic, synthetic_topic.c_str()) == 0,
-            "CIRCULATION_PROBE_SUBSCRIBE_SUCCEEDED_FOR_EXACT_CANDIDATE");
-    // Check the owner first: restoring the allocating assignment must fail this ownership oracle,
-    // after the SDK side effect, without an uncaught exception or a compile failure.
-    require(daik::s_circulation_probe_subscribed_topic == synthetic_topic &&
-                daik::s_circulation_probe_task_generation == 42,
-            "CIRCULATION_PROBE_SUBSCRIPTION_CLEANUP_OWNERSHIP");
-    require(!threw && sdk::failed_news == 0 && allocation_refusal_still_armed,
-            "CIRCULATION_PROBE_POSTSUBSCRIBE_COMMIT_DOES_NOT_ALLOCATE");
-    require(daik::s_circulation_probe.subscribed && daik::s_circulation_probe.active,
-            "CIRCULATION_PROBE_SUBSCRIBE_STATUS_RECORDED");
-    require(sdk::locks == 0 && !sdk::mutex.held && sdk::takes == sdk::gives,
-            "CIRCULATION_PROBE_POSTSUBSCRIBE_LOCKS_RELEASED");
-    daik::s_circulation_probe.active = false;
-    const int before_unsubscribes    = sdk::unsubscribe_calls;
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(sdk::unsubscribe_calls == before_unsubscribes + 1 &&
-                std::strcmp(sdk::last_unsubscribed_topic, synthetic_topic.c_str()) == 0,
-            "CIRCULATION_PROBE_INACTIVE_CLEANUP_UNSUBSCRIBES_EXACT_CANDIDATE_ONCE");
-    require(daik::s_circulation_probe_subscribed_topic.empty() &&
-                daik::s_circulation_probe_task_generation == 0,
-            "CIRCULATION_PROBE_INACTIVE_CLEANUP_RELEASES_OWNERSHIP");
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(sdk::unsubscribe_calls == before_unsubscribes + 1,
-            "CIRCULATION_PROBE_CLEANUP_DOES_NOT_REPEAT_UNSUBSCRIBE");
-    require(sdk::locks == 0 && !sdk::mutex.held && sdk::takes == sdk::gives,
-            "CIRCULATION_PROBE_CLEANUP_LOCKS_RELEASED");
-}
-void circulation_saved_postsubscribe_oom() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string topic        = "mem01-public-saved-circulation/" + std::string(100, 'c');
-    adapter::cfg.circulation_topic = topic;
-    std::string fresh_owner;
-    daik::s_circulation_subscribed_topic.swap(fresh_owner);
-    require(daik::s_circulation_subscribed_topic.capacity() < topic.size(),
-            "SAVED_CIRCULATION_NO_PRIOR_OWNER_CAPACITY");
-    const uint32_t epoch            = daik::s_circulation_requested_epoch.load();
-    sdk::reject_new_after_subscribe = true;
-    bool threw                      = false;
-    try {
-        daik::service_circulation_subscription(adapter::cfg, epoch);
-    } catch (const std::bad_alloc&) {
-        threw = true;
-    }
-    const bool refusal_still_armed = sdk::fail_next_new;
-    sdk::fail_next_new             = false;
-    require(sdk::subscribe_calls == 1 &&
-                std::strcmp(sdk::last_subscribed_topic, topic.c_str()) == 0,
-            "SAVED_CIRCULATION_SDK_ACCEPTED_EXACT_TOPIC");
-    require(daik::s_circulation_subscribed_topic == topic,
-            "SAVED_CIRCULATION_SUBSCRIPTION_CLEANUP_OWNERSHIP");
-    require(!threw && sdk::failed_news == 0 && refusal_still_armed,
-            "SAVED_CIRCULATION_POSTSUBSCRIBE_COMMIT_DOES_NOT_ALLOCATE");
-    require(daik::s_circulation_status.subscribed, "SAVED_CIRCULATION_SUBSCRIBE_STATUS_RECORDED");
-    require(sdk::locks == 0 && !sdk::mutex.held && sdk::takes == sdk::gives,
-            "SAVED_CIRCULATION_POSTSUBSCRIBE_LOCKS_RELEASED");
-    adapter::cfg.circulation_topic.clear();
-    daik::mqtt_circulation_reconfigure(true);
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::unsubscribe_calls == 1 &&
-                std::strcmp(sdk::last_unsubscribed_topic, topic.c_str()) == 0,
-            "SAVED_CIRCULATION_DISABLED_CLEANUP_UNSUBSCRIBES_EXACT_TOPIC_ONCE");
-    require(daik::s_circulation_subscribed_topic.empty() && !daik::s_circulation_status.subscribed,
-            "SAVED_CIRCULATION_DISABLED_CLEANUP_RELEASES_OWNERSHIP");
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::unsubscribe_calls == 1, "SAVED_CIRCULATION_CLEANUP_DOES_NOT_REPEAT_UNSUBSCRIBE");
-}
 void subscription_locks_released() {
     require(sdk::locks == 0 && !sdk::mutex.held && sdk::takes == sdk::gives &&
                 adapter::config_locks == 0,
             "SAVED_SUBSCRIPTION_LOCK_OWNERSHIP_BALANCED");
-}
-void clean_broker_reconnect() {
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_DISCONNECTED, nullptr);
-    // Model a clean session: the broker has lost its subscriptions, while production cleanup
-    // owners still identify the previously accepted topics on this same client handle.
-    for (auto& topic : sdk::live_topics) topic.fill('\0');
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-}
-void circulation_saved_reconnect_oom() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string topic        = "mem01-public-reconnect-circulation/" + std::string(80, 'c');
-    adapter::cfg.circulation_topic = topic;
-    const uint32_t epoch           = daik::s_circulation_requested_epoch.load();
-    daik::service_circulation_subscription(adapter::cfg, epoch);
-    require(daik::s_circulation_subscribed_topic == topic && sdk::topic_live(topic.c_str()) &&
-                daik::s_circulation_status.subscribed && !daik::s_circulation_subscription_retry,
-            "CIRCULATION_RECONNECT_OOM_ACCEPTED_UNCHANGED_OWNER_BASELINE");
-    clean_broker_reconnect();
-    const int before        = sdk::subscribe_calls;
-    cpp_witness::attempted  = 0;
-    cpp_witness::fail_after = 0; // prepared_owner, after the reconnect force is consumed
-    bool threw              = false;
-    try {
-        daik::service_circulation_subscription(adapter::cfg, epoch);
-    } catch (const std::bad_alloc&) {
-        threw = true;
-    }
-    cpp_witness::fail_after = -1;
-    require(threw && cpp_witness::attempted == 1 && sdk::failed_news == 1 &&
-                sdk::allocation_fail_lock_depth == 0,
-            "CIRCULATION_RECONNECT_OWNER_PREPARATION_REAL_BAD_ALLOC");
-    require(sdk::subscribe_calls == before && !sdk::topic_live(topic.c_str()) &&
-                daik::s_circulation_subscribed_topic == topic &&
-                !daik::s_circulation_status.subscribed && !daik::s_circulation_reconfigure,
-            "CIRCULATION_RECONNECT_OOM_RETAINS_OWNER_WITHOUT_BROKER_EFFECT");
-    const bool retry_pending = daik::s_circulation_subscription_retry;
-    subscription_locks_released();
-    daik::service_circulation_subscription(adapter::cfg, epoch);
-    require(sdk::subscribe_calls == before + 1 && sdk::topic_live(topic.c_str()) &&
-                daik::s_circulation_subscribed_topic == topic &&
-                daik::s_circulation_status.subscribed,
-            "CIRCULATION_RECONNECT_OOM_NEXT_CYCLE_RESUBSCRIBES_TOPIC");
-    require(retry_pending && !daik::s_circulation_subscription_retry,
-            "CIRCULATION_RECONNECT_RETRY_SURVIVES_OOM_AND_CLEARS_AFTER_ACCEPTANCE");
-    feed(topic.c_str(), R"({"power":58,"time":1700000100})");
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.has_value && daik::s_circulation_status.power_w == 58 &&
-                daik::s_circulation_status.source_unix_s == 1700000100,
-            "CIRCULATION_RECONNECT_ACCEPTED_SUBSCRIPTION_RECEIVES_CURRENT_WIRE_VALUE");
-    subscription_locks_released();
-}
-void circulation_saved_epoch_change() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string topic        = "mem01-public-epoch-circulation/" + std::string(90, 'e');
-    adapter::cfg.circulation_topic = topic;
-    const uint32_t epoch           = daik::s_circulation_requested_epoch.load();
-    sdk::on_subscribe              = [](const char*, int id) {
-        require(id >= 0, "CIRCULATION_EPOCH_CONTROL_ACCEPTED_BY_SDK");
-        daik::mqtt_circulation_reconfigure(true);
-    };
-    daik::service_circulation_subscription(adapter::cfg, epoch);
-    sdk::on_subscribe = {};
-    require(daik::s_circulation_requested_epoch.load() != epoch && sdk::topic_live(topic.c_str()),
-            "CIRCULATION_EPOCH_CHANGED_AFTER_SDK_SIDE_EFFECT");
-    require(daik::s_circulation_subscribed_topic == topic,
-            "CIRCULATION_EPOCH_CHANGE_RETAINS_ACCEPTED_CLEANUP_OWNER");
-    require(!daik::s_circulation_status.subscribed,
-            "CIRCULATION_OLD_EPOCH_DOES_NOT_CLAIM_CURRENT_SUBSCRIPTION");
-    subscription_locks_released();
-    adapter::cfg.circulation_topic.clear();
-    daik::mqtt_circulation_reconfigure(true);
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::unsubscribe_count(topic.c_str()) == 1 && !sdk::topic_live(topic.c_str()),
-            "CIRCULATION_EPOCH_CHANGE_LATER_CLEANUP_UNSUBSCRIBES_ONCE");
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::unsubscribe_count(topic.c_str()) == 1,
-            "CIRCULATION_EPOCH_CHANGE_CLEANUP_DOES_NOT_REPEAT");
-    subscription_locks_released();
-}
-void circulation_saved_retry() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string topic        = "mem01-public-retry-circulation/" + std::string(80, 'r');
-    adapter::cfg.circulation_topic = topic;
-    sdk::subscribe_failures[0]     = true;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(!sdk::topic_live(topic.c_str()) && daik::s_circulation_subscribed_topic.empty() &&
-                !daik::s_circulation_status.subscribed,
-            "CIRCULATION_FAILED_NEW_TOPIC_HAS_NO_OWNER_OR_FALSE_STATUS");
-    subscription_locks_released();
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::subscribe_calls == 2 && sdk::topic_live(topic.c_str()) &&
-                daik::s_circulation_subscribed_topic == topic &&
-                daik::s_circulation_status.subscribed,
-            "CIRCULATION_FAILED_NEW_SUBSCRIPTION_RECOVERS_ON_RETRY");
-    daik::mqtt_circulation_reconfigure(true);
-    sdk::subscribe_failures[sdk::subscribe_calls] = true;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::topic_live(topic.c_str()) && daik::s_circulation_subscribed_topic == topic,
-            "CIRCULATION_FAILED_RESUBSCRIBE_RETAINS_LIVE_PRIOR_OWNER");
-    require(!daik::s_circulation_status.subscribed,
-            "CIRCULATION_FAILED_RESUBSCRIBE_DOES_NOT_CLAIM_SUCCESS");
-    feed(topic.c_str(), R"({"power":57,"time":1700000100})");
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.has_value && daik::s_circulation_status.power_w == 57 &&
-                daik::s_circulation_status.source_unix_s == 1700000100,
-            "CIRCULATION_STILL_LIVE_SUBSCRIPTION_CAN_UPDATE_AFTER_FAILED_RESUBSCRIBE");
-    subscription_locks_released();
-    const int before_retry = sdk::subscribe_calls;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::subscribe_calls == before_retry + 1 && daik::s_circulation_status.subscribed,
-            "CIRCULATION_PRIOR_OWNER_EQUALITY_DOES_NOT_BYPASS_RETRY");
-    require(daik::s_circulation_status.has_value && daik::s_circulation_status.power_w == 57 &&
-                daik::s_circulation_status.source_unix_s == 1700000100,
-            "CIRCULATION_SUBSCRIBE_RETRY_PRESERVES_ACCEPTED_SOURCE_EVIDENCE");
-    adapter::cfg.circulation_topic.clear();
-    daik::mqtt_circulation_reconfigure(true);
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::unsubscribe_count(topic.c_str()) == 1 && !sdk::topic_live(topic.c_str()),
-            "CIRCULATION_RETRY_FINAL_CLEANUP_UNSUBSCRIBES_ONCE");
-    subscription_locks_released();
-}
-void circulation_saved_replacement_failure() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string old_topic    = "mem01-public-replaced-circulation/" + std::string(70, 'o');
-    const std::string new_topic    = "mem01-public-replacement-circulation/" + std::string(70, 'n');
-    adapter::cfg.circulation_topic = old_topic;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    adapter::cfg.circulation_topic = new_topic;
-    daik::mqtt_circulation_reconfigure(true);
-    sdk::subscribe_failures[sdk::subscribe_calls] = true;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::unsubscribe_count(old_topic.c_str()) == 1 && !sdk::topic_live(old_topic.c_str()) &&
-                !sdk::topic_live(new_topic.c_str()) &&
-                daik::s_circulation_subscribed_topic.empty() &&
-                !daik::s_circulation_status.subscribed,
-            "CIRCULATION_FAILED_REPLACEMENT_RETIRES_OLD_OWNER_ONCE");
-    subscription_locks_released();
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::topic_live(new_topic.c_str()) && daik::s_circulation_status.subscribed &&
-                daik::s_circulation_subscribed_topic == new_topic &&
-                sdk::unsubscribe_count(old_topic.c_str()) == 1,
-            "CIRCULATION_REPLACEMENT_RETRY_DOES_NOT_UNSUBSCRIBE_RETIRED_OWNER_AGAIN");
-    adapter::cfg.circulation_topic.clear();
-    daik::mqtt_circulation_reconfigure(true);
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::unsubscribe_count(new_topic.c_str()) == 1 &&
-                sdk::unsubscribe_count(old_topic.c_str()) == 1,
-            "CIRCULATION_REPLACEMENT_FINAL_CLEANUP_IS_EXACT");
-    subscription_locks_released();
-}
-void circulation_unsubscribe_rejection(bool replacement) {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string old_topic    = "mem01-public-circulation-retire/" + std::string(60, 'o');
-    const std::string new_topic    = "mem01-public-circulation-next/" + std::string(60, 'n');
-    adapter::cfg.circulation_topic = old_topic;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    adapter::cfg.circulation_topic = replacement ? new_topic : "";
-    daik::mqtt_circulation_reconfigure(true);
-    const int before_subscribe                        = sdk::subscribe_calls;
-    sdk::unsubscribe_failures[sdk::unsubscribe_calls] = true;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(daik::s_circulation_subscribed_topic == old_topic &&
-                sdk::topic_live(old_topic.c_str()) && !daik::s_circulation_status.subscribed &&
-                sdk::accepted_unsubscribe_count(old_topic.c_str()) == 0,
-            "CIRCULATION_REJECTED_UNSUBSCRIBE_RETAINS_EXACT_LIVE_OWNER");
-    require(sdk::subscribe_calls == before_subscribe,
-            "CIRCULATION_REJECTED_RETIRE_STARTS_NO_NEW_SUBSCRIPTION");
-    subscription_locks_released();
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::unsubscribe_count(old_topic.c_str()) == 2 &&
-                sdk::accepted_unsubscribe_count(old_topic.c_str()) == 1 &&
-                !sdk::topic_live(old_topic.c_str()),
-            "CIRCULATION_REJECTED_RETIRE_RECOVERS_WITH_ONE_ACCEPTED_UNSUBSCRIBE");
-    if (replacement) {
-        require(daik::s_circulation_subscribed_topic == new_topic &&
-                    sdk::topic_live(new_topic.c_str()) && daik::s_circulation_status.subscribed,
-                "CIRCULATION_REPLACEMENT_STARTS_ONLY_AFTER_RETIRED_OWNER_RELEASED");
-        adapter::cfg.circulation_topic.clear();
-        daik::mqtt_circulation_reconfigure(true);
-        daik::service_circulation_subscription(adapter::cfg,
-                                               daik::s_circulation_requested_epoch.load());
-        require(sdk::accepted_unsubscribe_count(new_topic.c_str()) == 1,
-                "CIRCULATION_UNSUBSCRIBE_RETRY_NEW_OWNER_CLEANUP_EXACT");
-    }
-    require(daik::s_circulation_subscribed_topic.empty() &&
-                sdk::accepted_unsubscribe_count(old_topic.c_str()) == 1,
-            "CIRCULATION_UNSUBSCRIBE_RETRY_LEAVES_NO_STALE_OWNER");
-    subscription_locks_released();
-}
-void circulation_probe_unsubscribe_rejection(bool diagnostics_disabled) {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string topic = "mem01-public-probe-retire/" + std::string(60, 'p');
-    sdk::retain_topic(topic.c_str());
-    daik::s_circulation_probe_subscribed_topic = topic;
-    daik::s_circulation_probe.active           = false;
-    if (diagnostics_disabled) adapter::cfg.diagnostics_enabled = false;
-    sdk::unsubscribe_failures[sdk::unsubscribe_calls] = true;
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(daik::s_circulation_probe_subscribed_topic == topic && sdk::topic_live(topic.c_str()) &&
-                sdk::accepted_unsubscribe_count(topic.c_str()) == 0,
-            "PROBE_REJECTED_UNSUBSCRIBE_RETAINS_EXACT_LIVE_OWNER");
-    subscription_locks_released();
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(daik::s_circulation_probe_subscribed_topic.empty() && !sdk::topic_live(topic.c_str()) &&
-                sdk::unsubscribe_count(topic.c_str()) == 2 &&
-                sdk::accepted_unsubscribe_count(topic.c_str()) == 1,
-            "PROBE_REJECTED_RETIRE_RECOVERS_WITH_ONE_ACCEPTED_UNSUBSCRIBE");
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(sdk::unsubscribe_count(topic.c_str()) == 2,
-            "PROBE_REJECTED_RETIRE_DOES_NOT_REPEAT_ACCEPTED_CLEANUP");
-    subscription_locks_released();
-}
-void shared_subscription_owners() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string topic        = "mem01-public-shared-source/" + std::string(60, 's');
-    adapter::cfg.circulation_topic = topic;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    daik::s_circulation_probe_subscribed_topic = topic;
-    daik::s_circulation_probe.active           = false;
-    adapter::cfg.circulation_topic.clear();
-    daik::mqtt_circulation_reconfigure(true);
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(daik::s_circulation_subscribed_topic.empty() &&
-                daik::s_circulation_probe_subscribed_topic == topic &&
-                sdk::topic_live(topic.c_str()) && sdk::unsubscribe_count(topic.c_str()) == 0,
-            "CIRCULATION_RETIRE_PRESERVES_SHARED_PROBE_OWNER");
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(daik::s_circulation_probe_subscribed_topic.empty() && !sdk::topic_live(topic.c_str()) &&
-                sdk::unsubscribe_count(topic.c_str()) == 1,
-            "FINAL_SHARED_OWNER_RELEASE_UNSUBSCRIBES_EXACT_TOPIC_ONCE");
-    subscription_locks_released();
-}
-void prepare_active_probe(const std::string& topic, uint32_t generation) {
-    daik::Lock lk(daik::s_mtx);
-    daik::s_circulation_probe.config.topic          = topic;
-    daik::s_circulation_probe.config.power_path     = "power";
-    daik::s_circulation_probe.config.timestamp_path = "time";
-    daik::s_circulation_probe.config.max_age_s      = 600;
-    daik::s_circulation_probe.config.on_tenths_w    = 100;
-    daik::s_circulation_probe.config.off_tenths_w   = 50;
-    daik::s_circulation_probe.config.confirm_s      = 1;
-    daik::s_circulation_probe.generation            = generation;
-    daik::s_circulation_probe.active                = true;
-    daik::s_circulation_probe.subscribed            = false;
-}
-void probe_active_replacement(bool reject_retire) {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string old_topic = "mem01-public-old-active-probe/" + std::string(60, 'o');
-    const std::string new_topic = "mem01-public-new-active-probe/" + std::string(60, 'n');
-    prepare_active_probe(old_topic, 41);
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(daik::s_circulation_probe_subscribed_topic == old_topic &&
-                sdk::topic_live(old_topic.c_str()),
-            "PROBE_ACTIVE_REPLACEMENT_PRIOR_OWNER_SEEDED");
-    // The next HTTP test can start before mqtt_task has observed the inactive old probe.
-    prepare_active_probe(new_topic, 42);
-    const int before_subscribe = sdk::subscribe_calls;
-    if (reject_retire) sdk::unsubscribe_failures[sdk::unsubscribe_calls] = true;
-    const auto before_new_subscribe = [&](const char* topic, int) {
-        if (std::strcmp(topic, new_topic.c_str()) == 0)
-            require(!sdk::topic_live(old_topic.c_str()),
-                    "PROBE_ACTIVE_REPLACEMENT_RETIRES_OLD_OWNER_BEFORE_NEW_SUBSCRIBE");
-    };
-    if (!reject_retire) sdk::on_subscribe = before_new_subscribe;
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    if (reject_retire) {
-        require(daik::s_circulation_probe_subscribed_topic == old_topic &&
-                    sdk::topic_live(old_topic.c_str()) &&
-                    sdk::subscribe_calls == before_subscribe &&
-                    !daik::s_circulation_probe.subscribed,
-                "PROBE_ACTIVE_REJECTED_RETIRE_RETAINS_OWNER_AND_DEFERS_NEW_EFFECT");
-        subscription_locks_released();
-        sdk::on_subscribe = before_new_subscribe;
-        daik::service_circulation_probe_subscription(adapter::cfg);
-    }
-    sdk::on_subscribe = {};
-    require(daik::s_circulation_probe_subscribed_topic == new_topic &&
-                sdk::topic_live(new_topic.c_str()) && !sdk::topic_live(old_topic.c_str()) &&
-                sdk::accepted_unsubscribe_count(old_topic.c_str()) == 1 &&
-                daik::s_circulation_probe.subscribed,
-            "PROBE_ACTIVE_REPLACEMENT_COMMITS_ONLY_NEW_CLEANUP_OWNER");
-    subscription_locks_released();
-    daik::s_circulation_probe.active = false;
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(sdk::accepted_unsubscribe_count(new_topic.c_str()) == 1 &&
-                sdk::accepted_unsubscribe_count(old_topic.c_str()) == 1 &&
-                daik::s_circulation_probe_subscribed_topic.empty(),
-            "PROBE_ACTIVE_REPLACEMENT_FINAL_CLEANUP_EXACT");
-    subscription_locks_released();
-}
-void probe_saved_config_without_owner() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string topic        = "mem01-public-unaccepted-saved-probe/" + std::string(60, 'p');
-    adapter::cfg.circulation_topic = topic;
-    sdk::subscribe_failures[0]     = true;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(daik::s_circulation_subscribed_topic.empty() && !sdk::topic_live(topic.c_str()),
-            "PROBE_SAVED_TOPIC_CONFIGURATION_HAS_NO_ACCEPTED_OWNER");
-    prepare_active_probe(topic, 42);
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(daik::s_circulation_probe_subscribed_topic == topic && sdk::topic_live(topic.c_str()) &&
-                daik::s_circulation_probe.subscribed,
-            "PROBE_ACCEPTED_SAVED_CONFIG_TOPIC_RETAINS_OWN_CLEANUP_IDENTITY");
-    daik::s_circulation_probe.active = false;
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(!sdk::topic_live(topic.c_str()) &&
-                sdk::accepted_unsubscribe_count(topic.c_str()) == 1 &&
-                daik::s_circulation_probe_subscribed_topic.empty(),
-            "PROBE_CONFIGURED_BUT_UNOWNED_SAVED_TOPIC_IS_CLEANED_EXACTLY_ONCE");
-    subscription_locks_released();
-}
-void probe_active_shared_prior_owner() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    const std::string old_topic = "mem01-public-shared-old-probe/" + std::string(60, 's');
-    const std::string new_topic = "mem01-public-unshared-new-probe/" + std::string(60, 'n');
-    adapter::cfg.circulation_topic = old_topic;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    daik::s_circulation_probe_subscribed_topic = old_topic;
-    daik::s_circulation_probe_task_generation  = 41;
-    prepare_active_probe(new_topic, 42);
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(daik::s_circulation_probe_subscribed_topic == new_topic &&
-                sdk::topic_live(old_topic.c_str()) && sdk::topic_live(new_topic.c_str()) &&
-                sdk::unsubscribe_count(old_topic.c_str()) == 0,
-            "PROBE_ACTIVE_REPLACEMENT_PRESERVES_OTHER_ACTUAL_PRIOR_OWNER");
-    daik::s_circulation_probe.active = false;
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    adapter::cfg.circulation_topic.clear();
-    daik::mqtt_circulation_reconfigure(false);
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::accepted_unsubscribe_count(old_topic.c_str()) == 1 &&
-                sdk::accepted_unsubscribe_count(new_topic.c_str()) == 1,
-            "PROBE_ACTIVE_SHARED_REPLACEMENT_FINAL_CLEANUP_EXACT");
-    subscription_locks_released();
-}
-daik::CirculationMqttFrame json_frame(const std::string& payload) {
-    daik::CirculationMqttFrame frame{};
-    require(payload.size() <= daik::CIRCULATION_PAYLOAD_MAX, "JSON_FIXTURE_FITS_PRODUCTION_FRAME");
-    std::strcpy(frame.topic, "source");
-    std::memcpy(frame.payload, payload.data(), payload.size());
-    frame.payload_len     = payload.size();
-    frame.received_unix_s = 1700000100;
-    return frame;
-}
-void json_circulation(const std::string& payload, bool accepted,
-                      const char* expected_error = nullptr) {
-    const auto frame = json_frame(payload);
-    const auto circ = daik::decode_circulation_frame(frame, "power", "time");
-    require(circ.valid == accepted, "REAL_CJSON_CIRCULATION_EXPECTED_ACCEPTANCE");
-    if (expected_error)
-        require(circ.error && std::strstr(circ.error, expected_error),
-                "REAL_CJSON_CIRCULATION_EXPECTED_REJECTION_REASON");
-    require(json_witness::live == 0 && json_witness::allocations == json_witness::frees,
-            "REAL_CJSON_CIRCULATION_OWNERSHIP_BALANCED");
-}
-void real_json_consumers() {
-    const std::string valid = R"({"temperature":20,"power":50,"time":1700000100,"enabled":true})";
-    json_circulation(valid, true);
-    json_circulation(valid + " \t\r\n", true);
-    json_circulation(valid + "junk", false, "trailing");
-    json_circulation(valid + "{}", false, "trailing");
-    json_circulation(valid + std::string("\0", 1) + "junk", false, "not valid");
-    const std::string with_extra     = valid.substr(0, valid.size() - 1) + ",\"extra\":\"";
-    const int         before_strings = json_witness::parses;
-    json_circulation(with_extra + "a" + std::string(1, '\0') + "b\"}", false, "not valid");
-    json_circulation(with_extra + R"(a\u0000b"})", false, "not valid");
-    json_circulation(with_extra + "a\nb\"}", false, "not valid");
-    require(json_witness::parses == before_strings,
-            "UNREPRESENTABLE_STRINGS_REJECTED_BEFORE_REAL_CJSON_PARSE");
-    for (const std::string_view escape : {"uZZZZ", "uZ000", "u0Z00", "u00Z0", "u000Z"}) {
-        json_circulation(with_extra + "a\\" + std::string(escape) + "b\"}", false, "not valid");
-        json_circulation(valid.substr(0, valid.size() - 1) + ",\"a\\" + std::string(escape) +
-                             "b\":1}",
-                         false, "not valid");
-    }
-    require(json_witness::parses == before_strings,
-            "MALFORMED_UNICODE_REJECTED_BEFORE_REAL_CJSON_PARSE");
-    json_circulation(with_extra + R"(a\u000"})", false, "not valid");
-    json_circulation(with_extra + R"(a\\u0000b\n\t"})", true);
-    json_circulation(with_extra + R"(a\u0041\u00Af"})", true);
-    json_circulation(
-        R"({"temperature":20,"power":50,"time":1700000100,"enabled":true,"literal":"{[\\\" ]}"})",
-        true);
-    const std::string suffix = ",\"extra\":";
-    const std::string prefix = valid.substr(0, valid.size() - 1) + suffix;
-    json_circulation(prefix + std::string(daik::JSON_MAX_DEPTH - 1, '[') + "0" +
-                         std::string(daik::JSON_MAX_DEPTH - 1, ']') + "}",
-                     true);
-    const int parses = json_witness::parses;
-    json_circulation(prefix + std::string(daik::JSON_MAX_DEPTH, '[') + "0" +
-                         std::string(daik::JSON_MAX_DEPTH, ']') + "}",
-                     false, "depth");
-    require(json_witness::parses == parses, "EXCESS_DEPTH_REJECTED_BEFORE_REAL_CJSON_PARSE");
-    json_circulation(R"({"temperature":20,"power":50,"time":1700000100,"enabled":true,)", false,
-                     "not valid");
-    json_circulation(R"({"temperature":"20","power":"50","time":1700000100})", false,
-                     "not numeric");
-    json_circulation(R"({"temperature":null,"power":false,"time":1700000100})", false,
-                     "not numeric");
-    json_circulation(R"({"time":1700000100})", false, "missing");
-    json_circulation(R"({"temperature":20,"power":50,"time":"wrong type"})", false,
-                     "Timestamp path");
-    json_circulation("null", false, "missing");
-    json_circulation("[]", false, "missing");
-    const auto frame = json_frame(valid);
-    for (int allowed : {1, 3, 5}) {
-        json_witness::fail_after = allowed;
-        const auto partial_circ  = daik::decode_circulation_frame(frame, "power", "time");
-        require(!partial_circ.valid && json_witness::fail_after == -1,
-                "REAL_CJSON_CIRCULATION_PARTIAL_TREE_ALLOC_FAILURE_FAILS_CLOSED");
-        require(json_witness::live == 0 && json_witness::allocations == json_witness::frees,
-                "REAL_CJSON_CIRCULATION_PARTIAL_TREE_ALLOC_FAILURE_RELEASED");
-    }
-    json_witness::fail_next = true;
-    const auto circ         = daik::decode_circulation_frame(frame, "power", "time");
-    require(!circ.valid && circ.error && std::strstr(circ.error, "not valid"),
-            "REAL_CJSON_CIRCULATION_ALLOC_FAILURE_FAILS_CLOSED");
-    require(!json_witness::fail_next && json_witness::live == 0,
-            "REAL_CJSON_CIRCULATION_ALLOC_FAILURE_RELEASED");
-    json_circulation(valid, true);
-    require(json_witness::parses == 20, "CIRCULATION_DECODER_USED_REAL_CJSON");
-    require(json_witness::live == 0 && json_witness::allocations == json_witness::frees,
-            "REAL_CJSON_ALL_ALLOCATIONS_RELEASED");
 }
 void sdk_event_stack_owner() {
     initial_config();
@@ -1926,107 +1246,7 @@ void discovery_topic_roundtrip() {
         }
     }
 }
-void prepare_inbound() {
-    initial_config();
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-}
-void fragment(const std::string& payload, int offset, int length, int total = -1) {
-    esp_mqtt_event_t e{};
-    e.topic               = offset == 0 ? const_cast<char*>("circulation") : nullptr;
-    e.topic_len           = offset == 0 ? 11 : 0;
-    e.data                = const_cast<char*>(payload.data() + offset);
-    e.data_len            = length;
-    e.total_data_len      = total < 0 ? static_cast<int>(payload.size()) : total;
-    e.current_data_offset = offset;
-    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_DATA, &e);
-}
-const std::string circulation_payload = R"({"power":20,"time":1700000100})";
-void              callback_fragments() {
-    prepare_inbound();
-    fragment(circulation_payload, 0, 7);
-    require(sdk::queue.count == 0 && !daik::s_circulation_status.has_value,
-            "FRAGMENT_PREFIX_CANNOT_ENTER_SOURCE_OWNER");
-    fragment(circulation_payload, 7, static_cast<int>(circulation_payload.size()) - 7);
-    require(sdk::queue.count == 1, "COMPLETE_FRAGMENTED_FRAME_QUEUED_ONCE");
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.power_w == 20 && daik::s_circulation_status.messages == 1,
-            "FRAGMENTED_FRAME_REACHES_PRODUCTION_SOURCE_OWNER");
-    fragment(circulation_payload, 0, 7);
-    fragment(circulation_payload, 8, static_cast<int>(circulation_payload.size()) - 8);
-    require(!daik::s_inbound_rx_active && sdk::queue.count == 0, "GAPPED_FRAGMENT_RETIRES_CAPTURE");
-    fragment(circulation_payload, 0, 7);
-    fragment(circulation_payload, 6, static_cast<int>(circulation_payload.size()) - 6);
-    require(!daik::s_inbound_rx_active && sdk::queue.count == 0,
-            "OVERLAPPING_FRAGMENT_RETIRES_CAPTURE");
-    feed("circulation", circulation_payload.c_str());
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.messages == 2, "CAPTURE_RECOVERS_AFTER_MALFORMED_FRAGMENT");
-}
-void callback_payload_bounds() {
-    prepare_inbound();
-    std::string maximum = circulation_payload;
-    maximum.append(daik::CIRCULATION_PAYLOAD_MAX - maximum.size(), ' ');
-    fragment(maximum, 0, 500);
-    fragment(maximum, 500, static_cast<int>(maximum.size()) - 500);
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.messages == 1 && daik::s_circulation_status.power_w == 20,
-            "EXACT_MAXIMUM_PAYLOAD_PASSES_COMPLETE_JSON_OWNER");
-    maximum += ' ';
-    fragment(maximum, 0, static_cast<int>(maximum.size()));
-    require(!daik::s_inbound_rx_active && sdk::queue.count == 0,
-            "OVERSIZED_PAYLOAD_NEVER_ENTERS_QUEUE");
-}
-void callback_epoch_cutover() {
-    prepare_inbound();
-    fragment(circulation_payload, 0, 7);
-    daik::mqtt_circulation_reconfigure(true);
-    fragment(circulation_payload, 7, static_cast<int>(circulation_payload.size()) - 7);
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    daik::service_circulation_frames(adapter::cfg);
-    require(!daik::s_circulation_status.has_value,
-            "PREDECESSOR_FRAGMENT_EPOCH_CANNOT_SEED_SUCCESSOR");
-    feed("circulation", circulation_payload.c_str());
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.has_value, "SUCCESSOR_EPOCH_ACCEPTS_ITS_OWN_CAPTURE");
-}
-void callback_queue_full() {
-    prepare_inbound();
-    for (size_t i = 0; i < daik::CIRCULATION_QUEUE_DEPTH; ++i)
-        feed("circulation", circulation_payload.c_str());
-    feed("circulation", R"({"power":21,"time":1700000101})");
-    require(daik::s_inbound_dropped.load() == 1 && !daik::s_circulation_status.has_value,
-            "QUEUE_FULL_CALLBACK_ONLY_COUNTS_DROP_WITHOUT_OWNER_STATUS_WRITE");
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.messages == daik::CIRCULATION_QUEUE_DEPTH &&
-                daik::s_circulation_status.power_w == 20 && sdk::queue.count == 0,
-            "QUEUE_OVERFLOW_PRESERVES_QUEUED_EVIDENCE_AND_NORMAL_DRAIN");
-
-    // Max-size frames fill the static 3,584 B SPSC ring without padding waste; exceeding the ring
-    // fails closed and advances s_inbound_dropped before wrap-around drain restores full capacity.
-    std::string padded = R"({"power":22,"time":1700000102,"pad":")";
-    padded.append(daik::CIRCULATION_PAYLOAD_MAX - padded.size() - 2, 'x');
-    padded += "\"}";
-    require(padded.size() == daik::CIRCULATION_PAYLOAD_MAX, "PADDED_MAX_FRAME_FITS_BOUND");
-    for (int i = 0; i < 3; ++i) feed("circulation", padded.c_str());
-    require(sdk::queue.count == 3 && daik::s_inbound_dropped.load() == 1,
-            "THREE_MAX_FRAMES_FIT_SPSC_RING");
-    feed("circulation", padded.c_str());
-    require(sdk::queue.count == 3 && daik::s_inbound_dropped.load() == 2,
-            "RING_FULL_DROPS_FOURTH_MAX_FRAME");
-    daik::service_circulation_frames(adapter::cfg);
-    require(sdk::queue.count == 0 &&
-                daik::s_inbound_ring_consumed.load() == daik::s_inbound_ring_produced &&
-                daik::s_circulation_status.power_w == 22,
-            "RING_DRAIN_RELEASES_ALL_CONSUMED_BYTES");
-    feed("circulation", R"({"power":24,"time":1700000103})");
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.messages == daik::CIRCULATION_QUEUE_DEPTH + 4 &&
-                daik::s_circulation_status.power_w == 24,
-            "RING_WRAP_PRESERVES_SUBSEQUENT_FRAME");
-
+void transport_pause_ownership() {
     // Overlapping network-heap pause owners must keep pause/withdrawal armed until the final owner
     // exits.
     daik::mqtt_transport_pause_for_network_heap();
@@ -2060,75 +1280,6 @@ void callback_queue_full() {
     daik::mqtt_transport_resume_after_network_heap();
     require(daik::s_transport_pause_state.load() == 0,
             "FINAL_PREEMPTED_OTA_RESUME_CLEARS_PAUSE_STATE");
-}
-void callback_timestamp_order() {
-    prepare_inbound();
-    feed("circulation", circulation_payload.c_str());
-    daik::service_circulation_frames(adapter::cfg);
-    feed("circulation", R"({"power":"invalid","time":1700000101})");
-    daik::service_circulation_frames(adapter::cfg);
-    feed("circulation", R"({"power":21,"time":1700000099})");
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_source_time.last_unix_s == 1700000100 &&
-                daik::s_circulation_status.power_w == 20 &&
-                daik::s_circulation_status.error.find("backward") != std::string::npos,
-            "PRODUCTION_INVALID_PAYLOAD_CANNOT_RESET_TIMESTAMP_HIGH_WATER");
-    feed("circulation", R"({"power":22})", true);
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.power_w == 20 &&
-                daik::s_circulation_status.error.find("Timestamp path") != std::string::npos,
-            "RETAINED_WITHOUT_SOURCE_TIME_CANNOT_FABRICATE_FRESH_CIRCULATION_EVIDENCE");
-}
-void begin_probe(uint32_t generation, uint32_t max_age_s = 10) {
-    auto& probe      = daik::s_circulation_probe;
-    probe.config     = {"circulation", "power", "time", max_age_s, 100, 50, 1};
-    probe.generation = generation;
-    probe.active     = true;
-    probe.passed     = false;
-    probe.clock      = {};
-    daik::s_circulation_probe_capture_generation.store(generation);
-}
-void probe_capture_generation() {
-    prepare_inbound();
-    feed("circulation", R"({"power":50,"time":1700000100})");
-    begin_probe(42);
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_probe.active && !daik::s_circulation_probe.passed,
-            "PRETEST_QUEUED_FRAME_CANNOT_PROVE_SUCCESSOR_TEST");
-    feed("circulation", R"({"power":50,"time":1700000100})");
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::mqtt_circulation_test_proof_valid(42, daik::s_circulation_probe.config),
-            "CURRENT_TEST_CAPTURE_PROVES_EXACT_MAPPING");
-    require(!daik::mqtt_circulation_test_proof_valid(0, daik::s_circulation_probe.config),
-            "ZERO_PROOF_IS_ALWAYS_REJECTED");
-    begin_probe(43);
-    feed("circulation", R"({"power":50,"time":1700000100})");
-    begin_probe(44);
-    daik::service_circulation_frames(adapter::cfg);
-    require(!daik::s_circulation_probe.passed, "REPLACED_TEST_CAPTURE_CANNOT_PROVE_SUCCESSOR");
-}
-void probe_proof_expiry() {
-    prepare_inbound();
-    begin_probe(42);
-    feed("circulation", R"({"power":50,"time":1700000098})", true);
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::mqtt_circulation_test_proof_valid(42, daik::s_circulation_probe.config),
-            "FRESH_RETAINED_OBSERVATION_CAN_PROVE_CURRENT_MAPPING");
-    sdk::ticks += 8000;
-    require(daik::mqtt_circulation_test_proof_valid(42, daik::s_circulation_probe.config),
-            "PROOF_IS_VALID_AT_EXISTING_INCLUSIVE_MAX_AGE");
-    sdk::ticks += 1000;
-    require(!daik::mqtt_circulation_test_proof_valid(42, daik::s_circulation_probe.config),
-            "PROOF_EXPIRES_WITH_ORIGINAL_OBSERVATION");
-    adapter::clock_shift_s = -10;
-    require(!daik::mqtt_circulation_test_proof_valid(42, daik::s_circulation_probe.config),
-            "CLOCK_ROLLBACK_CANNOT_EXTEND_ORIGINAL_PROOF_LIFETIME");
-    adapter::clock_shift_s = 0;
-    begin_probe(43);
-    feed("circulation", R"({"power":50,"time":1700000109})");
-    sdk::ticks += 11000;
-    daik::service_circulation_frames(adapter::cfg);
-    require(!daik::s_circulation_probe.passed, "QUEUE_DELAY_CANNOT_REFRESH_STALE_PROBE_EVIDENCE");
 }
 using daik::MqttCleanupDeliveryOutcome;
 using daik::MqttRetirementOwner;
@@ -2613,125 +1764,6 @@ void discovery_guard_retry_legacy_fixed() {
             "DISCOVERY_BLOCKED_EXPIRED_LEGACY_FIXED_CURSOR_IS_MIGRATION_SKIPPED");
 }
 
-std::string discovery_owned_input_payload(const std::string& fields) {
-    std::string payload = discovery_guard_config();
-    payload.pop_back();
-    payload += ',';
-    payload += fields;
-    payload += '}';
-    return payload;
-}
-
-void discovery_guard_ingress_burst() {
-    discovery_guard_fixture();
-    adapter::clock_shift_s = 100; // source fixture time, independent of the preflight's short clock
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    const std::string owned = discovery_guard_config();
-    for (int phase = 0; phase < 2; ++phase) {
-        const uint32_t drops_before = daik::s_inbound_dropped.load();
-        for (int i = 0, input = 0; i < 159; ++i) {
-            const std::string topic = daik::s_prefix + "/sensor/" + daik::s_node + "/fixture_" +
-                                      std::to_string(i) + "/config";
-            const int parses_before = json_witness::parses;
-            sdk::fail_next_new      = true;
-            feed(topic.c_str(), owned.c_str(), true);
-            require(sdk::fail_next_new && json_witness::parses == parses_before,
-                    "DISCOVERY_INGRESS_FILTER_AND_OWNERSHIP_CALLBACK_ALLOCATE_NOTHING");
-            sdk::fail_next_new = false;
-            if (i == 10 || i == 60 || i == 100) {
-                const std::string time = std::to_string(1700000100 + phase * 3 + input);
-                const std::string power =
-                    "{\"power\":" + std::to_string(40 + input * 10) + ",\"time\":" + time + '}';
-                feed("circulation", power.c_str());
-                ++input;
-            }
-        }
-        require(sdk::queue.count == 3 && daik::s_inbound_dropped.load() == drops_before,
-                "DISCOVERY_159_CONFIG_BURST_NEVER_DISPLACES_THREE_INTERLEAVED_INPUTS");
-        daik::service_circulation_frames(adapter::cfg);
-        require(daik::s_circulation_status.messages == static_cast<uint32_t>((phase + 1) * 3) &&
-                    daik::s_circulation_status.power_w == 60 &&
-                    daik::s_circulation_status.errors == 0 &&
-                    daik::s_circulation_status.source_unix_s == 1700000102 + phase * 3,
-                "DISCOVERY_BURST_PRESERVES_CIRCULATION_VALUE_AND_SOURCE_TIMESTAMP_ORDER");
-        if (phase == 0) {
-            sdk::ticks += 5000;
-            daik::service_discovery_owner_guard();
-            require(daik::discovery_mutation_allowed(),
-                    "DISCOVERY_INPUT_ISOLATION_APPLIES_DURING_PREFLIGHT_AND_OWN_REANNOUNCEMENT");
-        }
-    }
-}
-
-void discovery_guard_ingress_exact() {
-    discovery_guard_fixture();
-    adapter::clock_shift_s                  = 100;
-    const std::string                prefix = daik::s_prefix + "/sensor/" + daik::s_node + '/';
-    const std::array<std::string, 2> topics{prefix + "circulation/config", prefix + "probe/config"};
-    const std::array<std::string, 2> payloads{
-        discovery_owned_input_payload("\"power\":55,\"time\":1700000100"),
-        discovery_owned_input_payload("\"power\":60,\"time\":1700000100")};
-    adapter::cfg.circulation_topic              = topics[0];
-    sdk::on_subscribe                           = [&topics, &payloads](const char* topic, int id) {
-        if (id < 0) return;
-        for (size_t i = 0; i < topics.size(); ++i) {
-            if (topics[i] != topic) continue;
-            const int parses_before = json_witness::parses;
-            sdk::fail_next_new      = true;
-            feed(topic, payloads[i].c_str(), true);
-            require(sdk::fail_next_new && json_witness::parses == parses_before,
-                                              "DISCOVERY_EXACT_INPUT_CALLBACK_BORROWS_BINDINGS_WITHOUT_ALLOCATING");
-            sdk::fail_next_new = false;
-        }
-    };
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    require(sdk::queue.count == 1,
-            "DISCOVERY_EXACT_SAVED_CIRCULATION_RECEIVES_EARLY_RETAINED_DATA");
-    begin_probe(42);
-    daik::s_circulation_probe.config.topic = topics[1];
-    daik::service_circulation_probe_subscription(adapter::cfg);
-    require(sdk::queue.count == 2, "DISCOVERY_EXACT_ACTIVE_PROBE_RECEIVES_EARLY_RETAINED_DATA");
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.has_value && daik::s_circulation_status.power_w == 55 &&
-                daik::s_circulation_status.messages == 1 && daik::s_circulation_probe.passed,
-            "DISCOVERY_EXACT_SAVED_WITNESS_AND_PROBE_KEEP_DISTINCT_SOURCE_OWNERS");
-    require(daik::s_inbound_dropped.load() == 0 && sdk::queue.count == 0 && sdk::locks == 0 &&
-                sdk::takes == sdk::gives,
-            "DISCOVERY_EXPLICIT_INPUT_LIFECYCLE_RELEASES_QUEUE_AND_RAII_LOCK");
-}
-
-void discovery_guard_ingress_epoch() {
-    discovery_guard_fixture();
-    adapter::clock_shift_s  = 100;
-    const std::string topic   = daik::s_prefix + "/sensor/" + daik::s_node + "/circulation/config";
-    const std::string payload = discovery_owned_input_payload("\"power\":20,\"time\":1700000100");
-    adapter::cfg.circulation_topic = topic;
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    feed(topic.c_str(), payload.c_str());
-    require(sdk::queue.count == 1, "DISCOVERY_APPLIED_EXACT_INPUT_IS_CAPTURED");
-    daik::service_circulation_frames(adapter::cfg);
-    daik::mqtt_circulation_reconfigure(true);
-    feed(topic.c_str(), payload.c_str());
-    require(sdk::queue.count == 0 && !daik::s_circulation_status.has_value,
-            "DISCOVERY_WITHDRAWN_INPUT_EPOCH_CANNOT_CONSUME_QUEUE_OR_RESTORE_OLD_VALUE");
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    feed(topic.c_str(), payload.c_str());
-    daik::service_circulation_frames(adapter::cfg);
-    require(daik::s_circulation_status.has_value,
-            "DISCOVERY_CURRENT_SUCCESSOR_BINDING_RECEIVES_OWN_INPUT");
-    adapter::cfg.diagnostics_enabled = false;
-    daik::mqtt_circulation_reconfigure(true);
-    daik::service_circulation_subscription(adapter::cfg,
-                                           daik::s_circulation_requested_epoch.load());
-    feed(topic.c_str(), payload.c_str());
-    require(sdk::queue.count == 0 && !daik::s_circulation_status.has_value,
-            "DISCOVERY_DISABLED_SAVED_MAPPING_IS_NOT_INGRESS_AUTHORITY");
-}
-
 void discovery_guard_crash_task(bool notable) {
     initial_config("daikin-altherma-esp32-bench");
     if (notable) {
@@ -2754,7 +1786,6 @@ void discovery_guard_crash_task(bool notable) {
     };
     sdk::on_delay = [notable](TickType_t delay) {
         check_cycle(delay);
-        if (sdk::delays == 1) feed("circulation", R"({"power":20,"time":1700000100})");
         if (sdk::delays < 46) return;
         require(daik::s_discovery_owner_state == daik::DiscoveryOwnerState::Blocked &&
                     !daik::discovery_mutation_allowed(),
@@ -2768,9 +1799,8 @@ void discovery_guard_crash_task(bool notable) {
             require(crash && crash->length == 0 && crash->enqueued && crash->qos == 1 &&
                         !daik::s_crash_probe_active && !daik::s_retirement_delivery.busy(),
                     "DISCOVERY_BLOCKED_NORMAL_BOOT_STILL_ACK_CLEANS_OLD_RAW_CRASH");
-        require(last_accepted(daik::s_heartbeat) && last_accepted(daik::s_avail) &&
-                    daik::s_circulation_status.has_value && daik::s_circulation_status.subscribed,
-                "DISCOVERY_BLOCKED_TASK_KEEP_HEARTBEAT_AVAILABILITY_AND_INBOUND_LIVE");
+        require(last_accepted(daik::s_heartbeat) && last_accepted(daik::s_avail),
+                "DISCOVERY_BLOCKED_TASK_KEEP_HEARTBEAT_AND_AVAILABILITY_LIVE");
         for (int i = 0; i < sdk::publish_calls; ++i)
             require(!daik::mqtt_discovery_namespace_topic(sdk::published[i].topic.data(),
                                                           daik::s_prefix, daik::s_node),
@@ -2811,8 +1841,6 @@ void independent_sources_fixture() {
     adapter::live_crash.coredump = true;
     cleanup_witness::early_ack   = true;
     initial_config();
-    // Inbound observations are independent of the X10A owner too.
-    feed("circulation", R"({"power":20,"time":1700000100})");
 }
 void require_independent_fresh() {
     const auto* mb  = last_accepted(daik::s_modbus);
@@ -2827,8 +1855,6 @@ void require_independent_fresh() {
     require(forecast && forecast->length == 0 && forecast->retain == 1 && forecast->qos == 1 &&
                 forecast->enqueued,
             "STARTUP_RETRACTS_RETIRED_FORECAST_WITH_TRACKED_TOMBSTONE");
-    require(daik::s_circulation_status.has_value && daik::s_circulation_status.subscribed,
-            "NEVER_SEEN_X10A_SERVICES_CIRCULATION_SUBSCRIPTION");
 }
 void transport_source_lifecycle() {
     independent_sources_fixture();
@@ -4083,12 +3109,6 @@ int main(int argc, char** argv) {
             discovery_guard_retry_protected();
         else if (std::strcmp(scenario, "discovery_guard_retry_legacy_fixed") == 0)
             discovery_guard_retry_legacy_fixed();
-        else if (std::strcmp(scenario, "discovery_guard_ingress_burst") == 0)
-            discovery_guard_ingress_burst();
-        else if (std::strcmp(scenario, "discovery_guard_ingress_exact") == 0)
-            discovery_guard_ingress_exact();
-        else if (std::strcmp(scenario, "discovery_guard_ingress_epoch") == 0)
-            discovery_guard_ingress_epoch();
         else if (std::strcmp(scenario, "discovery_guard_raw_crash_cleanup") == 0)
             discovery_guard_crash_task(false);
         else if (std::strcmp(scenario, "discovery_guard_raw_crash_notable") == 0)
@@ -4153,62 +3173,16 @@ int main(int argc, char** argv) {
             journal_prior_quarantined_row();
         else if (std::strcmp(scenario, "discovery_topic_roundtrip") == 0)
             discovery_topic_roundtrip();
-        else if (std::strcmp(scenario, "callback_fragments") == 0)
-            callback_fragments();
-        else if (std::strcmp(scenario, "callback_payload_bounds") == 0)
-            callback_payload_bounds();
-        else if (std::strcmp(scenario, "callback_epoch_cutover") == 0)
-            callback_epoch_cutover();
-        else if (std::strcmp(scenario, "callback_queue_full") == 0)
-            callback_queue_full();
-        else if (std::strcmp(scenario, "callback_timestamp_order") == 0)
-            callback_timestamp_order();
-        else if (std::strcmp(scenario, "probe_capture_generation") == 0)
-            probe_capture_generation();
-        else if (std::strcmp(scenario, "probe_proof_expiry") == 0)
-            probe_proof_expiry();
+        else if (std::strcmp(scenario, "transport_pause_ownership") == 0)
+            transport_pause_ownership();
         else if (std::strcmp(scenario, "startup_failure_recovery") == 0)
             startup_failure_recovery();
         else if (std::strcmp(scenario, "startup_preserves_concurrent_pause") == 0)
             startup_preserves_concurrent_pause();
         else if (std::strcmp(scenario, "event_registration_failure") == 0)
             event_registration_failure();
-        else if (std::strcmp(scenario, "circulation_oom_recovery") == 0)
-            circulation_oom_recovery();
         else if (std::strcmp(scenario, "failure_episodes") == 0)
             failure_episodes();
-        else if (std::strcmp(scenario, "reconfigure_config_oom") == 0)
-            reconfigure_config_oom();
-        else if (std::strcmp(scenario, "circulation_probe_postsubscribe_oom") == 0)
-            circulation_probe_postsubscribe_oom();
-        else if (std::strcmp(scenario, "circulation_saved_postsubscribe_oom") == 0)
-            circulation_saved_postsubscribe_oom();
-        else if (std::strcmp(scenario, "circulation_saved_epoch_change") == 0)
-            circulation_saved_epoch_change();
-        else if (std::strcmp(scenario, "circulation_saved_retry") == 0)
-            circulation_saved_retry();
-        else if (std::strcmp(scenario, "circulation_saved_reconnect_oom") == 0)
-            circulation_saved_reconnect_oom();
-        else if (std::strcmp(scenario, "circulation_saved_replacement_failure") == 0)
-            circulation_saved_replacement_failure();
-        else if (std::strcmp(scenario, "circulation_unsubscribe_rejection") == 0)
-            circulation_unsubscribe_rejection(false);
-        else if (std::strcmp(scenario, "circulation_replace_unsubscribe_rejection") == 0)
-            circulation_unsubscribe_rejection(true);
-        else if (std::strcmp(scenario, "probe_unsubscribe_rejection") == 0)
-            circulation_probe_unsubscribe_rejection(false);
-        else if (std::strcmp(scenario, "probe_disabled_unsubscribe_rejection") == 0)
-            circulation_probe_unsubscribe_rejection(true);
-        else if (std::strcmp(scenario, "shared_subscription_owners") == 0)
-            shared_subscription_owners();
-        else if (std::strcmp(scenario, "probe_active_replacement") == 0)
-            probe_active_replacement(false);
-        else if (std::strcmp(scenario, "probe_active_replacement_retire_rejection") == 0)
-            probe_active_replacement(true);
-        else if (std::strcmp(scenario, "probe_saved_config_without_owner") == 0)
-            probe_saved_config_without_owner();
-        else if (std::strcmp(scenario, "probe_active_shared_prior_owner") == 0)
-            probe_active_shared_prior_owner();
         else if (std::strcmp(scenario, "sdk_event_stack_owner") == 0)
             sdk_event_stack_owner();
         else if (std::strcmp(scenario, "outgoing_heartbeat") == 0)
@@ -4233,8 +3207,6 @@ int main(int argc, char** argv) {
             outgoing_working_figure();
         else if (std::strcmp(scenario, "scalar_snapshot_helpers") == 0)
             scalar_snapshot_helpers();
-        else if (std::strcmp(scenario, "real_json_consumers") == 0)
-            real_json_consumers();
         else
             throw std::runtime_error("unknown scenario");
         std::printf("PASS %s (%d named checks)\n", scenario, checks);

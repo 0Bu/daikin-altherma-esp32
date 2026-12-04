@@ -237,7 +237,7 @@ vm.runInContext(`${source}
   refreshStatus = async () => true;
   this.__wf = {
     S, t, esc, notices, wire, initNavigation, applyRouteFromLocation,
-    workingFigureRowHtml, checkupCardHtml, circulationSettingsCardHtml,
+    workingFigureRowHtml, checkupCardHtml, diagnosticsSettingsCardHtml,
     openGasComparison, closeGasComparison,
     WF_CURRENCIES, WF_CURRENCY_SYM, wfMoney, defaultTariffCurrency,
     MODALS, ROUTED_MODALS, POPUP_ROUTES,
@@ -266,7 +266,6 @@ function baseStatus() {
     hp: { proto: "I", rx: 1, tx: 2, connected: true, last_ok_s: 0 },
     diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] },
     mqtt: { configured: true, connected: true, broker: "192.0.2.27:1883", base: "daikin-altherma-esp32" },
-    circulation_source: { configured: false, max_age_s: 120 },
     gas_comparison: { configured: false, gas_efficiency_pct: 88, currency: "EUR" },
     health: {
       source: "x10a",
@@ -562,7 +561,7 @@ function baseStatus() {
   assert.doesNotMatch(body, /<span class="wf-fact-k">Backup heater<\/span>/);
 }
 
-// ── 5. Settings split card (circulationSettingsCardHtml) ───────────────────────────────────────
+// ── 5. Settings split card (diagnosticsSettingsCardHtml) ───────────────────────────────────────
 {
   const s = baseStatus();
   delete s.working_figure; // e.g. Modbus-only or pre-detection: Settings card still reads gas_comparison
@@ -576,7 +575,7 @@ function baseStatus() {
   };
   s.mqtt = { configured: false, connected: false, broker: "" };
   ui.S.status = s;
-  const card = ui.circulationSettingsCardHtml();
+  const card = ui.diagnosticsSettingsCardHtml();
   assert.match(card, /data-desc="diagnostics:gas_comparison"[\s\S]*data-act="gas-comparison"[\s\S]*>2\.68<\/span>/,
     "Settings card must render configured gas_comparison even when working_figure is absent");
   assert.doesNotMatch(card, /2\.68 · 88% Hs|Efficiency \(Hs\)/,
@@ -588,7 +587,7 @@ function baseStatus() {
 
 // ── 6. gasComparisonModal lifecycle (#settings/gas-comparison) ──────────────────────────────────
 {
-  const gcHtml = html.slice(html.indexOf('id="gasComparisonModal"'), html.indexOf('id="weatherModal"'));
+  const gcHtml = html.slice(html.indexOf('id="gasComparisonModal"'), html.indexOf('id="syslogModal"'));
   assert.doesNotMatch(gcHtml, /gcGasEff|fluid|glycol/i,
     "gasComparisonModal must contain no efficiency input or fluid/glycol selector");
   const gcCurrencySelect = gcHtml.match(/<select[^>]*id="gcCurrency"[\s\S]*?<\/select>/)?.[0] || "";

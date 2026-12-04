@@ -21,8 +21,6 @@ _RAW_NAMES = {
     "daik::set_hp(httpd_req*)": "_ZN4daikL6set_hpEP9httpd_req",
     "daik::set_ntp(httpd_req*)": "_ZN4daikL7set_ntpEP9httpd_req",
     "daik::set_syslog(httpd_req*)": "_ZN4daikL10set_syslogEP9httpd_req",
-    "daik::parse_circulation_request(httpd_req*, daik::CirculationRequest&)":
-        "_ZN4daikL25parse_circulation_requestEP9httpd_reqRNS_18CirculationRequestE",
     "daik::set_board(httpd_req*)": "_ZN4daikL9set_boardEP9httpd_req",
     "daik::set_env3(httpd_req*)": "_ZN4daikL8set_env3EP9httpd_req",
     "daik::env3_save_preflight(httpd_req*, daik::Config const&, daik::Config&, bool&)":
@@ -44,8 +42,8 @@ _RAW_NAMES.update({
         '_ZZN4daikL18append_status_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_bENKUlPKcSt17basic_string_viewIcSt11char_traitsIcEEE_clES7_SB_',
     'daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)::{lambda(char const*, char const*)\x231}::operator()(char const*, char const*) const':
         '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlPKcS8_E_clES8_S8_',
-    'void daik::append_status_rfc3339<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, long long)':
-        '_ZN4daikL21append_status_rfc3339INS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbx',
+    '_ZN4daikL21append_status_rfc3339INS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbx$constprop$0':
+        '_ZN4daikL21append_status_rfc3339INS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbx$constprop$0',
     'void daik::append_status_opt_quoted<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, std::basic_string_view<char, std::char_traits<char> >)':
         '_ZN4daikL24append_status_opt_quotedINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbSt17basic_string_viewIcSt11char_traitsIcEE',
     'daik::h_scan(httpd_req*)':
@@ -62,8 +60,8 @@ _RAW_NAMES.update({
         '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlPKcyE_clES8_y',
     _FAULT_UNIT_STATUS:
         '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlttNS_5logic15FaultUnitOriginENS7_14FaultTraceKindEbE_clEttS8_S9_b',
-    'void daik::append_status_opt_uint<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, unsigned long long)':
-        '_ZN4daikL22append_status_opt_uintINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcby',
+    '_ZN4daikL22append_status_opt_uintINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcby$constprop$0':
+        '_ZN4daikL22append_status_opt_uintINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcby$constprop$0',
     'daik::h_active_model_values(httpd_req*)':
         '_ZN4daikL21h_active_model_valuesEP9httpd_req',
     'daik::do_detect(httpd_req*)':

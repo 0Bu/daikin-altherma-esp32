@@ -53,7 +53,7 @@ vm.runInContext(`${readAppSource().replace(/\nboot\(\);\s*$/, "\n")}
   applyStaticI18n();
   labelSchematicHits();
   wire();
-  this.__ui = { S, t, esp32CardHtml, circulationSettingsCardHtml,
+  this.__ui = { S, t, esp32CardHtml, diagnosticsSettingsCardHtml,
                 refrigerantServiceRowHtml, workingFigureRowHtml, checkupCardHtml, checkupDetailHtml,
                 checkupFlowReport, checkupFlowBriefHtml, checkupHeaterReport, checkupHeaterBriefHtml,
                 connLinks, liveData,
@@ -77,11 +77,6 @@ const HEALTHY = () => ({
     mac: "02:00:00:00:01:70", std: "Wi-Fi 4", rolled_back: false },
   mqtt: { configured: true, connected: true, tls: false, has_creds: false, broker: "192.0.2.27:1883",
           base: "daikin-altherma-esp32", base_custom: false },
-  circulation_source: { configured: true, name: "Example circulation pump", topic: "fixture/circulation/status",
-    power_path: "apower", timestamp_path: "aenergy.minute_ts", max_age_s: 120, on_threshold_w: "3.0",
-    off_threshold_w: "1.0", confirm_s: 60, subscribed: true, has_value: true, power_w: 5.4,
-    state: "on", age_s: 5, fresh: true, freshness_reason: "fresh", retained: false, messages: 5,
-    errors: 0, rejections: 0 },
   gas_comparison: { configured: true, elec_price: 0.32, gas_price: 0.105,
     gas_efficiency_pct: 88, currency: "EUR", break_even_az: 2.68 },
   syslog: { configured: true, resolved: true, reachable: true, host: "192.0.2.5", port: 514 },
@@ -95,8 +90,7 @@ const HEALTHY = () => ({
   history: { dt: 300,
     rows: [{ id: "dhw_tank", label: "DHW tank temp. (R5T)" },
            { id: "free_heap", label: "Free heap" },
-           { id: "max_alloc", label: "Largest free block" },
-           { id: "circulation_state", label: "DHW circulation pump" }],
+           { id: "max_alloc", label: "Largest free block" }],
     modbus_rows: [{ id: "dhw_tank", label: "Domestic Hot Water temperature" }],
     env3_rows: [{ id: "env3_temperature", label: "Outdoor temperature" }] },
   health: { covered_s: 86400, full_span: true, available: 7, assessable: 7, evaluated: 7,
@@ -124,31 +118,12 @@ const HEALTHY = () => ({
 
 // Each removal, written ONCE, in the shape the firmware actually emits. Scenarios compose them, so a
 // change to how a source reports its absence is made in one place and reaches every combination.
-function clearCirculationReading(s) {
-  Object.assign(s.circulation_source, { has_value: false, fresh: false, power_w: null,
-    state: "unknown", freshness_reason: "no_value", age_s: null, retained: false });
-}
-
 const REMOVE = {
-  // Clearing the broker stops receipt without deleting the saved circulation mapping.
   mqtt(s) {
     // base/base_custom come from the CONFIG, not from the broker link, so http_status.cpp still
     // emits them with no broker — an installation keeps its identity while MQTT is switched off.
     s.mqtt = { configured: false, connected: false, tls: false, has_creds: false, broker: "",
                base: "daikin-altherma-esp32", base_custom: false };
-    s.circulation_source.subscribed = false;
-    clearCirculationReading(s);
-    s.history.rows = s.history.rows.filter((r) => r.id !== "circulation_state");
-    return s;
-  },
-  circulation(s) {
-    s.circulation_source = { configured: false, name: "", topic: "", power_path: "",
-      timestamp_path: "", max_age_s: 120, on_threshold_w: "3.0", off_threshold_w: "1.0",
-      confirm_s: 60, subscribed: false, has_value: false, power_w: null, state: "unknown",
-      age_s: null, fresh: false, freshness_reason: "not_configured", retained: false,
-      messages: 0, errors: 0, rejections: 0 };
-    // history.cpp stops labelling the ring, so /status stops offering the trend.
-    s.history.rows = s.history.rows.filter((r) => r.id !== "circulation_state");
     return s;
   },
   homehub(s) {
@@ -192,9 +167,6 @@ const REMOVE = {
   },
   ntp(s) {
     s.ntp = { ...s.ntp, synced: false, time: null };
-    // The clock has never synchronized and the subscription has yet to receive a message.
-    clearCirculationReading(s);
-    Object.assign(s.circulation_source, { messages: 0, errors: 0, rejections: 0 });
     return s;
   },
   safeMode(s) {
@@ -214,7 +186,6 @@ const REMOVE = {
     s.env3 = { ...s.env3, connected: false, fresh: false, temperature_c: null, humidity_pct: null,
       pressure_hpa: null, error: "not_started", samples: 0 };
     REMOVE.mqtt(s);
-    Object.assign(s.circulation_source, { messages: 0, errors: 0, rejections: 0 });
     s.history = { dt: 300, rows: [], modbus_rows: [], env3_rows: [] };
     return s;
   },
@@ -224,16 +195,14 @@ const REMOVE = {
 // present and healthy, so a rule about "a configured source" needs no per-scenario bookkeeping.
 const SCENARIOS = [
   { name: "everything configured", remove: [] },
-  { name: "no MQTT broker (circulation mapping stays saved)", remove: ["mqtt"] },
-  { name: "no circulation witness", remove: ["circulation"] },
+  { name: "no MQTT broker", remove: ["mqtt"] },
 
   { name: "no HomeHub", remove: ["homehub"] },
   { name: "no ENV III", remove: ["env3"] },
   { name: "X10A bus silent", remove: ["x10a"] },
 
   { name: "X10A silent and no HomeHub (no plant source at all)", remove: ["x10a", "homehub"] },
-  { name: "every optional source removed", remove: ["mqtt", "circulation",
-                                                    "homehub", "env3", "x10a"] },
+  { name: "every optional source removed", remove: ["mqtt", "homehub", "env3", "x10a"] },
   { name: "no syslog collector", remove: ["syslog"] },
   { name: "clock never synced", remove: ["ntp"] },
   { name: "no syslog and no clock", remove: ["syslog", "ntp"] },
@@ -251,16 +220,12 @@ const RENDERERS = {
   // to a string here so the same artefact/setup-copy rules apply to them unchanged.
   connLinks: () => JSON.stringify(ui.connLinks()),
   esp32CardHtml: () => ui.esp32CardHtml(),
-  circulationSettingsCardHtml: () => ui.circulationSettingsCardHtml(),
+  diagnosticsSettingsCardHtml: () => ui.diagnosticsSettingsCardHtml(),
   refrigerantServiceRowHtml: () => ui.refrigerantServiceRowHtml(),
   workingFigureRowHtml: () => ui.workingFigureRowHtml(),
 };
 
-const SETUP_COPY = [
-  { card: "circulationSettingsCardHtml", text: () => ui.t("circ.not_configured"),
-    falseWhen: (s) => s.circulation_source.configured,
-    why: "the circulation row called a configured witness 'not configured'" },
-];
+const SETUP_COPY = [];
 
 let checks = 0;
 for (const scenario of SCENARIOS) {
@@ -311,7 +276,7 @@ for (const scenario of SCENARIOS) {
     checks += 2;
   }
   if (status.gas_comparison.configured) {
-    assert.match(rendered.circulationSettingsCardHtml, /data-act="gas-comparison"[\s\S]*?>2[.,]68<\/span>/,
+    assert.match(rendered.diagnosticsSettingsCardHtml, /data-act="gas-comparison"[\s\S]*?>2[.,]68<\/span>/,
       `${scenario.name}: Settings gas-comparison row must keep reading gas_comparison regardless of working_figure`);
     checks++;
   }
@@ -342,31 +307,12 @@ for (const scenario of SCENARIOS) {
     checks++;
   }
 
-  // RULE 4 — a source that cannot be reached must not be rendered as healthy. The circulation row is
-  // the one that carried this wrong: it answered a cleared broker with "waiting", styled like any
-  // other row, so a witness that could never report looked exactly like one that was running.
-  if (status.circulation_source.configured && !status.mqtt.configured) {
-    assert.match(rendered.circulationSettingsCardHtml, /class="[^"]*\berr\b[^"]*"/,
-      `${scenario.name}: an unreachable circulation witness must not render as a healthy row`);
-    assert.ok(rendered.circulationSettingsCardHtml.includes(ui.t("circ.broker_off")),
-      `${scenario.name}: the circulation row must name the missing broker, by its actual cause`);
-    checks++;
-  }
   if (status.working_figure) {
     assert.ok(["x10a_ct", "x10a_inv", "modbus"].includes(status.working_figure.pel_source)
       && status.working_figure.is_estimate === true
       && status.working_figure.neutral_band_pct === 20,
       `${scenario.name}: working_figure must use an onboard estimated electrical source with +-20% band`);
     checks++;
-  }
-  if (status.sys.safe_mode || scenario.remove.includes("ntp")) {
-    // Safe mode stops MQTT. The circulation row follows the broker state from /status.
-    const state = status.sys.safe_mode ? "circ.broker_off" : "circ.waiting";
-    assert.ok(rendered.circulationSettingsCardHtml.includes(ui.t(state)),
-      `${scenario.name}: the saved circulation mapping must reflect the observed input state`);
-    assert.ok(!rendered.circulationSettingsCardHtml.includes(ui.t("circ.detail.power")),
-      `${scenario.name}: the circulation input must not contribute a power reading`);
-    checks += 2;
   }
 
   // RULE 5 — an unoffered trend renders NOTHING. The device decides which series exist; a browser
@@ -376,7 +322,7 @@ for (const scenario of SCENARIOS) {
     ...status.history.modbus_rows.map((r) => r.id),
     ...status.history.env3_rows.map((r) => r.id),
   ]);
-  for (const id of ["circulation_state", "free_heap", "max_alloc", "dhw_tank", "env3_temperature", "room_temp"]) {
+  for (const id of ["free_heap", "max_alloc", "dhw_tank", "env3_temperature", "room_temp"]) {
     if (offered.has(id)) continue;
     assert.equal(ui.histHtml(id, "", id), "",
       `${scenario.name}: the UI offered a "${id}" chart the device is not buffering`);
@@ -437,7 +383,7 @@ assert.deepEqual(consoleErrors, [],
 // The board's own memory trends are the case that must survive EVERY plant absence: they describe
 // the ESP32, not the heat pump. Assert it here as a property of the matrix rather than of one
 // scenario, because the regression was precisely that they rode on the heat pump's poll cycle.
-const busSilent = build(["x10a", "homehub", "mqtt", "circulation", "env3"]);
+const busSilent = build(["x10a", "homehub", "mqtt", "env3"]);
 for (const id of ["free_heap", "max_alloc"]) {
   assert.ok(busSilent.history.rows.some((r) => r.id === id),
     `a board memory trend must survive every absent plant source ("${id}" was dropped)`);

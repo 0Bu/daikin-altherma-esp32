@@ -52,11 +52,6 @@ for (const key of [
   "latest", "base_code", "subcode", "ongoing", "stop_unknown", "start_unix_s", "secondary_code",
   "secondary_state", "timeline", "unix_s", "window_end_s", "observed_end_s", "boot_s", "live",
   "run_contexts", "flow_reference_fixed", "flow_typical_l_min",
-  "segments",
-  "max_k_h", "windows", "high_windows", "high_with_pump", "high_pump_off",
-  "draw_windows", "pump_windows", "quiet_high_windows",
-  "circulation_on_s", "circulation_known_s", "candidate_s", "settle_remaining_s",
-  "aborts", "best_aborted_s", "blocked", "abort_reasons",
   "heating_minimum", "minimum_windows", "hour_masks", "locations_missing", "secondary_supply", "delta_k", "zone_context",
 ]) {
   assert.match(normalizedStatusSource, new RegExp(`"${key}"`),
@@ -198,9 +193,6 @@ vm.runInContext(
      limitDeficit: checkupLimitDeficitHtml,
      flowReport: checkupFlowReport,
      flowBrief: checkupFlowBriefHtml,
-     dhwReport: checkupDhwReport,
-     dhwBrief: checkupDhwBriefHtml,
-     dhwExplain: checkupDhwCoolingExplanation,
      burstReport: (c, health, allowCache = false) => checkupCyclingReport(c, health, allowCache),
      hourSummary: cyclingHourSummary,
      hourHeader: cyclingHourHeaderText,
@@ -256,8 +248,8 @@ for (const lang of locales) {
   assert.ok(!flowDetail.includes(ageLabel), `${lang} fresh flow need not repeat source age`);
   assert.ok(flowDetail.includes(ui.text(lang, "check.detail.collecting_unknown")),
     `${lang} flow must retain its actual collection state`);
-  for (const id of ["fault", "dhw_loss", "retries"]) {
-    assert.ok(!ui.detail({ ...collectingFlow, id, windows: 0 }, false, partialReport).includes(horizon),
+  for (const id of ["fault", "retries"]) {
+    assert.ok(!ui.detail({ ...collectingFlow, id }, false, partialReport).includes(horizon),
       `${lang}/${id} observations must not inherit a daily prerequisite`);
   }
   const staleDetail = ui.detail({ ...collectingFlow, reason: "source_stale" }, false,
@@ -266,96 +258,6 @@ for (const lang of locales) {
     `${lang} flow must retain the stale-source explanation`);
   assert.ok(staleDetail.includes(ageLabel), `${lang} stale flow must retain source age`);
   assert.ok(!staleDetail.includes(horizon), `${lang} a stale source is not a missing day`);
-}
-ui.setLang("en");
-
-// DHW tank cooling moved into the Tank inspector: /status.health still carries the dhw_loss
-// observation, while the browser derives only the inspector brief and 4-cause explanation from it.
-const dhw = {
-  id: "dhw_loss", verdict: "ok", evidence: "observation", reason: "observation_only",
-  max_k_h: 1.2, windows: 6, high_windows: 2, high_with_pump: 2, high_pump_off: 0,
-  draw_windows: 1, pump_windows: 2, quiet_high_windows: 1, blocked: false,
-};
-const withDhwStatus = (checkPatch, healthPatch = {}, diagPatch = {}, statePatch = {}) => {
-  const prevStatus = context.S.status;
-  const prevOta = context.S.otaCached;
-  const prevTransport = context.S.transportUnavailable;
-  try {
-    context.S.otaCached = false;
-    context.S.transportUnavailable = null;
-    Object.assign(context.S, statePatch);
-    context.S.status = {
-      diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", ...diagPatch },
-      health: {
-        source: "x10a", source_fresh: true, persist: "fresh",
-        checks: [{ ...dhw, ...checkPatch }],
-        ...healthPatch,
-      },
-    };
-    return ui.dhwReport();
-  } finally {
-    context.S.status = prevStatus;
-    context.S.otaCached = prevOta;
-    context.S.transportUnavailable = prevTransport;
-  }
-};
-assert.equal(withDhwStatus({}, {}, { enabled: false }), null, "disabled diagnostics hides tank cooling");
-assert.equal(withDhwStatus({}, {}, {}, { otaCached: true }), null, "OTA cache hides tank cooling");
-assert.equal(withDhwStatus({}, {}, {}, { transportUnavailable: "status" }), null, "unavailable status hides tank cooling");
-assert.equal(withDhwStatus({}, { persist: "unknown" }), null, "unknown persist hides tank cooling");
-assert.equal(withDhwStatus({}, { checks: [] }), null, "missing dhw_loss hides tank cooling");
-assert.equal(withDhwStatus({}, { source: "env3" }, { effective_source: "env3" }), null, "non-tank source returns null");
-
-const zeroDhwReport = withDhwStatus({ max_k_h: 0, windows: 1 });
-assert.equal(zeroDhwReport.maxRate, 0, "zero cooling rate with completed window stays distinct from null");
-assert.match(ui.dhwBrief(zeroDhwReport, false), /0 °C\/h/);
-assert.ok(!ui.dhwBrief(zeroDhwReport, false).includes(ui.text("en", "check.dhw.locations_missing")),
-  "< 0.8 K/h must not claim missing cooling-band locations");
-
-for (const invalid of [null, undefined, NaN, Infinity, -1, "1.2"]) {
-  assert.equal(withDhwStatus({ max_k_h: invalid }).maxRate, null, `invalid max_k_h (${String(invalid)}) must not fabricate a rate`);
-}
-assert.equal(withDhwStatus({ windows: 0 }).maxRate, null, "zero windows cannot establish a maximum rate");
-assert.equal(withDhwStatus({ verdict: "unavailable" }).maxRate, null);
-assert.equal(withDhwStatus({ blocked: true }).maxRate, null);
-
-const activeDhw = withDhwStatus({ max_k_h: 1.2, windows: 6 });
-assert.match(ui.dhwBrief(activeDhw, true), /Strongest tank cooling · X10A.*1\.2 °C\/h/);
-assert.ok(!ui.dhwBrief(activeDhw, true).includes(ui.text("en", "check.dhw.locations_missing")));
-assert.ok(!ui.dhwBrief(activeDhw, true).includes(ui.text("en", "check.dhw.stale")));
-assert.ok(ui.dhwBrief(activeDhw, false).includes(ui.text("en", "check.dhw.locations_missing")),
-  "maxRate >= 0.8 without visible bands explains missing locations");
-assert.ok(ui.dhwBrief(withDhwStatus({}, { source_fresh: false }), true).includes(ui.text("en", "check.dhw.stale")));
-assert.ok(ui.dhwBrief(withDhwStatus({ reason: "source_stale" }), true).includes(ui.text("en", "check.dhw.stale")));
-assert.ok(ui.dhwBrief(withDhwStatus({
-  timeline: { epoch: 1, window_end_s: 10000, since_s: 0, observed_end_s: 9000, live: false, windows: [] },
-}), true).includes(ui.text("en", "check.dhw.stale")));
-
-assert.equal(ui.dhwBrief(withDhwStatus({ verdict: "unavailable", blocked: true, max_k_h: null, windows: 0 }), false),
-  `<div class="checkup-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">—</strong></div><p>${ui.text("en", "check.dhw.no_window")}</p>`);
-assert.equal(ui.dhwBrief(withDhwStatus({ verdict: "unavailable", blocked: false, max_k_h: null, windows: 0 }), false),
-  `<div class="checkup-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.text("en", "check.status.unavailable")}</strong></div>`);
-assert.equal(ui.dhwBrief(withDhwStatus({ verdict: "collecting", blocked: false, max_k_h: null, windows: 0 }), false),
-  `<div class="checkup-diagnosis-result"><span>DHW tank cooling · X10A</span><strong class="num">${ui.text("en", "check.status.collecting")}</strong></div><p>${ui.text("en", "check.dhw.waiting")}</p>`);
-assert.equal(ui.dhwBrief(null, false), "");
-
-for (const lang of locales) {
-  ui.setLang(lang);
-  const causes = [];
-  for (const pump_marker of [true, false]) {
-    for (const draw_marker of [true, false]) {
-      for (const circulation of ["unknown", "on", "off", "off_settled"]) {
-        const text = ui.dhwExplain({ pump_marker, draw_marker, circulation });
-        causes.push(text);
-        assert.ok(text.trim(), `${lang}: DHW cause explanation must be non-empty`);
-        const sentences = text.split(/[.!?。！？]+/).filter(s => s.trim());
-        const expected = (circulation === "on" || circulation === "off_settled") ? 3 : 2;
-        assert.equal(sentences.length, expected,
-          `${lang}: DHW cause explanation (${circulation}) must be ${expected} sentences (saw ${sentences.length})`);
-      }
-    }
-  }
-  assert.equal(new Set(causes).size, 12, `${lang}: distinct combinations without settled-off collapse to 12`);
 }
 ui.setLang("en");
 
@@ -1097,24 +999,20 @@ assert.equal(ui.value({ id: "flow", verdict: "ok", evidence: "observation" }), "
 // The card renders no header summary badge; per-row verdicts carry the state, and unrelated
 // metadata cannot turn it into a health score. Pure observations never get a fake assessment denominator.
 context.S.status = { health: {
-  assessable: 4, evaluated: 2, available: 8,
+  assessable: 3, evaluated: 2, available: 7,
   span_s: 3600, source_age_s: 5, source_fresh: true, full_span: false,
-  checks: [{ ...dhw, verdict: "info" }, pressure, cycling, { id: "fault", verdict: "info", active: 0 }],
+  checks: [pressure, cycling, { id: "fault", verdict: "info", active: 0 }],
 } };
 let card = ui.card();
 assert.doesNotMatch(card, /section-badge/);
 assert.match(card, /model:health_pressure/);
-assert.match(card, /model:health_dhw_loss/);
-assert.doesNotMatch(card, /2\/4 checks|checks assessed/);
+assert.doesNotMatch(card, /2\/3 checks|checks assessed/);
 assert.match(card, /class="vrow-val checkup-val warn"/);
-assert.doesNotMatch(card, /All clear|healthy|8 values|health score/);
+assert.doesNotMatch(card, /All clear|healthy|7 values|health score/);
 context.S.status.health = { assessable: 0, evaluated: 0,
   checks: [{ id: "flow", verdict: "ok", evidence: "observation", min_l_min: 8.4 }] };
 card = ui.card();
 assert.match(card, /model:health_flow/, "flow check belongs in the Diagnosis card");
-context.S.status.health = { assessable: 0, evaluated: 0,
-  checks: [{ id: "dhw_loss", verdict: "ok", evidence: "observation", max_k_h: 2.1, windows: 2 }] };
-assert.match(ui.card(), /model:health_dhw_loss/, "dhw_loss check belongs in the Diagnosis card");
 context.S.status.health = { persist: "unknown",
   checks: [{ id: "cycling", verdict: "unavailable" }] };
 for (const lang of locales) {
@@ -1124,7 +1022,7 @@ for (const lang of locales) {
   assert.doesNotMatch(card, /health_cycling|N\/A|NaN/);
 }
 ui.setLang("en");
-context.S.status.health = { checks: [cycling, { ...dhw, verdict: "warn" }, { ...pressure, verdict: "warn" }] };
+context.S.status.health = { checks: [cycling, { ...pressure, verdict: "warn" }] };
 assert.doesNotMatch(ui.card(), /section-badge/);
 context.S.status.health = { checks: [{ id: "fault", verdict: "ok", active: 0 }] };
 assert.doesNotMatch(ui.card(), /section-badge/);
@@ -1242,13 +1140,6 @@ for (const lang of locales) {
   const purpose = ui.detail(cyclingCensored);
   assert.match(purpose, new RegExp(escapeText(ui.text(lang, "check.cycling.total_24h", "≥" + ui.text(lang, "check.starts", 18))).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.doesNotMatch(purpose, /checkup-cycling-grid|check\.cycling\.|checkup-stop-box|undefined|NaN|Infinity/);
-  const briefHtml = ui.dhwBrief({
-    source: "x10a", maxRate: 1.2, timeline: null, blocked: false, unsupported: false, stale: true,
-  }, false);
-  for (const key of ["check.dhw.maximum", "check.dhw.locations_missing", "check.dhw.stale"]) {
-    assert.ok(briefHtml.includes(escapeText(ui.text(lang, key))), `${lang}: DHW brief missing ${key}`);
-  }
-  assert.doesNotMatch(briefHtml, /check\.dhw\.|undefined|NaN|Infinity/);
   const localizedDefrost = ui.detail(defrost, true, partialReport);
   assert.doesNotMatch(localizedDefrost,
     /check\.defrost\.|undefined|NaN|Infinity/, `missing or misleading ${lang} defrost copy`);
@@ -1264,9 +1155,6 @@ assert.match(ui.detail(cycling), /≥18 Starts in den letzten 24 Stunden\./);
 assert.match(ui.detail(cycling), /Die Heizläufe sind im Schnitt kurz\./);
 assert.match(ui.detail(normalCycling), /Die Heizläufe dauern im Schnitt lang genug\./);
 assert.doesNotMatch(ui.detail(cycling), /checkup-cycling-grid|Kontext beim Stopp|90 %|im Mittel unter 10 min/);
-assert.match(ui.dhwBrief({
-  source: "x10a", maxRate: 1.2, timeline: null, blocked: false, unsupported: false, stale: false,
-}, true), /Stärkste Speicherauskühlung · X10A.*1,2 °C\/h/);
 assert.match(ui.detail({ id: "fault", verdict: "info", active: 0 }), /weder Ursache noch Behebung/);
 assert.equal(ui.metric({ id: "flow", verdict: "ok", min_l_min: 6.5 }), "6,5 l/min");
 assert.equal(ui.value({ id: "fault", verdict: "ok", active: 0 }), "");
@@ -1289,7 +1177,7 @@ for (const pattern of [/Alles in Ordnung/i, /\bAll clear\b/i, /\bhealthy\b|\bhea
   assert.doesNotMatch(allCheckupCopy, pattern, "diagnosis copy must remain bounded");
 assert.doesNotMatch(allCheckupCopy, /each window=maximum|jedes Fenster=Maximum/);
 assert.doesNotMatch(explanationSource, /action\.label|b\.action/);
-for (const id of ["fault", "dhw_loss", "cycling", "defrost", "pressure", "flow", "heater", "retries"]) {
+for (const id of ["fault", "cycling", "defrost", "pressure", "flow", "heater", "retries"]) {
   const d = descriptionContext.model[`health_${id}`];
   const translated = descriptionContext.modelDe[`health_${id}`];
   for (const [lang,c] of [["en",d],["de",{ what: translated[0], normal: translated[1] }]]) {
@@ -1298,11 +1186,6 @@ for (const id of ["fault", "dhw_loss", "cycling", "defrost", "pressure", "flow",
   }
 }
 const model = descriptionContext.model;
-assert.doesNotMatch(model.health_dhw_loss.what, /tank inspector/);
-assert.match(model.health_dhw_loss.what, /tank sensor R5T/);
-assert.match(model.health_dhw_loss.normal, /Windows ≥0\.8 K\/h are highlighted on the tank chart/);
-assert.match(model.health_dhw_loss.normal, /one point in a stratified tank, not measured tank energy/);
-assert.match(model.health_dhw_loss.normal, /suggest possible causes without proving one or ruling out other losses/);
 for (const copy of [model.health_cycling.what, model.health_cycling.normal,
   ...descriptionContext.modelDe.health_cycling]) {
   assert.ok(copy.length <= 265, "cycling help must fit in a short paragraph");
@@ -1402,7 +1285,6 @@ const modbusChecks = [
   { id: "flow", verdict: "ok", observed_s: 3600 },
   { id: "heater", verdict: "ok", observed_s: 3600 },
   { id: "cycling", verdict: "ok", observed_s: 3600 },
-  { id: "dhw_loss", verdict: "ok", observed_s: 3600 },
 ];
 context.S.status = {
   diagnostics: { enabled: true, source: "modbus", effective_source: "modbus", available_sources: ["modbus"] },
@@ -1411,19 +1293,18 @@ context.S.status = {
 };
 let cardHtml = ui.card(true);
 assert.match(cardHtml, /Plant diagnostics · 24 h · Modbus</);
-for (const shown of ["health_fault", "health_dhw_loss", "health_cycling", "health_flow", "health_heater"])
+for (const shown of ["health_fault", "health_cycling", "health_flow", "health_heater"])
   assert.ok(cardHtml.includes(shown), `Modbus card must render ${shown}`);
 for (const hidden of ["health_defrost", "health_pressure", "health_retries", "refrigerant_service"])
   assert.ok(!cardHtml.includes(hidden), `Modbus card must hide ${hidden}`);
 
-// Diagnosis card includes all eight checks on X10A without rendering a header summary badge.
+// Diagnosis card includes all seven checks on X10A without rendering a header summary badge.
 context.S.status = {
   diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] },
   health: {
     source: "x10a", status: "info", persist: "fresh", source_fresh: true,
     checks: [
       { id: "fault", verdict: "ok", active: 0, observed_s: 3600 },
-      { id: "dhw_loss", verdict: "warn", max_k_h: 4.5, windows: 4, observed_s: 14400 },
       { id: "cycling", verdict: "ok", starts: 2, observed_s: 3600 },
       { id: "defrost", verdict: "ok", count: 0, observed_s: 3600 },
       { id: "pressure", verdict: "ok", current_bar: 1.5, observed_s: 3600 },
@@ -1434,20 +1315,20 @@ context.S.status = {
   },
 };
 cardHtml = ui.card(true);
-for (const shown of ["health_fault", "health_dhw_loss", "health_cycling", "health_defrost", "health_pressure", "health_flow", "health_heater", "health_retries"])
+for (const shown of ["health_fault", "health_cycling", "health_defrost", "health_pressure", "health_flow", "health_heater", "health_retries"])
   assert.ok(cardHtml.includes(shown), `X10A Diagnosis card must include ${shown}`);
-assert.ok(cardHtml.includes("DHW tank cooling") && cardHtml.includes("Electric heaters"),
-  "X10A Diagnosis card must label dhw_loss and heater rows");
+assert.ok(cardHtml.includes("Electric heaters"),
+  "X10A Diagnosis card must label heater rows");
 assert.doesNotMatch(cardHtml, /section-badge/,
   "Diagnosis card renders no header summary badge");
 
-context.S.status.health.checks[2].verdict = "info";
+context.S.status.health.checks[1].verdict = "info";
 cardHtml = ui.card(true);
 assert.doesNotMatch(cardHtml, /section-badge/);
 assert.match(cardHtml, /class="vrow-val checkup-val warn">/,
   "visible cycling info carries its own row verdict without a card badge");
 
-for (const idx of [0, 2, 3, 6]) context.S.status.health.checks[idx].verdict = "collecting";
+for (const idx of [0, 1, 2, 5]) context.S.status.health.checks[idx].verdict = "collecting";
 cardHtml = ui.card(true);
 assert.doesNotMatch(cardHtml, /section-badge/);
 assert.match(cardHtml, /class="vrow-val checkup-val dim">CHECKING</,
@@ -1474,13 +1355,6 @@ assert.match(ui.card(true), /Plant diagnostics · 24 h · X10A</);
 context.S.status.diagnostics.available_sources = ["x10a"];
 assert.match(ui.card(true), /Plant diagnostics · 24 h</);
 
-const mbBrief = ui.dhwBrief({
-  source: "modbus", maxRate: 1.5, timeline: null, blocked: false, unsupported: false, stale: true,
-}, false);
-assert.ok(mbBrief.includes("Modbus"));
-assert.ok(mbBrief.includes(ui.text("en", "check.dhw.stale")));
-assert.ok(mbBrief.includes(ui.text("en", "check.dhw.locations_missing")));
-assert.doesNotMatch(mbBrief, /X10A|HomeHub/);
 assert.equal(ui.ready({
   diagnostics: { enabled: true, effective_source: "x10a" },
   hp: { connected: false }, modbus: { connected: false },
@@ -1732,7 +1606,7 @@ assert.equal(ui.ready({
 
 // Checkup enum matrix: exercise all verdict/edge combinations across cycling (heating burst
 // details & generic fallback finding), defrost (all outdoor sources, equality vs range, routes), fault,
-// dhw_loss (blocked, candidate/settling, rate, stale), heater, retries, and flow.
+// heater, retries, and flow.
 {
   ui.setLang("en");
   const spaceBurstTimeline = {
@@ -1772,20 +1646,6 @@ assert.equal(ui.ready({
   assert.ok(ui.value({ id: "fault", verdict: "warn", active: 1, latest: { code: "E5", duration_s: 60 } }).includes("E5"));
   assert.ok(ui.value({ id: "fault", verdict: "info", active: 0, latest: { code: "U4", age_s: 120 } }).includes("U4"));
   assert.ok(ui.value({ id: "fault", verdict: "info", active: null, latest: { code: "H9" } }).includes("H9"));
-
-  // dhw_loss brief matrix: blocked, waiting, unavailable, low rate (< 0.8), high rate + stale + Modbus header.
-  const blockedModbus = ui.dhwBrief({ source: "modbus", maxRate: null, blocked: true, unsupported: false, stale: false }, false);
-  assert.ok(blockedModbus.includes("DHW tank cooling · Modbus") && blockedModbus.includes(ui.text("en", "check.dhw.no_window")));
-  const waitModbus = ui.dhwBrief({ source: "modbus", maxRate: null, blocked: false, unsupported: false, stale: false }, false);
-  assert.ok(waitModbus.includes("DHW tank cooling · Modbus") && waitModbus.includes(ui.text("en", "check.dhw.waiting")));
-  const unavailX10a = ui.dhwBrief({ source: "x10a", maxRate: null, blocked: false, unsupported: true, stale: false }, false);
-  assert.ok(unavailX10a.includes("DHW tank cooling · X10A") && unavailX10a.includes(ui.text("en", "check.status.unavailable")));
-  const lowBrief = ui.dhwBrief({ source: "x10a", maxRate: 0.4, blocked: false, unsupported: false, stale: false }, false);
-  assert.ok(lowBrief.includes("0.4 °C/h") && !lowBrief.includes(ui.text("en", "check.dhw.locations_missing")));
-  const staleHighBrief = ui.dhwBrief({ source: "modbus", maxRate: 2.5, blocked: false, unsupported: false, stale: true }, true);
-  assert.ok(staleHighBrief.includes("2.5 °C/h") && staleHighBrief.includes("Modbus") &&
-    staleHighBrief.includes(ui.text("en", "check.dhw.stale")) &&
-    !staleHighBrief.includes(ui.text("en", "check.dhw.locations_missing")));
 
   // retries and flow edge inputs.
   assert.equal(ui.value({ id: "retries", verdict: "info", seen: true }), "Increase");

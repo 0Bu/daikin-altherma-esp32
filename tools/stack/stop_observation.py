@@ -25,18 +25,7 @@ INLINED_INDEX_HELPERS = (
 INLINED_SUPPRESSION_HELPERS = ('stop_context_unavailable_report',)
 INLINED_APPEND_HELPERS = ('flash_append_record_at', 'flash_prepare_next_slot',
                           'flash_note_append_failure', 'flash_note_append_success')
-DHW_TRACE_HELPERS = ('copy_dhw_trace_locked', 'dhw_loss_step_traced', 'dhw_loss_step',
-                     'apply_dhw_reset_locked', 'slot_start', 'slot_set_diagnostics',
-                     'checkup_cycling_end_unix_s', 'dhw_loss_wall_anchor_s', 'mb_record_poll_gap',
-                     'dhw_trace_wall_s', 'dhw_trace_wall_locked', 'arm_dhw_trace_barrier_locked',
-                     'retire_dhw_trace_locked', 'checkup_dhw_trace_checkpoint',
-                     'checkup_dhw_trace_restore', 'checkup_dhw_trace_restore_ready',
-                     'checkup_dhw_trace_forget',
-                     'checkup_dhw_trace_reset_pending', 'checkup_dhw_trace_checkpoint_appended',
-                     'flash_build_next_dhw', 'history_restore_dhw_flash', 'flash_index_dhw_page',
-                     'flash_dhw_owned', 'flash_dhw_appended', 'flash_note_barrier_fence',
-                     'flash_region_erased', 'flash_record_physically_valid', 'time_synced',
-                     'checkup_modbus_reset')
+CHECKUP_DETAIL_HELPERS = ('checkup_cycling_end_unix_s',)
 INDEX_POST_VALIDATION_FENCE = (
     '    if (s_forgotten.load(std::memory_order_acquire)) return;\n'
     '    observation_index_add('
@@ -144,7 +133,7 @@ def validate_paths(budgets, error):
         raise error('stop observation inlining: append_at cannot retain an invented outlined frame')
     tracked_symbols = set(SYMBOLS)
     monitored = {name for name, path in budgets['paths'].items()
-                 if name in PATHS or '_stop_' in name or '_dhw_trace_' in name
+                 if name in PATHS or '_stop_' in name
                  or not tracked_symbols.isdisjoint(path['symbols'])}
     if monitored != set(PATHS):
         raise error('stop observation paths: exact caller/branch inventory changed')
@@ -271,116 +260,6 @@ def validate_suppression(sources, error):
         raise error('stop observation suppression: producer/expiry/report/shutdown admission changed')
 
 
-def validate_dhw_trace_sources(sources, error):
-    """Bind optional detail to the locked HTTP snapshot, not a new automatic report buffer."""
-    checkup = sources['main/checkup.cpp']
-    compact = normalized(checkup)
-    report = normalized(body(checkup, 'checkup_report', error))
-    copy = normalized(body(checkup, 'copy_dhw_trace_locked', error))
-    clock = normalized(body(checkup, 'dhw_trace_wall_s', error))
-    anchor = normalized(body(checkup, 'dhw_trace_wall_locked', error))
-    if ('logic::DhwLossTracedhw_trace{};std::atomic<bool>dhw_trace_forgotten{false};'
-            'booldhw_trace_restore_allowed=false;uint32_tdhw_trace_clock_anchor_s=0;'
-            'std::atomic<uint32_t>dhw_trace_barrier{0};'
-            'std::atomic<uint32_t>dhw_trace_barrier_acked{0};'
-            'std::atomic<uint32_t>dhw_trace_saved_end_s{0};'
-            'CheckupSlot(' not in compact):
-        raise error('stop observation DHW detail: appended slot storage/offset contract changed')
-    signature = ('static__attribute__((noinline))voidcopy_dhw_trace_locked('
-                 'CheckupSlot&slot,logic::DhwLossTimeline*dhw_trace,int64_tnow_us,boolsource_fresh)')
-    suffix = 'logic::checkup_apply_freshness(report,source_fresh,source_age_s,span_s);returnreport;'
-    if (compact.count(signature) != 1
-            or not report.startswith('if(dhw_trace)dhw_trace->clear();')
-            or not report.endswith(suffix)
-            or report.count('copy_dhw_trace_locked(') != 1):
-        raise error('stop observation DHW detail: noinline locked copy/early clear/terminal freshness changed')
-    pending = ('if(dhw_trace)copy_dhw_trace_locked(slot,dhw_trace,now_us,source_fresh);'
-               'constbooldhw_reset_pending=slot.dhw_reset_requested.load();'
-               'if(dhw_reset_pending&&dhw_trace)dhw_trace->clear();'
-               'logic::DhwLossWindowdhw=dhw_reset_pending?logic::DhwLossWindow{}:'
-               'logic::dhw_loss_aggregate(slot.P().dhw);'
-               'dhw.full_span=!dhw_reset_pending&&'
-               'logic::dhw_loss_scope_full(window.full_span,slot.dhw_scope_us,now_us);')
-    if (report.count(pending) != 1 or report.count('slot.dhw_reset_requested.load()') != 1
-            or report.find('if(source_fresh&&!dhw_reset_pending){') < report.find(pending)):
-        raise error('stop observation DHW detail: one post-clock pending reset must fence all DHW fields')
-    admission = ('if(dhw_trace&&slot.source_confirmed&&!slot.dhw_reset_requested.load()&&'
-                 '!slot.dhw_trace_forgotten.load(std::memory_order_acquire)&&slot.cov.r5t&&'
-                 'slot.cov.valve&&slot.cov.pump&&slot.cov.bsh&&slot.dhw_trace.begun){'
-                 'constuint32_tunix_s=dhw_trace_wall_locked(slot,static_cast<uint32_t>(now_us/1000000));'
-                 'if(slot.dhw_trace.snapshot(*dhw_trace,now_us,logic::CHECKUP_MAX_GAP_S)){'
-                 'dhw_trace->live=dhw_trace->live&&source_fresh;dhw_trace->unix_s=unix_s;}}')
-    bracket = ('constint64_tbefore_us=esp_timer_get_time();int64_tunix_s=-1;int32_tms=0;'
-               'time_now(unix_s,ms);returnlogic::dhw_loss_wall_anchor_s('
-               'uptime_s,before_us,esp_timer_get_time(),unix_s,ms);')
-    roll = ('slot.dhw_trace.discard_restored();slot.dhw_trace_clock_anchor_s=0;'
-            'arm_dhw_trace_barrier_locked(slot);returnnow;')
-    withdrawn = ('if(dhw_trace&&slot.dhw_trace_forgotten.load(std::memory_order_acquire))'
-                 'dhw_trace->clear();')
-    if (copy != admission + withdrawn or clock != bracket or not anchor.endswith(roll)
-            or '[[gnu::noinline]]staticuint32_tdhw_trace_wall_s(uint32_tuptime_s)' not in compact
-            or '[[gnu::noinline]]staticuint32_tdhw_trace_wall_locked(CheckupSlot&slot,uint32_tuptime_s)'
-            not in compact):
-        raise error('stop observation DHW detail: admission/clock bracket/post-clock withdrawal changed')
-    checkpoint = normalized(body(checkup, 'checkup_dhw_trace_checkpoint', error))
-    if not checkpoint.endswith(
-            'if(slot.dhw_trace_forgotten.load(std::memory_order_acquire)||'
-            'slot.dhw_reset_requested.load())returnfalse;'
-            'if(!slot.dhw_trace_clock_anchor_s&&unix_s>=uptime_s)'
-            'slot.dhw_trace_clock_anchor_s=unix_s-uptime_s;returntrue;'):
-        raise error('stop observation DHW checkpoint: fresh data must latch its clock anchor')
-    restore = normalized(body(sources['main/history.cpp'], 'history_restore_dhw_flash', error))
-    ready = normalized(body(checkup, 'checkup_dhw_trace_restore_ready', error))
-    if ('[[gnu::noinline]]boolcheckup_dhw_trace_restore_ready(DiagnosticsSourcesource)' not in compact
-            or ready != 'if(!s_mtx)returnfalse;Locklk(s_mtx,0);'
-                        'returnlk.acquired()&&slot_for(source).source_confirmed;'
-            or not restore.startswith('constexprint64_tretry_us=10*1000000;')
-            or 'if(!wait_ticks&&(esp_timer_get_time()<ds.restore_retry_us||'
-               '!checkup_dhw_trace_restore_ready(source)))continue;'
-               'constauto&indexed=ds.pages[ds.restore_index];'
-               'auto&r=*new(s_flash_sector)FlashJournalRecord;'
-               'constesp_err_te=flash_read_record(indexed.slot,r);' not in restore
-            or not restore.endswith('!=CheckupFlashRestoreResult::Deferred;'
-                                    'if(!ds.restore_done)ds.restore_retry_us=esp_timer_get_time()+retry_us;}')):
-        raise error('stop observation DHW restore: poll reads require readiness and deferred backoff')
-    logic = normalized(sources['main/logic/checkup.hpp'])
-    pure = ('[[gnu::noinline]]inlinevoiddhw_loss_step(DhwLossState&st,DhwLossBucket&b,'
-            'constCheckupSample&s,int64_tnow_us)')
-    traced = ('[[gnu::noinline]]inlinevoiddhw_loss_step_traced(DhwLossState&st,DhwLossBucket&b,'
-              'constCheckupSample&s,DhwLossTrace*trace,int64_tnow_us)')
-    impl = ('template<boolTimed>[[gnu::always_inline]]inlinevoiddhw_loss_step_impl('
-            'DhwLossState&st,DhwLossBucket&b,constCheckupSample&s,DhwLossTrace*trace,int64_tnow_us)')
-    pure_body = normalized(body(sources['main/logic/checkup.hpp'], 'dhw_loss_step', error))
-    traced_body = normalized(body(sources['main/logic/checkup.hpp'], 'dhw_loss_step_traced', error))
-    impl_body = normalized(body(sources['main/logic/checkup.hpp'], 'dhw_loss_step_impl', error))
-    if (logic.count(pure) != 1 or logic.count(traced) != 1 or logic.count(impl) != 1
-            or pure_body != 'dhw_loss_step_impl<false>(st,b,s,nullptr,now_us);'
-            or traced_body != ('if(!trace){dhw_loss_step(st,b,s,now_us);return;}'
-                               'dhw_loss_step_impl<true>(st,b,s,trace,now_us);')
-            or not impl_body.startswith('ifconstexpr(Timed)trace->observe(now_us,'
-                                        's.r5t_ok&&s.r5t_tenths>=0&&s.r5t_tenths<=900&&'
-                                        's.valve_known&&s.pump_known&&s.bsh_known);')
-            or impl_body.count('ifconstexpr(Timed)') != 2
-            or impl_body.count('ifconstexpr(Timed){if(!st.segment_carried_s)'
-                               'trace->record(st.segment_start_us,now_us,loss_tenths_k_h,observed_s,'
-                               'st.segment_pump_on,st.segment_draw_like,circ);}') != 1):
-        raise error('stop observation DHW detail: shared forced-inline rule/real pure/null dispatch changed')
-    logic_code = masked(sources['main/logic/checkup.hpp'])
-    if (re.search(r'\bDhwLossTimeline\b', logic_code)
-            or len(re.findall(r'\bDhwLossTrace\b', logic_code)) != 2):
-        raise error('stop observation DHW detail: optional snapshot/ring entered shared report/header storage')
-    producer = normalized(body(checkup, 'commit_and_fold_locked', error))
-    call = ('if(!discard_dhw_sample){auto*constdhw_trace='
-            'slot.dhw_trace_forgotten.load(std::memory_order_acquire)?nullptr:&slot.dhw_trace;'
-            'logic::dhw_loss_step_traced(slot.dhw_state,slot.P().dhw.pending,s,dhw_trace,now);}')
-    if producer.count(call) != 1:
-        raise error('stop observation DHW detail: producer-local forgotten-gated trace calls changed')
-    if any(re.search(r'\b(?:logic::)?DhwLossTimeline\s+[A-Za-z_]\w*\s*(?:[;={]|\[)',
-                     masked(sources[path]))
-           for path in ('main/checkup.cpp', 'main/http_status.cpp')):
-        raise error('stop observation DHW detail: caller-owned output became a stack temporary')
-
-
 def validate_sources(budgets, sources, error):
     validate_paths(budgets, error)
     missing = (set(HEADERS) | set(BODIES)) - set(sources)
@@ -397,7 +276,6 @@ def validate_sources(budgets, sources, error):
     history = sources['main/history.cpp']
     store = sources['main/stop_observation_store.cpp']
     validate_suppression(sources, error)
-    validate_dhw_trace_sources(sources, error)
     if (not re.search(r'(?m)^ObservationHourlyPayload\s+s_flash_payload;', masked(store))
             or 'alignas(FlashJournalRecord)uint8_ts_flash_sector[logic::HISTORY_FLASH_ERASE_BYTES];'
             not in normalized(history)):
@@ -418,7 +296,6 @@ def validate_sources(budgets, sources, error):
                                              'stop_observation_forget();'
                                              'hydronic_observation_forget();'
                                              'checkup_cycling_forget();'
-                                             'checkup_dhw_trace_forget();'
                                              'checkup_modbus_heating_forget();'
                                              'checkup_defrost_start_forget();'
                                              'heater_context_forget();'
@@ -478,25 +355,15 @@ def validate_sources(budgets, sources, error):
 
 def validate_inlining(disassembly, error):
     exact = {re.sub(r'\\(.)', r'\1', rule['pattern'][1:-1]) for rule in SYMBOLS.values()}
-    # Monitor the structural overload shared by the DHW and physical record checks.
-    dhw_header = re.sub(r'\\(.)', r'\1', SYMBOLS['dhw_trace_header_shape']['pattern'][1:-1])
     for name in re.findall(r'^\s*[0-9a-fA-F]+\s+<(.+)>:\s*$', disassembly, re.M):
-        if (re.search(r'\bdhw_loss_step_impl(?:<[^;]*>)?\(', name)
-                or re.match(r'^_Z.*18dhw_loss_step_impl', name)):
-            raise error('stop observation DHW detail: forced-inline domain template/clone outlined')
-        dhw = (re.match(r'^daik::logic::(?:DhwLossTrace|DhwLossTimeline)::', name)
-               or re.match(r'^_ZNK?4daik5logic(?:12DhwLossTrace|15DhwLossTimeline)', name)
-               or re.match(r'^daik::logic::dhw_loss_trace_', name)
-               or re.match(r'^_Z.*\d+dhw_loss_trace_', name)
-               or name.startswith(dhw_header)
-               or re.match(r'^_ZN4daik5logic30history_journal_header_matchesERKNS0_20HistoryJournalHeaderEmtm', name)
-               or re.match(r'^_Z.*12persist_wipeERNS0_11CheckupSlotE', name)
-               or 'persist_wipe(daik::(anonymous namespace)::CheckupSlot&' in name
-               or any(re.search(r'\b' + helper + r'\(', name) or
-                      re.match(r'^_Z.*' + str(len(helper)) + helper, name)
-                      for helper in DHW_TRACE_HELPERS))
-        if dhw and name not in exact:
-            raise error('stop observation DHW detail: unmeasured outlined helper/clone needs frame/path review: ' + name)
+        if (re.match(r'^_ZN4daik5logic30history_journal_header_matchesERKNS0_20HistoryJournalHeaderEmtm', name)
+                or re.match(r'^_Z.*12persist_wipeERNS0_11CheckupSlotE', name)
+                or 'persist_wipe(daik::(anonymous namespace)::CheckupSlot&' in name
+                or any(re.search(r'\b' + helper + r'\(', name) or
+                       re.match(r'^_Z.*' + str(len(helper)) + helper, name)
+                       for helper in CHECKUP_DETAIL_HELPERS)):
+            if name not in exact:
+                raise error('stop observation inlining: unmeasured helper/clone needs frame/path review: ' + name)
         if any(re.search(r'\b' + helper + r'\(', name) or
                re.match(r'^_Z.*' + str(len(helper)) + helper, name)
                for helper in INLINED_APPEND_HELPERS):
@@ -798,7 +665,7 @@ def self_test(budgets, sources, error):
             raise AssertionError('accepted stop observation source/path regression')
     for key in SYMBOLS:
         reject({**budgets, 'symbols': {k: v for k, v in budgets['symbols'].items() if k != key}})
-        if key.startswith('dhw_trace_') or key in ('dhw_loss_step', 'checkup_cycling_anchor'):
+        if key == 'checkup_cycling_anchor':
             for field in ('pattern', 'max_bytes'):
                 altered_sym = dict(budgets['symbols'][key])
                 altered_sym[field] += '|unreviewed' if field == 'pattern' else 16
@@ -815,10 +682,6 @@ def self_test(budgets, sources, error):
             elif field == 'multipliers': rule[field] = {rule['symbols'][0]: 2}
             else: rule[field] += 16
             reject({**budgets, 'paths': {**budgets['paths'], name: rule}})
-        if '_dhw_trace_' in name:
-            reject({**budgets, 'paths': {k: v for k, v in budgets['paths'].items() if k != name}})
-    reject({**budgets, 'paths': {**budgets['paths'], 'poll_dhw_trace_unreviewed': {
-        'symbols': ['poll_task'], 'multipliers': {}, 'base_bytes': 1536, 'max_bytes': 7168}}})
     for path in HEADERS:
         altered = dict(sources)
         altered[path] += '\ninline void unreviewed_stack() { alloca(external_bytes); }\n'
@@ -899,32 +762,6 @@ def self_test(budgets, sources, error):
          'r.observation.restore_pending = true;'),
         ('main/new_task.cpp', '', 'void new_caller() { (void)stop_observation_suppressed(); }'),
     ]
-    mutations.extend([
-        ('main/checkup.cpp', 'static __attribute__((noinline)) void copy_dhw_trace_locked',
-         'static void copy_dhw_trace_locked'),
-        ('main/checkup.cpp', 'dhw_trace{};', 'dhw_trace[2]{};'),
-        ('main/logic/checkup.hpp', '[[gnu::always_inline]] inline void dhw_loss_step_impl',
-         'inline void dhw_loss_step_impl'),
-        ('main/logic/checkup.hpp', '[[gnu::noinline]] inline void dhw_loss_step(',
-         'inline void dhw_loss_step('),
-        ('main/logic/checkup.hpp', '[[gnu::noinline]] inline void dhw_loss_step_traced(',
-         'inline void dhw_loss_step_traced('),
-        ('main/logic/checkup.hpp', 'struct CheckupReport : CheckupCyclingEvidence {',
-         'struct CheckupReport : CheckupCyclingEvidence { logic::DhwLossTimeline detail;'),
-        ('main/logic/checkup.hpp', 'struct CheckupReport : CheckupCyclingEvidence {',
-         'struct CheckupReport : CheckupCyclingEvidence { logic::DhwLossTrace detail;'),
-        ('main/logic/dhw_loss_trace.hpp', 'DHW_LOSS_TRACE_CAPACITY = 24;',
-         'DHW_LOSS_TRACE_CAPACITY = 48;'),
-        ('main/new_dhw_callback.hpp', '',
-         'inline auto unreviewed_true = &daik::logic::dhw_loss_step_impl<true>;'),
-        ('main/new_dhw_callback.cpp', '',
-         'inline auto unreviewed_false = &daik::logic::dhw_loss_step_impl<false>;'),
-    ])
-    for name in ('checkup_report', 'copy_dhw_trace_locked', 'dhw_loss_step_traced',
-                 'dhw_loss_step_impl', 'dhw_loss_step', 'apply_dhw_reset_locked'):
-        for path in ('main/new_dhw_callback.cpp', 'main/logic/new_dhw_callback.hpp',
-                     'main/http_handlers.hpp'):
-            mutations.append((path, '', 'inline auto unreviewed_dhw_callback = &' + name + ';'))
     mutations.extend(('main/stop_observation_store.cpp', before, after)
                      for before, after in INDEX_FENCE_MUTATIONS)
     for path, before, after in mutations:
@@ -936,86 +773,11 @@ def self_test(budgets, sources, error):
         else:
             altered[path] = altered.get(path, '') + '\n' + after
         reject(changed_source=altered)
-    dhw_mutations = [
-        ('main/checkup.cpp', 'checkup_report', 'if (dhw_trace) dhw_trace->clear();', ''),
-        ('main/checkup.cpp', 'checkup_report',
-         'copy_dhw_trace_locked(slot, dhw_trace, now_us, source_fresh);', ''),
-        ('main/checkup.cpp', 'checkup_report',
-         'const bool dhw_reset_pending = slot.dhw_reset_requested.load();',
-         'const bool dhw_reset_pending = false;'),
-        ('main/checkup.cpp', 'checkup_report',
-         'if (dhw_reset_pending && dhw_trace) dhw_trace->clear();', ''),
-        ('main/checkup.cpp', 'checkup_report',
-         'dhw_reset_pending ? logic::DhwLossWindow{}', 'false ? logic::DhwLossWindow{}'),
-        ('main/checkup.cpp', 'checkup_report',
-         '!dhw_reset_pending &&', 'true &&'),
-        ('main/checkup.cpp', 'checkup_report',
-         'if (source_fresh && !dhw_reset_pending)', 'if (source_fresh)'),
-        ('main/checkup.cpp', 'checkup_report',
-         'logic::checkup_apply_freshness(report, source_fresh, source_age_s, span_s);',
-         'logic::checkup_apply_freshness(report, source_fresh, source_age_s, span_s); time_now(unix_s, ms);'),
-        ('main/checkup.cpp', 'checkup_report',
-         'if (dhw_trace) dhw_trace->clear();', 'logic::DhwLossTimeline temporary{};'),
-        ('main/checkup.cpp', 'copy_dhw_trace_locked', 'slot.source_confirmed', 'true'),
-        ('main/checkup.cpp', 'copy_dhw_trace_locked',
-         '!slot.dhw_reset_requested.load()', 'true'),
-        ('main/checkup.cpp', 'copy_dhw_trace_locked',
-         '!slot.dhw_trace_forgotten.load(std::memory_order_acquire)', 'true'),
-        ('main/checkup.cpp', 'copy_dhw_trace_locked',
-         'slot.cov.valve && slot.cov.pump && slot.cov.bsh', 'true'),
-        ('main/checkup.cpp', 'copy_dhw_trace_locked',
-         'dhw_trace->live && source_fresh', 'dhw_trace->live'),
-        ('main/checkup.cpp', 'dhw_trace_wall_s', 'time_now(unix_s, ms);', ''),
-        ('main/checkup.cpp', 'dhw_trace_wall_s', '= esp_timer_get_time()', '= uptime_s'),
-        ('main/checkup.cpp', 'dhw_trace_wall_s',
-         'before_us, esp_timer_get_time()', 'before_us, before_us'),
-        ('main/checkup.cpp', 'dhw_trace_wall_s', 'logic::dhw_loss_wall_anchor_s(', 'other_anchor('),
-        ('main/checkup.cpp', 'dhw_trace_wall_locked', 'slot.dhw_trace.discard_restored();', ''),
-        ('main/checkup.cpp', 'dhw_trace_wall_locked', 'arm_dhw_trace_barrier_locked(slot);', ''),
-        ('main/checkup.cpp', 'checkup_dhw_trace_checkpoint',
-         'slot.dhw_trace_clock_anchor_s = unix_s - uptime_s;', '(void)unix_s;'),
-        ('main/history.cpp', 'history_restore_dhw_flash',
-         '*new (s_flash_sector + sizeof(r)) logic::DhwLossTracePage', 'unreviewed_page'),
-        ('main/history.cpp', 'history_restore_dhw_flash',
-         '!checkup_dhw_trace_restore_ready(source)', 'false'),
-        ('main/history.cpp', 'history_restore_dhw_flash',
-         'esp_timer_get_time() < ds.restore_retry_us', 'false'),
-        ('main/history.cpp', 'history_restore_dhw_flash',
-         'if (!ds.restore_done) ds.restore_retry_us = esp_timer_get_time() + retry_us;', ''),
-        ('main/checkup.cpp', 'checkup_dhw_trace_restore_ready',
-         'Lock lk(s_mtx, 0);', 'Lock lk(s_mtx);'),
-        ('main/history.cpp', 'history_flash_forget', 'checkup_dhw_trace_forget();', ''),
-        ('main/checkup.cpp', 'copy_dhw_trace_locked',
-         'if (dhw_trace && slot.dhw_trace_forgotten.load(std::memory_order_acquire))', 'if (dhw_trace)'),
-        ('main/hp_modbus.cpp', 'mb_task',
-         'mb_record_poll_gap(cycle_target_generation, cycle_consent_epoch);', ''),
-        ('main/checkup.cpp', 'commit_and_fold_locked',
-         'slot.dhw_trace_forgotten.load(std::memory_order_acquire)', 'false'),
-        ('main/logic/checkup.hpp', 'dhw_loss_step_impl', 'if (!st.segment_carried_s)', 'if (true)'),
-        ('main/logic/checkup.hpp', 'dhw_loss_step_impl', 'st.segment_draw_like, circ);', 'false, circ);'),
-        ('main/logic/checkup.hpp', 'dhw_loss_step_impl', 's.r5t_ok', 'true'),
-        ('main/logic/checkup.hpp', 'dhw_loss_step_impl', 'if constexpr (Timed)', 'if (trace)'),
-        ('main/logic/checkup.hpp', 'dhw_loss_step', '<false>', '<true>'),
-        ('main/logic/checkup.hpp', 'dhw_loss_step_traced', '<true>', '<false>'),
-        ('main/logic/checkup.hpp', 'dhw_loss_step_traced',
-         'dhw_loss_step(st, b, s, now_us);', ''),
-    ]
-    for path, name, before, after in dhw_mutations:
-        original = body(sources[path], name, error)
-        if before not in original:
-            raise AssertionError('missing DHW detail mutation anchor ' + name + ':' + before)
-        altered = dict(sources)
-        altered[path] = sources[path].replace(original, original.replace(before, after, 1), 1)
-        reject(changed_source=altered)
-    # Each new full body lease rejects a same-frame unmeasured allocation/branch, not just the
-    # convenient semantic anchors above. Existing leases and their mutation controls stay intact.
     for path, names in (
-        ('main/hp_modbus.cpp', ('mb_record_poll_gap',)),
         ('main/history.cpp', ('flash_insert_ranked_slot',)),
-        ('main/checkup.cpp', ('copy_dhw_trace_locked', 'commit_and_fold_locked', 'apply_dhw_reset_locked',
+        ('main/checkup.cpp', ('commit_and_fold_locked',
                               'persist_wipe', 'slot_start', 'slot_set_diagnostics')),
-        ('main/logic/checkup.hpp', ('dhw_loss_step_impl', 'dhw_loss_step_traced',
-                                    'dhw_loss_step', 'checkup_cycling_end_unix_s')),
+        ('main/logic/checkup.hpp', ('checkup_cycling_end_unix_s',)),
         ('main/sntp_time.cpp', ('time_now',)),
     ):
         for name in names:
@@ -1048,37 +810,17 @@ def self_test(budgets, sources, error):
             count += 1
         else:
             raise AssertionError('accepted unmeasured outlined journal/index/scan helper ' + name)
-    dhw_outlines = [
-        'daik::logic::DhwLossTrace::observe(long long, bool)',
-        'daik::logic::DhwLossTrace::record(long long, long long, int, unsigned long, bool, bool, daik::logic::DhwCircState)',
-        'daik::logic::DhwLossTrace::snapshot(daik::logic::DhwLossTimeline&, long long, unsigned long)',
-        'daik::logic::DhwLossTimeline::clear()',
-        '_ZN4daik5logic12DhwLossTrace7observeExb',
-        '_ZN4daik5logic15DhwLossTimeline5clearEv',
-        'daik::logic::DhwLossTrace::expire(unsigned long) [clone .constprop.99]',
-        '_ZN4daik5logic12DhwLossTrace5resetEv$constprop$99',
-        'void daik::logic::dhw_loss_step_impl<true>(unreviewed)',
-        'void daik::logic::dhw_loss_step_impl<false>(unreviewed)',
-        'void daik::logic::dhw_loss_step_impl<true>(unreviewed) [clone .constprop.99]',
-        '_ZN4daik5logic18dhw_loss_step_implILb1EEEvEclone',
-        '_ZN4daik5logic18dhw_loss_step_implILb0EEEvEclone$isra$99',
-    ]
-    for helper in DHW_TRACE_HELPERS + ('dhw_loss_trace_record', 'dhw_loss_trace_observe'):
-        dhw_outlines.extend(('daik::logic::' + helper + '(unreviewed)',
-                             '_ZN4daik5logic' + str(len(helper)) + helper + 'Eclone$isra$99'))
-    for key, rule in SYMBOLS.items():
-        if key.startswith('dhw_trace_') or key in ('dhw_loss_step', 'checkup_cycling_anchor'):
-            exact = re.sub(r'\\(.)', r'\1', rule['pattern'][1:-1])
-            validate_inlining('100 <' + exact + '>:\n100: 004136 entry a1, 32\n', error)
-            if key != 'dhw_trace_monotonic':
-                dhw_outlines.append(exact + ' [clone .constprop.99]')
-    for name in dhw_outlines:
+    for name in (
+            'daik::logic::checkup_cycling_end_unix_s(unreviewed)',
+            '_ZN4daik5logic26checkup_cycling_end_unix_sEclone$isra$99',
+            re.sub(r'\\(.)', r'\1', SYMBOLS['checkup_cycling_anchor']['pattern'][1:-1]) + ' [clone .constprop.99]',
+    ):
         try:
             validate_inlining('100 <' + name + '>:\n100: 004136 entry a1, 32\n', error)
         except error:
             count += 1
         else:
-            raise AssertionError('accepted unmeasured DHW detail outline/clone ' + name)
+            raise AssertionError('accepted unmeasured detail outline/clone ' + name)
     for instruction in ('call8 200 <hidden_allocation>', 'callx8 a8', 'j 200 <hidden_lock>'):
         try:
             validate_inlining('100 <daik::stop_observation_suppressed()>:\n'

@@ -89,18 +89,13 @@ expect_red "an unruled diag line printing a DISCOVERED HomeHub IPv4"
 
 cp -R "$ROOT/main/logic/redact.hpp" "$TMP/main/logic/redact.hpp"
 
-# 4. The /status half, in the direction that LEAKS: a field stops being wrapped. This is not a
-#    hypothetical — it is the shipped shape of the same defect one layer up, where the declared count
-#    sat at 10 while the builder wrapped 12 and nothing compared them. Un-wrapping the circulation topic
-#    (a path through the reporter's own broker, usually carrying a room or device name) drops the
-#    derived count below the declaration, which is the only signal available: the JSON still parses,
-#    the key is still there, and the value is simply real.
+# 4. The /status half, in the direction that LEAKS: a field stops being wrapped.
 python3 - "$TMP/main/http_status.cpp" <<'PY'
 import sys, re
 p = sys.argv[1]
 s = open(p).read()
-s2 = re.sub(r"jstr_r\(c\.circulation_topic,\s*redact\)", "jstr(c.circulation_topic)", s, count=1)
-assert s2 != s, "seed 4 did not apply — the circulation-topic call site moved"
+s2 = re.sub(r"jstr_r\(c\.wifi_ssid,\s*redact\)", "jstr(c.wifi_ssid)", s, count=1)
+assert s2 != s, "seed 4 did not apply — the wifi_ssid call site moved"
 open(p, "w").write(s2)
 PY
 expect_red "a /status field that stopped being redacted"
@@ -129,10 +124,10 @@ s = open(p).read()
 needle = "static esp_err_t set_syslog"
 i = s.index(needle)
 s = s[:i] + ('static void seeded_ref() { diag_printf("mqtt: external meter %s\\n",'
-             ' c.circulation_topic.c_str()); }\n\n') + s[i:]
+             ' c.ntp_server.c_str()); }\n\n') + s[i:]
 open(p, "w").write(s)
 PY
-expect_red "a diag line printing the circulation source's topic with no rule"
+expect_red "a diag line printing the NTP server with no rule"
 
 cp -R "$ROOT/main/http_config.cpp" "$TMP/main/http_config.cpp"
 
@@ -143,9 +138,9 @@ python3 - "$TMP/main/http_status.cpp" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-needle = 'j += "\\\"circulation_source\\\":{\\\"configured\\\":";'
+needle = 'const TimeStatus ts = time_status();'
 i = s.index(needle)
-seed = 'j += "\\\"seeded_identifier\\\":"; j += jstr(c.circulation_topic);\n    '
+seed = 'j += "\\"seeded_identifier\\":"; j += jstr(c.ntp_server);\n    '
 s = s[:i] + seed + s[i:]
 open(p, "w").write(s)
 PY
@@ -160,7 +155,7 @@ python3 - "$TMP/docs/SECURITY.md" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-needle = '| `circulation_source.power_path` |'
+needle = '| `modbus.host` |'
 lines = s.splitlines(True)
 s2 = ''.join(line for line in lines if needle not in line)
 assert s2 != s, "seed 8 did not apply — SECURITY field row moved"

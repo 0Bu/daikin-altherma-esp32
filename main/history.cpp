@@ -10,7 +10,6 @@
 #include "logic/cycling_persist.hpp"
 #include "logic/cycling_run_persist.hpp"
 #include "logic/defrost_start_persist.hpp"
-#include "logic/dhw_loss_persist.hpp"
 #include "logic/fault_persist.hpp"
 #include "logic/modbus_heating_persist.hpp"
 #include "config.hpp"
@@ -165,11 +164,6 @@ struct PersistedHistory {
     uint32_t crc;
     uint32_t x10a_target_fp; // detected profile/link/fingerprint for the .noinit plant rings
     uint32_t mb_target_fp;   // host/port/unit identity for the .noinit HomeHub rings
-    // Which circulation witness the circulation ring's samples were recorded under (HIST-01/b;
-    // logic::history_circulation_identity, zero = none). Sealed with the rings it describes: a
-    // surviving ring whose witness is no longer the configured one is retired at startup, and the
-    // flash writer stamps this onto the records that carry the ring's column.
-    uint32_t circulation_fp;
     // What the rounding of each raster's last adoption left unbooked (+) or over-booked (-), in
     // microseconds (logic::history_adopt_booking), carried into the next adoption of that raster
     // so the rounding errors of repeated restarts cancel instead of adding up. Index =
@@ -190,8 +184,8 @@ struct PersistedHistory {
     logic::TrendRing env3_ring[ENV3_HISTORY_COUNT];
     alignas(HistorySample) uint8_t sample_pool[logic::TREND_POOL_BYTES + logic::HOMEHUB_POOL_BYTES];
 };
-static_assert(logic::TREND_POOL_BYTES + logic::HOMEHUB_POOL_BYTES == 27648,
-              "packed X10A and HomeHub sample pool should cost 27648 bytes");
+static_assert(logic::TREND_POOL_BYTES + logic::HOMEHUB_POOL_BYTES == 27576,
+              "packed X10A and HomeHub sample pool should cost 27576 bytes");
 static_assert(ENV3_HISTORY_COUNT * logic::HISTORY_BYTES_PER_TREND == 1728,
               "three ENV III histories should cost exactly 1728 bytes");
 static_assert(sizeof(PersistedHistory) <= 32768,
@@ -326,12 +320,6 @@ std::atomic<uint32_t> s_x10a_target_fp{0};
 std::atomic<bool>     s_mb_reset_requested{false};
 std::atomic<uint32_t> s_mb_identity_generation{1};
 std::atomic<uint32_t> s_mb_target_fp{0};
-std::atomic<bool>     s_circulation_reset_requested{false};
-// The CURRENT circulation witness identity (logic::history_circulation_identity; zero = no witness
-// configured or consented). history_circulation_reset() publishes the new one together with its
-// deferred reset, under s_mtx; P().circulation_fp is the identity of what the ring HOLDS and only
-// catches up when that reset is consumed. The flash restore compares records against this one.
-std::atomic<uint32_t> s_circulation_fp{0};
 // Browser cache lifetime, separate from every producer's source-generation admission token. It
 // changes only when a history lifetime is retired, so A -> B -> A between status polls is visible
 // even though the final configuration has the same bytes as before.
@@ -444,9 +432,6 @@ inline uint32_t history_persist_crc() {
                                        sizeof(P().x10a_target_fp));
     crc          = config_crc32_update(crc, reinterpret_cast<const uint8_t*>(&P().mb_target_fp),
                                        sizeof(P().mb_target_fp));
-    // Which circulation witness the sealed ring belongs to (HIST-01/b).
-    crc = config_crc32_update(crc, reinterpret_cast<const uint8_t*>(&P().circulation_fp),
-                              sizeof(P().circulation_fp));
     // The two guards about AGE (HIST-03): a counter that a flipped bit must not be able to clear,
     // and whether the ENV III ring was ever fed. Both change at a commit or at startup, never per
     // fold, so covering them costs no extra seal.
@@ -490,8 +475,7 @@ template <typename Ring> [[gnu::noinline]] bool rings_have_samples(const Ring* r
 // storage, so without this every count, head and label would be whatever the last firmware left in
 // DRAM.
 [[gnu::noinline]] inline void persist_wipe(uint32_t catalog_fp, uint32_t x10a_target_fp,
-                                           uint32_t mb_target_fp, uint32_t circulation_fp,
-                                           bool env3_live) {
+                                           uint32_t mb_target_fp, bool env3_live) {
     std::memset(&P(), 0, sizeof(PersistedHistory));
     // memset alone is NOT enough and the difference is a wrong reading rather than a crash: zero is
     // a perfectly valid sample, while `pending` must start at the NO_READING sentinel or every ring
@@ -509,7 +493,6 @@ template <typename Ring> [[gnu::noinline]] bool rings_have_samples(const Ring* r
     P().catalog_fp     = catalog_fp;
     P().x10a_target_fp = x10a_target_fp;
     P().mb_target_fp   = mb_target_fp;
-    P().circulation_fp = circulation_fp;
     s_persist_dirty    = true;
     persist_seal_locked();
 }
@@ -586,19 +569,12 @@ inline bool board_trend(const logic::TrendDef& d) {
     return d.kind == logic::TrendKind::FreeHeap || d.kind == logic::TrendKind::MaxAlloc;
 }
 
-inline bool circulation_trend(const logic::TrendDef& d) {
-    return d.kind == logic::TrendKind::CirculationState;
-}
+inline bool independent_trend(const logic::TrendDef& d) { return board_trend(d); }
 
-inline bool independent_trend(const logic::TrendDef& d) {
-    return board_trend(d) || circulation_trend(d);
-}
-
-[[gnu::noinline]] void reset_trend_group_locked(bool circulation, bool with_gaps,
-                                                size_t completed) {
+[[gnu::noinline]] void reset_trend_group_locked(bool with_gaps, size_t completed) {
     for (size_t t = 0; t < TREND_COUNT; ++t) {
         const auto& d = logic::TRENDS[t];
-        if (circulation ? !circulation_trend(d) : independent_trend(d)) continue;
+        if (independent_trend(d)) continue;
         if (with_gaps)
             P().ring[t].ring.reset_with_gaps(completed);
         else
@@ -771,43 +747,6 @@ evaluate_sweep_derived(const CachedValue* v, const char* const* labels, const ui
     return out;
 }
 
-inline void reset_circulation_locked(uint32_t bucket) {
-    if (!s_circulation_reset_requested.exchange(false)) return;
-    reset_trend_group_locked(true, true, logic::history_completed_samples(bucket));
-    // The ring now holds gaps under the witness the reset was requested for, and from here on the
-    // flash records that carry its column say so (HIST-01/b).
-    P().circulation_fp = s_circulation_fp.load();
-    s_persist_dirty    = true;
-}
-
-inline void fold_circulation_locked(const CirculationPumpSample& circulation) {
-    for (size_t t = 0; t < TREND_COUNT; t++) {
-        const logic::TrendDef& d = logic::TRENDS[t];
-        if (!circulation_trend(d)) continue;
-        Trend& tr = P().ring[t];
-        // NO SOURCE CONFIGURED -> no label, and /status.history.rows therefore omits the row
-        // entirely, which is how every other optional source states its absence (modbus_rows and
-        // env3_rows are gated on their stack being enabled). Labelling it unconditionally offered a
-        // trend the device can never fill, so the Diagnostics card drew "no readings yet" under a
-        // row that says "not configured" — an absent feature reported as an empty chart, which is
-        // exactly what logic/history.hpp's rule refuses. The ring is left untouched: the raster
-        // still commits it, so the pending NO_READING becomes an honest gap and a source configured
-        // LATER starts on the same 24-hour axis as every other series.
-        if (!circulation.configured) {
-            if (tr.label[0] || tr.unit[0]) s_persist_dirty = true;
-            tr.label[0] = '\0';
-            tr.unit[0]  = '\0';
-            continue;
-        }
-        if (copy_field(tr.label, sizeof(tr.label), d.label)) s_persist_dirty = true;
-        if (copy_field(tr.unit, sizeof(tr.unit), d.unit)) s_persist_dirty = true;
-        const HistorySample sample = circulation.known
-                                         ? static_cast<HistorySample>(circulation.on ? 10 : 0)
-                                         : HISTORY_NO_READING;
-        tr.ring.fold(sample);
-    }
-}
-
 // Which instrument a ring belongs to. The three are never merged — they keep separate liveness and
 // separate rasters, the same reason /values keeps two arrays — but the persistence machinery has to
 // be able to name one ring across all of them. The VALUES are part of the flash record layout, so
@@ -922,12 +861,6 @@ static_assert(logic::CHECKUP_JOURNAL_PAYLOAD_BYTES <= sizeof(FlashJournalRecord:
               "one diagnostic hour must fit the shared journal slot");
 static_assert(logic::HYDRONIC_PAYLOAD_BYTES <= sizeof(FlashJournalRecord::payload),
               "one hydronic hour must fit the unchanged shared journal slot");
-static_assert(sizeof(logic::DhwLossTracePage) <= sizeof(FlashJournalRecord::payload) &&
-                  sizeof(logic::DhwLossTracePage) % sizeof(logic::HistorySample) == 0,
-              "one tank-cooling checkpoint must fit a whole number of journal words");
-static_assert(alignof(FlashJournalRecord) % alignof(logic::DhwLossTracePage) == 0 &&
-                  offsetof(FlashJournalRecord, payload) % alignof(logic::DhwLossTracePage) == 0,
-              "record scratch and payload must align tank-cooling pages");
 static_assert(sizeof(logic::ModbusHeatingFlowPage) <= sizeof(FlashJournalRecord::payload) &&
                   sizeof(logic::ModbusHeatingFlowPage) % sizeof(logic::HistorySample) == 0 &&
                   alignof(FlashJournalRecord) % alignof(logic::ModbusHeatingFlowPage) == 0 &&
@@ -962,14 +895,12 @@ constexpr size_t kCyclingModbusTraceSource  = kJournalSources + 3;
 constexpr size_t kFaultTraceSource          = kJournalSources + 4;
 constexpr size_t kFaultModbusTraceSource    = kJournalSources + 5;
 constexpr size_t kHydronicObservationSource = kJournalSources + 6;
-constexpr size_t kDhwTraceSource            = kJournalSources + 7;
-constexpr size_t kDhwModbusTraceSource      = kJournalSources + 8;
-constexpr size_t kCyclingRunSource          = kJournalSources + 9;
-constexpr size_t kHeaterContextSource       = kJournalSources + 10;
-constexpr size_t kModbusHeatingSource       = kJournalSources + 11;
-constexpr size_t kDefrostStartSource        = kJournalSources + 12;
-constexpr size_t kLimitDeficitSource        = kJournalSources + 13;
-constexpr size_t kJournalServiceSources     = kJournalSources + 14;
+constexpr size_t kCyclingRunSource          = kJournalSources + 7;
+constexpr size_t kHeaterContextSource       = kJournalSources + 8;
+constexpr size_t kModbusHeatingSource       = kJournalSources + 9;
+constexpr size_t kDefrostStartSource        = kJournalSources + 10;
+constexpr size_t kLimitDeficitSource        = kJournalSources + 11;
+constexpr size_t kJournalServiceSources     = kJournalSources + 12;
 constexpr size_t kRestoreRingsPerTick       = 4;
 
 // Flash-owner only. Readers, indexers, builders and readback use it in disjoint transactions;
@@ -1103,26 +1034,6 @@ struct FaultFlashStream {
 
 FaultFlashStream s_flash_fault{};
 FaultFlashStream s_flash_fault_modbus{};
-
-constexpr size_t kDhwTracePages = 8;
-struct DhwFlashStream {
-    FlashPageIndex<kDhwTracePages> pages{};
-    uint64_t                       fence               = 0;
-    int64_t                        restore_retry_us    = 0;
-    uint32_t                       damaged_barriers_fp = 0;
-    uint32_t                       token               = 0;
-    size_t                         restore_index       = 0;
-    bool                           restore_done        = false;
-
-    void reset_for_scan() { *this = {}; }
-
-    void reset_after_forget() {
-        *this        = {};
-        restore_done = true;
-    }
-};
-
-DhwFlashStream s_flash_dhw[2]{};
 
 constexpr size_t kModbusHeatingPages = 8;
 struct ModbusHeatingFlashStream {
@@ -1354,8 +1265,6 @@ void history_start() {
     s_x10a_target_fp.store(boot_config.x10a_identity_fp);
     const uint32_t want_mb_target_fp = current_mb_target_fp(boot_config);
     s_mb_target_fp.store(want_mb_target_fp);
-    const uint32_t want_circulation_fp = logic::history_circulation_identity(boot_config);
-    s_circulation_fp.store(want_circulation_fp);
     const uint32_t reason = static_cast<uint32_t>(esp_reset_reason());
     const bool     safe   = safe_mode_active();
     // ENV III has a producer only when env3_start() will create its task: configured, supported by
@@ -1390,7 +1299,7 @@ void history_start() {
     const int64_t start_us = esp_timer_get_time();
     if (persist_verdict == logic::HistoryRestore::Accept) {
         if (P().x10a_target_fp != boot_config.x10a_identity_fp) {
-            reset_trend_group_locked(false, false, 0);
+            reset_trend_group_locked(false, 0);
             P().x10a_target_fp = boot_config.x10a_identity_fp;
             P().residual_us[static_cast<size_t>(logic::HistoryJournalSource::X10a)] = 0;
             diag_printf("history: X10A RAM rings rejected (detected identity changed)\n");
@@ -1400,15 +1309,6 @@ void history_start() {
             s_persist_dirty  = true;
             P().mb_target_fp = want_mb_target_fp;
             diag_printf("history: HomeHub RAM rings rejected (configured target changed)\n");
-        }
-        if (P().circulation_fp != want_circulation_fp) {
-            for (size_t t = 0; t < TREND_COUNT; ++t) {
-                if (!circulation_trend(logic::TRENDS[t])) continue;
-                P().ring[t].ring.reset();
-            }
-            s_persist_dirty    = true;
-            P().circulation_fp = want_circulation_fp;
-            diag_printf("history: circulation RAM ring rejected (witness identity changed)\n");
         }
         if (!env3_keep && rings_have_samples(P().env3_ring, ENV3_HISTORY_COUNT)) {
             for (auto& r : P().env3_ring) r.reset();
@@ -1472,8 +1372,7 @@ void history_start() {
             crash_reason_slug(reason), static_cast<unsigned>(gaps[0]),
             static_cast<unsigned>(gaps[1]), static_cast<unsigned>(gaps[2]));
     } else {
-        persist_wipe(want_fp, boot_config.x10a_identity_fp, want_mb_target_fp, want_circulation_fp,
-                     s_env3_enabled);
+        persist_wipe(want_fp, boot_config.x10a_identity_fp, want_mb_target_fp, s_env3_enabled);
         logic::history_liveness_begin(s_liveness, start_us);
         // Not noise: "wrong_catalog" after an update explains a chart that emptied itself for a
         // reason nobody would otherwise be able to reconstruct, and "bad_crc" on a board that was
@@ -1660,20 +1559,6 @@ void history_modbus_reset(uint32_t target_fp) noexcept {
 
 uint32_t history_modbus_generation() { return s_mb_identity_generation.load(); }
 
-void history_circulation_reset() {
-    if (!s_mtx) return;
-    // The identity of the witness the live configuration defines, read BEFORE the history lock: it
-    // takes the config mutex, and the callers (a /set_* handler after its save, app_main's consent
-    // opt-out) hold neither lock. The hash is allocation-free, which is what with_config demands.
-    const uint32_t identity =
-        with_config([](const Config& c) { return logic::history_circulation_identity(c); });
-    Lock lk(s_mtx);
-    if (!lk.acquired()) return;
-    s_circulation_fp.store(identity);
-    s_circulation_reset_requested.store(true);
-    bump_history_epoch();
-}
-
 void history_checkup_reset() {
     // The caller already retired the diagnostic producer generation. That remains a browser
     // lifecycle change even when this board has no compatible flash journal/index to clear.
@@ -1695,35 +1580,6 @@ void history_checkup_reset() {
     s_flash_mb_checkup.last_bucket        = INT64_MIN;
     s_flash_mb_checkup.restore_slot_count = 0;
     s_flash_mb_checkup.restore_done       = true;
-    bump_history_epoch();
-}
-
-void history_set_diagnostics(bool enabled) {
-    if (!s_mtx) {
-        bump_history_epoch();
-        return;
-    }
-    Lock lk(s_mtx);
-    if (!lk.acquired()) {
-        bump_history_epoch();
-        return;
-    }
-    const bool show = enabled && s_circulation_fp.load() != logic::HISTORY_CIRCULATION_NONE &&
-                      !s_circulation_reset_requested.load();
-    for (size_t t = 0; t < TREND_COUNT; ++t) {
-        const logic::TrendDef& d = logic::TRENDS[t];
-        if (!circulation_trend(d)) continue;
-        Trend& tr = P().ring[t];
-        if (!show) {
-            if (tr.label[0] || tr.unit[0]) s_persist_dirty = true;
-            tr.label[0] = '\0';
-            tr.unit[0]  = '\0';
-        } else if (tr.ring.count > 0) {
-            if (copy_field(tr.label, sizeof(tr.label), d.label)) s_persist_dirty = true;
-            if (copy_field(tr.unit, sizeof(tr.unit), d.unit)) s_persist_dirty = true;
-        }
-    }
-    persist_seal_locked();
     bump_history_epoch();
 }
 
@@ -1763,23 +1619,6 @@ void history_record_board() {
     // producer that runs unconditionally, on every cycle, whether or not the bus ever answers.
     history_service_flash_restore();
     history_flash_service_journal(/*max_records=*/3, /*wait_ticks=*/0);
-}
-
-void history_record_circulation() {
-    if (!s_mtx) return;
-    const uint32_t              circulation_generation = circulation_source_generation();
-    const CirculationPumpSample circulation            = circulation_pump_sample();
-    const int64_t               now_us                 = esp_timer_get_time();
-    const uint32_t              bucket                 = logic::history_bucket(now_us);
-
-    Lock lk(s_mtx);
-    if (!lk.acquired()) return;
-    if (s_flash_forgotten.load()) return;
-    if (circulation_generation != circulation_source_generation()) return;
-    advance_raster_locked(now_us, bucket);
-    reset_circulation_locked(bucket);
-    fold_circulation_locked(circulation);
-    persist_seal_locked();
 }
 
 void history_set_derived_coverage(const logic::HistoryDerivedCoverage& cov) noexcept {
@@ -1874,9 +1713,6 @@ void history_record(const CachedValue* v, size_t n, uint32_t source_generation) 
     const int64_t  now_us = esp_timer_get_time();
     const uint32_t bucket = logic::history_bucket(now_us);
 
-    const uint32_t              circulation_generation = circulation_source_generation();
-    const CirculationPumpSample circulation            = circulation_pump_sample();
-
     Lock lk(s_mtx);
     if (!lk.acquired()) return;
     if (s_flash_forgotten.load()) return;
@@ -1897,7 +1733,7 @@ void history_record(const CachedValue* v, size_t n, uint32_t source_generation) 
     }
     const bool reset_requested = s_reset_requested.exchange(false);
     if (reset_requested || identity_changed) {
-        reset_trend_group_locked(false, true, logic::history_completed_samples(bucket));
+        reset_trend_group_locked(true, logic::history_completed_samples(bucket));
         P().x10a_target_fp = s_x10a_target_fp.load();
         // Retired rings take their booking remainder with them.
         P().residual_us[static_cast<size_t>(logic::HistoryJournalSource::X10a)] = 0;
@@ -1905,7 +1741,6 @@ void history_record(const CachedValue* v, size_t n, uint32_t source_generation) 
         // discovered row-identity mismatch needs another retirement event here.
         if (!reset_requested && identity_changed) bump_history_epoch();
     }
-    if (circulation_generation == circulation_source_generation()) reset_circulation_locked(bucket);
 
     for (size_t t = 0; t < TREND_COUNT; t++) {
         Trend&                 tr = P().ring[t];
@@ -1939,7 +1774,6 @@ void history_record(const CachedValue* v, size_t n, uint32_t source_generation) 
         // both places is what let a single owner look like two (see history_record_board).
         if (board_trend(d)) continue;
 
-        if (d.kind == logic::TrendKind::CirculationState) continue;
         const int idx = selected[t];
         // Missing in this sweep means NO READING, not NO FEATURE. Keep the established label, unit
         // and ring; pending is already NO_READING and the bucket commit will preserve the gap.
@@ -1959,8 +1793,6 @@ void history_record(const CachedValue* v, size_t n, uint32_t source_generation) 
         else
             tr.ring.fold(sample);
     }
-    if (circulation_generation == circulation_source_generation())
-        fold_circulation_locked(circulation);
     persist_seal_locked();
 }
 
@@ -2112,8 +1944,7 @@ size_t history_snapshot(size_t t, HistorySample* out, size_t max, uint32_t* epoc
     // Do not expose the old physical identity while its deferred reset is waiting for the poll
     // task.
     if (!lk.acquired() || s_flash_forgotten.load() ||
-        (s_reset_requested.load() && !independent_trend(logic::TRENDS[t])) ||
-        (s_circulation_reset_requested.load() && circulation_trend(logic::TRENDS[t])))
+        (s_reset_requested.load() && !independent_trend(logic::TRENDS[t])))
         return 0;
     const size_t n = P().ring[t].ring.snapshot(out, max);
     fill_snapshot_meta_locked(meta, s_last_commit_us, s_last_commit_bucket, n);
@@ -2274,8 +2105,7 @@ bool splice_locked(HistorySource src, size_t idx, const HistorySample* v, size_t
 // The locking wrapper the flash restore uses. File-local since the MQTT snapshot path was dropped:
 // nothing outside this file splices a stored series in any more.
 static bool history_splice_snapshot(HistorySource src, size_t idx, const logic::HistorySample* v,
-                                    size_t n, uint32_t stride, int64_t newest_bucket,
-                                    uint32_t circulation_identity) {
+                                    size_t n, uint32_t stride, int64_t newest_bucket) {
     if (!s_mtx) return false;
     Lock lk(s_mtx);
     if (!lk.acquired()) return false;
@@ -2283,15 +2113,6 @@ static bool history_splice_snapshot(HistorySource src, size_t idx, const logic::
     // be discarded anyway.
     if (src == HistorySource::X10a && s_reset_requested.load()) return false;
     if (src == HistorySource::Modbus && s_mb_reset_requested.load()) return false;
-    // HIST-01/b: the circulation column is the external witness's, not the heat pump's, and its
-    // identity moves on its own. While a circulation reset is pending the ring still holds the
-    // retired witness's samples. And a block assembled from records of one witness must not be
-    // spliced into a ring that has moved to another between that assembly and this lock — the
-    // reset may have been consumed meanwhile, so the pending flag alone would not catch it.
-    if (src == HistorySource::X10a && logic::history_trend_is_circulation(idx) &&
-        !logic::history_circulation_restore_allowed(circulation_identity, P().circulation_fp,
-                                                    s_circulation_reset_requested.load()))
-        return false;
     const bool ok = splice_locked(src, idx, v, n, stride, newest_bucket);
     persist_seal_locked();
     return ok;
@@ -2302,8 +2123,7 @@ static size_t history_trend_field(size_t t, char* out, size_t max, bool want_uni
     out[0] = '\0';
     if (t >= TREND_COUNT || !s_mtx) return 0;
     Lock lk(s_mtx);
-    if (!lk.acquired() || (s_reset_requested.load() && !independent_trend(logic::TRENDS[t])) ||
-        (s_circulation_reset_requested.load() && circulation_trend(logic::TRENDS[t])))
+    if (!lk.acquired() || (s_reset_requested.load() && !independent_trend(logic::TRENDS[t])))
         return 0;
     return copy_under_lock(want_unit ? P().ring[t].unit : P().ring[t].label, out, max);
 }
@@ -2500,14 +2320,6 @@ bool flash_fault_owned(const logic::HistoryJournalHeader& h) {
     return flash_x10a_fault_owned(h) || flash_modbus_fault_owned(h);
 }
 
-[[gnu::always_inline]] inline bool flash_dhw_owned(const logic::HistoryJournalHeader& h,
-                                                   bool                               is_modbus) {
-    return flash_checkup_schema_matches(h, logic::dhw_loss_trace_schema(is_modbus, false),
-                                        logic::dhw_loss_trace_schema(is_modbus, true)) ||
-           flash_checkup_schema_matches(h, logic::dhw_loss_trace_schema_v1(is_modbus, false),
-                                        logic::dhw_loss_trace_schema_v1(is_modbus, true));
-}
-
 bool flash_modbus_heating_owned(const logic::HistoryJournalHeader& h) {
     return flash_checkup_schema_matches(h, logic::MODBUS_HEATING_FLOW_SCHEMA,
                                         logic::MODBUS_HEATING_FLOW_BARRIER_SCHEMA);
@@ -2535,9 +2347,8 @@ bool flash_record_valid(const FlashJournalRecord& r) {
         logic::heater_cohort::kind(h) != logic::heater_cohort::Kind::Unknown ||
         logic::heater_independent::kind(h) != logic::heater_cohort::Kind::Unknown ||
         logic::limit_deficit_hourly::kind(h) != logic::limit_deficit_hourly::Kind::Unknown ||
-        flash_cycling_owned(h) || flash_fault_owned(h) || flash_dhw_owned(h, false) ||
-        flash_dhw_owned(h, true) || flash_modbus_heating_owned(h) || flash_defrost_start_owned(h) ||
-        flash_modbus_checkup_owned(h))
+        flash_cycling_owned(h) || flash_fault_owned(h) || flash_modbus_heating_owned(h) ||
+        flash_defrost_start_owned(h) || flash_modbus_checkup_owned(h))
         return false;
     if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup))
         return logic::history_journal_header_matches(
@@ -2686,35 +2497,6 @@ bool flash_decode_fault_page(FaultFlashStream& cs, uint64_t indexed_sequence, ui
     return true;
 }
 
-void flash_index_dhw_page(const logic::HistoryJournalHeader& h, uint16_t slot, bool valid) {
-    const bool is_modbus = flash_dhw_owned(h, true);
-    if (!is_modbus && !flash_dhw_owned(h, false)) return;
-    DhwFlashStream& ds         = s_flash_dhw[is_modbus];
-    const uint32_t  barrier_v2 = logic::dhw_loss_trace_schema(is_modbus, true);
-    const uint32_t  barrier_v1 = logic::dhw_loss_trace_schema_v1(is_modbus, true);
-    const bool      matching   = valid && logic::dhw_loss_trace_header_matches_any(h, is_modbus);
-    if (h.catalog_fp == barrier_v2 || h.catalog_fp == barrier_v1) {
-        if (matching) {
-            flash_note_barrier_fence(h, h.catalog_fp, ds.fence);
-        } else if (h.magic == logic::HISTORY_JOURNAL_MAGIC &&
-                   h.commit == logic::HISTORY_JOURNAL_COMMITTED) {
-            // A corrupt sequence cannot order this reset. Only checkpoints written after a
-            // complete scan of this same set of damaged barriers are eligible for replay.
-            const uint32_t seed =
-                ds.damaged_barriers_fp ? ds.damaged_barriers_fp : CONFIG_CRC32_INIT;
-            const auto crc =
-                config_crc32_update(seed, reinterpret_cast<const uint8_t*>(&h), sizeof(h));
-            ds.damaged_barriers_fp =
-                config_crc32_update(crc, reinterpret_cast<const uint8_t*>(&slot), sizeof(slot)) |
-                1u;
-        }
-        return;
-    }
-    if (matching)
-        flash_insert_ranked_slot(ds.pages.sequence, ds.pages.slot, kDhwTracePages, h.sequence,
-                                 slot);
-}
-
 [[gnu::noinline]] void flash_index_modbus_heating_page(const FlashJournalRecord& r, uint16_t slot) {
     const auto& h = r.header;
     if (!logic::modbus_heating_flow_header_matches(h)) return;
@@ -2850,7 +2632,6 @@ bool flash_journal_scan() {
     s_flash_cycling_runs.reset_for_scan();
     s_flash_fault.reset_for_scan();
     s_flash_fault_modbus.reset_for_scan();
-    for (auto& ds : s_flash_dhw) ds.reset_for_scan();
     s_flash_modbus_heating.reset_for_scan();
     s_flash_defrost_start.reset_for_scan();
     s_flash_mb_checkup.reset_scan();
@@ -2880,7 +2661,6 @@ bool flash_journal_scan() {
             flash_index_cycling_page(r, static_cast<uint16_t>(slot));
             flash_index_fault_page(r, static_cast<uint16_t>(slot));
             const bool valid = flash_record_physically_valid(r);
-            flash_index_dhw_page(r.header, static_cast<uint16_t>(slot), valid);
             if (!valid) {
                 if (r.header.magic == logic::HISTORY_JOURNAL_MAGIC &&
                     r.header.commit == logic::HISTORY_JOURNAL_COMMITTED &&
@@ -3206,12 +2986,6 @@ bool flash_build_next_record(HistorySource src, FlashJournalRecord& out, TickTyp
     init_journal_trend_header(h, src, flags, value_count, target);
     if (src == HistorySource::X10a) {
         logic::history_journal_set_scope(h, s_x10a_target_fp.load());
-        // HIST-01/b: name the witness the circulation COLUMN of this record was recorded under —
-        // the identity of what the ring holds (P(), sealed with it), not the configured one: while
-        // a reset is pending the ring still holds the retired witness's samples and the record
-        // must say so. Header bytes pad[8..11]; logic::history_journal_set_circulation_identity
-        // says why the previous firmware reads such a record unchanged.
-        logic::history_journal_set_circulation_identity(h, P().circulation_fp);
     } else if (src == HistorySource::Modbus) {
         logic::history_journal_set_scope(h, s_mb_target_fp.load());
     }
@@ -3563,34 +3337,6 @@ void flash_fault_appended(bool is_modbus) {
                                                                     : DiagnosticsSource::X10a);
 }
 
-[[gnu::noinline]] bool flash_build_next_dhw(FlashJournalRecord& out, TickType_t wait_ticks,
-                                            bool is_modbus) {
-    DhwFlashStream& ds           = s_flash_dhw[is_modbus];
-    const auto      source       = is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a;
-    const bool      restore_done = s_flash_restore_done && ds.restore_done && time_synced();
-    if (!restore_done && !checkup_dhw_trace_reset_pending(source)) return false;
-
-    std::memset(&out, 0xff, sizeof(out));
-    auto& page = *new (out.payload) logic::DhwLossTracePage{};
-    if (!checkup_dhw_trace_checkpoint(page, ds.token, wait_ticks, source)) return false;
-    const bool barrier = page.count == 0;
-    if (!barrier) page.damaged_barriers_fp = ds.damaged_barriers_fp;
-    if ((!barrier && !restore_done) || !logic::dhw_loss_trace_page_valid(page, barrier))
-        return false;
-
-    flash_seal_checkup_header(out, logic::dhw_loss_trace_schema(is_modbus, barrier), sizeof(page),
-                              page.unix_s / logic::CHECKUP_DT_S, s_flash_next_sequence, false);
-    return true;
-}
-
-void flash_dhw_appended(const logic::HistoryJournalHeader& h, bool is_modbus) {
-    DhwFlashStream& ds = s_flash_dhw[is_modbus];
-    if (flash_note_barrier_fence(h, logic::dhw_loss_trace_schema(is_modbus, true), ds.fence))
-        ds.restore_done = true;
-    checkup_dhw_trace_checkpoint_appended(ds.token, is_modbus ? DiagnosticsSource::Modbus
-                                                              : DiagnosticsSource::X10a);
-}
-
 [[gnu::noinline]] bool flash_build_next_modbus_heating(FlashJournalRecord& out,
                                                        TickType_t wait_ticks, bool shutdown) {
     auto&      ms            = s_flash_modbus_heating;
@@ -3817,8 +3563,6 @@ esp_err_t flash_append_record_at(FlashJournalRecord& r, size_t& slot) {
                                flash_modbus_cycling_owned(verify.header));
     } else if (flash_fault_owned(verify.header)) {
         flash_fault_appended(flash_modbus_fault_owned(verify.header));
-    } else if (flash_dhw_owned(verify.header, false) || flash_dhw_owned(verify.header, true)) {
-        flash_dhw_appended(verify.header, flash_dhw_owned(verify.header, true));
     } else if (flash_modbus_heating_owned(verify.header)) {
         flash_modbus_heating_appended(verify.header);
     } else if (flash_defrost_start_owned(verify.header)) {
@@ -3978,8 +3722,7 @@ esp_err_t flash_append_record(FlashJournalRecord& r) {
         if (!flash_is_heater_owned(r.header) && !ld_owned) {
             if (!flash_is_manifest(r.header) && !stop_owned && !hydronic_owned &&
                 !flash_cycling_owned(r.header)) {
-                if (!flash_fault_owned(r.header) && !flash_dhw_owned(r.header, false) &&
-                    !flash_dhw_owned(r.header, true))
+                if (!flash_fault_owned(r.header))
                     s_flash_ahead_logged[flash_modbus_checkup_owned(r.header) ? kCheckupModbusSource
                                                                               : r.header.source] =
                         false;
@@ -4056,8 +3799,6 @@ __attribute__((noinline)) void flash_hydronic_appended(const FlashJournalRecord&
                                         src_i == kCyclingModbusTraceSource);
     if (src_i == kFaultTraceSource || src_i == kFaultModbusTraceSource)
         return flash_build_next_fault(r, wait_ticks, shutdown, src_i == kFaultModbusTraceSource);
-    if (src_i == kDhwTraceSource || src_i == kDhwModbusTraceSource)
-        return flash_build_next_dhw(r, wait_ticks, src_i == kDhwModbusTraceSource);
     if (src_i == kModbusHeatingSource)
         return flash_build_next_modbus_heating(r, wait_ticks, shutdown);
     if (src_i == kDefrostStartSource)
@@ -4287,64 +4028,6 @@ void history_restore_fault_flash(TickType_t wait_ticks) {
     }
 }
 
-[[gnu::noinline]] void history_restore_dhw_flash(TickType_t wait_ticks) {
-    constexpr int64_t retry_us = 10 * 1000000;
-    for (bool is_modbus : {false, true}) {
-        DhwFlashStream& ds = s_flash_dhw[is_modbus];
-        if (ds.restore_done) continue;
-        if (ds.restore_index >= kDhwTracePages || ds.pages[ds.restore_index].sequence <= ds.fence) {
-            ds.restore_done = true;
-            continue;
-        }
-        const auto source = is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a;
-        // Regular polls wait for source confirmation before touching flash. The one-off shutdown
-        // drain uses the reducer's existing bounded wait without adding a second lock wait.
-        if (!wait_ticks && (esp_timer_get_time() < ds.restore_retry_us ||
-                            !checkup_dhw_trace_restore_ready(source)))
-            continue;
-
-        const auto&     indexed = ds.pages[ds.restore_index];
-        auto&           r       = *new (s_flash_sector) FlashJournalRecord;
-        const esp_err_t e       = flash_read_record(indexed.slot, r);
-        if (e != ESP_OK) {
-            diag_printf("history: tank-cooling restore stopped (%s)\n", esp_err_to_name(e));
-            ds.restore_done = true;
-            continue;
-        }
-        const uint32_t v2_schema = logic::dhw_loss_trace_schema(is_modbus, false);
-        const uint32_t v1_schema = logic::dhw_loss_trace_schema_v1(is_modbus, false);
-        const bool     is_v2     = r.header.catalog_fp == v2_schema;
-        const bool     is_v1     = r.header.catalog_fp == v1_schema;
-        if (r.header.sequence != indexed.sequence || (!is_v2 && !is_v1) ||
-            !logic::dhw_loss_trace_header_matches_any(r.header, is_modbus) ||
-            !flash_record_physically_valid(r)) {
-            ++ds.restore_index;
-            continue;
-        }
-        // The sector scan is finished. Use its disjoint scratch, not another full page on poll
-        // or shutdown's stack. The reducer copies admitted windows before returning.
-        auto& page = *new (s_flash_sector + sizeof(r)) logic::DhwLossTracePage;
-        std::memcpy(&page, r.payload, sizeof(page));
-        if (ds.damaged_barriers_fp && page.damaged_barriers_fp != ds.damaged_barriers_fp) {
-            ds.restore_done = true;
-            continue;
-        }
-        const bool page_ok = is_v1 ? logic::dhw_loss_trace_page_valid_v1(page, false)
-                                   : logic::dhw_loss_trace_page_valid(page, false);
-        if (r.header.bucket != page.unix_s / logic::CHECKUP_DT_S || !page_ok) {
-            ++ds.restore_index;
-            continue;
-        }
-        const auto result = checkup_dhw_trace_restore(page, wait_ticks, source);
-        if (result == CheckupFlashRestoreResult::TryOlder) {
-            ++ds.restore_index;
-            continue;
-        }
-        ds.restore_done = result != CheckupFlashRestoreResult::Deferred;
-        if (!ds.restore_done) ds.restore_retry_us = esp_timer_get_time() + retry_us;
-    }
-}
-
 // Returns true when `r` holds a physically valid indexed page for `schema`.
 [[gnu::noinline]] static bool
 flash_read_indexed_checkup_page(uint64_t indexed_sequence, uint16_t indexed_slot, uint32_t schema,
@@ -4463,7 +4146,6 @@ void history_service_flash_restore() {
     history_restore_cycling_flash(0);
     history_restore_cycling_runs_flash();
     history_restore_fault_flash(0);
-    history_restore_dhw_flash(0);
     history_restore_modbus_heating_flash(0);
     history_restore_defrost_start_flash(0);
     if (s_flash_restore_done) return;
@@ -4503,13 +4185,6 @@ void history_service_flash_restore() {
     const size_t  src_i       = static_cast<size_t>(src);
     const int64_t newest      = s_flash_newest_bucket[src_i];
     bool          read_failed = false;
-    // HIST-01/b: the identity the circulation column may be restored under, read once for the whole
-    // batch, and whether any record of it has fed this batch's block yet. A record is X10A-scoped,
-    // but its circulation column belongs to the external witness it names; the other columns of the
-    // same record are restored regardless.
-    const uint32_t circ_now                       = s_circulation_fp.load();
-    const bool     circ_pending                   = s_circulation_reset_requested.load();
-    bool           circ_fed[kRestoreRingsPerTick] = {};
     if (newest != INT64_MIN) {
         // HIST-02/b: a window stamped beyond the wall clock is not restored — the splice below
         // refuses a snapshot newer than the live ring, as it always did — and not re-indexed
@@ -4531,14 +4206,8 @@ void history_service_flash_restore() {
             }
             if (!flash_record_valid(r) || r.header.bucket < oldest || r.header.bucket > newest)
                 continue;
-            const size_t   pos = static_cast<size_t>(r.header.bucket - oldest);
-            const uint32_t record_circulation =
-                logic::history_journal_circulation_identity(r.header);
+            const size_t pos = static_cast<size_t>(r.header.bucket - oldest);
             for (size_t b = 0; b < batch; b++) {
-                const bool x10a = src == HistorySource::X10a;
-                if (x10a && !logic::history_x10a_column_restorable(
-                                first_idx + b, record_circulation, circ_now, circ_pending))
-                    continue;
                 const int stored = flash_record_stored_index(r.header, first_idx + b);
                 if (stored < 0 || static_cast<size_t>(stored) >= r.header.value_count) continue;
                 HistorySample sample = HISTORY_NO_READING;
@@ -4546,7 +4215,6 @@ void history_service_flash_restore() {
                             r.payload + static_cast<size_t>(stored) * sizeof(HistorySample),
                             sizeof(sample));
                 s_flash_restore_blocks[b][pos] = sample;
-                if (x10a && logic::history_trend_is_circulation(first_idx + b)) circ_fed[b] = true;
             }
         }
     }
@@ -4562,14 +4230,9 @@ void history_service_flash_restore() {
             s_flash_oldest_bucket[src_i], newest, HISTORY_SAMPLES);
         // clang-format on
         for (size_t b = 0; b < batch; b++) {
-            // A circulation column with no record of the current witness has nothing to restore;
-            // splicing its all-gap block would only dress the ring up as a restored one.
-            if (src == HistorySource::X10a && logic::history_trend_is_circulation(first_idx + b) &&
-                !circ_fed[b])
-                continue;
             if (start < HISTORY_SAMPLES &&
                 history_splice_snapshot(src, first_idx + b, s_flash_restore_blocks[b] + start,
-                                        HISTORY_SAMPLES - start, 1, newest, circ_now))
+                                        HISTORY_SAMPLES - start, 1, newest))
                 s_flash_restored_rings++;
         }
     }
@@ -4591,8 +4254,6 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
             (checkup_cycling_reset_pending(DiagnosticsSource::Modbus) ||
              checkup_fault_reset_pending(DiagnosticsSource::X10a) ||
              checkup_fault_reset_pending(DiagnosticsSource::Modbus) ||
-             checkup_dhw_trace_reset_pending(DiagnosticsSource::X10a) ||
-             checkup_dhw_trace_reset_pending(DiagnosticsSource::Modbus) ||
              checkup_modbus_heating_reset_pending() || checkup_defrost_start_reset_pending());
         if (!extra_barrier) {
             if (!shutdown || !checkup_cycling_reset_pending()) return 0;
@@ -4607,7 +4268,6 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         if (!s_flash_limit_deficit_pinned) limit_deficit_flash_service(flash_read_limit_deficit, 0);
         if (shutdown) history_restore_cycling_flash(wait_ticks);
         if (shutdown) history_restore_fault_flash(wait_ticks);
-        if (shutdown) history_restore_dhw_flash(wait_ticks);
         if (shutdown) history_restore_modbus_heating_flash(wait_ticks);
         if (shutdown) history_restore_defrost_start_flash(wait_ticks);
     }
@@ -4623,7 +4283,7 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
     FlashJournalRecord r;
     if (shutdown) {
         // Finish an in-flight/deferred heater claim before shutdown pre-loops reserve new
-        // sequences for cycling, fault, or DHW records.
+        // sequences for cycling or fault records.
         while (max_records > 0 && s_flash_heater_pinned) {
             if (!flash_build_for_service(kHeaterContextSource, r, wait_ticks)) {
                 if (s_flash_heater_pinned) return written;
@@ -4716,8 +4376,6 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
             uint32_t barrier_schema;
         };
         for (const auto& leaf : {
-                 LeafOffer{kDhwTraceSource, logic::dhw_loss_trace_schema(false, true)},
-                 LeafOffer{kDhwModbusTraceSource, logic::dhw_loss_trace_schema(true, true)},
                  LeafOffer{kModbusHeatingSource, logic::MODBUS_HEATING_FLOW_BARRIER_SCHEMA},
                  LeafOffer{kDefrostStartSource, logic::DEFROST_START_BARRIER_SCHEMA},
              }) {
@@ -4744,7 +4402,6 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
                            : (s_flash_service_source + try_src) % kJournalServiceSources);
             if ((src_i == kCyclingTraceSource || src_i == kCyclingModbusTraceSource ||
                  src_i == kFaultTraceSource || src_i == kFaultModbusTraceSource ||
-                 src_i == kDhwTraceSource || src_i == kDhwModbusTraceSource ||
                  src_i == kModbusHeatingSource || src_i == kDefrostStartSource ||
                  src_i == kCyclingRunSource) &&
                 shutdown)
@@ -4849,7 +4506,6 @@ bool history_flash_forget() {
     stop_observation_forget();
     hydronic_observation_forget();
     checkup_cycling_forget();
-    checkup_dhw_trace_forget();
     checkup_modbus_heating_forget();
     checkup_defrost_start_forget();
     heater_context_forget();
@@ -4867,7 +4523,7 @@ bool history_flash_forget() {
         Lock history_lk(s_mtx);
         if (!history_lk.acquired()) return false;
         persist_wipe(logic::history_catalog_fingerprint(), s_x10a_target_fp.load(),
-                     s_mb_target_fp.load(), s_circulation_fp.load(), s_env3_enabled);
+                     s_mb_target_fp.load(), s_env3_enabled);
         s_bucket = s_mb_bucket = s_env3_bucket = 0;
         s_have_bucket = s_mb_have_bucket = s_env3_have_bucket = false;
         s_last_commit_us = s_mb_last_commit_us = s_env3_last_commit_us = kNoCommitUs;
@@ -4876,7 +4532,6 @@ bool history_flash_forget() {
         logic::history_liveness_begin(s_liveness, esp_timer_get_time());
         s_reset_requested.store(false);
         s_mb_reset_requested.store(false);
-        s_circulation_reset_requested.store(false);
         s_adopt_detect_grace = false;
         s_persist_verdict.store(logic::HistoryRestore::NoRecord, std::memory_order_relaxed);
 
@@ -4897,7 +4552,6 @@ bool history_flash_forget() {
         s_flash_fault.reset_after_forget();
         s_flash_fault_modbus.reset_after_forget();
         (void)flash_scratch_begin_cycling();
-        for (auto& ds : s_flash_dhw) ds.reset_after_forget();
         s_flash_modbus_heating.reset_after_forget();
         s_flash_defrost_start.reset_after_forget();
         flash_manifest_cache_reset();
