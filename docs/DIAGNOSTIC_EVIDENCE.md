@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 77afcdccca7ddf25919bb3d97ea026ac4a0306b8c9d7a187d034553024577f1c -->
+<!-- diagnostic-evidence-contract: 3a4241772bc9ccea5cb729df37bec9243fb5ccf9d46371859f0af68cd8b46daa -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -364,13 +364,16 @@ registers 21–23) in a second-resolution rolling 24-hour trace (`CheckupFaultTr
 compatible warm restarts via `.noinit` handoff (`PersistedFaultHandoff`) and persisted across
 power cycles via single-page flash checkpoints and reset fences (`FLT1`/`FLR1` for X10A,
 `FLM1`/`FMB1` for Modbus). An earlier retained episode remains a **NOTE** in the rolling 24-hour
-window. Normal requires every fault-class row supplied by the profile to be readable and normal.
-Missing current rows cannot establish that a retained fault has cleared. Redacted `/status?redact=1`
-omits `timeline` and wall-clock `start_unix_s`/`end_unix_s` timestamps while retaining relative
-`latest` episode state (`age_s`, `duration_s`) when present. See the Fault branch of
-[checkup_evaluate()](../main/logic/checkup.hpp), [fault_state.hpp](../main/logic/fault_state.hpp),
-[fault_trace.hpp](../main/logic/fault_trace.hpp), and
-[fault_persist.hpp](../main/logic/fault_persist.hpp).
+window. `observed_s` sums all non-`Gap` intervals in that rolling 24-hour trace, and
+`start_unknown` / `stop_unknown` mark episodes whose start or stop boundary was not witnessed
+across a `Gap`, window edge, or stale source so durations remain lower-bounded (`≥`). Normal
+requires every fault-class row supplied by the profile to be readable and normal. Missing current
+rows cannot establish that a retained fault has cleared. Redacted `/status?redact=1` omits
+`timeline` and wall-clock `start_unix_s`/`end_unix_s` timestamps while retaining relative `latest`
+episode state (`age_s`, `duration_s`, `start_unknown`, `stop_unknown`) when present. See the Fault
+branch of [checkup_evaluate()](../main/logic/checkup.hpp),
+[fault_state.hpp](../main/logic/fault_state.hpp), [fault_trace.hpp](../main/logic/fault_trace.hpp),
+and [fault_persist.hpp](../main/logic/fault_persist.hpp).
 
 **Not established:** The supported classes are not a comprehensive plant-health test. No root
 cause, spontaneous recovery, absence of intervention or code-specific service conclusion is inferred.

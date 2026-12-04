@@ -61,29 +61,29 @@ constexpr int64_t history_t0(int64_t now_unix, uint32_t age, size_t n, uint32_t 
 #include "logic/mcp.hpp"
 
 namespace fixture {
-inline std::string                    oracle;
-inline daik::Config                   current;
-inline std::vector<daik::CachedValue> rows, modbus_rows;
-inline daik::HpValuesIdentity         identity{"generic", 0x1234, 7, 11};
-inline bool                           ota = false, modbus_live = false;
+inline std::string                           oracle;
+inline daik::Config                          current;
+inline std::vector<daik::CachedValue>        rows, modbus_rows;
+inline daik::HpValuesIdentity                identity{"generic", 0x1234, 7, 11};
+inline bool                                  ota = false, modbus_live = false;
 inline daik::logic::ModbusCompStartsSnapshot modbus_comp_starts{};
-inline bool                           ota_brief_busy       = false;
-inline const char*                    ota_brief_state      = "idle";
-inline bool                           clock_synced         = true;
-inline httpd_req_t*                   active_request       = nullptr;
-inline bool                           config_unreadable    = false;
-inline bool                           change_history_epoch = false;
-inline bool                           history_restored     = false;
-inline bool                           hp_connected         = false;
-inline uint32_t                       epoch                = 42;
-inline int                            failure = 0, stage_race = 0;
-inline unsigned                       stack_samples = 0;
-inline unsigned                       wifi_calls    = 0;
-inline daik::WifiScanEntry            scan_rows[20]{};
-inline int                            scan_count = 0, scan_failure = 0;
-inline unsigned                       scan_calls             = 0;
-inline size_t                         scan_first_allocations = 0;
-inline daik::CheckupStopContextReport stop_report{};
+inline bool                                  ota_brief_busy       = false;
+inline const char*                           ota_brief_state      = "idle";
+inline bool                                  clock_synced         = true;
+inline httpd_req_t*                          active_request       = nullptr;
+inline bool                                  config_unreadable    = false;
+inline bool                                  change_history_epoch = false;
+inline bool                                  history_restored     = false;
+inline bool                                  hp_connected         = false;
+inline uint32_t                              epoch                = 42;
+inline int                                   failure = 0, stage_race = 0;
+inline unsigned                              stack_samples = 0;
+inline unsigned                              wifi_calls    = 0;
+inline daik::WifiScanEntry                   scan_rows[20]{};
+inline int                                   scan_count = 0, scan_failure = 0;
+inline unsigned                              scan_calls             = 0;
+inline size_t                                scan_first_allocations = 0;
+inline daik::CheckupStopContextReport        stop_report{};
 inline std::decay_t<decltype(daik::logic::CheckupReport{}.checks[0])> heater_legacy{};
 inline bool                                                           heater_legacy_active = false;
 inline daik::logic::heater_context::Totals                            heater_totals[2];
@@ -632,6 +632,12 @@ logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours,
         if (fixture::active_request) fixture::dhw_snapshot_chunks = fixture::active_request->chunks;
     }
     logic::CheckupReport report{};
+    if (fixture::fault_trace_present) {
+        auto& fault   = report.checks[static_cast<size_t>(logic::CheckupCheck::Fault)];
+        fault.verdict = logic::CheckupVerdict::Ok;
+        fault.reason  = logic::CheckupReason::None;
+        fault.a       = 0;
+    }
     if (fixture::dhw_evidence_case) {
         // Deliberately unlike the timed records: hourly/restored aggregate maxima and counts are
         // a separate population. Neither endpoint times nor bar heights may be reconstructed.
@@ -2098,21 +2104,24 @@ int main(int argc, char** argv) {
         auto req = request();
         check(invoke(req, "/status", daik::h_status) == ESP_OK, "status fault unredacted failed");
         successful(req);
-        check(req.response.find("\"latest\":{\"code\":\"7H-01\",\"base_code\":\"7H\","
-                                "\"state\":\"fault\",\"subcode\":1,\"unit\":\"indoor\","
-                                "\"ongoing\":false,\"stop_unknown\":false") != std::string::npos &&
+        check(req.response.find(
+                  "\"observed_s\":6390,\"latest\":{\"code\":\"7H-01\",\"base_code\":\"7H\","
+                  "\"state\":\"fault\",\"subcode\":1,\"unit\":\"indoor\","
+                  "\"ongoing\":false,\"stop_unknown\":false,\"start_unknown\":false") !=
+                      std::string::npos &&
                   req.response.find("\"start_unix_s\":1794999600,\"end_unix_s\":1794999625") !=
                       std::string::npos &&
                   req.response.find("\"timeline\":{\"unix_s\":1795000000,"
                                     "\"window_end_s\":86400,\"observed_end_s\":86390") !=
                       std::string::npos,
-              "unredacted /status missing fault latest or timeline");
+              "unredacted /status missing fault observed_s, latest, or timeline");
 
         req = request();
         check(invoke(req, "/status?redact=1", daik::h_status) == ESP_OK,
               "status fault redacted failed");
         successful(req);
-        check(req.response.find("\"latest\":{\"code\":\"7H-01\"") != std::string::npos &&
+        check(req.response.find("\"observed_s\":6390,\"latest\":{\"code\":\"7H-01\"") !=
+                      std::string::npos &&
                   req.response.find("\"start_unix_s\"") == std::string::npos &&
                   req.response.find("\"end_unix_s\"") == std::string::npos &&
                   req.response.find("\"timeline\":{\"unix_s\":1795000000") == std::string::npos,
@@ -2124,8 +2133,46 @@ int main(int argc, char** argv) {
         fail_trace_snapshot = false;
         check(rc == ESP_OK, "fault trace OOM fallback must degrade cleanly without 500");
         successful(req);
-        check(req.response.find("\"latest\":{\"code\":\"7H-01\"") != std::string::npos,
-              "fault trace OOM fallback lost latest summary");
+        check(req.response.find("\"observed_s\":6390,\"latest\":{\"code\":\"7H-01\"") !=
+                  std::string::npos,
+              "fault trace OOM fallback lost observed_s or latest summary");
+
+        fault_trace.reset();
+        fault_trace.window_end_s = daik::logic::CHECKUP_FAULT_WINDOW_S;
+        fault_trace.unix_s       = 1795000000u;
+        fault_trace.boot_s       = 500;
+        fault_trace.end_s        = 86400;
+        fault_trace.live         = true;
+        fault_trace.push(86100,
+                         {daik::logic::FaultTraceKind::Error, daik::logic::FaultUnitOrigin::Outdoor,
+                          daik::logic::fault_code_pack("U4"), 0});
+        req = request();
+        check(invoke(req, "/status?redact=1", daik::h_status) == ESP_OK,
+              "status fault start_unknown failed");
+        successful(req);
+        check(
+            req.response.find("\"observed_s\":300,\"latest\":{\"code\":\"U4\",\"base_code\":\"U4\","
+                              "\"state\":\"fault\",\"unit\":\"outdoor\","
+                              "\"ongoing\":false,\"stop_unknown\":true,\"start_unknown\":true") !=
+                std::string::npos,
+            "status fault latest missing start_unknown:true");
+
+        fault_trace.reset();
+        fault_trace.window_end_s = daik::logic::CHECKUP_FAULT_WINDOW_S;
+        fault_trace.unix_s       = 1795000000u;
+        fault_trace.boot_s       = 500;
+        fault_trace.end_s        = 86400;
+        fault_trace.live         = true;
+        fault_trace.push(80000, {daik::logic::FaultTraceKind::Normal});
+        req = request();
+        check(invoke(req, "/status?redact=1", daik::h_status) == ESP_OK,
+              "status fault normal-only failed");
+        successful(req);
+        check(req.response.find(
+                  "\"id\":\"fault\",\"evidence\":\"device\",\"verdict\":\"ok\","
+                  "\"reason\":\"\",\"required_s\":0,\"active\":0,\"observed_s\":6400}") !=
+                  std::string::npos,
+              "fault-free /status missing observed_s or emitted unexpected latest");
     });
     run("status_cycling_run_contexts", [] {
         current.diagnostics_enabled = true;

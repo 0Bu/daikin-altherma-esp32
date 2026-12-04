@@ -31,7 +31,7 @@ assert.match(normalizedStatus, /"load_proven":false,"eev_feedback":false/,
 assert.match(statusSource, /OUTSIDE health\{\}/,
              "the observation must remain independent of the eight health checks");
 assert.match(statusSource,
-             /if \(c\.fp_valid && refrigerant_service\.coverage_evaluated\) \{\s*j \+= "\\\"refrigerant_service\\\"/s,
+             /if \(c\.fp_valid && refrigerant_service\.coverage_evaluated\) \{\s*(?:j \+=|append_status_qcstr\(j,)\s*"\\"refrigerant_service\\"/s,
              "the payload must omit service state until detection and coverage evaluation finish");
 assert.doesNotMatch(logicSource, /RefrigerantServiceState::Complete|REFRIGERANT_SERVICE[^\n]*1200/,
                     "the tracker must not invent a completion threshold or diagnosis");

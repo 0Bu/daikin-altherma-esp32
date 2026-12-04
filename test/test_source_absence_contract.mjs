@@ -256,7 +256,7 @@ for (const [block, field] of [
   ["circulation_source", "c.circulation_topic"],
 ]) {
   const escField = field.replace(/[.]/g, "\\.");
-  const re = new RegExp(`(?:"${block}\\\\":\\{\\\\"configured\\\\":";\\s*\\n\\s*j \\+= ${escField}\\.empty\\(\\) \\? "false" : "true";|bfield\\("\\\\"${block}\\\\":\\{\\\\"configured\\\\":",\\s*!${escField}\\.empty\\(\\)\\);)`);
+  const re = new RegExp(`(?:"${block}\\\\":\\{\\\\"configured\\\\":";\\s*\\n\\s*j \\+= ${escField}\\.empty\\(\\) \\? "false" : "true";|(?:append_status_)?bfield\\((?:j,\\s*)?"\\\\"${block}\\\\":\\{\\\\"configured\\\\":",\\s*!${escField}\\.empty\\(\\)\\);)`);
   assert.match(status, re,
     `/status.${block}.configured must come from the config, not from a task's status struct`);
 }

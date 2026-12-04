@@ -227,7 +227,16 @@ const setMqtt = config.slice(setMqttStart, setMqttEnd);
 assert.ok(/if\s*\(\s*!net_is_up\(\)\s*\)[\s\S]*?Network not connected/.test(setMqtt) &&
           !/wifi_info\(\)\.connected/.test(setMqtt),
   "the MQTT save pre-flight must be reachable over either transport");
-assert.ok((status.match(/net_eth_reserved_pins\(\)/g) || []).length >= 4,
+const boardBlock = status.slice(
+  status.indexOf("append_status_board_and_env3("),
+  status.indexOf("append_status_wifi_and_net("));
+const ethHoisted =
+  /const ReservedPins\s+eth_pins\s*=\s*net_eth_reserved_pins\(\);/.test(boardBlock) &&
+  boardBlock.includes("config_reserved_pins(c).plus(eth_pins)") &&
+  boardBlock.includes("config_board_reserved_pins(c).plus(eth_pins)") &&
+  boardBlock.includes("config_board_reserved_pins(c, eth_pins)") &&
+  boardBlock.includes("config_link_pins(c).plus(eth_pins)");
+assert.ok((status.match(/net_eth_reserved_pins\(\)/g) || []).length >= 4 || ethHoisted,
   "every offered pin list must withhold the Ethernet pads");
 assert.ok((config.match(/net_eth_reserved_pins\(\)/g) || []).length >= 3,
   "the /set_hp, /set_board and ENV III request paths must all refuse an Ethernet pad");

@@ -238,6 +238,82 @@ export async function assertFaultChart(page, context, viewportName) {
     assert.equal(okExpanded.hasChart, false, `${context}: healthy expanded fault must omit 24h timeline graphic`);
     assert.equal(okExpanded.hasTable, false, `${context}: healthy expanded fault must omit episode table`);
     assert.equal(okExpanded.overflow <= 0, true, `${context}: healthy expanded fault overflows (${okExpanded.overflow}px)`);
+
+    // 4. Healthy with 0 s observed and no timeline -> empty collapsed row, no hero ("keine"/"None active").
+    await page.waitFor("!S.clickHold");
+    await page.evaluate(`(() => {
+      S.status.health = {
+        status: "ok", source: "x10a", source_fresh: true, full_span: false, span_s: 0,
+        persist: "fresh", checks: [{ id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 0 }],
+      };
+      renderApp();
+      return true;
+    })()`);
+    await page.frame();
+    const zeroObsExpanded = await page.evaluate(`(() => {
+      const btn = document.querySelector("[data-desc='model:health_fault']");
+      const body = btn?.closest(".vitem")?.querySelector(".vdesc-body");
+      return {
+        rowVal: btn?.querySelector(".vrow-val")?.textContent || "",
+        hasHero: !!body?.querySelector(".checkup-fault-hero"),
+        hasBoundary: !!body?.querySelector(".checkup-fault-boundary"),
+        text: body?.innerText || "",
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    })()`);
+    assert.equal(zeroObsExpanded.rowVal, "", `${context}: zero-observed healthy fault must keep collapsed value empty`);
+    assert.equal(zeroObsExpanded.hasHero, false, `${context}: zero-observed healthy fault must omit hero instead of showing bare none`);
+    assert.equal(zeroObsExpanded.hasBoundary, true, `${context}: zero-observed healthy fault must keep boundary paragraph`);
+    assert.doesNotMatch(zeroObsExpanded.text, /None active|\bkeine\b/);
+    assert.equal(zeroObsExpanded.overflow <= 0, true, `${context}: zero-observed healthy fault overflows (${zeroObsExpanded.overflow}px)`);
+
+    // 5. Unobserved start (start_unknown: true) -> collapsed row shows ≥, expanded hero & chip & table show ≥ and unclear start.
+    await page.evaluate(`(() => {
+      S.status.health = {
+        status: "warn", source: "x10a", source_fresh: true, full_span: true, span_s: 86400,
+        persist: "fresh", checks: [{
+          id: "fault", verdict: "warn", evidence: "manufacturer", active: 1, observed_s: 28920,
+          latest: {
+            code: "7H-01", base_code: "7H", subcode: 1, state: "fault", unit: "outdoor",
+            ongoing: true, start_unknown: true, stop_unknown: false, age_s: 28920, duration_s: 28920,
+            start_unix_s: ${unixEnd - 28920},
+          },
+          timeline: {
+            unix_s: ${unixEnd}, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
+            segments: [{ t: 57480, k: "err", c: "7H-01", b: "7H", sub: 1, u: "outdoor" }],
+          },
+        }],
+      };
+      S.faultCodes.clear();
+      S.faultSnapKeys = null;
+      renderApp();
+      return true;
+    })()`);
+    await page.frame();
+    const chipBounded = await point(page, 'button.fault-chip[data-fault-chip="7H-01"]');
+    await page.nativeClick(chipBounded.x, chipBounded.y);
+    await page.frame();
+    const boundedDom = await page.evaluate(`(() => {
+      const btn = document.querySelector("[data-desc='model:health_fault']");
+      const body = btn?.closest(".vitem")?.querySelector(".vdesc-body");
+      const heroText = body?.querySelector(".checkup-fault-hero")?.innerText || "";
+      const chipText = body?.querySelector('button.fault-chip[data-fault-chip="7H-01"]')?.innerText || "";
+      const cells = Array.from(body?.querySelectorAll(".checkup-fault-table tbody tr td") || []).map(td => td.innerText);
+      return {
+        rowVal: btn?.querySelector(".vrow-val")?.innerText || "",
+        heroText,
+        chipText,
+        cells,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    })()`);
+    assert.ok(boundedDom.rowVal.includes("7H-01") && boundedDom.rowVal.includes("≥"),
+      `${context}: unobserved-start collapsed row must show code + ≥ duration (${boundedDom.rowVal})`);
+    assert.ok(boundedDom.heroText.includes("≥"), `${context}: unobserved-start hero must show ≥ duration (${boundedDom.heroText})`);
+    assert.ok(boundedDom.chipText.includes("≥"), `${context}: unobserved-start chip must show ≥ duration (${boundedDom.chipText})`);
+    assert.ok(boundedDom.cells[4]?.includes("≥"), `${context}: unobserved-start table duration must show ≥ (${boundedDom.cells[4]})`);
+    assert.notEqual(boundedDom.cells[2], "", `${context}: unobserved-start table start must show localized unclear label`);
+    assert.equal(boundedDom.overflow <= 0, true, `${context}: unobserved-start fault overflows (${boundedDom.overflow}px)`);
     assert.deepEqual(page.diagnostics, [], `${context}: fault chart must emit no unexpected browser errors`);
   } finally {
     await page.evaluate(`(() => {

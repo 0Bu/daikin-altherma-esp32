@@ -1667,7 +1667,8 @@ void x10a_modbus_fault_trace_lifecycle() {
     require(checkup_fault_timeline_snapshot(trace_snap), "fault_timeline_snapshot_present");
     const auto latest = checkup_fault_latest_extract(trace_snap, true);
     require(latest.present && !latest.ongoing && latest.code == fault_code_pack("U4") &&
-                latest.unit == FaultUnitOrigin::Outdoor && latest.duration_s == 15,
+                latest.unit == FaultUnitOrigin::Outdoor && latest.duration_s == 15 &&
+                latest.observed_s == 413,
             "x10a_primary_outdoor_latest_extracted");
     FaultTraceKind sec_k = FaultTraceKind::Gap;
     uint16_t       sec_c = 0;

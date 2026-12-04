@@ -423,17 +423,6 @@ template <typename JsonOut>
 }
 
 template <typename JsonOut>
-[[gnu::noinline]] static void append_status_tenths_field(JsonOut& j, const char* name, int v) {
-    j += ",\"";
-    j += name;
-    j += "\":";
-    if (v < 0)
-        j += "null";
-    else
-        append_status_tenths_value(j, v);
-}
-
-template <typename JsonOut>
 [[gnu::noinline]] static void append_status_signed_tenths(JsonOut& j, const char* name, bool known,
                                                           int v) {
     j += ",\"";
@@ -446,21 +435,19 @@ template <typename JsonOut>
 }
 
 template <typename JsonOut>
+[[gnu::noinline]] static void append_status_tenths_field(JsonOut& j, const char* name, int v) {
+    append_status_signed_tenths(j, name, v >= 0, v);
+}
+
+template <typename JsonOut>
 [[gnu::noinline]] static void
 append_status_outdoor_context(JsonOut& j, const logic::CheckupOutdoorReport& context) {
     const bool known = context.samples > 0;
-    j += ",\"outdoor_source\":";
-    if (known)
-        json_append_quoted(j, logic::outdoor_source_name(context.source));
-    else
-        j += "null";
+    append_status_opt_quoted(j, ",\"outdoor_source\":", known,
+                             known ? logic::outdoor_source_name(context.source) : "");
     append_status_signed_tenths(j, "outdoor_min_c", known, context.min_tenths);
     append_status_signed_tenths(j, "outdoor_mean_c", known, context.mean_tenths);
-    j += ",\"outdoor_samples\":";
-    if (known)
-        append_json_uint(j, context.samples);
-    else
-        j += "null";
+    append_status_opt_uint(j, ",\"outdoor_samples\":", known, context.samples);
 }
 
 template <typename JsonOut>
@@ -630,49 +617,8 @@ append_status_service_meta(JsonOut& j, const char* prefix,
 
 template <typename JsonOut>
 [[gnu::noinline]] static void
-append_status_service_pair_meta(JsonOut& j, const char* prefix,
-                                const logic::RefrigerantServiceMetricSnapshot& metric,
-                                const logic::RefrigerantServicePairSource&     source) {
-    j += prefix;
-    j += "{\"samples\":";
-    append_json_uint(j, metric.samples);
-    j += ",\"source\":";
-    if (source.selected) {
-        j += "{\"kind\":\"x10a_pair\",\"a\":{\"reg\":";
-        append_json_uint(j, source.a.reg);
-        j += ",\"offset\":";
-        append_json_uint(j, source.a.off);
-        j += ",\"conv\":";
-        append_json_uint(j, source.a.conv);
-        j += "},\"b\":{\"reg\":";
-        append_json_uint(j, source.b.reg);
-        j += ",\"offset\":";
-        append_json_uint(j, source.b.off);
-        j += ",\"conv\":";
-        append_json_uint(j, source.b.conv);
-        j += "}}";
-    } else {
-        j += "null";
-    }
-    j += "}";
-}
-
-template <typename JsonOut> [[gnu::noinline]] static void append_ota_brief_json(JsonOut& j) {
-    const OtaStatusBrief ota = ota_status_brief();
-    j += ",\"busy\":";
-    j += ota.busy ? "true" : "false";
-    j += ",\"state\":";
-    const std::string_view state =
-        ota.state.empty() ? std::string_view("idle") : std::string_view(ota.state);
-    json_append_quoted(j, state);
-}
-
-template <typename JsonOut>
-[[gnu::noinline]] static void
 append_status_fault_check_json(JsonOut& j, DiagnosticsSource source, bool source_fresh,
                                bool diagnostics_enabled, bool redact) {
-    if (!diagnostics_enabled) return;
-
     auto bf = [&j](const char* prefix, bool v) __attribute__((noinline)) {
         j += prefix;
         j += v ? "true" : "false";
@@ -685,7 +631,6 @@ append_status_fault_check_json(JsonOut& j, DiagnosticsSource source, bool source
         j += prefix;
         json_append_quoted(j, v);
     };
-
     auto emit_meta = [&](uint16_t code, uint16_t aux, logic::FaultUnitOrigin unit,
                          logic::FaultTraceKind kind, bool compact) {
         char code_buf[10] = {};
@@ -724,6 +669,7 @@ append_status_fault_check_json(JsonOut& j, DiagnosticsSource source, bool source
         emit_meta(latest.code, latest.aux, latest.unit, latest.kind, false);
         bf(",\"ongoing\":", latest.ongoing);
         bf(",\"stop_unknown\":", latest.stop_unknown);
+        bf(",\"start_unknown\":", latest.start_unknown);
         uf(",\"age_s\":", latest.age_s);
         uf(",\"duration_s\":", latest.duration_s);
         if (!redact && latest.start_unix_s > 0) {
@@ -732,6 +678,11 @@ append_status_fault_check_json(JsonOut& j, DiagnosticsSource source, bool source
         }
         j += "}";
     };
+
+    if (!diagnostics_enabled) {
+        uf(",\"observed_s\":", 0);
+        return;
+    }
 
     if (!redact) {
         struct FaultTraceBuf {
@@ -742,9 +693,13 @@ append_status_fault_check_json(JsonOut& j, DiagnosticsSource source, bool source
             heap_caps_malloc(sizeof(logic::CheckupFaultTrace), MALLOC_CAP_8BIT));
         if (ftrace.p) {
             std::memset(ftrace.p, 0, sizeof(*ftrace.p));
-            if (!checkup_fault_timeline_snapshot(*ftrace.p, source)) return;
+            if (!checkup_fault_timeline_snapshot(*ftrace.p, source)) {
+                uf(",\"observed_s\":", 0);
+                return;
+            }
             const logic::CheckupFaultLatest latest =
                 logic::checkup_fault_latest_extract(*ftrace.p, source_fresh);
+            uf(",\"observed_s\":", latest.observed_s);
             emit_latest(latest);
             uf(",\"timeline\":{\"unix_s\":", ftrace.p->unix_s);
             uf(",\"window_end_s\":", ftrace.p->window_end_s);
@@ -770,6 +725,7 @@ append_status_fault_check_json(JsonOut& j, DiagnosticsSource source, bool source
     }
 
     const CheckupFaultStatus fst = checkup_fault_latest_status(source, source_fresh);
+    uf(",\"observed_s\":", fst.diagnostics_enabled ? fst.latest.observed_s : 0u);
     if (fst.diagnostics_enabled) emit_latest(fst.latest);
 }
 
@@ -883,6 +839,35 @@ template <typename JsonOut>
     append_status_k_bool(j, "led_inverted", led_inverted);
     append_status_k_i64(j, "btn_gpio", btn_gpio);
     append_status_k_bool(j, "btn_active_low", btn_active_low);
+}
+
+template <typename JsonOut>
+[[gnu::noinline]] static void
+append_status_service_pair_meta(JsonOut& j, const char* prefix,
+                                const logic::RefrigerantServiceMetricSnapshot& metric,
+                                const logic::RefrigerantServicePairSource&     source) {
+    j += prefix;
+    append_status_ufield(j, "{\"samples\":", metric.samples);
+    j += ",\"source\":";
+    if (source.selected) {
+        append_status_ufield(j, "{\"kind\":\"x10a_pair\",\"a\":{\"reg\":", source.a.reg);
+        append_status_k_u32(j, "offset", source.a.off);
+        append_status_k_u32(j, "conv", source.a.conv);
+        append_status_ufield(j, "},\"b\":{\"reg\":", source.b.reg);
+        append_status_k_u32(j, "offset", source.b.off);
+        append_status_k_u32(j, "conv", source.b.conv);
+        j += "}}";
+    } else {
+        j += "null";
+    }
+    j += "}";
+}
+
+template <typename JsonOut> [[gnu::noinline]] static void append_ota_brief_json(JsonOut& j) {
+    const OtaStatusBrief ota = ota_status_brief();
+    append_status_bfield(j, ",\"busy\":", ota.busy);
+    append_status_k_qsv(j, "state",
+                        ota.state.empty() ? std::string_view("idle") : std::string_view(ota.state));
 }
 
 template <typename JsonOut> [[gnu::noinline]] static void append_status_stack_fields(JsonOut& j) {
@@ -1023,8 +1008,8 @@ template <typename JsonOut>
 [[gnu::noinline]] static void append_status_refrigerant_service(JsonOut& j, const Config& c) {
     const logic::RefrigerantServiceSnapshot refrigerant_service = refrigerant_service_status();
     if (c.fp_valid && refrigerant_service.coverage_evaluated) {
-        j += "\"refrigerant_service\":{\"kind\":\"observation\",\"state\":";
-        json_append_quoted(j, logic::refrigerant_service_state_name(refrigerant_service.state));
+        append_status_qcstr(j, "\"refrigerant_service\":{\"kind\":\"observation\",\"state\":",
+                            logic::refrigerant_service_state_name(refrigerant_service.state));
         append_status_k_u32(j, "continuous_s", refrigerant_service.continuous_s);
         append_status_k_u32(j, "samples", refrigerant_service.samples);
         append_status_k_u32(j, "source_generation", refrigerant_service.source_generation);
@@ -1111,31 +1096,33 @@ template <typename JsonOut>
 [[gnu::noinline]] static void append_status_board_and_env3(JsonOut& j, const Config& c,
                                                            const BoardPreset* selected_board,
                                                            bool               env_enabled) {
+    const bool         octal     = hw_octal_spi();
+    const ReservedPins eth_pins  = net_eth_reserved_pins();
+    const ReservedPins link_used = config_link_pins(c).plus(eth_pins);
     {
         int                pins[BOARD_PINS_MAX];
-        const ReservedPins x10a_used = config_reserved_pins(c).plus(net_eth_reserved_pins());
-        int                npins     = selected_board
-                                           ? board_preset_x10a_pins_offerable(selected_board, pins, BOARD_PINS_MAX,
-                                                                              hw_octal_spi(), x10a_used)
-                                           : board_pins_offerable(pins, BOARD_PINS_MAX, hw_octal_spi(), x10a_used);
+        const ReservedPins x10a_used = config_reserved_pins(c).plus(eth_pins);
+        int                npins     = selected_board ? board_preset_x10a_pins_offerable(
+                                         selected_board, pins, BOARD_PINS_MAX, octal, x10a_used)
+                                                      : board_pins_offerable(pins, BOARD_PINS_MAX, octal, x10a_used);
         append_status_int_array(j, ",\"pins_avail\":[", pins, npins);
     }
     {
         int lpins[BOARD_LOCAL_PINS_MAX];
-        int nlpins = board_pins_local(lpins, BOARD_LOCAL_PINS_MAX, hw_octal_spi(),
-                                      config_board_reserved_pins(c).plus(net_eth_reserved_pins()));
+        int nlpins = board_pins_local(lpins, BOARD_LOCAL_PINS_MAX, octal,
+                                      config_board_reserved_pins(c).plus(eth_pins));
         append_status_ufield(j, "],\"board\":{\"config_revision\":", c.runtime_revision);
         append_status_board_hw(j, c.led_gpio, c.led_type, c.led_inverted, c.btn_gpio,
                                c.btn_active_low);
         append_status_k_bool(j, "user_set", c.board_user_set);
-        append_status_qcstr(
-            j, ",\"preset_id\":", c.board_user_set ? board_preset_key(c.board_preset_id) : "");
-        append_status_qcstr(j, ",\"preset_name\":", selected_board ? selected_board->name : "");
+        append_status_k_qcstr(j, "preset_id",
+                              c.board_user_set ? board_preset_key(c.board_preset_id) : "");
+        append_status_k_qcstr(j, "preset_name", selected_board ? selected_board->name : "");
         append_status_k_qcstr(j, "vendor", board_vendor_name(board_selected_vendor(c)));
         append_status_int_array(j, ",\"pins_local\":[", lpins, nlpins);
         const BoardPreset* presets[BOARD_PRESETS_MAX];
-        int npre = board_presets_offerable(presets, BOARD_PRESETS_MAX, hw_octal_spi(),
-                                           config_board_reserved_pins(c, net_eth_reserved_pins()));
+        int                npre = board_presets_offerable(presets, BOARD_PRESETS_MAX, octal,
+                                                          config_board_reserved_pins(c, eth_pins));
         if (selected_board) {
             bool present = false;
             for (int i = 0; i < npre; ++i) present = present || presets[i] == selected_board;
@@ -1152,22 +1139,19 @@ template <typename JsonOut>
                                    presets[i]->btn_active_low);
             int       bipins[BOARD_I2C_PINS_MAX];
             const int nbipins = board_preset_i2c_pins_offerable(
-                presets[i], bipins, BOARD_I2C_PINS_MAX, hw_octal_spi(),
-                config_link_pins(c).plus(net_eth_reserved_pins()));
+                presets[i], bipins, BOARD_I2C_PINS_MAX, octal, link_used);
             append_status_int_array(j, ",\"i2c_pins\":[", bipins, nbipins);
             j += "]}";
         }
     }
     {
-        const Env3Status env = env3_status();
-        int              epins[BOARD_I2C_PINS_MAX];
-        const int        nepins = board_preset_i2c_pins_offerable(
-            selected_board, epins, BOARD_I2C_PINS_MAX, hw_octal_spi(),
-            config_link_pins(c).plus(net_eth_reserved_pins()));
+        const Env3Status  env = env3_status();
+        int               epins[BOARD_I2C_PINS_MAX];
+        const int         nepins = board_preset_i2c_pins_offerable(selected_board, epins,
+                                                                   BOARD_I2C_PINS_MAX, octal, link_used);
         const Env3Preset* epresets[ENV3_PRESETS_MAX];
         const int         nepre =
-            env3_presets_offerable(epresets, ENV3_PRESETS_MAX, selected_board, hw_octal_spi(),
-                                   config_link_pins(c).plus(net_eth_reserved_pins()));
+            env3_presets_offerable(epresets, ENV3_PRESETS_MAX, selected_board, octal, link_used);
         const bool env_supported = env3_board_supported(c);
         const bool env_fresh     = env_enabled && env.fresh;
         append_status_bfield(j, "]},\"env3\":{\"type\":\"env_iii\",\"supported\":", env_supported);
@@ -1261,12 +1245,9 @@ template <typename JsonOut>
     append_status_fmt_double(j, ",\"power_w\":", "%.6g", circulation.has_value,
                              circulation.power_w);
     append_status_k_qcstr(j, "state", circulation_power_state_name(circulation.state));
-    append_status_rfc3339(j,
-                          ",\"source_at\":", circulation.has_value && circulation.has_source_time,
-                          circulation.source_unix_s);
-    append_status_opt_int(
-        j, ",\"source_unix_s\":", circulation.has_value && circulation.has_source_time,
-        circulation.source_unix_s);
+    const bool has_src_time = circulation.has_value && circulation.has_source_time;
+    append_status_rfc3339(j, ",\"source_at\":", has_src_time, circulation.source_unix_s);
+    append_status_opt_int(j, ",\"source_unix_s\":", has_src_time, circulation.source_unix_s);
     append_status_opt_quoted(j, ",\"timestamp_source\":", circulation.has_value,
                              circulation.timestamp_source);
     append_status_k_opt_u32(j, "age_s", circulation.age_known, circulation.age_s);
@@ -1344,8 +1325,7 @@ template <typename JsonOut>
             const def::HomeHubReg* r  = mb.profile == ModbusProfile::Altherma4
                                             ? def::altherma4_find(hh.decode.space, hh.offset)
                                             : def::homehub_find(hh.decode.space, hh.offset);
-            if (r && !def::homehub_has_quiet_activity(*r)) continue;
-            if (!r) continue;
+            if (!r || !def::homehub_has_quiet_activity(*r)) continue;
             append_status_id_label(j, first_mb_trend, hh.trend_id, r->label);
         }
     }
@@ -1362,25 +1342,23 @@ template <typename JsonOut>
 template <typename JsonOut>
 [[gnu::noinline]] static void append_status_dhw_timeline(JsonOut&                      j,
                                                          const logic::DhwLossTimeline* dhw_trace) {
-    auto tenths = [&j](const char* name, int t) { append_status_tenths_field(j, name, t); };
-    auto bfield = [&j](const char* prefix, bool v) { append_status_bfield(j, prefix, v); };
     append_status_ufield(j, ",\"timeline\":{\"epoch\":", dhw_trace->epoch);
     append_status_k_u32(j, "window_end_s", dhw_trace->window_end_s);
     append_status_k_u32(j, "since_s", dhw_trace->since_s);
     append_status_opt_uint(j, ",\"observed_end_s\":", dhw_trace->observed,
                            dhw_trace->observed_end_s);
     if (dhw_trace->unix_s) append_status_k_u32(j, "unix_s", dhw_trace->unix_s);
-    bfield(",\"live\":", dhw_trace->live);
+    append_status_bfield(j, ",\"live\":", dhw_trace->live);
     j += ",\"windows\":[";
     for (size_t wi = 0; wi < dhw_trace->count; ++wi) {
         if (wi) j += ",";
         const auto& w = dhw_trace->windows[wi];
         append_status_ufield(j, "{\"start_s\":", w.start_s);
         append_status_k_u32(j, "end_s", w.end_s);
-        tenths("rate_k_h", w.rate_tenths);
+        append_status_tenths_field(j, "rate_k_h", w.rate_tenths);
         append_status_k_u32(j, "observed_s", w.observed_s);
-        bfield(",\"pump_marker\":", w.pump_marker);
-        bfield(",\"draw_marker\":", w.draw_marker);
+        append_status_bfield(j, ",\"pump_marker\":", w.pump_marker);
+        append_status_bfield(j, ",\"draw_marker\":", w.draw_marker);
         append_status_k_qcstr(j, "circulation", logic::dhw_circ_state_name(w.circ));
         j += "}";
     }
@@ -1497,11 +1475,8 @@ template <typename JsonOut>
         logic::established_identity(wm ? wm->name : nullptr, wm ? wm->family : nullptr,
                                     wm ? wm->marketing : nullptr, agree, total);
     if (who.any()) {
-        j += ",\"model\":{\"name\":";
-        if (who.name)
-            json_append_quoted(j, who.name);
-        else
-            j += "null";
+        append_status_opt_quoted(j, ",\"model\":{\"name\":", who.name != nullptr,
+                                 who.name ? who.name : "");
         append_status_k_opt_qsv(j, "family", who.family != nullptr, who.family ? who.family : "");
         append_status_k_opt_qsv(j, "marketing", who.marketing != nullptr,
                                 who.marketing ? who.marketing : "");
@@ -1662,7 +1637,8 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
             append_status_k_qcstr(j, "evidence", logic::checkup_result_evidence_name(id, ck));
             append_status_k_qcstr(j, "verdict", logic::checkup_verdict_name(ck.verdict));
             append_status_k_qcstr(j, "reason", logic::checkup_reason_name(ck.reason));
-            append_status_k_u32(j, "observed_s", ck.observed_s);
+            if (id != logic::CheckupCheck::Fault)
+                append_status_k_u32(j, "observed_s", ck.observed_s);
             append_status_k_u32(j, "required_s", ck.required_s);
             switch (id) {
             case logic::CheckupCheck::DhwLoss:
@@ -1783,7 +1759,9 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
             case logic::CheckupCheck::Fault:
                 num("active", ck.a);
                 append_status_fault_check_json(j, diag_effective, hr.source_fresh,
-                                               c.diagnostics_enabled, redact);
+                                               c.diagnostics_enabled &&
+                                                   ck.verdict != logic::CheckupVerdict::Unavailable,
+                                               redact);
                 break;
             case logic::CheckupCheck::Retries:
                 num("seen", ck.a);

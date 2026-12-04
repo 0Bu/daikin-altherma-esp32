@@ -32731,6 +32731,62 @@ static void test_fault_trace() {
         contig.push(86380, s_7h);
         const auto lc = checkup_fault_latest_extract(contig, true);
         CHECK(lc.present && lc.start_s == 86370 && lc.stop_s == 86400 && lc.duration_s == 30);
+        CHECK(lc.start_unknown && !lc.stop_unknown);
+
+        // Observed seconds & start_unknown / stop_unknown symmetry across Gap and fault-to-fault
+        const auto empty_latest = checkup_fault_latest_extract(CheckupFaultTrace{}, true);
+        CHECK(!empty_latest.present && empty_latest.observed_s == 0);
+
+        CheckupFaultTrace normal_only;
+        normal_only.window_end_s = CHECKUP_FAULT_WINDOW_S;
+        normal_only.end_s        = 86400;
+        normal_only.live         = true;
+        normal_only.push(80000, s_normal);
+        const auto norm_latest = checkup_fault_latest_extract(normal_only, true);
+        CHECK(!norm_latest.present && norm_latest.observed_s == 6400);
+
+        CheckupFaultTrace obs_gap;
+        obs_gap.window_end_s = CHECKUP_FAULT_WINDOW_S;
+        obs_gap.end_s        = 500;
+        obs_gap.live         = false;
+        obs_gap.push(100, s_normal);
+        obs_gap.push(150, s_gap);
+        obs_gap.push(200, s_7h);
+        obs_gap.push(260, s_u4);
+        obs_gap.push(300, s_normal);
+        obs_gap.push(400, s_gap);
+        const auto obs_latest = checkup_fault_latest_extract(obs_gap, true);
+        CHECK(obs_latest.present && obs_latest.code == u4 && !obs_latest.start_unknown &&
+              !obs_latest.stop_unknown && obs_latest.observed_s == 250); // [100..150] + [200..400]
+
+        CheckupFaultTrace gap_start;
+        gap_start.window_end_s = CHECKUP_FAULT_WINDOW_S;
+        gap_start.end_s        = CHECKUP_FAULT_WINDOW_S;
+        gap_start.live         = true;
+        gap_start.push(86100, s_normal);
+        gap_start.push(86120, s_gap);
+        gap_start.push(86200, s_7h);
+        const auto gs_latest = checkup_fault_latest_extract(gap_start, true);
+        CHECK(gs_latest.present && gs_latest.ongoing && gs_latest.start_unknown &&
+              !gs_latest.stop_unknown && gs_latest.observed_s == 220);
+        const auto gs_stale = checkup_fault_latest_extract(gap_start, false);
+        CHECK(!gs_stale.ongoing && gs_stale.start_unknown && gs_stale.stop_unknown &&
+              gs_stale.observed_s == 220);
+        CHECK(latest_live.start_unknown == false && latest_past.start_unknown == false);
+        CHECK(warm_latest.start_unknown && !warm_latest.stop_unknown &&
+              warm_latest.observed_s == 400);
+        CHECK(lg.start_unknown && !ln.start_unknown);
+
+        CheckupFaultTrace edge_obs;
+        edge_obs.window_end_s = CHECKUP_FAULT_WINDOW_S;
+        edge_obs.end_s        = 200;
+        edge_obs.push(100, s_normal);
+        edge_obs.push(100, s_7h);
+        edge_obs.push(120, s_gap);
+        edge_obs.push(250, s_normal);
+        const auto edge_latest = checkup_fault_latest_extract(edge_obs, true);
+        CHECK(edge_latest.present && edge_latest.observed_s == 20);
+        CHECK(checkup_fault_latest_extract(split_norm, true).observed_s == 20);
     }
 
     // 7. Pure X10A / Modbus fault-detail classifiers, FLR1 barrier, flags & ceiling round-trip

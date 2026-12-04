@@ -162,9 +162,9 @@ assert.match(app, /env3_sht30_not_found:\s*"env\.err_sht30"[\s\S]*mapError:\s*en
   "ENV III probe failures must stay in the dialog as localized errors");
 assert.ok(httpStatus.includes("board_vendor_name(board_selected_vendor(c))"),
   "status must expose the selected board vendor");
-assert.ok(httpStatus.includes('",\\"preset_id\\":') &&
+assert.ok((httpStatus.includes('",\\"preset_id\\":') || /append_status_k_qcstr\(\s*j,\s*"preset_id"/.test(httpStatus)) &&
           httpStatus.includes("board_preset_key(c.board_preset_id)") &&
-          httpStatus.includes('",\\"preset_name\\":'),
+          (httpStatus.includes('",\\"preset_name\\":') || /append_status_k_qcstr\(\s*j,\s*"preset_name"/.test(httpStatus)),
   "status must expose the explicitly persisted board preset id and display name");
 assert.match(app, /preset_id: \$\("bdPreset"\)\.value \|\| "custom"/,
   "the Board dialog must submit the selected preset id instead of only its derived pin values");

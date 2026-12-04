@@ -2783,6 +2783,24 @@
       },
       "test_source_sha256": "a7480541e280bc3fb15df4beb9e2eb08bcff28efc78e89b68995bb425e50ccfa",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 exercised synthetic inputs; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the identical measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Expose 24h fault observed duration (CheckupFaultLatest::observed_s) and start_unknown lower-bound boundary flag in checkup_fault_latest_extract() of main/logic/fault_trace.hpp (235/330->244/336 Clang 17 Darwin, 251/358->262/366 GCC 13 aarch64 and GCC 15 x86-64); all other logic headers unchanged.",
+      "sources": {
+        "main/logic/fault_trace.hpp": "002631d59967c668bb8114a85b2c991af5d117a43be89be140604e33b639bb5c"
+      },
+      "test_source_sha256": "6826b26b52c3e7fa7b2faff3ca720f70f2065774e6897a4bf17297eb9f1292f1",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2933,8 +2951,8 @@
         "taken": 18
       },
       "main/logic/fault_trace.hpp": {
-        "outcomes": 330,
-        "taken": 235
+        "outcomes": 336,
+        "taken": 244
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 34,
@@ -3471,8 +3489,8 @@
         "taken": 20
       },
       "main/logic/fault_trace.hpp": {
-        "outcomes": 358,
-        "taken": 251
+        "outcomes": 366,
+        "taken": 262
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -4009,8 +4027,8 @@
         "taken": 20
       },
       "main/logic/fault_trace.hpp": {
-        "outcomes": 358,
-        "taken": 251
+        "outcomes": 366,
+        "taken": 262
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -4547,8 +4565,8 @@
         "taken": 20
       },
       "main/logic/fault_trace.hpp": {
-        "outcomes": 358,
-        "taken": 251
+        "outcomes": 366,
+        "taken": 262
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,

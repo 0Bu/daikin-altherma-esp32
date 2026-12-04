@@ -482,19 +482,21 @@ inline uint8_t checkup_fault_saved_window_flags(const CheckupFaultTrace& saved, 
 }
 
 struct CheckupFaultLatest {
-    bool            present      = false;
-    bool            ongoing      = false;
-    bool            stop_unknown = false;
-    FaultTraceKind  kind         = FaultTraceKind::Gap;
-    FaultUnitOrigin unit         = FaultUnitOrigin::Unspecified;
-    uint16_t        code         = 0;
-    uint16_t        aux          = 0;
-    uint32_t        start_s      = 0;
-    uint32_t        stop_s       = 0;
-    uint32_t        age_s        = 0; // elapsed since start (ongoing) or since end (past)
-    uint32_t        duration_s   = 0;
-    uint32_t        start_unix_s = 0;
-    uint32_t        end_unix_s   = 0;
+    bool            present       = false;
+    bool            ongoing       = false;
+    bool            start_unknown = false;
+    bool            stop_unknown  = false;
+    FaultTraceKind  kind          = FaultTraceKind::Gap;
+    FaultUnitOrigin unit          = FaultUnitOrigin::Unspecified;
+    uint16_t        code          = 0;
+    uint16_t        aux           = 0;
+    uint32_t        start_s       = 0;
+    uint32_t        stop_s        = 0;
+    uint32_t        age_s         = 0; // elapsed since start (ongoing) or since end (past)
+    uint32_t        duration_s    = 0;
+    uint32_t        observed_s    = 0;
+    uint32_t        start_unix_s  = 0;
+    uint32_t        end_unix_s    = 0;
 };
 
 inline constexpr const char* fault_trace_kind_name(FaultTraceKind k) {
@@ -544,6 +546,9 @@ inline CheckupFaultLatest checkup_fault_latest_extract(const CheckupFaultTrace& 
         const auto&    r = snap.at(i);
         const uint32_t next_sec =
             (i + 1 < snap.count) ? std::min(snap.at(i + 1).sec, obs_end) : obs_end;
+        if (r.kind != FaultTraceKind::Gap && next_sec > r.sec) {
+            out.observed_s += next_sec - r.sec;
+        }
         if (!fault_trace_kind_active(r.kind)) {
             // Intervening Normal or Gap breaks contiguity even if timestamps collide at the same
             // second.
@@ -568,22 +573,25 @@ inline CheckupFaultLatest checkup_fault_latest_extract(const CheckupFaultTrace& 
         ep_stop     = next_sec;
     }
 
+    out.observed_s = std::min(out.observed_s, CHECKUP_FAULT_WINDOW_S);
     if (!in_ep) return out;
     const auto& r      = snap.at(ep_idx);
     const bool  at_end = (ep_last_idx + 1 == snap.count);
     const bool  is_live =
         at_end && source_fresh && snap.live && (win_end - obs_end <= CHECKUP_FAULT_GAP_S);
+    const bool start_gap = (ep_idx == 0) || (snap.at(ep_idx - 1).kind == FaultTraceKind::Gap);
     const bool stop_gap =
-        !at_end ? (snap.at(ep_last_idx + 1).kind != FaultTraceKind::Normal) : !is_live;
+        !at_end ? (snap.at(ep_last_idx + 1).kind == FaultTraceKind::Gap) : !is_live;
 
-    out.present    = true;
-    out.kind       = r.kind;
-    out.unit       = r.unit;
-    out.code       = r.code;
-    out.aux        = r.aux;
-    out.start_s    = ep_start;
-    out.stop_s     = ep_stop;
-    out.duration_s = ep_stop >= ep_start ? ep_stop - ep_start : 0;
+    out.present       = true;
+    out.kind          = r.kind;
+    out.unit          = r.unit;
+    out.code          = r.code;
+    out.aux           = r.aux;
+    out.start_s       = ep_start;
+    out.stop_s        = ep_stop;
+    out.start_unknown = start_gap;
+    out.duration_s    = ep_stop >= ep_start ? ep_stop - ep_start : 0;
     if (is_live) {
         out.ongoing      = true;
         out.stop_unknown = false;
