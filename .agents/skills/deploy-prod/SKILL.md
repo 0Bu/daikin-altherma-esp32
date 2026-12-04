@@ -53,7 +53,7 @@ scripts/gh-with-git-credentials.sh api --hostname github.com --method PUT repos/
 
 ### 3. Watch CI dev build on main
 
-Fetch `origin/main` and fast-forward local `main` when its checkout is clean (`git fetch --prune origin`, then `git -C <main-worktree> pull --ff-only origin main` or `git fetch origin main:main`), detach the reserved worktree at `<merge-sha>` (`git switch --detach <merge-sha>`), verify `HEAD^{tree}` matches the receipt/bench tree, and watch `build.yml`:
+When convenient and clean, fetch `origin/main` and fast-forward local `main` (`git fetch --prune origin`, then `git -C <main-worktree> pull --ff-only origin main` or `git fetch origin main:main`); detach the reserved worktree at `<merge-sha>` (`git switch --detach <merge-sha>`), verify `HEAD^{tree}` matches the receipt/bench tree, and watch `build.yml`:
 
 ```bash
 scripts/gh-with-git-credentials.sh --repo github.com/0Bu/daikin-altherma-esp32 run list --workflow build.yml --branch main --commit <merge-sha>
