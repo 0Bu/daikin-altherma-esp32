@@ -1036,12 +1036,53 @@ const stateOf = (re, mbOffset, mbSpace = null) => {
 function descFor(label, row = null) {
   if (row?.profile === "altherma4") {
     const key = row.space === "discrete"
-      ? ({12: "a4.quiet_active_help", 13: "a4.holiday_active_help"})[row.off]
-      : ({9: "a4.quiet_help", 38: "a4.current_help", 49: "a4.flow_help",
-          54: "a4.heating_offset_help", 55: "a4.cooling_offset_help",
-          58: "a4.limit_help", 65: "a4.demand_help", 68: "a4.pump_help",
-          74: "a4.pre_phe_outdoor_help", 79: "a4.pressure_help", 82: "a4.abnormality_help",
-          83: "a4.operation_help"})[row.off];
+      ? (row.off >= 2 && row.off <= 7 ? "a4.buh_relay_help" : ({
+          1: "a4.fc02_status_help",
+          9: "a4.fc02_status_help",
+          10: "a4.fc02_status_help",
+          12: "a4.quiet_active_help",
+          13: "a4.holiday_active_help",
+          14: "a4.fc02_status_help",
+          15: "a4.fc02_status_help",
+          17: "a4.fc02_status_help",
+          20: "a4.fc02_status_help",
+          21: "a4.fc02_status_help",
+          22: "a4.fc02_status_help",
+          23: "a4.fc02_status_help",
+          24: "a4.fc02_status_help",
+          26: "a4.limit_accept_help",
+        })[row.off])
+      : row.space === "holding"
+        ? ({
+            9: "a4.quiet_help",
+            14: "a4.fc03_setting_help",
+            15: "a4.fc03_setting_help",
+            16: "a4.fc03_setting_help",
+            54: "a4.heating_offset_help",
+            55: "a4.cooling_offset_help",
+            58: "a4.limit_help",
+            63: "a4.fc03_setting_help",
+            64: "a4.fc03_setting_help",
+            66: "a4.fc03_setting_help",
+            67: "a4.fc03_setting_help",
+            68: "a4.fc03_setting_help",
+            69: "a4.fc03_setting_help",
+            74: "a4.fc03_setting_help",
+            75: "a4.fc03_setting_help",
+            78: "a4.fc03_setting_help",
+            79: "a4.fc03_setting_help",
+            80: "a4.fc03_setting_help",
+          })[row.off]
+        : ({
+            38: "a4.current_help",
+            49: "a4.flow_help",
+            65: "a4.demand_help",
+            68: "a4.pump_help",
+            74: "a4.pre_phe_outdoor_help",
+            79: "a4.pressure_help",
+            82: "a4.abnormality_help",
+            83: "a4.operation_help",
+          })[row.off];
     if (key) return { what: t(key), sourceQualified: true };
   }
   if (row?.off === 49 && row?.flow_scale_unverified === true) {

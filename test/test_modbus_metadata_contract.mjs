@@ -185,7 +185,7 @@ const oracles = {
     assert.equal(rows[4].space, "holding");
     assert.equal(rows[4].off, 12);
     assert.equal(rows[4].binary, true);
-    assert.equal(rows[4].profile, "altherma4");
+    absent(rows[4], "profile", "concept", "enum");
     assert.equal(rows[4].history, "modbus_dhw_reheat_state");
   },
   "http-timeline-history": (rows) => {

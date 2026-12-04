@@ -119,7 +119,8 @@ struct HomeHubHistory {
     bool          event    = false; // retain any observed ON within the open five-minute bucket
     bool          has_x10a = true; // id must exist in TRENDS and may be overlaid as a second source
     HomeHubDecode decode;          // see HomeHubDecode — part of the series identity, no default
-    bool base_only = false; // EKRHH-only history (9, 57) absent/unhistoried on native Altherma 4
+    bool          base_only =
+        false; // EKRHH-only history (9, 12, 57) absent/unhistoried on native Altherma 4
     HistoryRingEncoding encoding = HistoryRingEncoding::Int16;
 };
 inline constexpr HomeHubHistory HOMEHUB_HISTORIES[] = {
@@ -162,7 +163,7 @@ inline constexpr HomeHubHistory HOMEHUB_HISTORIES[] = {
     {3, "modbus_op_mode", false, false, HOMEHUB_DECODE_HOLDING, false, HistoryRingEncoding::State8},
     {4, "modbus_space_enable_state", false, false, HOMEHUB_DECODE_HOLDING, false,
      HistoryRingEncoding::Bit2},
-    {12, "modbus_dhw_reheat_state", false, false, HOMEHUB_DECODE_HOLDING, false,
+    {12, "modbus_dhw_reheat_state", false, false, HOMEHUB_DECODE_HOLDING, true,
      HistoryRingEncoding::Bit2},
     {21, "modbus_abnormality_state", true, false, HOMEHUB_DECODE_FLAG, false,
      HistoryRingEncoding::State8},

@@ -51,6 +51,9 @@ enum class HomeHubValueKind : uint8_t {
     Altherma4DemandResponse,       // 0 Free, 1 Forced off, 2 Forced on, 3 Recommended on, 4 Reduced
     Altherma4UnitOperationMode,    // 0 Stop, 1 Tank heat up, 2 Heating, 3 Cooling, 4 Actuator
     Altherma4QuietSelection,       // 0 Off, 1 Automatic, 2 Manual; not current activity
+    Altherma4WeatherDependentMode, // 0 Fixed, 1 Weather dependent
+    Altherma4ThermostatRequest,    // 0 None, 1 Heating, 2 Cooling
+    Altherma4DhwMode,              // 0 Reheat, 1 Schedule and reheat, 2 Scheduled
 };
 
 // One HomeHub register: the 1-based data-model offset, the Modbus space (FC04 input / FC03
@@ -175,7 +178,10 @@ inline constexpr bool homehub_is_enum(HomeHubValueKind kind) {
            kind == HomeHubValueKind::Altherma4CurrentOperationMode ||
            kind == HomeHubValueKind::Altherma4DemandResponse ||
            kind == HomeHubValueKind::Altherma4UnitOperationMode ||
-           kind == HomeHubValueKind::Altherma4QuietSelection;
+           kind == HomeHubValueKind::Altherma4QuietSelection ||
+           kind == HomeHubValueKind::Altherma4WeatherDependentMode ||
+           kind == HomeHubValueKind::Altherma4ThermostatRequest ||
+           kind == HomeHubValueKind::Altherma4DhwMode;
 }
 
 // JSON/HA wire type is a property of the register definition, never of the formatted value. Only
@@ -213,6 +219,12 @@ inline constexpr const char* homehub_enum_id(HomeHubValueKind kind) {
         return "altherma4_unit_operation_mode";
     case HomeHubValueKind::Altherma4QuietSelection:
         return "altherma4_quiet_selection";
+    case HomeHubValueKind::Altherma4WeatherDependentMode:
+        return "altherma4_weather_dependent_mode";
+    case HomeHubValueKind::Altherma4ThermostatRequest:
+        return "altherma4_thermostat_request";
+    case HomeHubValueKind::Altherma4DhwMode:
+        return "altherma4_dhw_mode";
     default:
         return nullptr;
     }

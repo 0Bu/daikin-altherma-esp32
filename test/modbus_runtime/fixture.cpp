@@ -539,7 +539,7 @@ void seed_cache() {
     s_cache.push_back(cv);
 }
 void snapshot_generation() {
-    REQUIRE(MB_CACHE_MAX_AGE_S == 627); // Derived from the current native full/fallback read plan.
+    REQUIRE(MB_CACHE_MAX_AGE_S == 798); // Derived from the current native full/fallback read plan.
     reset();
     seed_cache();
     CachedValue out[1];
@@ -790,14 +790,53 @@ const CatalogFixture HOMEHUB_WORDS[] = {
     {MbFunc::ReadHolding, 58, 600, "6.0"},
 };
 const CatalogFixture NATIVE_EXTRA_WORDS[] = {
-    {MbFunc::ReadInput, 65, 4, "4"},       {MbFunc::ReadInput, 66, 45, "45"},
-    {MbFunc::ReadInput, 67, 100, "100"},   {MbFunc::ReadInput, 68, 75, "75"},
-    {MbFunc::ReadInput, 74, 3550, "35.5"}, {MbFunc::ReadInput, 75, 4900, "49.0"},
-    {MbFunc::ReadInput, 76, 5200, "52.0"}, {MbFunc::ReadInput, 77, 4800, "48.0"},
-    {MbFunc::ReadInput, 79, 185, "1.85"},  {MbFunc::ReadInput, 80, 3300, "33.0"},
-    {MbFunc::ReadInput, 81, 2450, "24.5"}, {MbFunc::ReadInput, 82, 3, "3"},
-    {MbFunc::ReadInput, 83, 3, "3"},       {MbFunc::ReadDiscrete, 12, 1, "1"},
+    {MbFunc::ReadInput, 65, 4, "4"},
+    {MbFunc::ReadInput, 66, 45, "45"},
+    {MbFunc::ReadInput, 67, 100, "100"},
+    {MbFunc::ReadInput, 68, 75, "75"},
+    {MbFunc::ReadInput, 74, 3550, "35.5"},
+    {MbFunc::ReadInput, 75, 4900, "49.0"},
+    {MbFunc::ReadInput, 76, 5200, "52.0"},
+    {MbFunc::ReadInput, 77, 4800, "48.0"},
+    {MbFunc::ReadInput, 79, 185, "1.85"},
+    {MbFunc::ReadInput, 80, 3300, "33.0"},
+    {MbFunc::ReadInput, 81, 2450, "24.5"},
+    {MbFunc::ReadInput, 82, 3, "3"},
+    {MbFunc::ReadInput, 83, 3, "3"},
+    {MbFunc::ReadHolding, 14, 5200, "52.0"},
+    {MbFunc::ReadHolding, 15, 1, "1"},
+    {MbFunc::ReadHolding, 16, 4800, "48.0"},
+    {MbFunc::ReadHolding, 63, 42, "42"},
+    {MbFunc::ReadHolding, 64, 16, "16"},
+    {MbFunc::ReadHolding, 66, static_cast<uint16_t>(-3), "-3"},
+    {MbFunc::ReadHolding, 67, 2, "2"},
+    {MbFunc::ReadHolding, 68, 1, "1"},
+    {MbFunc::ReadHolding, 69, 0, "0"},
+    {MbFunc::ReadHolding, 74, 1, "1"},
+    {MbFunc::ReadHolding, 75, 2, "2"},
+    {MbFunc::ReadHolding, 78, 2050, "20.5"},
+    {MbFunc::ReadHolding, 79, 2500, "25.0"},
+    {MbFunc::ReadHolding, 80, 1, "1"},
+    {MbFunc::ReadDiscrete, 1, 1, "1"},
+    {MbFunc::ReadDiscrete, 2, 0, "0"},
+    {MbFunc::ReadDiscrete, 3, 1, "1"},
+    {MbFunc::ReadDiscrete, 4, 0, "0"},
+    {MbFunc::ReadDiscrete, 5, 1, "1"},
+    {MbFunc::ReadDiscrete, 6, 0, "0"},
+    {MbFunc::ReadDiscrete, 7, 1, "1"},
+    {MbFunc::ReadDiscrete, 9, 0, "0"},
+    {MbFunc::ReadDiscrete, 10, 1, "1"},
+    {MbFunc::ReadDiscrete, 12, 1, "1"},
     {MbFunc::ReadDiscrete, 13, 0, "0"},
+    {MbFunc::ReadDiscrete, 14, 1, "1"},
+    {MbFunc::ReadDiscrete, 15, 0, "0"},
+    {MbFunc::ReadDiscrete, 17, 1, "1"},
+    {MbFunc::ReadDiscrete, 20, 1, "1"},
+    {MbFunc::ReadDiscrete, 21, 0, "0"},
+    {MbFunc::ReadDiscrete, 22, 1, "1"},
+    {MbFunc::ReadDiscrete, 23, 0, "0"},
+    {MbFunc::ReadDiscrete, 24, 0, "0"},
+    {MbFunc::ReadDiscrete, 26, 1, "1"},
 };
 std::vector<CatalogFixture> catalog_fixture(bool native) {
     std::vector<CatalogFixture> rows(std::begin(HOMEHUB_WORDS), std::end(HOMEHUB_WORDS));
@@ -805,7 +844,8 @@ std::vector<CatalogFixture> catalog_fixture(bool native) {
         rows.erase(std::remove_if(rows.begin(), rows.end(),
                                   [](const auto& row) {
                                       return row.space == MbFunc::ReadHolding &&
-                                             (row.offset == 53 || row.offset == 57);
+                                             (row.offset == 12 || row.offset == 53 ||
+                                              row.offset == 57);
                                   }),
                    rows.end());
         for (auto& row : rows)
@@ -844,7 +884,7 @@ const CachedValue& cached_row(const std::vector<CachedValue>& rows, MbFunc space
 void require_catalog_rows(const std::vector<CachedValue>& rows, bool native,
                           bool expected_flow_unverified) {
     const auto fixture = catalog_fixture(native);
-    REQUIRE(rows.size() == (native ? 51u : 38u));
+    REQUIRE(rows.size() == (native ? 82u : 38u));
     REQUIRE(rows.size() == fixture.size());
     const auto* definitions = native ? def::ALTHERMA4_REGS : def::HOMEHUB_REGS;
     const int   count       = native ? def::ALTHERMA4_REG_COUNT : def::HOMEHUB_REG_COUNT;
@@ -877,7 +917,8 @@ void require_request_spans(const std::vector<WireRequest>& requests, bool native
         {MbFunc::ReadHolding, 1, 4},
         {MbFunc::ReadHolding, 6, 2},
         {MbFunc::ReadHolding, 9, 2},
-        {MbFunc::ReadHolding, 12, 2},
+        {MbFunc::ReadHolding, native ? uint16_t{13} : uint16_t{12},
+         native ? uint16_t{4} : uint16_t{2}},
         {MbFunc::ReadHolding, native ? uint16_t{54} : uint16_t{53},
          native ? uint16_t{3} : uint16_t{6}},
         {MbFunc::ReadInput, 21, 3},
@@ -887,8 +928,17 @@ void require_request_spans(const std::vector<WireRequest>& requests, bool native
         {MbFunc::ReadInput, 49, 5},
     };
     if (native) {
-        expected.push_back({MbFunc::ReadDiscrete, 12, 2});
+        expected.push_back({MbFunc::ReadDiscrete, 1, 7});
+        expected.push_back({MbFunc::ReadDiscrete, 9, 2});
+        expected.push_back({MbFunc::ReadDiscrete, 12, 4});
+        expected.push_back({MbFunc::ReadDiscrete, 17, 1});
+        expected.push_back({MbFunc::ReadDiscrete, 20, 5});
+        expected.push_back({MbFunc::ReadDiscrete, 26, 1});
         expected.push_back({MbFunc::ReadHolding, 58, 1});
+        expected.push_back({MbFunc::ReadHolding, 63, 2});
+        expected.push_back({MbFunc::ReadHolding, 66, 4});
+        expected.push_back({MbFunc::ReadHolding, 74, 2});
+        expected.push_back({MbFunc::ReadHolding, 78, 3});
         expected.push_back({MbFunc::ReadInput, 65, 4});
         expected.push_back({MbFunc::ReadInput, 74, 4});
         expected.push_back({MbFunc::ReadInput, 79, 5});
@@ -951,7 +1001,8 @@ void native_definition_rows() {
     require_catalog_rows(adapter::history_rows, true);
     require_request_spans(peer.requests_snapshot(), true);
     REQUIRE(mb_status().profile == ModbusProfile::Altherma4);
-    REQUIRE(mb_status().values == 51 && MB_PLAN_ALTHERMA4.count == 15);
+    REQUIRE(mb_status().values == 82 && MB_PLAN_ALTHERMA4.count == 24);
+    REQUIRE(def::altherma4_find(MbFunc::ReadHolding, 12) == nullptr);
     REQUIRE(def::altherma4_find(MbFunc::ReadHolding, 57) == nullptr);
     REQUIRE(def::altherma4_find(MbFunc::ReadHolding, 53) == nullptr);
 

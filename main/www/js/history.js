@@ -3001,6 +3001,9 @@ const HOMEHUB_ENUM_VALUE_I18N = Object.freeze({
     "mode.stop", "enum.tank_heat_up", "enum.space_heating", "enum.space_cooling", "enum.actuator",
   ]),
   altherma4_quiet_selection: Object.freeze(["state.off", "enum.automatic", "enum.manual"]),
+  altherma4_weather_dependent_mode: Object.freeze(["enum.fixed", "enum.weather_dependent"]),
+  altherma4_thermostat_request: Object.freeze(["enum.none", "enum.heating", "enum.cooling"]),
+  altherma4_dhw_mode: Object.freeze(["enum.reheat", "enum.schedule_reheat", "enum.scheduled"]),
   three_way_valve: Object.freeze(["enum.space_heating", "enum.dhw"]),
   weather_dependent_mode: Object.freeze([
     "enum.fixed", "enum.weather_dependent", "enum.fixed_scheduled", "enum.weather_dependent_scheduled",
@@ -3149,13 +3152,35 @@ function displayHomeHubLabel(row) {
   const fallback = displayReadingLabel(row && row.label, row);
   if (!row || row.off == null) return fallback;
   if (row.profile === "altherma4") {
-    const key = row.space === "discrete"
-      ? ({12: "a4.quiet_active", 13: "a4.holiday_active"})[row.off]
-      : ({9: "a4.quiet_selection", 54: "a4.heating_offset", 55: "a4.cooling_offset",
-          58: "a4.imposed_power_limit", 65: "a4.demand_response", 74: "a4.pre_phe_outdoor",
-          80: "a4.main_target", 81: "a4.add_target", 82: "a4.abnormality_counter",
-          83: "a4.unit_operation"})[row.off];
-    if (key) return t(key);
+    if (row.space === "discrete") {
+      if (row.off >= 2 && row.off <= 7) return t("a4.buh_relay", row.off - 1);
+      const dk = ({
+        1: "a4.shutoff_valve", 9: "a4.tank_boiler", 10: "a4.bivalent",
+        12: "a4.quiet_active", 13: "a4.holiday_active", 14: "a4.antifrost",
+        15: "a4.freeze_prev", 17: "a4.defrost_discrete", 20: "a4.main_zone_run",
+        21: "a4.add_zone_run", 22: "a4.powerful_dhw_req", 23: "a4.manual_dhw_req",
+        24: "a4.emergency_active", 26: "a4.limit_accept",
+      })[row.off];
+      if (dk) return t(dk);
+    } else if (row.space === "holding") {
+      const hk = ({
+        9: "a4.quiet_selection", 14: "a4.boost_setpoint", 15: "a4.manual_dhw",
+        16: "a4.manual_dhw_setpoint", 54: "a4.heating_offset", 55: "a4.cooling_offset",
+        58: "a4.imposed_power_limit", 63: "a4.lwt_add_heat", 64: "a4.lwt_add_cool",
+        66: "a4.add_heating_offset", 67: "a4.add_cooling_offset", 68: "a4.wd_heat_main",
+        69: "a4.wd_cool_main", 74: "a4.rt_req_main", 75: "a4.rt_req_add",
+        78: "a4.room_heat_add", 79: "a4.room_cool_add", 80: "a4.dhw_mode",
+      })[row.off];
+      if (hk) return t(hk);
+    } else {
+      const ik = ({
+        9: "a4.quiet_selection", 54: "a4.heating_offset", 55: "a4.cooling_offset",
+        58: "a4.imposed_power_limit", 65: "a4.demand_response", 74: "a4.pre_phe_outdoor",
+        80: "a4.main_target", 81: "a4.add_target", 82: "a4.abnormality_counter",
+        83: "a4.unit_operation",
+      })[row.off];
+      if (ik) return t(ik);
+    }
   }
   const mbKey = mbLocaleKey(row);
   if (LANG === "de") return (mbKey && HOMEHUB_LABEL_DE[mbKey]) || fallback;

@@ -129,7 +129,7 @@ Read today (UC3 Daikin Altherma):
   HomeHub map does not expose the configured weekday, start time or disinfection temperature.
 * **Setpoints and modes** (holding, read back): LWT main heating `1` / cooling `2`,
   operation mode `3`, space heating ON/OFF `4`, room thermostat heating `6` / cooling `7`, quiet mode
-  `9`, DHW reheat setpoint `10`, DHW reheat ON/OFF `12`, DHW booster mode ON/OFF `13`, weather-dependent
+  `9`, DHW reheat setpoint `10`, DHW reheat ON/OFF `12` (EKRHH only), DHW booster mode ON/OFF `13`, weather-dependent
   mode main `53` (EKRHH only), LWT heating offset `54`, LWT cooling offset `55`, Smart-Grid mode `56`,
   power limits `57`/`58` (`Pow16`). All of them are telemetry-only here; `54` and `55` are read back as
   the independent record of whatever the Onecta app or the MMI last set.
@@ -153,15 +153,14 @@ Modbus constants; the names below are applied only by the visual UI and come fro
 | input `38` | Current operation mode (API label disambiguates the guide's second "Operation mode") | `1` / `2` → Heating / Cooling |
 | input `52` / `53` | DHW / space operation | binary `0`/`1`, displayed `OFF`/`ON` |
 | holding `3` | Operation mode | `0` / `1` / `2` → Auto / Heating / Cooling |
-| holding `4` / `9` / `12` / `13` | Space heating/cooling / quiet / DHW reheat / booster mode | binary `0`/`1`, displayed `OFF`/`ON` |
+| holding `4` / `9` / `12` / `13` | Space heating/cooling / quiet / DHW reheat (EKRHH) / booster mode | binary `0`/`1`, displayed `OFF`/`ON` |
 | holding `53` | Weather dependent mode Main (EKRHH only) | `0` / `1` / `2` / `3` → Fixed / Weather dependent / Fixed + scheduled / Weather dependent + scheduled |
 | holding `56` | Smart Grid operation mode | `0` / `1` / `2` / `3` → Free running / Forced off / Recommended on / Forced on |
 
 The named enums retain their raw integer in `homehub_format()`, `/values`, MCP, and MQTT. `/values`
 adds a structural `enum` id so the browser localises known states; undocumented numbers stay visible
 as `Unknown (N)`. Flat MQTT therefore publishes e.g. `"smart_grid_operation_mode":2`. The true
-binary flags (`12` on HomeHub/EKRHH; `13` on native Altherma 4, adding discrete inputs `12`/`13`
-while holding `9` is 3-state `Altherma4QuietSelection`) retain numeric `0`/`1` plus `binary:true`,
+binary flags (`12` on HomeHub/EKRHH; `31` on native Altherma 4: 8 FC04 inputs, 3 FC03 holding registers `4`/`13`/`15`, and 20 FC02 discrete inputs `1`–`7`/`9`–`10`/`12`–`15`/`17`/`20`–`24`/`26`, while holding `9` is 3-state `Altherma4QuietSelection`) retain numeric `0`/`1` plus `binary:true`,
 and only the UI prints `OFF`/`ON`.
 
 > **Physical correctness requires a hardware comparison.** The host tests (`test_homehub()` in
@@ -197,7 +196,7 @@ What that buys, concretely:
 | Task | `hp_poll` (8192) | `hp_modbus` (6144, only when an address is saved) |
 | Cache | `hp_values_snapshot()` | `mb_values_snapshot()` |
 | State | `/status.hp` | `/status.modbus` |
-| Rows | Profile-dependent (`25`–`137`) | 38 (51 on Altherma 4) |
+| Rows | Profile-dependent (`25`–`137`) | 38 (82 on Altherma 4) |
 | Fails on | cable · pin · framing | LAN · mDNS · hub |
 
 ## What one cycle asks for
@@ -249,7 +248,7 @@ whatever the first cycle read.
 
 Transport progress does not renew an earlier measurement. Gate53, space-route37, heating-mode38 and outdoor44
 each retain the successful response's monotonic observation time and expire individually after the
-existing seven-second project bound. The full cache retains its separate 627-second bound, including
+existing seven-second project bound. The full cache retains its separate 798-second bound, including
 bounded slow fallback requests; `/status.modbus.values` stops counting it when it expires, even if
 fast-cycle replies continue. These bounds are liveness filters, not proof of simultaneous measurements.
 A target change immediately resets `/status.modbus.profile` to `auto` and `profile_basis` to
@@ -296,10 +295,11 @@ read-only subset. Its physical acceptance is pending; it has not been compared w
 
 The documentary source is [Daikin Configuration reference guide 4P773396-1C (2026.02)](https://www.daikin.gr/content/dam/document-library/configuration-reference-guide/heat/air-to-water-heat-pump-high-temperature/epbx10a9w/EPBX%28U%2907A.EPBX%28U%2910A4V.EPBX10A9W.EPBX14A4V.EPBX%28U%2914A9W.EPSX%28B%2907A.EPSX%28B%2910A.EPSX%28B%2914A.EPVX07%28U%29A.EPVX%2810.14%29%28U%29A4V.EPVX%2810.14%29A9W_Configuration%20reference%20guide_4PEN773396-1C_English.pdf),
 MMI software v3.x.x, §7.2. Host tests check the documented codecs and enum constants; they do not
-verify the values on a machine. The implemented subset has **51 rows**: the 36 shared EKRHH
-rows (excluding EKRHH-only holding `53` and unlisted holding `57`), the 13 extended input registers
-below (`65`–`68`, `74`–`77`, `79`–`83`), and the 2 FC02 discrete inputs `12` (*Quiet mode active*)
-and `13` (*Holiday active*, `4P773396-1C` §7.2.3). Native holding `53` and `57` are absent from
+verify the values on a machine. The implemented subset has **82 rows**: 35 shared EKRHH
+rows (excluding EKRHH-only holding `12`, `53` and unlisted holding `57`), 13 extended input registers
+(`65`–`68`, `74`–`77`, `79`–`83`), 14 extended holding registers (`14`–`16`, `63`–`64`, `66`–`69`,
+`74`–`75`, `78`–`80`), and 20 non-redundant FC02 discrete inputs (`1`–`7`, `9`–`10`, `12`–`15`,
+`17`, `20`–`24`, `26`, `4P773396-1C` §7.2.3). Native holding `12`, `53` and `57` are absent from
 the native read plan; Auto still polls the EKRHH baseline before a successful native probe.
 
 | Register (FC04 Input) | Type | Unit | Meaning | Description / Pairing |
@@ -322,13 +322,18 @@ the native read plan; Auto still polls the EKRHH baseline before a successful na
 
 | Space / offset | Native Altherma 4 constants or meaning |
 |---|---|
-| discrete `12` / `13` | FC02 active status flags (`4P773396-1C` §7.2.3): `12` Quiet mode active, `13` Holiday active (`0`/`1` → `OFF`/`ON`, distinct from holding `12`/`13`) |
+| discrete `1`–`7`, `9`–`10`, `12`–`15`, `17`, `20`–`24`, `26` | Non-redundant FC02 active status flags (`4P773396-1C` §7.2.3): shut-off valve (`1`), backup heater relays 1–6 (`2`–`7`), tank boiler (`9`), bivalent (`10`), quiet mode active (`12`), holiday active (`13`), antifrost (`14`), freeze prevention (`15`), defrost (`17`), main/additional zone running (`20`–`21`), powerful/manual DHW requests (`22`–`23`), emergency (`24`), imposed limit acceptance (`26`) |
 | input `38` | `0` None, `1` Heating, `2` Cooling; separate from EKRHH's current-mode enum |
 | input `65` | `0` Free, `1` Forced off, `2` Forced on, `3` Recommended on, `4` Reduced |
 | input `83` | `0` Stop, `1` Tank heat-up, `2` Space heating, `3` Space cooling, `4` Actuator |
 | holding `9` | `0` Off, `1` Automatic, `2` Manual quiet selection; **not current quiet activity** |
+| holding `14`–`16` | DHW boost setpoint (`14`, `Temp16`), manual single heat-up request (`15`, binary), manual single heat-up setpoint (`16`, `Temp16`) |
 | holding `54` / `55` | Weather-dependent heating (`54`) and cooling (`55`) offset for the main zone |
 | holding `58` | Imposed electrical power limit; protective operation can exceed it |
+| holding `63`–`64`, `66`–`67`, `78`–`79` | Additional-zone LWT setpoints (`63`–`64`), weather-dependent offsets (`66`–`67`), and room-thermostat setpoints (`78`–`79`, `Temp16`) |
+| holding `68` / `69` | Main-zone weather-dependent mode (`0` Fixed, `1` Weather dependent) for heating (`68`) and cooling (`69`) |
+| holding `74` / `75` | External thermostat request (`0` None, `1` Heating, `2` Cooling) for main (`74`) and additional (`75`) zones |
+| holding `80` | DHW mode setting (`0` Reheat, `1` Schedule + reheat, `2` Scheduled) |
 
 FC02 discrete inputs `12` and `13` are now read directly on native Altherma 4, while holding `9`
 remains the quiet-mode *selection* (Automatic/Manual/Off). The `quiet_state` history remains
@@ -340,14 +345,15 @@ metadata, as well as MQTT keys, use that snapshot-owned definition, never a late
 an unspaced lookup. Native `/values` rows carry `profile: "altherma4"` for localized meaning.
 Unknown enum constants remain numbers and display as unknown. Catalogs enforce unique
 `(space, offset)` composite pairs at compile time (allowing distinct spaces to share an offset such
-as EKRHH holding/input `53` or Altherma 4 discrete/holding `12`/`13`).
+as EKRHH holding/input `53` or Altherma 4 discrete/holding `13` and input/holding `68`/`74`/`79`/`80`).
 
 ### Batch compression
 
-The native subset uses **15 contiguous batches** (1 discrete FC02 `12–13`, 6 holding, 8 input).
-Removing EKRHH-only holding `53` and unlisted holding `57` leaves holding spans at `54–56` and `58`,
-while `79–83` collapse into one input run; the native request count is pinned at compile time and in
-the production-runtime contract. EKRHH batching stays at 10 batches.
+The native subset uses **24 contiguous batches** (6 discrete FC02, 10 holding, 8 input).
+Removing EKRHH-only holding `12`, `53` and unlisted holding `57` leaves holding spans at `13–16`,
+`54–56`, `58`, `63–64`, `66–69`, `74–75`, and `78–80`, while `79–83` collapse into one input run;
+the native request count is pinned at compile time and in the production-runtime contract. EKRHH
+batching stays at 10 batches.
 
 ### Deferred physical acceptance
 
@@ -375,7 +381,7 @@ Detection is **100% automatic** at runtime without requiring any UI configuratio
 
 1. **Initial session state (`Auto`):** When connecting to a new target host, port, or unit ID (`status_socket_open`), the active profile begins in `Auto`.
 2. **Safe baseline polling & probing:** In `Auto`, the firmware reads the safe 38-register base HomeHub map (`MB_PLAN`) and performs a single probe request on register 79 (water pressure, `MODBUS_PROBE_REGISTER`) at the end of each full cycle.
-3. **Promotion to `Altherma4`:** If probe register 79 successfully returns valid data in the plausible hydronic range (0 < pressure <= 6.0 bar), `s_probe_tracker` selects `ModbusProfile::Altherma4` using the existing heuristic. The baseline rows are discarded, only the probe row is published for that cycle, and the next poll performs a complete 51-row native sweep. This avoids publishing native quiet/mode values through baseline semantics. The protocol answer is not physical model verification.
+3. **Promotion to `Altherma4`:** If probe register 79 successfully returns valid data in the plausible hydronic range (0 < pressure <= 6.0 bar), `s_probe_tracker` selects `ModbusProfile::Altherma4` using the existing heuristic. The baseline rows are discarded, only the probe row is published for that cycle, and the next poll performs a complete 82-row native sweep. This avoids publishing native quiet/mode values through baseline semantics. The protocol answer is not physical model verification.
 4. **Fallback behavior:**
    - **Affirmative `HomeHub` answer:** When connected to an Altherma 3 / EKRHH unit, register 79 returns `32767` (`MB_UNSUPPORTED`, verified on EKRHH hardware) or Modbus Exception 02 (*Illegal Data Address*). The firmware evaluates this affirmative response via `logic::evaluate_probe_result()`, definitively setting `ModbusProfile::HomeHub` without incrementing `rx_fail` or dropping the link. The UI and `/status` remain green and healthy, reporting the 38 valid base rows.
    - **Transport / transient exception fallback:** If a probe request encounters a transport error (timeout, connection closed) or a non-affirmative Modbus exception other than `0x02` (including wire exception `0x00`), it stays non-affirmative across retries. Transport failures drop the socket (`link_ok = false`) without incrementing `rx_fail`; exceptions keep the socket open (`link_ok = true`). Once `MODBUS_PROBE_MAX_RETRIES` (3) consecutive failures are reached, it falls back to `ModbusProfile::HomeHub` (`profile_basis: fallback`). During probe-cycle transport drops, `/values` remains unrefreshed (`connected = false`).
@@ -418,7 +424,7 @@ X10A `0x62/11`, concept `water_pressure`), with `30` (`pump_state`) and `53` (`m
 serving as standalone Modbus fallback timelines for X10A `x10a_pump_state` (`0x60/12`, converter `301`)
 and `x10a_space_state` (`0x62/2`, converter `303`) when X10A is unavailable while keeping independent
 Modbus rings rather than merging into X10A series.
-Native Altherma 4 holding 9 reports selection and is excluded from the `quiet_state` pairing and history; EKRHH-only holding `53` and unlisted holding `57` are likewise omitted on Altherma 4. The rest carry no scalar `HOMEHUB_CONCEPTS` pairing on
+Native Altherma 4 holding 9 reports selection and is excluded from the `quiet_state` pairing and history; EKRHH-only holdings `12` and `53`, as well as unlisted holding `57`, are likewise omitted on Altherma 4. The rest carry no scalar `HOMEHUB_CONCEPTS` pairing on
 purpose, each for a stated reason: the HomeHub power register (`51`) has no single raw X10A scalar row (X10A estimates electrical input from CT clamps or inverter current at 230 V); other setpoints, modes and faults are not readings.
 Disinfection input `33` is likewise deliberately unpaired: X10A `0x62/8` converter `303` is named
 **Tank preheat**, a preparatory state rather than proof that disinfection is active. Together with
@@ -426,11 +432,11 @@ Smart-Grid mode (`56`), HomeHub buffers **35 rings** (35 of the 38 EKRHH rows; h
 `modbus_power` (`51`, which also joins the electrical-input `pel` inspector chart as an independent source-labelled `Modbus` series when X10A `pel` is offered, without merging live scalar rows), thirteen standalone or fallback Modbus state/mode/binary timelines (`disinfection_state` `33`, `compressor_state` `31`,
 `modbus_defrost_state` `35` combined defrost/restart flag, `pump_state` `30`, `modbus_hot_start_state` `36`,
 `modbus_dhw_state` `52`, `modbus_space_state` `53`, `modbus_dhw_booster_state` `13`, `modbus_current_op_mode` `38`,
-`modbus_op_mode` `3`, `modbus_space_enable_state` `4`, `modbus_dhw_reheat_state` `12`, and event-folded
+`modbus_op_mode` `3`, `modbus_space_enable_state` `4`, EKRHH-only `modbus_dhw_reheat_state` `12`, and event-folded
 `modbus_abnormality_state` `21`), and nine
 numeric read-back setpoint/offset/power-limit curves (`1`, `2`, `6`, `7`, `10`, `54`, `55`, EKRHH-only `57`, and `58`),
 following the same rule as independent HomeHub histories rather than splicing into X10A `comp_rps`,
-`defrost_state`, `ou_op_mode`, or `pump_signal` rings. Raw/ASCII fault-code registers (`22`–`23`), EKRHH holding `53`, and Altherma-4-only rows (FC02 discrete `12`–`13` and FC04 input `65`–`83`) are not buffered.
+`defrost_state`, `ou_op_mode`, or `pump_signal` rings. Raw/ASCII fault-code registers (`22`–`23`), EKRHH holding `53`, and Altherma-4-only rows (FC02 discrete `1`–`26`, extended FC03 holding `14`–`80`, and FC04 input `65`–`83`) are not buffered.
 
 ## Where the readings go
 
@@ -442,7 +448,7 @@ X10A pairing.
 
 The `modbus` array is emitted **only while the link is live at the moment the snapshot is taken** —
 not merely while the stack is configured, and not merely while it was connected when the request
-arrived. Its rows belong to that live session's latest **full** cycle, subject to the 627-second
+arrived. Its rows belong to that live session's latest **full** cycle, subject to the 798-second
 full-cache and seven-second reply-age bounds described above; bounded network reads add to the
 four intervening fast polls. At native promotion, the answered pressure probe alone is exposed
 until the following full native sweep. Fast cycles update the link and the separate status
