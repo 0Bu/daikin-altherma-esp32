@@ -304,22 +304,18 @@ assert.equal(count(profileLayout, /def::lookup_view\(/g), 1,
 const coreFingerprint = `logic::checkup_model_fingerprint(profile_id, ${detectView[1]})`;
 const stopInputPlan = `logic::stop_context_input_plan(profile_id, ${detectView[1]})`;
 const heaterInputPlan = `logic::heater_context_input::resolve_layout(profile_id, ${detectView[1]})`;
-const hydronicInputPlan = `logic::fill_hydronic_input_plan(out.hydronic, profile_id, ${detectView[1]})`;
 for (const [field, expression] of [["model_fp", coreFingerprint], ["stop", stopInputPlan],
   ["heater", heaterInputPlan]]) {
   assert.ok(profileLayout.indexOf(`out.${field} = ${expression};`) > detectView.index,
     `${field} must consume the same resolved structural view`);
 }
-assert.ok(profileLayout.indexOf(`${hydronicInputPlan};`) > detectView.index,
-  "hydronic input plan must consume the same resolved structural view");
 assert.doesNotMatch(profileLayout, /(?:Lock|SemGuard)\s/,
   "profile traversal must remain outside the HP/checkup critical sections");
 assert.doesNotMatch(detect,
-  /lookup_view|checkup_model_fingerprint|stop_context_input_plan|resolve_layout|fill_hydronic_input_plan/,
+  /lookup_view|checkup_model_fingerprint|stop_context_input_plan|resolve_layout/,
   "locked detection consumes the prepared layout without resolving another profile");
 assert.match(detect, /const uint32_t fp\s*=\s*layout\.model_fp;/);
 assert.match(detect, /const auto&\s+stop_inputs\s*=\s*layout\.stop;/);
-assert.match(detect, /reset_hydronic_on_detect_locked\(layout\.hydronic,/);
 assert.match(detect, /bind_heater_locked\(layout\.heater, s_stop_generation,/);
 assert.match(detect, /s_x10a\.model_fp = fp;/,
   "the core identity derived from the shared view must become the active model fingerprint");

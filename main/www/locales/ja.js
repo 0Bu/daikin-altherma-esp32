@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -171,16 +171,6 @@ I18N.ja = localeValues([
   /* check.cycling */ "圧縮機起動",
   /* check.defrost */ "霜取り",
   /* check.pressure */ "水圧",
-  /* check.flow */ "最低流量",
-  /* check.flow.lowest */ "暖房時の最低流量",
-  /* check.flow.runup */ "室内暖房が連続して10分以上続いた後の測定値を集計します。",
-  /* check.flow.assessment */ "必要な最低流量は機種と運転モードによって異なります。据付説明書で確認できます。流量が少なすぎると、エラー7Hが発生することがあります。",
-  /* check.flow.explain */ "流量は、ヒートポンプを1分間に通る水の量をリットルで示したものです。",
-  /* check.flow.show */ "グラフで最低点を表示",
-  /* check.flow.readout */ (value) => `この区間では、${value} が少なくとも1回測定されました。その時点で室内暖房は10分以上続いていました。`,
-  /* check.flow.locations_missing */ "この値を示した過去の測定の時刻は保存されていません。",
-  /* check.flow.unavailable */ "暖房時の最低流量を求めるために必要な測定値がありません。",
-  /* check.flow.waiting */ "集計対象となる暖房運転を待っています。",
   /* check.heater */ "電気ヒーター",
   /* check.retries */ "保護カウンタ",
   /* check.status.ok */ "OK",
@@ -333,11 +323,6 @@ I18N.ja = localeValues([
   /* service.metric.sat_liq */ "飽和 − 室内液管 (R3T)",
   /* service.metric.suc_low_sat */ "吸入 − 低圧飽和（推定）",
   /* service.metric.disch_high_sat */ "吐出 − 高圧飽和",
-  /* check.hydronic.agree_labels */ "ポンプのみ R1T−R4T|ポンプのみ R2T−R1T|一致状態|一致制限",
-  /* check.hydronic.agree_reasons */ "流量 5.0 l/min 未満|圧縮機運転中|ヒーター作動または不明|三方弁切替|温度非定常",
-  /* check.hydronic.agree_limits */ "R2T利用不可|給湯経路含む",
-  /* check.hydronic.agree_meta */ "区間|測定|受動的温度一致のみ・校正不可・外部熱源は未除外。",
-  /* service.metric.range */ (a, b, c, d) => `最小 ${a} · 平均 ${b} · 最大 ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `平均 ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `最小 ${a} · 最大 ${b} ${u}`,
   /* service.metric.samples */ n => `採用した測定値 ${n} 件`,
@@ -1129,7 +1114,6 @@ MODEL_DESCRIPTION_I18N.ja = modelDescriptionValues([
   ["コンプレッサー起動回数と完了した運転時間を集計し、累積起動回数を圧縮機稼働グラフ上に階段線で重ねて短い暖房運転が続く区間を強調します。測定に欠けがあると、一部の起動が数えられないことがあります。", "起動回数に一律の正常値はありません。データが十分な場合、この診断では完了した暖房運転の平均が10分以上なら十分とみなします。"], // health_cycling
   ["除霜", "対応除霜≥3回、圧縮機と除霜の状態が両方読める圧縮機運転時間の>15%。内部基準、Daikin限界ではありません。湿度とコイル全体の温度なし。"], // health_defrost
   ["密閉水回路の24時間水圧推移（X10A、5分最小値）。", "グラフ目安：1.0 bar超 正常、1.0 bar以下 低い、0.5 bar以下 危険（診断は連続60秒以上で判定）。許容充填圧・運転圧は対象機種の説明書とシステム水頭により異なり、数値のみで漏水や故障は特定できません。"], // health_pressure
-  ["内蔵ポンプの60秒連続運転後の最小流量。別途、600秒暖房立ち上がり後のサンプル重み付き水温差・流量・ポンプ指令統計。", "定格流量や部分負荷の証明ではない。共通水側熱交換器を対象。ポンプ指令は回転数や揚程ではない。600秒プロジェクト基準（15秒以下の欠測許容）は定常運転を示さず、目標比較や水理原因は判定しない。"], // health_flow
   ["BUH/BSHのON時間", "エネルギーや不要加熱の証明ではありません。"], // health_heater
   ["停止中や圧縮機状態の変化時も含め連続値で比較するダイキン内部の試験的保護カウンタ（0〜7）。しきい値やリセットは非公開のため、欠測とリセットは除外されます。安定でも制限を否定できず、増加も故障や原因を証明しません。"], // health_retries
   ["RAM 24時間：安定・低下後の回復は正常。低下が続けば漏れの可能性。対応する通電再起動でRAM曲線を残せます。5分刻みは短い停止を隠す場合あり。RAM不可なら、ログの時刻付き互換区間のみ時刻同期後にフラッシュ復元。未完了/直近未保存区間は欠ける場合あり。"], // free_heap

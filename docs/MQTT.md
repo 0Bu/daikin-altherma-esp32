@@ -16,7 +16,7 @@ under the base with no node segment. `<node>` is the installation identity descr
 | `<base>/x10a` | Yes | Grouped JSON from readable publishable X10A rows, updated by the publisher's nominal one-second loop. |
 | `<base>/modbus` | Yes | Flat Modbus TCP register JSON (`HomeHub` / `Altherma 4`) while enabled; disconnected source yields `{}`. No HA value discovery. |
 | `<base>/env3` | Yes | Flat optional accessory readings/counters; each fresh sample, normally every 10 s. |
-| `<base>/heartbeat` | No | Flat board/link diagnostics and rolling cycling/hydronic evidence, every 10 s while connected. |
+| `<base>/heartbeat` | No | Flat board/link diagnostics and rolling cycling evidence, every 10 s while connected. |
 | `<base>/heater/buh` | No | Flat X10A BUH heater-context snapshot (`heater: 0`), every 10 s while diagnostics is enabled (QoS 0). |
 | `<base>/heater/bsh` | No | Flat X10A BSH heater-context snapshot (`heater: 1`), every 10 s while diagnostics is enabled (QoS 0). |
 | `<base>/retries/limits` | No | Flat X10A limiter and settled target-deficit snapshot, every 10 s while diagnostics is enabled (QoS 0). |
@@ -56,12 +56,6 @@ Six nullable flat fields on `<base>/heartbeat`
 Diagnostics. They remain `null` when Modbus is disabled or compressor state is unobserved, create no
 HA discovery entities, and stay separate from X10A `cycling_*` and Plant Diagnostics
 `modbus_cycling_*`.
-
-The heartbeat also carries the numeric `hydronic_*` fields from the independent
-[`flow.hydronic` observation](API.md#qualified-water-circuit-observations). Flags use 0/1 and missing
-values remain null. Range fields include `hydronic_spread_mean_k`, `hydronic_flow_min_l_min` and
-`hydronic_pump_command_mean_pct`. MQTT uses the numeric qualification reason. No HA discovery
-entities subscribe to these fields.
 
 With diagnostics enabled, `<base>/heater/buh` (`heater: 0`) and `<base>/heater/bsh` (`heater: 1`)
 publish separate **non-retained, QoS 0** X10A heater-context snapshots every 10 s from one atomic
@@ -241,7 +235,7 @@ with a boot unless stated otherwise.
 | MQTT / skipped work | `mqtt_connected`, `mqtt_count`, `mqtt_fails`, `mqtt_reconnects`, `mqtt_skipped`, `mqtt_quiesced`, `poll_skipped`. |
 | X10A | `bus_connected`, text `bus_proto`, `bus_registers`, `bus_values`, `bus_last_ok_s`, `bus_rx_received`, `bus_rx_fails`, `bus_crc_err`, `bus_timeout_err`, `bus_tx_reads`, `bus_ou_held_over`. |
 | Modbus (`HomeHub` / `Altherma 4`) | `modbus_enabled`, `modbus_connected`, `modbus_rx`, `modbus_fails`, `modbus_observed_comp_starts_session`, `modbus_observed_comp_starts_24h`, `modbus_observed_comp_starts_gaps_session`, `modbus_observed_comp_starts_gaps_24h`, `modbus_observed_comp_starts_observed_s_24h`, `modbus_observed_comp_starts_continuity_ok` (the six `modbus_observed_comp_starts_*` fields are `null` when Modbus is disabled or unobserved). |
-| Plant diagnostics | `cycling_*`, `stop_context_*`, `modbus_cycling_*`, `hydronic_*` (always present; unestablished/disabled observation fields are `null`). |
+| Plant diagnostics | `cycling_*`, `stop_context_*`, `modbus_cycling_*` (always present; unestablished/disabled observation fields are `null`). |
 
 Stack minima are null until sampled; WiFi RSSI/BSSID are null when offline. `max_alloc` is contiguous
 heap headroom. `heap_restarts` counts watchdog resets inherited by this boot, returns to zero on a

@@ -425,7 +425,6 @@ append_cycling_heartbeat_json(std::string&                         j, const char
 // nesting to subscript through — and it keeps every heartbeat key a plain snake_case identifier.
 __attribute__((noinline)) inline void heartbeat_reserve(std::string& j, const HeartbeatFields& f,
                                                         size_t extra_bytes) {
-    if (!extra_bytes) return;
     constexpr size_t fixed_wire_bytes = 3820;
     const size_t     mac_bytes        = f.wifi_mac.size() + f.wifi_bssid.size() + 8;
     j.reserve(fixed_wire_bytes + json_escaped_size(f.version) + json_escaped_size(f.platform) +

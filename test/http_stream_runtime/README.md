@@ -10,10 +10,10 @@ trampoline. Service snapshots, time and SDK transport are controlled adapters. O
 compiled and discarded by linker sections. Neither serializers nor their production Dwell fold and
 batch reader are substituted by a model.
 
-Node decodes 42 baseline cases' complete response bytes with fatal UTF-8 validation and native
+Node decodes 40 baseline cases' complete response bytes with fatal UTF-8 validation and native
 `JSON.parse`, runs them through the `WIRE -> UI` DOM bridge (`renderWireSnapshots`), and compares
 independently specified fields (`status_schema_version` 2, `config_unreadable_status`,
-`dhw_timeline_wire`, `heater_context_*`, `hydronic_status`, `heating_minimum_status`, all 288
+`dhw_timeline_wire`, `heater_context_*`, all 288
 signed/absent history samples, all held runs, separate X10A/Modbus types and protocol framing). Each
 observed production C++ allocation position and every data/final send position is failed separately;
 a following real request must still work.
@@ -25,7 +25,7 @@ a subsequent fold during transfer cannot replace prepared values or ages.
 The stop-context accessor returns the real typed report POD through a controlled adapter. Actual
 status serialization distinguishes unconfirmed and unreadable null counts, supported covered-zero
 counts, and populated overlapping observations with unsupported categories remaining null. Plain
-and redacted populated responses keep the eight existing check rows and their original verdicts.
+and redacted populated responses keep the seven existing check rows and their original verdicts.
 Their bounded chunks and allocation count are checked; both responses also enter the complete
 allocation/chunk failure sweeps. Four compiling controls reject fabricated unknown counts,
 missing covered-zero evidence, an omitted object and leaked unsupported counts. These are wire
@@ -51,7 +51,7 @@ adapter; target radio behavior and SDK-internal allocations require separate dev
 negative controls. Restoring old history/redaction bodies reproduces their post-send error-response
 defects; restoring the old live Dwell serializer/getter reproduces its mixed-state metadata.
 Additional compiling controls remove individual stream, snapshot, epoch,
-heater/hydronic/heating-minimum, `config_unreadable`, `status_schema_version`, code and UTF-8
+heater, `config_unreadable`, `status_schema_version`, code and UTF-8
 guards. Scan controls restore the old whole-body handler and remove its exception boundary.
 UBSan has an explicit signed-overflow tripwire. Local tests do not establish sockets, FreeRTOS
 scheduling, on-target allocation sizes/heap/stack, physical source truth or device acceptance.

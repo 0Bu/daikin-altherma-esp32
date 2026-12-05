@@ -11,7 +11,6 @@
 #include "logic/crashinfo.hpp"       // crash_reason_slug — one reset vocabulary
 #include "logic/defrost_start.hpp"
 #include "logic/history.hpp" // history_parse_tenths — the ONE parse of a cached value
-#include "logic/hydronic_input.hpp"
 #include "logic/stop_context_input.hpp"
 #include "safe_mode.hpp"   // safe_mode_active — nothing ages the window there
 #include "def/homehub.hpp" // same HomeHub/Altherma4 register semantics as hp_modbus
@@ -211,54 +210,12 @@ bool stop_context_suppressed_locked() {
     return true;
 }
 
-logic::HydronicTracker             s_hydronic;
-logic::ModbusHeatingFlow           s_modbus_heating;
-uint32_t                           s_modbus_heating_target          = 0;
-uint32_t                           s_modbus_heating_link            = 0;
-bool                               s_modbus_heating_restored        = false;
-bool                               s_modbus_heating_restore_allowed = true;
-std::atomic<bool>                  s_modbus_heating_forgotten{false};
-std::atomic<uint32_t>              s_modbus_heating_reset_token{0};
-std::atomic<uint32_t>              s_modbus_heating_reset_acked{0};
-logic::HydronicInputPlan           s_hydronic_inputs;
-uint32_t                           s_hydronic_generation    = 0;
-bool                               s_hydronic_allow_restore = true;
-int64_t                            s_hydronic_read_fence_us = -1;
-uint8_t                            s_hydronic_limitations   = 0;
-uint8_t                            s_agree_limitations      = 0;
-constexpr logic::HydronicInputPlan kEmptyHydronicInputs{};
 logic::heater_context_input::Plan  s_heater_inputs;
 bool                               s_heater_allow_restore = true;
 int64_t                            s_heater_read_fence_us = -1;
 logic::limit_deficit_input::Plan   s_limit_deficit_inputs;
 bool                               s_limit_deficit_allow_restore = true;
 int64_t                            s_limit_deficit_read_fence_us = -1;
-
-__attribute__((noinline)) void clear_hydronic_runtime_locked() {
-    s_hydronic.reset();
-    // A selected capable plan is waiting for witnesses; it is not an unsupported model merely
-    // because no sweep has arrived. Use the same collector's capability rules as admission.
-    const auto empty = logic::hydronic_collect(
-        s_hydronic_inputs, static_cast<const CachedValue*>(nullptr), 0, false, false);
-    const auto base             = logic::hydronic_decide(empty);
-    s_hydronic.reason           = base.reason;
-    s_hydronic.agreement.reason = logic::agreement_decide(empty, base).reason;
-    s_hydronic_read_fence_us    = -1;
-    s_hydronic_limitations      = 0;
-    s_agree_limitations         = 0;
-}
-
-void expire_hydronic_locked(int64_t now_us) {
-    // Retained dated statistics do not extend a live qualification through an unread interval.
-    // Expire once per completed observation; repeated readers must not keep advancing the fence.
-    if (s_hydronic.last_us >= 0 &&
-        (now_us < s_hydronic.last_us || now_us - s_hydronic.last_us > logic::HYDRONIC_MAX_GAP_US)) {
-        logic::hydronic_poll_gap(s_hydronic);
-        s_hydronic_read_fence_us = now_us;
-        s_hydronic_limitations   = 0;
-        s_agree_limitations      = 0;
-    }
-}
 
 SemaphoreHandle_t     s_mtx = nullptr;
 std::atomic<bool>     s_diagnostics_enabled{false};
@@ -341,16 +298,6 @@ void retire_defrost_start_locked() {
     s_defrost_start_restore_allowed = false;
     const uint32_t next = s_defrost_start_reset_token.load(std::memory_order_relaxed) + 1u;
     s_defrost_start_reset_token.store(next ? next : 1u, std::memory_order_release);
-}
-
-void retire_modbus_heating_locked() {
-    s_modbus_heating.reset();
-    s_modbus_heating_target          = 0;
-    s_modbus_heating_link            = 0;
-    s_modbus_heating_restored        = false;
-    s_modbus_heating_restore_allowed = false;
-    const uint32_t next = s_modbus_heating_reset_token.load(std::memory_order_relaxed) + 1u;
-    s_modbus_heating_reset_token.store(next ? next : 1u, std::memory_order_release);
 }
 
 [[gnu::noinline]] bool fault_snapshot_locked(CheckupSlot& slot, logic::CheckupFaultTrace& out,
@@ -668,7 +615,6 @@ bool apply_reset_locked(CheckupSlot& slot) {
     slot.state     = logic::CheckupState{};
     if (!slot.is_modbus) {
         s_stop_context = {};
-        clear_hydronic_runtime_locked();
     }
     slot.cov       = logic::CheckupCoverage{};
     slot.fault_now = daik::FaultClass::Unknown;
@@ -934,7 +880,6 @@ void checkup_reboot_save() {
         if (stop_event.valid) stop_observation_record(stop_now, false, stop_event);
         stop_observation_seal();
     }
-    hydronic_observation_seal();
     heater_context_seal();
     limit_deficit_seal();
     for (int si = 0; si < 2; ++si) {
@@ -947,42 +892,6 @@ void checkup_reboot_save() {
         } else {
             fault_save_handoff_locked(*slot, stop_now);
         }
-    }
-}
-
-__attribute__((noinline)) void record_hydronic_locked(const CachedValue* values, size_t count,
-                                                      bool rps_known, bool rps_running,
-                                                      uint32_t source_generation,
-                                                      int64_t  sweep_started_us) {
-    if (hydronic_observation_suppressed() || !s_x10a.source_confirmed ||
-        !s_hydronic_inputs.schema_fp)
-        return;
-    if (source_generation != s_hydronic_generation) {
-        clear_hydronic_runtime_locked();
-        s_hydronic_generation    = source_generation;
-        s_hydronic_allow_restore = false;
-        hydronic_observation_bind(s_x10a.source_fp, s_x10a.model_fp, s_hydronic_inputs.schema_fp,
-                                  source_generation, false);
-    }
-    // Age includes the sweep and admission wait. A reader expiry also fences a sweep which
-    // began before it: completing an old read cannot establish the first new observation.
-    const int64_t accepted_us = esp_timer_get_time();
-    if (!count || sweep_started_us < 0 || sweep_started_us > accepted_us ||
-        sweep_started_us < s_hydronic_read_fence_us ||
-        accepted_us - sweep_started_us > logic::HYDRONIC_MAX_GAP_US) {
-        logic::hydronic_poll_gap(s_hydronic);
-        s_hydronic_read_fence_us = accepted_us;
-        s_hydronic_limitations   = 0;
-        s_agree_limitations      = 0;
-    } else {
-        const auto sample =
-            logic::hydronic_collect(s_hydronic_inputs, values, count, rps_known, rps_running);
-        const auto delta = logic::hydronic_record(
-            s_hydronic, sample, accepted_us, accepted_us - sweep_started_us, source_generation,
-            s_diagnostics_generation, s_diagnostics_enabled.load(std::memory_order_acquire));
-        s_hydronic_limitations = delta.limitations;
-        s_agree_limitations    = delta.agree_limitations;
-        hydronic_observation_record(delta);
     }
 }
 
@@ -1196,19 +1105,6 @@ void checkup_start(bool diagnostics_enabled, uint32_t diagnostics_generation) {
     s_stop_allow_restore    = true;
     s_stop_read_fence_us    = -1;
     stop_observation_start(diagnostics_enabled, diagnostics_generation);
-    clear_hydronic_runtime_locked();
-    s_hydronic_inputs        = kEmptyHydronicInputs;
-    s_hydronic_generation    = 0;
-    s_hydronic_allow_restore = true;
-    if (s_mtx) hydronic_observation_start(diagnostics_enabled, diagnostics_generation);
-    s_modbus_heating.reset();
-    s_modbus_heating_target          = 0;
-    s_modbus_heating_link            = 0;
-    s_modbus_heating_restored        = false;
-    s_modbus_heating_restore_allowed = !safe_mode_active();
-    s_modbus_heating_forgotten.store(false, std::memory_order_release);
-    s_modbus_heating_reset_token.store(0, std::memory_order_release);
-    s_modbus_heating_reset_acked.store(0, std::memory_order_release);
     s_heater_inputs        = {};
     s_heater_allow_restore = true;
     s_heater_read_fence_us = -1;
@@ -1229,34 +1125,6 @@ void checkup_start(bool diagnostics_enabled, uint32_t diagnostics_generation) {
                     esp_err_to_name(shutdown_err));
 }
 
-__attribute__((noinline)) void set_hydronic_diagnostics_locked(bool enabled, uint32_t generation,
-                                                               bool generation_changed) {
-    if (generation_changed) {
-        clear_hydronic_runtime_locked();
-        s_hydronic_allow_restore = false;
-    } else {
-        s_hydronic.reset_continuity();
-        s_hydronic_read_fence_us = -1;
-        s_hydronic_limitations   = 0;
-        s_agree_limitations      = 0;
-        const auto empty_sample  = logic::hydronic_collect(
-            s_hydronic_inputs, static_cast<const CachedValue*>(nullptr), 0, false, false);
-        const auto empty_decide     = logic::hydronic_decide(empty_sample);
-        s_hydronic.reason           = empty_decide.reason == logic::HydronicReason::Unsupported
-                                          ? logic::HydronicReason::Unsupported
-                                          : logic::HydronicReason::PollGap;
-        s_hydronic.agreement.reason = logic::agreement_decide(empty_sample, empty_decide).reason ==
-                                              logic::AgreementReason::Unsupported
-                                          ? logic::AgreementReason::Unsupported
-                                          : logic::AgreementReason::PollGap;
-    }
-    hydronic_observation_set_diagnostics(enabled, generation);
-    if (s_x10a.source_confirmed && (generation_changed || s_hydronic_allow_restore))
-        hydronic_observation_bind(s_x10a.source_fp, s_x10a.model_fp, s_hydronic_inputs.schema_fp,
-                                  s_hydronic_generation,
-                                  !generation_changed && s_hydronic_allow_restore);
-}
-
 void checkup_set_diagnostics(bool enabled, uint32_t generation) {
     if (!s_mtx) return;
     Lock lk(s_mtx);
@@ -1271,12 +1139,10 @@ void checkup_set_diagnostics(bool enabled, uint32_t generation) {
     if (s_x10a.source_confirmed)
         stop_observation_bind(s_x10a.source_fp, s_x10a.model_fp, s_stop_inputs.schema_fp,
                               s_stop_generation, !generation_changed && s_stop_allow_restore);
-    set_hydronic_diagnostics_locked(enabled, generation, generation_changed);
     s_heater_read_fence_us        = esp_timer_get_time();
     s_limit_deficit_read_fence_us = s_heater_read_fence_us;
     if (generation_changed) {
         retire_defrost_start_locked();
-        retire_modbus_heating_locked();
         s_heater_allow_restore = false;
         heater_context_set_diagnostics(enabled, generation);
         if (s_x10a.source_confirmed)
@@ -1287,7 +1153,6 @@ void checkup_set_diagnostics(bool enabled, uint32_t generation) {
             bind_limit_deficit_locked(s_limit_deficit_inputs.inputs, hp_poll_generation(), false,
                                       true);
     } else {
-        s_modbus_heating.break_run();
         s_heater_inputs.binding.consent_epoch = s_diagnostics_epoch.load(std::memory_order_acquire);
         heater_context_set_enabled(enabled);
         s_limit_deficit_inputs.binding.consent_epoch =
@@ -1313,10 +1178,6 @@ void checkup_reset() {
     s_stop_inputs        = {};
     s_stop_allow_restore = false;
     stop_observation_reset();
-    clear_hydronic_runtime_locked();
-    s_hydronic_inputs        = kEmptyHydronicInputs;
-    s_hydronic_allow_restore = false;
-    hydronic_observation_reset();
     s_heater_inputs        = {};
     s_heater_allow_restore = false;
     s_heater_read_fence_us = esp_timer_get_time();
@@ -1346,7 +1207,6 @@ void checkup_modbus_reset() {
     if (!lk.acquired()) return;
     retire_cycling_locked(s_modbus);
     retire_fault_locked(s_modbus);
-    retire_modbus_heating_locked();
     s_modbus.fault_boot_handoff_valid = false;
     s_modbus.source_confirmed         = false;
     s_modbus.source_fp                = 0;
@@ -1380,20 +1240,6 @@ energy_coverage_from_view(const logic::ProfileView& view) {
     return e_cov;
 }
 
-__attribute__((noinline)) void
-reset_hydronic_on_detect_locked(const logic::HydronicInputPlan& hydronic, uint32_t source_fp,
-                                uint32_t fp, bool first) {
-    s_hydronic_inputs = hydronic;
-    clear_hydronic_runtime_locked();
-    s_hydronic_generation = s_stop_generation;
-    if (!first) {
-        s_hydronic_allow_restore = false;
-        hydronic_observation_reset();
-    }
-    hydronic_observation_bind(source_fp, fp, s_hydronic_inputs.schema_fp, s_hydronic_generation,
-                              s_hydronic_allow_restore);
-}
-
 [[gnu::noinline]] static logic::CheckupLocator resolve_rwt_locator(const logic::ProfileView& view) {
     const auto rwt = logic::instrument_resolve(view, logic::Instrument::ReturnWater);
     if (rwt.state != logic::InstrumentState::Supported) return {0, 0, -1};
@@ -1407,7 +1253,6 @@ void checkup_profile_layout(const char* profile_id, CheckupProfileLayout& out) {
     out.stop        = logic::stop_context_input_plan(profile_id, view);
     out.heater      = logic::heater_context_input::resolve_layout(profile_id, view);
     logic::limit_deficit_input::fill_limit_deficit_layout(out.limit_deficit, profile_id, view);
-    logic::fill_hydronic_input_plan(out.hydronic, profile_id, view);
     out.rwt_locator = resolve_rwt_locator(view);
     out.energy_cov  = energy_coverage_from_view(view);
     out.defrost_air = defrost_air_supported(view);
@@ -1457,7 +1302,6 @@ void checkup_reset_on_detect(const CheckupProfileLayout& layout, uint32_t source
     s_defrost_air_supported = layout.defrost_air;
     s_rwt_supported         = layout.rwt_locator.conv >= 0;
     s_stop_generation       = hp_poll_generation();
-    reset_hydronic_on_detect_locked(layout.hydronic, source_fp, fp, first);
     if (!first) {
         s_stop_allow_restore = false;
         stop_observation_reset();
@@ -1517,10 +1361,6 @@ void checkup_modbus_confirm_source(ModbusProfile profile, uint32_t source_fp) {
     if (!lk.acquired()) return;
     if (s_modbus.source_confirmed && s_modbus.model_fp == fp && s_modbus.source_fp == source_fp)
         return;
-    s_modbus_heating.reset();
-    s_modbus_heating_target   = 0;
-    s_modbus_heating_link     = 0;
-    s_modbus_heating_restored = false;
     const bool first          = modbus_confirm_commit_locked(profile, fp, source_fp);
     if (first) {
         if (fault_handoff_eligible_locked(s_modbus, fp, source_fp) &&
@@ -1531,7 +1371,6 @@ void checkup_modbus_confirm_source(ModbusProfile profile, uint32_t source_fp) {
         checkup_persist_seal(s_modbus);
     } else {
         retire_confirm_slot_locked(s_modbus);
-        retire_modbus_heating_locked();
     }
     s_modbus.fault_boot_handoff_valid = false;
 }
@@ -1828,6 +1667,7 @@ void checkup_record(const CachedValue* v, size_t n, bool rps_known, bool rps_run
                     const logic::CheckupCoverage& coverage, uint32_t source_generation,
                     uint32_t consent_epoch, bool profile_confirmed, bool completed_sweep,
                     int64_t sweep_started_us) {
+    (void)sweep_started_us;
     if (!s_diagnostics_enabled.load(std::memory_order_acquire)) return;
     if (!s_mtx)
         return; // checkup_start() creates it; absent means its alloc failed -> no observation
@@ -1921,7 +1761,6 @@ void checkup_record(const CachedValue* v, size_t n, bool rps_known, bool rps_run
             stop_observation_record(now, stop_sample.rps_known, stop_event);
         }
     }
-    record_hydronic_locked(v, n, rps_known, rps_running, source_generation, sweep_started_us);
     const bool discard_energy_sample = apply_energy_reset_locked(s_x10a);
     // OOM/TLS callbacks report an observation gap, not a newly resolved empty profile. A genuine
     // unidentified-profile cycle still supplies confirmed empty coverage and withdraws capability.
@@ -2064,58 +1903,9 @@ struct ModbusCheckupReadings {
     fold_energy_locked(s_modbus, ein, bucket, discard_energy_sample);
 }
 
-[[gnu::noinline]] static int64_t modbus_heating_wall_us() {
-    int64_t unix_s  = -1;
-    int32_t unix_ms = 0;
-    time_now(unix_s, unix_ms);
-    return unix_s > 0 && unix_s <= UINT32_MAX ? unix_s * 1000000 + unix_ms * 1000 : -1;
-}
-
-[[gnu::noinline]] static void record_modbus_heating_locked(const ModbusCheckupReadings& readings,
-                                                           uint32_t source_generation,
-                                                           bool     source_confirmed,
-                                                           uint32_t link_generation,
-                                                           int64_t  sweep_started_us) {
-    if (!s_modbus.cov.flow || !s_modbus.source_confirmed || hydronic_observation_suppressed()) {
-        if (s_modbus_heating_target || s_modbus_heating_restored) {
-            retire_modbus_heating_locked();
-        } else {
-            s_modbus_heating.reset();
-            s_modbus_heating_target = 0;
-        }
-        return;
-    }
-    if (!source_confirmed || !link_generation) {
-        s_modbus_heating.break_run();
-        return;
-    }
-
-    if (s_modbus_heating_target && s_modbus_heating_target != source_generation)
-        retire_modbus_heating_locked();
-    if (s_modbus_heating_link != link_generation) s_modbus_heating.break_run();
-    s_modbus_heating_target = source_generation;
-    s_modbus_heating_link   = link_generation;
-    const auto& s           = readings.sample;
-    const bool  eligible    = s.flow_ok && s.flow_tenths > 0 && s.flow_tenths <= UINT16_MAX &&
-                          s.pump_known && s.pump_on && s.rps_known && s.rps_running &&
-                          s.valve_known && !s.valve_dhw &&
-                          s.operating_mode == logic::CheckupOperatingMode::Heating &&
-                          readings.no_defrost && readings.no_hot_start && readings.normal_space;
-    const int64_t wall_us = modbus_heating_wall_us();
-    s_modbus_heating.record(esp_timer_get_time(), sweep_started_us, wall_us,
-                            eligible ? static_cast<uint16_t>(s.flow_tenths) : 0);
-    if (s_modbus_heating.consume_clock_stepped()) {
-        s_modbus_heating_restored        = false;
-        s_modbus_heating_restore_allowed = false;
-        const uint32_t next = s_modbus_heating_reset_token.load(std::memory_order_relaxed) + 1u;
-        s_modbus_heating_reset_token.store(next ? next : 1u, std::memory_order_release);
-    }
-}
-
 void checkup_record_modbus(const CachedValue* v, size_t n, ModbusProfile profile,
                            uint32_t source_generation, uint32_t consent_epoch,
-                           bool source_confirmed, ModbusProfileBasis basis,
-                           int64_t sweep_started_us, uint32_t link_generation) {
+                           bool source_confirmed, ModbusProfileBasis basis) {
     if (!s_diagnostics_enabled.load(std::memory_order_acquire)) return;
     if (!s_mtx) return;
     if (!v && n) return;
@@ -2143,8 +1933,6 @@ void checkup_record_modbus(const CachedValue* v, size_t n, ModbusProfile profile
         s_modbus.cov        = cov;
         s_modbus.energy_cov = logic::energy_modbus_coverage(profile, basis);
     }
-    record_modbus_heating_locked(readings, source_generation, source_confirmed, link_generation,
-                                 sweep_started_us);
     s_modbus.fault_now    = s.fault;
     s_modbus.pressure_now = -1;
     if (n) s_modbus.source_last_us = now;
@@ -2152,29 +1940,6 @@ void checkup_record_modbus(const CachedValue* v, size_t n, ModbusProfile profile
         modbus_fault_trace_locked(readings.fault_code, readings.fault_sub, s.fault, now);
     commit_and_fold_locked(s_modbus, s, now, bucket);
     modbus_fold_energy_locked(v, n, profile, s, now, bucket, discard_energy_sample);
-}
-
-void checkup_modbus_heating_break(uint32_t source_generation, uint32_t consent_epoch) {
-    if (!s_mtx || !s_diagnostics_enabled.load(std::memory_order_acquire)) return;
-    Lock lk(s_mtx);
-    if (lk && consent_admitted(consent_epoch) && mb_target_generation_matches(source_generation))
-        s_modbus_heating.break_run();
-}
-
-logic::ModbusHeatingFlowReport checkup_modbus_heating_report() {
-    if (!s_mtx || safe_mode_active() || hydronic_observation_suppressed() ||
-        s_modbus_heating_forgotten.load(std::memory_order_acquire))
-        return {};
-    Lock lk(s_mtx);
-    if (!lk || !s_diagnostics_enabled.load(std::memory_order_acquire) ||
-        s_modbus_heating_forgotten.load(std::memory_order_acquire) || !s_modbus.source_confirmed ||
-        s_modbus.reset_requested.load() || !s_modbus.cov.flow ||
-        (!s_modbus_heating_target ? !s_modbus_heating_restored
-                                  : !mb_target_generation_matches(s_modbus_heating_target)))
-        return {};
-    const int64_t wall_us = modbus_heating_wall_us();
-    const auto    report  = s_modbus_heating.report(esp_timer_get_time(), wall_us);
-    return hydronic_observation_suppressed() ? logic::ModbusHeatingFlowReport{} : report;
 }
 
 static void expire_restored_locked(CheckupSlot& slot);
@@ -2252,96 +2017,6 @@ CheckupStopContextReport checkup_stop_context_report() {
     if (stop_context_suppressed_locked()) {
         r                             = kEmptyStopReport;
         r.observation.restore_pending = false;
-    }
-    return r;
-}
-
-void checkup_hydronic_expire(int64_t) {
-    if (!s_mtx) return;
-    Lock lk(s_mtx);
-    if (!lk || hydronic_observation_suppressed() || !x10a_expire_ready_locked()) return;
-    expire_hydronic_locked(esp_timer_get_time());
-}
-
-CheckupHydronicReport checkup_hydronic_report() {
-    CheckupHydronicReport r;
-    if (hydronic_observation_suppressed()) {
-        r.observation.restore_pending = false;
-        r.reason                      = logic::HydronicReason::Forgotten;
-        r.agree_reason                = logic::AgreementReason::Forgotten;
-        return r;
-    }
-    if (!s_mtx) {
-        r.observation.restore_pending = false;
-        return r;
-    }
-    Lock lk(s_mtx);
-    if (hydronic_observation_suppressed()) {
-        r.observation.restore_pending = false;
-        r.reason                      = logic::HydronicReason::Forgotten;
-        r.agree_reason                = logic::AgreementReason::Forgotten;
-        return r;
-    }
-    if (!lk) return r;
-    if (!s_diagnostics_enabled.load(std::memory_order_acquire) || s_x10a.reset_requested.load()) {
-        r.observation           = hydronic_observation_report();
-        r.observation.confirmed = false;
-        const bool no_consent   = !s_diagnostics_enabled.load(std::memory_order_acquire);
-        r.reason = no_consent ? logic::HydronicReason::NoConsent : logic::HydronicReason::NoSource;
-        r.agree_reason =
-            no_consent ? logic::AgreementReason::NoConsent : logic::AgreementReason::NoSource;
-        return r;
-    }
-    // Invalidation bumps the poll epoch before its caller can acquire this owner for reset.
-    // A reader in that gap must not present the previous population as current. Leave retained
-    // storage untouched; the admitted reset/new producer owns its durable identity barrier.
-    if (s_x10a.source_confirmed && !hp_poll_generation_matches(s_hydronic_generation)) {
-        r.reason       = logic::HydronicReason::SourceChanged;
-        r.agree_reason = logic::AgreementReason::SourceChanged;
-        return r;
-    }
-    const int64_t now = esp_timer_get_time();
-    expire_hydronic_locked(now);
-    r.observation = hydronic_observation_report();
-    r.reason      = s_x10a.source_confirmed ? s_hydronic.reason : logic::HydronicReason::NoSource;
-    r.agree_reason =
-        s_x10a.source_confirmed ? s_hydronic.agreement.reason : logic::AgreementReason::NoSource;
-    r.source_generation = s_x10a.source_confirmed ? s_hydronic_generation : 0;
-    r.schema_fp         = s_x10a.source_confirmed ? s_hydronic_inputs.schema_fp : 0;
-    r.current           = s_x10a.source_confirmed && s_x10a.seal_bucket == INT64_MIN &&
-                s_hydronic.last_us >= 0 && now >= s_hydronic.last_us &&
-                now - s_hydronic.last_us <= logic::HYDRONIC_MAX_GAP_US;
-    r.limitations       = r.current ? s_hydronic_limitations : 0;
-    r.agree_limitations = r.current ? s_agree_limitations : 0;
-    r.r1_r4_supported =
-        s_x10a.source_confirmed && logic::hydronic_plan_supported(s_hydronic_inputs);
-    r.r2_r1_supported =
-        r.r1_r4_supported && s_hydronic_inputs.post_buh_state == logic::InstrumentState::Supported;
-    if (r.current && s_hydronic.secondary.current(now)) {
-        const auto& sample = s_hydronic.secondary;
-        r.secondary        = {sample.sum_milli, sample.duration_us, sample.samples,
-                              s_hydronic_inputs.secondary_supply};
-    }
-    if (s_x10a.seal_bucket != INT64_MIN) {
-        r.reason       = logic::HydronicReason::PollGap;
-        r.agree_reason = logic::AgreementReason::PollGap;
-    }
-    auto settle_rem = [&](int64_t since_us, int64_t period_us, bool settling) -> uint32_t {
-        if (!r.current || !settling || since_us < 0 || now < since_us) return 0;
-        const int64_t elapsed = now - since_us;
-        return elapsed < period_us ? static_cast<uint32_t>((period_us - elapsed + 999999) / 1000000)
-                                   : 0;
-    };
-    r.settling_remaining_s = settle_rem(s_hydronic.eligible_since_us, logic::HYDRONIC_SETTLE_US,
-                                        r.reason == logic::HydronicReason::Settling);
-    r.agree_settling_remaining_s =
-        settle_rem(s_hydronic.agreement.eligible_since_us, logic::AGREEMENT_SETTLE_US,
-                   r.agree_reason == logic::AgreementReason::Settling);
-    if (hydronic_observation_suppressed()) {
-        r                             = {};
-        r.observation.restore_pending = false;
-        r.reason                      = logic::HydronicReason::Forgotten;
-        r.agree_reason                = logic::AgreementReason::Forgotten;
     }
     return r;
 }
@@ -3096,77 +2771,6 @@ CheckupFlashRestoreResult checkup_fault_restore(const logic::CheckupFaultTrace& 
 void checkup_fault_forget() {
     s_x10a.fault_forgotten.store(true, std::memory_order_release);
     s_modbus.fault_forgotten.store(true, std::memory_order_release);
-}
-
-bool checkup_modbus_heating_checkpoint(logic::ModbusHeatingFlowPage& page, uint32_t& token,
-                                       TickType_t wait_ticks, bool periodic_due, bool shutdown) {
-    if (!s_mtx || s_modbus_heating_forgotten.load(std::memory_order_acquire)) return false;
-    Lock lk(s_mtx, wait_ticks);
-    if (!lk.acquired() || s_modbus_heating_forgotten.load(std::memory_order_acquire)) return false;
-    bool emit_barrier = false;
-    if (!checkpoint_allow_locked(s_modbus, s_modbus_heating_reset_token,
-                                 s_modbus_heating_reset_acked, token, emit_barrier))
-        return false;
-    if (emit_barrier) {
-        page = {};
-        return true;
-    }
-    const bool want = (periodic_due || shutdown) && s_modbus_heating.dirty();
-    if (!want || !s_modbus.source_confirmed || !s_modbus.cov.flow ||
-        hydronic_observation_suppressed())
-        return false;
-    const int64_t wall_us = modbus_heating_wall_us();
-    if (wall_us <= 0) return false;
-    if (!s_modbus_heating.export_page(esp_timer_get_time(), wall_us, page)) return false;
-    page.model_fp               = s_modbus.model_fp;
-    page.source_fp              = s_modbus.source_fp;
-    page.diagnostics_generation = s_diagnostics_generation;
-    if (!logic::modbus_heating_flow_page_valid(page, false)) return false;
-    s_modbus_heating.clear_dirty();
-    return true;
-}
-
-bool checkup_modbus_heating_reset_pending() {
-    return s_modbus_heating_reset_token.load(std::memory_order_acquire) !=
-           s_modbus_heating_reset_acked.load(std::memory_order_acquire);
-}
-
-void checkup_modbus_heating_checkpoint_appended(uint32_t reset_token) {
-    if (reset_token) s_modbus_heating_reset_acked.store(reset_token, std::memory_order_release);
-}
-
-bool checkup_modbus_heating_restore_ready() {
-    return source_confirmed_ready(DiagnosticsSource::Modbus);
-}
-
-CheckupFlashRestoreResult checkup_modbus_heating_restore(const logic::ModbusHeatingFlowPage& page,
-                                                         TickType_t wait_ticks) {
-    using Result = CheckupFlashRestoreResult;
-    if (s_modbus_heating_forgotten.load(std::memory_order_acquire)) return Result::Ignored;
-    if (!s_mtx) return Result::Deferred;
-    Lock lk(s_mtx, wait_ticks);
-    if (!lk.acquired()) return Result::Deferred;
-    const Result gate = restore_header_check_locked(
-        s_modbus,
-        s_modbus_heating_restore_allowed &&
-            !s_modbus_heating_forgotten.load(std::memory_order_acquire) &&
-            !hydronic_observation_suppressed(),
-        true, page.model_fp, page.source_fp, page.diagnostics_generation);
-    if (gate != Result::Restored) return gate;
-    const int64_t now_us  = esp_timer_get_time();
-    const int64_t wall_us = modbus_heating_wall_us();
-    if (now_us < 0 || wall_us <= 0 || wall_us < now_us || wall_us / 1000000 > UINT32_MAX)
-        return Result::Deferred;
-    const auto now_unix_s = static_cast<uint32_t>(wall_us / 1000000);
-    if (page.unix_s > now_unix_s || page.base_utc_hour > now_unix_s / 3600) return Result::TryOlder;
-    if (!s_modbus_heating.restore_page(page, now_us, wall_us)) return Result::Ignored;
-    s_modbus_heating_restored        = true;
-    s_modbus_heating_restore_allowed = false;
-    return Result::Restored;
-}
-
-void checkup_modbus_heating_forget() {
-    s_modbus_heating_forgotten.store(true, std::memory_order_release);
 }
 
 bool checkup_defrost_start_checkpoint(logic::DefrostStartPage& page, uint32_t& token,

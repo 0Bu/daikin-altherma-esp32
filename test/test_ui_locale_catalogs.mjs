@@ -63,7 +63,7 @@ const faultCodePackCodes = ["de", ...lazyDomainCodes];
 const annotatedDomainCodes = ["zh", "ja", "nb", "sv", "fi"];
 const englishKeys = Object.keys(catalog.en).sort();
 const englishKeyOrder = Object.keys(catalog.en);
-assert.equal(englishKeys.length, 986, "the test must track the complete current UI catalog");
+assert.equal(englishKeys.length, 971, "the test must track the complete current UI catalog");
 for (const [code, source] of localeSources) {
   const sections = [`INSPECT_I18N.${code}`, `MODEL_DESCRIPTION_I18N.${code}`]
     .map(marker => source.indexOf(marker)).filter(index => index >= 0);
@@ -121,10 +121,6 @@ for (const code of codes) {
     .map(key => dict[`check.cycling.${key}`]);
   assert.equal(new Set(hourStates).size, hourStates.length, `${code} distinguishes hourly summary states`);
   for (const [key, segments] of [
-    ["check.hydronic.agree_labels", 4],
-    ["check.hydronic.agree_reasons", 5],
-    ["check.hydronic.agree_limits", 2],
-    ["check.hydronic.agree_meta", 3],
     ["check.heater_context.categories", 9],
     ["check.limit_deficit.rows", 3],
     ["check.limit_deficit.channels", 9],
@@ -312,7 +308,7 @@ const descriptionSchema = tableLiteral(descriptionsSource, "const DESCRIPTIONS =
 const modelSchema = tableLiteral(historySource, "const MODEL_DESCRIPTIONS = {", "\n};");
 assert.equal(descriptionSchema.length, 131, "specialist-copy gate must track every value description");
 assert.deepEqual(Object.keys(modelSchema), ["health_fault", "health_cycling",
-  "health_defrost", "health_pressure", "health_flow", "health_heater", "health_retries",
+  "health_defrost", "health_pressure", "health_heater", "health_retries",
   "free_heap", "max_alloc", "capacity", "capacity_iu", "candidates", "candidates_nocap",
   "oueeprom"], "model-description locale order drifted");
 const faultCodes = Array.from(faultSchema, (entry) => entry.code);
@@ -465,7 +461,6 @@ for (const code of codes.slice(2)) {
   assert.match(joined("health_pressure"), /1[,.]0|1\s*bar/i,
     `${code} loses the 1.0 bar pressure threshold`);
   assert.match(joined("health_pressure"), /\b60\b/, `${code} loses the 60 s warning dwell`);
-  assert.match(joined("health_flow"), /\b60\b/, `${code} loses the pump run-up window`);
   assert.match(joined("health_heater"), /BUH/, `${code} loses the space-heater scope`);
   assert.match(joined("health_heater"), /BSH/, `${code} loses the tank-heater scope`);
   assert.match(joined("free_heap"), /\b24\b/, `${code} loses the 24-hour trend context`);

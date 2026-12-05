@@ -14,7 +14,6 @@ const commands=[];
 const paths={ common:"main/http_common.cpp",status:"main/http_status.cpp",dwell:"main/state_dwell.cpp",
   chunks:"main/logic/chunk_sink.hpp",json:"main/logic/json.hpp",identity:"main/logic/values_identity.hpp",
   dwellLogic:"main/logic/state_dwell.hpp",heartbeat:"main/logic/heartbeat.hpp",
-  hydronicPayload:"main/logic/hydronic_payload.hpp",
   heater:"main/logic/heater_context_payload.hpp",jsonOutput:"main/logic/json_output.hpp" };
 const sources=Object.fromEntries(Object.entries(paths).map(([key,file])=>[key,fs.readFileSync(path.join(root,file),"utf8")]));
 const fixtureSource=fs.readFileSync(path.join(fixture,"fixture.cpp"),"utf8");
@@ -175,12 +174,6 @@ const mutations=[
   {name:"omitted-stop-context",file:"status",scenario:"stop_context_populated",
     before:/append_stop_context_json\(\s*j,\s*diag_effective == DiagnosticsSource::Modbus\s*\?\s*StopContextPayloadFields\{\}\s*:\s*stop_context_payload_fields\(checkup_stop_context_report\(\)\)\);/,
     after:'j += "null";'},
-  {name:"leaked-x10a-hydronic-on-modbus",file:"status",scenario:"status_modbus_diagnostics",
-    before:/if \(diag_effective == DiagnosticsSource::Modbus\) \{\s*report\s*=\s*\{\};/,
-    after:"if (diag_effective == DiagnosticsSource::Modbus) {"},
-  {name:"leaked-heating-minimum-windows",file:"status",scenario:"heating_minimum_status",
-    before:/append_heating_windows\(j, use_modbus \? modbus\.windows : obs\.minimum_windows,\s*redact \|\| !observed\);/,
-    after:"append_heating_windows(j, use_modbus ? modbus.windows : obs.minimum_windows, !observed);"},
   {name:"unsupported-stop-count-leak",file:"heartbeat",scenario:"stop_context_populated",
     before:"number(c.positive[k], known && supported);",after:"number(c.positive[k], known);"},
   {name:"elapsed-on-closed-hour",file:"status",scenario:"cycling_hours_wire",
@@ -199,21 +192,6 @@ const mutations=[
   {name:"refrigerant-selection-from-availability",file:"status",scenario:"refrigerant_selected_unread",
     before:'    if (source.selected) {\n        j += "{\\"kind\\":\\"x10a\\",',
     after:'    if (source.selected && metric.available) {\n        j += "{\\"kind\\":\\"x10a\\",'},
-  {name:"stale-secondary-supply",file:"status",scenario:"hydronic_status",
-    before:"!report.current || !secondary.samples || !secondary.source.conv",
-    after:"!secondary.samples || !secondary.source.conv"},
-  {name:"leaked-x10a-water-agreement-on-modbus",file:"status",scenario:"status_modbus_diagnostics",
-    before:/if\s*\(diag_effective == DiagnosticsSource::Modbus \|\| !report\.observation\.confirmed\)\s*\{\s*j\s*\+=\s*"null";\s*return;\s*\}\s*append_hydronic_agreement_json\(j, report\);/,
-    after:"append_hydronic_agreement_json(j, checkup_hydronic_report());"},
-  {name:"unconfirmed-water-agreement-leaked",file:"status",scenario:"hydronic_status",
-    before:"if (diag_effective == DiagnosticsSource::Modbus || !report.observation.confirmed) {",
-    after:"if (diag_effective == DiagnosticsSource::Modbus) {"},
-  {name:"undated-water-agreement-ranges",file:"hydronicPayload",scenario:"hydronic_status",
-    before:/const bool\s+known =\s*observation\.confirmed && observation\.dated && totals\.first_evidence_unix_us >= 0;/,
-    after:"const bool known = observation.confirmed;"},
-  {name:"stale-agreement-current-limits",file:"hydronicPayload",scenario:"hydronic_status",
-    before:'w.u64("current_limitations_mask", report.agree_limitations, report.current);',
-    after:'w.u64("current_limitations_mask", report.agree_limitations, true);'},
   {name:"omitted-heater-context",file:"status",scenario:"heater_context_populated",
     before:"append_heater_context_status(j, diag_effective);",after:'j += ",\\"context\\":null";'},
   {name:"leaked-x10a-heater-on-modbus",file:"status",scenario:"status_modbus_diagnostics",
@@ -246,7 +224,7 @@ try {
   const compiler=execute(cxx,["--version"]).stdout.trim();
   const baseline=execute(compile("production"),[]);
   const caseCount=Number(baseline.stdout.match(/^PASS total=(\d+)$/m)?.[1]);
-  assert.equal(caseCount,43);
+  assert.equal(caseCount,41);
   assert.equal(caseCount,[...baseline.stdout.matchAll(/^PASS (?!total=)\S+$/gm)].length);
   const wires=[]; const decoder=new TextDecoder("utf-8",{fatal:true});
   const configCases=new Map([
@@ -262,28 +240,6 @@ try {
     "retained-env3-history","retained-homehub-room-history"]);
   const stopWires=new Set(["stop-unconfirmed","stop-unreadable","stop-covered-zero",
     "stop-populated","stop-populated-redacted"]);
-  const secondaryWires=new Map([
-    ["secondary-unavailable",null],
-    ["secondary-current",{
-      delta_k:-0.875,duration_s:15.000001,samples:2,
-      source:{reg:101,offset:4,conv:105},zone_context:"unknown",
-    }],
-    ["secondary-expired",null],
-  ]);
-  const heatingWindows=(hour,mask)=>({t0:1800000000,slot_s:300,
-    hour_masks:Array.from({length:24},(_,i)=>i===hour?mask:0),locations_missing:false});
-  const modbusHeating={source:"modbus",reason:"observed",min_l_min:5.2,
-    minimum_windows:heatingWindows(23,4)};
-  const x10aHeating={source:"x10a",reason:"observed",min_l_min:7.125,
-    minimum_windows:heatingWindows(22,16)};
-  const heatingWires=new Map([
-    ["status-modbus-diagnostics",{source:"modbus",report:modbusHeating}],
-    ["heating-modbus-fallback",{source:"x10a",report:modbusHeating}],
-    ["heating-modbus-redacted",{source:"x10a",report:{...modbusHeating,minimum_windows:null}}],
-    ["heating-x10a-priority",{source:"x10a",report:x10aHeating}],
-    ["heating-x10a-with-modbus-diagnostics",{source:"modbus",report:x10aHeating}],
-    ["heating-disabled",{source:"x10a",report:null}],
-  ]);
   const cyclingWires=new Map([
     ["cycling-partial",{bucket:0,elapsed_s:450,starts:1,run_s:180,observed_s:420,space_s:0,dhw_s:60}],
     ["cycling-edge",{bucket:0,elapsed_s:0,starts:1,run_s:0,observed_s:0}],
@@ -343,7 +299,7 @@ try {
       assert.equal(Object.hasOwn(doc,"refrigerant_service"),false);
     }
     if(refrigerantWires.has(name)) {
-      assert.equal(doc.health.checks.length,7,`${name}: service remains outside the seven checks`);
+      assert.equal(doc.health.checks.length,6,`${name}: service remains outside the six checks`);
       if(name==="refrigerant-unevaluated"||name==="refrigerant-undetected") {
         assert.equal(Object.hasOwn(doc,"refrigerant_service"),false,
           `${name}: no fabricated observation before detection and coverage`);
@@ -423,33 +379,6 @@ try {
       assert.equal(cycling.timeline,undefined,name);
       persistUnknownSeen=true;
     }
-    if(secondaryWires.has(name)) {
-      const flow=doc.health.checks.find(check=>check.id==="flow");
-      assert.equal(doc.health.checks.length,7,name);
-      assert.equal(flow?.min_l_min,6.5,name);
-      assert.deepEqual(flow.secondary_supply,secondaryWires.get(name),name);
-      const isUnavailable=name==="secondary-unavailable";
-      const current=name==="secondary-current";
-      assert.deepEqual(flow.water_agreement,isUnavailable?{
-        method:2,settling_s:600,stable_window_s:300,max_drift_k:0.5,min_flow_l_min:5,max_gap_s:15,
-        reason_code:3,reason:"no_source",settling_remaining_s:null,
-        current_limitations_mask:null,population_limitations_mask:0,
-        r1_r4:{supported:false,qualified_s:0,windows:0,samples:0,delta_k:{min:null,mean:null,max:null}},
-        r2_r1:{supported:false,qualified_s:0,windows:0,samples:0,delta_k:{min:null,mean:null,max:null}},
-      }:{
-        method:2,settling_s:600,stable_window_s:300,max_drift_k:0.5,min_flow_l_min:5,max_gap_s:15,
-        reason_code:0,reason:"none",settling_remaining_s:null,
-        current_limitations_mask:current?2:null,population_limitations_mask:3,
-        r1_r4:{supported:true,qualified_s:35.000001,windows:1,samples:2,delta_k:{min:-0.3,mean:-0.25,max:-0.1}},
-        r2_r1:{supported:true,qualified_s:15,windows:1,samples:3,delta_k:{min:0.2,mean:0.3,max:0.4}},
-      },`${name}: water_agreement wire oracle`);
-      secondaryWires.delete(name);
-    }
-    if(name==="status-modbus-diagnostics") {
-      const flow=doc.health.checks.find(check=>check.id==="flow");
-      assert.equal(flow?.secondary_supply,null,name);
-      assert.equal(flow?.water_agreement,null,name);
-    }
     if(name==="status-x10a-defrost-outdoor") {
       assert.equal(doc.health.source_fresh,true,name);
       const defrost=doc.health.checks.find(check=>check.id==="defrost");
@@ -461,20 +390,10 @@ try {
       assert.deepEqual(defrost?.last_observed_start,{unix_s:2000000000,route:"space_heating",outdoor_c:-2.5},name);
       defrostOutdoorSeen=true;
     }
-    if(heatingWires.has(name)) {
-      const {source,report}=heatingWires.get(name);
-      assert.equal(doc.health.source,source,name);
-      const flow=doc.health.checks.find(check=>check.id==="flow");
-      assert.deepEqual(flow?.heating_minimum,report,name);
-      assert.deepEqual(flow?.minimum_windows,name==="heating-x10a-priority"
-        ?x10aHeating.minimum_windows:null,`${name}: legacy X10A windows`);
-      assert.equal(flow?.min_l_min,source==="x10a"&&report?6.5:null,`${name}: legacy pump minimum`);
-      heatingWires.delete(name);
-    }
     if(stopWires.has(name)) {
       const cycling=doc.health.checks.find(check=>check.id==="cycling");
       assert.ok(cycling,`${name}: retain the existing cycling row`);
-      assert.equal(doc.health.checks.length,7,`${name}: no eighth check row`);
+      assert.equal(doc.health.checks.length,6,`${name}: no seventh check row`);
       assert.equal(cycling.verdict,"unavailable");
       for(const key of ["starts","mean_run_s","space_runs","space_mean_run_s"])
         assert.equal(cycling[key],null,`${name}: stop observations cannot fabricate ${key}`);
@@ -529,7 +448,7 @@ try {
     }
     if(heaterWires.has(name)) {
       heaterWires.delete(name);
-      assert.equal(doc.health.checks.length,7,"heater context remains within its existing check row");
+      assert.equal(doc.health.checks.length,6,"heater context remains within its existing check row");
       const row=doc.health.checks.find(check=>check.id==="heater"),s=row.context;
       assert.ok(s,`${name}: actual status must include the independent typed context`);
       assert.equal(s.max_gap_s,15);assert.equal(s.recovery_s,300);assert.equal(s.notice_s,900);
@@ -698,8 +617,6 @@ try {
   assert.ok(persistUnknownSeen,"unreadable diagnosis snapshot must run");
   assert.ok(defrostOutdoorSeen,"X10A defrost outdoor status snapshot must run");
   assert.equal(refrigerantWires.size,0,"all populated, missing, reset and omitted refrigerant wire oracles must run");
-  assert.equal(secondaryWires.size,0,"all secondary-supply wire cases must be present");
-  assert.equal(heatingWires.size,0,"all heating-minimum wire cases must be present");
   const wireUiCount=renderWireSnapshots(wires);
   console.log(`WIRE->UI contract bridge: ${wireUiCount} C++ snapshot scenarios rendered through strict DOM`);
   const controls=[];

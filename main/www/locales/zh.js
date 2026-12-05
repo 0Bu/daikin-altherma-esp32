@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -171,16 +171,6 @@ I18N.zh = localeValues([
   /* check.cycling */ "压缩机启动",
   /* check.defrost */ "除霜",
   /* check.pressure */ "水压",
-  /* check.flow */ "最低流量",
-  /* check.flow.lowest */ "供暖时的最低流量",
-  /* check.flow.runup */ "室内连续供暖至少 10 分钟后，测量值才计入统计。",
-  /* check.flow.assessment */ "不同机型和运行模式所需的最低流量可查阅安装手册。流量过低可能触发 7H 故障。",
-  /* check.flow.explain */ "流量表示每分钟流过热泵的水有多少升。",
-  /* check.flow.show */ "在曲线上显示一个最低点",
-  /* check.flow.readout */ (value) => `这一时间段内，至少有一次测得 ${value}。测量时，室内供暖已连续运行至少 10 分钟。`,
-  /* check.flow.locations_missing */ "未保存此前测得该数值的具体时间。",
-  /* check.flow.unavailable */ "缺少确定供暖时最低流量所需的测量值。",
-  /* check.flow.waiting */ "正在等待符合条件的供暖时段。",
   /* check.heater */ "电加热器",
   /* check.retries */ "保护计数器",
   /* check.status.ok */ "正常",
@@ -333,11 +323,6 @@ I18N.zh = localeValues([
   /* service.metric.sat_liq */ "饱和 − 室内液管 (R3T)",
   /* service.metric.suc_low_sat */ "吸气 − 低压饱和（估算）",
   /* service.metric.disch_high_sat */ "排气 − 高压饱和",
-  /* check.hydronic.agree_labels */ "仅水泵 R1T−R4T|仅水泵 R2T−R1T|一致状态|一致限制",
-  /* check.hydronic.agree_reasons */ "流量低于 5.0 l/min|压缩机运行中|电辅热启用或不明|三通阀已切换|温度未稳态",
-  /* check.hydronic.agree_limits */ "R2T 不可用|含生活热水路径",
-  /* check.hydronic.agree_meta */ "窗口|读数|仅被动温差一致；非传感器校准；未排除外部热源。",
-  /* service.metric.range */ (a, b, c, d) => `最小 ${a} · 平均 ${b} · 最大 ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `均 ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `最小 ${a} · 最大 ${b} ${u}`,
   /* service.metric.samples */ n => `已纳入读数：${n}`,
@@ -1272,7 +1257,6 @@ MODEL_DESCRIPTION_I18N.zh = modelDescriptionValues([
   ["统计压缩机启动次数和已完成运行时长，在压缩机运行图上方用阶梯线叠加累计启动次数，并突出显示短时供暖运行聚集区间。测量有缺口时，部分启动可能漏计。", "启动次数没有固定的正常值。数据充足时，本项检查将已完成的供暖运行平均达到 10 分钟视为时长足够。"], // health_cycling
   ["除霜", "≥3次配对、>15%压缩机运行时间，仅计压缩机及除霜状态均可读时段。项目规则非Daikin限值；缺少湿度及整个盘管温度。"], // health_defrost
   ["封闭水路24小时水压曲线（X10A，5分钟最小值）。", "曲线说明：>1.0 bar正常，≤1.0 bar偏低，≤0.5 bar危急（连续60秒触发诊断）。允许充注与运行压力取决于具体机型手册及系统高度；单凭读数不能证明漏水或故障。"], // health_pressure
-  ["内置水泵连续运行 60 秒后的最低流量；另附供暖启动 600 秒后按样本加权的水温差、流量与水泵指令统计。", "非额定流量，也不证明部分负荷。仅覆盖公共水侧换热器。水泵指令不代表转速或扬程。600 秒项目筛选（允许 ≤15 秒间隔）不证明稳定运行，也不作目标对比或水力成因判断。"], // health_flow
   ["BUH/BSH的ON时间", "非能量，不证明加热多余。"], // health_heater
   ["大金实验性内部保护计数器（0–7），在连续读数间比较，包括停机或压缩机状态切换时。大金未公开阈值与复位规则，缺口与复位会被忽略。数值稳定不排除保护限功率，增加也不证明存在故障或确定原因。"], // health_retries
   ["RAM 24小时曲线稳定或回升正常；持续下降可能泄漏。兼容通电重启可保留RAM曲线。5分钟粒度可能隐藏短暂停机。否则，须时间同步，闪存仅恢复日志内带时间的兼容区间。未完/最近未存区间可能丢失。"], // free_heap

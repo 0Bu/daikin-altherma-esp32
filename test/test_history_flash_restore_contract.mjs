@@ -33,7 +33,6 @@ const restoreFixture = String.raw`
 #include "logic/config_model.hpp"
 #include "logic/history_persist.hpp"
 #include "stop_observation_store.hpp"
-#include "hydronic_observation_store.hpp"
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -111,7 +110,7 @@ struct FlashTrendRestoreScratch {
  HistorySample splice_out[HISTORY_SAMPLES];
 };
 FlashJournalRecord stored[4];
-int flash_reads=0,checkup_calls=0,stop_expirations=0,stop_services=0,hydronic_expirations=0,hydronic_services=0,heater_expirations=0,heater_services=0; bool queue_reset=false;
+int flash_reads=0,checkup_calls=0,stop_expirations=0,stop_services=0,heater_expirations=0,heater_services=0; bool queue_reset=false;
 void diag_printf(const char*,...){}
 const char* esp_err_to_name(int){return "fixture";}
 bool time_synced(){return true;}
@@ -162,17 +161,6 @@ void stop_observation_flash_service(StopObservationReader reader){
  need(flash_depth==1&&history_depth==0,"stop restore service without sole flash owner");
  need(reader==flash_read_stop_observation,"stop restore received a different reader");++stop_services;
 }
-void checkup_hydronic_expire(int64_t sample_us){
- need(flash_depth==0&&history_depth==0,"hydronic expiry acquired under a journal/history owner");
- need(sample_us==now_us,"hydronic expiry must receive the current monotonic time");++hydronic_expirations;
-}
-HydronicReadResult flash_read_hydronic_observation(uint16_t,int64_t&,uint64_t&,logic::HydronicHourlyPayload&){
- throw std::runtime_error("unexpected hydronic observation read in trend fixture");
-}
-void hydronic_observation_flash_service(HydronicObservationReader reader){
- need(flash_depth==1&&history_depth==0,"hydronic restore service without sole flash owner");
- need(reader==flash_read_hydronic_observation,"hydronic restore received a different reader");++hydronic_services;
-}
 void checkup_heater_context_expire(){
  need(flash_depth==0&&history_depth==0,"heater expiry acquired under a journal/history owner");
  ++heater_expirations;
@@ -196,9 +184,6 @@ void history_restore_cycling_runs_flash(){
 void history_restore_fault_flash(uint32_t wait){
  need(flash_depth==1&&history_depth==0&&wait==0,"fault restore must use the nonblocking flash owner");
 }
-void history_restore_modbus_heating_flash(uint32_t wait){
- need(flash_depth==1&&history_depth==0&&wait==0,"modbus heating restore must use the nonblocking flash owner");
-}
 void history_restore_defrost_start_flash(uint32_t wait){
  need(flash_depth==1&&history_depth==0&&wait==0,"defrost start restore must use the nonblocking flash owner");
 }
@@ -206,7 +191,7 @@ void history_restore_defrost_start_flash(uint32_t wait){
 void prepare_restore(){
  need(flash_depth==0&&history_depth==0,"fixture leaked owner");
  flash_contended=false;after_flash_release=nullptr;queue_reset=false;
- flash_reads=checkup_calls=stop_expirations=stop_services=hydronic_expirations=hydronic_services=heater_expirations=heater_services=0;
+ flash_reads=checkup_calls=stop_expirations=stop_services=heater_expirations=heater_services=0;
  Lock flash(s_flash_mtx);
  homehub_ring.reset();
  s_mb_target_fp.store(101);
@@ -252,7 +237,6 @@ void run_restore(){
  prepare_restore();history_service_flash_restore();
  need(flash_depth==0&&history_depth==0,"restore released all locks");
  need(stop_expirations==1&&stop_services==1,"independent stop boundary serviced exactly once");
- need(hydronic_expirations==1&&hydronic_services==1,"independent hydronic boundary serviced exactly once");
  need(heater_expirations==1&&heater_services==1,"independent heater boundary serviced exactly once");
  need(flash_reads==3&&checkup_calls==1,"checkup and HomeHub scanned once under a single flash owner");
  HistorySample value=0;
@@ -263,7 +247,6 @@ void run_restore(){
  prepare_restore();queue_reset=true;history_service_flash_restore();
  need(flash_depth==0&&history_depth==0,"concurrent reset releases all locks");
  need(stop_expirations==1&&stop_services==1,"source reset cannot skip independent stop boundary");
- need(hydronic_expirations==1&&hydronic_services==1,"source reset cannot skip independent hydronic boundary");
  need(heater_expirations==1&&heater_services==1,"source reset cannot skip independent heater boundary");
  need(s_mb_target_fp.load()==202 && s_mb_reset_requested.load() &&
       s_mb_identity_generation.load()==2 && s_history_epoch.load()==2,
@@ -295,7 +278,6 @@ void run_restore(){
  history_service_flash_restore();
  need(owned_reads==before&&flash_reads==0&&checkup_calls==0,"nonblocking restore touches no owned metadata on contention");
  need(stop_expirations==1&&stop_services==0,"contention keeps expiry outside flash and refuses observation service");
- need(hydronic_expirations==1&&hydronic_services==0,"contention keeps hydronic expiry outside flash and refuses observation service");
  need(heater_expirations==1&&heater_services==0,"contention keeps heater expiry outside flash and refuses observation service");
  flash_contended=false;need(flash_depth==0&&history_depth==0,"contended restore owns nothing");
 }
@@ -327,12 +309,6 @@ try {
     ["stop-service-before-flash-lock",
       "void history_service_flash_restore() {",
       "void history_service_flash_restore() { stop_observation_flash_service(flash_read_stop_observation);"],
-    ["hydronic-expiry-under-flash-lock",
-      "    hydronic_observation_flash_service(flash_read_hydronic_observation);",
-      "    checkup_hydronic_expire(esp_timer_get_time());\n    hydronic_observation_flash_service(flash_read_hydronic_observation);"],
-    ["hydronic-service-before-flash-lock",
-      "void history_service_flash_restore() {",
-      "void history_service_flash_restore() { hydronic_observation_flash_service(flash_read_hydronic_observation);"],
     ["heater-expiry-under-flash-lock",
       "    flash_progress_heater_context();",
       "    checkup_heater_context_expire();\n    flash_progress_heater_context();"],
@@ -354,8 +330,6 @@ try {
       "recursive-checkup-flash": /recursive flash acquisition/,
       "stop-expiry-under-flash-lock": /stop expiry acquired under a journal\/history owner/,
       "stop-service-before-flash-lock": /stop restore service without sole flash owner/,
-      "hydronic-expiry-under-flash-lock": /hydronic expiry acquired under a journal\/history owner/,
-      "hydronic-service-before-flash-lock": /hydronic restore service without sole flash owner/,
       "heater-expiry-under-flash-lock": /heater expiry acquired under a journal\/history owner/,
       "heater-service-before-flash-lock": /heater restore service without sole flash owner/,
       "pending-homehub-splice": /final splice refuses an old block/,
@@ -363,5 +337,5 @@ try {
     }[name];
     assert.match(bad.stderr,diagnostic);
   }
-  console.log("history flash restore: HomeHub target reset, checkup and hourly observation ownership; ten compiling controls rejected");
+  console.log("history flash restore: HomeHub target reset, checkup and hourly observation ownership; eight compiling controls rejected");
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

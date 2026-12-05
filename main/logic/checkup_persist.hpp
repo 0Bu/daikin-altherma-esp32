@@ -156,12 +156,11 @@ inline uint32_t checkup_fp_loc(uint32_t crc, const CheckupLocator& l) {
 // same name, which is exactly the substitution a CRC cannot see. Bump for shared evidence changes
 // that row metadata cannot express. Core-only counting or byte layout changes use
 // CHECKUP_JOURNAL_LAYOUT_VERSION. Row-schema changes are bound separately.
-inline constexpr uint32_t CHECKUP_EVIDENCE_METHOD_VERSION = 7;
+inline constexpr uint32_t CHECKUP_EVIDENCE_METHOD_VERSION = 8;
 
 inline uint32_t checkup_layout_fingerprint() {
     uint32_t crc = CONFIG_CRC32_INIT;
-    // Method 7 rejects polls begun before a consent transition. Older records may include an
-    // endpoint from the preceding consent interval and cannot prove the corrected admission rule.
+    // Method 8 removes CheckupCheck::Flow and its CheckupBucket flow fields.
     crc = checkup_fp_u32(crc, CHECKUP_EVIDENCE_METHOD_VERSION);
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(CheckupBucket)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(sizeof(CheckupRing)));
@@ -180,7 +179,6 @@ inline uint32_t checkup_layout_fingerprint() {
         for (int conv : {310, 311})
             crc = checkup_fp_u32(crc,
                                  static_cast<uint32_t>(checkup_retry_index(0x10u, off, conv) + 1));
-    crc = checkup_fp_u32(crc, CHECKUP_FLOW_RUNUP_S);
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(CHECKUP_BAR_WARN_TENTHS));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(CHECKUP_BAR_CRIT_TENTHS));
     crc = checkup_fp_u32(crc, CHECKUP_PRESSURE_CONFIRM_S);
@@ -407,7 +405,8 @@ static_assert(CHECKUP_JOURNAL_WORDS == 84, "CheckupJournalPayload must occupy 84
 // Layout 6 packs the 5-bit per-counter retry increase mask into CheckupBucket.
 // Layout 7 extends EnergyBucket to 64 B (WORKING_FIGURE_METHOD_VERSION = 2).
 // Layout 8 retires dhw_source_fp and DhwLossBucket from CheckupJournalPayload (168 B).
-inline constexpr uint32_t CHECKUP_JOURNAL_LAYOUT_VERSION = 8;
+// Layout 9 removes CheckupCheck::Flow and its CheckupBucket flow fields.
+inline constexpr uint32_t CHECKUP_JOURNAL_LAYOUT_VERSION = 9;
 
 inline uint32_t checkup_journal_fingerprint() {
     uint32_t crc = CONFIG_CRC32_INIT;

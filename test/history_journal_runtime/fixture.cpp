@@ -56,19 +56,6 @@ daik::logic::CheckupFaultTrace   mb_fault_restored;
 
 constexpr unsigned journal_seed_uptime_s  = 7230;
 constexpr unsigned journal_reboot_delay_s = 600;
-struct ModbusHeatingJournalPort {
-    daik::logic::ModbusHeatingFlowPage offer{};
-    daik::logic::ModbusHeatingFlowPage restored{};
-    bool                               has_offer     = false;
-    uint32_t                           reset_token   = 0;
-    uint32_t                           ack           = 0;
-    unsigned                           restore_calls = 0;
-    bool                               restore_ready = true;
-    bool                               restore_busy  = false;
-    bool                               scope_matches = true;
-    bool                               forgotten     = false;
-};
-ModbusHeatingJournalPort mb_heating_port;
 
 struct DefrostStartJournalPort {
     daik::logic::DefrostStartPage offer{};
@@ -153,29 +140,6 @@ uint32_t              hp_poll_generation() { return 7; }
 bool                  hp_poll_generation_matches(uint32_t generation) { return generation == 7; }
 void                  checkup_stop_context_expire(int64_t) { ++journal_sdk::stop_expiry; }
 
-void                      checkup_hydronic_expire(int64_t) {}
-bool                      hydronic_forgotten = false;
-void                      hydronic_observation_start(bool, uint32_t) { hydronic_forgotten = false; }
-bool                      hydronic_observation_suppressed() { return hydronic_forgotten; }
-void                      hydronic_observation_set_diagnostics(bool, uint32_t) {}
-void                      hydronic_observation_bind(uint32_t, uint32_t, uint32_t, uint32_t, bool) {}
-void                      hydronic_observation_reset() {}
-void                      hydronic_observation_record(const logic::HydronicDelta&) {}
-void                      hydronic_observation_seal() {}
-HydronicObservationReport hydronic_observation_report() { return {}; }
-void                      hydronic_observation_flash_index_reset() {}
-void                      hydronic_observation_flash_index_incomplete() {}
-void                      hydronic_observation_flash_index(int64_t, uint64_t, uint16_t,
-                                                           const logic::HydronicHourlyPayload&) {}
-bool                      hydronic_observation_flash_next(HydronicObservationReader, int64_t&,
-                                                          logic::HydronicHourlyPayload&) {
-    return false;
-}
-void hydronic_observation_flash_appended(int64_t, uint64_t, uint16_t,
-                                         const logic::HydronicHourlyPayload&) {}
-void hydronic_observation_flash_failed() {}
-void hydronic_observation_flash_service(HydronicObservationReader) {}
-void hydronic_observation_forget() { hydronic_forgotten = true; }
 void checkup_heater_context_expire() {}
 bool heater_context_flash_scan_begin() { return false; }
 void heater_context_flash_scan_slot(uint16_t, const logic::heater_cohort::View&, bool) {}
@@ -415,44 +379,6 @@ CheckupFlashRestoreResult checkup_fault_restore(const logic::CheckupFaultTrace& 
     return CheckupFlashRestoreResult::Restored;
 }
 void checkup_fault_forget() { fault_forgotten = true; }
-
-bool checkup_modbus_heating_checkpoint(logic::ModbusHeatingFlowPage& page, uint32_t& token,
-                                       TickType_t, bool periodic_due, bool shutdown) {
-    if (mb_heating_port.forgotten || hydronic_forgotten) return false;
-    if (mb_heating_port.reset_token) {
-        token = mb_heating_port.reset_token;
-        page  = {};
-        return true;
-    }
-    if (!(periodic_due || shutdown) || !mb_heating_port.has_offer) return false;
-    token                     = 0;
-    page                      = mb_heating_port.offer;
-    mb_heating_port.has_offer = false;
-    return true;
-}
-bool checkup_modbus_heating_reset_pending() { return mb_heating_port.reset_token != 0; }
-void checkup_modbus_heating_checkpoint_appended(uint32_t reset_token) {
-    mb_heating_port.ack = reset_token;
-    if (reset_token == mb_heating_port.reset_token) mb_heating_port.reset_token = 0;
-}
-bool checkup_modbus_heating_restore_ready() { return mb_heating_port.restore_ready; }
-CheckupFlashRestoreResult checkup_modbus_heating_restore(const logic::ModbusHeatingFlowPage& page,
-                                                         TickType_t) {
-    ++mb_heating_port.restore_calls;
-    if (mb_heating_port.forgotten || hydronic_forgotten || !mb_heating_port.scope_matches)
-        return CheckupFlashRestoreResult::Ignored;
-    if (!mb_heating_port.restore_ready || !journal_sdk::synced || mb_heating_port.restore_busy)
-        return CheckupFlashRestoreResult::Deferred;
-    if (page.model_fp != mb_cycling_model || page.source_fp != mb_cycling_source ||
-        page.diagnostics_generation != cycling_generation)
-        return CheckupFlashRestoreResult::Ignored;
-    const auto now_unix_s = static_cast<uint32_t>(journal_sdk::unix_origin + sdk::now_us / 1000000);
-    if (page.unix_s > now_unix_s || page.base_utc_hour > now_unix_s / 3600)
-        return CheckupFlashRestoreResult::TryOlder;
-    mb_heating_port.restored = page;
-    return CheckupFlashRestoreResult::Restored;
-}
-void checkup_modbus_heating_forget() { mb_heating_port.forgotten = true; }
 
 bool checkup_defrost_start_checkpoint(logic::DefrostStartPage& page, uint32_t& token, TickType_t,
                                       bool) {
@@ -747,8 +673,7 @@ void observe_forget() {
     const uint32_t epoch = history_epoch();
     forget_result        = history_flash_forget();
     forget_called        = true;
-    require(s_flash_forgotten.load() && stop_observation_suppressed() &&
-                hydronic_observation_suppressed(),
+    require(s_flash_forgotten.load() && stop_observation_suppressed(),
             "forget_immediately_suppresses_both_owners");
     require(history_epoch() != epoch, "forget_invalidates_history_reader_lease");
 }
@@ -1446,76 +1371,6 @@ void restore_fault_future_fallback(const char* nor_path) {
             "fault_older_valid_page_restores_on_next_tick");
 }
 
-void seed_modbus_heating_journal(const char* nor_path) {
-    boot();
-    sdk::now_us          = journal_seed_uptime_s * 1000000LL;
-    const uint32_t now_s = static_cast<uint32_t>(journal_sdk::unix_origin) + journal_seed_uptime_s;
-    auto&          offer = mb_heating_port.offer;
-    offer                = {};
-    offer.model_fp       = mb_cycling_model;
-    offer.source_fp      = mb_cycling_source;
-    offer.diagnostics_generation = cycling_generation;
-    offer.unix_s                 = now_s;
-    offer.base_utc_hour          = now_s / 3600;
-    offer.minimum_tenths[23]     = 85;
-    offer.slots[23]              = 1u << 2;
-    mb_heating_port.has_offer    = true;
-    require(history_flash_service_journal(1, 0) == 1, "mb_heating_commits_valid_page");
-
-    sdk::now_us += (HISTORY_FLASH_MODBUS_HEATING_INTERVAL_S + 10) * 1000000LL;
-    offer.unix_s              = now_s + 7200;
-    offer.base_utc_hour       = offer.unix_s / 3600;
-    offer.minimum_tenths[23]  = 55;
-    offer.slots[23]           = 1u << 1;
-    mb_heating_port.has_offer = true;
-    require(history_flash_service_journal(1, 0) == 1, "mb_heating_commits_future_newer_page");
-    write_nor_file(nor_path);
-}
-
-void restore_modbus_heating_journal(const char* nor_path) {
-    read_nor_file(nor_path);
-    journal_sdk::unix_origin += journal_seed_uptime_s + journal_reboot_delay_s;
-    journal_sdk::synced           = false;
-    mb_heating_port.restore_ready = false;
-    stop_observation_start(true, 11);
-    history_start();
-    stop_observation_bind(101, 202, 404, 7);
-    history_service_flash_restore();
-    require(s_flash_scan_ok && !mb_heating_port.restore_calls, "mb_heating_waits_for_sync");
-
-    journal_sdk::synced = true;
-    for (unsigned i = 0; i < HISTORY_FLASH_TOTAL_RINGS / 4 + 6; ++i)
-        history_service_flash_restore();
-    require(s_flash_restore_done && !s_flash_modbus_heating.restore_done &&
-                !mb_heating_port.restore_calls,
-            "mb_heating_waits_for_source_ready");
-
-    mb_heating_port.restore_ready = true;
-    history_service_flash_restore();
-    require(!s_flash_modbus_heating.restore_done && s_flash_modbus_heating.restore_index == 1 &&
-                mb_heating_port.restore_calls == 1 && !mb_heating_port.restored.unix_s,
-            "mb_heating_future_newest_defers_to_predecessor");
-    history_service_flash_restore();
-    require(s_flash_modbus_heating.restore_done && mb_heating_port.restore_calls == 2 &&
-                mb_heating_port.restored.minimum_tenths[23] == 85,
-            "mb_heating_older_valid_page_restores");
-
-    mb_heating_port.reset_token = 5;
-    require(history_flash_service_journal(1, 0) == 1 && mb_heating_port.ack == 5 &&
-                !mb_heating_port.reset_token,
-            "mb_heating_barrier_commits");
-    write_nor_file(nor_path);
-}
-
-void verify_modbus_heating_barrier_journal(const char* nor_path) {
-    read_nor_file(nor_path);
-    journal_sdk::unix_origin += journal_seed_uptime_s + journal_reboot_delay_s;
-    boot(false);
-    require(s_flash_modbus_heating.restore_done && !mb_heating_port.restore_calls &&
-                !mb_heating_port.restored.unix_s,
-            "mb_heating_barrier_withdraws_older_pages");
-}
-
 void seed_defrost_start_journal(const char* nor_path) {
     boot();
     sdk::now_us          = journal_seed_uptime_s * 1000000LL;
@@ -1596,16 +1451,6 @@ void flash_scratch_mutual_exclusion() {
             "shared_flash_scratch_guards_in_flight_cycling");
 
     fault_offer_unix_s              = now_s;
-    auto& mb_offer                  = mb_heating_port.offer;
-    mb_offer                        = {};
-    mb_offer.model_fp               = mb_cycling_model;
-    mb_offer.source_fp              = mb_cycling_source;
-    mb_offer.diagnostics_generation = cycling_generation;
-    mb_offer.unix_s                 = now_s;
-    mb_offer.base_utc_hour          = now_s / 3600;
-    mb_offer.minimum_tenths[23]     = 85;
-    mb_offer.slots[23]              = 1u << 2;
-    mb_heating_port.has_offer       = true;
 
     auto& ds_offer                  = defrost_start_port.offer;
     ds_offer                        = {};
@@ -1621,8 +1466,6 @@ void flash_scratch_mutual_exclusion() {
     FlashJournalRecord probe;
     require(!flash_build_next_fault(probe, 0, false, false),
             "direct_fault_builder_yields_to_in_flight_cycling");
-    require(!flash_build_next_modbus_heating(probe, 0, false),
-            "shared_flash_scratch_guards_cycling_from_mb_heating");
     require(!flash_build_next_defrost_start(probe, 0, false),
             "shared_flash_scratch_guards_cycling_from_defrost");
     require(s_flash_cycling.pending && s_flash_trace_owner == FlashTraceScratchOwner::CyclingX10a,
@@ -1631,8 +1474,7 @@ void flash_scratch_mutual_exclusion() {
     require(history_flash_service_journal(1, 0) == 1 && !s_flash_cycling.pending &&
                 s_flash_trace_owner == FlashTraceScratchOwner::None,
             "cycling_finishes_and_releases_shared_scratch");
-    require(history_flash_service_journal(4, 0) == 3 && !mb_heating_port.has_offer &&
-                !defrost_start_port.has_offer &&
+    require(history_flash_service_journal(4, 0) == 2 && !defrost_start_port.has_offer &&
                 s_flash_trace_owner == FlashTraceScratchOwner::None,
             "waiting_streams_commit_once_shared_scratch_is_free");
 
@@ -1672,12 +1514,6 @@ int main(int argc, char** argv) {
             seed_fault_future_fallback(argv[2]);
         else if (name == "restore_fault_future_fallback" && argc == 3)
             restore_fault_future_fallback(argv[2]);
-        else if (name == "seed_modbus_heating_journal" && argc == 3)
-            seed_modbus_heating_journal(argv[2]);
-        else if (name == "restore_modbus_heating_journal" && argc == 3)
-            restore_modbus_heating_journal(argv[2]);
-        else if (name == "verify_modbus_heating_barrier_journal" && argc == 3)
-            verify_modbus_heating_barrier_journal(argv[2]);
         else if (name == "seed_defrost_start_journal" && argc == 3)
             seed_defrost_start_journal(argv[2]);
         else if (name == "restore_defrost_start_journal" && argc == 3)

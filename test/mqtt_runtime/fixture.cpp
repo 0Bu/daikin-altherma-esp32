@@ -264,7 +264,6 @@ void heater_context_payload(logic::HeaterContextPayloadFields& out) {
 }
 void checkup_limit_deficit_expire() {}
 void limit_deficit_payload(logic::LimitDeficitPayloadFields& out) { out = {}; }
-CheckupHydronicReport      checkup_hydronic_report() { return {}; }
 logic::WorkingFigureReport checkup_working_figure_status(const Config&, DiagnosticsSource source) {
     return source == DiagnosticsSource::Modbus ? adapter::working_figure_modbus
                                                : adapter::working_figure_x10a;
@@ -923,7 +922,7 @@ void outgoing_stop_context_output() {
     f.stop_context          = daik::stop_context_payload_fields(adapter::stop_context);
     cpp_witness::attempted  = 0;
     cpp_witness::fail_after = INT_MAX;
-    const auto baseline     = daik::build_heartbeat_json(f, daik::HYDRONIC_FLAT_JSON_MAX_BYTES);
+    const auto baseline     = daik::build_heartbeat_json(f);
     const int  allocations  = cpp_witness::attempted;
     cpp_witness::fail_after = -1;
     require(allocations > 0, "SHARED_HEARTBEAT_ALLOCATION_SWEEP_ENTERS_ACTUAL_BUILDER");
@@ -932,14 +931,14 @@ void outgoing_stop_context_output() {
         cpp_witness::fail_after = failure;
         bool threw              = false;
         try {
-            (void)daik::build_heartbeat_json(f, daik::HYDRONIC_FLAT_JSON_MAX_BYTES);
+            (void)daik::build_heartbeat_json(f);
         } catch (const std::bad_alloc&) {
             threw = true;
         }
         cpp_witness::fail_after = -1;
         require(threw && sdk::locks == 0 && sdk::takes == sdk::gives,
                 "SHARED_STOP_HEARTBEAT_OOM_PROPAGATES_WITHOUT_RETAINED_LOCK");
-        require(daik::build_heartbeat_json(f, daik::HYDRONIC_FLAT_JSON_MAX_BYTES) == baseline,
+        require(daik::build_heartbeat_json(f) == baseline,
                 "SHARED_STOP_HEARTBEAT_RECOVERS_AFTER_EVERY_ALLOCATION_FAILURE");
     }
 }
@@ -1067,10 +1066,6 @@ void outgoing_heartbeat() {
             "HEARTBEAT_EMIT_RETURNS_WITHOUT_CPP_ALLOCATION_AFTER_SDK_ACCEPT");
     {
         daik::JsonGuard root(parse_wire(sdk::published[0]));
-        require(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(root.get(), "hydronic_samples")),
-                "HYDRONIC_ABSENT_SAMPLE_COUNT_NULL");
-        wire_number(root.get(), "hydronic_settling_s", 600, "HYDRONIC_SETTLING_FILTER_ON_WIRE");
-        wire_number(root.get(), "hydronic_target_supported", 0, "HYDRONIC_TARGET_NOT_AVAILABLE");
         wire_text(root.get(), "version", "host-witness", "HEARTBEAT_DEVICE_VERSION_ON_WIRE");
         wire_text(root.get(), "platform", "esp32s3", "HEARTBEAT_PLATFORM_ON_WIRE");
         wire_text(root.get(), "uptime", "000+00:02:03.456", "HEARTBEAT_UPTIME_ON_WIRE");

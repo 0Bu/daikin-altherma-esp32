@@ -1300,392 +1300,74 @@ void modbus_flow_scale_gate() {
         auto flow                         = mb_row(49, "12.0");
         flow.modbus_flow_scale_unverified = unverified;
         return std::vector<CachedValue>{
-            mb_row(21, "0"),    mb_row(30, "1"),   mb_row(31, "1"),
-            mb_row(32, "0"),    mb_row(37, "0"),   mb_row(38, "1"),
-            mb_row(43, "48.0"), mb_row(44, "5.0"), flow,
+            mb_row(21, "0"),
+            mb_row(30, "1"),
+            mb_row(31, "1"),
+            mb_row(32, "0"),
+            mb_row(35, "0"),
+            mb_row(37, "0"),
+            mb_row(38, "1"),
+            mb_row(40, "36.0"),
+            mb_row(41, "38.0"),
+            mb_row(42, "31.0"),
+            mb_row(43, "48.0"),
+            mb_row(44, "5.0"),
+            flow,
+            mb_row(51, "1.500"),
         };
     };
 
-    // Fallback sweeps must never admit Input 49 into the 24-hour flow check even if row flags vary.
-    const auto fallback_rows = make_rows(true);
-    for (int t = 10; t <= 90; t += 10) {
+    // Establish Affirmative energy_cov first (with unverified flow so nothing integrates yet),
+    // then Fallback sweeps with source_confirmed=false must keep cov.flow withheld from
+    // working_figure even when row flags claim verified scaling.
+    sdk::now_us          = 5LL * 1000000LL;
+    const auto seed_rows = make_rows(true);
+    checkup_record_modbus(seed_rows.data(), seed_rows.size(), ModbusProfile::HomeHub,
+                          adapter::mb_target_generation, epoch, true,
+                          ModbusProfileBasis::Affirmative);
+
+    const auto fallback_rows = make_rows(false);
+    for (int t = 10; t <= 30; t += 10) {
         sdk::now_us = static_cast<int64_t>(t) * 1000000LL;
         checkup_record_modbus(fallback_rows.data(), fallback_rows.size(), ModbusProfile::HomeHub,
-                              adapter::mb_target_generation, epoch, true,
+                              adapter::mb_target_generation, epoch, false,
                               ModbusProfileBasis::Fallback);
     }
-    const auto fallback_rep = checkup_report(nullptr, nullptr, nullptr, DiagnosticsSource::Modbus);
-    require(fallback_rep[CheckupCheck::Flow].verdict == CheckupVerdict::Unavailable,
+    const auto fallback_wf = checkup_working_figure_status(adapter::cfg, DiagnosticsSource::Modbus);
+    require(fallback_wf.supported && fallback_wf.observed_s == 0 && fallback_wf.heat_kwh == 0.0,
             "fallback_basis_withholds_flow_check");
+    sdk::now_us = 40LL * 1000000LL;
+    checkup_record_modbus(fallback_rows.data(), fallback_rows.size(), ModbusProfile::HomeHub,
+                          adapter::mb_target_generation, epoch, true, ModbusProfileBasis::Fallback);
+    require(!checkup_working_figure_status(adapter::cfg, DiagnosticsSource::Modbus).supported,
+            "fallback_basis_withholds_working_figure");
 
-    // Even in Affirmative HomeHub, an individual unverified row 49 cannot populate flow_min.
+    // Even in Affirmative HomeHub, an individual unverified row 49 cannot feed working_figure.
     const auto unverified_rows = make_rows(true);
-    for (int t = 100; t <= 180; t += 10) {
+    for (int t = 100; t <= 120; t += 10) {
         sdk::now_us = static_cast<int64_t>(t) * 1000000LL;
         checkup_record_modbus(unverified_rows.data(), unverified_rows.size(),
                               ModbusProfile::HomeHub, adapter::mb_target_generation, epoch, true,
                               ModbusProfileBasis::Affirmative);
     }
-    const auto unverified_rep =
-        checkup_report(nullptr, nullptr, nullptr, DiagnosticsSource::Modbus);
-    require(unverified_rep[CheckupCheck::Flow].verdict == CheckupVerdict::Collecting &&
-                unverified_rep[CheckupCheck::Flow].observed_s == 0 &&
-                unverified_rep[CheckupCheck::Flow].a < 0,
-            "unverified_row_49_never_enters_flow_min");
+    const auto unverified_wf =
+        checkup_working_figure_status(adapter::cfg, DiagnosticsSource::Modbus);
+    require(unverified_wf.supported && unverified_wf.observed_s == 0 &&
+                unverified_wf.heat_kwh == 0.0,
+            "unverified_row_49_never_enters_working_figure");
 
-    // Verified Affirmative HomeHub sweep with pump ON for >= 60s produces Ok and 12.0 L/min.
+    // Verified Affirmative HomeHub sweeps admit Input 49 into working_figure.
     const auto verified_rows = make_rows(false);
-    for (int t = 190; t <= 270; t += 10) {
+    for (int t = 190; t <= 210; t += 10) {
         sdk::now_us = static_cast<int64_t>(t) * 1000000LL;
         checkup_record_modbus(verified_rows.data(), verified_rows.size(), ModbusProfile::HomeHub,
                               adapter::mb_target_generation, epoch, true,
                               ModbusProfileBasis::Affirmative);
     }
-    const auto verified_rep = checkup_report(nullptr, nullptr, nullptr, DiagnosticsSource::Modbus);
-    require(verified_rep[CheckupCheck::Flow].verdict == CheckupVerdict::Ok &&
-                verified_rep[CheckupCheck::Flow].a == 120,
+    const auto verified_wf = checkup_working_figure_status(adapter::cfg, DiagnosticsSource::Modbus);
+    require(verified_wf.supported && verified_wf.observed_s > 0 && verified_wf.heat_kwh > 0.0 &&
+                verified_wf.elec_kwh > 0.0,
             "verified_affirmative_homehub_admits_flow");
-}
-
-constexpr int64_t     HYDR_SECOND  = 1000000;
-constexpr const char* HYDR_PROFILE = "altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw";
-
-std::vector<CachedValue> hydronic_rows() {
-    const auto  plan     = hydronic_input_plan(HYDR_PROFILE, def::lookup_view(HYDR_PROFILE));
-    const char* values[] = {"45", "35", "10", "59.55", "1", "12", "Heating", "0",
-                            "0",  "0",  "0",  "0",     "0", "0",  "0"};
-    std::vector<CachedValue> rows;
-    for (size_t i = 0; i < HYDRONIC_INPUTS; ++i) {
-        require(hydronic_input_supported(plan, static_cast<HydronicInput>(i)),
-                "hydronic_fixture_registered_inputs");
-        rows.push_back(row(plan.rows[i], values[i]));
-    }
-    // Independent hard-coordinate checks prevent a self-consistent resolver/fixture substitution.
-    require(rows.size() == 15 && rows[0].reg == 0x61 && rows[0].off == 2 && rows[0].conv == 105 &&
-                rows[1].reg == 0x61 && rows[1].off == 8 && rows[1].conv == 105 &&
-                rows[2].reg == 0x62 && rows[2].off == 9 && rows[2].conv == 105,
-            "hydronic_fixture_pre_buh_return_flow_identity");
-    return rows;
-}
-void hydronic_sample(int64_t now, const std::vector<CachedValue>& rows, const CheckupCoverage& cov,
-                     int64_t started, bool known = true, bool running = true,
-                     uint32_t generation = 7) {
-    sdk::now_us      = now;
-    const auto epoch = checkup_consent_epoch();
-    checkup_record(rows.data(), rows.size(), known, running, cov, generation, epoch, true, true,
-                   started);
-}
-void hydronic_settle(const std::vector<CachedValue>& rows, const CheckupCoverage& cov) {
-    for (int64_t t = 1; t <= 601; t += 15)
-        hydronic_sample(t * HYDR_SECOND, rows, cov, t * HYDR_SECOND);
-}
-void hydronic_case(const std::string& name) {
-    require(name == "hydronic_waiting" || name == "hydronic_population" || name == "hydronic_age" ||
-                name == "hydronic_expiry" || name == "hydronic_consent_lock" ||
-                name == "hydronic_source_lock" || name == "hydronic_shared_witness" ||
-                name == "hydronic_reader_generation" || name == "hydronic_shutdown" ||
-                name == "hydronic_pause_resume" || name == "hydronic_agreement",
-            "unknown_case");
-    boot();
-    const auto cov  = coverage();
-    auto       rows = hydronic_rows();
-    if (name == "hydronic_waiting") {
-        const auto r = checkup_hydronic_report();
-        require(!r.current && r.reason == HydronicReason::MissingWitness && r.schema_fp != 0 &&
-                    r.source_generation == 7 && r.observation.confirmed && r.r1_r4_supported &&
-                    r.agree_reason == AgreementReason::MissingWitness,
-                "hydronic_capable_waits_for_first_witness");
-        require(r.observation.totals.samples == 0 && r.observation.totals.observed_us == 0 &&
-                    r.observation.totals.r1_r4_samples == 0 &&
-                    r.observation.totals.r2_r1_samples == 0,
-                "hydronic_waiting_has_no_fabricated_population");
-        return;
-    }
-    if (name == "hydronic_agreement") {
-        const auto plan = hydronic_input_plan(HYDR_PROFILE, def::lookup_view(HYDR_PROFILE));
-        rows[0].value   = "25.1"; // R1T
-        rows[1].value   = "24.9"; // R4T
-        rows[2].value   = "8.0";  // flow >= 5.0 l/min
-        rows[5].value   = "0";    // rps == 0
-        rows[6].value   = "Stop"; // IuOperationMode == Stop allowed
-        rows[11].value  = "1";    // Restart standby (0x10/1/306) allowed
-        if (plan.bsh_state == InstrumentState::Supported) rows.push_back(row(plan.bsh, "0"));
-        if (plan.post_buh_state == InstrumentState::Supported)
-            rows.push_back(row(plan.post_buh_leaving, "25.3"));
-        for (int64_t t = 1; t <= 586; t += 15)
-            hydronic_sample(t * HYDR_SECOND, rows, cov, t * HYDR_SECOND, true, false);
-        auto r = checkup_hydronic_report();
-        require(r.current && r.agree_reason == AgreementReason::Settling &&
-                    r.agree_settling_remaining_s == 15 && r.observation.totals.r1_r4_samples == 0 &&
-                    r.observation.totals.samples == 0 && r.observation.totals.candidate_us == 0,
-                "hydronic_agreement_settles_without_polluting_h1");
-        hydronic_sample(601 * HYDR_SECOND, rows, cov, 601 * HYDR_SECOND, true, false);
-        hydronic_sample(616 * HYDR_SECOND, rows, cov, 616 * HYDR_SECOND, true, false);
-        r = checkup_hydronic_report();
-        require(r.current && r.agree_reason == AgreementReason::None &&
-                    r.observation.totals.r1_r4_samples == 2 &&
-                    r.observation.totals.r1_r4_windows == 1 &&
-                    r.observation.totals.r1_r4_qualified_us == 15 * HYDR_SECOND &&
-                    r.observation.totals.samples == 0 && r.observation.totals.candidate_us == 0,
-                "hydronic_agreement_admits_r1_r4_independently");
-        if (plan.post_buh_state == InstrumentState::Supported) {
-            require(r.r2_r1_supported && r.observation.totals.r2_r1_samples == 2 &&
-                        r.observation.totals.r2_r1_windows == 1 &&
-                        r.observation.totals.r2_r1_qualified_us == 15 * HYDR_SECOND,
-                    "hydronic_agreement_admits_r2_r1_when_supported");
-        }
-        sdk::now_us = 617 * HYDR_SECOND;
-        checkup_set_diagnostics(false, 23);
-        r = checkup_hydronic_report();
-        require(!r.current && r.agree_reason == AgreementReason::NoConsent &&
-                    !r.observation.confirmed,
-                "hydronic_agreement_hides_while_paused");
-        sdk::now_us = 620 * HYDR_SECOND;
-        checkup_set_diagnostics(true, 23);
-        r = checkup_hydronic_report();
-        require(!r.current && r.agree_reason == AgreementReason::PollGap &&
-                    r.observation.confirmed && r.observation.totals.r1_r4_samples == 2,
-                "hydronic_agreement_same_gen_resume_keeps_population");
-        hydronic_sample(621 * HYDR_SECOND, rows, cov, 621 * HYDR_SECOND, true, false);
-        r = checkup_hydronic_report();
-        require(r.current && r.agree_reason == AgreementReason::Settling &&
-                    r.agree_settling_remaining_s == 600 && r.observation.totals.r1_r4_samples == 2,
-                "hydronic_agreement_pause_resets_settling_and_stability");
-        return;
-    }
-    if (name == "hydronic_population") {
-        for (int64_t t = 1; t <= 586; t += 15)
-            hydronic_sample(t * HYDR_SECOND, rows, cov, t * HYDR_SECOND);
-        hydronic_sample(601 * HYDR_SECOND - 1, rows, cov, 601 * HYDR_SECOND - 1);
-        auto r = checkup_hydronic_report();
-        require(r.current && r.reason == HydronicReason::Settling && r.settling_remaining_s == 1 &&
-                    r.observation.totals.samples == 0,
-                "hydronic_not_before_600s");
-        require(r.observation.totals.observed_us == 600 * HYDR_SECOND - 1 &&
-                    r.observation.totals.candidate_us == 600 * HYDR_SECOND - 1 &&
-                    r.observation.totals.qualified_us == 0,
-                "hydronic_eligible_duration_is_actual_elapsed");
-        hydronic_sample(601 * HYDR_SECOND, rows, cov, 601 * HYDR_SECOND);
-        r                 = checkup_hydronic_report();
-        const auto& first = r.observation.totals;
-        require(r.current && r.reason == HydronicReason::None && r.settling_remaining_s == 0 &&
-                    first.samples == 1 && first.command_samples == 1 &&
-                    first.observed_us == 600 * HYDR_SECOND &&
-                    first.candidate_us == 600 * HYDR_SECOND && first.qualified_us == 0,
-                "hydronic_first_sample_exact_600s_no_retrobook");
-        require(first.spread.min_milli == 10000 && first.spread.max_milli == 10000 &&
-                    first.spread.sum_milli == 10000 && first.flow.sum_milli == 10000 &&
-                    first.command.sum_milli == 40450 &&
-                    first.first_accepted_unix_us == (adapter::unix_origin + 601) * HYDR_SECOND &&
-                    first.last_accepted_unix_us == first.first_accepted_unix_us,
-                "hydronic_actual_dated_values_and_fractional_command");
-        rows.erase(rows.begin() + static_cast<size_t>(HydronicInput::Command));
-        hydronic_sample(602 * HYDR_SECOND, rows, cov, 602 * HYDR_SECOND);
-        r = checkup_hydronic_report();
-        require(r.observation.totals.samples == 2 && r.observation.totals.command_samples == 1 &&
-                    r.observation.totals.qualified_us == HYDR_SECOND &&
-                    r.observation.totals.observed_us == 601 * HYDR_SECOND &&
-                    r.observation.totals.candidate_us == 601 * HYDR_SECOND &&
-                    (r.limitations & HydronicCommandUnavailable) &&
-                    r.observation.totals.spread.sum_milli == 20000,
-                "hydronic_optional_command_preserves_joint_thermal_population");
-        const auto core = checkup_report();
-        require(CHECKUP_CHECK_COUNT == 7 && core[CheckupCheck::Flow].a == 100 &&
-                    core[CheckupCheck::Flow].verdict == CheckupVerdict::Ok &&
-                    r.secondary.samples == 0 && !r.secondary.source.conv,
-                "hydronic_preserves_seven_checks_and_old_flow_minimum");
-        return;
-    }
-    if (name == "hydronic_age") {
-        hydronic_sample(16 * HYDR_SECOND, rows, cov, HYDR_SECOND);
-        require(checkup_hydronic_report().current, "hydronic_exact_15s_sweep_allowed");
-        hydronic_sample(31 * HYDR_SECOND, rows, cov, 16 * HYDR_SECOND);
-        auto r = checkup_hydronic_report();
-        require(r.observation.totals.candidate_us == 15 * HYDR_SECOND,
-                "hydronic_exact_15s_continuity_allowed");
-        hydronic_sample(46 * HYDR_SECOND + 1, rows, cov, 31 * HYDR_SECOND);
-        r = checkup_hydronic_report();
-        require(!r.current && r.reason == HydronicReason::PollGap &&
-                    r.observation.totals.candidate_us == 15 * HYDR_SECOND,
-                "hydronic_15s_plus_microsecond_sweep_rejected");
-        sdk::now_us = 48 * HYDR_SECOND;
-        checkup_record(rows.data(), rows.size(), true, true, cov, 7, checkup_consent_epoch(), true);
-        require(!checkup_hydronic_report().current, "hydronic_legacy_omitted_start_cannot_qualify");
-        hydronic_sample(49 * HYDR_SECOND, rows, cov, 49 * HYDR_SECOND + 1);
-        require(!checkup_hydronic_report().current, "hydronic_future_start_rejected");
-        hydronic_sample(50 * HYDR_SECOND, {}, cov, 50 * HYDR_SECOND);
-        require(!checkup_hydronic_report().current, "hydronic_empty_sweep_cannot_qualify");
-        hydronic_sample(51 * HYDR_SECOND, rows, cov, 51 * HYDR_SECOND);
-        sdk::before_take = [] { sdk::now_us = 67 * HYDR_SECOND; };
-        hydronic_sample(61 * HYDR_SECOND, rows, cov, 51 * HYDR_SECOND);
-        r = checkup_hydronic_report();
-        require(!r.current && r.reason == HydronicReason::PollGap &&
-                    r.observation.totals.candidate_us == 15 * HYDR_SECOND,
-                "hydronic_admission_clock_after_lock");
-        return;
-    }
-    if (name == "hydronic_shared_witness") {
-        hydronic_sample(HYDR_SECOND, rows, cov, HYDR_SECOND, false, true);
-        require(checkup_hydronic_report().reason == HydronicReason::MissingWitness &&
-                    checkup_hydronic_report().observation.totals.samples == 0,
-                "hydronic_unknown_shared_witness_blocks");
-        hydronic_sample(2 * HYDR_SECOND, rows, cov, 2 * HYDR_SECOND, true, false);
-        require(checkup_hydronic_report().reason == HydronicReason::MissingWitness,
-                "hydronic_positive_rps_shared_off_contradiction");
-        rows[static_cast<size_t>(HydronicInput::Rps)].value = "0";
-        hydronic_sample(3 * HYDR_SECOND, rows, cov, 3 * HYDR_SECOND, true, true);
-        require(checkup_hydronic_report().reason == HydronicReason::MissingWitness,
-                "hydronic_zero_rps_shared_on_contradiction");
-        hydronic_sample(4 * HYDR_SECOND, rows, cov, 4 * HYDR_SECOND, true, false);
-        hydronic_sample(5 * HYDR_SECOND, rows, cov, 5 * HYDR_SECOND, true, false);
-        auto r = checkup_hydronic_report();
-        require(r.reason == HydronicReason::CompressorOff &&
-                    r.observation.totals.observed_us == HYDR_SECOND &&
-                    r.observation.totals.candidate_us == 0,
-                "hydronic_consistent_off_is_observed_not_eligible");
-        rows[static_cast<size_t>(HydronicInput::Rps)].value = "12";
-        hydronic_sample(6 * HYDR_SECOND, rows, cov, 6 * HYDR_SECOND);
-        hydronic_sample(21 * HYDR_SECOND, rows, cov, 21 * HYDR_SECOND);
-        r = checkup_hydronic_report();
-        require(r.reason == HydronicReason::Settling && r.settling_remaining_s == 585 &&
-                    r.observation.totals.candidate_us == 15 * HYDR_SECOND &&
-                    r.observation.totals.observed_us == 17 * HYDR_SECOND,
-                "hydronic_consistent_running_starts_new_settling");
-        rows[static_cast<size_t>(HydronicInput::Rps)].held = true;
-        hydronic_sample(22 * HYDR_SECOND, rows, cov, 22 * HYDR_SECOND);
-        require(checkup_hydronic_report().reason == HydronicReason::MissingWitness &&
-                    checkup_hydronic_report().observation.totals.candidate_us == 15 * HYDR_SECOND,
-                "hydronic_held_rps_cannot_bridge_shared_witness");
-        return;
-    }
-    hydronic_settle(rows, cov);
-    hydronic_sample(602 * HYDR_SECOND, rows, cov, 602 * HYDR_SECOND);
-    const auto before = checkup_hydronic_report();
-    require(before.observation.totals.samples == 2 &&
-                before.observation.totals.qualified_us == HYDR_SECOND,
-            "hydronic_fixture_actual_qualified_population");
-    if (name == "hydronic_pause_resume") {
-        sdk::now_us = 603 * HYDR_SECOND;
-        checkup_set_diagnostics(false, 23);
-        hydronic_sample(604 * HYDR_SECOND, rows, cov, 604 * HYDR_SECOND);
-        auto r = checkup_hydronic_report();
-        require(!r.current && r.reason == HydronicReason::NoConsent && !r.observation.confirmed &&
-                    r.observation.totals.samples == 0,
-                "hydronic_pause_withholds_live_and_population_while_off");
-        sdk::now_us = 608 * HYDR_SECOND;
-        checkup_set_diagnostics(true, 23);
-        r = checkup_hydronic_report();
-        require(!r.current && r.reason == HydronicReason::PollGap && r.observation.confirmed &&
-                    r.observation.totals.samples == 2 &&
-                    r.observation.totals.observed_us == 601 * HYDR_SECOND &&
-                    r.observation.totals.qualified_us == HYDR_SECOND,
-                "hydronic_same_gen_resume_restores_24h_population");
-        hydronic_sample(610 * HYDR_SECOND, rows, cov, 610 * HYDR_SECOND);
-        r = checkup_hydronic_report();
-        require(r.current && r.reason == HydronicReason::Settling &&
-                    r.settling_remaining_s == 600 && r.observation.totals.samples == 2 &&
-                    r.observation.totals.observed_us == 601 * HYDR_SECOND &&
-                    r.observation.totals.qualified_us == HYDR_SECOND,
-                "hydronic_pause_resume_resets_settling_and_never_bridges_pause");
-        hydronic_sample(625 * HYDR_SECOND, rows, cov, 625 * HYDR_SECOND);
-        r = checkup_hydronic_report();
-        require(r.current && r.reason == HydronicReason::Settling &&
-                    r.settling_remaining_s == 585 &&
-                    r.observation.totals.observed_us == 616 * HYDR_SECOND &&
-                    r.observation.totals.samples == 2,
-                "hydronic_resume_restarts_settling_countdown");
-        return;
-    }
-    if (name == "hydronic_reader_generation") {
-        // HTTP advances the poll epoch before it can acquire the Checkup mutex for reset.
-        // Stop precisely there: no reset, detection callback or new producer has run.
-        ++adapter::poll_generation;
-        const auto r = checkup_hydronic_report();
-        require(!r.current && !r.observation.confirmed &&
-                    r.reason == HydronicReason::SourceChanged &&
-                    r.observation.totals.samples == 0 && r.observation.totals.observed_us == 0,
-                "hydronic_source_epoch_reader_withdraws_before_reset");
-        const auto retained = hydronic_observation_report();
-        require(retained.confirmed && retained.totals.samples == 2 &&
-                    retained.totals.qualified_us == HYDR_SECOND,
-                "hydronic_source_epoch_reader_does_not_mutate_store");
-        return;
-    }
-    if (name == "hydronic_consent_lock" || name == "hydronic_source_lock") {
-        if (name == "hydronic_consent_lock") {
-            consent_restore_generation = 23;
-            sdk::before_take           = consent_off_on;
-        } else {
-            sdk::before_take = [] {
-                ++adapter::poll_generation;
-                reset_detect(HYDR_PROFILE, 0x87654321);
-            };
-        }
-        hydronic_sample(603 * HYDR_SECOND, rows, cov, 603 * HYDR_SECOND);
-        auto r = checkup_hydronic_report();
-        require(!r.current && r.observation.totals.samples == 0 &&
-                    r.observation.totals.observed_us == 0 && r.observation.persistence_pending,
-                name == "hydronic_consent_lock" ? "hydronic_consent_discards_staged_sample"
-                                                : "hydronic_source_discards_staged_sample");
-        // Source replacement conservatively discards the reset-consuming new sweep as well.
-        if (name == "hydronic_source_lock")
-            hydronic_sample(604 * HYDR_SECOND, rows, cov, 604 * HYDR_SECOND, true, true, 8);
-        hydronic_sample(605 * HYDR_SECOND, rows, cov, 605 * HYDR_SECOND, true, true,
-                        adapter::poll_generation);
-        r = checkup_hydronic_report();
-        require(r.current && r.reason == HydronicReason::Settling &&
-                    r.settling_remaining_s == 600 && r.observation.totals.samples == 0 &&
-                    r.observation.totals.candidate_us == 0,
-                "hydronic_replacement_first_new_sweep_is_baseline");
-        return;
-    }
-    if (name == "hydronic_expiry") {
-        sdk::now_us      = 616 * HYDR_SECOND;
-        sdk::before_take = [] { sdk::now_us = 618 * HYDR_SECOND; };
-        checkup_hydronic_expire(616 * HYDR_SECOND);
-        auto r = checkup_hydronic_report();
-        require(!r.current && r.reason == HydronicReason::PollGap &&
-                    r.observation.totals.samples == 2 &&
-                    r.observation.totals.qualified_us == HYDR_SECOND,
-                "hydronic_reader_expiry_after_lock_retains_dated_population");
-        sdk::now_us = 619 * HYDR_SECOND;
-        checkup_hydronic_report();
-        hydronic_sample(620 * HYDR_SECOND, rows, cov, 617 * HYDR_SECOND);
-        r = checkup_hydronic_report();
-        require(!r.current && r.observation.totals.samples == 2 &&
-                    r.observation.totals.candidate_us == 601 * HYDR_SECOND,
-                "hydronic_expiry_fences_inflight");
-        sdk::now_us = 622 * HYDR_SECOND;
-        checkup_hydronic_report(); // this reader must not move the fence beyond fresh start 621
-        checkup_hydronic_expire(622 * HYDR_SECOND);
-        hydronic_sample(623 * HYDR_SECOND, rows, cov, 621 * HYDR_SECOND);
-        r = checkup_hydronic_report();
-        require(r.current && r.reason == HydronicReason::Settling &&
-                    r.settling_remaining_s == 600 && r.observation.totals.samples == 2,
-                "hydronic_repeat_expiry_does_not_starve_fresh_sweep");
-        for (int64_t t = 638; t <= 1223; t += 15)
-            hydronic_sample(t * HYDR_SECOND, rows, cov, t * HYDR_SECOND);
-        r = checkup_hydronic_report();
-        require(r.observation.totals.samples == 3 &&
-                    r.observation.totals.candidate_us == 1201 * HYDR_SECOND &&
-                    r.observation.totals.qualified_us == HYDR_SECOND,
-                "hydronic_after_expiry_settles_again_without_blind_credit");
-        return;
-    }
-    require(sdk::shutdown != nullptr, "hydronic_shutdown_hook_registered");
-    sdk::now_us = 604 * HYDR_SECOND;
-    sdk::shutdown();
-    auto r = checkup_hydronic_report();
-    require(!r.current && r.reason == HydronicReason::PollGap &&
-                r.observation.totals.samples == before.observation.totals.samples &&
-                r.observation.totals.observed_us == before.observation.totals.observed_us &&
-                r.observation.totals.qualified_us == before.observation.totals.qualified_us &&
-                r.observation.persistence_pending,
-            "hydronic_shutdown_seals_without_fabricated_duration");
-    hydronic_sample(605 * HYDR_SECOND, rows, cov, 605 * HYDR_SECOND);
-    require(!checkup_hydronic_report().current &&
-                checkup_hydronic_report().observation.totals.samples == 2,
-            "hydronic_sealed_producer_does_not_reopen_population");
 }
 
 void x10a_cycling_run_contexts() {
@@ -2150,102 +1832,6 @@ void fault_and_modbus_cycling_restore_guards() {
             "modbus_cycling_valid_restores");
 }
 
-void modbus_heating_lifecycle() {
-    using Result = CheckupFlashRestoreResult;
-    boot();
-    require(!checkup_modbus_heating_restore_ready(), "mb_heating_not_ready_before_confirm");
-    checkup_modbus_confirm_source(ModbusProfile::HomeHub, 0x22334455U);
-    require(checkup_modbus_heating_restore_ready(), "mb_heating_ready_after_confirm");
-
-    const uint32_t                 epoch = checkup_consent_epoch();
-    const std::vector<CachedValue> rows{
-        mb_row(21, "0"),    mb_row(30, "1"),   mb_row(31, "1"),    mb_row(32, "0"),
-        mb_row(35, "0"),    mb_row(36, "0"),   mb_row(37, "0"),    mb_row(38, "1"),
-        mb_row(43, "48.0"), mb_row(44, "5.0"), mb_row(49, "12.0"), mb_row(53, "1"),
-    };
-    for (int t = 10; t <= 620; t += 10) {
-        sdk::now_us = static_cast<int64_t>(t) * 1000000LL;
-        checkup_record_modbus(rows.data(), rows.size(), ModbusProfile::HomeHub,
-                              adapter::mb_target_generation, epoch, true,
-                              ModbusProfileBasis::Affirmative, sdk::now_us - 1000000LL, 1);
-    }
-    require(checkup_modbus_heating_report().minimum_tenths == 120,
-            "mb_heating_live_settle_produces_12_0");
-
-    ModbusHeatingFlowPage page{}, scratch{};
-    uint32_t              token = 0;
-    require(!checkup_modbus_heating_checkpoint(scratch, token, 0, false, false),
-            "mb_heating_checkpoint_requires_periodic_or_shutdown");
-    require(checkup_modbus_heating_checkpoint(page, token, 0, true, false) && token == 0 &&
-                modbus_heating_flow_page_valid(page, false),
-            "mb_heating_periodic_checkpoint_succeeds");
-    require(!checkup_modbus_heating_checkpoint(scratch, token, 0, true, false),
-            "mb_heating_checkpoint_clears_dirty");
-
-    // Reboot and test restore lifecycle
-    sdk::now_us = 0;
-    adapter::unix_origin += 700;
-    boot();
-    require(!checkup_modbus_heating_restore_ready(), "mb_heating_reboot_not_ready_before_confirm");
-    require(checkup_modbus_heating_restore(page, 0) == Result::Deferred,
-            "mb_heating_restore_deferred_before_confirm");
-    checkup_modbus_confirm_source(ModbusProfile::HomeHub, 0x22334455U);
-    require(checkup_modbus_heating_restore_ready(), "mb_heating_reboot_ready_after_confirm");
-
-    auto wrong_id = page;
-    ++wrong_id.source_fp;
-    require(checkup_modbus_heating_restore(wrong_id, 0) == Result::Ignored,
-            "mb_heating_restore_identity_mismatch_ignored");
-    adapter::clock_synced = false;
-    require(checkup_modbus_heating_restore(page, 0) == Result::Deferred,
-            "mb_heating_restore_deferred_without_clock");
-    adapter::clock_synced = true;
-
-    auto future_page          = page;
-    future_page.unix_s        = static_cast<uint32_t>(adapter::unix_origin + 3600);
-    future_page.base_utc_hour = future_page.unix_s / 3600;
-    require(checkup_modbus_heating_restore(future_page, 0) == Result::TryOlder,
-            "mb_heating_restore_future_returns_try_older");
-
-    require(checkup_modbus_heating_restore(page, 0) == Result::Restored,
-            "mb_heating_restore_succeeds");
-    require(checkup_modbus_heating_report().minimum_tenths == 120,
-            "mb_heating_restored_report_preserves_minimum");
-
-    // Clock step while holding data triggers barrier and clears report
-    sdk::now_us = 10'000'000LL;
-    checkup_record_modbus(rows.data(), rows.size(), ModbusProfile::HomeHub,
-                          adapter::mb_target_generation, checkup_consent_epoch(), true,
-                          ModbusProfileBasis::Affirmative, sdk::now_us - 1000000LL, 1);
-    adapter::unix_origin += 120;
-    sdk::now_us = 20'000'000LL;
-    checkup_record_modbus(rows.data(), rows.size(), ModbusProfile::HomeHub,
-                          adapter::mb_target_generation, checkup_consent_epoch(), true,
-                          ModbusProfileBasis::Affirmative, sdk::now_us - 1000000LL, 1);
-    require(checkup_modbus_heating_reset_pending(), "mb_heating_clock_step_arms_barrier");
-    require(checkup_modbus_heating_report().minimum_tenths == 0,
-            "mb_heating_clock_step_clears_report");
-    ModbusHeatingFlowPage barrier{};
-    require(checkup_modbus_heating_checkpoint(barrier, token, 0, false, false) && token != 0 &&
-                modbus_heating_flow_page_valid(barrier, true),
-            "mb_heating_emits_valid_barrier");
-    checkup_modbus_heating_checkpoint_appended(token);
-    require(!checkup_modbus_heating_reset_pending(), "mb_heating_barrier_acked");
-
-    // Modbus reset also arms barrier; forget suppresses checkpoint & restore
-    checkup_modbus_reset();
-    require(checkup_modbus_heating_reset_pending(), "mb_heating_reset_arms_barrier");
-    require(checkup_modbus_heating_checkpoint(barrier, token, 0, false, false) && token != 0,
-            "mb_heating_reset_emits_barrier");
-    checkup_modbus_heating_checkpoint_appended(token);
-    require(!checkup_modbus_heating_reset_pending(), "mb_heating_reset_barrier_acked");
-
-    checkup_modbus_heating_forget();
-    require(!checkup_modbus_heating_checkpoint(page, token, 0, true, true) &&
-                checkup_modbus_heating_restore(page, 0) == Result::Ignored,
-            "mb_heating_forget_suppresses_checkpoint_and_restore");
-}
-
 void defrost_start_lifecycle() {
     using Result          = CheckupFlashRestoreResult;
     const auto read_start = [] {
@@ -2334,8 +1920,6 @@ int main(int argc, char** argv) {
     try {
         if (name.rfind("hc_", 0) == 0)
             heater_context_case(name);
-        else if (name.rfind("hydronic_", 0) == 0)
-            hydronic_case(name);
         else if (name.rfind("stop_", 0) == 0)
             stop_context_case(name);
         else if (name.rfind("buh_", 0) == 0 || name == "heaters_both_on" ||
@@ -2387,8 +1971,6 @@ int main(int argc, char** argv) {
             x10a_cycling_run_context_restart();
         else if (name == "working_figure_ct_unwired_restore")
             working_figure_ct_unwired_restore();
-        else if (name == "modbus_heating_lifecycle")
-            modbus_heating_lifecycle();
         else if (name == "defrost_start_lifecycle")
             defrost_start_lifecycle();
         else if (name.rfind("consent_lock_", 0) == 0 || name.rfind("consent_sampling_", 0) == 0 ||

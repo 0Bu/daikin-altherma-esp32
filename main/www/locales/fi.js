@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -171,16 +171,6 @@ I18N.fi = localeValues([
   /* check.cycling */ "Kompressorin startit",
   /* check.defrost */ "Sulatus",
   /* check.pressure */ "Vedenpaine",
-  /* check.flow */ "Alin virtaama",
-  /* check.flow.lowest */ "Pienin virtaama lämmityksen aikana",
-  /* check.flow.runup */ "Mittaukset otetaan huomioon, kun tilojen lämmitys on jatkunut yhtäjaksoisesti vähintään kymmenen minuuttia.",
-  /* check.flow.assessment */ "Asennusoppaassa on kunkin mallin ja käyttötilan vähimmäisvirtaama. Liian pieni virtaama voi aiheuttaa 7H-virheen.",
-  /* check.flow.explain */ "Virtaama kertoo, kuinka monta litraa vettä kulkee lämpöpumpun läpi minuutissa.",
-  /* check.flow.show */ "Näytä alin kohta kuvaajassa",
-  /* check.flow.readout */ (value) => `Tällä aikavälillä mitattiin vähintään kerran ${value}. Tilojen lämmitys oli silloin jatkunut vähintään kymmenen minuuttia.`,
-  /* check.flow.locations_missing */ "Tämän arvon aiempien mittausten ajankohtaa ei tallennettu.",
-  /* check.flow.unavailable */ "Lämmityksen pienimmän virtaaman määrittämiseen tarvittavat mittaukset puuttuvat.",
-  /* check.flow.waiting */ "Odotetaan lämmitysjaksoa, joka täyttää mittausehdot.",
   /* check.heater */ "Sähkövastukset",
   /* check.retries */ "Suojauslaskurit",
   /* check.status.ok */ "OK",
@@ -333,11 +323,6 @@ I18N.fi = localeValues([
   /* service.metric.sat_liq */ "Kyll. − sisäneste (R3T)",
   /* service.metric.suc_low_sat */ "Imu − matalapainekyll. (arvio)",
   /* service.metric.disch_high_sat */ "Purkaus − korkeapainekyll.",
-  /* check.hydronic.agree_labels */ "Vain pumppu R1T−R4T|Vain pumppu R2T−R1T|Vastaavuustila|Vastaavuusrajoitteet",
-  /* check.hydronic.agree_reasons */ "Virtaus alle 5,0 l/min|Kompressori käy|Lämmitin päällä tai epäselvä|3-tieventtiili vaihtui|Lämpötilat eivät vakaat",
-  /* check.hydronic.agree_limits */ "R2T ei saatavilla|Käyttövesireitti mukana",
-  /* check.hydronic.agree_meta */ "jaksoa|lukemaa|Vain passiivinen vertailu; ei kalibrointi; ulkoinen lämpö ei poissuljettu.",
-  /* service.metric.range */ (a, b, c, d) => `min. ${a} · keskiarvo ${b} · maks. ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `ka ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `min. ${a} · maks. ${b} ${u}`,
   /* service.metric.samples */ n => `Hyväksyttyjä lukemia: ${n}`,
@@ -1129,7 +1114,6 @@ MODEL_DESCRIPTION_I18N.fi = modelDescriptionValues([
   ["Laskee kompressorin käynnistykset ja päättyneiden jaksojen kestot, piirtää kertyneet käynnistykset porraskäyränä kompressorikäyrän päälle ja korostaa lyhyiden lämmitysjaksojen ryppäät. Mittauskatkojen vuoksi osa käynnistyksistä voi jäädä laskematta.", "Käynnistysten määrälle ei ole kiinteää normaaliarvoa. Kun tietoja on riittävästi, tämä tarkistus pitää päättyneiden lämmitysjaksojen vähintään 10 minuutin keskiarvoa riittävänä."], // health_cycling
   ["Sulatus", "≥3 yhdistettyä, >15% kompressorin käyntiajasta, kun sekä kompressorin että sulatuksen tila on luettavissa. Sisäinen sääntö, ei Daikin; kosteus ja koko kennon lämpötila puuttuvat."], // health_defrost
   ["24 tunnin vedenpainekäyrä suljetussa vesipiirissä (X10A, 5 minuutin minimit).", "Käyrän ohje: >1,0 bar normaali, ≤1,0 bar matala, ≤0,5 bar kriittinen (diagnoosi ≥60 s yhtäjaksoisesti). Sallittu täyttö- ja käyttöpaine riippuu mallin ohjeesta ja järjestelmän korkeudesta; lukema yksin ei todista vuotoa tai vikaa."], // health_pressure
-  ["Alin virtaus 60 s jatkuvan sisäisen pumpun käynnin jälkeen; erikseen: näytteillä painotetut veden lämpötilaeron, virtauksen ja pumpun ohjauksen tilastot 600 s lämmityksen alkujakson jälkeen.", "Ei nimellisvirtaus eikä osakuorman todiste. Koskee yhteistä vesipuolen lämmönvaihdinta. Pumpun ohjaus ei ole pyörimisnopeus eikä nostokorkeus. 600 s projektisuodatin (katkot ≤15 s) ei todista vakaata käyntiä, tavoitevertailua eikä hydraulista syytä."], // health_flow
   ["BUH/BSH ON-aika", "ei energiaa tai turhan lämmön todiste."], // health_heater
   ["Daikinin sisäiset kokeelliset suojalaskurit (0–7), joita verrataan peräkkäisissä mittauksissa myös pysähdyksen aikana ja kompressorin tilanvaihdoksissa. Daikin ei dokumentoi rajoja tai nollauksia; aukot ja nollaukset ohitetaan. Vakaa laskuri ei sulje pois rajoitusta eikä nousu todista vikaa tai syytä."], // health_retries
   ["RAM 24 h vakaa, laskut palautuvat; jatkuva lasku: ehkä vuoto; sopiva käynnistys virta päällä voi säilyttää RAM-käyrän. Muuten vain flash-lokin sopivat päivätyt 5 min aikasynkin jälkeen; 5 min välein lyhyt katko ei aina näy; avoin/uusimmat tallentamatta voivat puuttua."], // free_heap

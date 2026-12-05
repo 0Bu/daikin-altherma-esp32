@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -171,16 +171,6 @@ I18N.it = localeValues([
   /* check.cycling */ "Avvii compressore",
   /* check.defrost */ "Sbrinamento",
   /* check.pressure */ "Pressione acqua",
-  /* check.flow */ "Portata min.",
-  /* check.flow.lowest */ "Portata minima in riscaldamento",
-  /* check.flow.runup */ "Le misure contano dopo almeno dieci minuti di riscaldamento continuo degli ambienti.",
-  /* check.flow.assessment */ "Il manuale di installazione indica la portata minima per ogni modello e modalità di funzionamento. Una portata troppo bassa può causare l’errore 7H.",
-  /* check.flow.explain */ "La portata indica quanti litri d’acqua attraversano la pompa di calore ogni minuto.",
-  /* check.flow.show */ "Mostra un minimo nel grafico",
-  /* check.flow.readout */ (value) => `In questo intervallo è stato misurato almeno un valore di ${value}. Il riscaldamento degli ambienti era attivo da almeno dieci minuti.`,
-  /* check.flow.locations_missing */ "L’orario delle misure precedenti con questo valore non è stato salvato.",
-  /* check.flow.unavailable */ "Mancano le misure necessarie per determinare la portata minima in riscaldamento.",
-  /* check.flow.waiting */ "In attesa di un periodo di riscaldamento che soddisfi le condizioni di misura.",
   /* check.heater */ "Resistenze",
   /* check.retries */ "Contatori protezione",
   /* check.status.ok */ "OK",
@@ -333,11 +323,6 @@ I18N.it = localeValues([
   /* service.metric.sat_liq */ "Sat. − liquido interno (R3T)",
   /* service.metric.suc_low_sat */ "Aspirazione − sat. bassa press. (stima)",
   /* service.metric.disch_high_sat */ "Mandata gas − sat. alta press.",
-  /* check.hydronic.agree_labels */ "Solo pompa R1T−R4T|Solo pompa R2T−R1T|Stato concordanza|Limiti concordanza",
-  /* check.hydronic.agree_reasons */ "Portata sotto 5,0 l/min|Compressore attivo|Riscaldatore attivo o ambiguo|Valvola 3 vie cambiata|Temperature non stazionarie",
-  /* check.hydronic.agree_limits */ "R2T non disponibile|Percorso ACS incluso",
-  /* check.hydronic.agree_meta */ "finestre|letture|Solo concordanza passiva; nessuna calibrazione; calore esterno non escluso.",
-  /* service.metric.range */ (a, b, c, d) => `min. ${a} · media ${b} · max. ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `media ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `min. ${a} · max. ${b} ${u}`,
   /* service.metric.samples */ n => `${n} ${n === 1 ? "lettura ammessa" : "letture ammesse"}`,
@@ -1274,7 +1259,6 @@ MODEL_DESCRIPTION_I18N.it = modelDescriptionValues([
   ["Conta gli avvii del compressore e la durata dei cicli conclusi, traccia gli avvii cumulativi a gradini sopra l’attività del compressore ed evidenzia le raffiche di brevi cicli di riscaldamento. Se mancano misurazioni, alcuni avvii possono sfuggire al conteggio.", "Non esiste un numero fisso di avvii considerato normale. Con dati sufficienti, questo controllo considera adeguata una durata media di almeno 10 minuti per i cicli di riscaldamento conclusi."], // health_cycling
   ["Sbrinamento", "≥3 associati, >15% del tempo di marcia del compressore con stati compressore e sbrinamento leggibili. Regola interna, non Daikin; mancano umidità e temperatura dell’intera batteria."], // health_defrost
   ["Andamento 24 h della pressione dell’acqua nel circuito idraulico chiuso (X10A, minimi su 5 min).", "Guida al grafico: >1,0 bar normale, ≤1,0 bar bassa, ≤0,5 bar critica (diagnosi da 60 s continui). La pressione di riempimento ed esercizio ammessa dipende dal manuale esatto del modello e dall’altezza dell’impianto; il valore da solo non prova perdite o guasti."], // health_pressure
-  ["Portata minima dopo 60 s di marcia continua della pompa interna; a parte: statistiche ponderate per campione di salto termico acqua, portata e comando pompa dopo 600 s di avviamento in riscaldamento.", "Non è portata nominale né prova di carico parziale. Riguarda lo scambiatore lato acqua comune. Il comando pompa non misura giri o prevalenza. Filtro di progetto 600 s (lacune ≤15 s): non prova regime stazionario, confronto con obiettivo o causa idraulica."], // health_flow
   ["Tempo ON BUH/BSH", "non energia né prova di calore inutile."], // health_heater
   ["Contatori interni sperimentali Daikin (0–7) confrontati tra letture consecutive, anche a compressore fermo o nei passaggi di stato. Daikin non documenta soglie né azzeramenti; lacune e reset vengono esclusi. Contatori stabili non escludono limitazioni e un aumento non prova guasti né cause."], // health_retries
   ["RAM 24 h: stabile o cali recuperati; calo continuo, possibile perdita; riavvio compatibile alimentato: curva RAM possibile; altrimenti solo 5 min datati compatibili del registro flash a ora sincronizzata. Passi di 5 min possono celare pause brevi; aperto/recenti non salvati possono mancare."], // free_heap

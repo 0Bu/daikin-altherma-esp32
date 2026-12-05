@@ -1,4 +1,4 @@
-// translation-source: 208ca1b882a3e9e68832c434dd66b87be30533c582a5c45802a055abf7212c4a
+// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -171,16 +171,6 @@ I18N.de = localeValues([
   /* check.cycling */ "Verdichterstarts",
   /* check.defrost */ "Abtauen",
   /* check.pressure */ "Wasserdruck",
-  /* check.flow */ "Min. Durchfluss",
-  /* check.flow.lowest */ "Niedrigster Durchfluss beim Heizen",
-  /* check.flow.runup */ "Messwerte zählen erst nach mindestens zehn Minuten durchgehender Raumheizung.",
-  /* check.flow.assessment */ "Den passenden Mindestdurchfluss findest du in der Installationsanleitung deines Modells. Er hängt von der Betriebsart ab. Zu wenig Durchfluss kann die Störung 7H auslösen.",
-  /* check.flow.explain */ "Der Durchfluss zeigt, wie viele Liter Wasser pro Minute durch die Wärmepumpe fließen.",
-  /* check.flow.show */ "Tiefstwert im Verlauf zeigen",
-  /* check.flow.readout */ (value) => `In diesem Abschnitt wurden mindestens einmal ${value} gemessen. Die Raumheizung lief da schon seit mindestens zehn Minuten.`,
-  /* check.flow.locations_missing */ "Für ältere Messungen mit diesem Wert wurde der Zeitpunkt nicht gespeichert.",
-  /* check.flow.unavailable */ "Für den Tiefstwert beim Heizen fehlen die nötigen Messwerte.",
-  /* check.flow.waiting */ "Warten auf eine passende Heizphase.",
   /* check.heater */ "Heizstäbe",
   /* check.retries */ "Schutzzähler",
   /* check.status.ok */ "OK",
@@ -333,11 +323,6 @@ I18N.de = localeValues([
   /* service.metric.sat_liq */ "Sätt. − Flüssigkeit innen (R3T)",
   /* service.metric.suc_low_sat */ "Sauggas − Niederdruck-Sätt. (Schätzung)",
   /* service.metric.disch_high_sat */ "Heißgas − Hochdruck-Sätt.",
-  /* check.hydronic.agree_labels */ "Nur Pumpe R1T−R4T|Nur Pumpe R2T−R1T|Abgleichstatus|Abgleichgrenzen",
-  /* check.hydronic.agree_reasons */ "Durchfluss unter 5,0 l/min|Verdichter läuft|Heizer aktiv oder unklar|3-Wege-Ventil gewechselt|Temperaturen nicht stationär",
-  /* check.hydronic.agree_limits */ "R2T nicht verfügbar|Warmwasserpfad enthalten",
-  /* check.hydronic.agree_meta */ "Fenster|Messwerte|Nur passiver Abgleich; keine Kalibrierung; Fremdwärme nicht ausgeschlossen.",
-  /* service.metric.range */ (a, b, c, d) => `min. ${a} · Mittel ${b} · max. ${c} ${d}`,
   /* service.metric.mean */ (v, u) => `Ø ${v} ${u}`,
   /* service.metric.minmax */ (a, b, u) => `min. ${a} · max. ${b} ${u}`,
   /* service.metric.samples */ n => `${n} ${n === 1 ? "berücksichtigter Messwert" : "berücksichtigte Messwerte"}`,
@@ -996,7 +981,6 @@ MODEL_DESCRIPTION_I18N.de = modelDescriptionValues([
   /* health_cycling */ ["Zählt Verdichterstarts und abgeschlossene Laufzeiten, zeigt den Startverlauf als Treppenlinie über dem Verdichterbetrieb und hebt Häufungen kurzer Heizläufe hervor. Bei Messlücken können Starts fehlen.", "Eine feste normale Startzahl gibt es nicht. Bei genügend Messdaten gelten Heizläufe hier als unauffällig, wenn die abgeschlossenen Läufe im Schnitt mindestens 10 Minuten dauern."],
   /* health_defrost */ ["Beim Abtauen entfernt die Anlage Reif von der Außeneinheit.","Die Projektprüfung meldet einen Anteil über 15 %, wenn der Verdichterstatus bei mindestens drei Starts lesbar war."],
   /* health_pressure */ ["24-Stunden-Wasserdruckverlauf im geschlossenen Hydraulikkreis (X10A, 5-Minuten-Minima).","Orientierung im Verlauf: >1,0 bar Normal, ≤1,0 bar Niedrig, ≤0,5 bar Kritisch (Diagnosebefund ab 60 s durchgehend). Zulässiger Füll- und Betriebsdruck richtet sich nach dem genauen Gerätehandbuch und der Anlagenhöhe; der Messwert allein belegt weder Leckage noch Defekt."],
-  /* health_flow */ ["Minimum nach 60 s durchgehendem Betrieb der internen Pumpe; separat: nach Stichproben gewichtete Wasserspreizung, Durchfluss und Pumpenansteuerung nach 600 s Heiz-Anlauf laut Projektregel.", "Kein allgemeiner Normalwert. Kein Nenndurchfluss oder Teillastnachweis. Werte am gemeinsamen wasserseitigen Wärmetauscher. Die Ansteuerung ist keine gemessene Drehzahl oder Förderhöhe. 600-s-Projektfilter (Lücken ≤15 s), kein Beharrungsnachweis. Kein Sollvergleich oder hydraulischer Ursachennachweis aus diesen Werten."],
   /* health_heater */ ["Beobachtete An-Zeit des Zusatzheizers (BUH) und Speicherheizstabs (BSH).","Es gibt keine feste normale Laufzeit; sie hängt vom Heiz- und Warmwasserbedarf ab. Laufzeit ist kein Energieverbrauch und belegt kein unnötiges Heizen."],
   /* health_retries */ ["Experimentelle interne Daikin-Schutzzähler (Werte 0–7), verglichen über aufeinanderfolgende Messungen – auch im Stillstand oder bei Verdichter-Wechseln. Daikin dokumentiert Schwellen und Rücksetzungen nicht; Lücken und Rücksetzungen werden übersprungen. Unveränderte Zähler schließen eine Begrenzung nicht aus, und ein Anstieg belegt weder Störung noch Ursache."],
   /* free_heap */ ["Arbeitsspeicher, den die Firmware gerade nicht verwendet. Kurze Schwankungen sind normal, weil WLAN, MQTT und Web-Anfragen vorübergehend Speicher belegen; der 24-Stunden-Verlauf ist aussagekräftiger als ein Einzelwert.","eine stabile Linie mit Einbrüchen, die sich erholen; dauerhafter Rückgang kann auf nicht freigegebenen Speicher hinweisen. Ein kompatibler Neustart bei erhaltener Spannung kann den RAM-Verlauf bewahren. Wenn der RAM nicht übernommen werden kann, kommen nur passende, datierte 5-Minuten-Intervalle aus dem Flash-Journal nach dem Zeitabgleich zurück. Das 5-Minuten-Raster kann kurze Unterbrechungen verbergen; längere können Lücken hinterlassen. Offene und jüngste ungespeicherte Intervalle können fehlen; ohne Journal gibt es keine Flash-Wiederherstellung."],

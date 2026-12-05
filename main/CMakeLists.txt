@@ -25,10 +25,10 @@ idf_component_register(
         "env3.cpp"
         "history.cpp"
         "checkup.cpp"
-        # Place hydronic_observation_store.cpp, stop_observation_store.cpp, state_dwell.cpp,
-        # http_status.cpp, http_deadline.cpp, and heater_context_store.cpp past Xtensa's
-        # 256 KiB l32r literal-pool island so their frames remain natively decoded by objdump
-        # while safe_mode/provisioning/http_config cross the 0x42040000 island boundary.
+        # Place stop_observation_store.cpp, state_dwell.cpp, http_status.cpp, http_deadline.cpp,
+        # and heater_context_store.cpp past Xtensa's 256 KiB l32r literal-pool island so their
+        # frames remain natively decoded by objdump while safe_mode/provisioning/http_config cross
+        # the 0x42040000 island boundary.
         "safe_mode.cpp"
         "provisioning.cpp"
         "captive_dns.cpp"
@@ -37,7 +37,6 @@ idf_component_register(
         "http_config.cpp"
         "http_common.cpp"
         "http_client_diag.cpp"
-        "hydronic_observation_store.cpp"
         "http_status.cpp"
         "stop_observation_store.cpp"
         "state_dwell.cpp"
@@ -211,7 +210,6 @@ set_source_files_properties(
     http_deadline.cpp
     http_ota.cpp
     http_server.cpp
-    hydronic_observation_store.cpp
     limit_deficit_store.cpp
     mqtt_retirement_store.cpp
     provisioning.cpp

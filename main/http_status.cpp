@@ -46,7 +46,6 @@
 #include "logic/redact.hpp"
 #include "logic/heartbeat.hpp" // append_stack_bytes — ONE never-sampled rendering rule
 #include "logic/heater_context_payload.hpp"
-#include "logic/hydronic_payload.hpp"
 #include "logic/limit_deficit_payload.hpp"
 #include "logic/reset_reason.hpp"
 #include "logic/timestamp.hpp"
@@ -448,106 +447,6 @@ append_status_outdoor_context(JsonOut& j, const logic::CheckupOutdoorReport& con
     append_status_signed_tenths(j, "outdoor_min_c", known, context.min_tenths);
     append_status_signed_tenths(j, "outdoor_mean_c", known, context.mean_tenths);
     append_status_opt_uint(j, ",\"outdoor_samples\":", known, context.samples);
-}
-
-template <typename JsonOut>
-static void append_heating_windows(JsonOut& j, const logic::HydronicMinimumWindows& windows,
-                                   bool redact) {
-    if (redact || windows.first_bucket < 0) {
-        j += "null";
-        return;
-    }
-    j += "{\"t0\":";
-    append_json_uint(j, static_cast<uint64_t>(windows.first_bucket) * 3600);
-    j += ",\"slot_s\":300,\"hour_masks\":[";
-    for (size_t i = 0; i < logic::HYDRONIC_WINDOW_HOURS; ++i) {
-        if (i) j += ',';
-        append_json_uint(j, windows.masks[i]);
-    }
-    j += windows.locations_missing ? "],\"locations_missing\":true}"
-                                   : "],\"locations_missing\":false}";
-}
-
-template <typename JsonOut>
-[[gnu::noinline]] static void append_heating_minimum(JsonOut& j, const CheckupHydronicReport& x10a,
-                                                     bool enabled, bool redact) {
-    j += ",\"heating_minimum\":";
-    if (!enabled) {
-        j += "null";
-        return;
-    }
-    const auto& obs           = x10a.observation;
-    const bool  x10a_observed = obs.confirmed && obs.dated && obs.totals.samples &&
-                               obs.totals.first_evidence_unix_us >= 0 &&
-                               obs.totals.flow.min_milli > 0;
-    const auto modbus =
-        x10a_observed ? logic::ModbusHeatingFlowReport{} : checkup_modbus_heating_report();
-    const bool x10a_collecting = x10a.reason != logic::HydronicReason::Unsupported &&
-                                 x10a.reason != logic::HydronicReason::NoSource &&
-                                 x10a.reason != logic::HydronicReason::Forgotten &&
-                                 x10a.reason != logic::HydronicReason::NoConsent;
-    const bool use_modbus = modbus.minimum_tenths || (!x10a_collecting && modbus.supported);
-    const bool observed   = x10a_observed || modbus.minimum_tenths;
-    j += "{\"source\":";
-    json_append_quoted(j, use_modbus ? "modbus" : "x10a");
-    j += ",\"reason\":";
-    json_append_quoted(
-        j, observed ? "observed"
-                    : ((x10a_collecting || modbus.supported) ? "collecting" : "unsupported"));
-    j += ",\"min_l_min\":";
-    auto          sink = detail::json_output(j);
-    const int64_t minimum_milli =
-        use_modbus ? modbus.minimum_tenths * 100LL : obs.totals.flow.min_milli;
-    hydronic_json_decimal(sink, minimum_milli, 1, observed);
-    j += ",\"minimum_windows\":";
-    append_heating_windows(j, use_modbus ? modbus.windows : obs.minimum_windows,
-                           redact || !observed);
-    j += '}';
-}
-
-template <typename JsonOut>
-static __attribute__((noinline)) void
-append_hydronic_status(JsonOut& j, DiagnosticsSource diag_effective, bool enabled, bool redact) {
-    CheckupHydronicReport report{};
-    if (enabled || diag_effective != DiagnosticsSource::Modbus) report = checkup_hydronic_report();
-    append_heating_minimum(j, report, enabled, redact);
-    if (diag_effective == DiagnosticsSource::Modbus) {
-        report                             = {};
-        report.observation.partial         = false;
-        report.observation.restore_pending = false;
-        // reason_code: 0 per docs/API.md
-        report.reason = logic::HydronicReason::None;
-    }
-    j += ",\"hydronic\":";
-    append_hydronic_json(j, report);
-    const auto& observation = report.observation;
-    const auto& windows     = observation.minimum_windows;
-    j += ",\"minimum_windows\":";
-    append_heating_windows(j, windows,
-                           redact || !observation.confirmed || !observation.dated ||
-                               !observation.totals.samples);
-    const auto& secondary = report.secondary;
-    j += ",\"secondary_supply\":";
-    if (!report.current || !secondary.samples || !secondary.source.conv) {
-        j += "null";
-    } else {
-        auto sink = detail::json_output(j);
-        j += "{\"delta_k\":";
-        hydronic_json_decimal(sink, secondary.sum_milli, secondary.samples, true);
-        j += ",\"duration_s\":";
-        hydronic_json_seconds(sink, secondary.duration_us, true);
-        append_status_k_u32(j, "samples", secondary.samples);
-        append_status_ufield(j, ",\"source\":{\"reg\":", secondary.source.reg);
-        append_status_k_u32(j, "offset", secondary.source.off);
-        append_status_k_u32(j, "conv", secondary.source.conv);
-        j += "},\"zone_context\":\"unknown\"}";
-    }
-    j += ",\"water_agreement\":";
-    if (diag_effective == DiagnosticsSource::Modbus || !report.observation.confirmed) {
-        j += "null";
-        return;
-    }
-    append_hydronic_agreement_json(j, report);
 }
 
 template <typename JsonOut>
@@ -1554,7 +1453,6 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
             }
             append_json_uint(j, static_cast<unsigned>(v));
         };
-        auto tenths = [&j](const char* name, int v) { append_status_tenths_field(j, name, v); };
         auto whole_minutes = [](int seconds) {
             if (seconds < 0 || (seconds > 0 && seconds < 60)) return -1;
             return seconds / 60;
@@ -1640,10 +1538,6 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
                 append_status_k_bool(j, "confirmed_low", ck.b > 0);
                 append_status_k_bool(j, "confirmed_critical", ck.c > 0);
                 break;
-            case logic::CheckupCheck::Flow:
-                tenths("min_l_min", ck.a);
-                append_hydronic_status(j, diag_effective, c.diagnostics_enabled, redact);
-                break;
             case logic::CheckupCheck::Heater:
                 num("buh_min", whole_minutes(ck.a));
                 num("bsh_min", whole_minutes(ck.b));
@@ -1681,7 +1575,7 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
         j += "]},";
     }
 
-    // Refrigerant-service observation sits OUTSIDE health{}, independent of the eight checks.
+    // Refrigerant-service observation sits OUTSIDE health{}, independent of the six checks.
     append_status_refrigerant_service(j, c);
     if (c.diagnostics_enabled &&
         ((diag_effective == DiagnosticsSource::X10a && c.fp_valid) ||

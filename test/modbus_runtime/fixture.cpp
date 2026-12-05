@@ -66,10 +66,7 @@ bool         config_throws = false, net_up = true, ota_active = false;
 int      config_reads = 0, config_saves = 0, history_calls = 0, history_gaps = 0, stack_samples = 0;
 int      checkup_calls = 0, checkup_live_calls = 0, checkup_confirm_calls = 0, checkup_resets = 0;
 uint32_t history_generation = 1, checkup_consent_epoch_val = 1;
-unsigned     checkup_heating_breaks         = 0;
 uint32_t     checkup_last_target_generation = 0, checkup_last_consent_epoch = 0;
-uint32_t     checkup_last_link_generation           = 0;
-int64_t      checkup_last_sweep_started_us          = -1;
 daik::ModbusProfile            checkup_last_profile = daik::ModbusProfile::Auto;
 daik::ModbusProfileBasis       checkup_last_basis   = daik::ModbusProfileBasis::Probing;
 std::function<void()>          history_hook;
@@ -118,19 +115,11 @@ void     checkup_modbus_confirm_source(ModbusProfile profile, uint32_t) {
 }
 void checkup_record_modbus(const CachedValue*, size_t, ModbusProfile profile,
                            uint32_t source_generation, uint32_t consent_epoch,
-                           bool source_confirmed, ModbusProfileBasis basis,
-                           int64_t sweep_started_us, uint32_t link_generation) {
+                           bool source_confirmed, ModbusProfileBasis basis) {
     ++adapter::checkup_calls;
     if (source_confirmed) ++adapter::checkup_live_calls;
     adapter::checkup_last_profile           = profile;
     adapter::checkup_last_basis             = basis;
-    adapter::checkup_last_target_generation = source_generation;
-    adapter::checkup_last_consent_epoch     = consent_epoch;
-    adapter::checkup_last_sweep_started_us  = sweep_started_us;
-    adapter::checkup_last_link_generation   = link_generation;
-}
-void checkup_modbus_heating_break(uint32_t source_generation, uint32_t consent_epoch) {
-    ++adapter::checkup_heating_breaks;
     adapter::checkup_last_target_generation = source_generation;
     adapter::checkup_last_consent_epoch     = consent_epoch;
 }
@@ -236,11 +225,8 @@ void reset() {
     adapter::checkup_confirm_calls          = 0;
     adapter::checkup_resets                 = 0;
     adapter::checkup_consent_epoch_val      = 1;
-    adapter::checkup_heating_breaks         = 0;
     adapter::checkup_last_target_generation = 0;
     adapter::checkup_last_consent_epoch     = 0;
-    adapter::checkup_last_link_generation   = 0;
-    adapter::checkup_last_sweep_started_us  = -1;
     adapter::checkup_last_profile           = ModbusProfile::Auto;
     adapter::checkup_last_basis             = ModbusProfileBasis::Probing;
     adapter::history_hook                   = {};
@@ -1256,63 +1242,6 @@ void poll_batch_fallback() {
     REQUIRE(mb_values_live());
     REQUIRE(peer.requests > first);
 }
-void heating_flow_poll_evidence() {
-    reset();
-    adapter::cfg.diagnostics_enabled     = true;
-    constexpr uint32_t target_generation = 11, consent_epoch = 4;
-    s_target_generation                = target_generation;
-    adapter::checkup_consent_epoch_val = consent_epoch;
-    Peer           peer(false, ModbusProfile::HomeHub,
-                        {{MbFunc::ReadInput, 35, 0}, {MbFunc::ReadInput, 36, 0}, {MbFunc::ReadInput, 37, 0}});
-    const uint32_t link_generation = s_link_generation;
-    REQUIRE(link_generation && link_generation != target_generation);
-    const int64_t started_us  = sdk::clock_us;
-    sdk::transport_time_model = true;
-    sdk::receive_delay_us     = 1000;
-    mb_poll_once();
-    sdk::transport_time_model = false;
-    REQUIRE(sdk::clock_us > started_us);
-    REQUIRE(adapter::checkup_live_calls == 1);
-    REQUIRE(adapter::checkup_last_sweep_started_us == started_us);
-    REQUIRE(adapter::checkup_last_link_generation == link_generation);
-    REQUIRE(adapter::checkup_last_target_generation == target_generation);
-    REQUIRE(adapter::checkup_last_consent_epoch == consent_epoch);
-
-    sdk::clock_us.fetch_add(1000000);
-    mb_poll_once();
-    REQUIRE(adapter::checkup_heating_breaks == 0 && adapter::checkup_live_calls == 1);
-
-    // A failed batch is retried one register at a time. A missing heating witness must break
-    // continuity even while the other witnesses, space/Heating gates and socket remain live.
-    peer.batch_exception = true;
-    for (uint16_t offset : {30, 31, 35, 36}) {
-        s_cycle_tick                = 1;
-        peer.input_exception_offset = offset;
-        const unsigned previous     = adapter::checkup_heating_breaks;
-        sdk::clock_us.fetch_add(1000000);
-        mb_poll_once();
-        const auto st = mb_status();
-        REQUIRE(st.connected && st.plant_gate_active && st.space_route_active &&
-                st.heating_mode_active);
-        REQUIRE(st.last_error_register == offset);
-        REQUIRE(adapter::checkup_heating_breaks == previous + 1 &&
-                adapter::checkup_live_calls == 1);
-        REQUIRE(adapter::checkup_last_target_generation == target_generation);
-        REQUIRE(adapter::checkup_last_consent_epoch == consent_epoch);
-    }
-    peer.batch_exception        = false;
-    peer.input_exception_offset = 0;
-    for (uint16_t offset : {30, 31}) {
-        s_cycle_tick = 1;
-        peer.set_word(MbFunc::ReadInput, offset, 0);
-        const unsigned previous = adapter::checkup_heating_breaks;
-        sdk::clock_us.fetch_add(1000000);
-        mb_poll_once();
-        REQUIRE(adapter::checkup_heating_breaks == previous + 1 &&
-                adapter::checkup_live_calls == 1);
-        peer.set_word(MbFunc::ReadInput, offset, 1);
-    }
-}
 void completed_poll_error_reporting() {
     reset();
     adapter::cfg.diagnostics_enabled = true;
@@ -1328,7 +1257,7 @@ void completed_poll_error_reporting() {
     mb_poll_once();
     const auto state = mb_status();
     REQUIRE(state.connected && mb_values_live() && s_cycle_tick == 2);
-    REQUIRE(adapter::checkup_heating_breaks == 1 && adapter::checkup_live_calls == 1);
+    REQUIRE(adapter::checkup_live_calls == 1);
     if (state.last_error_code == "previous_error") {
         REQUIRE(state.last_error == "previous register error" && state.last_error_register == 36);
     } else {
@@ -1900,7 +1829,6 @@ int main(int argc, char** argv) {
                     {"definition_snapshot_cutover", test::definition_snapshot_cutover},
                     {"poll_full_fast_break", test::poll_full_fast_break},
                     {"poll_batch_fallback", test::poll_batch_fallback},
-                    {"heating_flow_poll_evidence", test::heating_flow_poll_evidence},
                     {"completed_poll_error_reporting", test::completed_poll_error_reporting},
                     {"space_route_values", test::space_route_values},
                     {"space_route_missing", test::space_route_missing},

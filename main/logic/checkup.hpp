@@ -57,12 +57,6 @@
 //     (page, offset, converter) identities: conv 311 also names unrelated quantities elsewhere.
 //
 // ── WHAT IS NOT BUILT, AND WHY ──────────────────────────────────────────────────────────────────
-//   * AN ABSOLUTE MINIMUM-FLOW THRESHOLD. The manufacturer's minimum is per model (the catalog
-//   spans
-//     3 kW to 18 kW), and one number laid across 44 profiles would never fire on the large units
-//     and always fire on the small ones. The unit raises 7H itself when flow is genuinely
-//     insufficient, and that reaches the fault check below. The minimum is REPORTED; no verdict is
-//     attached to it.
 //   * A DAILY START-COUNT THRESHOLD. Start count and mean run length do not establish building
 //     load or a universal healthy operating pattern. The class-qualified assessment is a bounded
 //     project heuristic; see CHECKUP_CYCLING_SHORT_RUN_S and the Cycling branch below.
@@ -226,7 +220,7 @@ struct CheckupBucket {
     // The two named 4-bit fields use spare bits in the first and second words.
     // covered=any signal; rps/run=readable compressor/known running; class=paired RPS+valve+mode.
     // dfr_pair/dfr_run/defrost require paired compressor+defrost witnesses; buh/bsh are heater
-    // witnesses and active time; bar is valid pressure, flow is valid flow after pump run-up;
+    // witnesses and active time; bar is valid pressure;
     // retry requires every expected counter and comparable readable compressor endpoints.
     uint64_t covered_s : 12;
     uint64_t rps_observed_s : 12;
@@ -243,14 +237,14 @@ struct CheckupBucket {
     uint64_t bsh_observed_s : 12;
     uint64_t bsh_s : 12;
     uint64_t bar_observed_s : 12;
-    uint64_t flow_observed_s : 12;
+    uint64_t pad_word3 : 12;
     uint64_t retry_observed_s : 12;
     uint64_t bar_crit : 1; // <=0.5 bar confirmed for CHECKUP_PRESSURE_CONFIRM_S in this bucket
     uint64_t retry_mask_low : 3;
     constexpr CheckupBucket()
         : covered_s(0), rps_observed_s(0), run_s(0), class_observed_s(0), dfr_observed_s(0),
           space_hour_low(0), dfr_pair_observed_s(0), dfr_run_s(0), defrost_s(0), buh_observed_s(0),
-          buh_s(0), flags(0), bsh_observed_s(0), bsh_s(0), bar_observed_s(0), flow_observed_s(0),
+          buh_s(0), flags(0), bsh_observed_s(0), bsh_s(0), bar_observed_s(0), pad_word3(0),
           retry_observed_s(0), bar_crit(0), retry_mask_low(0), dhw_hour_s(0), retry_mask_high(0),
           retry_mask_pad(0) {}
     // WHICH LOAD a compressor RUN served. RPS lives on 0x30; the 3-way valve and I/U mode live on
@@ -269,11 +263,11 @@ struct CheckupBucket {
     // known-OFF DHW valve-return tail described by the cycling state machine below.
     uint32_t space_run_s =
         0; // complete runs are attributed to their start hour, not capped at 18 h
-    uint32_t dhw_run_s           = 0;
-    int16_t  min_bar    = CHECKUP_ABSENT;   // tenths of bar, raw lowest valid sample seen
-    int16_t  min_flow   = CHECKUP_ABSENT;   // tenths of l/min, lowest seen after pump run-up
-    uint32_t min_bar_unix_s   = 0;   // exact observed time when clock is valid; 0 remains unknown
-    uint8_t  starts     = 0;   // compressor 0 -> >0 transitions (saturating)
+    uint32_t dhw_run_s      = 0;
+    int16_t  min_bar        = CHECKUP_ABSENT; // tenths of bar, raw lowest valid sample seen
+    uint16_t pad_reserved   = 0;              // keeps explicit alignment before min_bar_unix_s
+    uint32_t min_bar_unix_s = 0; // exact observed time when clock is valid; 0 remains unknown
+    uint8_t  starts         = 0; // compressor 0 -> >0 transitions (saturating)
     // COMPLETED runs, per class — the denominators of the two heating/DHW means above, so each
     // ratio is formed over one population. Only the bounded interpolation/tail rules can preserve a
     // pure class; cooling is counted only to make its exclusion explicit. Everything
@@ -644,22 +638,19 @@ constexpr CheckupRunClass checkup_run_class(const CheckupSample& s) {
 struct CheckupState {
     int64_t  last_us       = -1;      // when the previous sample was taken (monotonic)
     bool     prev_rps_known = false, prev_rps_running = false;
-    bool     prev_dfr_known = false, prev_dfr_on      = false;
-    bool     prev_pump_known = false, prev_pump_on    = false;
-    bool     prev_buh_known = false, prev_buh_on = false;
-    bool     prev_bsh_known = false, prev_bsh_on = false;
+    bool            prev_dfr_known = false, prev_dfr_on = false;
+    bool            prev_buh_known = false, prev_buh_on = false;
+    bool            prev_bsh_known = false, prev_bsh_on = false;
     bool            prev_bar_valid = false, prev_bar_low = false, prev_bar_crit = false;
-    bool     prev_flow_valid       = false;
-    bool     prev_class_known      = false;
-    CheckupRunClass prev_hour_class       = CheckupRunClass::Unknown;
-    bool     prev_any_known        = false;
+    bool            prev_class_known = false;
+    CheckupRunClass prev_hour_class  = CheckupRunClass::Unknown;
+    bool            prev_any_known   = false;
     // The last KNOWN compressor state of this continuous segment (a real gap clears it), and the
     // unreadable-RPS seconds in the open run since its last known-running sample (each such sample,
     // the start included, clears them). This is integration accounting only; bridge admission uses
     // monotonic witness timestamps, independent of the hour-boundary dt discard.
     bool     last_rps_known = false, last_rps_running = false;
     uint8_t  run_blind_s           = 0;
-    uint16_t pump_run_s            = 0;       // continuous known-on time, reset by off/unknown/gap
     uint16_t bar_low_run_s         = 0;       // consecutive valid samples <= 1.0 bar
     uint16_t bar_crit_run_s        = 0;       // consecutive valid samples <= 0.5 bar
     int16_t  bar_low_cand_min      = CHECKUP_ABSENT; // lowest 0.6..1.0 bar sample in open low run
@@ -782,10 +773,6 @@ inline bool checkup_pause_state(CheckupState& st, CheckupBucket& b, CheckupRing*
     return reseal;
 }
 
-// Do not sample a pump's first minute as the day's hydraulic minimum. Ramp-up, valve motion and air
-// purge are real transient states but not the steady circuit flow a reader compares with the model's
-// installation manual.
-constexpr uint32_t CHECKUP_FLOW_RUNUP_S = 60;
 // Daikin Altherma 3 R W installer reference guide 4P496758-1B, §12.3.4, states that pump-inlet
 // pressure must be >1 bar. Two-tier project diagnostic boundaries (<=1.0 bar Low / Info, <=0.5 bar
 // Critical / Warn), both gated on CHECKUP_PRESSURE_CONFIRM_S continuously observed seconds so a
@@ -829,16 +816,14 @@ inline bool checkup_step(CheckupState& st, CheckupBucket& b, const CheckupSample
     // The shared signed converter can still decode a corrupt frame that way; treat it as missing
     // evidence rather than turning a negative pressure into a warning whose JSON value becomes null.
     const bool bar_valid = s.bar_ok && s.bar_tenths >= 0;
-    const bool flow_valid = s.flow_ok && s.flow_tenths >= 0;
     const bool class_state_known =
         s.valve_known && (s.valve_dhw || s.operating_mode != CheckupOperatingMode::Unknown);
     const auto current_class = checkup_run_class(s);
     const auto hour_class =
         s.defrost_known && s.defrost_on ? CheckupRunClass::Unknown : current_class;
     const bool any_known = s.rps_known || s.defrost_known || s.buh_known || s.bsh_known ||
-                           s.pump_known || bar_valid || flow_valid ||
-                           s.fault != FaultClass::Unknown || s.retry_known_mask;
-    bool flow_eligible = false;
+                           s.pump_known || bar_valid || s.fault != FaultClass::Unknown ||
+                           s.retry_known_mask;
     if (continuous) {
         // Time interpolation needs readable endpoints. A recovering ON sample does not establish
         // the preceding blind interval or when the device changed state inside it.
@@ -888,24 +873,6 @@ inline bool checkup_step(CheckupState& st, CheckupBucket& b, const CheckupSample
         }
         if (bar_valid && st.prev_bar_valid)
             b.bar_observed_s = checkup_add_hour_s(b.bar_observed_s, dt);
-
-        uint32_t flow_dt = 0;
-        if (s.pump_known && s.pump_on) {
-            const uint32_t before = st.pump_run_s;
-            if (st.prev_pump_known && st.prev_pump_on)
-                st.pump_run_s = checkup_add_u16(st.pump_run_s, dt);
-            else
-                st.pump_run_s = 0; // first known-on sample is the run-up baseline, not elapsed on-time
-            if (st.pump_run_s > CHECKUP_FLOW_RUNUP_S)
-                flow_dt = before >= CHECKUP_FLOW_RUNUP_S
-                        ? dt
-                        : st.pump_run_s - CHECKUP_FLOW_RUNUP_S;
-            flow_eligible = st.pump_run_s >= CHECKUP_FLOW_RUNUP_S && flow_valid;
-            if (flow_eligible && st.prev_flow_valid && flow_dt)
-                b.flow_observed_s = checkup_add_hour_s(b.flow_observed_s, flow_dt);
-        } else {
-            st.pump_run_s = 0;
-        }
 
         // Retry evidence exists only when every expected counter has comparable endpoints and the
         // compressor witness is readable at both. A strict increase is an event regardless of
@@ -1087,7 +1054,6 @@ inline bool checkup_step(CheckupState& st, CheckupBucket& b, const CheckupSample
         // Absolute non-zero values remain baselines, never events; only the comparable delta above
         // says that an increase occurred inside this observation window.
     } else {
-        st.pump_run_s     = 0;
         st.last_rps_known = false; // no edge is read across a real gap
         // A long gap forfeits classification, but does not prove a completion. Keep the candidate
         // until a known OFF rather than counting the same physical run on both sides of the gap.
@@ -1184,11 +1150,6 @@ inline bool checkup_step(CheckupState& st, CheckupBucket& b, const CheckupSample
         }
     }
 
-    // Flow is only a comparable circuit measurement after a continuously-running pump has completed
-    // its run-up; a stopped/newly-started pump reading ~0 l/min is neither a restriction nor news.
-    if (flow_eligible && (b.min_flow == CHECKUP_ABSENT || s.flow_tenths < b.min_flow))
-        b.min_flow = static_cast<int16_t>(s.flow_tenths);
-
     if (fault_error_active(s.fault))   b.flags |= CHECKUP_F_FAULT;
     if (fault_warning_active(s.fault)) b.flags |= CHECKUP_F_WARNING;
 
@@ -1220,8 +1181,6 @@ inline bool checkup_step(CheckupState& st, CheckupBucket& b, const CheckupSample
     }
     st.prev_dfr_known   = s.defrost_known;
     st.prev_dfr_on      = s.defrost_on;
-    st.prev_pump_known  = s.pump_known;
-    st.prev_pump_on     = s.pump_on;
     st.prev_buh_known        = s.buh_known;
     st.prev_buh_on           = s.buh_on;
     st.prev_bsh_known        = s.bsh_known;
@@ -1229,7 +1188,6 @@ inline bool checkup_step(CheckupState& st, CheckupBucket& b, const CheckupSample
     st.prev_bar_valid        = bar_valid;
     st.prev_bar_low          = bar_valid && s.bar_tenths <= CHECKUP_BAR_WARN_TENTHS;
     st.prev_bar_crit         = bar_valid && s.bar_tenths <= CHECKUP_BAR_CRIT_TENTHS;
-    st.prev_flow_valid       = flow_valid;
     st.prev_class_known      = class_state_known;
     st.prev_hour_class       = hour_class;
     st.prev_any_known        = any_known;
@@ -1267,13 +1225,11 @@ struct CheckupWindow {
     uint32_t bsh_observed_s  = 0;
     uint32_t bsh_s           = 0;
     uint32_t bar_observed_s  = 0;
-    uint32_t flow_observed_s = 0;
     uint32_t retry_observed_s = 0;
     uint32_t starts    = 0;
     uint32_t defrosts  = 0;
     uint32_t paired_defrosts = 0;
     int      min_bar   = CHECKUP_ABSENT;
-    int      min_flow  = CHECKUP_ABSENT;
     uint32_t min_bar_unix_s            = 0;
     uint8_t  flags                     = 0;
     uint8_t  retry_mask                = 0;
@@ -1326,7 +1282,6 @@ inline CheckupWindow checkup_aggregate(const CheckupRing& r) {
         w.bsh_observed_s  += b.bsh_observed_s;
         w.bsh_s           += b.bsh_s;
         w.bar_observed_s  += b.bar_observed_s;
-        w.flow_observed_s += b.flow_observed_s;
         w.retry_observed_s += b.retry_observed_s;
         w.starts    += b.starts;
         w.defrosts  += b.defrosts;
@@ -1355,8 +1310,6 @@ inline CheckupWindow checkup_aggregate(const CheckupRing& r) {
             w.min_bar = b.min_bar;
             w.min_bar_unix_s = b.min_bar_unix_s;
         }
-        if (b.min_flow != CHECKUP_ABSENT && (w.min_flow == CHECKUP_ABSENT || b.min_flow < w.min_flow))
-            w.min_flow = b.min_flow;
     };
     const size_t oldest = (r.count < CHECKUP_COMPLETED_BUCKETS) ? 0 : r.head;
     for (size_t i = 0; i < r.count; i++)
@@ -1451,20 +1404,19 @@ checkup_modbus_coverage(ModbusProfile      profile,
 enum class CheckupVerdict : uint8_t { Unavailable = 0, Ok = 1, Collecting = 2, Info = 3, Warn = 4 };
 
 // DECLARATION ORDER IS READING ORDER. /status emits the checks in this order and the card renders
-// them in the order it receives them, so there is exactly one definition of "what does a person read
-// first" — a second ordering table in the browser would be free to disagree with this one, and the
-// row a reader most needs (an active fault) is the one that must not end up sixth.
-enum class CheckupCheck : uint8_t { Fault = 0, Cycling, Defrost, Pressure, Flow, Heater, Retries };
-constexpr size_t CHECKUP_CHECK_COUNT = 7;
+// them in the order it receives them, so there is exactly one definition of "what does a person
+// read first" — a second ordering table in the browser would be free to disagree with this one, and
+// the row a reader most needs (an active fault) is the one that must not end up sixth.
+enum class CheckupCheck : uint8_t { Fault = 0, Cycling, Defrost, Pressure, Heater, Retries };
+constexpr size_t CHECKUP_CHECK_COUNT = 6;
 
-// Stable wire ids — what /status.health prints and what the browser keys its copy on. Not the label:
-// labels are translated in the UI, ids are not.
+// Stable wire ids — what /status.health prints and what the browser keys its copy on. Not the
+// label: labels are translated in the UI, ids are not.
 inline const char* checkup_check_id(CheckupCheck c) {
     switch (c) {
         case CheckupCheck::Cycling:  return "cycling";
         case CheckupCheck::Defrost:  return "defrost";
         case CheckupCheck::Pressure: return "pressure";
-        case CheckupCheck::Flow:     return "flow";
         case CheckupCheck::Heater:   return "heater";
         case CheckupCheck::Fault:    return "fault";
         case CheckupCheck::Retries:  return "retries";
@@ -1484,8 +1436,6 @@ inline const char* checkup_evidence_name(CheckupCheck c) {
         return "heuristic";
     case CheckupCheck::Defrost:
         return "heuristic";
-    case CheckupCheck::Flow:
-        return "observation";
     case CheckupCheck::Heater:
         return "observation";
     case CheckupCheck::Retries:
@@ -1506,14 +1456,13 @@ inline const char* checkup_verdict_name(CheckupVerdict v) {
 }
 
 // ── Thresholds, each with the reason it is that number ──────────────────────────────────────────
-// A "no finding" verdict needs a complete rolling-window lifecycle plus valid input for at least 90%
-// of it. Exact 24 h coverage is impossible at the instant an hourly bucket expires (the pending hour
-// has just opened), and demanding it would leave a continuously observed device collecting forever.
-// Findings may surface earlier where stated below. Absence-of-pattern conclusions wait for this
-// gate; direct current state and observation-only flow have explicit shorter eligibility targets.
+// A "no finding" verdict needs a complete rolling-window lifecycle plus valid input for at least
+// 90% of it. Exact 24 h coverage is impossible at the instant an hourly bucket expires (the pending
+// hour has just opened), and demanding it would leave a continuously observed device collecting
+// forever. Findings may surface earlier where stated below. Absence-of-pattern conclusions wait for
+// this gate; direct current state has an explicit shorter eligibility target.
 constexpr uint32_t CHECKUP_REQUIRED_S     = CHECKUP_WINDOW_S * 9u / 10u; // 90% per signal
 constexpr uint32_t CHECKUP_MIN_S_PRESSURE = CHECKUP_PRESSURE_CONFIRM_S;
-constexpr uint32_t CHECKUP_MIN_S_FLOW     = 60;         // steady flow after run-up, observation only
 
 // CYCLING. Only completed, continuously classified heating runs can support an assessment.
 // DHW/cooling runs and unfinished runs do not enter the heating mean. Both run-count and
@@ -1955,14 +1904,6 @@ checkup_evaluate(const CheckupWindow& w, const CheckupCoverage& cov, FaultClass 
                     : CheckupVerdict::Collecting,
                 w.bar_observed_s, CHECKUP_REQUIRED_S, w.min_bar, 0, 0);
         }
-    }
-
-    if (!cov.flow || !cov.pump) {
-        set(CheckupCheck::Flow, CheckupVerdict::Unavailable, 0, CHECKUP_MIN_S_FLOW);
-    } else {
-        set(CheckupCheck::Flow,
-            w.min_flow == CHECKUP_ABSENT ? CheckupVerdict::Collecting : CheckupVerdict::Ok,
-            w.flow_observed_s, 0, w.min_flow == CHECKUP_ABSENT ? -1 : w.min_flow);
     }
 
     // Runtime is useful immediately; absence of a supported heater reading stays null.

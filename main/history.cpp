@@ -4,14 +4,12 @@
 #include "history.hpp"
 #include "checkup.hpp"                // fourth journal source: exact hourly diagnostic buckets
 #include "stop_observation_store.hpp" // independent logical hourly source, same physical envelope
-#include "hydronic_observation_store.hpp"
 #include "heater_context_store.hpp" // separate committed BUH/BSH cohorts, same physical slots
 #include "limit_deficit_store.hpp"  // independent 24h limiter & settled deficit store, same slots
 #include "logic/cycling_persist.hpp"
 #include "logic/cycling_run_persist.hpp"
 #include "logic/defrost_start_persist.hpp"
 #include "logic/fault_persist.hpp"
-#include "logic/modbus_heating_persist.hpp"
 #include "config.hpp"
 #include "diag_log.hpp"
 #include "def/homehub.hpp"
@@ -859,14 +857,6 @@ static_assert(std::is_trivially_copyable<FlashJournalRecord>::value,
               "sector scratch records must not retain resources or references");
 static_assert(logic::CHECKUP_JOURNAL_PAYLOAD_BYTES <= sizeof(FlashJournalRecord::payload),
               "one diagnostic hour must fit the shared journal slot");
-static_assert(logic::HYDRONIC_PAYLOAD_BYTES <= sizeof(FlashJournalRecord::payload),
-              "one hydronic hour must fit the unchanged shared journal slot");
-static_assert(sizeof(logic::ModbusHeatingFlowPage) <= sizeof(FlashJournalRecord::payload) &&
-                  sizeof(logic::ModbusHeatingFlowPage) % sizeof(logic::HistorySample) == 0 &&
-                  alignof(FlashJournalRecord) % alignof(logic::ModbusHeatingFlowPage) == 0 &&
-                  offsetof(FlashJournalRecord, payload) % alignof(logic::ModbusHeatingFlowPage) ==
-                      0,
-              "record scratch and payload must align modbus heating pages");
 static_assert(sizeof(logic::DefrostStartPage) <= sizeof(FlashJournalRecord::payload) &&
                   sizeof(logic::DefrostStartPage) % sizeof(logic::HistorySample) == 0 &&
                   alignof(FlashJournalRecord) % alignof(logic::DefrostStartPage) == 0 &&
@@ -894,19 +884,12 @@ constexpr size_t kCheckupModbusSource       = kJournalSources + 2;
 constexpr size_t kCyclingModbusTraceSource  = kJournalSources + 3;
 constexpr size_t kFaultTraceSource          = kJournalSources + 4;
 constexpr size_t kFaultModbusTraceSource    = kJournalSources + 5;
-constexpr size_t kHydronicObservationSource = kJournalSources + 6;
-constexpr size_t kCyclingRunSource          = kJournalSources + 7;
-constexpr size_t kHeaterContextSource       = kJournalSources + 8;
-constexpr size_t kModbusHeatingSource       = kJournalSources + 9;
-constexpr size_t kDefrostStartSource        = kJournalSources + 10;
-constexpr size_t kLimitDeficitSource        = kJournalSources + 11;
-constexpr size_t kJournalServiceSources     = kJournalSources + 12;
+constexpr size_t kCyclingRunSource          = kJournalSources + 6;
+constexpr size_t kHeaterContextSource       = kJournalSources + 7;
+constexpr size_t kDefrostStartSource        = kJournalSources + 8;
+constexpr size_t kLimitDeficitSource        = kJournalSources + 9;
+constexpr size_t kJournalServiceSources     = kJournalSources + 10;
 constexpr size_t kRestoreRingsPerTick       = 4;
-
-// Flash-owner only. Readers, indexers, builders and readback use it in disjoint transactions;
-// stores copy its fields before returning and never retain a reference. Keep it off shutdown
-// stacks.
-logic::HydronicHourlyPayload s_hydronic_flash_payload;
 
 // Flash-lock owned. Restore and append staging are mutually exclusive per source stream.
 template <size_t N> struct FlashPageIndex {
@@ -930,7 +913,6 @@ enum class FlashTraceScratchOwner : uint8_t {
     CyclingModbus,
     FaultX10a,
     FaultModbus,
-    ModbusHeating,
     DefrostStart,
 };
 constexpr FlashTraceScratchOwner cycling_trace_owner_for(bool is_modbus) {
@@ -941,17 +923,15 @@ constexpr FlashTraceScratchOwner fault_trace_owner_for(bool is_modbus) {
 }
 
 // Shared staging/decode scratch under s_flash_mtx. Only one diagnostic trace or single-page
-// flow stream may hold an in-flight offer/decode at a time, saving static internal DIRAM.
+// stream may hold an in-flight offer/decode at a time, saving static internal DIRAM.
 union FlashTraceScratch {
     logic::CheckupCyclingTrace   cycling;
     logic::CheckupFaultTrace     fault;
-    logic::ModbusHeatingFlowPage modbus_heating;
     logic::DefrostStartPage      defrost_start;
     FlashTraceScratch() : cycling{} {}
 };
 static_assert(std::is_trivially_destructible<logic::CheckupCyclingTrace>::value &&
                   std::is_trivially_destructible<logic::CheckupFaultTrace>::value &&
-                  std::is_trivially_destructible<logic::ModbusHeatingFlowPage>::value &&
                   std::is_trivially_destructible<logic::DefrostStartPage>::value,
               "FlashTraceScratch union members must be trivially destructible");
 static_assert(sizeof(FlashTraceScratch) == sizeof(logic::CheckupCyclingTrace),
@@ -1035,28 +1015,6 @@ struct FaultFlashStream {
 FaultFlashStream s_flash_fault{};
 FaultFlashStream s_flash_fault_modbus{};
 
-constexpr size_t kModbusHeatingPages = 8;
-struct ModbusHeatingFlashStream {
-    FlashPageIndex<kModbusHeatingPages> pages{};
-    uint64_t                            fence            = 0;
-    int64_t                             last_offer_us    = 0;
-    int64_t                             restore_retry_us = 0;
-    uint32_t                            reset_token      = 0;
-    size_t                              restore_index    = 0;
-    bool                                has_offer        = false;
-    bool                                restore_done     = false;
-    bool                                pending          = false;
-    bool                                shutdown_offered = false;
-
-    void reset_for_scan() { *this = {}; }
-
-    void reset_after_forget() {
-        *this        = {};
-        restore_done = true;
-    }
-};
-ModbusHeatingFlashStream s_flash_modbus_heating{};
-
 constexpr size_t kDefrostStartPages = 4;
 struct DefrostStartFlashStream {
     FlashPageIndex<kDefrostStartPages> pages{};
@@ -1081,7 +1039,6 @@ inline bool flash_trace_scratch_pending_other(FlashTraceScratchOwner want) noexc
            (want != FlashTraceScratchOwner::CyclingModbus && s_flash_cycling_modbus.pending) ||
            (want != FlashTraceScratchOwner::FaultX10a && s_flash_fault.pending) ||
            (want != FlashTraceScratchOwner::FaultModbus && s_flash_fault_modbus.pending) ||
-           (want != FlashTraceScratchOwner::ModbusHeating && s_flash_modbus_heating.pending) ||
            (want != FlashTraceScratchOwner::DefrostStart && s_flash_defrost_start.pending);
 }
 
@@ -1097,11 +1054,6 @@ inline logic::CheckupCyclingTrace& flash_scratch_begin_cycling() noexcept {
 inline logic::CheckupFaultTrace& flash_scratch_begin_fault() noexcept {
     s_flash_trace_owner = FlashTraceScratchOwner::None;
     return *::new (&s_flash_trace_scratch.fault) logic::CheckupFaultTrace{};
-}
-
-inline logic::ModbusHeatingFlowPage& flash_scratch_begin_modbus_heating() noexcept {
-    s_flash_trace_owner = FlashTraceScratchOwner::None;
-    return *::new (&s_flash_trace_scratch.modbus_heating) logic::ModbusHeatingFlowPage{};
 }
 
 inline logic::DefrostStartPage& flash_scratch_begin_defrost_start() noexcept {
@@ -1212,9 +1164,6 @@ static_assert(alignof(FlashTrendRestoreScratch) <= alignof(FlashJournalRecord),
               "trend/splice scratch alignment must not exceed s_flash_sector");
 static_assert(std::is_trivially_copyable_v<FlashTrendRestoreScratch>,
               "trend/splice scratch must be trivially copyable for sector reuse");
-static_assert(sizeof(FlashJournalRecord) + sizeof(logic::ModbusHeatingFlowPage) <=
-                  sizeof(s_flash_sector),
-              "modbus heating restore scratch must fit in s_flash_sector");
 static_assert(sizeof(FlashJournalRecord) + sizeof(logic::DefrostStartPage) <=
                   sizeof(s_flash_sector),
               "defrost start restore scratch must fit in s_flash_sector");
@@ -2320,11 +2269,6 @@ bool flash_fault_owned(const logic::HistoryJournalHeader& h) {
     return flash_x10a_fault_owned(h) || flash_modbus_fault_owned(h);
 }
 
-bool flash_modbus_heating_owned(const logic::HistoryJournalHeader& h) {
-    return flash_checkup_schema_matches(h, logic::MODBUS_HEATING_FLOW_SCHEMA,
-                                        logic::MODBUS_HEATING_FLOW_BARRIER_SCHEMA);
-}
-
 bool flash_defrost_start_owned(const logic::HistoryJournalHeader& h) {
     return flash_checkup_schema_matches(h, logic::DEFROST_START_SCHEMA,
                                         logic::DEFROST_START_BARRIER_SCHEMA);
@@ -2343,12 +2287,12 @@ bool flash_record_valid(const FlashJournalRecord& r) {
     if (flash_is_manifest(h)) return false;
     // Its physical envelope remains visible to older head discovery, but these bytes can never
     // reach core Checkup restore/append handlers or share their cursor.
-    if (logic::observation_header_matches(h) || logic::hydronic_header_matches(h) ||
+    if (logic::observation_header_matches(h) ||
         logic::heater_cohort::kind(h) != logic::heater_cohort::Kind::Unknown ||
         logic::heater_independent::kind(h) != logic::heater_cohort::Kind::Unknown ||
         logic::limit_deficit_hourly::kind(h) != logic::limit_deficit_hourly::Kind::Unknown ||
-        flash_cycling_owned(h) || flash_fault_owned(h) || flash_modbus_heating_owned(h) ||
-        flash_defrost_start_owned(h) || flash_modbus_checkup_owned(h))
+        flash_cycling_owned(h) || flash_fault_owned(h) || flash_defrost_start_owned(h) ||
+        flash_modbus_checkup_owned(h))
         return false;
     if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup))
         return logic::history_journal_header_matches(
@@ -2497,20 +2441,6 @@ bool flash_decode_fault_page(FaultFlashStream& cs, uint64_t indexed_sequence, ui
     return true;
 }
 
-[[gnu::noinline]] void flash_index_modbus_heating_page(const FlashJournalRecord& r, uint16_t slot) {
-    const auto& h = r.header;
-    if (!logic::modbus_heating_flow_header_matches(h)) return;
-    auto& ms = s_flash_modbus_heating;
-    if (flash_note_barrier_fence(h, logic::MODBUS_HEATING_FLOW_BARRIER_SCHEMA, ms.fence)) return;
-    logic::ModbusHeatingFlowPage page;
-    std::memcpy(&page, r.payload, sizeof(page));
-    if (h.bucket != page.unix_s / logic::CHECKUP_DT_S ||
-        !logic::modbus_heating_flow_page_valid(page, false))
-        return;
-    flash_insert_ranked_slot(ms.pages.sequence, ms.pages.slot, kModbusHeatingPages, h.sequence,
-                             slot);
-}
-
 [[gnu::noinline]] void flash_index_defrost_start_page(const FlashJournalRecord& r, uint16_t slot) {
     const auto& h = r.header;
     if (!logic::defrost_start_header_matches(h)) return;
@@ -2523,15 +2453,6 @@ bool flash_decode_fault_page(FaultFlashStream& cs, uint64_t indexed_sequence, ui
         return;
     flash_insert_ranked_slot(ds.pages.sequence, ds.pages.slot, kDefrostStartPages, h.sequence,
                              slot);
-}
-
-[[gnu::noinline]] bool decode_hydronic_record(const FlashJournalRecord&     record,
-                                              logic::HydronicHourlyPayload& payload) {
-    const auto& h = record.header;
-    return logic::hydronic_header_matches(h) &&
-           h.crc ==
-               logic::history_journal_crc_bytes(h, record.payload, logic::HYDRONIC_PAYLOAD_BYTES) &&
-           logic::hydronic_decode(record.payload, logic::HYDRONIC_PAYLOAD_BYTES, h, payload);
 }
 
 bool flash_read_stop_observation(uint16_t slot, int64_t& bucket, uint64_t& sequence,
@@ -2570,30 +2491,6 @@ void flash_index_stop_observation_record(const FlashJournalRecord& record, uint1
     stop_observation_flash_index(h.bucket, h.sequence, slot, payload);
 }
 
-HydronicReadResult flash_read_hydronic_observation(uint16_t slot, int64_t& bucket,
-                                                   uint64_t&                     sequence,
-                                                   logic::HydronicHourlyPayload& payload) {
-    auto& record = *new (s_flash_sector) FlashJournalRecord;
-    if (flash_read_record(slot, record) != ESP_OK) return HydronicReadResult::Retry;
-    if (!decode_hydronic_record(record, payload)) return HydronicReadResult::Invalid;
-    bucket   = record.header.bucket;
-    sequence = record.header.sequence;
-    return HydronicReadResult::Valid;
-}
-
-void flash_index_hydronic_observation_record(const FlashJournalRecord& record, uint16_t slot) {
-    const auto& h = record.header;
-    if (!logic::hydronic_header_recognizable(h)) return;
-    auto& payload = s_hydronic_flash_payload;
-    if (!decode_hydronic_record(record, payload)) {
-        // A recognizable damaged record could be a reset fence. An empty restored population
-        // cannot be certified until a complete physical reindex resolves this uncertainty.
-        hydronic_observation_flash_index_incomplete();
-        return;
-    }
-    hydronic_observation_flash_index(h.bucket, h.sequence, slot, payload);
-}
-
 [[gnu::noinline]] void clip_checkup_index(const logic::CheckupJournalIndex& ix, uint16_t* slots,
                                           uint16_t& count, int64_t& oldest_bucket,
                                           int64_t& newest_bucket, int64_t& last_bucket) {
@@ -2625,14 +2522,12 @@ bool flash_journal_scan() {
     size_t   bad_records                      = 0;
     flash_manifest_cache_reset();
     stop_observation_flash_index_reset();
-    hydronic_observation_flash_index_reset();
     reset_heater_flash_state();
     s_flash_cycling.reset_for_scan();
     s_flash_cycling_modbus.reset_for_scan();
     s_flash_cycling_runs.reset_for_scan();
     s_flash_fault.reset_for_scan();
     s_flash_fault_modbus.reset_for_scan();
-    s_flash_modbus_heating.reset_for_scan();
     s_flash_defrost_start.reset_for_scan();
     s_flash_mb_checkup.reset_scan();
     for (size_t src = 0; src < kJournalSources; src++) {
@@ -2657,7 +2552,6 @@ bool flash_journal_scan() {
             FlashJournalRecord r;
             std::memcpy(&r, raw, sizeof(r));
             flash_index_stop_observation_record(r, static_cast<uint16_t>(slot));
-            flash_index_hydronic_observation_record(r, static_cast<uint16_t>(slot));
             flash_index_cycling_page(r, static_cast<uint16_t>(slot));
             flash_index_fault_page(r, static_cast<uint16_t>(slot));
             const bool valid = flash_record_physically_valid(r);
@@ -2669,7 +2563,6 @@ bool flash_journal_scan() {
                 continue;
             }
             valid_records++;
-            flash_index_modbus_heating_page(r, static_cast<uint16_t>(slot));
             flash_index_defrost_start_page(r, static_cast<uint16_t>(slot));
             if (logic::cycling_run_journal_header_matches(r.header))
                 flash_insert_ranked_slot(s_flash_cycling_runs.pages.sequence,
@@ -3106,20 +2999,6 @@ bool flash_build_next_stop_observation(FlashJournalRecord& out) {
     return true;
 }
 
-bool flash_build_next_hydronic_observation(FlashJournalRecord& out) {
-    auto&   payload = s_hydronic_flash_payload;
-    int64_t bucket  = INT64_MIN;
-    if (!hydronic_observation_flash_next(flash_read_hydronic_observation, bucket, payload))
-        return false;
-    flash_init_checkup_header(out, logic::hydronic_fingerprint(), logic::HYDRONIC_PAYLOAD_BYTES,
-                              bucket, s_flash_next_sequence, true);
-    out.header.reserved = 0xffff;
-    logic::hydronic_encode(payload, out.payload, out.header);
-    out.header.crc =
-        logic::history_journal_crc_bytes(out.header, out.payload, logic::HYDRONIC_PAYLOAD_BYTES);
-    return true;
-}
-
 [[gnu::noinline]] bool flash_build_next_cycling(FlashJournalRecord& out, TickType_t wait_ticks,
                                                 bool shutdown, bool is_modbus = false) {
     CyclingFlashStream&     cs = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
@@ -3337,66 +3216,6 @@ void flash_fault_appended(bool is_modbus) {
                                                                     : DiagnosticsSource::X10a);
 }
 
-[[gnu::noinline]] bool flash_build_next_modbus_heating(FlashJournalRecord& out,
-                                                       TickType_t wait_ticks, bool shutdown) {
-    auto&      ms            = s_flash_modbus_heating;
-    const bool reset_pending = checkup_modbus_heating_reset_pending();
-    const bool restore_done  = s_flash_restore_done && ms.restore_done && time_synced();
-    if (!restore_done && !reset_pending) return false;
-    constexpr FlashTraceScratchOwner want_owner = FlashTraceScratchOwner::ModbusHeating;
-    if (ms.pending && !ms.reset_token && reset_pending) {
-        ms.pending = false;
-        flash_trace_scratch_release(want_owner);
-    }
-    if (flash_trace_scratch_pending_other(want_owner)) return false;
-    if (ms.pending && s_flash_trace_owner != want_owner) ms.pending = false;
-    if (!ms.pending) {
-        const int64_t now_us = esp_timer_get_time();
-        const bool    periodic_due =
-            restore_done &&
-            (shutdown ? !ms.shutdown_offered
-                      : (!ms.has_offer ||
-                         now_us - ms.last_offer_us >=
-                             static_cast<int64_t>(logic::HISTORY_FLASH_MODBUS_HEATING_INTERVAL_S) *
-                                 1000000LL));
-        ms.reset_token = 0;
-        auto& page     = flash_scratch_begin_modbus_heating();
-        if (!checkup_modbus_heating_checkpoint(page, ms.reset_token, wait_ticks, periodic_due,
-                                               shutdown))
-            return false;
-        if (!ms.reset_token) {
-            ms.last_offer_us    = now_us;
-            ms.has_offer        = true;
-            ms.shutdown_offered = shutdown;
-        }
-        ms.pending          = true;
-        s_flash_trace_owner = want_owner;
-    }
-    const auto& page    = s_flash_trace_scratch.modbus_heating;
-    const bool  barrier = ms.reset_token != 0;
-    if ((!barrier && !restore_done) || !logic::modbus_heating_flow_page_valid(page, barrier)) {
-        ms.pending = false;
-        flash_trace_scratch_release(want_owner);
-        return false;
-    }
-    std::memset(&out, 0xff, sizeof(out));
-    std::memcpy(out.payload, &page, sizeof(page));
-    flash_seal_checkup_header(
-        out,
-        barrier ? logic::MODBUS_HEATING_FLOW_BARRIER_SCHEMA : logic::MODBUS_HEATING_FLOW_SCHEMA,
-        sizeof(page), page.unix_s / logic::CHECKUP_DT_S, s_flash_next_sequence, false);
-    return true;
-}
-
-void flash_modbus_heating_appended(const logic::HistoryJournalHeader& h) {
-    auto& ms = s_flash_modbus_heating;
-    if (flash_note_barrier_fence(h, logic::MODBUS_HEATING_FLOW_BARRIER_SCHEMA, ms.fence))
-        ms.restore_done = true;
-    ms.pending = false;
-    flash_trace_scratch_release(FlashTraceScratchOwner::ModbusHeating);
-    if (ms.reset_token) checkup_modbus_heating_checkpoint_appended(ms.reset_token);
-}
-
 [[gnu::noinline]] bool flash_build_next_defrost_start(FlashJournalRecord& out,
                                                       TickType_t wait_ticks, bool shutdown) {
     auto&      ds            = s_flash_defrost_start;
@@ -3441,8 +3260,6 @@ void flash_defrost_start_appended(const logic::HistoryJournalHeader& h) {
     flash_trace_scratch_release(FlashTraceScratchOwner::DefrostStart);
     if (ds.reset_token) checkup_defrost_start_checkpoint_appended(ds.reset_token);
 }
-
-void flash_hydronic_appended(const FlashJournalRecord& verify, uint16_t slot);
 
 [[gnu::noinline]] bool flash_build_next_heater_context(FlashJournalRecord& out) {
     std::memset(&out, 0xff, sizeof(out));
@@ -3553,8 +3370,6 @@ esp_err_t flash_append_record_at(FlashJournalRecord& r, size_t& slot) {
         std::memcpy(&payload, verify.payload, sizeof(payload));
         stop_observation_flash_appended(verify.header.bucket, verify.header.sequence,
                                         static_cast<uint16_t>(slot), payload);
-    } else if (logic::hydronic_header_matches(verify.header)) {
-        flash_hydronic_appended(verify, static_cast<uint16_t>(slot));
     } else if (flash_cycling_run_owned(verify.header)) {
         s_flash_cycling_runs.committed_stop_s = s_flash_cycling_runs.offered_stop_s;
         s_flash_cycling_runs.last_commit_us   = esp_timer_get_time();
@@ -3563,8 +3378,6 @@ esp_err_t flash_append_record_at(FlashJournalRecord& r, size_t& slot) {
                                flash_modbus_cycling_owned(verify.header));
     } else if (flash_fault_owned(verify.header)) {
         flash_fault_appended(flash_modbus_fault_owned(verify.header));
-    } else if (flash_modbus_heating_owned(verify.header)) {
-        flash_modbus_heating_appended(verify.header);
     } else if (flash_defrost_start_owned(verify.header)) {
         flash_defrost_start_appended(verify.header);
     } else if (logic::heater_cohort::kind(verify.header) != logic::heater_cohort::Kind::Unknown ||
@@ -3704,24 +3517,21 @@ esp_err_t flash_append_record(FlashJournalRecord& r) {
     // `flash_append_record_at` only updates `r.header.sequence`; evaluating source ownership after
     // it finishes keeps the flags out of caller-saved spills across the write/verify path.
     const bool stop_owned     = logic::observation_append_owned(r.header);
-    const bool hydronic_owned = logic::hydronic_append_owned(r.header);
     const bool ld_owned       = flash_is_limit_deficit_owned(r.header);
     if (s_flash_retention_yield) {
         if (flash_is_heater_owned(r.header)) flash_heater_append_outcome(true);
         if (ld_owned) flash_limit_deficit_append_outcome(true);
         if (stop_owned) stop_observation_flash_failed();
-        if (hydronic_owned) hydronic_observation_flash_failed();
         return e;
     }
     if (e == ESP_OK) {
         flash_note_append_success(slot);
-        if (flash_modbus_heating_owned(r.header) || flash_defrost_start_owned(r.header)) return e;
+        if (flash_defrost_start_owned(r.header)) return e;
         // The ONLY place an ahead-of-the-clock episode ends: the source appended data again. A
         // manifest says nothing about the cursor, and a "no longer ahead" observation must not
         // end it either (see s_flash_ahead_logged).
         if (!flash_is_heater_owned(r.header) && !ld_owned) {
-            if (!flash_is_manifest(r.header) && !stop_owned && !hydronic_owned &&
-                !flash_cycling_owned(r.header)) {
+            if (!flash_is_manifest(r.header) && !stop_owned && !flash_cycling_owned(r.header)) {
                 if (!flash_fault_owned(r.header))
                     s_flash_ahead_logged[flash_modbus_checkup_owned(r.header) ? kCheckupModbusSource
                                                                               : r.header.source] =
@@ -3730,7 +3540,6 @@ esp_err_t flash_append_record(FlashJournalRecord& r) {
         }
     } else {
         if (stop_owned) stop_observation_flash_failed();
-        if (hydronic_owned) hydronic_observation_flash_failed();
         if (flash_is_heater_owned(r.header)) flash_heater_append_outcome(false);
         if (ld_owned) flash_limit_deficit_append_outcome(false);
         if (!s_flash_seq_rejected) flash_note_append_failure(slot, e, r.header);
@@ -3768,29 +3577,12 @@ void flash_note_restore_ahead(size_t src_i, int64_t newest, int64_t wall_bucket)
                 static_cast<long long>(wall_bucket));
 }
 
-__attribute__((noinline)) void flash_hydronic_appended(const FlashJournalRecord& verify,
-                                                       uint16_t                  slot) {
-    auto& payload = s_hydronic_flash_payload;
-    if (logic::hydronic_decode(verify.payload, logic::HYDRONIC_PAYLOAD_BYTES, verify.header,
-                               payload)) {
-        hydronic_observation_flash_appended(verify.header.bucket, verify.header.sequence, slot,
-                                            payload);
-    } else {
-        // A physically committed sequence still advances the shared head. Withdraw this
-        // logical source instead of retrying that sequence or admitting malformed evidence.
-        hydronic_observation_flash_index_incomplete();
-        hydronic_observation_flash_failed();
-        diag_printf("history: committed HYDR payload is invalid; evidence withheld\n");
-    }
-}
-
 // The next record of source `src_i` for the journal service, or false. A cursor that is ahead of
 // the source's clock yields false and one report (flash_note_cursor_ahead) — no rewind, no walk.
 [[gnu::always_inline]] inline bool flash_build_for_service(size_t src_i, FlashJournalRecord& r,
                                                            TickType_t wait_ticks,
                                                            bool       shutdown = false) {
     if (src_i == kStopObservationSource) return flash_build_next_stop_observation(r);
-    if (src_i == kHydronicObservationSource) return flash_build_next_hydronic_observation(r);
     if (src_i == kHeaterContextSource) return flash_build_next_heater_context(r);
     if (src_i == kLimitDeficitSource) return flash_build_next_limit_deficit(r);
     if (src_i == kCyclingRunSource) return flash_build_next_cycling_runs(r, wait_ticks, shutdown);
@@ -3799,8 +3591,6 @@ __attribute__((noinline)) void flash_hydronic_appended(const FlashJournalRecord&
                                         src_i == kCyclingModbusTraceSource);
     if (src_i == kFaultTraceSource || src_i == kFaultModbusTraceSource)
         return flash_build_next_fault(r, wait_ticks, shutdown, src_i == kFaultModbusTraceSource);
-    if (src_i == kModbusHeatingSource)
-        return flash_build_next_modbus_heating(r, wait_ticks, shutdown);
     if (src_i == kDefrostStartSource)
         return flash_build_next_defrost_start(r, wait_ticks, shutdown);
     FutureCursorNote note;
@@ -4050,59 +3840,35 @@ flash_read_indexed_checkup_page(uint64_t indexed_sequence, uint16_t indexed_slot
     return true;
 }
 
-[[gnu::noinline]] static void flash_restore_single_page_checkup(bool       defrost_start,
-                                                                TickType_t wait_ticks) {
+[[gnu::noinline]] void history_restore_defrost_start_flash(TickType_t wait_ticks) {
     constexpr int64_t retry_us = 10 * 1000000;
-    bool&             done =
-        defrost_start ? s_flash_defrost_start.restore_done : s_flash_modbus_heating.restore_done;
-    size_t& idx =
-        defrost_start ? s_flash_defrost_start.restore_index : s_flash_modbus_heating.restore_index;
-    int64_t&       retry = defrost_start ? s_flash_defrost_start.restore_retry_us
-                                         : s_flash_modbus_heating.restore_retry_us;
-    const uint64_t fence =
-        defrost_start ? s_flash_defrost_start.fence : s_flash_modbus_heating.fence;
-    const size_t    limit     = defrost_start ? kDefrostStartPages : kModbusHeatingPages;
-    const uint64_t* sequences = defrost_start ? s_flash_defrost_start.pages.sequence
-                                              : s_flash_modbus_heating.pages.sequence;
-    const uint16_t* slots =
-        defrost_start ? s_flash_defrost_start.pages.slot : s_flash_modbus_heating.pages.slot;
+    bool&             done     = s_flash_defrost_start.restore_done;
+    size_t&           idx      = s_flash_defrost_start.restore_index;
+    int64_t&          retry    = s_flash_defrost_start.restore_retry_us;
+    const uint64_t    fence    = s_flash_defrost_start.fence;
     while (!done) {
-        if (idx >= limit || sequences[idx] <= fence) {
+        if (idx >= kDefrostStartPages || s_flash_defrost_start.pages.sequence[idx] <= fence) {
             done = true;
             return;
         }
-        const bool ready = defrost_start ? checkup_defrost_start_restore_ready()
-                                         : checkup_modbus_heating_restore_ready();
-        if (!wait_ticks && (esp_timer_get_time() < retry || !ready)) return;
+        if (!wait_ticks && (esp_timer_get_time() < retry || !checkup_defrost_start_restore_ready()))
+            return;
 
         FlashJournalRecord* r = nullptr;
-        const bool          ok =
-            defrost_start
-                         ? flash_read_indexed_checkup_page(sequences[idx], slots[idx],
-                                                           logic::DEFROST_START_SCHEMA, "defrost start", r,
-                                                           done, idx, logic::defrost_start_header_matches)
-                         : flash_read_indexed_checkup_page(
-                      sequences[idx], slots[idx], logic::MODBUS_HEATING_FLOW_SCHEMA,
-                      "modbus heating", r, done, idx, logic::modbus_heating_flow_header_matches);
-        if (!ok) {
+        if (!flash_read_indexed_checkup_page(s_flash_defrost_start.pages.sequence[idx],
+                                             s_flash_defrost_start.pages.slot[idx],
+                                             logic::DEFROST_START_SCHEMA, "defrost start", r, done,
+                                             idx, logic::defrost_start_header_matches)) {
             if (done || !wait_ticks) return;
             continue;
         }
-        CheckupFlashRestoreResult result = CheckupFlashRestoreResult::TryOlder;
-        bool                      valid  = false;
-        if (defrost_start) {
-            auto& page = *new (s_flash_sector + sizeof(*r)) logic::DefrostStartPage;
-            std::memcpy(&page, r->payload, sizeof(page));
-            valid = r->header.bucket == page.unix_s / logic::CHECKUP_DT_S &&
-                    logic::defrost_start_page_valid(page, false);
-            if (valid) result = checkup_defrost_start_restore(page, wait_ticks);
-        } else {
-            auto& page = *new (s_flash_sector + sizeof(*r)) logic::ModbusHeatingFlowPage;
-            std::memcpy(&page, r->payload, sizeof(page));
-            valid = r->header.bucket == page.unix_s / logic::CHECKUP_DT_S &&
-                    logic::modbus_heating_flow_page_valid(page, false);
-            if (valid) result = checkup_modbus_heating_restore(page, wait_ticks);
-        }
+        auto& page = *new (s_flash_sector + sizeof(*r)) logic::DefrostStartPage;
+        std::memcpy(&page, r->payload, sizeof(page));
+        const bool valid = r->header.bucket == page.unix_s / logic::CHECKUP_DT_S &&
+                           logic::defrost_start_page_valid(page, false);
+        const CheckupFlashRestoreResult result =
+            valid ? checkup_defrost_start_restore(page, wait_ticks)
+                  : CheckupFlashRestoreResult::TryOlder;
         if (!valid || result == CheckupFlashRestoreResult::TryOlder) {
             ++idx;
             if (!wait_ticks) return;
@@ -4114,14 +3880,6 @@ flash_read_indexed_checkup_page(uint64_t indexed_sequence, uint16_t indexed_slot
     }
 }
 
-[[gnu::noinline]] void history_restore_modbus_heating_flash(TickType_t wait_ticks) {
-    flash_restore_single_page_checkup(false, wait_ticks);
-}
-
-[[gnu::noinline]] void history_restore_defrost_start_flash(TickType_t wait_ticks) {
-    flash_restore_single_page_checkup(true, wait_ticks);
-}
-
 // Restore at most four rings per poll tick. Each batch reads a source's indexed records once and
 // transposes four values into ring-shaped blocks: at most HISTORY_SAMPLES slot reads of
 // HISTORY_JOURNAL_SLOT_BYTES (~74 KiB), reused sector scratch and no heap allocation. A source
@@ -4130,7 +3888,6 @@ flash_read_indexed_checkup_page(uint64_t indexed_sequence, uint16_t indexed_slot
 void history_service_flash_restore() {
     // Expiration belongs to the reducer owner and must precede flash -> observation locking.
     checkup_stop_context_expire(esp_timer_get_time());
-    checkup_hydronic_expire(esp_timer_get_time());
     checkup_heater_context_expire();
     checkup_limit_deficit_expire();
     if (!s_flash_mtx || !time_synced()) return;
@@ -4139,14 +3896,12 @@ void history_service_flash_restore() {
     Lock flash_lk(s_flash_mtx, 0);
     if (!flash_lk.acquired() || s_flash_forgotten.load() || !s_flash_scan_ok) return;
     stop_observation_flash_service(flash_read_stop_observation);
-    hydronic_observation_flash_service(flash_read_hydronic_observation);
     flash_progress_heater_context();
     flash_progress_limit_deficit();
     history_restore_checkup_flash();
     history_restore_cycling_flash(0);
     history_restore_cycling_runs_flash();
     history_restore_fault_flash(0);
-    history_restore_modbus_heating_flash(0);
     history_restore_defrost_start_flash(0);
     if (s_flash_restore_done) return;
     if (s_flash_restore_ring >= kTotalRings) {
@@ -4250,11 +4005,10 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         // Once the scan establishes the cursor, a shutdown can commit an undated fence
         // without publishing observations before time sync or trend restoration.
         const bool extra_barrier =
-            shutdown &&
-            (checkup_cycling_reset_pending(DiagnosticsSource::Modbus) ||
-             checkup_fault_reset_pending(DiagnosticsSource::X10a) ||
-             checkup_fault_reset_pending(DiagnosticsSource::Modbus) ||
-             checkup_modbus_heating_reset_pending() || checkup_defrost_start_reset_pending());
+            shutdown && (checkup_cycling_reset_pending(DiagnosticsSource::Modbus) ||
+                         checkup_fault_reset_pending(DiagnosticsSource::X10a) ||
+                         checkup_fault_reset_pending(DiagnosticsSource::Modbus) ||
+                         checkup_defrost_start_reset_pending());
         if (!extra_barrier) {
             if (!shutdown || !checkup_cycling_reset_pending()) return 0;
         }
@@ -4263,12 +4017,10 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         // The drain can be the first service after source confirmation/seal. Settle the
         // independent archives before asking their producers for records.
         stop_observation_flash_service(flash_read_stop_observation);
-        hydronic_observation_flash_service(flash_read_hydronic_observation);
         if (!s_flash_heater_pinned) heater_context_flash_service(flash_read_heater_context, 0);
         if (!s_flash_limit_deficit_pinned) limit_deficit_flash_service(flash_read_limit_deficit, 0);
         if (shutdown) history_restore_cycling_flash(wait_ticks);
         if (shutdown) history_restore_fault_flash(wait_ticks);
-        if (shutdown) history_restore_modbus_heating_flash(wait_ticks);
         if (shutdown) history_restore_defrost_start_flash(wait_ticks);
     }
     // A failure episode that spent its abandon budget pauses the whole journal (the cursor is one
@@ -4324,10 +4076,6 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
             s_flash_fault_modbus.pending = false;
             flash_trace_scratch_release(FlashTraceScratchOwner::FaultModbus);
         }
-        if (!s_flash_modbus_heating.reset_token) {
-            s_flash_modbus_heating.pending = false;
-            flash_trace_scratch_release(FlashTraceScratchOwner::ModbusHeating);
-        }
         if (!s_flash_defrost_start.reset_token) {
             s_flash_defrost_start.pending = false;
             flash_trace_scratch_release(FlashTraceScratchOwner::DefrostStart);
@@ -4341,7 +4089,6 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         for (const auto& staged : {
                  PendingBarrierStream{kFaultTraceSource, s_flash_fault.pending},
                  PendingBarrierStream{kFaultModbusTraceSource, s_flash_fault_modbus.pending},
-                 PendingBarrierStream{kModbusHeatingSource, s_flash_modbus_heating.pending},
                  PendingBarrierStream{kDefrostStartSource, s_flash_defrost_start.pending},
              }) {
             if (!staged.pending) continue;
@@ -4376,7 +4123,6 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
             uint32_t barrier_schema;
         };
         for (const auto& leaf : {
-                 LeafOffer{kModbusHeatingSource, logic::MODBUS_HEATING_FLOW_BARRIER_SCHEMA},
                  LeafOffer{kDefrostStartSource, logic::DEFROST_START_BARRIER_SCHEMA},
              }) {
             for (size_t offer = 0; offer < leaf_budget; ++offer) {
@@ -4402,8 +4148,7 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
                            : (s_flash_service_source + try_src) % kJournalServiceSources);
             if ((src_i == kCyclingTraceSource || src_i == kCyclingModbusTraceSource ||
                  src_i == kFaultTraceSource || src_i == kFaultModbusTraceSource ||
-                 src_i == kModbusHeatingSource || src_i == kDefrostStartSource ||
-                 src_i == kCyclingRunSource) &&
+                 src_i == kDefrostStartSource || src_i == kCyclingRunSource) &&
                 shutdown)
                 continue;
             // Profile detection can legitimately take minutes while X10A is unavailable. Keep the
@@ -4443,8 +4188,6 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
             // the append transaction would spend the small shutdown tasks' stack reserve twice.
             if (src_i == kStopObservationSource)
                 stop_observation_flash_service(flash_read_stop_observation);
-            if (src_i == kHydronicObservationSource)
-                hydronic_observation_flash_service(flash_read_hydronic_observation);
             if (src_i == kHeaterContextSource && !s_flash_heater_pinned)
                 heater_context_flash_service(flash_read_heater_context, 0);
             if (src_i == kLimitDeficitSource && !s_flash_limit_deficit_pinned)
@@ -4504,9 +4247,7 @@ bool history_flash_forget_ready() { return s_flash_forget_ready.load(std::memory
 bool history_flash_forget() {
     s_flash_forgotten.store(true);
     stop_observation_forget();
-    hydronic_observation_forget();
     checkup_cycling_forget();
-    checkup_modbus_heating_forget();
     checkup_defrost_start_forget();
     heater_context_forget();
     limit_deficit_forget();
@@ -4552,7 +4293,6 @@ bool history_flash_forget() {
         s_flash_fault.reset_after_forget();
         s_flash_fault_modbus.reset_after_forget();
         (void)flash_scratch_begin_cycling();
-        s_flash_modbus_heating.reset_after_forget();
         s_flash_defrost_start.reset_after_forget();
         flash_manifest_cache_reset();
         s_flash_restore_done         = true;

@@ -105,12 +105,12 @@ if (modbusStart < 0 || modbusEnd < 0) {
 fingerprintText("main/hp_modbus.cpp:poll-observations", modbus.slice(modbusStart, modbusEnd));
 
 const httpStatus = read(path.join(root, "main/http_status.cpp"), "main/http_status.cpp");
-const hydronicJsonStart = httpStatus.search(/\bvoid\s+append_heating_windows\(/);
-const hydronicJsonEnd = httpStatus.indexOf("append_status_service_metric(", hydronicJsonStart);
-if (hydronicJsonStart < 0 || hydronicJsonEnd < 0) {
-  die(2, "cannot isolate the /status.health hydronic JSON contract — refusing to pass vacuously");
+const heaterLimitJsonStart = httpStatus.indexOf("append_heater_context_status(");
+const heaterLimitJsonEnd = httpStatus.indexOf("append_status_service_metric(", heaterLimitJsonStart);
+if (heaterLimitJsonStart < 0 || heaterLimitJsonEnd < 0) {
+  die(2, "cannot isolate the /status.health heater/limit-deficit JSON contract — refusing to pass vacuously");
 }
-fingerprintText("main/http_status.cpp:hydronic-json", httpStatus.slice(hydronicJsonStart, hydronicJsonEnd));
+fingerprintText("main/http_status.cpp:heater-limit-json", httpStatus.slice(heaterLimitJsonStart, heaterLimitJsonEnd));
 const faultJsonStart = httpStatus.indexOf("append_status_fault_check_json(");
 const faultJsonEndRel = faultJsonStart < 0 ? -1 : httpStatus.slice(faultJsonStart).search(/template <typename JsonOut>\s+static void append_status_json\(/);
 const faultJsonEnd = faultJsonEndRel < 0 ? -1 : faultJsonStart + faultJsonEndRel;

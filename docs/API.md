@@ -155,14 +155,10 @@ independent `observed_s`/`required_s`. `source_age_s` is null before a nonempty 
 `source_fresh` applies the 15-second limit at read time (stale sources withhold current
 fault-clear/pressure/reassuring checks while keeping dated findings).
 In `"modbus"` mode:
-- `defrost`, `pressure`, `retries`, and unverified-scaling `flow` (`Altherma4`, `Probing`, `Fallback`
-  Input 49) report `unavailable` (`checkup_modbus_coverage`);
-- X10A-only objects (`cycling.stop_context`, `heater.context`, `flow.hydronic`,
+- `defrost`, `pressure`, and `retries` report `unavailable` (`checkup_modbus_coverage`);
+- X10A-only objects (`cycling.stop_context`, `heater.context`,
   `retries.limit_deficit`) emit unconfirmed placeholder objects (`confirmed:false`, `dated:false`,
-  `null` metrics, plus `reason_code:0`/`reason:"none"` on `flow.hydronic` and `epoch:null` on
-  `heater.context` and `retries.limit_deficit`), and `flow.secondary_supply` /
-  `flow.water_agreement` / `flow.minimum_windows` stay `null` (whereas `flow.heating_minimum` can
-  report either source).
+  `null` metrics, plus `epoch:null` on `heater.context` and `retries.limit_deficit`).
 
 `health.persist` values: `flash_pending` (waiting on clock/source confirmation), `fresh` (no flash
 hours selected), `flash` (dated hourly flash reconstruction with live precedence; RAM hours are
@@ -179,7 +175,6 @@ Each `health.checks[]` item has `id`, `verdict` (`unavailable`, `collecting`, `o
 | `cycling` | `starts`, `mean_run_s`, `space_runs`, `space_mean_run_s`, `dhw_runs`, `dhw_mean_run_s`, `cooling_runs`, `censored_runs`, `censored_transition_runs`, `censored_handover_runs`, `censored_unreadable_runs`, `censored_restart_runs`, `censored_start_runs`, `classified_runtime_s`, `censored_runtime_s`, `runtime_saturated`, `split`, `hours_epoch`, `hours`, `outdoor_source`, `outdoor_min_c`, `outdoor_mean_c`, `outdoor_samples`, optional `timeline`, optional `run_contexts`, optional `flow_typical_l_min`, `stop_context` |
 | `defrost` | `count`, `share_pct`, `paired_count`, `defrost_s`, `run_s`, `outdoor_source`, `outdoor_min_c`, `outdoor_mean_c`, `outdoor_samples`, `last_observed_start` |
 | `pressure` | `min_bar`, `current_bar`, `min_unix_s`, `confirmed_low`, `confirmed_critical` |
-| `flow` | `min_l_min`, plus nested `hydronic`, nullable `minimum_windows`, `heating_minimum`, `water_agreement` and `secondary_supply` on this `health.checks[]` `id:"flow"` item |
 | `heater` | `buh_min`, `bsh_min`, `buh_s`, `bsh_s`, `buh_observed_s`, `bsh_observed_s`, `context` |
 | `retries` | `seen`, `counters`, `limit_deficit` |
 
@@ -434,83 +429,6 @@ not manufacturer limits or calibrated energy, bivalence, or necessity verdicts.
 Complete rules, coverage and experimental boundaries are in
 [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md); owner wording is in [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
-### Qualified water-circuit observations
-
-The independent `flow.hydronic` object (nested inside the `health.checks[]` item with `id:"flow"`)
-preserves the existing `min_l_min` and verdict. `method: 2` identifies the current `HYDR` v2 rules
-(with automatic fail-closed migration from v1 records). `scope: "unit_water_heat_exchanger"` names
-the measured circuit, and ranges use `weighting: "sample"`.
-
-| Fields | Meaning |
-|---|---|
-| `confirmed`, `current`, `dated` | Bound source, recent completed sweep and usable UTC dating. |
-| `coverage_partial`, `restore_pending`, `persistence_pending` | Incomplete coverage, pending archive replay, and waiting revisions or reset markers. An open hour can still be RAM-only. |
-| `dropped`, `observed_hours` | Lower bounds for loss notices and represented hours; null without a confirmed source. |
-| `window_s`, `settling_s`, `max_gap_s` | Up to 86400 seconds with whole-hour expiry, 600 seconds of settling and 15 seconds maximum continuity gap. |
-| `reason`, `reason_code`, `settling_remaining_s` | Current qualification and its numeric code. Remaining time is null outside a current run-up. |
-| `source_generation`, `schema_fp` | Source epoch and resolved input schema; null without confirmed identity. |
-| `current_limitations_mask`, `population_limitations_mask`, `population_saturated` | Mask bits 1, 2 and 4 denote unobservable phases, unavailable pump command and saturated counters. A stale current mask is null. |
-| `observed_s`, `candidate_s`, `qualified_s` | Time from readable endpoint pairs, eligible time including run-up and qualified time. |
-| `samples`, `command_samples` | Accepted water and pump-command counts. Each mean uses its own denominator. |
-| `first_evidence_unix_s`, `last_evidence_unix_s`, `first_accepted_unix_s`, `last_accepted_unix_s` | Whole UTC seconds. Missing dates remain null. |
-| `spread_k`, `flow_l_min`, `pump_command_pct` | Ranges with nullable `min`, `mean` and `max`. |
-| `target_supported`, `target_delta_k` | `false` and `null` for the current profiles. |
-
-Durations and counts are null until evidence is dated and its source is confirmed; once dated, a
-population can have zero qualified samples and null ranges (see Modbus placeholder rules above and
-the [flow evidence ledger](DIAGNOSTIC_EVIDENCE.md#diagnosis-flow)).
-
-In unredacted HTTP status, `flow.minimum_windows` locates the minimum in `flow.hydronic.flow_l_min`.
-It is null without a confirmed and dated X10A minimum, including in Modbus diagnoses and redacted
-status. `t0` is the start of the oldest of 24 UTC hour buckets, in Unix seconds. The last bucket
-is the current UTC hour. `slot_s` is 300, and `hour_masks` contains one unsigned 12-bit mask per
-hour in chronological order. Bit zero marks minutes 0–4 and bit 11 marks minutes 55–59. A set bit
-means at least one accepted reading in that window equals the stored heating minimum.
-`locations_missing` flags matching older records without retained locations. If all matching
-records lack locations, every mask is zero and `locations_missing` is true.
-
-`flow.heating_minimum` (on the `health.checks[]` `id:"flow"` item) is the source-labelled
-summary for the **Min. flow rate** diagnosis row, independent of `health.source`. A qualified
-`x10a` result takes precedence, falling back to an affirmatively identified HomeHub EKRHH
-(`modbus`, tenths of `L/min`, excluding native Altherma 4 and unverified scaling). Both qualify and
-expire separately; Modbus persists its 24-hour heating minimum and five-minute masks across
-compatible reboots via single-page flash checkpoints (`MHF1`/`MHR1`), retiring prior records on
-target, profile, or generation changes, clock steps beyond 2 s, or factory forget. It exposes
-`source` (`"x10a"` or `"modbus"`), `reason` (`"observed"`, `"collecting"` or `"unsupported"`),
-`min_l_min` and `minimum_windows` (`null` if redacted or unpublishable; whole summary `null` when
-diagnostics is disabled).
-
-### Secondary supply-temperature comparison
-
-`flow.secondary_supply` (on `health.checks[]` `id:"flow"`) is `null` in Modbus mode or until an
-uninterrupted 600 s heating run provides both temperatures, an active mixed-zone pump and its
-external heating request (`> 15 s` source staleness, source change, pause or restart clears it; no
-shipped profile currently supplies all inputs). When available, it emits `{delta_k, duration_s,
-samples, source:{reg,offset,conv}, zone_context:"unknown"}` (live RAM-only, independent of flow
-verdict/minimum; see [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md#diagnosis-flow)).
-
-### Water-temperature agreement during qualified circulation
-
-`flow.water_agreement` (on `health.checks[]` `id:"flow"`) is `null` in Modbus mode or when X10A is
-unconfirmed/suppressed. When confirmed, it emits `{method:2, settling_s:600, stable_window_s:300,
-max_drift_k:0.5, min_flow_l_min:5, max_gap_s:15, reason_code, reason, settling_remaining_s,
-current_limitations_mask, population_limitations_mask, r1_r4, r2_r1}` inside `flow`.
-
-The shared pump-only quiescent gate requires readable valid base hydronic witnesses (`<= 15 s` gap),
-`pump == On`, `flow >= 5.0 l/min`, `rps == 0`, `buh1 == Off`, `buh2 == Off`, `defrost == Off`,
-`(!bsh_supported || bsh == Off)` (unreadable supported `BSH` -> `missing_witness`; ambiguous `BSH`
-with `valve_dhw == On` -> `heater_active`), and readable unchanged `valve_dhw` (flip resets
-settling/stability via `valve_changed`). `Restart standby` (`0x10/1/306`) and
-`IuOperationMode == Stop`/`Other` are allowed.
-
-`r1_r4` (`R1T - R4T`, signed K) and `r2_r1` (`R2T - R1T`, signed K) track 10 x 30 s sub-buckets;
-once `>= 600 s` settling holds and a pair has `>= 300 s` continuous sub-buckets within `<= 0.5 K`
-excursion on both sensors, samples enter its range (else `not_stationary`). Missing/ambiguous `R2T`
-(`0x61/4/105`) resets only `r2_r1` and sets limitation bit 1 (R2T unavailable) without disturbing
-`r1_r4`; bit 2 marks admitted `valve_dhw == On` circulation and bit 4 counter saturation. Each pair
-exposes `{supported, qualified_s, windows, samples, delta_k:{min,mean,max}}`, passive-only and
-null-gated identically to `flow.hydronic`.
-
 ### Refrigerant observation
 
 `refrigerant_service` is omitted until this boot detects a profile and evaluates its signal coverage.
@@ -550,7 +468,7 @@ charge or valve position.
 the effective display source is ready — either `diagnostics.effective_source` is `"x10a"` with a
 valid boot profile fingerprint (`fp_valid`), or `diagnostics.effective_source` is `"modbus"` with a
 configured Modbus target (`modbus_diag_avail`); otherwise it is omitted. It is an observation
-(`kind:"observation"`), not a ninth verdict in `health`.
+(`kind:"observation"`), not a seventh verdict in `health`.
 
 ```text
 kind, supported, state, tariffs_configured, full_window, source_fresh, is_estimate,
@@ -623,7 +541,7 @@ null. `off` belongs to the selected catalog; native rows include `profile:"althe
 borrow HomeHub enum meanings. Offset 49 emits `"flow_scale_unverified":true` when `/100` scaling is
 not affirmatively verified for that snapshot (`Altherma4`, `Auto/Probing`, or `Fallback`); UI and
 checkups treat unverified Input 49 provisionally (pill and 24-hour chart caveat only; withheld from
-hydraulic animation, ΔT, thermal power, deltas, and checkup `flow`). Native quiet-policy selection
+hydraulic animation, ΔT, thermal power, and `working_figure` deltas). Native quiet-policy selection
 proves no active quiet state/history.
 The full-cache limit is 798 seconds and individual reply-age limit seven seconds; these transport
 bounds cannot prove simultaneity. Native promotion first exposes only its pressure probe until a

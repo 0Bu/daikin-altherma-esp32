@@ -35,7 +35,6 @@ const S = {
   // as the ring rolls, rather than selecting whatever now occupies that slot
   // (logic/history.hpp's history_pin_index).
   histPin: new Map(),
-  flowMinSelection: null,
   cyclingSelection: null,
   cyclingExpandedRun: null,
   faultCodes: new Set(),
@@ -132,7 +131,6 @@ function invalidateHistSources() {
   S.histRequests?.clear();
   (S.histAwait ||= new Map()).clear();
   S.histPin.clear();
-  S.flowMinSelection = null;
   S.cyclingSelection = null;
   S.cyclingExpandedRun = null;
   S.faultCodes?.clear();

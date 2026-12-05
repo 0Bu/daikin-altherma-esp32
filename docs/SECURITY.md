@@ -231,10 +231,9 @@ an authorized signing invocation passes the offline key by path without wrapping
 `GET /status?redact=1` masks the 12 identifying fields below with `<redacted>` at emission (unset
 strings stay empty; keys, types and configured-source evidence remain). The redaction audit compares
 `main/logic/redact.hpp`, this table and the serializer. Redacted status omits `cycling.timeline`,
-`cycling.run_contexts`, `cycling.flow_typical_l_min`, `fault.timeline` and
-wall-clock `fault.latest.start_unix_s`/`fault.latest.end_unix_s`, and sets `flow.minimum_windows`
-and `flow.heating_minimum.minimum_windows` to `null` (while keeping hydronic aggregates and their
-first/last accepted timestamps). The dashboard and MCP `get_status` use unredacted status.
+`cycling.run_contexts`, `cycling.flow_typical_l_min`, `fault.timeline`, and
+wall-clock `fault.latest.start_unix_s`/`fault.latest.end_unix_s`. The dashboard and MCP
+`get_status` use unredacted status.
 
 <!-- redacted-status-fields:start -->
 | Field | Why it goes |

@@ -294,9 +294,7 @@ def validate_sources(budgets, sources, error):
     if ('std::atomic<bool>s_flash_forget_ready{false};' not in normalized(history)
             or not history_forget.startswith('s_flash_forgotten.store(true);'
                                              'stop_observation_forget();'
-                                             'hydronic_observation_forget();'
                                              'checkup_cycling_forget();'
-                                             'checkup_modbus_heating_forget();'
                                              'checkup_defrost_start_forget();'
                                              'heater_context_forget();'
                                              'limit_deficit_forget();'

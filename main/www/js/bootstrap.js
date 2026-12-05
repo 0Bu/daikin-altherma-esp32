@@ -219,13 +219,6 @@ function wireFaultChart(host) {
 
 function wireTrendScrub(gv) {
   gv.addEventListener("click", (e) => {
-    const minimum = e.target.closest("[data-flow-min-show]");
-    if (minimum) {
-      e.stopPropagation();
-      const plot = minimum.closest(".vhist")?.querySelector("[data-hist=flow]");
-      if (plot) selectFlowMinimum(plot);
-      return;
-    }
     const runRow = e.target.closest(".vhist-cycling-readout tr[data-run-row]");
     if (runRow) {
       e.stopPropagation();
@@ -318,10 +311,8 @@ function wireTrendScrub(gv) {
         return;
       }
       const i = e.type === "pointerup" && !plot.closest("[hidden], [inert]") ? scrubIndex(plot, e.clientX) : -1;
-      const low = label === "flow" && i >= 0 && Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8 &&
-        selectFlowMinimum(plot, e.clientX, e.clientY, e.pointerType === "touch" ? 18 : 4);
       scrubEnd(plot);
-      if (i >= 0 && !low)
+      if (i >= 0)
         histPinToggle(label, i, plot.dataset.source || "", undefined, plot.dataset.pressureAssessment !== undefined);
     });
   }

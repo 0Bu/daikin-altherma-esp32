@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: bdddb26f2f96a9bb33bfc9d76fa42b15f22f5a2db83ac9ce7505fb4ddb8c3b0d -->
+<!-- diagnostic-evidence-contract: a2cffdb7befaf878fce6ddfaa3fe32ded580eab6267e5007dd0dfa42d4d07532 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -63,7 +63,7 @@ interface.
 ### Separate refrigerant service observation
 
 The UI names this row **Refrigerant (heating)** so an owner does not mistake it for a
-controller service mode. This object is deliberately outside the seven-diagnosis evidence matrix
+controller service mode. This object is deliberately outside the six-diagnosis evidence matrix
 and `/status.health`. It is an **observation**, not a manufacturer limit, project heuristic, health
 verdict, or completion test. It starts automatically from ordinary read-only X10A polling during a
 suitable normal heating run and does not require the default-off Plant diagnostics consent because
@@ -174,7 +174,7 @@ not established by any field reading; on the Monobloc CA it rests on the project
 ### Separate performance factor observation
 
 The UI names this row **Performance factor** (`working_figure` in `GET /status`). This object is
-deliberately outside the eight-diagnosis evidence matrix and `/status.health`. It is an
+deliberately outside the six-diagnosis evidence matrix and `/status.health`. It is an
 **observation**, not a manufacturer limit, health verdict, or seasonal JAZ/billing measurement. It
 is emitted while Plant diagnostics opt-in is enabled and either `diagnostics.effective_source` is
 `"x10a"` with a valid X10A profile fingerprint (`fp_valid`), or `diagnostics.effective_source` is
@@ -235,8 +235,8 @@ integrates continuous second-level intervals (`dt <= CHECKUP_MAX_GAP_S = 15 s`) 
 sweeps; longer gaps, non-monotonic timestamps, missing source sweeps, or source/consent transitions
 break continuity without bridging. X10A (`s_x10a`) and Modbus (`s_modbus`) maintain separate
 accumulators, 23-slot `EnergyRing` buffers (`EnergyBucket`, `64 bytes`, zero padding), open live-hour
-counters, and v7 `CheckupJournalPayload` flash journals (`CHECKUP_PERSIST_VERSION = 6`,
-`CHECKUP_JOURNAL_LAYOUT_VERSION = 7`, `192 bytes`, `pel_source_fp` CRC-derived from domain tag
+counters, and v8 `CheckupJournalPayload` flash journals (`CHECKUP_PERSIST_VERSION = 6`,
+`CHECKUP_JOURNAL_LAYOUT_VERSION = 8`, `192 bytes`, `pel_source_fp` CRC-derived from domain tag
 `"x10a-pel-v1"` on X10A and `"modbus-pel-v1"` on Modbus). On flash restore,
 `checkup_journal_rebuild()` retains checkup/DHW buckets independently while retiring only energy
 buckets whose `pel_source_fp` differs from the active electrical source identity
@@ -343,7 +343,7 @@ scope of HomeHub Input `51`, unmonitored `BUH`/`BSH`/pump/standstill electricity
 documented OpenEnergyMonitor HX approach-offset proxy, and excluded fixed utility fees (annual chimney
 sweep, meter, standing base charges) remain outside what 24-hour telemetry proves.
 
-## Evidence matrix for all seven diagnoses
+## Evidence matrix for all six diagnoses
 
 <a id="diagnosis-fault"></a>
 ### 1. Unit-reported fault (`fault`)
@@ -637,132 +637,8 @@ expansion-vessel problem. Its timestamp retains neither the raw frame nor the th
 context, and decoding acceptance does not establish sensor accuracy. A current normal reading
 cannot erase an earlier confirmed drop within the 24-hour window or explain its cause.
 
-<a id="diagnosis-flow"></a>
-### 5. Lowest water flow (`flow`)
-
-**External evidence:** Minimum water flow is model-specific. [D1] states `12 l/min` and fault 7H for
-the listed Altherma 3 R W units (sections 6.4.3, 9.4.1, and 12.4). An Altherma 3 H HT F manual states
-`25 l/min` or `22 l/min`, depending on the variant ([D2], section 8.1.3). HomeHub EKRHH Modbus
-exposes flow in input register 49 scaled by 1/100 to `l/min`, alongside pump, compressor, defrost,
-hot start, 3-way valve, operating mode and normal space operation ([D3], section 9.2.2). One
-firmware-wide good/bad limit would therefore be incorrect.
-
-[D5], sections 6.5.1, 10.6.3, and 16.2, distinguishes the heating controller difference
-(leaving-water setpoint minus return) from a measured difference and documents sensor roles without
-defining a passive pump-only agreement tolerance; its 10 K radiator case and startup,
-backup-heater, and zone-priority exceptions apply to ERGA04–08E and EHBH/EHBX04–08E, with R1T at
-the plate heat exchanger outlet, R4T at its inlet, and R2T after the backup heater. [D6], section 11,
-pp. 48–49, establishes the corresponding water-side sensor roles for EBLA09–14D and EDLA09–14D
-(both editions checked on 14 November 2026). [D7], section 6.2.3, pp. 47–50, places the EKMIK
-mixing station and its separate pump in the lower-temperature main heating zone across layouts with
-and without hydraulic separators. The X10A input mapping comes from the project catalog.
-
-**Firmware rule:** The check reports the lowest accepted flow after the internal pump ran
-continuously for at least 60 seconds. It assigns no good/bad assessment. On Modbus,
-`checkup_modbus_coverage` enables `flow` only when `HomeHub` EKRHH scaling is affirmatively
-verified (`ModbusProfileBasis::Affirmative` via probe register 79)
-and the committed row carries `!cv.modbus_flow_scale_unverified`; `Probing`, `Fallback`, and native
-`Altherma4` sweeps leave `flow` unsupported (`unavailable`, withheld from Modbus checkups), and
-Modbus mode leaves `flow.hydronic` unpopulated (`confirmed:false`, `dated:false`, `reason_code:0`,
-null metrics). See CHECKUP_FLOW_RUNUP_S and the Flow branch in [checkup.hpp](../main/logic/checkup.hpp).
-
-The 60-second `min_l_min` remains in `/status.health` independently of the heating minimum
-shown in the **Min. flow rate** diagnosis row.
-
-The independent X10A hydronic population uses the same completed X10A sweep for measured pre-heater
-leaving water, return water, flow and the required operating witnesses. Readable endpoints count
-toward observed time. Eligible endpoints additionally require positive flow, an active pump and
-compressor, Heating mode, the space route, both backup-heater steps off and defrost off. A declared
-special-phase witness must be readable and inactive. An ambiguous phase identity excludes the
-profile; an absent or withheld phase limits the population. Invalid witnesses, a gap or sweep longer
-than 15 seconds, a source or consent change or a monotonic clock discontinuity reset run-up.
-Toggling diagnostics off and back on within the same diagnostics generation preserves completed
-24-hour buckets while resetting live run-up continuity so paused time is never bridged.
-
-The first sample after 600 continuous eligible seconds enters the ranges. Qualified time requires
-two qualified endpoints. The signed spread is measured leaving water minus return. Water ranges
-are sample-weighted. Effort is 100 minus a valid, finite 0–100 pump command, with its own sample
-count. Dated hours use the shared `HYDR` v2 journal (`method: 2`, `178 B` / `89` words inside the
-256-byte `HistoryJournalSource::Checkup` slot, with automatic fail-closed v1 `124 B` migration) with
-independent method, schema, model, source and consent identity. Clock loss and incomplete replay are
-exposed separately. Each hour also retains the five-minute windows containing samples tied at its
-exact stored flow minimum. The report uses only windows from hours tied at the overall minimum.
-Compatible older `HYDR` v2 hours retain their minimum with unknown locations. The timing mask uses
-type-specific journal header bytes (`pad[8..9]`) covered by the record CRC, staying compatible with
-v2 headers that ignore these bytes.
-
-The independent HomeHub EKRHH heating minimum uses affirmative flow coverage and a positive
-reading from a completed Modbus sweep. Each eligible sweep must show the pump and compressor on
-(inputs 30 and 31), defrost and hot start off (35 and 36), the space-heating valve route (37),
-heating mode (38) and active normal space operation (53). The intervening fast sweeps must confirm
-all seven operating witnesses (30, 31, 35–38 and 53). Missing or invalid inputs, a sweep or gap longer
-than 15 seconds, or a link or consent interruption breaks continuity. After 600 continuous eligible
-seconds, dated readings in tenths of a litre per minute contribute to independent hour
-buckets and five-minute minimum masks persisted across compatible reboots via single-page flash
-checkpoints and reset barriers (`MHF1`/`MHR1` under `HistoryJournalSource::Checkup`, 8-slot
-candidate index with `TryOlder` fallback on future-dated pages, 900 s periodic interval and
-bounded shutdown offer) for the same model, Modbus source, and diagnostics generation. The first
-dated sweep anchors the UTC projection from monotonic time. Wall time is checked to millisecond
-precision against that fixed projection. The report withholds the minimum when the deviation exceeds
-two seconds. A dated sweep outside that tolerance clears the accumulated hours, schedules an `MHR1`
-barrier, and restarts qualification, including when smaller successive corrections add up to the
-deviation. Previously qualified hours can still report dated evidence after a link interruption or
-compatible reboot. A target, profile, or diagnostics-generation change, loss of flow coverage, or
-suppression clears the Modbus window and schedules an `MHR1` barrier to retire older records; a
-factory-forget request clears live state, latches suppression for the rest of the boot, and erases
-the history partition even if clearing the journal fails.
-
-The **Min. flow rate** diagnosis row prefers a qualified X10A minimum and uses the qualified HomeHub Modbus minimum when
-X10A has none. The two sources contribute separately, and the recorded windows can shade only the
-corresponding curve.
-
-Water-temperature agreement (`flow.water_agreement`) shares the same `HYDR` v2 hour slot and `15 s`
-gap / `observed_us` frame without altering H1 `candidate_us`, `qualified_us`, `spread`, `flow`, or
-`pump_command_pct`. Its shared pump-only quiescent gate requires readable valid base witnesses
-(`observed == true`), `pump == On`, `flow >= 5.0 l/min`, `rps == 0`, `buh1 == Off`, `buh2 == Off`,
-`defrost == Off`, `(!bsh_supported || bsh == Off)` (`bsh_supported && bsh == Unknown` ->
-`missing_witness`; `bsh_ambiguous && valve_dhw == On` -> `heater_active`), and readable unchanged
-`valve_dhw` (flip -> `valve_changed`), while allowing `Restart standby` (`0x10/1/306`) and
-`IuOperationMode == Stop`/`Other`. `r1_r4` (`R1T - R4T`) and `r2_r1` (`R2T - R1T`) use independent
-10 x 30 s sub-buckets; after `600 s` quiescent settling and `>= 300 s` continuous sub-bucket span
-with peak-to-peak excursion `<= 0.5 K` on both sensors of a pair, samples enter that pair (`windows`
-increments once per continuous quiescent run, including across UTC hour boundaries); otherwise
-settled samples report `not_stationary`. Absent/invalid/ambiguous `R2T` (`0x61/4/105`) resets only
-`r2_r1` (`AgreementR2tUnavailable`), `valve_dhw == On` sets `AgreementDhwRoute`, and Modbus or
-unconfirmed/suppressed X10A leaves `water_agreement` null. See [the API contract](API.md#qualified-water-circuit-observations).
-
-The optional secondary comparison additionally requires the exact ERRA08–12E + ELSH/X(B) ECH₂O
-profile, an unambiguous publishable EKMIK temperature at `0x65/4` and current main-zone pump
-and external heating-request witnesses in the same sweep. It uses the water-circuit heating
-admission above and 600 seconds of continuous secondary evidence. The sample-weighted mean of
-R1T minus EKMIK retains its sign. Only consecutive accepted endpoints contribute duration.
-An interrupted, paused, clock-reversed or stale run clears the comparison. The HTTP view also
-withholds the comparison when more than 15 seconds have elapsed since the start of the latest
-accepted sweep, and Modbus diagnostics leaves it null. The live comparison adds no journal fields.
-No shipped profile currently provides this complete input set.
-
-**Project boundary:** The 60-second pump run-up, 600-second settling, 300-second stability window,
-`0.5 K` drift cap, `5.0 l/min` circulation floor, 15-second continuity limit and two-second Modbus
-clock tolerance all come from this project. No validated active-zone controller target is available
-in current queryable profiles. No 900-second pattern
-classifier, 9 K alarm or model minimum compressor speed is inferred. The secondary comparison
-keeps zone intent unknown even where multiple setpoints are visible.
-
-**Not established:** The 60-second pump minimum has no retained location or operating-mode
-context. The qualified heating minimum mask locates readings at five-minute resolution. It carries
-no per-reading timestamp or duration. The separate first and last accepted timestamps retain
-second resolution. HomeHub's operating flags do not establish backup-heater state or inactive
-special phases beyond defrost and hot start, so the two heating populations have different input
-requirements. Neither value establishes design flow, a general comparison
-with commissioning limits, or a hydraulic restriction. The hydronic ranges do not establish steady operation,
-emitter output, bypass, restriction, sensor calibration or available pump head. Passive `r1_r4` and `r2_r1`
-agreement does not prove sensor accuracy or calibration, does not exclude external heat sources,
-stratification, or valve leakage, and never adjusts or subtracts raw telemetry. The secondary
-temperature difference alone establishes neither flow through a separator nor heat lost from a
-buffer or extra electricity use.
-
 <a id="diagnosis-heater"></a>
-### 6. Electric backup and booster heaters (`heater`)
+### 5. Electric backup and booster heaters (`heater`)
 
 **External evidence:** Daikin documents several legitimate reasons for heater operation. Depending
 on configuration, the booster heater can support domestic-hot-water preparation, disinfection, or
@@ -815,7 +691,7 @@ operating reason. The owner's existing monitored electrical circuit cannot estab
 every heater supply.
 
 <a id="diagnosis-retries"></a>
-### 7. Protection-limit counter changes (`retries`)
+### 6. Protection-limit counter changes (`retries`)
 
 **External evidence:** The project register map contains five separate X10A counters for discharge
 temperature, compressor inverter current, high pressure, low pressure, and inverter-fin temperature,
@@ -886,7 +762,7 @@ remain unknown.
 - **[D2]** Daikin, *Daikin Altherma 3 H HT F – Installer reference guide*, models
   EPRA14–18D + ETVH16SU18+23E, document **4P644738-1D**, revision 2023-10:
   [official PDF][D2-pdf]. Sections used: 8.1.1 water-circuit requirements and 8.1.3 volume/flow;
-  minimum pressure 1 bar and model-dependent minimum flow of 25 or 22 l/min.
+  minimum pressure 1 bar.
 
 <a id="source-d3"></a>
 
@@ -914,20 +790,6 @@ remain unknown.
   leaving/return water ΔT and operating envelope; 6.6 (p.56) power limitation; "Quiet" (p.198)
   capacity reduction; 10.6.3 space-heating control; 10.6.5 compressor-stop `[4.B]/[9-04]` overshoot
   allowance; 16.2 indoor R1T/R2T/R4T piping diagram (checked 5 and 14 November 2026).
-
-<a id="source-d6"></a>
-
-- **[D6]** Daikin, *Daikin Altherma 3 M – Installation manual*, models
-  EBLA09–14D3V3/W1 + EDLA09–14D3V3/W1, document **4P620239-1B**, revision 2022-05:
-  [official PDF][D6-pdf]. Sections used: 11, pp. 48–49, water-side R1T/R2T/R4T sensor roles
-  (checked 14 November 2026).
-
-<a id="source-d7"></a>
-
-- **[D7]** Daikin, *Daikin Altherma 3 R MT ECH₂O – Installer reference guide*, models
-  ERRA08–12EV3/EW1 + ELSH/ELSX(B)-E, document **4P759885-1C**, revision 2025-11:
-  [official PDF][D7-pdf]. Sections used: 6.2.3, pp. 47–50, EKMIK mixing station and main-zone pump
-  topology.
 
 ### Regulation and research
 
@@ -986,8 +848,6 @@ prove that a source is technically applicable; that remains the human part of th
 [D3]: #source-d3
 [D4]: #source-d4
 [D5]: #source-d5
-[D6]: #source-d6
-[D7]: #source-d7
 [R1]: #source-r1
 [R2]: #source-r2
 [D1-pdf]: https://my.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/EHBH-D6V%2C%20EHBH-D9W%2C%20EHBX-D6V%2C%20EHBX-D9W%2C%20ERGA04-08DV%2C%20ERGA04-08DVA_4PEN496758-1B_2019_10_Installer%20reference%20guide_English.pdf
@@ -996,8 +856,6 @@ prove that a source is technically applicable; that remains the human part of th
 [D4-pdf]: https://www.daikin.gr/content/dam/document-library/configuration-reference-guide/heat/air-to-water-heat-pump-high-temperature/epbx10a9w/EPBX%28U%2907A.EPBX%28U%2910A4V.EPBX10A9W.EPBX14A4V.EPBX%28U%2914A9W.EPSX%28B%2907A.EPSX%28B%2910A.EPSX%28B%2914A.EPVX07%28U%29A.EPVX%2810.14%29%28U%29A4V.EPVX%2810.14%29A9W_Configuration%20reference%20guide_4PEN773396-1C_English.pdf
 [D5-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/erga-ev7/EHBH-E%286V.9W%29.EHBX-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PEN629085-1E_English.pdf
 [D5-de-pdf]: https://www.daikin.de/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/erga-ev7/EHBH-E%286V.9W%29.EHBX-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PDE629085-1E_German.pdf
-[D6-pdf]: https://www.daikin.co.uk/content/dam/document-library/installation-manuals/heat/air-to-water-heat-pump-low-temperature/ebla09-14dv3/EB_DLA09-14D3V3_W1_EB_DLA-D3V3_W1_Installation%20manual_4PEN620239-1B_English.pdf
-[D7-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-medium-temperature/elsh-e/ELSH%28B%29-E.ELSX%28B%29-E.ERRA-EV37.ERRA-EW17.ERRA08-12EV3.ERRA08-12EW1_Installer%20reference%20guide_4PEN759885-1C_English.pdf#page=49
 [monobloc-ca-pdf]: https://www.daikin.at/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/EBLQ05-07CV3-EDLQ04-07CV3_4PDE405544-1E_Installer%20Reference%20Guide_German.pdf
 [nist-water]: https://webbook.nist.gov/cgi/cbook.cgi?ID=C7732185&Units=SI&Mask=2#Thermo-Condensed
 [oem-monitor]: https://docs.openenergymonitor.org/heatpumps/index.html

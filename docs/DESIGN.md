@@ -415,7 +415,7 @@ not establish identical readings. Translated Model rows have stable explanation 
 
 The optional 24-hour Plant diagnostics rows appear only after Firmware opt-in and while the active
 source (`X10A` or `Modbus`) is live or has retained/confirmed window state. Firmware supplies verdict, evidence class, coverage and limits; the browser adds no thresholds.
-Card rows cover all seven `/status.health` checks (`fault`, `cycling`, `defrost`, `pressure`, `flow`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode, as well as `flow` when `unavailable`), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves (plus standalone non-diagnostic counter readouts such as observed Modbus compressor starts on fallback `compressor_state`) without diagnosis summaries, alert triangles, or diagnostic overlays.
+Card rows cover all six `/status.health` checks (`fault`, `cycling`, `defrost`, `pressure`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves (plus standalone non-diagnostic counter readouts such as observed Modbus compressor starts on fallback `compressor_state`) without diagnosis summaries, alert triangles, or diagnostic overlays.
 
 Collapsed rows show a concrete measurement or notable event when available and otherwise stay visually blank while retaining an accessible `aria-label` (for collecting, unavailable, or quiet states).
 The collapsed `fault` row stays quiet when no active or retained fault exists, and otherwise shows `<code> · <duration>` or `<code> · Unknown` when stale.
@@ -428,7 +428,7 @@ distinct colors per fault code), filter chips and bar tap (`±20 px`) revealing 
 episode table on demand, followed by one description paragraph below without a generic Normal
 target.
 
-The `cycling` diagnosis row uses the same chart-first disclosure structure as `flow`
+The `cycling` diagnosis row uses a chart-first disclosure structure
 while leaving the schematic compressor inspector (`INSPECT.comp`) unchanged. Keep the observed start
 count available when classification inputs are unsupported and distinguish unsupported inputs from
 temporarily insufficient readings:
@@ -492,16 +492,6 @@ The `pressure` diagnosis row embeds the 24-hour X10A `water_pressure` chart with
 confirmed finding marker when identified, and pinned assessment criteria (`checkupPressureExplanation`),
 followed by the confirmed finding summary and rules below the chart. The schematic **Water pressure**
 pill and inspector show only the live pressure reading, description, and normal 24-hour curve.
-
-The `flow` diagnosis row embeds a single-source 24-hour `flow` chart (following the active
-diagnosis source first, otherwise `X10A` with `Modbus` fallback when `X10A` is unavailable) with
-violet-shaded heating-flow minimum windows wherever they overlap the visible, dated curve of the
-reporting source (keeping gaps clear) and a **Show a low point** legend toggle, followed by the
-lowest qualified heating flow (`X10A` or `Modbus` fallback), pump-only water-temperature agreement
-(`R1T−R4T` / `R2T−R1T`) on `X10A`, flow explanation, and **Normal** context. Selecting an area or
-opening the legend shows its time and heating conditions directly below the plot (adjacent
-five-minute windows share a readout); the legend closes the readout on the second activation and
-reopens it at the next recorded window, including windows inside curve gaps.
 
 The `heater` diagnosis row shows a compact summary of reported 24-hour BUH/BSH runtime on its collapsed
 row and expands (without an embedded chart; live charts remain in the **BUH** and **BSH** schematic

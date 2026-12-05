@@ -1148,11 +1148,7 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-thresh { fill: none; stroke-width: 1px; stroke-dasharray: 3 3; pointer-events: none; }
 .vhist-thresh.low { stroke: var(--warn); opacity: .55; }
 .vhist-thresh.crit { stroke: var(--err); opacity: .65; }
-.vhist { --flow-observation: #6841A5;
-  --cycling-steps: color-mix(in srgb, var(--muted) 55%, transparent); }
-@media (prefers-color-scheme: dark) { .vhist { --flow-observation: #B69CF2; } }
-.vhist-flow-band { fill: var(--flow-observation); fill-opacity: .26; pointer-events: none; }
-.vhist-flow-band.selected { fill-opacity: .48; }
+.vhist { --cycling-steps: color-mix(in srgb, var(--muted) 55%, transparent); }
 .vhist-cycling-hour-grid {
   fill: none; stroke: color-mix(in srgb, var(--muted) 16%, transparent); stroke-width: 1px;
   stroke-dasharray: 1 3; pointer-events: none;
@@ -1167,7 +1163,7 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-state-plot .vhist-cycling-sel { z-index: 4; fill: none; }
 .vhist-cycling-state-hour:hover { background: color-mix(in srgb, var(--hc) 10%, transparent); }
 .vhist-cycling-state-hour.selected, .vhist-state-plot .vhist-cycling-sel.selected { background: color-mix(in srgb, var(--hc) 17%, transparent); border-inline: 1px solid color-mix(in srgb, var(--hc) 68%, transparent); }
-.vhist-flow-readout { margin-top: 5px; padding: 6px 8px; border-inline-start: 2px solid var(--flow-observation);
+.vhist-flow-readout { margin-top: 5px; padding: 6px 8px; border-inline-start: 2px solid transparent;
   color: var(--fg); font-size: 12px; line-height: 1.45; }
 .vhist-flow-readout.vhist-cycling-readout { border-inline-start-color: var(--brand); }
 .vhist-flow-readout.vhist-cycling-readout.is-burst { border-inline-start-color: var(--warn); }
@@ -1205,10 +1201,6 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
   background: var(--brand-tint); transform: translate(-50%, -50%); }
 .vhist-source.vhist-legend-low { --vhist-colour: var(--warn); }
 .vhist-source.vhist-legend-crit { --vhist-colour: var(--err); }
-.vhist-source.vhist-legend-flow-min {
-  --vhist-colour: var(--flow-observation);
-  overflow-wrap: anywhere;
-}
 .vhist-graph.vhist-has-y.vhist-has-y2 { grid-template-columns: max-content minmax(0, 1fr) max-content; }
 .vhist-graph.vhist-has-y2:not(.vhist-has-y) { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 8px; }
 .vhist-y, .vhist-y2 { grid-area: 1 / 1; position: relative; height: 88px;
@@ -1239,13 +1231,6 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 }
 .vhist-source.vhist-legend-cycling-steps.is-burst i { color: var(--warn); }
 .vhist-source.vhist-legend-cycling-steps i svg { width: 16px; height: 10px; overflow: visible; }
-.vhist-source.vhist-legend-flow-min i {
-  flex: 0 0 16px; border: 0;
-  background: color-mix(in srgb, var(--vhist-colour) 42%, transparent);
-}
-.vhist-source.vhist-legend-flow-min[aria-expanded="true"] i {
-  background: color-mix(in srgb, var(--vhist-colour) 68%, transparent);
-}
 .vhist-source.vhist-legend-low i,
 .vhist-source.vhist-legend-crit i { border: none; border-top: 1.5px dashed var(--vhist-colour);
   border-radius: 0; background: transparent; height: 0; }

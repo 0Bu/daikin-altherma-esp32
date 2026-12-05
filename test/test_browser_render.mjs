@@ -333,7 +333,6 @@ async function assertLivePollFullDashboard(page, server, context) {
         last_observed_start: { unix_s: 2000000000, route: "space_heating", outdoor_c: -2.5 },
       },
       { id: "pressure", verdict: "ok", evidence: "measured", current_bar: 1.8, min_bar: 1.7, observed_s: 86400, required_s: 86400 },
-      { id: "flow", verdict: "ok", evidence: "measured", min_l_min: 14.2, observed_s: 86400, required_s: 86400 },
       { id: "heater", verdict: "ok", evidence: "measured", buh_s: 0, bsh_s: 0, observed_s: 86400, required_s: 86400 },
       { id: "retries", verdict: "ok", evidence: "measured", seen: false, observed_s: 86400, required_s: 86400 },
       { id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 86400 },
@@ -1451,14 +1450,9 @@ async function assertDiagnosisSummaryRows(page, context) {
   assert.deepEqual(layout.invalid, [], `${context}: complete diagnosis readings must fit beside their labels`);
 }
 
-async function assertFlowInspector(page, context, missingDay) {
+async function assertFlowInspector(page, context) {
   const hour = Math.floor(1791868800 / 3600) * 3600;
   const chartStart = hour + 150;
-  const chartSpan = 7 * 300;
-  const intervals = [[hour, hour + 300], [hour + 600, hour + 1200], [hour + 2100, hour + 2400]];
-  const windows = { t0: hour, slot_s: 300,
-    hour_masks: [(1 << 0) | (1 << 2) | (1 << 3) | (1 << 7) | (1 << 10), ...Array(23).fill(0)],
-    locations_missing: false };
   await page.evaluate(`(() => {
     S.status.health.source = "x10a";
     S.status.hp.connected = true;
@@ -1494,384 +1488,17 @@ async function assertFlowInspector(page, context, missingDay) {
   assert.deepEqual(await page.evaluate(`(() => {
     const rows = document.getElementById("inspRows");
     return {
-      flowBands: document.querySelectorAll("#inspHist .vhist-flow-band").length,
       diagBoxes: Boolean(document.getElementById("inspFlowDiagnosis") || document.getElementById("inspPressure")),
       visibleRows: /Modbus/i.test(rows.textContent) && !rows.innerText.includes(t("check.pressure")) &&
         !/water pressure|water pump signal/i.test(rows.innerText),
       disclosure: Boolean(document.querySelector("#inspCard details")),
     };
-  })()`), { flowBands: 0, diagBoxes: false, visibleRows: true, disclosure: false },
-  `${context}: flow schematic inspector shows clean readings without diagnosis bands or boxes`);
+  })()`), { diagBoxes: false, visibleRows: true, disclosure: false },
+  `${context}: flow schematic inspector shows clean readings without diagnosis boxes`);
   await clickElement(page, "#inspClose");
   await page.waitFor(`!S.insp && !S.clickHold &&
     document.getElementById("inspect").getAnimations({subtree: true})
       .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-
-  const flowBtn = "#valueGroups [data-desc='model:health_flow']";
-  const flowItem = "#valueGroups .vitem:has(> [data-desc='model:health_flow'])";
-  const flowHost = `${flowItem} [data-chart]`;
-  const flowBrief = `${flowItem} .checkup-diagnosis-brief`;
-  await activateDashboardCardForSelector(page, "[data-desc='model:health_flow']");
-  await clickDisclosure(page, flowBtn);
-  await page.waitFor(`S.descOpen.has("model:health_flow") && Boolean(document.querySelector(${JSON.stringify(flowHost + " [data-hist=flow]")}))`);
-  const diagnosisText = () => page.evaluate(`document.querySelector(${JSON.stringify(flowItem + " .vdesc-body")}).innerText`);
-  const bandCount = () => page.evaluate(`document.querySelectorAll(${JSON.stringify(flowHost + " .vhist-flow-band")}).length`);
-  const statusCopy = (key) => page.evaluate(`t(${JSON.stringify(key)})`);
-  assert.deepEqual(await page.evaluate(`(() => {
-    const body = document.querySelector(${JSON.stringify(flowItem + " .vdesc-body")});
-    const chart = document.querySelector(${JSON.stringify(flowHost)});
-    const brief = document.querySelector(${JSON.stringify(flowBrief)});
-    const before = (a, b) => a.nextElementSibling === b &&
-      a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1;
-    return {
-      cardOrder: body.firstElementChild === chart && before(chart, brief),
-      simpleCopy: body.innerText.includes(t("check.flow.explain")) && body.innerText.includes(t("check.flow.assessment")),
-      hasDisclosure: Boolean(document.querySelector(${JSON.stringify(flowBtn)})),
-    };
-  })()`), { cardOrder: true, simpleCopy: true, hasDisclosure: true },
-  `${context}: flow diagnosis row renders chart first, then brief and assessment inside Diagnosis card`);
-  const waiting = await diagnosisText();
-  assert.ok(waiting.includes(await statusCopy("check.flow.waiting")) && !waiting.includes(missingDay),
-    `${context}: flow collection asks for a qualifying heating period`);
-  assert.equal(await bandCount(), 0, `${context}: waiting cannot mark a fabricated lowest reading`);
-  await assertLayout(await page.evaluate(layoutAudit), `${context}/waiting`);
-  await assertAccessibility(page, `${context}/waiting`, { nativeTree: true });
-  await captureNativeEvidence(page, `${context}/waiting`, flowItem, "#valueGroups");
-
-  await page.evaluate(`(() => {
-    const report = S.status.health.checks.find(c => c.id === "flow");
-    Object.assign(report, {
-      verdict: "collecting", min_l_min: 5.9, observed_s: 60,
-      hydronic: { confirmed: true, current: true, dated: true, method: 2, samples: 12, reason_code: 0,
-        first_evidence_unix_s: ${hour}, last_evidence_unix_s: ${hour + 3600},
-        flow_l_min: { min: 11, mean: 12, max: 13 } },
-    });
-    delete report.minimum_windows;
-    S.clickHold = false;
-    renderApp();
-    return true;
-  })()`);
-  const undatedMinimum = await diagnosisText();
-  assert.ok(undatedMinimum.includes(await page.evaluate("histFmt1(11) + ' l/min'")) &&
-    undatedMinimum.includes(await statusCopy("check.flow.runup")) &&
-    undatedMinimum.includes(await statusCopy("check.flow.locations_missing")) &&
-    !undatedMinimum.includes(await page.evaluate("histFmt1(5.9) + ' l/min'")),
-  `${context}: older reports retain the heating minimum and explain the missing recorded times`);
-  assert.equal(await page.evaluate(`(() => {
-    const result = document.querySelector(${JSON.stringify(flowBrief + " > .checkup-diagnosis-result")});
-    return result?.firstElementChild.textContent === t("check.flow.lowest") + " · X10A" &&
-      result.querySelector("strong.num")?.textContent === histFmt1(11) + " l/min" &&
-      !document.getElementById("inspPressure") && !document.getElementById("inspFlowDiagnosis");
-  })()`), true, `${context}: flow retains its labeled minimum in the shared result style`);
-  assert.equal(await bandCount(), 0, `${context}: the plot cannot infer locations from an older report or curve samples`);
-
-  await page.evaluate(`S.status.health.checks.find(c => c.id === "flow").minimum_windows =
-    ${JSON.stringify(windows)}; renderApp(); true`);
-  assert.equal(await bandCount(), intervals.length, `${context}: three recorded heating intervals intersect the chart`);
-  assert.ok(!(await diagnosisText()).includes(await statusCopy("check.flow.locations_missing")),
-    `${context}: the preserved locations clear the older-report caveat`);
-  const rendered = await page.evaluate(`(() => {
-    const plot = document.querySelector(${JSON.stringify(flowHost + " [data-hist=flow]")});
-    const bands = [...plot.querySelectorAll("svg .vhist-flow-band")];
-    const legend = document.querySelector(${JSON.stringify(flowHost + " button[data-flow-min-show]")});
-    const style = getComputedStyle(bands[0]);
-    const clip = plot.querySelector("clipPath");
-    const clippedPaths = [...clip.querySelectorAll("path")];
-    const drawnPaths = [...plot.querySelectorAll("svg > .vhist-area:not(.mb)")];
-    const filled = (x, y) => clippedPaths.some(p => p.isPointInFill(new DOMPoint(x, y)));
-    const colour = document.createElement("canvas").getContext("2d");
-    colour.fillStyle = style.fill;
-    colour.fillRect(0, 0, 1, 1);
-    const [red, green, blue] = colour.getImageData(0, 0, 1, 1).data;
-    return { minimum: Number(plot.dataset.flowMinimum), width: HIST_W,
-      violet: blue > red && red > green && Number(style.fillOpacity) > 0 && Number(style.fillOpacity) < 1 &&
-        getComputedStyle(legend).color === style.fill,
-      clipped: bands.every(b => b.parentElement.getAttribute("clip-path") === "url(#" + clip.id + ")") &&
-        clippedPaths.length > 0 && clippedPaths.map(p => p.getAttribute("d")).join() ===
-          drawnPaths.map(p => p.getAttribute("d")).join() &&
-        !filled(HIST_W / 7, HIST_H - 1) && !filled(HIST_W / 2, 1) && filled(HIST_W / 2, HIST_H - 1),
-      legend: legend.textContent === t("check.flow.show"),
-      legacyLine: !!plot.querySelector(".vhist-flow-min"),
-      bands: bands.map(band => ({ from: Number(band.dataset.flowBand), x: Number(band.getAttribute("x")),
-        width: Number(band.getAttribute("width")) })) };
-  })()`);
-  const scale = (time) => (time - chartStart) / chartSpan * rendered.width;
-  assert.deepEqual(rendered.bands, intervals.map(([from, to]) => ({
-    from, x: Number(Math.max(0, scale(from)).toFixed(3)),
-    width: Number((Math.min(rendered.width, scale(to)) - Math.max(0, scale(from))).toFixed(3)),
-  })), `${context}: UTC windows are clipped to the plotted range and adjacent ties share one band`);
-  assert.deepEqual([rendered.minimum, rendered.violet, rendered.clipped, rendered.legend, rendered.legacyLine],
-    [11, true, true, true, false], `${context}: only the area under the X10A curve is tinted violet, with no fill over gaps`);
-
-  const selectedInterval = async ([from, to]) => page.evaluate(`(() => {
-    const selected = document.querySelector(${JSON.stringify(flowHost + " .vhist-flow-band.selected")});
-    const readout = document.querySelector(${JSON.stringify(flowHost + " .vhist-flow-readout")});
-    const legend = document.querySelector(${JSON.stringify(flowHost + " [data-flow-min-show]")});
-    const plot = document.querySelector(${JSON.stringify(flowHost + " [data-hist=flow]")});
-    const brief = document.querySelector(${JSON.stringify(flowBrief)});
-    const format = new Intl.DateTimeFormat(LANG, { dateStyle: "short", timeStyle: "short" });
-    const from = new Date(${from} * 1000), to = new Date(${to} * 1000);
-    const expectedTime = format.formatRange ? format.formatRange(from, to) : format.format(from) + " – " + format.format(to);
-    return Number(selected?.dataset.flowBand) === ${from} && !readout.hidden &&
-      legend.getAttribute("aria-expanded") === "true" && legend.getAttribute("aria-controls") === readout.id &&
-      plot.getBoundingClientRect().bottom <= readout.getBoundingClientRect().top &&
-      readout.getBoundingClientRect().bottom <= brief.getBoundingClientRect().top &&
-      readout.querySelector("strong").textContent === expectedTime &&
-      readout.querySelector("span").textContent === t("check.flow.readout", histFmt1(11) + " L/min");
-  })()`);
-  const legend = `${flowHost} [data-flow-min-show]`;
-  const legendClosed = () => page.evaluate(`(() => {
-    const button = document.querySelector(${JSON.stringify(legend)});
-    return document.querySelector(${JSON.stringify(flowHost + " .vhist-flow-readout")}).hidden &&
-      !document.querySelector(${JSON.stringify(flowHost + " .vhist-flow-band.selected")}) &&
-      button.getAttribute("aria-expanded") === "false";
-  })()`);
-  const activateLegend = () => clickElement(page, legend, { touch: context.startsWith("phone/") });
-  assert.equal(await legendClosed(), true, `${context}: the legend starts closed`);
-  await activateLegend();
-  assert.equal(await selectedInterval(intervals[0]), true,
-    `${context}: the legend opens a recorded window even inside a curve gap`);
-  await activateLegend();
-  assert.equal(await legendClosed(), true, `${context}: activating the legend again closes the explanation`);
-  assert.equal(await bandCount(), intervals.length, `${context}: closing the legend keeps all minimum shading`);
-  const minimumArea = `${flowHost} [data-flow-band="${intervals[1][0]}"]`;
-  await clickElement(page, minimumArea, { yFraction: .05 });
-  assert.equal(await selectedInterval(intervals[1]), false,
-    `${context}: clicking above the filled area leaves the minimum unselected`);
-  await page.waitFor("!S.scrub");
-  await page.evaluate('S.clickHold = false; S.histPin.delete("flow"); renderApp(); true');
-  await clickElement(page, minimumArea, { touch: context.startsWith("phone/"), yFraction: .85 });
-  assert.equal(await selectedInterval(intervals[1]), true,
-    `${context}: native input explains the full recorded interval and ten-minute heating condition`);
-  await captureNativeEvidence(page, `${context}/tapped`, flowItem, "#valueGroups");
-  assert.equal(await page.evaluate('S.histPin.has("flow")'), false,
-    `${context}: selecting diagnosis evidence leaves the numeric curve unpinned`);
-  await page.evaluate(`document.querySelector(${JSON.stringify(legend)}).focus(); true`);
-  await page.key("Enter", { code: "Enter", keyCode: 13 });
-  assert.equal(await legendClosed(), true,
-    `${context}: Enter closes the explanation opened by a chart tap`);
-  await page.waitFor("!S.scrub");
-  assert.equal(await page.evaluate(`(() => {
-    const selector = ${JSON.stringify(legend)};
-    const line = ${JSON.stringify(flowHost + " .vhist-line:not(.mb)")};
-    const wasFocused = document.activeElement.matches(selector);
-    const before = document.querySelector(line).getAttribute("d");
-    const trend = S.hist.get("flow");
-    const v = [...trend.v];
-    v[2] += 10;
-    S.hist.set("flow", { ...trend, gen: trend.gen + 1, v });
-    S.clickHold = false;
-    renderApp();
-    return before !== document.querySelector(line).getAttribute("d") &&
-      wasFocused && document.activeElement.matches(selector);
-  })()`), true, `${context}: rebuilding a closed explanation preserves legend focus`);
-  assert.equal(await legendClosed(), true, `${context}: rebuilding the chart keeps the explanation closed`);
-  await page.key("Enter", { code: "Enter", keyCode: 13 });
-  assert.equal(await selectedInterval(intervals[2]), true,
-    `${context}: reopening the explanation moves to the next recorded interval`);
-  await page.waitFor("!S.scrub && !S.histBusy.size");
-  assert.equal(await page.evaluate(`(() => {
-    const selected = document.querySelector(${JSON.stringify(flowHost + " .vhist-flow-band.selected")});
-    const legend = document.activeElement;
-    S.clickHold = false;
-    recoverOpenHistory();
-    return !!selected && selected === document.querySelector(${JSON.stringify(flowHost + " .vhist-flow-band.selected")}) &&
-      legend === document.querySelector(${JSON.stringify(flowHost + " [data-flow-min-show]")}) && legend === document.activeElement;
-  })()`), true, `${context}: unchanged polling preserves the selected band and legend focus`);
-  await page.send("Page.bringToFront");
-  await page.evaluate(`document.querySelector(${JSON.stringify(flowHost + " [data-hist=flow]")}).focus(); true`);
-  await page.key("End", { code: "End", keyCode: 35 });
-  assert.deepEqual(await page.evaluate(`(() => {
-    const plot = document.querySelector(${JSON.stringify(flowHost + " [data-hist=flow]")});
-    const path = Array.from(plot.querySelectorAll(".vhist-line:not(.mb)")).at(-1);
-    const marker = plot.querySelector(".vhist-mark.vhist-live[data-source=x10a]");
-    const y = Number(path.getAttribute("d").split(" ").at(-1));
-    return {
-      activePlot: document.activeElement === plot,
-      hidden: marker.hidden,
-      cur: plot.dataset.cur,
-      viewOk: !!scrubView(plot),
-      deltaOk: Math.abs(parseFloat(marker.style.top) * HIST_H / 100 - y) < .2,
-    };
-  })()`), { activePlot: true, hidden: false, cur: "7", viewOk: true, deltaOk: true },
-  `${context}: keyboard scrubbing still reads the plotted numeric curve`);
-  await page.evaluate(`document.querySelector(${JSON.stringify(flowHost + " [data-hist=flow]")}).blur(); true`);
-  await assertLayout(await page.evaluate(layoutAudit), `${context}/measured`);
-  await captureNativeEvidence(page, `${context}/measured`, flowItem, "#valueGroups");
-
-  assert.deepEqual(await page.evaluate(`(() => {
-    const host = document.querySelector(${JSON.stringify(flowHost)});
-    return {
-      hasX10a: Boolean(host.querySelector(".vhist-line:not(.mb)")),
-      hasModbus: Boolean(host.querySelector(".vhist-line.mb")),
-      hasSourceToggle: Boolean(host.querySelector("[data-hist-series='x10a'], [data-hist-series='modbus']")),
-    };
-  })()`), { hasX10a: true, hasModbus: false, hasSourceToggle: false },
-  `${context}: flow diagnosis row plots only the active X10A curve without dual-source series toggles`);
-
-  assert.equal(await page.evaluate(`(() => {
-    return document.querySelector(${JSON.stringify(flowItem)}).innerText.includes(t("service.metric.range", "11", "12", "13", "l/min"));
-  })()`), false, `${context}: raw aggregate statistics do not appear in the flow diagnosis row`);
-
-  await page.evaluate(`(() => {
-    for (const key of ["flow", histCacheKey("flow", "modbus")]) {
-      S.hist.set(key, { ...S.hist.get(key), t0: null });
-    }
-    renderApp();
-    return true;
-  })()`);
-  assert.equal(await bandCount(), 0, `${context}: an undated trend cannot locate a dated diagnostic window`);
-  assert.ok((await diagnosisText()).includes(await page.evaluate("histFmt1(11) + ' l/min'")),
-    `${context}: the confirmed heating minimum remains visible without a UTC chart axis`);
-  await page.evaluate(`(() => {
-    for (const key of ["flow", histCacheKey("flow", "modbus")]) {
-      S.hist.set(key, { ...S.hist.get(key), t0: ${chartStart} });
-    }
-    renderApp();
-    return true;
-  })()`);
-  await page.evaluate(`(() => {
-    const x10a = S.hist.get("flow");
-    const mb = S.hist.get(histCacheKey("flow", "modbus"));
-    window.__savedFlowHist = [x10a, mb];
-    S.status.diagnostics.enabled = false;
-    syncHistSources();
-    if (x10a) S.hist.set("flow", { ...x10a, at: Date.now(), receivedAt: Date.now() });
-    if (mb) S.hist.set(histCacheKey("flow", "modbus"), { ...mb, at: Date.now(), receivedAt: Date.now() });
-    renderApp();
-    return true;
-  })()`);
-  assert.equal(await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(flowBtn)}))`), false,
-    `${context}: opting out hides Diagnosis card and flow diagnosis row`);
-  await clickElement(page, '#schem [data-insp="flow"]');
-  await page.waitFor(`S.insp === "flow" && !S.clickHold && Boolean(document.querySelector("#inspHist [data-hist=flow]")) &&
-    document.getElementById("inspect").classList.contains("open") &&
-    document.getElementById("inspect").getAnimations({subtree: true})
-      .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-  assert.deepEqual(await page.evaluate(`({
-    graph: Boolean(document.querySelector("#inspHist .vhist-line")),
-    bands: document.querySelectorAll("#inspHist .vhist-flow-band").length,
-    readings: document.getElementById("inspRows").getBoundingClientRect().height > 0,
-  })`), { graph: true, bands: 0, readings: true },
-  `${context}: opting out hides diagnostic evidence and keeps the ordinary flow inspector readings`);
-  await clickElement(page, "#inspClose");
-  await page.waitFor(`!S.insp && !S.clickHold &&
-    document.getElementById("inspect").getAnimations({subtree: true})
-      .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-  await page.evaluate(`(() => {
-    const [x10a, mb] = window.__savedFlowHist || [];
-    delete window.__savedFlowHist;
-    S.status.diagnostics.enabled = true;
-    syncHistSources();
-    if (x10a) S.hist.set("flow", { ...x10a, at: Date.now(), receivedAt: Date.now() });
-    if (mb) S.hist.set(histCacheKey("flow", "modbus"), { ...mb, at: Date.now(), receivedAt: Date.now() });
-    S.dashboardCard = "diagnosis";
-    S.descOpen.add("model:health_flow");
-    renderApp();
-    return true;
-  })()`);
-  assert.equal(await bandCount(), intervals.length, `${context}: opting in restores the dated heating bands`);
-  await page.evaluate(`(() => {
-    const report = S.status.health.checks.find(c => c.id === "flow");
-    report.water_agreement = {
-      method: 2, settling_s: 600, stable_window_s: 300, max_drift_k: 0.5,
-      min_flow_l_min: 5, max_gap_s: 15, reason_code: 0, reason: "qualified",
-      settling_remaining_s: null, current_limitations_mask: 2, population_limitations_mask: 3,
-      r1_r4: { supported: true, qualified_s: 35, windows: 1, samples: 4,
-        delta_k: { min: -0.3, mean: -0.25, max: -0.1 } },
-      r2_r1: { supported: true, qualified_s: 15, windows: 2, samples: 3,
-        delta_k: { min: 0.2, mean: 0.3, max: 0.4 } },
-    };
-    renderApp();
-    return true;
-  })()`);
-  const agreementCheck = await page.evaluate(`(() => {
-    const brief = document.querySelector(${JSON.stringify(flowBrief)});
-    const item = document.querySelector(${JSON.stringify(flowItem)});
-    const labels = t("check.hydronic.agree_labels").split("|");
-    const limits = t("check.hydronic.agree_limits").split("|");
-    const meta = t("check.hydronic.agree_meta").split("|");
-    const text = brief.innerText;
-    return {
-      r1r4: text.includes(labels[0]),
-      r2r1: text.includes(labels[1]),
-      status: text.includes(labels[2]) && text.includes(t("check.status.ok")) && text.includes(limits[1]),
-      limits: text.includes(labels[3]) && text.includes(limits[0]),
-      caveat: text.includes(meta[2]),
-      briefOverflow: brief.scrollWidth <= brief.clientWidth + 1,
-      cardOverflow: item.scrollWidth <= item.clientWidth + 1,
-    };
-  })()`);
-  assert.deepEqual(agreementCheck, {
-    r1r4: true, r2r1: true, status: true, limits: true, caveat: true,
-    briefOverflow: true, cardOverflow: true,
-  }, `${context}: localized water-temperature agreement renders without overflow`);
-  assertLayout(await page.evaluate(layoutAudit), `${context}/agreement`);
-  await assertAccessibility(page, `${context}/agreement`, { nativeTree: true });
-  await page.evaluate(`(() => {
-    S.status.health.source = "modbus";
-    S.status.health.checks.find(c => c.id === "flow").min_l_min = 7.3;
-    renderApp();
-  })()`);
-  assert.equal(await bandCount(), 0, `${context}: a legacy Modbus report cannot use X10A diagnosis bands`);
-  assert.ok((await page.evaluate(`document.querySelector(${JSON.stringify(flowBrief)}).innerText.trim()`)).includes(await statusCopy("check.flow.unavailable")),
-    `${context}: legacy Modbus reports have neutral unavailable copy`);
-  const setHeatingMinimum = async (source, reason = "observed") => {
-    await page.waitFor("!S.scrub");
-    return page.evaluate(`(() => {
-      S.clickHold = false;
-      S.status.health.checks.find(c => c.id === "flow").heating_minimum =
-        ${JSON.stringify({ source, reason, min_l_min: reason === "observed" ? 11 : null,
-          minimum_windows: reason === "observed" ? windows : null })};
-      renderApp();
-      return true;
-    })()`);
-  };
-  await setHeatingMinimum("x10a");
-  assert.equal(await bandCount(), intervals.length, `${context}: X10A remains eligible in Modbus diagnosis mode`);
-  const lastMinimumArea = `${flowHost} [data-flow-band="${intervals[2][0]}"]`;
-  await clickElement(page, lastMinimumArea, { touch: context.startsWith("phone/"), yFraction: .85 });
-  assert.equal(await selectedInterval(intervals[2]), true, `${context}: the X10A time can be selected before a switch`);
-  await setHeatingMinimum("modbus");
-  assert.equal(await selectedInterval(intervals[2]), false,
-    `${context}: an identical minimum and time from Modbus cannot inherit the X10A selection`);
-  assert.equal(await page.evaluate(`(() => {
-    const plot = document.querySelector(${JSON.stringify(flowHost + " [data-hist=flow]")});
-    const clip = [...plot.querySelectorAll("#flowObservationClip path")];
-    const areas = [...plot.querySelectorAll("svg > .vhist-area.mb")];
-    const x10aLines = plot.querySelectorAll("svg > .vhist-line:not(.mb)").length;
-    return plot.dataset.flowMinSource === "modbus" && x10aLines === 0 && clip.length > 0 &&
-      clip.map(p => p.getAttribute("d")).join() === areas.map(p => p.getAttribute("d")).join() &&
-      !clip.some(p => p.isPointInFill(new DOMPoint(3 * HIST_W / 7, HIST_H - 1)));
-  })()`), true, `${context}: Modbus flow plots only the Modbus curve and clips the violet area to it`);
-  assert.ok((await diagnosisText()).includes(" · Modbus"), `${context}: the fallback minimum names Modbus`);
-  await clickElement(page, lastMinimumArea, { touch: context.startsWith("phone/"), yFraction: .85 });
-  assert.equal(await selectedInterval(intervals[2]), true,
-    `${context}: tapping the Modbus area shows its recorded time between the chart and explanation`);
-  await assertLayout(await page.evaluate(layoutAudit), `${context}/modbus-minimum`);
-  await captureNativeEvidence(page, `${context}/modbus-minimum`, flowItem, "#valueGroups");
-  await page.waitFor("!S.scrub");
-  await page.evaluate(`(() => {
-    const windows = S.status.health.checks.find(c => c.id === "flow").heating_minimum.minimum_windows;
-    windows.hour_masks = [1, ...Array(23).fill(0)];
-    S.clickHold = false;
-    renderApp();
-  })()`);
-  assert.equal(await bandCount(), 1, `${context}: the Modbus fixture has a single minimum window`);
-  await activateLegend();
-  assert.equal(await selectedInterval(intervals[0]), true, `${context}: the lone Modbus window opens`);
-  await activateLegend();
-  assert.equal(await legendClosed(), true, `${context}: a second tap closes the lone Modbus window`);
-  await page.waitFor("!S.scrub");
-  await page.evaluate("S.clickHold = false; S._modbus[0].flow_scale_unverified = true; renderApp(); true");
-  assert.equal(await bandCount(), 0, `${context}: an unverified Modbus curve cannot be shaded`);
-  await setHeatingMinimum("modbus", "unsupported");
-  assert.ok((await page.evaluate(`document.querySelector(${JSON.stringify(flowBrief)}).innerText.trim()`)).includes(await statusCopy("check.flow.unavailable")),
-    `${context}: an unsupported Modbus report cannot reuse the old minimum`);
-  await page.evaluate("S.status.health.persist = 'unknown'; renderApp(); true");
-  assert.equal(await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(flowBtn)}))`), false,
-    `${context}: an unreadable snapshot cannot display a flow diagnosis row`);
-  assert.equal(await bandCount(), 0, `${context}: an unreadable snapshot cannot leave old minimum bands`);
 }
 
 async function assertPlantDiagnosis(page, context) {
@@ -1883,7 +1510,7 @@ async function assertPlantDiagnosis(page, context) {
       values: S._values, modbus: S._modbus, insp: S.insp,
       hist: new Map(S.hist), histPin: new Map(S.histPin),
       histHidden: new Map(S.histHidden), histEpoch: S.histEpoch,
-      histIdentity: S.histIdentity, histUptime: S.histUptime, flowMinSelection: S.flowMinSelection,
+      histIdentity: S.histIdentity, histUptime: S.histUptime,
     };
     S.status = structuredClone(S.status);
     S.status.hp = { ...S.status.hp, connected: true };
@@ -1948,7 +1575,7 @@ async function assertPlantDiagnosis(page, context) {
     };
     S.status.health = {
       status: "warn", source: "x10a", full_span: true, span_s: 86400, source_fresh: true, source_age_s: 1,
-      available: 7, assessable: 2, evaluated: 2,
+      available: 6, assessable: 2, evaluated: 2,
       checks: [
         { id: "fault", verdict: "info", evidence: "manufacturer", active: 0 },
         { id: "cycling", verdict: "ok", evidence: "observation", reason: "class_population_incomplete",
@@ -1983,8 +1610,6 @@ async function assertPlantDiagnosis(page, context) {
         { id: "pressure", verdict: "warn", evidence: "heuristic", min_bar: 0.4,
           current_bar: 1.5, min_unix_s: 1791869910, confirmed_low: true,
           confirmed_critical: true, observed_s: 77760, required_s: 77760 },
-        { id: "flow", verdict: "ok", evidence: "observation", min_l_min: 10.7,
-          observed_s: 60, required_s: 0 },
         { id: "heater", verdict: "ok", evidence: "observation", buh_s: 43200,
           bsh_s: 64800, buh_observed_s: 72000, bsh_observed_s: 72000,
           observed_s: 72000, required_s: 0, context: heaterContext },
@@ -2052,14 +1677,13 @@ async function assertPlantDiagnosis(page, context) {
         cells: [["SPAN", 0, label], ["SPAN", 0, [count, share][i]]],
       })), `${context}: the defrost disclosure shows the two standard defrost measurement rows`);
     };
-    assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`), 7,
-      `${context}: render all 7 diagnosis disclosures under Diagnosis`);
+    assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`), 6,
+      `${context}: render all 6 diagnosis disclosures under Diagnosis`);
     assert.equal(await page.evaluate(`Boolean(
       document.querySelector("[data-desc='model:health_pressure']") &&
-      document.querySelector("[data-desc='model:health_flow']") &&
       document.querySelector("[data-desc='model:health_heater']") &&
       document.querySelector("[data-desc='model:health_defrost']"))`), true,
-      `${context}: pressure, flow, heater, and defrost diagnoses live in the Diagnosis card`);
+      `${context}: pressure, heater, and defrost diagnoses live in the Diagnosis card`);
     assert.equal(await hasElement(defrostHint), false, `${context}: no defrost inspector jump button`);
     await expectDefrostPill("observation");
     await activateDashboardCardForSelector(page, "[data-desc='model:health_fault']");
@@ -2071,8 +1695,8 @@ async function assertPlantDiagnosis(page, context) {
       S.status.health.checks = structuredClone(S.status.health.checks);
       S.status.health.checks[0].active = null;
       Object.assign(S.status.health.checks[3], { verdict: "warn", min_bar: 0.4, confirmed_critical: true });
-      Object.assign(S.status.health.checks[5], { buh_s: 59, bsh_s: null, bsh_observed_s: 0 });
-      Object.assign(S.status.health.checks[6], { verdict: "ok", seen: 0, counters: [] });
+      Object.assign(S.status.health.checks[4], { buh_s: 59, bsh_s: null, bsh_observed_s: 0 });
+      Object.assign(S.status.health.checks[5], { verdict: "ok", seen: 0, counters: [] });
       renderApp();
       return true;
     })()`);
@@ -2101,7 +1725,7 @@ async function assertPlantDiagnosis(page, context) {
         lastNormal: body.lastElementChild?.querySelector('.vdesc-n')?.innerText,
         text: Array.from(body.children, block => block.innerText) };
     })`);
-    assert.equal(blocks.length, 8, `${context}: include all 7 health rows plus the independent refrigerant observation`);
+    assert.equal(blocks.length, 7, `${context}: include all 6 health rows plus the independent refrigerant observation`);
     const normalLabel = await page.evaluate("t('normal.label')");
     for (const block of blocks) {
       if (block.id === "model:health_cycling") continue;
@@ -2194,7 +1818,7 @@ async function assertPlantDiagnosis(page, context) {
         assert.ok(block.text.every(text => text.trim()), `${context}/${block.id}: no empty block`);
         continue;
       }
-      if (["model:health_defrost", "model:health_flow", "model:health_heater"].includes(block.id)) {
+      if (["model:health_defrost", "model:health_heater"].includes(block.id)) {
         assert.ok(block.text.every(text => text.trim()), `${context}/${block.id}: no empty block`);
         assert.equal(block.lastNormal, normalLabel, `${context}/${block.id}: Normal last`);
         continue;
@@ -2844,30 +2468,26 @@ async function assertPlantDiagnosis(page, context) {
       new RegExp(await page.evaluate("t('check.status.collecting')")),
       `${context}: stale current fault state retains collecting aria-label`);
     await captureNativeEvidence(page, `${context}/stale`);
-    // The production pump-off case is collecting flow in a partial day. Pressure still needs
-    // the day; a flow observation needs eligible pump runtime and must not inherit that wait.
+    // Partial-day defrost and pressure collection keeps incomplete-day checks waiting cleanly.
     await page.evaluate(`(() => {
       S.status.health = {
         source: 'x10a', status: 'collecting', full_span: false, span_s: 900,
-        source_fresh: true, source_age_s: 1, available: 3, assessable: 1, evaluated: 0,
+        source_fresh: true, source_age_s: 1, available: 2, assessable: 1, evaluated: 0,
         checks: [
           { id: 'defrost', verdict: 'collecting', evidence: 'heuristic', reason: 'day_incomplete',
             count: 3, paired_count: 3, share_pct: 2, defrost_s: 18, run_s: 900,
             observed_s: 900, required_s: 77760 },
           { id: 'pressure', verdict: 'collecting', evidence: 'heuristic', reason: 'input_coverage',
             min_bar: 1.5, current_bar: 1.5, min_unix_s: 1791871200, confirmed_low: false,
-            confirmed_critical: false, observed_s: 900, required_s: 77760 },
-          { id: 'flow', verdict: 'collecting', evidence: 'observation', reason: 'input_coverage',
-            min_l_min: null, observed_s: 0, required_s: 0 }
+            confirmed_critical: false, observed_s: 900, required_s: 77760 }
         ]
       };
       renderApp();
       return true;
     })()`);
     await page.frame();
-    assertLayout(await page.evaluate(layoutAudit), `${context}/flow-waiting`);
-    await assertAccessibility(page, `${context}/flow-waiting`, { nativeTree: true });
-    const missingDay = await page.evaluate("checkupDuration(85500)");
+    assertLayout(await page.evaluate(layoutAudit), `${context}/partial-waiting`);
+    await assertAccessibility(page, `${context}/partial-waiting`, { nativeTree: true });
     const waitingStatus = await page.evaluate("S.status");
     if (!(await page.evaluate("S.descOpen.has('model:health_defrost')"))) {
       await clickDisclosure(page, defrostBtn);
@@ -2960,7 +2580,7 @@ async function assertPlantDiagnosis(page, context) {
       document.getElementById("inspect").getAnimations({subtree: true})
         .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
     await page.evaluate(`S.status = ${JSON.stringify(waitingStatus)}; S.dashboardCard = "diagnosis"; renderApp(); true`);
-    await assertFlowInspector(page, `${context}/flow-inspector`, missingDay);
+    await assertFlowInspector(page, `${context}/flow-inspector`);
   } finally {
     await page.evaluate(`(() => {
       S.status = window.__browserDiagnosisOriginal.status;
@@ -2976,7 +2596,6 @@ async function assertPlantDiagnosis(page, context) {
       S.histEpoch = window.__browserDiagnosisOriginal.histEpoch;
       S.histIdentity = window.__browserDiagnosisOriginal.histIdentity;
       S.histUptime = window.__browserDiagnosisOriginal.histUptime;
-      S.flowMinSelection = window.__browserDiagnosisOriginal.flowMinSelection;
       delete window.__browserDiagnosisOriginal;
       delete window.__browserDefrostPlot;
       renderApp();

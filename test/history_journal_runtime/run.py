@@ -288,20 +288,6 @@ if not args.expect_red:
     transport_evidence.append({"path": str(fault_future_transport), "sha256": digest(fault_future_transport),
                                "bytes": fault_future_transport.stat().st_size,
                                "only_cross_process_state": "synthetic NOR partition bytes"})
-    mb_heating_transport = OUT / "modbus-heating.synthetic-nor.bin"
-    for case in ["seed_modbus_heating_journal", "restore_modbus_heating_journal",
-                 "verify_modbus_heating_barrier_journal"]:
-        result = execute(baseline, case, case, [mb_heating_transport])
-        expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
-        results.append({"case": case, "exit_code": result.returncode,
-                        "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
-        print(result.stdout, end="", flush=True)
-        if not expected:
-            (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
-            raise RuntimeError("Unexpected modbus heating journal outcome: " + case)
-    transport_evidence.append({"path": str(mb_heating_transport), "sha256": digest(mb_heating_transport),
-                               "bytes": mb_heating_transport.stat().st_size,
-                               "only_cross_process_state": "synthetic NOR partition bytes"})
     defrost_transport = OUT / "defrost-start.synthetic-nor.bin"
     for case in ["seed_defrost_start_journal", "restore_defrost_start_journal",
                  "verify_defrost_start_barrier_journal"]:
@@ -323,8 +309,6 @@ for case in ["unknown_case", "data_unknown", "barrier_unknown",
              "verify_modbus_barrier_journal",
              "seed_fault_journal", "restore_fault_journal", "verify_fault_barrier_journal",
              "seed_fault_future_fallback", "restore_fault_future_fallback",
-             "seed_modbus_heating_journal", "restore_modbus_heating_journal",
-             "verify_modbus_heating_barrier_journal",
              "seed_defrost_start_journal", "restore_defrost_start_journal",
              "verify_defrost_start_barrier_journal"]:
     result = execute(baseline, case, case)
@@ -408,10 +392,8 @@ if not args.expect_red:
          "const bool stop_owned     = logic::observation_header_matches(r.header);",
          ["data_commit", "barrier_commit"], "failed_append_releases_claim_for_real_service_retry"),
         ("clear_core_ahead_on_stop_success",
-         "if (!flash_is_manifest(r.header) && !stop_owned && !hydronic_owned &&\n"
-         "                !flash_cycling_owned(r.header))",
-         "if (!flash_is_manifest(r.header) && !hydronic_owned &&\n"
-         "                !flash_cycling_owned(r.header))", ["core_ahead"],
+         "if (!flash_is_manifest(r.header) && !stop_owned && !flash_cycling_owned(r.header))",
+         "if (!flash_is_manifest(r.header) && !flash_cycling_owned(r.header))", ["core_ahead"],
          "stop_success_preserves_core_ahead_episode"),
         ("trust_write_error_over_valid_readback",
          "const bool      committed = read_e == ESP_OK && flash_record_physically_valid(verify) &&",

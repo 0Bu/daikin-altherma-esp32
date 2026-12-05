@@ -20,7 +20,6 @@ const checkupSource = fs.readFileSync(new URL("../main/checkup.cpp", import.meta
 const pollSource = fs.readFileSync(new URL("../main/hp_poll.cpp", import.meta.url), "utf8");
 const modbusPollSource = fs.readFileSync(new URL("../main/hp_modbus.cpp", import.meta.url), "utf8");
 const configSource = fs.readFileSync(new URL("../main/http_config.cpp", import.meta.url), "utf8");
-const hydronicSource = fs.readFileSync(new URL("../main/logic/hydronic_payload.hpp", import.meta.url), "utf8");
 
 // The executable card navigation test covers diagnosis opt-in and its order before Model.
 // GROUP_ORDER, independent of match precedence, determines the order of the live-value groups.
@@ -47,56 +46,17 @@ for (const key of [
   "classified_runtime_s", "censored_runtime_s", "runtime_saturated", "split", "hours",
   "hours_epoch", "bucket", "end_unix_s", "elapsed_s", "space_s", "dhw_s",
   "outdoor_source", "outdoor_min_c", "outdoor_mean_c", "outdoor_samples",
-  "min_bar", "current_bar", "min_unix_s", "confirmed_low", "confirmed_critical", "min_l_min",
+  "min_bar", "current_bar", "min_unix_s", "confirmed_low", "confirmed_critical",
   "buh_min", "bsh_min", "buh_s", "bsh_s", "buh_observed_s", "bsh_observed_s", "active", "seen", "counters",
   "latest", "base_code", "subcode", "ongoing", "stop_unknown", "start_unix_s", "secondary_code",
   "secondary_state", "timeline", "unix_s", "window_end_s", "observed_end_s", "boot_s", "live",
   "run_contexts", "flow_reference_fixed", "flow_typical_l_min",
-  "heating_minimum", "minimum_windows", "hour_masks", "locations_missing", "secondary_supply", "delta_k", "zone_context",
 ]) {
   assert.match(normalizedStatusSource, new RegExp(`"${key}"`),
                `missing /status.health key ${key}`);
 }
 assert.doesNotMatch(normalizedStatusSource, /"status":/,
                     "removed /status.health.status must not be serialized");
-assert.match(statusSource,
-             /case logic::CheckupCheck::Flow:\s*tenths\("min_l_min", ck\.a\);\s*append_hydronic_status\(j, diag_effective, c\.diagnostics_enabled, redact\);/,
-             "flow check serializer must retain min_l_min and delegate hydronic details");
-assert.match(normalizedStatusSource,
-             /"heating_minimum":.*?;\s*if \(!enabled\)\s*\{\s*j \+= "null";/,
-             "the selected heating minimum respects diagnostics consent");
-assert.match(statusSource,
-             /append_heating_windows\(j, use_modbus \? modbus\.windows : obs\.minimum_windows,\s*redact \|\| !observed\);/,
-             "the selected minimum only locates recorded evidence from its own source in unredacted status");
-assert.match(statusSource,
-             /append_heating_windows\(j, windows,\s*redact \|\| !observation\.confirmed \|\| !observation\.dated \|\|\s*!observation\.totals\.samples\);/,
-             "legacy flow windows require confirmed and dated measurements in unredacted status");
-assert.match(statusSource,
-             /if\s*\(diag_effective == DiagnosticsSource::Modbus\)\s*\{\s*report\s*=\s*\{\};\s*report\.observation\.partial\s*=\s*false;\s*report\.observation\.restore_pending\s*=\s*false;[\s\S]*?report\.reason\s*=\s*logic::HydronicReason::None;\s*\}/,
-             "Modbus diagnostics mode keeps the legacy hydronic observation empty with reason_code 0");
-for (const key of [
-  "confirmed", "current", "dated", "coverage_partial", "restore_pending", "persistence_pending",
-  "dropped", "observed_hours", "method", "window_s", "settling_s", "max_gap_s", "reason_code",
-  "reason", "scope", "weighting", "settling_remaining_s", "source_generation", "schema_fp",
-  "current_limitations_mask", "population_limitations_mask", "population_saturated",
-  "observed_s", "candidate_s", "qualified_s", "samples", "command_samples",
-  "first_evidence_unix_s", "last_evidence_unix_s", "first_accepted_unix_s", "last_accepted_unix_s",
-  "target_delta_k", "target_supported",
-  "stable_window_s", "max_drift_k", "min_flow_l_min", "r1_r4", "r2_r1", "supported", "windows", "delta_k",
-]) {
-  assert.match(hydronicSource,
-               new RegExp(`(?:w\\.(?:flag|u64|sec|ts|key)|pw\\.(?:flag|u64|sec|range)|emit_pair|\\{)\\s*\\(?\\s*"${key}"`),
-               `missing hydronic serializer key ${key}`);
-}
-assert.match(hydronicSource,
-             /const bool\s+known\s*=\s*confirmed\s*&&\s*observation\.dated\s*&&\s*totals\.first_evidence_unix_us\s*>=\s*0;/,
-             "hydronic JSON ranges and dates must stay gated on confirmed dated history");
-assert.match(hydronicSource,
-             /w\.range\("spread_k",\s*"spread",\s*"k",\s*totals\.spread,\s*totals\.samples,\s*known\)/);
-assert.match(hydronicSource,
-             /w\.range\("flow_l_min",\s*"flow",\s*"l_min",\s*totals\.flow,\s*totals\.samples,\s*known\)/);
-assert.match(hydronicSource,
-             /w\.range\("pump_command_pct",\s*"pump_command",\s*"pct",\s*totals\.command,\s*totals\.command_samples,\s*known\)/);
 assert.match(statusSource, /if\s*\(v\s*<\s*0\)\s*\{\s*j\s*\+=\s*"null";\s*return;\s*\}/,
              "unestablished check numbers must serialize as null");
 assert.match(style, /\.vrow-val\s*\{[^}]*color:\s*var\(--muted\)/s,
@@ -198,8 +158,6 @@ vm.runInContext(
      heaterReport: checkupHeaterReport,
      heaterBrief: checkupHeaterBriefHtml,
      limitDeficit: checkupLimitDeficitHtml,
-     flowReport: checkupFlowReport,
-     flowBrief: checkupFlowBriefHtml,
      burstReport: (c, health, allowCache = false) => checkupCyclingReport(c, health, allowCache),
      hourSummary: cyclingHourSummary,
      hourHeader: cyclingHourHeaderText,
@@ -249,32 +207,25 @@ const collecting = {
 };
 let detail;
 
-// A first-hour flow observation needs eligible pump operation, not the rest of a calendar day.
-// Exercise localized details to keep instant and eligible-window observations scoped.
+// Instant and eligible-window observations keep their own scope rather than inheriting a calendar-day wait.
 const partialReport = { span_s: 900, source_age_s: 1, source_fresh: true };
-const collectingFlow = {
-  id: "flow", verdict: "collecting", evidence: "observation", reason: "input_coverage",
-  observed_s: 0, required_s: 0, min_l_min: null,
+const collectingObs = {
+  id: "retries", verdict: "collecting", evidence: "experimental", reason: "input_coverage",
+  observed_s: 0, required_s: 0,
 };
 for (const lang of locales) {
   const horizon = ui.duration(lang, 85500);
-  const period = `${ui.text(lang, "check.detail.period_label")} 15 min`;
   const ageLabel = ui.text(lang, "check.detail.age_label");
-  const flowDetail = ui.detail(collectingFlow, false, partialReport);
-  assert.ok(!flowDetail.includes(horizon), `${lang} flow must not require a full day`);
-  assert.ok(flowDetail.includes(period), `${lang} flow must retain its observed period`);
-  assert.ok(!flowDetail.includes(ageLabel), `${lang} fresh flow need not repeat source age`);
-  assert.ok(flowDetail.includes(ui.text(lang, "check.detail.collecting_unknown")),
-    `${lang} flow must retain its actual collection state`);
   for (const id of ["fault", "retries"]) {
-    assert.ok(!ui.detail({ ...collectingFlow, id }, false, partialReport).includes(horizon),
+    const obsDetail = ui.detail({ ...collectingObs, id }, false, partialReport);
+    assert.ok(!obsDetail.includes(horizon),
       `${lang}/${id} observations must not inherit a daily prerequisite`);
   }
-  const staleDetail = ui.detail({ ...collectingFlow, reason: "source_stale" }, false,
+  const staleDetail = ui.detail({ ...collectingObs, reason: "source_stale" }, false,
     { ...partialReport, source_fresh: false, source_age_s: 120 });
   assert.ok(staleDetail.includes(ui.text(lang, "check.detail.source_stale")),
-    `${lang} flow must retain the stale-source explanation`);
-  assert.ok(staleDetail.includes(ageLabel), `${lang} stale flow must retain source age`);
+    `${lang} must retain the stale-source explanation`);
+  assert.ok(staleDetail.includes(ageLabel), `${lang} stale check must retain source age`);
   assert.ok(!staleDetail.includes(horizon), `${lang} a stale source is not a missing day`);
 }
 ui.setLang("en");
@@ -753,121 +704,6 @@ assert.equal(ui.metric(cyclingCensored), "≥18 starts");
 detail = ui.detail(cyclingCensored);
 hasAssessment(detail, "en", "waiting");
 assert.doesNotMatch(detail, /checkup-cycling-grid|transition 1|restart\/journal|start not witnessed|90% covered|≥10 min/);
-assert.equal(ui.metric({ id: "flow", verdict: "ok", min_l_min: 6.5 }), "6.5 l/min");
-assert.equal(ui.metric({ id: "flow", verdict: "ok", min_l_min: NaN }), "");
-assert.equal(ui.metric({ id: "flow", verdict: "collecting", min_l_min: 5.9,
-  heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } }), "");
-assert.equal(ui.value({ id: "flow", verdict: "collecting", min_l_min: 5.9,
-  heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } }), "");
-assert.equal(ui.rowDisplay({ id: "flow", verdict: "collecting", min_l_min: 5.9,
-  heating_minimum: { source: "x10a", reason: "collecting", min_l_min: null } }).aria, "CHECKING");
-assert.equal(ui.metric({ id: "flow", verdict: "collecting", min_l_min: 5.9,
-  heating_minimum: { source: "x10a", reason: "unsupported", min_l_min: null } }), "");
-assert.equal(ui.metric({ id: "flow", verdict: "collecting", min_l_min: 5.9,
-  hydronic: { confirmed: true, reason: "collecting", samples: 0, flow_l_min: null } }), "");
-
-// Core H1 hydronic spread/flow/command observation tests (X10A flow check): independent dated population,
-// strict gating, sub-second duration preservation, locale translation completeness, and target-delta absence.
-const hydronicFlow = {
-  id: "flow", verdict: "ok", evidence: "observation", min_l_min: 8.4,
-  hydronic: {
-    confirmed: true, current: true, dated: true, coverage_partial: false,
-    restore_pending: false, persistence_pending: false, dropped: 0, observed_hours: 1,
-    method: 2, window_s: 86400, settling_s: 600, max_gap_s: 15,
-    reason_code: 0, reason: "none", scope: "unit_water_heat_exchanger", weighting: "sample",
-    settling_remaining_s: null, source_generation: 3, schema_fp: 0x12345678,
-    current_limitations_mask: 0, population_limitations_mask: 0, population_saturated: false,
-    observed_s: 20, candidate_s: 20, qualified_s: 20, samples: 4, command_samples: 3,
-    first_evidence_unix_s: 1791880000, last_evidence_unix_s: 1791880020,
-    first_accepted_unix_s: 1791880005, last_accepted_unix_s: 1791880020,
-    spread_k: { min: -0.5, mean: 1.2, max: 3.4 },
-    flow_l_min: { min: 7.5, mean: 8.2, max: 9.1 },
-    pump_command_pct: { min: 40, mean: 55, max: 70 },
-    target_delta_k: null, target_supported: false,
-  },
-};
-const waterAgreement = {
-  method: 2, settling_s: 600, stable_window_s: 300, max_drift_k: 0.5, min_flow_l_min: 5,
-  max_gap_s: 15, reason_code: 0, reason: "qualified", settling_remaining_s: null,
-  current_limitations_mask: 2, population_limitations_mask: 3,
-  r1_r4: {
-    supported: true, qualified_s: 35.000001, windows: 1, samples: 4,
-    delta_k: { min: -0.3, mean: -0.25, max: -0.1 },
-  },
-  r2_r1: {
-    supported: true, qualified_s: 15, windows: 2, samples: 3,
-    delta_k: { min: 0.2, mean: 0.3, max: 0.4 },
-  },
-};
-const savedFlowStatus = context.S.status;
-const agreeBrief = (agreePatch = {}, hydroPatch = {}, statusPatch = {}) => {
-  const hydro = { ...hydronicFlow.hydronic, ...hydroPatch };
-  const source = statusPatch.health?.source || statusPatch.diagnostics?.effective_source || "x10a";
-  context.S.status = {
-    diagnostics: { enabled: true, source, effective_source: source, available_sources: [source] },
-    ...statusPatch,
-    health: {
-      source, status: "ok", persist: "flash",
-      checks: [{
-        ...hydronicFlow,
-        hydronic: hydro,
-        water_agreement: agreePatch === null ? null : { ...waterAgreement, ...agreePatch },
-      }],
-      ...(statusPatch.health || {}),
-    },
-  };
-  return ui.flowBrief(ui.flowReport());
-};
-const agreeHtml = agreeBrief();
-assert.match(agreeHtml, /Pump-only R1T−R4T:<\/span> <span class="num">min -0\.3 · mean -0\.25 · max -0\.1 K · 35\.000001 s · 1 windows · 4 readings<\/span>/);
-assert.match(agreeHtml, /Pump-only R2T−R1T:<\/span> <span class="num">min 0\.2 · mean 0\.3 · max 0\.4 K · 15 s · 2 windows · 3 readings<\/span>/);
-assert.match(agreeHtml, /Agreement status:<\/span> <span class="num">OK · DHW route included<\/span>/);
-assert.match(agreeHtml, /Agreement limits:<\/span> <span class="num">R2T unavailable · DHW route included<\/span>/);
-assert.match(agreeHtml, /Passive agreement only; not calibration; external heat not excluded\./);
-assert.doesNotMatch(agreeHtml, /<details|<strong>min -0\.3/);
-assert.match(agreeBrief({ r2_r1: { supported: false, qualified_s: 0, windows: 0, samples: 0, delta_k: { min: null, mean: null, max: null } } }),
-  /Pump-only R1T−R4T:<\/span> <span class="num">min -0\.3 .*Pump-only R2T−R1T:<\/span> <span class="num">No data<\/span>/s);
-assert.match(agreeBrief({ population_limitations_mask: 4 }, { population_saturated: false }),
-  /Pump-only R1T−R4T:<\/span> <span class="num">min -0\.3 · mean -0\.25 · max -0\.1 K · ≥35\.000001 s · ≥1 windows · ≥4 readings<\/span>/);
-assert.doesNotMatch(agreeBrief({ population_limitations_mask: 4 }, { population_saturated: false }),
-  /Agreement limits:/);
-assert.match(agreeBrief({ population_limitations_mask: 0 }, { population_saturated: true }),
-  /Pump-only R1T−R4T:<\/span> <span class="num">min -0\.3 · mean -0\.25 · max -0\.1 K · ≥35\.000001 s · ≥1 windows · ≥4 readings<\/span>/);
-assert.match(agreeBrief({ reason_code: 12, settling_remaining_s: 120 }),
-  /Agreement status:<\/span> <span class="num">WAITING 120 s · DHW route included<\/span>/);
-assert.doesNotMatch(agreeBrief({ reason_code: 12, settling_remaining_s: 120 }, { current: false }),
-  /WAITING|120 s/);
-assert.match(agreeBrief({ reason_code: 12, settling_remaining_s: 120, current_limitations_mask: null }, { current: false }),
-  /Agreement status:<\/span> <span class="num">No data<\/span>/);
-assert.match(agreeBrief({ reason_code: 14, current_limitations_mask: null }, { current: false }),
-  /Agreement status:<\/span> <span class="num">The X10A connection was interrupted or intentionally paused\.<\/span>/);
-assert.match(agreeBrief({ reason_code: 13 }), /Temperatures not stationary/);
-assert.match(agreeBrief({ reason_code: 11 }), /3-way valve changed/);
-assert.match(agreeBrief({ reason_code: 9 }), /Heater active or ambiguous/);
-assert.match(agreeBrief({ reason_code: 8 }), /Compressor running/);
-assert.match(agreeBrief({ reason_code: 7 }), /Flow below 5\.0 l\/min/);
-assert.doesNotMatch(agreeBrief({ method: 1 }), /Pump-only R1T−R4T/);
-assert.doesNotMatch(agreeBrief(null), /Pump-only R1T−R4T/);
-assert.equal(agreeBrief({}, {}, { diagnostics: { enabled: true, source: "modbus", effective_source: "modbus" }, health: { source: "modbus" } }),
-  `<p>${ui.text("en", "check.flow.unavailable")}</p>`);
-assert.equal(ui.flowReport().agreement, null, "Modbus flow report must omit X10A water agreement");
-assert.match(agreeBrief({}, { dated: false }), /Pump-only R1T−R4T:<\/span> <span class="num">No data<\/span>/);
-assert.doesNotMatch(agreeBrief({
-  current_limitations_mask: NaN, population_limitations_mask: NaN,
-  r1_r4: { supported: true, qualified_s: -1, windows: NaN, samples: Infinity, delta_k: { min: NaN, mean: 0, max: 0 } },
-}), /undefined|NaN|Infinity|-1\b/);
-for (const lang of locales) {
-  ui.setLang(lang);
-  for (let code = 0; code <= 20; code++) {
-    const agreeBody = agreeBrief({ reason_code: code, reason: "raw_reason_must_not_leak", settling_remaining_s: 45 });
-    assert.ok(agreeBody.includes(escapeText(ui.text(lang, "check.hydronic.agree_labels").split("|")[0])),
-      `${lang}/agree/${code}: localized agreement label rendered`);
-    assert.doesNotMatch(agreeBody, /check\.hydronic|service\.reason|raw_reason_must_not_leak|undefined|NaN|Infinity/,
-      `${lang}/agree/${code}: raw key or non-finite leak`);
-  }
-}
-context.S.status = savedFlowStatus;
-ui.setLang("en");
 // Pressure has one display in the inspector, with X10A diagnosis separate from the live source.
 const pressure = {
   id: "pressure", verdict: "info", evidence: "heuristic", min_bar: 0.8,
@@ -891,7 +727,7 @@ context.S.status = {
 const pressureState = () => context.pressureDiagnosis();
 const pressureText = () => context.pressureFindingHtml(pressureState());
 const pressureExplanation = () => context.pressureExplanationHtml(pressureState());
-const pressurePlot = () => context.histHtml("water_pressure", "bar", "Water pressure", "", true, null,
+const pressurePlot = () => context.histHtml("water_pressure", "bar", "Water pressure", "", true,
   { pressureDiagnosis: true, finding: pressureState()?.finding, findingExplanation: pressureExplanation() });
 const pressureInspector = pressurePlot();
 assert.doesNotMatch(pressureInspector, /vhist-pressure-explanation/);
@@ -1021,13 +857,11 @@ assert.equal(ui.value({ id: "fault", verdict: "info", active: 0, latest: { code:
   "U4 · unclear");
 assert.equal(ui.value({ id: "fault", verdict: "info", active: null, latest: { code: "U4", duration_s: 90 } }),
   "U4 · Unknown");
-assert.equal(ui.value({ id: "flow", verdict: "ok", evidence: "observation" }), "");
-assert.equal(ui.rowDisplay({ id: "flow", verdict: "ok", evidence: "observation" }).aria, "MEASURED");
 
 // The card renders no header summary badge; per-row verdicts carry the state, and unrelated
 // metadata cannot turn it into a health score. Pure observations never get a fake assessment denominator.
 context.S.status = { health: {
-  assessable: 3, evaluated: 2, available: 7,
+  assessable: 3, evaluated: 2, available: 6,
   span_s: 3600, source_age_s: 5, source_fresh: true, full_span: false,
   checks: [pressure, cycling, { id: "fault", verdict: "info", active: 0 }],
 } };
@@ -1037,10 +871,6 @@ assert.match(card, /model:health_pressure/);
 assert.doesNotMatch(card, /2\/3 checks|checks assessed/);
 assert.match(card, /class="vrow-val checkup-val warn"/);
 assert.doesNotMatch(card, /All clear|healthy|7 values|health score/);
-context.S.status.health = { assessable: 0, evaluated: 0,
-  checks: [{ id: "flow", verdict: "ok", evidence: "observation", min_l_min: 8.4 }] };
-card = ui.card();
-assert.match(card, /model:health_flow/, "flow check belongs in the Diagnosis card");
 context.S.status.health = { persist: "unknown",
   checks: [{ id: "cycling", verdict: "unavailable" }] };
 for (const lang of locales) {
@@ -1058,99 +888,6 @@ context.S.status.health = { checks: [collecting] };
 assert.doesNotMatch(ui.card(), /section-badge/);
 context.S.status.health.checks = [{ id: "future_check", verdict: "warn", opaque: "<must-not-render>" }];
 assert.equal(ui.card(), "");
-
-// The qualified heating population owns the value and its exact areas.
-const exactWindows = {
-  t0: Math.floor(1791880000 / 3600) * 3600 - 23 * 3600, slot_s: 300,
-  hour_masks: Array.from({ length: 24 }, (_, i) => i === 23 ? 0b101 : 0), locations_missing: false,
-};
-const heatingFlowCheck = { ...hydronicFlow, verdict: "unavailable", min_l_min: 0,
-  hydronic: { ...hydronicFlow.hydronic, current: false }, minimum_windows: exactWindows };
-context.S.status = {
-  hp: { connected: false },
-  diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] },
-  health: { source: "x10a", status: "unavailable", source_fresh: false, persist: "flash", checks: [heatingFlowCheck] },
-};
-assert.equal(ui.card(false), "", "a heating observation cannot create a separate flow card");
-assert.equal(ui.flowReport().source, "x10a");
-assert.equal(ui.flowReport().minimum, 7.5, "retained heating minimum is independent of the pump-run value");
-assert.equal(ui.flowReport().windows, exactWindows);
-for (const lang of locales) {
-  ui.setLang(lang);
-  const brief = ui.flowBrief(ui.flowReport());
-  for (const key of ["check.flow.lowest", "check.flow.runup"])
-    assert.ok(brief.includes(escapeText(ui.text(lang, key))), lang + "/" + key + " is visible");
-  assert.ok(brief.includes("X10A"));
-  assert.doesNotMatch(brief, /check\.flow\.|NaN|Infinity|undefined|Water spread/);
-}
-ui.setLang("en");
-for (const patch of [{ method: 1 }, { method: 3 }, { confirmed: false }, { dated: false }, { samples: 0 },
-  { first_evidence_unix_s: null }, ...[null, "5.9", 0, -1, NaN, Infinity].map(min => ({ flow_l_min: { min } }))]) {
-  context.S.status.health.checks = [{ ...heatingFlowCheck, hydronic: { ...heatingFlowCheck.hydronic, ...patch } }];
-  assert.equal(ui.flowReport().minimum, null, "unadmitted heating evidence has no minimum");
-  assert.equal(ui.flowReport().windows, null);
-  assert.ok(ui.flowBrief(ui.flowReport()).includes(ui.text("en", "check.flow.waiting")));
-}
-for (const windows of [null, { ...exactWindows, t0: exactWindows.t0 + 1 },
-  { ...exactWindows, slot_s: 60 }, { ...exactWindows, hour_masks: exactWindows.hour_masks.map(() => 4096) }]) {
-  context.S.status.health.checks = [{ ...heatingFlowCheck, minimum_windows: windows }];
-  assert.equal(ui.flowReport().minimum, 7.5, "old numeric observations remain available");
-  assert.equal(ui.flowReport().windows, null, "old or malformed times cannot mark a chart");
-  assert.ok(ui.flowBrief(ui.flowReport()).includes(ui.text("en", "check.flow.locations_missing")));
-}
-context.S.status.health.checks = [heatingFlowCheck];
-context.S.status.diagnostics.enabled = false;
-assert.equal(ui.flowReport(), null, "disabled diagnostics hide the flow report");
-context.S.status.diagnostics.enabled = true;
-context.S.status.health.persist = "unknown";
-assert.equal(ui.flowReport(), null, "unreadable persistence hides the flow report");
-context.S.status.health = { source: "modbus", status: "ok", checks: [heatingFlowCheck] };
-assert.equal(ui.flowReport().source, "modbus");
-assert.equal(ui.flowReport().minimum, null, "Modbus has no qualified X10A heating minimum");
-assert.equal(ui.flowReport().windows, null);
-assert.ok(ui.flowBrief(ui.flowReport()).includes(ui.text("en", "check.flow.unavailable")));
-const modbusMinimum = { source: "modbus", reason: "observed", min_l_min: 8.2, minimum_windows: exactWindows };
-context.S.status.health.source = "x10a";
-const setHeatingMinimum = heating_minimum => {
-  context.S.status.health.checks = [{ ...heatingFlowCheck, heating_minimum }];
-};
-setHeatingMinimum(modbusMinimum);
-assert.equal(ui.flowReport().source, "modbus", "the heating minimum gets its source independently of other diagnoses");
-assert.equal(ui.flowReport().minimum, 8.2, "the selected Modbus result replaces the legacy X10A fields");
-assert.equal(ui.flowReport().windows, exactWindows, "windows belong to the selected result");
-for (const lang of locales) {
-  ui.setLang(lang);
-  assert.ok(ui.flowBrief(ui.flowReport()).includes(" · Modbus"), `${lang} identifies the fallback source`);
-  setHeatingMinimum({ ...modbusMinimum, reason: "unsupported" });
-  assert.equal(ui.flowReport().minimum, null, "unsupported input cannot expose an old minimum");
-  assert.equal(ui.flowReport().windows, null);
-  assert.ok(ui.flowBrief(ui.flowReport()).includes(escapeText(ui.text(lang, "check.flow.unavailable"))));
-  setHeatingMinimum(modbusMinimum);
-}
-ui.setLang("en");
-context.S.status.health.source = "modbus";
-setHeatingMinimum({ ...modbusMinimum, source: "x10a", min_l_min: 7.5 });
-assert.equal(ui.flowReport().source, "x10a", "an admitted X10A minimum survives a Modbus diagnosis preference");
-assert.equal(ui.flowReport().minimum, 7.5);
-setHeatingMinimum({ ...modbusMinimum, reason: "collecting" });
-assert.equal(ui.flowReport().minimum, null);
-assert.ok(ui.flowBrief(ui.flowReport()).includes(ui.text("en", "check.flow.waiting")));
-setHeatingMinimum({ ...modbusMinimum, minimum_windows: null });
-assert.equal(ui.flowReport().windows, null, "Modbus records cannot borrow X10A locations");
-assert.equal(ui.flowReport().locationsMissing, true);
-for (const selected of [null, { ...modbusMinimum, source: "sensor" }, { ...modbusMinimum, reason: "unknown" }]) {
-  setHeatingMinimum(selected);
-  assert.equal(ui.flowReport(), null, "absent or unrecognized selection cannot reuse a legacy result");
-}
-setHeatingMinimum(modbusMinimum);
-context.S.otaCached = true;
-assert.equal(ui.flowReport(), null, "cached OTA status cannot publish a flow diagnostic");
-context.S.otaCached = false;
-context.S.transportUnavailable = "status";
-assert.equal(ui.flowReport(), null, "a failed status poll hides obsolete diagnostic evidence");
-context.S.transportUnavailable = null;
-context.S.status.health = { status: "ok", persist: "fresh", checks: [] };
-assert.equal(ui.flowReport(), null, "a firmware frame without a flow report omits the diagnosis");
 
 // Every shipped language must have dynamic copies for the changed states, not English fallback keys.
 for (const lang of locales) {
@@ -1184,7 +921,6 @@ assert.match(ui.detail(cycling), /Die Heizläufe sind im Schnitt kurz\./);
 assert.match(ui.detail(normalCycling), /Die Heizläufe dauern im Schnitt lang genug\./);
 assert.doesNotMatch(ui.detail(cycling), /checkup-cycling-grid|Kontext beim Stopp|90 %|im Mittel unter 10 min/);
 assert.match(ui.detail({ id: "fault", verdict: "info", active: 0 }), /weder Ursache noch Behebung/);
-assert.equal(ui.metric({ id: "flow", verdict: "ok", min_l_min: 6.5 }), "6,5 l/min");
 assert.equal(ui.value({ id: "fault", verdict: "ok", active: 0 }), "");
 assert.equal(ui.value({ id: "fault", verdict: "warn", active: 1, latest: { code: "7H-01", duration_s: 120, age_s: 0 } }),
   "7H-01 · seit 2 min");
@@ -1205,7 +941,7 @@ for (const pattern of [/Alles in Ordnung/i, /\bAll clear\b/i, /\bhealthy\b|\bhea
   assert.doesNotMatch(allCheckupCopy, pattern, "diagnosis copy must remain bounded");
 assert.doesNotMatch(allCheckupCopy, /each window=maximum|jedes Fenster=Maximum/);
 assert.doesNotMatch(explanationSource, /action\.label|b\.action/);
-for (const id of ["fault", "cycling", "defrost", "pressure", "flow", "heater", "retries"]) {
+for (const id of ["fault", "cycling", "defrost", "pressure", "heater", "retries"]) {
   const d = descriptionContext.model[`health_${id}`];
   const translated = descriptionContext.modelDe[`health_${id}`];
   for (const [lang,c] of [["en",d],["de",{ what: translated[0], normal: translated[1] }]]) {
@@ -1222,7 +958,6 @@ for (const copy of [model.health_cycling.what, model.health_cycling.normal,
 assert.match(model.health_defrost.what, /removes frost from the outdoor unit/);
 assert.match(descriptionContext.modelDe.health_defrost[0], /entfernt die Anlage Reif von der Außeneinheit/);
 assert.match(JSON.stringify(model.health_pressure), /Chart guide:.*>1\.0 bar.*≤1\.0 bar.*≤0\.5 bar.*60 continuous seconds/);
-assert.match(JSON.stringify(model.health_flow), /Not nominal flow or proof of part load/);
 assert.ok(!("normal" in model.health_retries), "health_retries must not carry a generic Normal block");
 assert.match(JSON.stringify(model.health_retries), /when stopped or at compressor-state boundaries/);
 assert.match(JSON.stringify(model.health_retries), /gaps and resets are ignored/);
@@ -1304,7 +1039,6 @@ const modbusChecks = [
   { id: "pressure", verdict: "unavailable", observed_s: 0 },
   { id: "defrost", verdict: "unavailable", observed_s: 0 },
   { id: "retries", verdict: "unavailable", observed_s: 0 },
-  { id: "flow", verdict: "ok", observed_s: 3600 },
   { id: "heater", verdict: "ok", observed_s: 3600 },
   { id: "cycling", verdict: "ok", observed_s: 3600 },
 ];
@@ -1315,12 +1049,12 @@ context.S.status = {
 };
 let cardHtml = ui.card(true);
 assert.match(cardHtml, /Plant diagnostics · 24 h · Modbus</);
-for (const shown of ["health_fault", "health_cycling", "health_flow", "health_heater"])
+for (const shown of ["health_fault", "health_cycling", "health_heater"])
   assert.ok(cardHtml.includes(shown), `Modbus card must render ${shown}`);
-for (const hidden of ["health_defrost", "health_pressure", "health_retries", "refrigerant_service"])
+for (const hidden of ["health_defrost", "health_pressure", "health_flow", "health_retries", "refrigerant_service"])
   assert.ok(!cardHtml.includes(hidden), `Modbus card must hide ${hidden}`);
 
-// Diagnosis card includes all seven checks on X10A without rendering a header summary badge.
+// Diagnosis card includes all six checks on X10A without rendering a header summary badge.
 context.S.status = {
   diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] },
   health: {
@@ -1330,15 +1064,16 @@ context.S.status = {
       { id: "cycling", verdict: "ok", starts: 2, observed_s: 3600 },
       { id: "defrost", verdict: "ok", count: 0, observed_s: 3600 },
       { id: "pressure", verdict: "ok", current_bar: 1.5, observed_s: 3600 },
-      { id: "flow", verdict: "info", min_l_min: 10.2, observed_s: 60 },
       { id: "heater", verdict: "ok", buh_s: 0, bsh_s: 0, observed_s: 3600 },
       { id: "retries", verdict: "ok", seen: false, observed_s: 3600 },
     ],
   },
 };
 cardHtml = ui.card(true);
-for (const shown of ["health_fault", "health_cycling", "health_defrost", "health_pressure", "health_flow", "health_heater", "health_retries"])
+for (const shown of ["health_fault", "health_cycling", "health_defrost", "health_pressure", "health_heater", "health_retries"])
   assert.ok(cardHtml.includes(shown), `X10A Diagnosis card must include ${shown}`);
+assert.ok(!cardHtml.includes("health_flow") && !cardHtml.includes("health_dhw_loss"),
+  "removed checks must stay absent");
 assert.ok(cardHtml.includes("Electric heaters"),
   "X10A Diagnosis card must label heater rows");
 assert.doesNotMatch(cardHtml, /section-badge/,
@@ -1355,20 +1090,6 @@ cardHtml = ui.card(true);
 assert.doesNotMatch(cardHtml, /section-badge/);
 assert.match(cardHtml, /aria-label="Unit fault: CHECKING"[^>]*>[\s\S]*class="vrow-val checkup-val dim"><\/span>/,
   "collecting checks keep quiet dimmed row state with accessible status without a card badge");
-
-context.S.status.diagnostics = { enabled: true, source: "modbus", effective_source: "modbus", available_sources: ["modbus"] };
-context.S.status.health.source = "modbus";
-context.S.status.health.checks = modbusChecks.map((c) =>
-  c.id === "flow" ? { id: "flow", verdict: "unavailable", observed_s: 0, hydronic: hydronicFlow.hydronic } : c);
-cardHtml = ui.card(true);
-assert.ok(!cardHtml.includes("health_flow"), "Altherma 4 Modbus mode must hide unavailable flow row");
-assert.doesNotMatch(ui.detail({ ...hydronicFlow, secondary_supply: { delta_k: -2.5, duration_s: 15, samples: 4, zone_context: "unknown" } }, false,
-                               { source: "modbus", source_fresh: true }),
-                    /Water spread:|Pump command:|Evidence dates:|Hourly buckets:|Supply temperature difference/);
-context.S.status.health.checks = modbusChecks.map((c) =>
-  c.id === "flow" ? { id: "flow", verdict: "unavailable", observed_s: 0, hydronic: hydronicFlow.hydronic } : c);
-assert.ok(!ui.card(false).includes("health_flow"),
-          "offline Modbus card with unavailable flow must not become visible via X10A hydronic history");
 
 context.S.status.diagnostics = { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a", "modbus"] };
 context.S.status.health = { source: "x10a", status: "ok", persist: "no_record", source_fresh: true, checks: modbusChecks };
@@ -1558,57 +1279,6 @@ assert.equal(ui.ready({
     "U4 · unklar");
   ui.setLang("en");
   renderedContext.rendered.lang("en");
-
-  // Diagnosis-card 24h flow chart (model:health_flow): single source only (active diagnosis
-  // source first, otherwise X10A with Modbus fallback), keeping value-list / schematic dual-source
-  // comparisons unchanged.
-  const prevStatus = renderedContext.S.status;
-  try {
-    const now = Date.now();
-    const ring = (unit, v) => ({ at: now, gen: 1, dt: 300, unit, b0: 1, held: [], v });
-    renderedContext.S.status = {
-      hp: { connected: true },
-      modbus: { enabled: true, connected: true, host: "hub", port: 502, unit_id: 1 },
-      diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a", "modbus"] },
-      history: {
-        epoch: 1,
-        rows: [{ id: "flow", label: "Flow sensor" }],
-        modbus_rows: [{ id: "flow", label: "Flow rate" }],
-      },
-      health: {
-        status: "ok", source: "x10a", source_fresh: true, persist: "fresh",
-        checks: [{ id: "flow", verdict: "ok", heating_minimum: { source: "x10a", reason: "observed", min_l_min: 11 } }],
-      },
-    };
-    renderedContext.S.hist.set("flow", ring("l/min", [110, 120]));
-    renderedContext.S.hist.set(renderedContext.rendered.histCacheKey("flow", "modbus"), ring("L/min", [105, 115]));
-
-    const flowX10a = renderedContext.rendered.rowHistory("model:health_flow", "flow", "l/min", "Min. flow");
-    assert.match(flowX10a, /vhist-line"/);
-    assert.doesNotMatch(flowX10a, /vhist-line mb|data-hist-series=/);
-    const cardX10a = renderedContext.rendered.card();
-    assert.match(cardX10a, /data-desc="model:health_flow"[^>]*data-trend="flow"[^>]*data-trend-source="x10a"/);
-
-    renderedContext.S.status.health.source = "modbus";
-    renderedContext.S.status.diagnostics.effective_source = "modbus";
-    renderedContext.S.status.health.checks[0].heating_minimum.source = "modbus";
-    const flowMb = renderedContext.rendered.rowHistory("model:health_flow", "flow", "l/min", "Min. flow");
-    assert.match(flowMb, /vhist-line mb/);
-    assert.doesNotMatch(flowMb, /vhist-line"/);
-    const cardMb = renderedContext.rendered.card();
-    assert.match(cardMb, /data-desc="model:health_flow"[^>]*data-trend="flow"[^>]*data-trend-source="modbus"/);
-
-    // X10A down falls back to Modbus even when diagnosis source prefers x10a or heating_minimum is unset.
-    renderedContext.S.status.hp.connected = false;
-    renderedContext.S.status.health.source = "x10a";
-    renderedContext.S.status.diagnostics.effective_source = "x10a";
-    renderedContext.S.status.health.checks[0].heating_minimum = null;
-    assert.match(renderedContext.rendered.rowHistory("model:health_flow", "flow", "l/min", "Min. flow"), /vhist-line mb/);
-    assert.match(renderedContext.rendered.card(), /data-desc="model:health_flow"[^>]*data-trend="flow"[^>]*data-trend-source="modbus"/);
-  } finally {
-    renderedContext.S.status = prevStatus;
-    renderedContext.S.hist.clear();
-  }
 
   for (const lang of locales) {
     renderedContext.rendered.lang(lang);
@@ -2008,9 +1678,6 @@ assert.equal(ui.ready({
     assert.ok(staleDetail.includes(ui.text("en", "check.detail.source_stale")));
     assert.ok(staleDetail.includes("45 s"));
   }
-  assert.equal(ui.value({ id: "flow", verdict: "ok", min_l_min: 13.4 }), "13.4 l/min");
-  assert.equal(ui.value({ id: "flow", verdict: "collecting", min_l_min: null }), "");
-  assert.equal(ui.rowDisplay({ id: "flow", verdict: "collecting", min_l_min: null }).aria, "CHECKING");
 }
 
 // BUH & BSH heater diagnostics moved into the BUH and BSH inspectors: /status.health still

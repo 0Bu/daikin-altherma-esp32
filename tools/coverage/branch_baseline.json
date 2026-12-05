@@ -5,6 +5,25 @@
         "clang-17-darwin": "Apple clang version 17.0.0, arm64",
         "gcc-13-linux-ubuntu24-aarch64": "g++ 13.3.0 via ESP-IDF v6.1 Docker, aarch64",
         "gcc-15-github-linux-ubuntu26": "g++ 15.2.0 via Ubuntu 26.04 x86-64 Coverage Docker",
+        "gcc-15-linux-ubuntu26-aarch64": "g++ 15.2.0 Ubuntu 26.04 aarch64 (carries matching GCC 15 x86-64 inventory)"
+      },
+      "hosted_confirmation": "Measured locally across Clang 17 arm64, GCC 13 ESP-IDF v6.1 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
+      "runner": "scripts/run-mock-tests.sh --coverage on Darwin, ESP-IDF Docker, and Ubuntu 26.04 x86-64 Coverage Docker",
+      "scope": "Remove Min. flow diagnosis and hydronic/modbus_heating pure logic headers (6 deleted headers removed from profiles); update checkup.hpp (978/1022 -> 939/978 Clang 17, 1099/1146 -> 1054/1096 GCC 13/15) and heartbeat.hpp (244/390 -> 243/388 Clang 17, 332/516 -> 331/514 GCC 13, 276/438 -> 275/436 GCC 15 with empty-BSSID test in test_logic.cpp); checkup_persist.hpp and history_persist.hpp branch counts unchanged.",
+      "sources": {
+        "main/logic/checkup.hpp": "f158070030df35ddf189f6702674423f86c66b562f13864f6b42feea46e52e50",
+        "main/logic/checkup_persist.hpp": "7593b74e203307710bc6636ef5ff7b77e56a4e64e6a6c3c35227cbef9ada1160",
+        "main/logic/heartbeat.hpp": "0af9e7b365b76fa0fffd1525f778cf43475127c7bd500ad21c7f2d70c5cd3562",
+        "main/logic/history_persist.hpp": "37996b34bc635b313bcc1442e0f6f9ff28c58e96dc3c1da3f46e1f0b55d3f377"
+      },
+      "test_source_sha256": "5a7b3602eb9ab70b8750ecbf4d31ae6a931ac4e922e1e9ec40f88a3157181ad8",
+      "validation_boundary": "Clang 17 arm64, GCC 13 aarch64, and GCC 15 x86-64 measured the exact same source and test revision; gcc-15-linux-ubuntu26-aarch64 carries the matching GCC 15 x86-64 inventory."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple clang version 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "g++ 13.3.0 via ESP-IDF v6.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "g++ 15.2.0 via Ubuntu 26.04 x86-64 Coverage Docker",
         "gcc-15-linux-ubuntu26-aarch64": "g++ 15.2.0 Ubuntu 26.04 aarch64 (carries matching GCC 13 aarch64 / GCC 15 inventory)"
       },
       "hosted_confirmation": "Measured locally across Clang 17 arm64, GCC 13 ESP-IDF v6.1 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
@@ -2864,8 +2883,8 @@
         "taken": 6
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1022,
-        "taken": 978
+        "taken": 939,
+        "outcomes": 978
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 349,
@@ -2992,8 +3011,8 @@
         "taken": 22
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 390,
-        "taken": 244
+        "taken": 243,
+        "outcomes": 388
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 174,
@@ -3071,22 +3090,6 @@
         "outcomes": 8,
         "taken": 8
       },
-      "main/logic/hydronic_hourly.hpp": {
-        "outcomes": 272,
-        "taken": 208
-      },
-      "main/logic/hydronic_input.hpp": {
-        "outcomes": 164,
-        "taken": 161
-      },
-      "main/logic/hydronic_observation.hpp": {
-        "outcomes": 312,
-        "taken": 311
-      },
-      "main/logic/hydronic_payload.hpp": {
-        "outcomes": 136,
-        "taken": 121
-      },
       "main/logic/instrument.hpp": {
         "outcomes": 104,
         "taken": 104
@@ -3146,14 +3149,6 @@
       "main/logic/modbus_comp_starts.hpp": {
         "outcomes": 76,
         "taken": 71
-      },
-      "main/logic/modbus_heating_flow.hpp": {
-        "outcomes": 116,
-        "taken": 99
-      },
-      "main/logic/modbus_heating_persist.hpp": {
-        "outcomes": 48,
-        "taken": 46
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 86,
@@ -3390,8 +3385,8 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1146,
-        "taken": 1099
+        "taken": 1054,
+        "outcomes": 1096
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 411,
@@ -3518,8 +3513,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 516,
-        "taken": 332
+        "taken": 331,
+        "outcomes": 514
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 194,
@@ -3597,22 +3592,6 @@
         "outcomes": 12,
         "taken": 12
       },
-      "main/logic/hydronic_hourly.hpp": {
-        "outcomes": 304,
-        "taken": 235
-      },
-      "main/logic/hydronic_input.hpp": {
-        "outcomes": 224,
-        "taken": 209
-      },
-      "main/logic/hydronic_observation.hpp": {
-        "outcomes": 332,
-        "taken": 331
-      },
-      "main/logic/hydronic_payload.hpp": {
-        "outcomes": 346,
-        "taken": 225
-      },
       "main/logic/instrument.hpp": {
         "outcomes": 122,
         "taken": 122
@@ -3672,14 +3651,6 @@
       "main/logic/modbus_comp_starts.hpp": {
         "outcomes": 78,
         "taken": 75
-      },
-      "main/logic/modbus_heating_flow.hpp": {
-        "outcomes": 150,
-        "taken": 127
-      },
-      "main/logic/modbus_heating_persist.hpp": {
-        "outcomes": 50,
-        "taken": 48
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 104,
@@ -3916,8 +3887,8 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1146,
-        "taken": 1099
+        "taken": 1054,
+        "outcomes": 1096
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 411,
@@ -4044,8 +4015,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 438,
-        "taken": 276
+        "taken": 275,
+        "outcomes": 436
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 194,
@@ -4123,22 +4094,6 @@
         "outcomes": 12,
         "taken": 12
       },
-      "main/logic/hydronic_hourly.hpp": {
-        "outcomes": 304,
-        "taken": 235
-      },
-      "main/logic/hydronic_input.hpp": {
-        "outcomes": 224,
-        "taken": 209
-      },
-      "main/logic/hydronic_observation.hpp": {
-        "outcomes": 332,
-        "taken": 331
-      },
-      "main/logic/hydronic_payload.hpp": {
-        "outcomes": 346,
-        "taken": 225
-      },
       "main/logic/instrument.hpp": {
         "outcomes": 122,
         "taken": 122
@@ -4198,14 +4153,6 @@
       "main/logic/modbus_comp_starts.hpp": {
         "outcomes": 78,
         "taken": 75
-      },
-      "main/logic/modbus_heating_flow.hpp": {
-        "outcomes": 150,
-        "taken": 127
-      },
-      "main/logic/modbus_heating_persist.hpp": {
-        "outcomes": 50,
-        "taken": 48
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 104,
@@ -4442,8 +4389,8 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1146,
-        "taken": 1099
+        "taken": 1054,
+        "outcomes": 1096
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 411,
@@ -4570,8 +4517,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 516,
-        "taken": 332
+        "taken": 275,
+        "outcomes": 436
       },
       "main/logic/heater_context.hpp": {
         "outcomes": 194,
@@ -4649,22 +4596,6 @@
         "outcomes": 12,
         "taken": 12
       },
-      "main/logic/hydronic_hourly.hpp": {
-        "outcomes": 254,
-        "taken": 187
-      },
-      "main/logic/hydronic_input.hpp": {
-        "outcomes": 196,
-        "taken": 180
-      },
-      "main/logic/hydronic_observation.hpp": {
-        "outcomes": 202,
-        "taken": 201
-      },
-      "main/logic/hydronic_payload.hpp": {
-        "outcomes": 253,
-        "taken": 146
-      },
       "main/logic/instrument.hpp": {
         "outcomes": 122,
         "taken": 122
@@ -4724,14 +4655,6 @@
       "main/logic/modbus_comp_starts.hpp": {
         "outcomes": 78,
         "taken": 75
-      },
-      "main/logic/modbus_heating_flow.hpp": {
-        "outcomes": 150,
-        "taken": 127
-      },
-      "main/logic/modbus_heating_persist.hpp": {
-        "outcomes": 50,
-        "taken": 48
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 104,

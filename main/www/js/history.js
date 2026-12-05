@@ -1521,75 +1521,9 @@ function histRuns(pts, n, X, Y, cls, r, splitZones = false) {
   return [line, area, dots];
 }
 
-function flowMinimumBands(view, flow) {
-  const w = flow?.windows;
-  const span = (view.v.length - 1) * view.dt;
-  if (!w || !Number.isFinite(view.t0) || span <= 0 ||
-      (flow.source === "modbus" && modbusFlowScaleUnverified()) ||
-      !histVisibleSeries(view).some(s => s.source === flow.source && s.v.some(v => v != null))) return [];
-  const bands = [];
-  for (let h = 0; h < w.hour_masks.length; h++) {
-    for (let slot = 0; slot < 12; slot++) {
-      if (!(w.hour_masks[h] & (1 << slot))) continue;
-      const from = w.t0 + h * 3600 + slot * w.slot_s, to = from + w.slot_s;
-      if (to <= view.t0 || from >= view.t0 + span) continue;
-      const previous = bands.at(-1);
-      if (previous?.to === from) previous.to = to;
-      else bands.push({ from, to });
-    }
-  }
-  const x = (time) => Math.min(1, Math.max(0, (time - view.t0) / span)) * HIST_W;
-  return bands.map(b => ({ ...b, x: x(b.from), width: x(b.to) - x(b.from) }));
-}
-
 function flowMinimumTime(time, from, to) {
   const a = new Date(from * 1000), b = new Date(to * 1000);
   return time.formatRange ? time.formatRange(a, b) : `${time.format(a)} – ${time.format(b)}`;
-}
-
-function selectFlowMinimum(plot, clientX, clientY, tolerance = 0) {
-  const bands = [...plot.querySelectorAll("[data-flow-band]")];
-  if (!bands.length) return false;
-  const host = plot.closest(".vhist");
-  const legend = host.querySelector("[data-flow-min-show]");
-  const readout = host.querySelector(".vhist-flow-readout");
-  const source = plot.dataset.flowMinSource, minimum = Number(plot.dataset.flowMinimum);
-  let picked;
-  if (clientX == null) {
-    if (readout.hidden) {
-      // Keep the last window as a cursor so reopening can reach even a window in a curve gap.
-      const previous = S.flowMinSelection;
-      const index = previous?.source === source && previous.minimum === minimum
-        ? bands.findIndex(b => Number(b.dataset.flowBand) === previous.from) : -1;
-      picked = bands[(index + 1) % bands.length];
-    }
-  } else {
-    const svg = plot.querySelector("svg");
-    const bounds = svg.getBoundingClientRect();
-    const curve = [...svg.querySelectorAll("#flowObservationClip path")];
-    if (!bounds.width || !bounds.height) return false;
-    let best = tolerance;
-    for (const b of bands) {
-      const r = b.getBoundingClientRect();
-      const distance = Math.max(0, r.left - clientX, clientX - r.right);
-      if (!r.width || distance > best || (picked && distance === best)) continue;
-      const x = Math.min(r.right, Math.max(r.left, clientX));
-      const point = new DOMPoint((x - bounds.left) / bounds.width * HIST_W,
-        (clientY - bounds.top) / bounds.height * HIST_H);
-      if (!curve.some(area => area.isPointInFill(point))) continue;
-      picked = b;
-      best = distance;
-    }
-    if (!picked) return false;
-  }
-  if (picked) S.flowMinSelection = { from: Number(picked.dataset.flowBand), minimum, source, expanded: true };
-  else if (S.flowMinSelection) S.flowMinSelection.expanded = false;
-  for (const b of bands) b.classList.toggle("selected", b === picked);
-  readout.hidden = !picked;
-  readout.querySelector("strong").textContent = picked?.dataset.flowTime ?? "";
-  readout.querySelector("span").textContent = picked?.dataset.flowReadout ?? "";
-  legend.setAttribute("aria-expanded", String(!!picked));
-  return true;
 }
 
 function pressureFindingIndex(view, finding) {
@@ -1945,7 +1879,7 @@ function stepCyclingHour(plot, key) {
   return ni >= 0 && applyCyclingHourSlot(plot, hours[ni], { toggle: false });
 }
 
-function histHtml(id, unit, name, source = "", identifySource = false, flow = null,
+function histHtml(id, unit, name, source = "", identifySource = false,
                   { pressureDiagnosis = false, finding, findingExplanation = "", cycling = null } = {}) {
   const offeredX = (!source || source === "x10a") && hasHist(id);
   const offeredM = (!source || source === "modbus") && hasModbusHist(id);
@@ -1972,7 +1906,6 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
   // grows with the board; after that every source remains a rolling day. A source that started or
   // changed later contributes explicit null gaps, never a shorter axis or fabricated flat data.
   const full  = n * view.dt >= 23.5 * 3600;
-  const flowBands = id === "flow" ? flowMinimumBands(view, flow) : [];
   const cyc = id === "comp_rps" && cycling ? cyclingChartChrome(view, cycling, false) : null;
   const scale = histScale(allPts, n, id);
   const { lo, hi, X, Y } = scale;
@@ -1986,12 +1919,11 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
   // numeric trend uses the same visual grammar while a gap remains a real gap. Multiple sources use
   // the same geometry and are made more transparent by the wrapper class below. A run of ONE sample
   // still gets a dot because there is no interval whose area or upper edge could honestly be drawn.
-  let line = "", area = "", dots = "", flowCurveArea = "";
+  let line = "", area = "", dots = "";
   for (const s of visible) {
     const pts = s.v.map((x) => x == null ? null : x / 10);
     const [l, a, d] = histRuns(pts, n, X, Y, histSourceClass(s.source), 1.6, isPressure && s.source === "x10a");
     line += l; area += a; dots += d;
-    if (flowBands.length && s.source === flow.source) flowCurveArea = a;
   }
   // The "now" marker is an HTML element, not an SVG circle: the SVG is stretched non-uniformly, so
   // a circle in it would render as an ellipse. Percentage positioning maps onto the same 0..HIST_H
@@ -2063,28 +1995,6 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
     view.series[0].source === "modbus")
     ? view.series.map((s) => histLegendHtml(view, s, histSourceClass(s.source)))
     : [];
-  let flowSvg = "", flowAttr = "", flowReadout = "";
-  if (flowBands.length) {
-    const minimum = flow.minimum;
-    const time = new Intl.DateTimeFormat(LANG, { dateStyle: "short", timeStyle: "short" });
-    const explanation = t("check.flow.readout", histFmt1(minimum) + (u || " l/min"));
-    const selected = S.flowMinSelection?.expanded && S.flowMinSelection.source === flow.source &&
-      S.flowMinSelection.minimum === minimum
-      ? flowBands.find(b => b.from === S.flowMinSelection.from) : null;
-    const windows = flowBands.map(b => `<rect class="vhist-flow-band${b === selected ? " selected" : ""}"` +
-      ` x="${b.x.toFixed(3)}" y="0" width="${b.width.toFixed(3)}" height="${HIST_H}" data-flow-band="${b.from}"` +
-      ` data-flow-time="${esc(flowMinimumTime(time, b.from, b.to))}" data-flow-readout="${esc(explanation)}"/>`).join("");
-    // Clip the tint to the reporting source's curve and leave its gaps clear.
-    flowSvg = `<defs><clipPath id="flowObservationClip">${flowCurveArea}</clipPath></defs>` +
-      `<g clip-path="url(#flowObservationClip)">${windows}</g>`;
-    flowAttr = ` data-flow-minimum="${minimum}" data-flow-min-source="${esc(flow.source)}"`;
-    legendItems.push(`<button type="button" data-flow-min-show class="vhist-source vhist-legend-flow-min"` +
-      ` aria-expanded="${!!selected}" aria-controls="flowMinimumReadout">` +
-      `<i aria-hidden="true"></i>${esc(t("check.flow.show"))}</button>`);
-    flowReadout = `<div id="flowMinimumReadout" class="vhist-flow-readout" role="status"${selected ? "" : " hidden"}>` +
-      `<strong>${selected ? esc(flowMinimumTime(time, selected.from, selected.to)) : ""}</strong>` +
-      `<span>${selected ? esc(explanation) : ""}</span></div>`;
-  }
   if (cyc) legendItems.push(...cyc.legend);
   if (isPressure) {
     legendItems.push(
@@ -2132,15 +2042,15 @@ function histHtml(id, unit, name, source = "", identifySource = false, flow = nu
   return wrap(heading + legend +
     `<div class="vhist-graph${grid.yAxis ? " vhist-has-y" : ""}${cyc?.step?.y2Axis ? " vhist-has-y2" : ""}">` + grid.yAxis +
       histTipsHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0, aux) +
-      `<div class="vhist-plot" data-hist="${esc(id)}"${sourceAttr}${pressureAttr}${histRevision(view)}${flowAttr}${cyc?.attr || ""} data-n="${n}" tabindex="0" role="img"` +
+      `<div class="vhist-plot" data-hist="${esc(id)}"${sourceAttr}${pressureAttr}${histRevision(view)}${cyc?.attr || ""} data-n="${n}" tabindex="0" role="img"` +
         ` aria-label="${esc(t(pi >= 0 ? "hist.aria_pinned" : "hist.aria", chartName || id, pi >= 0 ? scrubText(view, pi, true, aux) : ""))}"` +
         `${showExplanation ? ' aria-describedby="checkupPressureExplanation"' : ""}>` +
-        `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${threshBands}${cyc?.hourHtml || ""}${grid.svg}${threshLines}${phaseBands}${area}${flowSvg}${line}${dots}${cyc?.step?.pathHtml || ""}</svg>` +
+        `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${threshBands}${cyc?.hourHtml || ""}${grid.svg}${threshLines}${phaseBands}${area}${line}${dots}${cyc?.step?.pathHtml || ""}</svg>` +
         threshHtml + nowDots + findingMark + pinCross + pinMarks +
         `<span class="vhist-cross vhist-live" hidden></span>` +
         view.series.map((s) => `<span class="vhist-mark vhist-live${histSourceClass(s.source)}" data-source="${s.source}" hidden></span>`).join("") +
       `</div>` + (cyc?.step?.y2Axis || "") + axis + histTimesHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0) +
-    `</div>` + flowReadout + (cyc?.hint || "") + (cyc?.readout || "") +
+    `</div>` + (cyc?.hint || "") + (cyc?.readout || "") +
     (showExplanation ? `<div class="vhist-note vhist-pressure-explanation" id="checkupPressureExplanation">${findingExplanation}</div>` : "") +
     histUnavailableHtml(view) +
     (modbusFlowUnverified(view) ? `<div class="vhist-note">${esc(t("hist.modbus_flow_unverified"))}</div>` : ""),
@@ -2735,8 +2645,6 @@ function replaceHistoryHtml(host, html) {
     } finally { S.trendRebuilding = rebuilding; }
   }
   if (focused && active.isConnected) active.focus({ preventScroll: true });
-  else if (focused && active?.hasAttribute?.("data-flow-min-show"))
-    host.querySelector("[data-flow-min-show]")?.focus({ preventScroll: true });
   else if (focused && active?.hasAttribute?.("data-cycling-bands-show"))
     host.querySelector("[data-cycling-bands-show]")?.focus({ preventScroll: true });
   else if (focused && runRow)
@@ -3138,14 +3046,13 @@ const MODEL_DESCRIPTIONS = {
   // ── The Checkup card's explainers ──────────────────────────────────────────────────────────
   // These rows need their explainer more than any other on the dashboard, and for a different
   // reason than the Model card's: a value row states a measurement the reader can look up, while
-  // "31 starts, mean 6 min" states a JUDGEMENT, while flow/heater rows deliberately state only a
+  // "31 starts, mean 6 min" states a JUDGEMENT, while heater rows deliberately state only a
   // measurement. Without the copy a reader cannot tell which is which, what the firmware actually
   // established. So each entry answers what was counted and the limit of the claim, without
   // recommending a follow-up that the available evidence may not support.
   //
-  // They also have to say what the row does NOT claim. Two of these checks are deliberately weaker
-  // than they look — the flow minimum carries no verdict at all because the manufacturer's minimum
-  // is per model, and a high defrost share is only a heuristic because humidity and coil temperature
+  // They also have to say what the row does NOT claim. One of these checks is deliberately weaker
+  // than it looks — a high defrost share is only a heuristic because humidity and coil temperature
   // are not on this bus — and a reader who assumes the firmware is asserting more than it is will draw
   // the wrong conclusion from a correct number.
   health_fault: {
@@ -3159,9 +3066,6 @@ const MODEL_DESCRIPTIONS = {
   health_pressure: {
     what: "24-hour water-pressure curve in the sealed hydronic circuit (X10A, 5-minute minimums).",
     normal: "Chart guide: >1.0 bar normal, ≤1.0 bar low, ≤0.5 bar critical (diagnosis flags ≥60 continuous seconds). Permitted filling and operating pressure depends on the exact unit manual and system height; the reading alone does not identify leaks, air or vessel faults." },
-  health_flow: {
-    what: "Lowest flow after 60 seconds of continuous internal pump operation. Separate water spread, flow and pump command statistics use samples after the 600-second heating run-up.",
-    normal: "Not nominal flow or proof of part load. These readings cover the unit’s common water-side heat exchanger. Pump command does not measure speed or available head. The project filter allows gaps of up to 15 seconds. Its results establish neither steady operation nor a hydraulic cause." },
   health_heater: {
     what: "Observed ON time of the circuit heater (BUH) and tank heater (BSH).",
     normal: "There is no fixed normal runtime; it depends on heating and hot-water demand. Runtime is not energy consumption and cannot establish unnecessary heating." },
@@ -3233,7 +3137,6 @@ function toggleDesc(btn) {
       S.cyclingSelection = null;
       S.cyclingExpandedRun = null;
     }
-    if (key === "model:health_flow") S.flowMinSelection = null;
     if (key === "model:health_fault") {
       S.faultCodes.clear();
       S.faultSnapKeys = null;

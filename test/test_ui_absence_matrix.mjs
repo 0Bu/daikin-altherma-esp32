@@ -55,7 +55,7 @@ vm.runInContext(`${readAppSource().replace(/\nboot\(\);\s*$/, "\n")}
   wire();
   this.__ui = { S, t, esp32CardHtml, diagnosticsSettingsCardHtml,
                 refrigerantServiceRowHtml, workingFigureRowHtml, checkupCardHtml, checkupDetailHtml,
-                checkupFlowReport, checkupFlowBriefHtml, checkupHeaterReport, checkupHeaterBriefHtml,
+                checkupHeaterReport, checkupHeaterBriefHtml,
                 connLinks, liveData,
                 renderApp, renderCards, histHtml, INSPECT };`, context,
   { filename: "main/www/app.sources" });
@@ -447,52 +447,26 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
   assert.match(wfHtml, /class="wf-foot"/);
   checks += 2;
 }
-// Modbus-only diagnostics and unavailable flow never surface X10A hydronic observation details
-// or keep an unavailable flow row visible via a hydronic placeholder or stale X10A payload.
+// Modbus-only diagnostics keep unavailable checks hidden and do not invent a flow row.
 {
-  const hydronicPlaceholder = {
-    confirmed: false, current: false, dated: false, coverage_partial: false,
-    restore_pending: false, persistence_pending: false, method: 2, reason_code: 0,
-    reason: "none", spread_k: { min: null, mean: null, max: null },
-  };
   const modbusOnly = build(["x10a"]);
   modbusOnly.diagnostics = { enabled: true, source: "modbus", effective_source: "modbus",
     available_sources: ["modbus"] };
   modbusOnly.health = { source: "modbus", status: "ok", persist: "no_record", source_fresh: true,
     covered_s: 3600, span_s: 3600, full_span: false, available: 4, assessable: 4, evaluated: 4,
-    checks: [{ id: "flow", verdict: "unavailable", observed_s: 0, min_l_min: null,
-      hydronic: hydronicPlaceholder, water_agreement: null }] };
+    checks: [] };
   ui.S.status = modbusOnly;
   assert.ok(!ui.checkupCardHtml(true).includes("health_flow"),
-    "Modbus diagnostics must hide unavailable flow even with hydronic placeholder");
+    "Modbus diagnostics must not expose removed flow row");
   assert.equal(ui.checkupCardHtml(false), "",
-    "offline Modbus card must not expose hydronic flow row");
-  const modbusOkFlow = { id: "flow", verdict: "ok", evidence: "observation", min_l_min: 11.4,
-    hydronic: { ...hydronicPlaceholder, confirmed: true, dated: true,
-      first_evidence_unix_s: 1791880000, last_evidence_unix_s: 1791880020,
-      samples: 4, spread_k: { min: 1.0, mean: 2.0, max: 3.0 } },
-    water_agreement: { method: 2, reason_code: 0, reason: "qualified",
-      r1_r4: { supported: true, qualified_s: 35, windows: 1, samples: 2, delta_k: { min: -0.3, mean: -0.2, max: -0.1 } },
-      r2_r1: { supported: false, qualified_s: 0, windows: 0, samples: 0, delta_k: { min: null, mean: null, max: null } } } };
-  modbusOnly.health.checks = [modbusOkFlow];
-  const agreeLabel = ui.t("check.hydronic.agree_labels").split("|")[0];
-  const modbusDetailHtml = ui.checkupDetailHtml(modbusOkFlow, false, modbusOnly.health);
-  assert.ok(!modbusDetailHtml.includes("Water spread"),
-    "Modbus flow detail must omit X10A hydronic population rows");
-  assert.ok(!modbusDetailHtml.includes(agreeLabel),
-    "Modbus flow detail must omit X10A water agreement rows");
-  const modbusFlowReport = ui.checkupFlowReport();
-  assert.equal(modbusFlowReport?.agreement, null,
-    "Modbus flow report must omit X10A water agreement");
-  assert.ok(!ui.checkupFlowBriefHtml(modbusFlowReport).includes(agreeLabel),
-    "Modbus flow brief must omit X10A water agreement rows");
+    "offline Modbus card must not expose empty checkup card");
   const modbusHeater = { id: "heater", verdict: "ok", evidence: "observation", buh_s: 120, bsh_s: 180,
     context: { confirmed: true, dated: true, archive_incomplete: true,
       buh: { supported: true, on_s: 120, quiet_mild_notice: true,
         categories: { emergency: { supported: true, positive_s: 60, positive_samples: 2 } } },
       bsh: { supported: true, on_s: 180, quiet_mild_notice: true,
         categories: { emergency: { supported: true, positive_s: 60, positive_samples: 2 } } } } };
-  modbusOnly.health.checks = [modbusOkFlow, modbusHeater];
+  modbusOnly.health.checks = [modbusHeater];
   const modbusCard = ui.checkupCardHtml(true);
   assert.ok(modbusCard.includes("health_heater"),
     "Modbus diagnostics card must include health_heater");
