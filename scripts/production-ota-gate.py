@@ -1539,6 +1539,23 @@ def verify_image(binary: bytes, expected_version: str, expected_sha256: str) -> 
     return elf.group(1)[:9]
 
 
+def status_network_connected(status: dict[str, Any]) -> bool:
+    wifi = status.get("wifi")
+    if isinstance(wifi, dict) and wifi.get("connected") is True:
+        return True
+    net = status.get("net")
+    if not isinstance(net, dict) or net.get("kind") != "eth":
+        return False
+    ip = net.get("ip")
+    if not isinstance(ip, str) or not ip.strip():
+        return False
+    eth = net.get("eth")
+    if eth is not None:
+        if not isinstance(eth, dict) or eth.get("link") is not True or eth.get("lease") is not True:
+            return False
+    return True
+
+
 def validate_identity(status: dict[str, Any], *, host: str, mac: str, version: str, elf: str) -> None:
     # Device status exposes the version and shortened ELF build id, not a full flash-image digest.
     # Callers separately verify the signed application bytes/SHA before delivery; this check proves
@@ -1548,7 +1565,7 @@ def validate_identity(status: dict[str, Any], *, host: str, mac: str, version: s
         fail(f"{host} MAC does not match the pinned board identity")
     if status.get("version") != version or status.get("app_elf_sha256") != elf:
         fail(f"{host} is not running the expected firmware build {version}/{elf}")
-    if not wifi.get("connected") or wifi.get("rolled_back"):
+    if not status_network_connected(status) or wifi.get("rolled_back"):
         fail(f"{host} is disconnected or reports rollback")
     sys_status = status.get("sys", {})
     crash = status.get("last_crash")
@@ -4679,6 +4696,33 @@ def self_test() -> None:
         "sys": {"safe_mode": False}, "last_crash": None,
     }
     validate_identity(healthy, host="bench.invalid", mac=fixture_mac, version="x", elf="e")
+    eth_healthy = {
+        "version": "x", "app_elf_sha256": "e",
+        "wifi": {"mac": fixture_mac, "connected": False, "rolled_back": False},
+        "net": {"kind": "eth", "ip": "192.0.2.10", "eth": {"present": True, "link": True, "lease": True}},
+        "sys": {"safe_mode": False}, "last_crash": None,
+    }
+    validate_identity(eth_healthy, host="bench.invalid", mac=fixture_mac, version="x", elf="e")
+    eth_minimal = {
+        "version": "x", "app_elf_sha256": "e",
+        "wifi": {"mac": fixture_mac, "connected": False, "rolled_back": False},
+        "net": {"kind": "eth", "ip": "192.0.2.10"},
+        "sys": {"safe_mode": False}, "last_crash": None,
+    }
+    validate_identity(eth_minimal, host="bench.invalid", mac=fixture_mac, version="x", elf="e")
+    for bad_net_status in (
+        {**eth_healthy, "net": {"kind": "eth", "ip": "", "eth": {"present": True, "link": True, "lease": True}}},
+        {**eth_healthy, "net": {"kind": "eth", "ip": "192.0.2.10", "eth": {"present": True, "link": False, "lease": True}}},
+        {**eth_healthy, "net": {"kind": "eth", "ip": "192.0.2.10", "eth": {"present": True, "link": True, "lease": False}}},
+        {**eth_healthy, "wifi": {"mac": fixture_mac, "connected": False, "rolled_back": True}},
+        {**healthy, "wifi": {"mac": fixture_mac, "connected": False, "rolled_back": False}},
+    ):
+        try:
+            validate_identity(bad_net_status, host="bench.invalid", mac=fixture_mac, version="x", elf="e")
+        except GateError:
+            pass
+        else:
+            raise AssertionError("validate_identity accepted a disconnected or rolled-back board")
     promotion_status = {
         **healthy,
         "uptime_s": 10,

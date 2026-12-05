@@ -259,7 +259,7 @@ scripts/production-ota-gate.py --manifest-url https://0bu.github.io/daikin-althe
 ```
 
 This mode returns before constructing a production target or excursion leg. Before its single update
-POST it requires the inventory MAC/current-version lease, current ELF, connected non-rollback WiFi,
+POST it requires the inventory MAC/current-version lease, current ELF, connected non-rollback network (WiFi or Ethernet),
 unchanged saved channel, MQTT, no safe mode/fault/allocation skips and safe internal heap.
 
 Acceptance requires the immediate successor operation generation, completed validation, positive

@@ -543,6 +543,9 @@ esp_err_t wifi_forget_persisted_config() {
     if (temporary_init) {
         const esp_err_t deinit = esp_wifi_deinit();
         if (e == ESP_OK) e = deinit;
+    } else {
+        const esp_err_t restore_storage = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+        if (e == ESP_OK) e = restore_storage;
     }
     return e;
 }
