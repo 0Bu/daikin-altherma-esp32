@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -283,7 +283,6 @@ I18N.ja = localeValues([
   /* check.fault_past_unknown */ "発生済み・現在不明",
   /* check.fault_since_short */ (d) => `${d}間`,
   /* check.fault_ago_short */ (d) => `${d}前`,
-  /* check.fault_hero_ok */ (d) => `24時間の監視のうち ${d} 間で異常や警告の報告はありません。`,
   /* check.fault_latched_only */ "ヒートポンプから記憶された異常フラグが報告されていますが、記録された24時間枠内に時刻付きイベントはありません。",
   /* check.fault_unit_outdoor */ "室外機",
   /* check.fault_unit_indoor */ "室内機",

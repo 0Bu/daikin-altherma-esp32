@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -283,7 +283,6 @@ I18N.it = localeValues([
   /* check.fault_past_unknown */ "Passato · incerto",
   /* check.fault_since_short */ (d) => `da ${d}`,
   /* check.fault_ago_short */ (d) => `${d} fa`,
-  /* check.fault_hero_ok */ (d) => `Nessun guasto o avviso segnalato in ${d} di osservazione su 24 h.`,
   /* check.fault_latched_only */ "Segnale di guasto memorizzato comunicato dalla pompa di calore; nessun episodio datato rientra nelle 24 h registrate.",
   /* check.fault_unit_outdoor */ "Unità esterna",
   /* check.fault_unit_indoor */ "Unità interna",

@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -283,7 +283,6 @@ I18N.cs = localeValues([
   /* check.fault_past_unknown */ "Dříve · stav neznámý",
   /* check.fault_since_short */ (d) => `už ${d}`,
   /* check.fault_ago_short */ (d) => `před ${d}`,
-  /* check.fault_hero_ok */ (d) => `Během ${d} ze 24 h pozorování nebyla hlášena žádná porucha ani varování.`,
   /* check.fault_latched_only */ "Tepelné čerpadlo hlásí uložený příznak poruchy; do zaznamenaného 24h okna nespadla žádná časově určená epizoda.",
   /* check.fault_unit_outdoor */ "Venkovní jednotka",
   /* check.fault_unit_indoor */ "Vnitřní jednotka",

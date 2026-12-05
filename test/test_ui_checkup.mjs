@@ -1189,7 +1189,7 @@ assert.equal(ui.ready({
   renderedContext.S.faultCodes.add("U4");
   renderedContext.S.faultSnapKeys = new Set(["0"]);
   const detailOk = renderedContext.rendered.detail(okWithoutFaults, true, { source: "x10a", source_fresh: true });
-  assert.match(detailOk, /checkup-fault-hero/);
+  assert.doesNotMatch(detailOk, /checkup-fault-hero|None active|No fault or warning/);
   assert.match(detailOk, /checkup-fault-boundary/);
   assert.doesNotMatch(detailOk, /checkup-fault-chart|checkup-fault-track|checkup-fault-table-wrap/);
   assert.equal(renderedContext.S.faultCodes.size, 0, "stale fault chip filter clears when 24h has no fault");
@@ -1232,13 +1232,14 @@ assert.equal(ui.ready({
   assert.doesNotMatch(detailZero, /checkup-fault-hero|None active/);
   assert.match(detailZero, /checkup-fault-boundary/);
 
-  // Healthy with observed_s: 0 falls back to timeline non-gap observed duration.
+  // Healthy with observed_s: 0 and non-gap timeline also omits hero completely.
   const okTimelineFallback = {
     id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 0,
     timeline: okWithoutFaults.timeline,
   };
   const detailFallback = renderedContext.rendered.detail(okTimelineFallback, true, { source: "x10a", source_fresh: true });
-  assert.match(detailFallback, /No fault or warning reported in 1 h of 24 h observation\./);
+  assert.doesNotMatch(detailFallback, /checkup-fault-hero|None active|No fault or warning/);
+  assert.match(detailFallback, /checkup-fault-boundary/);
 
   // Unobserved start (index 0 or preceded by gap) and unobserved stop use lower-bound ≥ durations
   // and "unclear" start/stop across hero, chips, tooltip, and table.
@@ -1272,6 +1273,9 @@ assert.equal(ui.ready({
 
   ui.setLang("de");
   renderedContext.rendered.lang("de");
+  const detailOkDe = renderedContext.rendered.detail(okWithoutFaults, true, { source: "x10a", source_fresh: true });
+  assert.match(detailOkDe, /checkup-fault-boundary/);
+  assert.doesNotMatch(detailOkDe, /checkup-fault-hero|\bkeine\b|24-h-Beobachtung/);
   const detailZeroDe = renderedContext.rendered.detail(okZeroObserved, true, { source: "x10a", source_fresh: true });
   assert.doesNotMatch(detailZeroDe, /checkup-fault-hero|\bkeine\b/);
   assert.match(ui.card(), /7H-01 · ≥ 8 h 2 min/);

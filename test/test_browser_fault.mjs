@@ -230,10 +230,12 @@ export async function assertFaultChart(page, context, viewportName) {
         hasBoundary: !!body?.querySelector(".checkup-fault-boundary"),
         hasChart: !!body?.querySelector(".checkup-fault-chart"),
         hasTable: !!body?.querySelector(".checkup-fault-table-wrap"),
+        text: body?.innerText || "",
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       };
     })()`);
-    assert.equal(okExpanded.hasHero, true, `${context}: healthy expanded fault must keep hero summary`);
+    assert.equal(okExpanded.hasHero, false, `${context}: healthy expanded fault must omit hero summary`);
+    assert.doesNotMatch(okExpanded.text, /None active|\bkeine\b|24\s*h|24-h-Beobachtung/);
     assert.equal(okExpanded.hasBoundary, true, `${context}: healthy expanded fault must keep boundary paragraph`);
     assert.equal(okExpanded.hasChart, false, `${context}: healthy expanded fault must omit 24h timeline graphic`);
     assert.equal(okExpanded.hasTable, false, `${context}: healthy expanded fault must omit episode table`);

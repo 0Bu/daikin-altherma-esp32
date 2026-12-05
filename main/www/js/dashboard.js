@@ -1780,11 +1780,7 @@ function checkupFaultDetailHtml(c, report = {}) {
   } else if (c.saved === 1) {
     heroHtml = `<div class="checkup-fault-hero"><div class="vdesc-p">${esc(t("check.fault_latched_only"))}</div></div>`;
   } else if (c.verdict === "ok" && c.active === 0) {
-    const obsS = c.observed_s > 0 ? c.observed_s
-      : (parsed?.spans || []).reduce((n, sp) => n + (sp.kind !== "gap" && sp.endS > sp.startS ? sp.endS - sp.startS : 0), 0);
-    if (obsS > 0) {
-      heroHtml = `<div class="checkup-fault-hero"><div class="vdesc-p">${esc(t("check.fault_hero_ok", checkupDuration(obsS)))}</div></div>`;
-    }
+    // No fault active or retained: keep the expanded panel quiet (boundary copy only, no hero sentence or bare "none").
   } else {
     const statusKey = checkupStatusKey(c);
     const msg = statusKey === "collecting"

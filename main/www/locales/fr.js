@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -283,7 +283,6 @@ I18N.fr = localeValues([
   /* check.fault_past_unknown */ "Passé · inconnu",
   /* check.fault_since_short */ (d) => `depuis ${d}`,
   /* check.fault_ago_short */ (d) => `il y a ${d}`,
-  /* check.fault_hero_ok */ (d) => `Aucun défaut ni avertissement signalé sur ${d} d'observation en 24 h.`,
   /* check.fault_latched_only */ "Indicateur de défaut mémorisé signalé par la pompe à chaleur ; aucun épisode horodaté ne figure dans les 24 h enregistrées.",
   /* check.fault_unit_outdoor */ "Unité extérieure",
   /* check.fault_unit_indoor */ "Unité intérieure",

@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -288,7 +288,6 @@ I18N.pl = localeValues([
   /* check.fault_past_unknown */ "Była · stan nieznany",
   /* check.fault_since_short */ (d) => `od ${d}`,
   /* check.fault_ago_short */ (d) => `${d} temu`,
-  /* check.fault_hero_ok */ (d) => `Brak zgłoszonych usterek lub ostrzeżeń w ciągu ${d} z 24 h obserwacji.`,
   /* check.fault_latched_only */ "Pompa ciepła zgłasza zapisaną flagę usterki; w zarejestrowanym oknie 24 h nie mieści się żaden epizod ze znacznikiem czasu.",
   /* check.fault_unit_outdoor */ "Jednostka zewnętrzna",
   /* check.fault_unit_indoor */ "Jednostka wewnętrzna",
