@@ -1,1 +1,1 @@
-{"version":"1.0.26-dev.2","changelog":"v1.0.26-dev.0 — Maintenance and reliability improvements.\nv1.0.26-dev.1 — Compact protection counters and quiet collapsed diagnosis rows\nv1.0.26-dev.2 — Remove minimum flow diagnosis and hydronic observation store"}
+{"version":"1.0.26-dev.3","changelog":"v1.0.26-dev.0 — Maintenance and reliability improvements.\nv1.0.26-dev.1 — Compact protection counters and quiet collapsed diagnosis rows\nv1.0.26-dev.2 — Remove minimum flow diagnosis and hydronic observation store\nv1.0.26-dev.3 — Omit fault-free observation hero sentence"}
