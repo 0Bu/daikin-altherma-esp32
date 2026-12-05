@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -283,7 +283,6 @@ I18N.fi = localeValues([
   /* check.fault_past_unknown */ "Aiemmin · tuntematon",
   /* check.fault_since_short */ (d) => `${d} ajan`,
   /* check.fault_ago_short */ (d) => `${d} sitten`,
-  /* check.fault_hero_ok */ (d) => `Ei ilmoitettuja vikoja tai varoituksia ${d} aikana 24 h seurannassa.`,
   /* check.fault_latched_only */ "Lämpöpumppu ilmoittaa tallennetun vikatilan; aikaleimattua jaksoa ei osunut tallennettuun 24 tunnin ikkunaan.",
   /* check.fault_unit_outdoor */ "Ulkoyksikkö",
   /* check.fault_unit_indoor */ "Sisäyksikkö",

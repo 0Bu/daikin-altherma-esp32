@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -283,7 +283,6 @@ I18N.nb = localeValues([
   /* check.fault_past_unknown */ "Tidligere · ukjent",
   /* check.fault_since_short */ (d) => `i ${d}`,
   /* check.fault_ago_short */ (d) => `for ${d} siden`,
-  /* check.fault_hero_ok */ (d) => `Ingen feil eller advarsler rapportert i ${d} av 24 t observasjon.`,
   /* check.fault_latched_only */ "Lagret feilflagg rapportert av varmepumpen; ingen tidsstemplet hendelse falt innenfor det registrerte 24-timersvinduet.",
   /* check.fault_unit_outdoor */ "Utedel",
   /* check.fault_unit_indoor */ "Innedel",

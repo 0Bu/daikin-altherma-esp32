@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -287,7 +287,6 @@ I18N.uk = localeValues([
   /* check.fault_past_unknown */ "Була · стан невідомий",
   /* check.fault_since_short */ (d) => `вже ${d}`,
   /* check.fault_ago_short */ (d) => `${d} тому`,
-  /* check.fault_hero_ok */ (d) => `За ${d} з 24 год спостереження несправностей чи попереджень не зафіксовано.`,
   /* check.fault_latched_only */ "Тепловий насос повідомляє збережений прапорець несправності; жоден епізод із міткою часу не потрапив у записане 24-год вікно.",
   /* check.fault_unit_outdoor */ "Зовнішній блок",
   /* check.fault_unit_indoor */ "Внутрішній блок",

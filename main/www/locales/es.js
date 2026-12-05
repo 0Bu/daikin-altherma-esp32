@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -283,7 +283,6 @@ I18N.es = localeValues([
   /* check.fault_past_unknown */ "Previo · sin dato",
   /* check.fault_since_short */ (d) => `desde hace ${d}`,
   /* check.fault_ago_short */ (d) => `hace ${d}`,
-  /* check.fault_hero_ok */ (d) => `Sin fallos ni avisos en ${d} de observación de 24 h.`,
   /* check.fault_latched_only */ "La bomba de calor indica un fallo almacenado; ningún episodio con marca temporal cayó en las 24 h registradas.",
   /* check.fault_unit_outdoor */ "Unidad exterior",
   /* check.fault_unit_indoor */ "Unidad interior",

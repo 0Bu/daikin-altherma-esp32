@@ -70,11 +70,11 @@ origin when reported, start time, stop status and duration. When no active or re
 present, the collapsed row stays quiet; when an active or past fault is retained, the collapsed
 row shows its code with active duration (prefixed with `≥` when episode start was not witnessed) or
 time since clearing (`unclear` when episode end was not witnessed, or `Unknown` when stale, falling
-back to status text without a code). Expanding the row shows a hero summary of the status or
-latest episode (showing the observed fault-free duration when no fault occurred and non-zero time
-was observed, omitting the status line at `0 s` rather than printing bare "none"; for fault
-episodes, showing `Start` as unclear and prefixing durations with `≥` whenever start or stop was
-not witnessed, e.g. already active at boot, clipped at the 24-hour edge, or bounded by a gap) and,
+back to status text without a code). Expanding the row omits any status summary when no fault or warning is active or retained
+(showing only the boundary note below, without a fault-free duration line or bare "none"), and
+otherwise shows a hero summary of the status or latest episode (for fault episodes, showing `Start`
+as unclear and prefixing durations with `≥` whenever start or stop was not witnessed, e.g. already
+active at boot, clipped at the 24-hour edge, or bounded by a gap) and,
 only when at least one fault, warning, or caution episode occurred in the recorded 24-hour window,
 the 24-hour categorical pill bar (fault-free time in grey, unmeasured intervals hatched, and
 distinct colors per fault code), filter chips and a newest-first episode table revealed when you

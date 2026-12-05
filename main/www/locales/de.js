@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -283,7 +283,6 @@ I18N.de = localeValues([
   /* check.fault_past_unknown */ "Früher · unklar",
   /* check.fault_since_short */ (d) => `seit ${d}`,
   /* check.fault_ago_short */ (d) => `vor ${d}`,
-  /* check.fault_hero_ok */ (d) => `In ${d} der 24-h-Beobachtung keine Störung oder Warnung gemeldet.`,
   /* check.fault_latched_only */ "Gespeichertes Störungsflag der Wärmepumpe; im erfassten 24-h-Fenster lag keine Episode mit Zeitstempel.",
   /* check.fault_unit_outdoor */ "Außeneinheit",
   /* check.fault_unit_indoor */ "Inneneinheit",

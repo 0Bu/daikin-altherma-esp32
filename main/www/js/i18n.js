@@ -434,7 +434,6 @@ const I18N = {
     "check.fault_past_unknown": "Past · unknown",
     "check.fault_since_short": (d) => `for ${d}`,
     "check.fault_ago_short": (d) => `${d} ago`,
-    "check.fault_hero_ok": (d) => `No fault or warning reported in ${d} of 24 h observation.`,
     "check.fault_latched_only": "Stored fault flag reported by the heat pump; no timestamped episode fell within the recorded 24 h window.",
     "check.fault_unit_outdoor": "Outdoor unit",
     "check.fault_unit_indoor": "Indoor unit",

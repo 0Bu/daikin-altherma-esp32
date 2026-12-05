@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -283,7 +283,6 @@ I18N.zh = localeValues([
   /* check.fault_past_unknown */ "曾有报警 · 当前未知",
   /* check.fault_since_short */ (d) => `已持续 ${d}`,
   /* check.fault_ago_short */ (d) => `${d}前`,
-  /* check.fault_hero_ok */ (d) => `24 小时观测中的 ${d} 内未报告故障或警告。`,
   /* check.fault_latched_only */ "热泵报告了已锁存的故障标志；记录的 24 小时窗口内没有带时间戳的时段。",
   /* check.fault_unit_outdoor */ "室外机",
   /* check.fault_unit_indoor */ "室内机",

@@ -1,4 +1,4 @@
-// translation-source: 35d36ca5214e0fa18ef6ebbee8d0fe52a86a15218aadd240432d8398acc111e2
+// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -283,7 +283,6 @@ I18N.sv = localeValues([
   /* check.fault_past_unknown */ "Tidigare · okänt",
   /* check.fault_since_short */ (d) => `i ${d}`,
   /* check.fault_ago_short */ (d) => `för ${d} sedan`,
-  /* check.fault_hero_ok */ (d) => `Inga fel eller varningar rapporterades under ${d} av 24 timmars observation.`,
   /* check.fault_latched_only */ "Lagrad felflagga rapporterad av värmepumpen; ingen tidsstämplad händelse föll inom det registrerade 24-timmarsfönstret.",
   /* check.fault_unit_outdoor */ "Utomhusdel",
   /* check.fault_unit_indoor */ "Inomhusdel",
