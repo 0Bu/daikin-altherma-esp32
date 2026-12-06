@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -252,7 +252,7 @@ I18N.cs = localeValues([
   /* check.cycling.cause_unavailable */ "Důvod nezaznamenán",
   /* check.cycling.cause_older_unavailable */ "Pro tyto starší cykly nejsou k dispozici uložené podrobnosti o spuštění a zastavení.",
   /* check.heater_context.categories */ "příznak nouzového provozu|chybový stav|odmrazování/zotavení|okruh teplé vody|příznak Silent Mode|venku ≤+2°C|venku >+2°C|kompresor hlášen jako zastavený|Silent Mode + vytápění za mírného počasí",
-  /* check.heater_context.notice */ "Alespoň 15 minut hlášeného ohřívače při Silent Mode, vytápění a mírné venkovní teplotě: předběžné upozornění projektu.",
+  /* check.heater_context.notice */ "Alespoň 15 minut hlášeného ohřívače při Silent Mode, vytápění a teplotě venku >+2°C: předběžné upozornění projektu.",
   /* check.heater_insp.runtime */ "Hlášená doba zapnutí (24 h)",
   /* check.heater_insp.zero */ "Za posledních 24 h nebyla hlášena žádná doba zapnutí.",
   /* check.heater_insp.zero_cov */ (d) => `Během ${d} pozorování za posledních 24 h nebyla hlášena žádná doba zapnutí.`,
@@ -453,6 +453,13 @@ I18N.cs = localeValues([
   /* a4.buh_relay_help */ "Stav relé záložního ohřívače (bit FC02).",
   /* a4.limit_accept_help */ "Limit příkonu přijat (v servisním režimu nepravda).",
   /* a4.fc03_setting_help */ "Nastavení jen pro čtení z registru holding FC03 Altherma 4.",
+  /* a4.bypass_valve */ "Poloha obtokového ventilu",
+  /* a4.tank_valve */ "Poloha ventilu zásobníku",
+  /* a4.circ_pump_speed */ "Otáčky oběhového čerpadla",
+  /* a4.lwt_tank_valve */ "Výstupní teplota vody u ventilu zásobníku",
+  /* a4.dhw_upper */ "Horní teplota teplé užitkové vody",
+  /* a4.dhw_lower */ "Dolní teplota teplé užitkové vody",
+  /* a4.water_pressure */ "Tlak vody",
   /* enum.unknown */ (n) => `Neznámé (${n})`,
   /* chip.space_on */ "Okruh ZAP",
   /* chip.space_off */ "Okruh VYP",

@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -252,7 +252,7 @@ I18N.fr = localeValues([
   /* check.cycling.cause_unavailable */ "Raison non enregistrée",
   /* check.cycling.cause_older_unavailable */ "Aucun détail enregistré sur le démarrage ou l’arrêt n’est disponible pour ces anciens cycles.",
   /* check.heater_context.categories */ "indicateur de secours|état d’erreur|dégivrage/récupération|circuit d’eau chaude|indicateur Silent Mode|extérieur ≤+2°C|extérieur >+2°C|compresseur signalé arrêté|Silent Mode + chauffage par temps doux",
-  /* check.heater_context.notice */ "Au moins 15 minutes de chauffage électrique signalé avec Silent Mode, chauffage et temps doux : indication provisoire du projet.",
+  /* check.heater_context.notice */ "Au moins 15 minutes de chauffage électrique signalé avec Silent Mode, chauffage et extérieur >+2°C : indication provisoire du projet.",
   /* check.heater_insp.runtime */ "Durée ON signalée (24 h)",
   /* check.heater_insp.zero */ "Aucune durée ON signalée au cours des dernières 24 h.",
   /* check.heater_insp.zero_cov */ (d) => `Aucune durée ON signalée sur ${d} d’observation au cours des dernières 24 h.`,
@@ -453,6 +453,13 @@ I18N.fr = localeValues([
   /* a4.buh_relay_help */ "État d’un relais du réchauffeur d’appoint (bit FC02).",
   /* a4.limit_accept_help */ "Limite de puissance acceptée (faux en maintenance).",
   /* a4.fc03_setting_help */ "Réglage en lecture seule issu d’un registre holding FC03 d’Altherma 4.",
+  /* a4.bypass_valve */ "Position de la vanne de dérivation",
+  /* a4.tank_valve */ "Position de la vanne du ballon",
+  /* a4.circ_pump_speed */ "Vitesse de la pompe de circulation",
+  /* a4.lwt_tank_valve */ "Température d’eau de départ vanne ballon",
+  /* a4.dhw_upper */ "Température supérieure d’eau chaude sanitaire",
+  /* a4.dhw_lower */ "Température inférieure d’eau chaude sanitaire",
+  /* a4.water_pressure */ "Pression d’eau",
   /* enum.unknown */ (n) => `Inconnu (${n})`,
   /* chip.space_on */ "Locaux actifs",
   /* chip.space_off */ "Locaux arrêtés",

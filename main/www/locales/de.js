@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -252,7 +252,7 @@ I18N.de = localeValues([
   /* check.cycling.cause_unavailable */ "Grund nicht erfasst",
   /* check.cycling.cause_older_unavailable */ "Für diese älteren Läufe sind keine gespeicherten Details zu Start und Stopp verfügbar.",
   /* check.heater_context.categories */ "Notbetrieb-Flag|Fehlerstatus|Abtauen/Nachlauf|Warmwasserweg|Silent-Mode-Flag|Außenluft ≤+2°C|Außenluft >+2°C|Verdichter als gestoppt gemeldet|Silent Mode + mildes Heizen",
-  /* check.heater_context.notice */ "Mindestens 15 Minuten gemeldete Heizerzeit bei Silent Mode, Heizen und milder Außenluft: vorläufiger Projekthinweis.",
+  /* check.heater_context.notice */ "Mindestens 15 Minuten gemeldete Heizerzeit bei Silent Mode, Heizen und Außenluft >+2°C: vorläufiger Projekthinweis.",
   /* check.heater_insp.runtime */ "Gemeldete Laufzeit (24 h)",
   /* check.heater_insp.zero */ "In den letzten 24 h wurde keine Einschaltzeit gemeldet.",
   /* check.heater_insp.zero_cov */ (d) => `In ${d} Beobachtungszeit der letzten 24 h wurde keine Einschaltzeit gemeldet.`,
@@ -453,6 +453,13 @@ I18N.de = localeValues([
   /* a4.buh_relay_help */ "Schaltzustand eines Reserveheizungs-Relais (FC02-Bit).",
   /* a4.limit_accept_help */ "Leistungsgrenze akzeptiert (im Wartungsmodus Aus).",
   /* a4.fc03_setting_help */ "Nur lesbare Reglereinstellung aus einem Altherma-4-FC03-Holding-Register.",
+  /* a4.bypass_valve */ "Bypassventil-Stellung",
+  /* a4.tank_valve */ "Speicherventil-Stellung",
+  /* a4.circ_pump_speed */ "Umwälzpumpendrehzahl",
+  /* a4.lwt_tank_valve */ "Vorlauftemperatur Speicherventil",
+  /* a4.dhw_upper */ "Warmwasserspeichertemperatur oben",
+  /* a4.dhw_lower */ "Warmwasserspeichertemperatur unten",
+  /* a4.water_pressure */ "Wasserdruck",
   /* enum.unknown */ (n) => `Unbekannt (${n})`,
   /* chip.space_on */ "Raumbetrieb An",
   /* chip.space_off */ "Raumbetrieb Aus",

@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -252,7 +252,7 @@ I18N.fi = localeValues([
   /* check.cycling.cause_unavailable */ "Syytä ei tallennettu",
   /* check.cycling.cause_older_unavailable */ "Näiden aiempien käyntijaksojen tallennettuja käynnistys- ja pysäytystietoja ei ole saatavilla.",
   /* check.heater_context.categories */ "hätäkäytön lippu|virhetila|sulatus/palautuminen|käyttövesireitti|Silent Mode -lippu|ulkoilma ≤+2°C|ulkoilma >+2°C|kompressori ilmoitettu pysähtyneeksi|Silent Mode + lämmitys leudolla säällä",
-  /* check.heater_context.notice */ "Vähintään 15 minuuttia ilmoitettua lämmitinaikaa Silent Mode -tilassa, lämmityksessä ja leudossa ulkoilmassa: alustava projektin huomio.",
+  /* check.heater_context.notice */ "Vähintään 15 minuuttia ilmoitettua lämmitinaikaa Silent Mode -tilassa, lämmityksessä ja kun ulkoilma >+2°C: alustava projektin huomio.",
   /* check.heater_insp.runtime */ "Ilmoitettu ON-aika (24 h)",
   /* check.heater_insp.zero */ "Viimeisen 24 h aikana ei ilmoitettu ON-aikaa.",
   /* check.heater_insp.zero_cov */ (d) => `Viimeisen 24 h aikana ${d} seuranta-ajalla ei ilmoitettu ON-aikaa.`,
@@ -453,6 +453,13 @@ I18N.fi = localeValues([
   /* a4.buh_relay_help */ "Varalämmittimen releen tila (FC02-bitti).",
   /* a4.limit_accept_help */ "Tehoraja hyväksytty (epätosi huoltotilassa).",
   /* a4.fc03_setting_help */ "Altherma 4 FC03 -holdingrekisterin vain luku -säädinasetus.",
+  /* a4.bypass_valve */ "Ohitusventtiilin asento",
+  /* a4.tank_valve */ "Säiliöventtiilin asento",
+  /* a4.circ_pump_speed */ "Kiertovesipumpun nopeus",
+  /* a4.lwt_tank_valve */ "Menoveden lämpötila säiliöventtiilillä",
+  /* a4.dhw_upper */ "Käyttöveden ylälämpötila",
+  /* a4.dhw_lower */ "Käyttöveden alalämpötila",
+  /* a4.water_pressure */ "Vedenpaine",
   /* enum.unknown */ (n) => `Tuntematon (${n})`,
   /* chip.space_on */ "Piiri PÄÄLLÄ",
   /* chip.space_off */ "Piiri POIS",

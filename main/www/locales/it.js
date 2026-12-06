@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -252,7 +252,7 @@ I18N.it = localeValues([
   /* check.cycling.cause_unavailable */ "Motivo non registrato",
   /* check.cycling.cause_older_unavailable */ "Per questi cicli precedenti non sono disponibili dettagli salvati sull’avvio e sull’arresto.",
   /* check.heater_context.categories */ "flag di emergenza|stato di errore|sbrinamento/recupero|circuito acqua calda|flag Silent Mode|esterno ≤+2°C|esterno >+2°C|compressore segnalato fermo|Silent Mode + riscaldamento con clima mite",
-  /* check.heater_context.notice */ "Almeno 15 minuti di riscaldatore segnalato con Silent Mode, riscaldamento e clima mite: avviso provvisorio del progetto.",
+  /* check.heater_context.notice */ "Almeno 15 minuti di riscaldatore segnalato con Silent Mode, riscaldamento ed esterno >+2°C: avviso provvisorio del progetto.",
   /* check.heater_insp.runtime */ "Tempo ON segnalato (24 h)",
   /* check.heater_insp.zero */ "Nessun tempo ON segnalato nelle ultime 24 h.",
   /* check.heater_insp.zero_cov */ (d) => `Nessun tempo ON segnalato su ${d} di osservazione nelle ultime 24 h.`,
@@ -453,6 +453,13 @@ I18N.it = localeValues([
   /* a4.buh_relay_help */ "Stato di un relè del riscaldatore di riserva (bit FC02).",
   /* a4.limit_accept_help */ "Limite di potenza accettato (falso in manutenzione).",
   /* a4.fc03_setting_help */ "Impostazione di sola lettura da un registro holding FC03 Altherma 4.",
+  /* a4.bypass_valve */ "Posizione valvola di bypass",
+  /* a4.tank_valve */ "Posizione valvola accumulo",
+  /* a4.circ_pump_speed */ "Velocità pompa di circolazione",
+  /* a4.lwt_tank_valve */ "Temperatura acqua di mandata valvola accumulo",
+  /* a4.dhw_upper */ "Temperatura superiore acqua calda sanitaria",
+  /* a4.dhw_lower */ "Temperatura inferiore acqua calda sanitaria",
+  /* a4.water_pressure */ "Pressione dell’acqua",
   /* enum.unknown */ (n) => `Sconosciuto (${n})`,
   /* chip.space_on */ "Clima acceso",
   /* chip.space_off */ "Clima spento",

@@ -111,14 +111,24 @@ for (const lang of ["en", "de", "es", "fr", "it", "pl", "cs", "uk", "zh", "ja", 
     [9, "holding", "quiet_selection"], [12, "discrete", "quiet_active"],
     [13, "discrete", "holiday_active"], [54, "holding", "heating_offset"],
     [58, "holding", "imposed_power_limit"], [65, "input", "demand_response"],
+    [66, "input", "bypass_valve"], [67, "input", "tank_valve"], [68, "input", "circ_pump_speed"],
     [68, "holding", "wd_heat_main"], [74, "holding", "rt_req_main"],
-    [74, "input", "pre_phe_outdoor"], [79, "holding", "room_cool_add"],
+    [74, "input", "pre_phe_outdoor"], [75, "input", "lwt_tank_valve"],
+    [76, "input", "dhw_upper"], [77, "input", "dhw_lower"],
+    [79, "input", "water_pressure"], [79, "holding", "room_cool_add"],
     [80, "holding", "dhw_mode"], [80, "input", "main_target"],
     [83, "input", "unit_operation"], [1, "discrete", "shutoff_valve"],
     [26, "discrete", "limit_accept"],
   ]) {
     assert.equal(ui.displayHomeHubLabel({off, space, label: "obsolete label", profile: "altherma4"}),
       ui.labels[`a4.${key}`], `${lang}/${space}:${off}: native label uses its reviewed translation`);
+  }
+  for (const [off, holdingKey] of [
+    [9, "quiet_selection"], [54, "heating_offset"], [55, "cooling_offset"], [58, "imposed_power_limit"],
+  ]) {
+    assert.notEqual(
+      ui.displayHomeHubLabel({off, space: "input", label: "fallback label", profile: "altherma4"}),
+      ui.labels[`a4.${holdingKey}`], `${lang}: input ${off} must not inherit holding ${off} native label`);
   }
   assert.equal(ui.displayHomeHubLabel({off: 2, space: "discrete", label: "obsolete", profile: "altherma4"}),
     ui.labels["a4.buh_relay"](1), `${lang}/discrete:2: BUH relay 1 label uses a4.buh_relay(1)`);
@@ -193,6 +203,13 @@ assert.ok(!precedenceMutation.element("inspBody").innerHTML.includes(
 "the production mutation reproduces the missing native warning in the localized inspector");
 assert.equal(en.displayHomeHubLabel({off: 58, label: "Power consumption"}), "Power consumption",
   "the independent base profile keeps its actual power-consumption label");
+for (const [off, label, key] of [[68, "Weather-dependent mode Heating Main", "pump_help"],
+  [79, "Room thermostat control Cooling setpoint Add", "pressure_help"]]) {
+  const note = en.mbNoteHtml({ label: "Temp", value: "20", unit: "°C" },
+    { off, space: "holding", label, value: 1, unit: "", profile: "altherma4" });
+  assert.ok(!note.includes(en.labels[`a4.${key}`]),
+    `holding ${off}: mbNoteHtml/mbDeltaHtml must not attach input ${off} unverified scaling limit`);
+}
 for (const [off, label, key] of [[49, "Flow rate", "flow_help"],
   [68, "Circulation pump speed", "pump_help"], [79, "Water pressure", "pressure_help"]]) {
   for (const profile of [undefined, "homehub"])

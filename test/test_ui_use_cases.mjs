@@ -930,6 +930,43 @@ for (const order of ["discovery-first", "rejection-first"]) {
   assert.equal(searchButton.disabled, false);
   assert.equal(searchButton.textContent, idleLabel);
 }
+for (const [broker, expectOk] of [
+  ["broker.local:7", true],
+  ["[::1]:1883", true],
+  ["mqtts://[::1]", true],
+  ["wss://broker.local:8084/mqtt", true],
+  ["broker.local:0", false],
+  ["broker.local:00", false],
+  ["broker.local:65536", false],
+  ["mqtt://user:pass@broker.local:1883", false],
+  ["MQTTS://broker.local", false],
+]) {
+  fetchState.mode = "ok"; fetchState.calls.length = 0; ui.S.busy = false;
+  open(mqttCase);
+  document.getElementById("mqBroker").value = broker;
+  await document.getElementById("mqttForm").fire("submit"); await settle();
+  assert.equal(fetchState.calls.some((call) => call.url === "/set_mqtt"), expectOk,
+    `validMqtt edge case ${broker} expected accept=${expectOk}`);
+}
+const syslogCase = cases.find((item) => item.modal === "syslogModal");
+for (const [rawHost, expectHost, expectPort] of [
+  ["[::1]", "[::1]", 514],
+  ["[::1]:1514", "[::1]", 1514],
+]) {
+  fetchState.mode = "ok"; fetchState.calls.length = 0; ui.S.busy = false;
+  open(syslogCase);
+  document.getElementById("slHost").value = rawHost;
+  await document.getElementById("syslogForm").fire("submit"); await settle();
+  const saved = fetchState.calls.find((call) => call.url === "/set_syslog");
+  assert.ok(saved, `syslog ${rawHost} must POST`);
+  assert.equal(saved.body.host, expectHost);
+  assert.equal(saved.body.port, expectPort);
+}
+fetchState.mode = "ok"; fetchState.calls.length = 0; ui.S.busy = false;
+open(syslogCase);
+document.getElementById("slHost").value = "[::1]:bad";
+await document.getElementById("syslogForm").fire("submit"); await settle();
+assert.equal(fetchState.calls.length, 0, "syslog [::1]:bad must reject invalid port");
 fetchState.mode = "ok";
 
 fetchState.mode = "ok";

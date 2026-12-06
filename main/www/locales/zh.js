@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -252,7 +252,7 @@ I18N.zh = localeValues([
   /* check.cycling.cause_unavailable */ "原因未记录",
   /* check.cycling.cause_older_unavailable */ "这些较早的运行没有可用的已保存启停详情。",
   /* check.heater_context.categories */ "应急运行标志|错误状态|除霜/恢复|热水流路|Silent Mode 标志|室外 ≤+2°C|室外 >+2°C|上报压缩机已停止|Silent Mode + 温和室外条件下供暖",
-  /* check.heater_context.notice */ "在 Silent Mode、供暖和温和室外条件下，上报加热器时长至少 15 分钟：项目暂定提示。",
+  /* check.heater_context.notice */ "在 Silent Mode、供暖和室外 >+2°C 条件下，上报加热器时长至少 15 分钟：项目暂定提示。",
   /* check.heater_insp.runtime */ "上报 ON 时长 (24 小时)",
   /* check.heater_insp.zero */ "过去 24 小时内未上报 ON 时长。",
   /* check.heater_insp.zero_cov */ (d) => `过去 24 小时内的 ${d} 观测时间中未上报 ON 时长。`,
@@ -453,6 +453,13 @@ I18N.zh = localeValues([
   /* a4.buh_relay_help */ "备用加热器继电器状态（FC02 离散位）。",
   /* a4.limit_accept_help */ "功率限制已接受（维护模式下为否）。",
   /* a4.fc03_setting_help */ "读取自 Altherma 4 FC03 保持寄存器的只读控制器设置。",
+  /* a4.bypass_valve */ "旁通阀位置",
+  /* a4.tank_valve */ "水箱阀位置",
+  /* a4.circ_pump_speed */ "循环泵转速",
+  /* a4.lwt_tank_valve */ "水箱阀出水温度",
+  /* a4.dhw_upper */ "生活热水上部温度",
+  /* a4.dhw_lower */ "生活热水下部温度",
+  /* a4.water_pressure */ "水压",
   /* enum.unknown */ (n) => `未知（${n}）`,
   /* chip.space_on */ "空间回路已开启",
   /* chip.space_off */ "空间回路已关闭",

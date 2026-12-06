@@ -1175,8 +1175,8 @@ const MB_DELTA_WHY = {
 function mbDeltaHtml(row, mb) {
   // A numeric difference would assume verified common units. Keep unverified scaling limits
   // visible beside the second source instead, even when X10A supplies the primary reading.
-  if ((mb?.profile === "altherma4" && [49, 68, 79].includes(mb.off)) ||
-      (mb?.off === 49 && mb?.flow_scale_unverified === true)) {
+  if ((mb?.profile === "altherma4" && mb?.space !== "holding" && mb?.space !== "discrete" && [49, 68, 79].includes(mb.off)) ||
+      (mb?.off === 49 && mb?.space !== "holding" && mb?.space !== "discrete" && mb?.flow_scale_unverified === true)) {
     const limit = descFor(mb.label, mb)?.what;
     if (limit) return descParaHtml(esc(limit));
   }

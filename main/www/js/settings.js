@@ -66,9 +66,30 @@ function closeMqtt() { closePopup("mqttModal"); }
 // A URL path is allowed because a WebSocket broker normally has one (`wss://host:8084/mqtt`) — the
 // device takes only host+port for its pre-flight probe and hands esp-mqtt the whole URI. A bare
 // host:port is raw TCP, where a path would be meaningless, so it stays path-less.
+const validMqttPort = (p) => /^\d+$/.test(p) && +p >= 1 && +p <= 65535;
+const validMqttHost = (host) => /^[\w.\-]+$/.test(host) || /^\[[0-9a-fA-F:]+\]$/.test(host);
 const validMqtt = (h) => {
   h = h.trim();
-  return !h || /^[\w.\-]+:\d{2,5}$/.test(h) || /^(mqtts?|wss?):\/\/[\w.\-]+(:\d{2,5})?(\/\S*)?$/.test(h);
+  if (!h) return true;
+  if (/\s/.test(h)) return false;
+  const schemePos = h.indexOf("://");
+  let authority = h;
+  const hasScheme = schemePos !== -1;
+  if (hasScheme) {
+    const scheme = h.slice(0, schemePos);
+    if (!/^(mqtts?|wss?)$/.test(scheme)) return false;
+    authority = h.slice(schemePos + 3);
+    const slash = authority.indexOf("/");
+    if (slash !== -1) authority = authority.slice(0, slash);
+  }
+  if (!authority || authority.includes("@") || authority.includes("/")) return false;
+  const colon = authority.lastIndexOf(":");
+  const hasPort = colon !== -1 && authority.indexOf("]", colon) === -1;
+  if (!hasScheme && !hasPort) return false;
+  const host = hasPort ? authority.slice(0, colon) : authority;
+  if (!validMqttHost(host)) return false;
+  if (hasPort && !validMqttPort(authority.slice(colon + 1))) return false;
+  return true;
 };
 
 // ── Gas heating comparison tariffs ──────────────────────────────────────

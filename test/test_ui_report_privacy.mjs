@@ -8,19 +8,22 @@ const source = fs.readFileSync("main/www/js/app_state.js", "utf8");
 const PRIVATE = "PRIVATE-IDENTITY-'\\n\"ü";
 const PRIVATE_URL = "https://private.invalid/house/person/token/manifest.json";
 
-function harness({ configured = true, failure = "", secure = true, extraStatus = null, log = "raw 0xA1 32B 01 02\nota: downloading <redacted> (1.2.3 -> 1.2.4, dev channel)\n" } = {}) {
+function harness({ configured = true, failure = "", secure = true, extraStatus = null, log = "raw 0xA1 32B 01 02\nota: downloading <redacted> (1.2.3 -> 1.2.4, dev channel)\n", valuesPayload = '{"temperature":42.5}', valuesGate = null } = {}) {
   const state = { calls: [], copies: [], downloads: [], opens: [], selected: null };
   const elements = new Map();
   function element(tag) {
     return {
       tag, value: "", hidden: false, disabled: false, style: {}, dataset: {}, lastChild: {},
+      classList: { toggle() {}, add() {}, remove() {} },
+      querySelector() { return null; },
       appendChild() {}, setAttribute() {}, focus() {}, remove() {},
       select() { state.selected = this; },
       click() { state.downloads.push({ name: this.download, blob: state.blobs.get(this.href) }); },
     };
   }
   const document = {
-    body: { appendChild() {} },
+    body: { appendChild() {}, classList: { toggle() {}, add() {}, remove() {} } },
+    documentElement: { classList: { toggle() {}, add() {}, remove() {} } },
     createElement: element,
     getElementById(id) { if (!elements.has(id)) elements.set(id, element(id)); return elements.get(id); },
     execCommand(command) {
@@ -45,21 +48,23 @@ function harness({ configured = true, failure = "", secure = true, extraStatus =
     state.calls.push(url);
     if (failure === "network") throw new Error("network unavailable");
     if (failure === "http") return { ok: false, status: 503, async text() { return PRIVATE; } };
+    if (url.startsWith("/values") && valuesGate) await valuesGate.promise;
     const redacted = url.includes("redact=1");
     const payload = url.startsWith("/status") ? JSON.stringify(redacted ? redact(rawStatus) : rawStatus)
       : url.startsWith("/ota/status") ? JSON.stringify({ effective_manifest_url: redacted ? "<redacted>" : PRIVATE_URL,
           effective_firmware_base_url: redacted ? "<redacted>" : PRIVATE_URL })
       : url.startsWith("/diag") ? (redacted ? log : PRIVATE + "\n" + log)
-      : '{"temperature":42.5}';
+      : valuesPayload;
     return { ok: true, status: 200, async text() { return payload; } };
   };
   const context = vm.createContext({ document, fetch, URL: ReportURL, URLSearchParams, Blob,
+    location: { hash: "" },
     $: id => document.getElementById(id), t: key => key,
     window: { isSecureContext: secure, open: (...args) => state.opens.push(args) },
     navigator: { clipboard: { async writeText(text) { state.copies.push(text); } } },
     setTimeout() {}, console,
   });
-  vm.runInContext(source + "\nglobalThis.api = { S, copyDiagnostics, collectBugReport, bugPrepare };", context);
+  vm.runInContext(source + "\nglobalThis.api = { S, copyDiagnostics, collectBugReport, openBug, closeBug, bugPrepare };", context);
   context.api.S.status = { version: "1.2.3", platform: "esp32s3", app_elf_sha256: "abc123",
     wifi: rawStatus.wifi, ntp: { ...rawStatus.ntp, time: "2026-10-10T00:00:00Z" },
     last_crash: { reason: "panic", fault: true, coredump: true, task: "httpd", pc: "0x40001234",
@@ -142,5 +147,24 @@ for (const log of ["[... truncated ...]\n[ 2] raw 0xA1 32B 01 02\n", "[ 3] error
   const paths = redactedLine.slice("redacted: ".length).split(", ");
   assert.equal(paths.filter(p => p === "peers.label").length, 1, "array object path listed once without index");
   assert.equal(paths.filter(p => p === "tags").length, 1, "primitive array path listed once without index");
+}
+{
+  const h = harness({ valuesPayload: '{"huge":"' + "x".repeat(65000) + '"}' });
+  const report = await h.api.collectBugReport();
+  assert.ok(report.text.length <= 60000, `bug report length ${report.text.length} exceeded 60000`);
+  assert.ok(report.text.includes("[truncated to fit 60000 chars]"), "non-diag overflow must include hard cap notice");
+}
+{
+  let releaseValues;
+  const gate = { promise: new Promise((resolve) => { releaseValues = resolve; }) };
+  const h = harness({ valuesGate: gate });
+  h.document.getElementById("bugWhat").value = "Delayed close";
+  const pending = h.api.bugPrepare();
+  h.api.closeBug();
+  releaseValues();
+  await pending;
+  assert.equal(h.document.getElementById("bugText").value, "bug.collecting",
+    "closing bug dialog must discard stale in-flight report completion");
+  assert.equal(h.document.getElementById("bugCopy").disabled, true);
 }
 console.log("public report privacy: actual crash, report, display, clipboard and download producers passed");
