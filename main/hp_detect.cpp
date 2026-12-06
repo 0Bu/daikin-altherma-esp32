@@ -213,6 +213,7 @@ DetectResult hp_detect_run() {
     int            lenA1                  = -1;
     int            probe_retries          = 0; // dropped replies the retry RECOVERED (0 = healthy)
     int            probe_transport_errors = 0;
+    uint32_t       silent_page_mask       = 0;
     const uint8_t* probe_pages = (r.proto == Protocol::S) ? PROBE_PAGES_S : PROBE_PAGES_I;
     const size_t   num_pages              = (r.proto == Protocol::S)
                                                 ? (sizeof(PROBE_PAGES_S) / sizeof(PROBE_PAGES_S[0]))
@@ -226,6 +227,9 @@ DetectResult hp_detect_run() {
                                                probe_retries, kind, had_transport_error);
         if (paylen < 0) {
             if (had_transport_error && reg != 0x11 && reg != 0x56) probe_transport_errors++;
+            if (!had_transport_error && kind == HpReplyKind::NoReply && r.proto == Protocol::I &&
+                reg != 0x11)
+                silent_page_mask |= page_mask_bit(reg);
             continue;
         }
         uint8_t* dst = nullptr;
@@ -362,6 +366,8 @@ DetectResult hp_detect_run() {
         // READ is still this line's alone: the set above is a display list, and nothing consumes it
         // to choose a table.
         if (const char* b = detect_best(sigs, nsig, fp)) r.best = b;
+        r.silent_discriminating =
+            detect_silent_pages_discriminate(sigs, nsig, fp, silent_page_mask);
     }
 
     // `retries` is on this line rather than its own: a rising count is the early warning that the

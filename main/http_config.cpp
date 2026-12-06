@@ -470,17 +470,17 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
             uri_sv.substr(0, 8) == "mqtts://" || uri_sv.substr(0, 6) == "wss://";
         if ((!user.empty() || !pass.empty()) && !is_tls_check)
             return send_bad_req(req, "Credentials require mqtts:// or wss://");
+        // 3. Parse host and port before prepending the implicit plaintext scheme so bare-host
+        //    rules match mqtt_ha.cpp and the UI validator identically.
+        std::string host;
+        int         port    = 0;
+        bool        is_tls  = false;
+        const char* uri_err = "Invalid broker URI";
+        if (!parse_mqtt_uri(broker, host, port, is_tls, &uri_err))
+            return send_bad_req(req, uri_err);
         std::string test_uri;
         if (uri_sv.find("://") == std::string_view::npos) test_uri = "mqtt://";
         test_uri += uri_sv;
-
-        // 3. Parse host and port
-        std::string host;
-        int port = 0;
-        bool is_tls = false;
-        const char* uri_err = "Invalid broker URI";
-        if (!parse_mqtt_uri(test_uri, host, port, is_tls, &uri_err))
-            return send_bad_req(req, uri_err);
 
         // 4. Resolve DNS
         struct addrinfo hints{}, *res = nullptr;

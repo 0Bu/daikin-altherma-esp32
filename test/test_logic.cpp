@@ -4274,6 +4274,45 @@ static void test_detect() {
         CHECK(tracked == "monobloc");
     }
 
+    // ── Profile-discriminating silent pages & confirmation policy (B01) ──
+    {
+        const uint32_t  base_mask = page_mask_bit(0x00) | page_mask_bit(0x10) | page_mask_bit(0x60);
+        const Signature sigs[]    = {
+            {"geo3", base_mask, 60, 100},
+            {"monobloc", base_mask | page_mask_bit(0xA0), 40, 80},
+        };
+        Fingerprint fp{};
+        fp.page_mask = base_mask;
+        fp.kw_tenths = 60;
+        // No silent pages -> never discriminating.
+        CHECK(!detect_silent_pages_discriminate(sigs, 2, fp, 0));
+        // Silent 0xA0 would switch geo3 -> monobloc -> discriminating!
+        CHECK(detect_silent_pages_discriminate(sigs, 2, fp, page_mask_bit(0xA0)));
+        // Silent page unused by any signature (0x65) does not change detect_best -> not
+        // discriminating.
+        CHECK(!detect_silent_pages_discriminate(sigs, 2, fp, page_mask_bit(0x65)));
+        // Silent 0x00 (O/U capacity) is always discriminating.
+        CHECK(detect_silent_pages_discriminate(sigs, 2, fp, page_mask_bit(0x00)));
+        // Silent 0x60 when O/U capacity is absent (fallback I/U capacity) is discriminating.
+        Fingerprint short_fp = fp;
+        short_fp.kw_tenths   = -1;
+        CHECK(detect_silent_pages_discriminate(sigs, 2, short_fp, page_mask_bit(0x60)));
+        // When O/U capacity is known, silent 0x60 falls through to signature comparison (already in
+        // base_mask here, so no change).
+        CHECK(!detect_silent_pages_discriminate(sigs, 2, fp, page_mask_bit(0x60)));
+        // Empty actual match returns false (handled by DETECT_NO_MATCH_CONFIRMATIONS).
+        Fingerprint empty_fp{};
+        empty_fp.page_mask = page_mask_bit(0x10);
+        CHECK(!detect_silent_pages_discriminate(sigs, 2, empty_fp, page_mask_bit(0xA0)));
+
+        // Confirmation policy matrix:
+        CHECK(detect_needs_confirmation(true, false, 0x1111, 0x1111));
+        CHECK(!detect_needs_confirmation(false, false, 0x1111, 0x2222));
+        CHECK(detect_needs_confirmation(false, true, 0, 0x1111));
+        CHECK(detect_needs_confirmation(false, true, 0x1111, 0x2222));
+        CHECK(!detect_needs_confirmation(false, true, 0x1111, 0x1111));
+    }
+
     // ── Transport error classification (M4) ──
     CHECK(is_transport_error(HpReplyKind::BadCrc));
     CHECK(is_transport_error(HpReplyKind::ShortReply));
@@ -5156,6 +5195,23 @@ static void test_mqtt_uri() {
     // IPv6 literal, no port -> brackets kept, default port (colon is inside the brackets).
     CHECK(parse_mqtt_uri("[fe80::1]", host, port, tls) && host == "[fe80::1]" && port == 1883 &&
           !tls);
+    // Uppercase hex, dotted IPv4-mapped IPv6, and zone separator in bracketed IPv6 stay accepted.
+    CHECK(parse_mqtt_uri("[FE80::1.2.3.4%1]", host, port, tls) && host == "[FE80::1.2.3.4%1]" &&
+          port == 1883 && !tls);
+    // Parity with browser validMqtt(): whitespace/control bytes, bare paths, malformed brackets,
+    // and illegal host punctuation are rejected before DNS.
+    CHECK(!parse_mqtt_uri("bad uri", host, port, tls));
+    CHECK(!parse_mqtt_uri("broker\x7f", host, port, tls));
+    CHECK(!parse_mqtt_uri("broker/mqtt", host, port, tls));
+    CHECK(!parse_mqtt_uri("broker:1883/mqtt", host, port, tls));
+    CHECK(!parse_mqtt_uri("[]", host, port, tls));
+    CHECK(!parse_mqtt_uri("[::1", host, port, tls));
+    CHECK(!parse_mqtt_uri("::1]", host, port, tls));
+    CHECK(!parse_mqtt_uri("[notipv6]", host, port, tls));
+    CHECK(!parse_mqtt_uri("[::1$]", host, port, tls));
+    CHECK(!parse_mqtt_uri("broker$bad", host, port, tls));
+    CHECK(parse_mqtt_uri("Broker_01-local.lan:9", host, port, tls) &&
+          host == "Broker_01-local.lan" && port == 9 && !tls);
 }
 
 // legacy-380 — the publish task stands aside while a known TLS operation owns the heap, BOUNDED so
@@ -13474,6 +13530,15 @@ static void test_net_link() {
     CHECK(net_eth_fallback_watch_needed(/*present*/ true, /*carried boot*/ true));
     CHECK(!net_eth_fallback_watch_needed(/*present*/ true, /*carried boot*/ false));
     CHECK(!net_eth_fallback_watch_needed(/*present*/ false, /*carried boot*/ true));
+    // Late Ethernet DHCP promotion watch & readiness while open setup AP is active (B02).
+    CHECK(net_eth_late_dhcp_watch_needed(/*present*/ true, /*ap*/ true));
+    CHECK(!net_eth_late_dhcp_watch_needed(/*present*/ true, /*ap*/ false));
+    CHECK(!net_eth_late_dhcp_watch_needed(/*present*/ false, /*ap*/ true));
+    CHECK(!net_eth_late_dhcp_watch_needed(/*present*/ false, /*ap*/ false));
+    CHECK(net_eth_late_dhcp_promote_ready(/*ap*/ true, /*lease*/ true));
+    CHECK(!net_eth_late_dhcp_promote_ready(/*ap*/ true, /*lease*/ false));
+    CHECK(!net_eth_late_dhcp_promote_ready(/*ap*/ false, /*lease*/ true));
+    CHECK(!net_eth_late_dhcp_promote_ready(/*ap*/ false, /*lease*/ false));
 
     // Losing the wire. A live lease, or a running radio, is nothing to act on.
     EthFallbackWatch w;

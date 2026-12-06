@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 CASES = [
     'oom_raii', 'heater_auto_gap', 'detect_adjacent', 'detect_silent', 'detect_no_match', 'detect_changed',
     'detect_generation', 'detect_throw', 'detect_no_match_silent', 'detect_staging_oom',
-    'detect_model_arguments',
+    'detect_model_arguments', 'detect_silent_page_boot',
     'saturation_recent', 'saturation_quiesce', 'saturation_oom',
     'saturation_uart', 'saturation_long_gap', 'saturation_unavailable', 'saturation_cold',
     'saturation_age_recent', 'saturation_age_expired', 'saturation_invalid_pressure',
@@ -215,6 +215,10 @@ mutations = {
         'if (!confirmed) {',
         'if (false) {',
         'detect_first_incomplete_no_side_effects', 'detect_adjacent'),
+    'ignore_silent_discriminating_confirmation': (
+        'detect_needs_confirmation(d.transport_incomplete, d.silent_discriminating,\n                                          expected.x10a_identity_fp, identity_fp)',
+        'd.transport_incomplete',
+        'detect_silent_discriminating_defers_alternate_profile', 'detect_silent_page_boot'),
     'confirm_changed_representative': (
         'detect_incomplete_step(s_incomplete_profile, s_incomplete_detect, d.best)',
         '(++s_incomplete_detect >= DETECT_INCOMPLETE_CONFIRMATIONS)',

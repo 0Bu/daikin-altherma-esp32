@@ -87,6 +87,8 @@ asm(".globl _binary_mcp_html_gz_start\n"
 
 namespace fixture {
 void reset() {
+    sdk::fail_stop = false;
+    (void)daik::http_stop();
     for (auto& [fd, session] : sdk::sessions)
         if (session.context && session.free_context) session.free_context(session.context);
     sdk::sessions.clear();
@@ -117,8 +119,9 @@ void reset() {
     sdk::routes.clear();
     sdk::config            = {};
     sdk::fail_start        = false;
+    sdk::fail_stop         = false;
     sdk::fail_registration = -1;
-    sdk::start_calls = sdk::registration_calls = 0;
+    sdk::start_calls = sdk::stop_calls = sdk::registration_calls = 0;
     sdk::log.clear();
     sdk::now = sdk::clock_step = 0;
 }
@@ -476,6 +479,34 @@ int main(int argc, char** argv) {
               "AP provisioning Host rejected");
         auto denied = invoke("/mcp", HTTP_POST, "{}");
         check(denied.status == "404 Not Found", "AP exposed MCP POST");
+    });
+    run("ap_to_lan_surface_promotion", [] {
+        start(true);
+        check(sdk::routes.size() == 5 && daik::http_server_handle() != nullptr,
+              "initial SetupAp route set wrong");
+        // Idempotent start must not leak a second server or widen routes while AP is active.
+        daik::http_start();
+        check(sdk::start_calls == 1 && sdk::routes.size() == 5,
+              "duplicate http_start must be a no-op while server is running");
+        // Failed stop must retain handle and SetupAp surface (fail closed).
+        sdk::fail_stop = true;
+        check(!daik::http_stop() && daik::http_server_handle() != nullptr &&
+                  sdk::routes.size() == 5 &&
+                  sdk::log.find("server stop failed") != std::string::npos,
+              "failed http_stop must retain server handle and log");
+        // Clean stop -> AP torn down -> restart on TrustedLan exposes full operational API.
+        sdk::fail_stop = false;
+        check(daik::http_stop() && daik::http_server_handle() == nullptr && sdk::routes.empty(),
+              "http_stop must clear handle and routes");
+        ap = false;
+        daik::http_start();
+        check(sdk::routes.size() == 37 && daik::http_server_handle() != nullptr,
+              "restarted server did not promote to full TrustedLan route set");
+        auto req            = request();
+        req.headers["Host"] = "192.0.2.20";
+        check(dispatch(req, "/status", HTTP_GET) == ESP_OK && req.status == "200 OK" &&
+                  status_calls == 1,
+              "promoted TrustedLan server must serve /status over Ethernet IP");
     });
     run("post_media_policy", [] {
         start();

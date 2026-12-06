@@ -36,6 +36,7 @@ const restoreFixture = String.raw`
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 namespace daik {
 using namespace logic;

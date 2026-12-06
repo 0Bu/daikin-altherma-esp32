@@ -99,6 +99,9 @@ const mutations = [
     before: 'httpd_resp_sendstr(req, "out of memory")', after: 'httpd_resp_sendstr(req, "handler error")' },
   { name: "route-capacity-regression", file: "server", scenario: "registration_oracle",
     before: "cfg.max_uri_handlers = 37;", after: "cfg.max_uri_handlers = 36;" },
+  { name: "stop-clears-handle-on-error", file: "server", scenario: "ap_to_lan_surface_promotion",
+    before: 'if (stop_err != ESP_OK) {\n        diag_printf("http: server stop failed (%s)\\n", esp_err_to_name(stop_err));\n        return false;\n    }',
+    after: "if (stop_err != ESP_OK) { s_server = nullptr; return false; }" },
   { name: "open-ap-mcp-exposure", file: "mcp", scenario: "registration_oracle",
     before: 'http_register_on(s, surface, "/mcp", HTTP_POST, mcp_post);',
     after: 'http_register(s, "/mcp", HTTP_POST, mcp_post);' },
@@ -170,7 +173,7 @@ try {
   const compiler = execute(cxx,["--version"]).stdout.trim();
   const production = compile("production");
   const baseline = execute(production,[]);
-  assert.match(baseline.stdout,/PASS total=32\b/);
+  assert.match(baseline.stdout,/PASS total=33\b/);
   const shutdownControls = ["enomem","ebadf","reset"].map(error => {
     const scenario = `async_upload_shutdown_${error}`;
     const result = execute(production,[scenario]);
@@ -276,6 +279,6 @@ try {
       "HTTP sockets, FreeRTOS scheduling, live device heap/stack, NVS, physical source truth, signing, OTA delivery and rendered browser behavior are separate evidence.",
     ] };
   if (process.env.HTTP_RUNTIME_RECORD) fs.writeFileSync(process.env.HTTP_RUNTIME_RECORD,JSON.stringify(record,null,2)+"\n");
-  console.log(`production HTTP server runtime: 32 cases, ${negativeControls.length} compiling negative controls; sanitizer=${record.sanitizers}`);
+  console.log(`production HTTP server runtime: 33 cases, ${negativeControls.length} compiling negative controls; sanitizer=${record.sanitizers}`);
   for (const [file,hash] of Object.entries(sourceHashes)) console.log(`input ${file} sha256=${hash}`);
 } finally { fs.rmSync(temporary,{ recursive: true, force: true }); }

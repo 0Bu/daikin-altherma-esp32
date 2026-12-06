@@ -8,7 +8,8 @@
 
 namespace daik {
 
-void http_start();
+void           http_start();
+bool           http_stop();
 httpd_handle_t http_server_handle();
 
 } // namespace daik

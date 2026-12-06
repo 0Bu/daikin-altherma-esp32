@@ -510,8 +510,8 @@ try {
         "mqtt_transport_pause_if_requested();\n    s_publish_network_quiesced.store(true, std::memory_order_release);\n    vTaskDelay",
         "mqtt_transport_pause_if_requested();\n    s_publish_network_quiesced.store(false, std::memory_order_release);\n    vTaskDelay")],
     ["HomeHub keeps allocating during OTA", () =>
-      replaceOnce("main/hp_modbus.cpp", "if (ota_download_active()) {",
-        "if (false) {")],
+      replaceOnce("main/hp_modbus.cpp", "if (ota_download_active()) ota_recheck_hold = true;",
+        "if (false) ota_recheck_hold = true;")],
     ["Syslog keeps allocating during OTA", () =>
       replaceOnce("main/syslog.cpp", "if (ota_download_active()) {",
         "if (false) {")],

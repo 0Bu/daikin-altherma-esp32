@@ -8,11 +8,14 @@
 #include "esp_log.h"
 #include "provisioning.hpp"   // provisioning_ap_active — picks the HTTP trust surface (F01)
 
+#include <atomic>
+
 namespace daik {
 
-static httpd_handle_t s_server = nullptr;
+static std::atomic<httpd_handle_t> s_server{nullptr};
 
 void http_start() {
+    if (s_server.load(std::memory_order_acquire)) return;
     httpd_config_t cfg   = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn     = httpd_uri_match_wildcard;
     // EXACTLY the number of routes registered below on the trusted-LAN surface — count them with
@@ -35,7 +38,8 @@ void http_start() {
     cfg.close_fn          = http_close_session;
     // Named ELF path ceilings include bounded JSON recursion and retain 2 KiB for headroom.
     cfg.stack_size = 10240;
-    const esp_err_t start_err = httpd_start(&s_server, &cfg);
+    httpd_handle_t  server    = nullptr;
+    const esp_err_t start_err = httpd_start(&server, &cfg);
     if (start_err != ESP_OK) {
         // No retry and no restart, as before: everything main.cpp starts after this still starts
         // and works without the web UI, and a reboot loop would take it down with it. But the
@@ -51,20 +55,32 @@ void http_start() {
     // this replaced a test on the WiFi MODE — that test read WIFI_MODE_NULL on a board carried by
     // an Ethernet cable (the radio is deliberately never started there, main.cpp) and would have
     // withheld the entire API from the LAN the device is reachable on, with no radio to fix it
-    // through. Decided ONCE here: http_start() runs after the transport fork has settled.
+    // through. Re-evaluated whenever http_start() runs (boot, or after late Ethernet DHCP stops
+    // :80 and tears down the open setup AP).
     const bool ap_up          = provisioning_ap_active();
     const HttpSurface surface = http_surface_for(ap_up);
 
-    http_register_status(s_server, surface);
-    http_register_config(s_server, surface);
-    http_register_ota(s_server, surface);
-    http_register_mcp(s_server, surface);
-    http_register_captive(s_server);   // catch-all — both surfaces, keep last so specific routes win
+    http_register_status(server, surface);
+    http_register_config(server, surface);
+    http_register_ota(server, surface);
+    http_register_mcp(server, surface);
+    http_register_captive(server); // catch-all — both surfaces, keep last so specific routes win
+    s_server.store(server, std::memory_order_release);
     ESP_LOGI("http", "server on :80 (%s surface)", ap_up ? "setup-AP" : "trusted-LAN");
 }
 
-httpd_handle_t http_server_handle() {
-    return s_server;
+bool http_stop() {
+    httpd_handle_t server = s_server.load(std::memory_order_acquire);
+    if (!server) return true;
+    const esp_err_t stop_err = httpd_stop(server);
+    if (stop_err != ESP_OK) {
+        diag_printf("http: server stop failed (%s)\n", esp_err_to_name(stop_err));
+        return false;
+    }
+    s_server.store(nullptr, std::memory_order_release);
+    return true;
 }
+
+httpd_handle_t http_server_handle() { return s_server.load(std::memory_order_acquire); }
 
 } // namespace daik

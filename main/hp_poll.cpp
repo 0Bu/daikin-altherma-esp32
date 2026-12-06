@@ -732,6 +732,9 @@ static bool poll_detect() { // false only when an attempted sweep found no bus
             if (s_target_generation.load(std::memory_order_acquire) != cycle_generation)
                 return true;
 
+            const bool needs_confirmation =
+                detect_needs_confirmation(d.transport_incomplete, d.silent_discriminating,
+                                          expected.x10a_identity_fp, identity_fp);
             if (d.best.empty()) {
                 s_incomplete_detect = 0;
                 s_incomplete_profile.clear();
@@ -744,14 +747,14 @@ static bool poll_detect() { // false only when an attempted sweep found no bus
                 } else {
                     generic_committed = true;
                 }
-            } else if (d.transport_incomplete) {
+            } else if (needs_confirmation) {
                 s_no_match = 0;
                 const bool confirmed =
                     detect_incomplete_step(s_incomplete_profile, s_incomplete_detect, d.best);
                 incomplete_count = s_incomplete_detect;
                 if (!confirmed) {
-                    // Do not commit a model that might be an artifact of lost pages without
-                    // confirmation
+                    // Do not commit a model that might be an artifact of lost or silent pages
+                    // without confirmation
                     first_incomplete = true;
                 }
             } else {
@@ -798,10 +801,11 @@ static bool poll_detect() { // false only when an attempted sweep found no bus
             return true;
         }
         if (first_incomplete) {
-            diag_printf(
-                "detect: sweep incomplete due to transport errors (pass %d/%d) — re-detecting "
-                "before committing model %s\n",
-                incomplete_count, DETECT_INCOMPLETE_CONFIRMATIONS, detected_profile.c_str());
+            diag_printf("detect: sweep incomplete due to %s (pass %d/%d) — re-detecting "
+                        "before committing model %s\n",
+                        d.transport_incomplete ? "transport errors" : "unconfirmed silent pages",
+                        incomplete_count, DETECT_INCOMPLETE_CONFIRMATIONS,
+                        detected_profile.c_str());
             return true;
         }
         if (!committed) {

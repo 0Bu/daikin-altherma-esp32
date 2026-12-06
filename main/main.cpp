@@ -133,7 +133,6 @@ static void boot_sequence() {
         wifi_up = daik::wifi_start_sta();
     if (daik::net_portal_needed(eth_up, wifi_up))
         daik::provisioning_start_ap();   // SoftAP + captive portal; serves www/setup.html
-    daik::net_eth_fallback_start();      // no-op unless the wire is what carries this boot
 
     // --- Wall clock ---
     // The network stack was initialized once above. Harmless to start before the STA has an IP (or
@@ -157,6 +156,9 @@ static void boot_sequence() {
     // same rule: judge .noinit before a producer task exists
     daik::dwell_start(); // and the per-row state ages, judged on the same terms
     daik::http_start();  // esp_http_server on :80 (web UI + config + OTA + MCP)
+    // Started after http_start() so late Ethernet DHCP promotion can safely stop/restart :80
+    // without racing initial server creation. Still a literal no-op on WiFi-only boards.
+    daik::net_eth_fallback_start();
     if (!daik::safe_mode_active()) {
         daik::env3_start();              // optional outdoor climate sensor (no-op unless configured)
         // Start permanent source workers before MQTT. esp-mqtt's transport task (sdk_mqtt,

@@ -563,37 +563,36 @@ function wireRestOfApp() {
       busyLabel: "btn.verifying",
     });
   });
-  $("mqBroker").addEventListener("input", () => { $("mqBroker").classList.remove("invalid"); $("mqError").hidden = true; });
-  // Typing credentials upgrades the broker scheme to TLS (the bridge refuses plaintext + creds);
-  // clearing them again strips the scheme back to bare. Only mutates the broker while editing the
-  // credential fields — typing in the broker field itself is left untouched.
+  $("mqBroker").addEventListener("input", () => {
+    S.mqAutoUpgrade = null;
+    $("mqBroker").classList.remove("invalid"); $("mqError").hidden = true;
+  });
+  // Typing credentials upgrades a plaintext/bare broker scheme to TLS (the bridge refuses
+  // plaintext + creds); clearing them again reverts ONLY an auto-upgrade that this handler itself
+  // performed (leaving an existing or user-entered anonymous mqtts:// or wss:// URI intact, along
+  // with any WebSocket path). Typing in the broker field itself resets auto-upgrade tracking.
   const handleCredsInput = () => {
-    // Empty fields are NOT "no credentials". With credentials stored and the remove box unticked, the
-    // device KEEPS them — that is the whole point of the empty-means-keep default — so the broker
-    // still needs mqtts://. Inferring "no creds" from the fields alone let the else-branch strip the
-    // scheme off a broker the user never touched (type a password, change your mind, backspace it —
-    // and mqtts://host silently became host), producing a save the firmware then rejects with
-    // "Credentials require mqtts://": an error blaming a scheme this page removed on its own.
-    // (Ticked, the fields are disabled and this can't fire; the term keeps the intent explicit.)
     const typed = $("mqUser").value.length > 0 || $("mqPass").value.length > 0;
     const hasCreds = typed || (!!S.status?.mqtt?.has_creds && !$("mqClearCreds").checked);
     const broker = $("mqBroker").value.trim();
     if (hasCreds) {
       if (broker) {
+        let upgraded = null;
         if (!broker.includes("://")) {
-          $("mqBroker").value = "mqtts://" + broker;
+          upgraded = "mqtts://" + broker;
         } else if (broker.startsWith("mqtt://")) {
-          $("mqBroker").value = "mqtts://" + broker.substring(7);
+          upgraded = "mqtts://" + broker.substring(7);
         } else if (broker.startsWith("ws://")) {
-          $("mqBroker").value = "wss://" + broker.substring(5);
+          upgraded = "wss://" + broker.substring(5);
+        }
+        if (upgraded) {
+          S.mqAutoUpgrade = { from: broker, to: upgraded };
+          $("mqBroker").value = upgraded;
         }
       }
-    } else {
-      if (broker.startsWith("mqtts://")) {
-        $("mqBroker").value = broker.substring(8);
-      } else if (broker.startsWith("wss://")) {
-        $("mqBroker").value = broker.substring(6);
-      }
+    } else if (S.mqAutoUpgrade && broker === S.mqAutoUpgrade.to) {
+      $("mqBroker").value = S.mqAutoUpgrade.from;
+      S.mqAutoUpgrade = null;
     }
   };
   $("mqUser").addEventListener("input", () => { $("mqBroker").classList.remove("invalid"); $("mqError").hidden = true; handleCredsInput(); });

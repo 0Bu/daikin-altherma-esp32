@@ -12,17 +12,31 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 
+#include <atomic>
 #include <cstdint>
+#include <sys/time.h>
 
 namespace daik {
 
-static const char* TAG = "cdns";
+static const char*       TAG = "cdns";
+static std::atomic<bool> s_stop{false};
+static std::atomic<bool> s_running{false};
+
+// Keep timeval off dns_task's own frame so its stack budget stays tight.
+static __attribute__((noinline)) void set_dns_recv_timeout(int sock) {
+    timeval tv{};
+    tv.tv_sec  = 0;
+    tv.tv_usec = 250000;
+    if (::setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) < 0)
+        diag_printf("cdns: SO_RCVTIMEO failed — stop may block\n");
+}
 
 static void dns_task(void*) {
     int sock = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (sock < 0) {
         ESP_LOGE(TAG, "socket failed");
         diag_printf("cdns: socket failed — portal won't auto-open (browse to %s)\n", CAPTIVE_PORTAL_IP);
+        s_running.store(false, std::memory_order_release);
         stack_watch_sample(StackWatch::CaptiveDns);
         vTaskDelete(nullptr);
         return;
@@ -36,15 +50,17 @@ static void dns_task(void*) {
         ESP_LOGE(TAG, "bind :53 failed");
         diag_printf("cdns: bind :53 failed — portal won't auto-open (browse to %s)\n", CAPTIVE_PORTAL_IP);
         ::close(sock);
+        s_running.store(false, std::memory_order_release);
         stack_watch_sample(StackWatch::CaptiveDns);
         vTaskDelete(nullptr);
         return;
     }
+    set_dns_recv_timeout(sock);
     ESP_LOGI(TAG, "captive DNS on :53 -> %s", CAPTIVE_PORTAL_IP);
 
     unsigned answered = 0;
     uint8_t  buf[512];
-    while (true) {
+    while (!s_stop.load(std::memory_order_acquire)) {
         stack_watch_sample(StackWatch::CaptiveDns);
         sockaddr_in client;
         socklen_t   clen = sizeof(client);
@@ -93,15 +109,31 @@ static void dns_task(void*) {
             ::sendto(sock, buf, qend, 0, reinterpret_cast<sockaddr*>(&client), clen);
         }
     }
+    ::close(sock);
+    s_running.store(false, std::memory_order_release);
+    stack_watch_sample(StackWatch::CaptiveDns);
+    vTaskDelete(nullptr);
 }
 
 void captive_dns_start() {
+    if (s_running.load(std::memory_order_acquire)) return;
+    s_stop.store(false, std::memory_order_release);
+    s_running.store(true, std::memory_order_release);
     // If the DNS-redirect task can't start, the captive portal simply won't auto-pop — the user can
     // still reach the setup page at 192.168.4.1. Non-fatal, but report it.
     if (xTaskCreate(dns_task, "captive_dns", 4096, nullptr, TASK_PRIO_CAPTIVE_DNS, nullptr) != pdPASS) {
+        s_running.store(false, std::memory_order_release);
         ESP_LOGE(TAG, "captive DNS task alloc failed — portal won't auto-open (browse to %s)", CAPTIVE_PORTAL_IP);
         diag_printf("cdns: task alloc failed — portal won't auto-open (browse to %s)\n", CAPTIVE_PORTAL_IP);
     }
+}
+
+void captive_dns_stop() {
+    s_stop.store(true, std::memory_order_release);
+    for (int waited = 0; waited < 1000 && s_running.load(std::memory_order_acquire); waited += 20)
+        vTaskDelay(pdMS_TO_TICKS(20));
+    if (s_running.load(std::memory_order_acquire))
+        diag_printf("cdns: stop timed out after 1000 ms — task still active\n");
 }
 
 } // namespace daik

@@ -140,7 +140,7 @@ vm.runInContext(`${source}
     S, MODALS, ROUTED_MODALS, TRANSIENT_MODALS, POPUP_ROUTES, notices, wire, initNavigation,
     applyRouteFromLocation, hydrateRoutedPopup, askOtaInstall, settleOtaDecision,
     otaFail, paintOtaAlert, dismissOtaAlert,
-    openWifi, openMqtt, openGasComparison,
+    openWifi, openMqtt, openGasComparison, validMqtt,
     openSyslog, openNtp, openHomehub, openBoard, openBug,
     refreshStatus: productionRefreshStatus,
     realStatusReader: () => { refreshStatus = productionRefreshStatus; },
@@ -795,6 +795,73 @@ assert.equal(document.getElementById("mqError").hidden, false,
   "an ordinary MQTT rejection must still show on the broker field");
 assert.equal(document.getElementById("mqBaseError").hidden, true,
   "an ordinary MQTT rejection must not blame the base-topic field");
+
+// B03: temporary credentials must preserve existing anonymous mqtts:// and wss:// URIs (including
+// WebSocket paths), revert ONLY schemes auto-upgraded by handleCredsInput, and match firmware
+// parse_mqtt_uri syntax (bare hostnames, ports 1..9, port bounds, bare paths, whitespace).
+{
+  const prevBroker = ui.S.status.mqtt.broker;
+  const prevCreds = ui.S.status.mqtt.has_creds;
+  ui.S.status.mqtt.has_creds = false;
+  for (const uri of ["mqtts://broker.example:8883", "wss://broker.example:8084/mqtt"]) {
+    ui.S.status.mqtt.broker = uri;
+    open(mqttCase);
+    document.getElementById("mqUser").value = "tempuser";
+    await document.getElementById("mqUser").fire("input");
+    assert.equal(document.getElementById("mqBroker").value, uri,
+      `typing temporary username must keep existing ${uri}`);
+    document.getElementById("mqUser").value = "";
+    await document.getElementById("mqUser").fire("input");
+    assert.equal(document.getElementById("mqBroker").value, uri,
+      `clearing temporary username must preserve anonymous ${uri}`);
+  }
+  // Auto-upgrade from bare host or ws:// with path still upgrades on typed creds and reverts back
+  // cleanly to the exact original value (preserving ws:// scheme and path) when cleared.
+  for (const [orig, upgraded] of [
+    ["192.0.2.27:1883", "mqtts://192.0.2.27:1883"],
+    ["mqtt://broker.example:1883", "mqtts://broker.example:1883"],
+    ["ws://broker.example:8083/mqtt", "wss://broker.example:8083/mqtt"],
+  ]) {
+    ui.S.status.mqtt.broker = orig;
+    open(mqttCase);
+    document.getElementById("mqUser").value = "u";
+    await document.getElementById("mqUser").fire("input");
+    assert.equal(document.getElementById("mqBroker").value, upgraded);
+    document.getElementById("mqUser").value = "";
+    await document.getElementById("mqUser").fire("input");
+    assert.equal(document.getElementById("mqBroker").value, orig,
+      `clearing temporary credentials must restore auto-upgraded ${orig}`);
+  }
+  // Manual broker edit after auto-upgrade makes the TLS scheme explicit and permanent.
+  ui.S.status.mqtt.broker = "192.0.2.27:1883";
+  open(mqttCase);
+  document.getElementById("mqUser").value = "u";
+  await document.getElementById("mqUser").fire("input");
+  document.getElementById("mqBroker").value = "mqtts://192.0.2.27:8883";
+  await document.getElementById("mqBroker").fire("input");
+  document.getElementById("mqUser").value = "";
+  await document.getElementById("mqUser").fire("input");
+  assert.equal(document.getElementById("mqBroker").value, "mqtts://192.0.2.27:8883");
+
+  // Browser/firmware syntax parity matrix:
+  for (const ok of [
+    "", "broker.local", "broker", "192.0.2.10", "192.0.2.10:1", "broker:9", "broker:65535",
+    "mqtt://broker", "mqtts://broker:1", "wss://broker.example:8084/mqtt",
+    "wss://broker/user@path", "[::1]:1883", "[fe80::1]",
+  ]) {
+    assert.equal(ui.validMqtt(ok), true, `validMqtt must accept ${JSON.stringify(ok)}`);
+  }
+  for (const bad of [
+    "bad uri", "broker:0", "broker:00", "broker:65536", "broker:99999", "broker:",
+    "broker/mqtt", "broker:1883/mqtt", "MQTTS://broker", "ftp://broker",
+    "mqtts://user:pw@broker:8883", "user:pw@broker:1883", "ws:///mqtt", "mqtts://",
+    "[notipv6]", "broker$bad",
+  ]) {
+    assert.equal(ui.validMqtt(bad), false, `validMqtt must reject ${JSON.stringify(bad)}`);
+  }
+  ui.S.status.mqtt.broker = prevBroker;
+  ui.S.status.mqtt.has_creds = prevCreds;
+}
 
 // The bug dialog has a two-stage action instead of a configuration form.
 const bug = cases.find((item) => item.modal === "bugModal");

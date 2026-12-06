@@ -64,8 +64,9 @@ inline bool                     fail_receive_override = false;
 inline std::vector<httpd_uri_t> routes;
 inline httpd_config_t           config;
 inline bool                     fail_start        = false;
+inline bool                     fail_stop         = false;
 inline int                      fail_registration = -1;
-inline unsigned                 start_calls = 0, registration_calls = 0;
+inline unsigned                 start_calls = 0, stop_calls = 0, registration_calls = 0;
 inline std::string              log;
 inline int64_t                  now = 0, clock_step = 0;
 inline std::string              lower(std::string value) {
@@ -134,6 +135,12 @@ inline esp_err_t httpd_start(httpd_handle_t* handle, const httpd_config_t* confi
     sdk::config = *config;
     if (sdk::fail_start) return ESP_FAIL;
     *handle = reinterpret_cast<void*>(1);
+    return ESP_OK;
+}
+inline esp_err_t httpd_stop(httpd_handle_t handle) {
+    ++sdk::stop_calls;
+    if (!handle || sdk::fail_stop) return ESP_FAIL;
+    sdk::routes.clear();
     return ESP_OK;
 }
 inline esp_err_t httpd_register_uri_handler(httpd_handle_t, const httpd_uri_t* route) {

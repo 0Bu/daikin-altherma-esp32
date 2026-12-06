@@ -198,6 +198,15 @@ static bool status_target(std::string host, int port, int unit, bool discovering
     if (expected_target_generation != 0 &&
         s_target_generation.load(std::memory_order_acquire) != expected_target_generation)
         return false;
+    // Only a target change starts a new failure episode. Retrying the SAME target preserves the
+    // active error across DNS/connect attempts so /status never drops the current fault mid-retry
+    // and consecutive identical failures emit one diagnostic line per episode.
+    if (s_status.host != host || s_status.port != port || s_status.unit_id != unit) {
+        s_status.last_error_code.clear();
+        s_status.last_error.clear();
+        s_status.last_error_detail   = -1;
+        s_status.last_error_register = 0;
+    }
     s_status.host.swap(host);
     s_status.port        = port;
     s_status.unit_id     = unit;
@@ -252,20 +261,6 @@ static bool status_recovered(uint32_t expected_target_generation = 0) {
     return true;
 }
 
-// A new user-selected target is a new attempt, so an old failure is no longer the
-// CURRENT state while that attempt is in flight. Unlike status_recovered(), this does not log a
-// recovery before any successful communication has happened.
-static bool status_clear_error(uint32_t expected_target_generation = 0) {
-    Lock lk(s_mtx);
-    if (expected_target_generation != 0 &&
-        s_target_generation.load(std::memory_order_acquire) != expected_target_generation)
-        return false;
-    s_status.last_error_code.clear();
-    s_status.last_error.clear();
-    s_status.last_error_detail   = -1;
-    s_status.last_error_register = 0;
-    return true;
-}
 // A successful TCP connect starts a new SESSION, but does not make the old cache live. The link
 // only becomes `connected` after this session has committed its first poll below. Reserving
 // generation zero makes a pre-first-poll cache impossible to mistake for current even on the first
@@ -566,9 +561,9 @@ static bool mb_ensure_connected(const std::string& host, int port, int unit_id,
         return true;
     close_sock();
     // Announce the target before the blocking resolve, so /status shows what the device is
-    // attempting rather than going silent for seconds.
-    if (!status_clear_error(expected_target_generation) ||
-        !status_target(host, port, unit_id, /*discovering=*/false, expected_target_generation))
+    // attempting rather than going silent for seconds. An unchanged target keeps its current error
+    // until a clean full poll succeeds or the target changes.
+    if (!status_target(host, port, unit_id, /*discovering=*/false, expected_target_generation))
         return false;
 
     sockaddr_in addr{};
@@ -1630,7 +1625,8 @@ static void mb_task(void*) {
             continue;
         }
         s_ota_quiesced.store(false, std::memory_order_release);
-        if (ota_quiesce_exhausted(ota_quiesce, ota_active)) {
+        const bool ota_exhausted = ota_quiesce_exhausted(ota_quiesce, ota_active);
+        if (ota_exhausted) {
             if (!ota_quiesce_cap_logged) {
                 diag_printf("modbus: OTA hold-off ended after %u cycles\n",
                             static_cast<unsigned>(OTA_QUIESCE_MAX_CYCLES));
@@ -1643,10 +1639,14 @@ static void mb_task(void*) {
 
         {
             MbNetworkActivity network_activity;
-            if (ota_download_active()) {
-                // Recheck closes the opposite race if OTA began right as we
-                // claimed network activity. Exit scope immediately so MbNetworkActivity
-                // destructor restores s_network_quiesced to true before the inter-cycle delay.
+            bool              ota_recheck_hold = false;
+            if (!ota_exhausted) {
+                if (ota_download_active()) ota_recheck_hold = true;
+            }
+            if (ota_recheck_hold) {
+                // Recheck closes the opposite race if OTA began right as we claimed network
+                // activity while hold-off allowance remains. Once the hold-off cap is exhausted,
+                // scheduled polling resumes even if the activity flag remains high.
             } else {
                 const uint32_t cycle_target_generation =
                     s_target_generation.load(std::memory_order_acquire);

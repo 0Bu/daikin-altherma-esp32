@@ -12,15 +12,19 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
 namespace daik {
 
-// Set once the SoftAP is actually up; read by http_start() to pick the trust surface.
-static bool s_ap_active = false;
+// Set once the SoftAP is actually up; read by http_start() and request guards to pick the trust
+// surface. Cleared ONLY after esp_wifi_stop() confirms the open SoftAP radio is off.
+static std::atomic<bool> s_ap_active{false};
+static esp_netif_t*      s_ap_netif      = nullptr;
+static esp_err_t         s_last_stop_err = ESP_OK;
 
-bool provisioning_ap_active() { return s_ap_active; }
+bool provisioning_ap_active() { return s_ap_active.load(std::memory_order_acquire); }
 
 static const char* TAG = "prov";
 
@@ -79,7 +83,8 @@ static void offer_self_as_dns() {
 }
 
 void provisioning_start_ap() {
-    esp_netif_create_default_wifi_ap();
+    s_last_stop_err = ESP_OK;
+    s_ap_netif      = esp_netif_create_default_wifi_ap();
     // AP-ONLY, deliberately. An earlier version ran APSTA with an idle station interface for one
     // reason: esp_wifi_scan_start() needs a STARTED STA, and the setup page filled its SSID dropdown
     // from GET /scan. The portal now takes the SSID as free text and never scans, so that interface
@@ -103,13 +108,47 @@ void provisioning_start_ap() {
     // Before the DNS/captive plumbing, not after: http_start() reads this to pick its trust
     // surface, and an AP that is radiating while the flag still says "no portal" is the one
     // ordering that would widen the surface on an open radio.
-    s_ap_active = true;
+    s_ap_active.store(true, std::memory_order_release);
 
     offer_self_as_dns();
     captive_dns_start();   // resolves every lookup to 192.168.4.1 -> captive-portal auto-popup
     ESP_LOGI(TAG, "setup AP 'daikin-altherma-esp32-setup' up (http://%s)", CAPTIVE_PORTAL_IP);
     diag_printf("prov: setup AP up, portal at %s\n", CAPTIVE_PORTAL_URI);
     // HTTP (setup.html + /set_wifi + captive catch-all) is served by http_start().
+}
+
+bool provisioning_stop_ap() {
+    if (!s_ap_active.load(std::memory_order_acquire)) return true;
+    // Stop the open radio FIRST. If esp_wifi_stop() fails, fail closed: keep s_ap_active true and
+    // leave captive DNS intact so HTTP never exposes TrustedLan routes over an open SoftAP.
+    const esp_err_t stop_err = esp_wifi_stop();
+    if (stop_err != ESP_OK && stop_err != ESP_ERR_WIFI_NOT_INIT &&
+        stop_err != ESP_ERR_WIFI_NOT_STARTED) {
+        if (stop_err != s_last_stop_err) {
+            s_last_stop_err = stop_err;
+            diag_printf("prov: setup AP stop failed (%s) — keeping restricted HTTP surface\n",
+                        esp_err_to_name(stop_err));
+        }
+        return false;
+    }
+    s_last_stop_err = ESP_OK;
+    captive_dns_stop();
+    if (s_ap_netif) {
+        const esp_err_t dhcp_err = esp_netif_dhcps_stop(s_ap_netif);
+        if (dhcp_err != ESP_OK && dhcp_err != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED)
+            diag_printf("prov: dhcps_stop failed (%s)\n", esp_err_to_name(dhcp_err));
+    }
+    const esp_err_t deinit_err = esp_wifi_deinit();
+    if (deinit_err != ESP_OK && deinit_err != ESP_ERR_WIFI_NOT_INIT)
+        diag_printf("prov: WiFi deinit failed (%s)\n", esp_err_to_name(deinit_err));
+    if (s_ap_netif) {
+        esp_netif_destroy_default_wifi(s_ap_netif);
+        s_ap_netif = nullptr;
+    }
+    s_ap_active.store(false, std::memory_order_release);
+    ESP_LOGI(TAG, "setup AP stopped");
+    diag_printf("prov: setup AP stopped\n");
+    return true;
 }
 
 } // namespace daik

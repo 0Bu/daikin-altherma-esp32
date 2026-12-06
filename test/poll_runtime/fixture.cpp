@@ -178,7 +178,9 @@ void history_record(const CachedValue* values, size_t count, uint32_t) {
     }
 }
 void     history_reset_on_detect(uint32_t) {}
-uint32_t history_x10a_identity(const char*, int32_t, int32_t, char) { return 0x13103; }
+uint32_t history_x10a_identity(const char* profile, int32_t, int32_t, char) {
+    return (profile && std::strstr(profile, "geo3")) ? 0x24204u : 0x13103u;
+}
 void     checkup_profile_layout(const char*, CheckupProfileLayout& out) { out = {}; }
 void     checkup_reset_on_detect(const CheckupProfileLayout&, uint32_t) {}
 void     dwell_reset_on_detect(const char*) {}
@@ -459,6 +461,48 @@ static void        detect_model_argument_delay(TickType_t) {
 
 static void run_detect(const char* name) {
     setup();
+    if (!std::strcmp(name, "detect_silent_page_boot")) {
+        // B01: established history fingerprint (0x13103 = Monobloc). Dropping one discriminating
+        // page with NoReply selects Geo3 (0x24204) with transport_incomplete=false and
+        // silent_discriminating=true. Pass 1 must NOT commit Geo3 or touch history/link; restoring
+        // the page on pass 2 immediately commits Monobloc with the preserved fingerprint.
+        daik::DetectResult dropped;
+        dropped.bus_ok                = true;
+        dropped.transport_incomplete  = false;
+        dropped.silent_discriminating = true;
+        dropped.best                  = "altherma_egsah_x_ewsah_x_d_series_6_10kw_geo3";
+        dropped.rx                    = 44;
+        dropped.tx                    = 43;
+        detect_pass(dropped);
+        oracle(adapter::model_commits == 0 && adapter::link_commits == 0,
+               "detect_silent_discriminating_defers_alternate_profile");
+
+        daik::DetectResult restored;
+        restored.bus_ok               = true;
+        restored.transport_incomplete = false;
+        restored.silent_discriminating =
+            true; // e.g. genuinely silent 0x65, but identity matches established
+        restored.best = "altherma_ebla_edla_d_series_4_8kw_monobloc";
+        restored.rx   = 44;
+        restored.tx   = 43;
+        detect_pass(restored);
+        oracle(adapter::model_commits == 1 && adapter::link_commits == 1 &&
+                   adapter::committed_profile == "altherma_ebla_edla_d_series_4_8kw_monobloc",
+               "detect_restored_page_commits_established_profile");
+
+        // Genuinely unsupported silent pages on a real model change still finish on pass 2.
+        adapter::cfg.profile   = "auto";
+        adapter::model_commits = 0;
+        adapter::link_commits  = 0;
+        detect_pass(dropped);
+        oracle(adapter::model_commits == 0 && adapter::link_commits == 0,
+               "detect_real_swap_first_silent_sweep_held");
+        detect_pass(dropped);
+        oracle(adapter::model_commits == 1 && adapter::link_commits == 1 &&
+                   adapter::committed_profile == "altherma_egsah_x_ewsah_x_d_series_6_10kw_geo3",
+               "detect_genuinely_silent_alternate_finishes_on_second_sweep");
+        return;
+    }
     if (!std::strcmp(name, "detect_no_match_silent")) {
         auto empty                 = incomplete("");
         empty.transport_incomplete = false;
