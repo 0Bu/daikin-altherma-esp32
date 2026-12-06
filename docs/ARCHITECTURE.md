@@ -351,7 +351,7 @@ untagged/mismatched queries revalidate with `no-cache` and image `ETag`. Locale 
 English; see [test/README.md](../test/README.md#ui-interaction-rendering-and-recording).
 
 Registration goes through the common exception boundary. HTTP routes follow whether the open setup
-AP is running (provisioning only vs 39 trusted-LAN routes), not STA mode; [API.md](API.md) owns
+AP is running (provisioning only vs 37 trusted-LAN routes), not STA mode; [API.md](API.md) owns
 fields, route limits and error contracts. The common HTTP guard rejects non-OTA routes (including
 assets and `/diag`) during active OTA or below a 6,144-byte contiguous internal block. Configuration
 routes release request scratch once cJSON owns the document, before snapshots or persistence; scratch

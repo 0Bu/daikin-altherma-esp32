@@ -177,7 +177,7 @@ def discover_changed(
     for path in paths:
         relative = path.relative_to(root).as_posix()
         if relative in untracked_names:
-            line_count = path.read_bytes().count(b"\n")
+            line_count = len(path.read_bytes().splitlines())
             line_ranges[path] = [(1, max(1, line_count))]
             continue
 

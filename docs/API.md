@@ -637,6 +637,7 @@ X10A link has its separate atomic `link` blob and revision-checked detection wri
 | `link` | Complete RX/TX/protocol/observation-identity cache; failed write preserves the previous complete entry. A rejected entry is reported in `/diag`; only detection (cached pair, build default, their swaps) or `/set_hp` rewrites it |
 | Legacy per-key credentials/services, `rx_pin`, `tx_pin`, `proto`, `board_set` | Read-only fallback inputs on devices upgraded from the per-key era; never written, removed only by a factory reset |
 | `boot_fails`, `heap_rst` | Independent crash-loop and bounded heap-restart counters; which boot or uptime clears which is in [ARCHITECTURE.md](ARCHITECTURE.md#boot-loop-safe-mode-config-recovery) |
+| Namespace `mqtt_retire` (`provenance`) | Retired legacy MQTT discovery provenance record (`main/mqtt_retirement_store.cpp`); cleared by a factory reset |
 
 The service layout remains v21 (`diagnostics_source`: `0` = X10A default, `1` = Modbus; `gas`
 `DKG1` v1 keeps tariffs separate so downgrades/rollbacks to pre-gas v21 preserve WiFi/MQTT/HomeHub

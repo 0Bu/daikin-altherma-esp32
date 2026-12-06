@@ -275,6 +275,37 @@ class PublicationTests(unittest.TestCase):
                 with self.assertRaises(dev.Unproven):
                     dev.completed_publication(self.source, self.payloads, self.api)
 
+    def test_malformed_api_shapes_raise_unproven(self):
+        cases = (
+            ('non-dict run', lambda ep, binary=False: {'workflow_runs': ['not-a-dict']}),
+            ('non-dict repository', lambda ep, binary=False: {'workflow_runs': [{**self.run, 'repository': []}]}),
+            ('non-string path', lambda ep, binary=False: {'workflow_runs': [{**self.run, 'path': 123}]}),
+            ('non-dict jobs response', lambda ep, binary=False: ['not-a-dict'] if '/jobs?' in ep else self.api(ep, binary=binary)),
+            ('non-list jobs', lambda ep, binary=False: {'jobs': 'not-a-list'} if '/jobs?' in ep else self.api(ep, binary=binary)),
+            ('non-dict job entry', lambda ep, binary=False: {'jobs': ['not-a-dict']} if '/jobs?' in ep else self.api(ep, binary=binary)),
+            ('non-list steps', lambda ep, binary=False: {'jobs': [{**self.jobs['jobs'][0], 'steps': 'bad'}]} if '/jobs?' in ep else self.api(ep, binary=binary)),
+            ('non-dict step entry', lambda ep, binary=False: {'jobs': [{**self.jobs['jobs'][0], 'steps': ['bad']}]} if '/jobs?' in ep else self.api(ep, binary=binary)),
+            ('non-dict artifacts response', lambda ep, binary=False: ['not-a-dict'] if '/artifacts?' in ep else self.api(ep, binary=binary)),
+            ('non-list artifacts', lambda ep, binary=False: {'artifacts': 'bad'} if '/artifacts?' in ep else self.api(ep, binary=binary)),
+            ('non-dict artifact entry', lambda ep, binary=False: {'artifacts': ['bad']} if '/artifacts?' in ep else self.api(ep, binary=binary)),
+            ('invalid proof zip', lambda ep, binary=False: b'not-a-zip' if binary else self.api(ep, binary=binary)),
+        )
+        for label, bad_api in cases:
+            with self.subTest(case=label):
+                with self.assertRaises(dev.Unproven):
+                    dev.completed_publication(self.source, self.payloads, bad_api)
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, 'w') as zipped:
+            zipped.writestr(dev.PROOF_FILE, '{not-json')
+        bad_json_zip = output.getvalue()
+        with self.subTest(case='invalid proof json'):
+            with self.assertRaises(dev.Unproven):
+                dev.completed_publication(
+                    self.source,
+                    self.payloads,
+                    lambda ep, binary=False: bad_json_zip if binary else self.api(ep, binary=binary),
+                )
+
     def test_api_failure_and_full_rerun_build_conservatively(self):
         with mock.patch.object(dev, 'gh_api', side_effect=dev.Unproven('API offline')):
             with self.assertRaises(dev.Unproven):

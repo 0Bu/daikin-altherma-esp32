@@ -272,6 +272,46 @@ def main() -> int:
             "must have exactly one start and end marker",
         )
 
+        def reverse_used_markers(root: pathlib.Path) -> None:
+            path = root / "docs/ESP_IDF_MATRIX.md"
+            text = path.read_text(encoding="utf-8")
+            start = "<!-- esp-idf-matrix:used:start -->"
+            end = "<!-- esp-idf-matrix:used:end -->"
+            assert text.count(start) == 1 and text.count(end) == 1
+            text = text.replace(start, "__START_TMP__", 1).replace(end, start, 1).replace("__START_TMP__", end, 1)
+            path.write_text(text, encoding="utf-8")
+
+        run_case(
+            "out-of-order section markers",
+            reverse_used_markers,
+            2,
+            "markers are out of order",
+        )
+        run_case(
+            "invalid UTF-8 in matrix documentation",
+            lambda root: (root / "docs/ESP_IDF_MATRIX.md").write_bytes(b"\xff\xfe"),
+            2,
+            "cannot read",
+        )
+        run_case(
+            "commented closing paren in CMake component dependencies",
+            lambda root: replace_once(
+                root / "main/CMakeLists.txt",
+                "        espcoredump\n",
+                "        # parenthetical ) comment\n        esp_canary\n        espcoredump\n",
+            ),
+            1,
+            "explicit component esp_canary appears 0 times",
+        )
+        run_case(
+            "dependencies.lock without trailing newline",
+            lambda root: (root / "dependencies.lock").write_bytes(
+                (root / "dependencies.lock").read_bytes().rstrip(b"\n")
+            ),
+            0,
+            "ESP-IDF matrix audit: PASS",
+        )
+
         if failed:
             print(f"selftest FAILED: {failed} mutation(s) escaped; {passed} passed", file=sys.stderr)
             return 1

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify the browser's copies of three presenter rules against the C++ headers they mirror:
+# Verify the browser's copies of the presenter rules against the C++ headers they mirror:
 #
 #   main/www/js/schematic.js          main/logic/…
 #   ─────────────────────────────     ────────────────────────────────────────────────

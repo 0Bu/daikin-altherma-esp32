@@ -36,6 +36,7 @@ MAX_SOURCE_FILE = 128 * 1024 * 1024
 MAX_FLASH_INPUT = 32 * 1024 * 1024
 MAX_FLASH_ARGS = 1024 * 1024
 MAX_IDENTITY = 1024 * 1024
+MAX_REGULAR_MODE = 0o777
 DIR_FLAGS = (
     os.O_RDONLY
     | getattr(os, "O_DIRECTORY", 0)
@@ -177,7 +178,10 @@ def _read_regular_at(
                 raise ReproducibilityError(f"{label} exceeds its read limit: {relative}")
         if total != metadata.st_size:
             raise ReproducibilityError(f"{label} changed size while being read: {relative}")
-        return b"".join(chunks), stat.S_IMODE(metadata.st_mode)
+        mode = stat.S_IMODE(metadata.st_mode)
+        if mode > MAX_REGULAR_MODE:
+            raise ReproducibilityError(f"{label} has special permission bits: {relative}: {oct(mode)}")
+        return b"".join(chunks), mode
 
 
 def _write_all(file_fd: int, data: bytes) -> None:
@@ -197,6 +201,8 @@ def _write_regular_at(
     mode: int,
     label: str,
 ) -> None:
+    if isinstance(mode, bool) or not isinstance(mode, int) or not 0 <= mode <= MAX_REGULAR_MODE:
+        raise ReproducibilityError(f"invalid mode for {label}: {relative}")
     directory_fd = _open_directory(root, f"{label} root")
     file_fd = -1
     try:
@@ -235,12 +241,14 @@ def _write_regular_at(
         os.close(directory_fd)
 
 
-def _ensure_empty_directory(path: Path, label: str) -> None:
+def _ensure_empty_directory(path: Path, label: str) -> bool:
     parent = path.parent
     parent_fd = _open_directory(parent, f"{label} parent")
+    created = False
     try:
         try:
             os.mkdir(path.name, 0o700, dir_fd=parent_fd)
+            created = True
         except FileExistsError:
             pass
         except OSError as exc:
@@ -253,6 +261,58 @@ def _ensure_empty_directory(path: Path, label: str) -> None:
             raise ReproducibilityError(f"{label} is not empty: {path}")
     finally:
         os.close(directory_fd)
+    return created
+
+
+def _cleanup_export_dir(output_dir: Path, *, remove_root: bool) -> None:
+    def clear_fd(directory_fd: int) -> None:
+        try:
+            names = os.listdir(directory_fd)
+        except OSError:
+            return
+        for name in names:
+            try:
+                metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISDIR(metadata.st_mode):
+                try:
+                    child_fd = os.open(name, DIR_FLAGS, dir_fd=directory_fd)
+                except OSError:
+                    continue
+                try:
+                    clear_fd(child_fd)
+                finally:
+                    os.close(child_fd)
+                try:
+                    os.rmdir(name, dir_fd=directory_fd)
+                except OSError:
+                    pass
+            else:
+                try:
+                    os.unlink(name, dir_fd=directory_fd)
+                except OSError:
+                    pass
+
+    try:
+        directory_fd = _open_directory(output_dir, "verified flash-input copy cleanup")
+    except (OSError, ReproducibilityError):
+        return
+    try:
+        clear_fd(directory_fd)
+    finally:
+        os.close(directory_fd)
+    if remove_root:
+        try:
+            parent_fd = _open_directory(output_dir.parent, "verified flash-input copy parent cleanup")
+        except (OSError, ReproducibilityError):
+            return
+        try:
+            os.rmdir(output_dir.name, dir_fd=parent_fd)
+        except OSError:
+            pass
+        finally:
+            os.close(parent_fd)
 
 
 def _tree_inventory(root: Path, label: str) -> tuple[set[PurePosixPath], set[PurePosixPath]]:
@@ -394,9 +454,13 @@ def _validate_manifest(raw: object) -> dict[str, object]:
         previous = str(relative)
         if entry["kind"] != "file":
             raise ReproducibilityError(f"tracked symlinks are not permitted: {relative}")
-        if not isinstance(entry["mode"], int) or not 0 <= entry["mode"] <= 0o7777:
+        if (
+            isinstance(entry["mode"], bool)
+            or not isinstance(entry["mode"], int)
+            or not 0 <= entry["mode"] <= MAX_REGULAR_MODE
+        ):
             raise ReproducibilityError(f"invalid tracked-source mode for {relative}")
-        if not isinstance(entry["size"], int) or entry["size"] < 0:
+        if isinstance(entry["size"], bool) or not isinstance(entry["size"], int) or entry["size"] < 0:
             raise ReproducibilityError(f"invalid tracked-source size for {relative}")
         digest = entry["sha256"]
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -500,6 +564,10 @@ def prepare_snapshot(state_dir: Path, *, repo: Path = REPO) -> None:
     _copy_manifest_source(repo.resolve(), snapshot, manifest, "tracked source")
     _assert_worktree_matches(repo.resolve(), manifest, "while snapshotting")
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    if len(payload) > MAX_IDENTITY:
+        raise ReproducibilityError(
+            f"tracked-source manifest exceeds its size limit: {len(payload)} > {MAX_IDENTITY}"
+        )
     _write_regular_at(
         state_dir,
         PurePosixPath(MANIFEST_NAME),
@@ -675,23 +743,31 @@ def compare_flash_inputs(
     if not app_hash:
         raise ReproducibilityError("reproduced app identity is missing")
 
-    _ensure_empty_directory(output_dir, "verified flash-input copy")
-    _write_regular_at(output_dir, flash_args_rel, rebuilt_args, rebuilt_args_mode, "flash_args copy")
-    for entry, data, mode, _ in verified:
-        _write_regular_at(output_dir, entry.relative, data, mode, "verified flash-input copy")
-    identity = _identity_document(args_hash, verified)
-    identity_bytes = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode() + b"\n"
-    _write_regular_at(
-        output_dir,
-        PurePosixPath(IDENTITY_NAME),
-        identity_bytes,
-        0o600,
-        "flash-input identity",
-    )
-    rebound = assert_export_identity(output_dir)
-    if rebound != FlashIdentity(app_hash, args_hash, len(verified)):
-        raise ReproducibilityError("verified flash-input export identity changed while copying")
-    return rebound
+    created = _ensure_empty_directory(output_dir, "verified flash-input copy")
+    try:
+        _write_regular_at(output_dir, flash_args_rel, rebuilt_args, rebuilt_args_mode, "flash_args copy")
+        for entry, data, mode, _ in verified:
+            _write_regular_at(output_dir, entry.relative, data, mode, "verified flash-input copy")
+        identity = _identity_document(args_hash, verified)
+        identity_bytes = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+        if len(identity_bytes) > MAX_IDENTITY:
+            raise ReproducibilityError(
+                f"flash-input identity exceeds its size limit: {len(identity_bytes)} > {MAX_IDENTITY}"
+            )
+        _write_regular_at(
+            output_dir,
+            PurePosixPath(IDENTITY_NAME),
+            identity_bytes,
+            0o600,
+            "flash-input identity",
+        )
+        rebound = assert_export_identity(output_dir)
+        if rebound != FlashIdentity(app_hash, args_hash, len(verified)):
+            raise ReproducibilityError("verified flash-input export identity changed while copying")
+        return rebound
+    except BaseException:
+        _cleanup_export_dir(output_dir, remove_root=created)
+        raise
 
 
 def _validate_identity(raw: object) -> tuple[str, list[dict[str, object]]]:
@@ -710,16 +786,24 @@ def _validate_identity(raw: object) -> tuple[str, list[dict[str, object]]]:
             "offset", "path", "sha256", "size", "mode",
         }:
             raise ReproducibilityError("invalid flash-input identity entry")
-        if not isinstance(item["offset"], int) or not 0 <= item["offset"] <= 0xFFFFFFFF:
+        if (
+            isinstance(item["offset"], bool)
+            or not isinstance(item["offset"], int)
+            or not 0 <= item["offset"] <= 0xFFFFFFFF
+        ):
             raise ReproducibilityError("invalid flash-input identity offset")
         _safe_relative(item["path"] if isinstance(item["path"], str) else "", "identity path")
         if not isinstance(item["sha256"], str) or not re.fullmatch(
             r"[0-9a-f]{64}", item["sha256"]
         ):
             raise ReproducibilityError("invalid flash-input identity digest")
-        if not isinstance(item["size"], int) or item["size"] <= 0:
+        if isinstance(item["size"], bool) or not isinstance(item["size"], int) or item["size"] <= 0:
             raise ReproducibilityError("invalid flash-input identity size")
-        if not isinstance(item["mode"], int) or not 0 <= item["mode"] <= 0o7777:
+        if (
+            isinstance(item["mode"], bool)
+            or not isinstance(item["mode"], int)
+            or not 0 <= item["mode"] <= MAX_REGULAR_MODE
+        ):
             raise ReproducibilityError("invalid flash-input identity mode")
     return args_hash, inputs  # type: ignore[return-value]
 
@@ -1158,6 +1242,78 @@ def self_test() -> None:
             "golden source snapshot changed: version.txt",
             "a changed source snapshot",
         )
+
+        # Special mode bits must be rejected across manifest, identity, and direct writes.
+        for special_mode in (0o4644, 0o2644, 0o1644):
+            bad_manifest = source_manifest(fixture_repo)
+            bad_manifest["entries"][0]["mode"] = special_mode
+            _expect_failure(
+                lambda m=bad_manifest: _validate_manifest(m),
+                "invalid tracked-source mode",
+                f"special manifest mode {oct(special_mode)}",
+            )
+            bad_identity = {
+                "schema": 1,
+                "flash_args_sha256": "0" * 64,
+                "inputs": [{
+                    "offset": 0,
+                    "path": APP_NAME,
+                    "sha256": "0" * 64,
+                    "size": 1,
+                    "mode": special_mode,
+                }],
+            }
+            _expect_failure(
+                lambda ident=bad_identity: _validate_identity(ident),
+                "invalid flash-input identity mode",
+                f"special identity mode {oct(special_mode)}",
+            )
+            _expect_failure(
+                lambda mode=special_mode: _write_regular_at(
+                    root, PurePosixPath("special-mode-file"), b"x", mode, "special mode write"
+                ),
+                "invalid mode for special mode write",
+                f"special direct write mode {oct(special_mode)}",
+            )
+
+        # Failed compare_flash_inputs() export removes newly created directory or clears preexisting empty dir.
+        globals_dict = globals()
+        orig_assert_export = globals_dict["assert_export_identity"]
+        try:
+            def failing_export(_path: Path) -> FlashIdentity:
+                raise ReproducibilityError("simulated export validation failure")
+
+            globals_dict["assert_export_identity"] = failing_export
+            created_cleanup = root / "cleanup-new-dir"
+            _expect_failure(
+                lambda: compare_flash_inputs(reference_build, reference_build, created_cleanup),
+                "simulated export validation failure",
+                "cleanup of newly created export directory on failure",
+            )
+            assert not created_cleanup.exists()
+
+            preexisting_cleanup = root / "cleanup-existing-dir"
+            preexisting_cleanup.mkdir()
+            _expect_failure(
+                lambda: compare_flash_inputs(reference_build, reference_build, preexisting_cleanup),
+                "simulated export validation failure",
+                "cleanup of preexisting empty export directory on failure",
+            )
+            assert preexisting_cleanup.exists() and list(preexisting_cleanup.iterdir()) == []
+        finally:
+            globals_dict["assert_export_identity"] = orig_assert_export
+
+        # prepare_snapshot() rejects oversized manifests before writing them.
+        orig_max_identity = globals_dict["MAX_IDENTITY"]
+        try:
+            globals_dict["MAX_IDENTITY"] = 32
+            _expect_failure(
+                lambda: prepare_snapshot(root / "oversized-manifest-state", repo=fixture_repo),
+                "tracked-source manifest exceeds its size limit",
+                "oversized tracked-source manifest during prepare_snapshot",
+            )
+        finally:
+            globals_dict["MAX_IDENTITY"] = orig_max_identity
     print("reproducible build self-test: PASS")
 
 

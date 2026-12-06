@@ -148,6 +148,21 @@ expect_red "a never-wrapped /status Config identifier"
 
 cp -R "$ROOT/main/http_status.cpp" "$TMP/main/http_status.cpp"
 
+# 7b. Same-line second jstr(c.*) after a whitelisted public Config identifier must not hide.
+python3 - "$TMP/main/http_status.cpp" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+needle = 'const TimeStatus ts = time_status();'
+i = s.index(needle)
+seed = 'j += "\\"pub\\":"; j += jstr(c.profile); j += ",\\"leak\\":"; j += jstr(c.ntp_server);\n    '
+s = s[:i] + seed + s[i:]
+open(p, "w").write(s)
+PY
+expect_red "a second unwrapped /status Config identifier on the same line"
+
+cp -R "$ROOT/main/http_status.cpp" "$TMP/main/http_status.cpp"
+
 # 8. Drop one row from the public documentation. The field list is maintained prose, but its names
 #    are compared with redact.hpp's machine-readable array so users of old firmware never receive an
 #    incomplete manual scrub checklist again.
