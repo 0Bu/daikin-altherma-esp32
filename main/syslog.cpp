@@ -414,6 +414,9 @@ void syslog_init() {
                                 resolved = reachable = false;
                                 set_status(false, false, "");
                             }
+                            // Release before blocking indefinitely so unconfigured syslog does not
+                            // hold OTA quiesce when no collector is configured.
+                            network_activity.release();
                             // Block until a line arrives, then drop it (nothing to forward) — no
                             // busy-spin.
                             SyslogMsg msg;
@@ -429,6 +432,7 @@ void syslog_init() {
                                 reachable = false;
                                 set_status(false, false, "Network disconnected");
                             }
+                            network_activity.release();
                             vTaskDelay(pdMS_TO_TICKS(2000));
                             failures.succeeded();
                             continue;
@@ -495,34 +499,43 @@ void syslog_init() {
                             }
                         }
 
+                        // Release while waiting in the queue; re-claim only when forwarding a
+                        // datagram so idle wait does not hold OTA quiesce.
+                        network_activity.release();
+
                         // Drain one line from the ring; non-blocking poll with timeout so a quiet
                         // bus doesn't spin. The queue is sized to survive network jitter without
                         // dropping lines.
                         SyslogMsg msg;
                         if (xQueueReceive(s_queue, &msg, pdMS_TO_TICKS(500)) == pdTRUE) {
-                            if (resolved) {
-                                int err = 0;
-                                switch (syslog_sendto(sock, dest_addr, msg.text, msg.len, &err)) {
-                                case SendResult::Ok:
-                                    if (send_failing) { // first line through after an outage
-                                        diag_printf("syslog: forwarding recovered\n");
-                                        send_failing = false;
+                            if (resolved && !ota_download_active()) {
+                                SyslogNetworkActivity send_activity;
+                                if (!ota_download_active()) {
+                                    int err = 0;
+                                    switch (
+                                        syslog_sendto(sock, dest_addr, msg.text, msg.len, &err)) {
+                                    case SendResult::Ok:
+                                        if (send_failing) { // first line through after an outage
+                                            diag_printf("syslog: forwarding recovered\n");
+                                            send_failing = false;
+                                        }
+                                        break;
+                                    case SendResult::Empty: // nothing to send — neither success nor
+                                                            // failure
+                                        break;
+                                    // Whether this clears the resolve throttle now depends on WHICH
+                                    // error it was (logic/syslog_policy.hpp), not merely that one
+                                    // occurred.
+                                    case SendResult::SendFailed:
+                                        handle_send_failure(err, "sendto", resolved, logged_state,
+                                                            have_checked, send_failing);
+                                        break;
+                                    case SendResult::SocketFailed:
+                                        handle_send_failure(err, "socket creation", resolved,
+                                                            logged_state, have_checked,
+                                                            send_failing);
+                                        break;
                                     }
-                                    break;
-                                case SendResult::Empty: // nothing to send — neither success nor
-                                                        // failure
-                                    break;
-                                // Whether this clears the resolve throttle now depends on WHICH
-                                // error it was (logic/syslog_policy.hpp), not merely that one
-                                // occurred.
-                                case SendResult::SendFailed:
-                                    handle_send_failure(err, "sendto", resolved, logged_state,
-                                                        have_checked, send_failing);
-                                    break;
-                                case SendResult::SocketFailed:
-                                    handle_send_failure(err, "socket creation", resolved,
-                                                        logged_state, have_checked, send_failing);
-                                    break;
                                 }
                             }
                         }
@@ -537,6 +550,7 @@ void syslog_init() {
                         skipped = true;
                     }
                     if (skipped) {
+                        network_activity.release();
                         close_syslog_sock(sock);
                         vTaskDelay(pdMS_TO_TICKS(1000));
                     }

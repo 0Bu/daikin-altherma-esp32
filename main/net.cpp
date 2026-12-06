@@ -378,8 +378,11 @@ static void eth_start_cleanup(EthStartResources& owned) {
 
     // The probe installed the bus before every object above. Free it last, and only after the MAC
     // successfully removed its SPI device; otherwise spi_bus_free would fail with a live child.
-    if (driver_released && mac_released)
-        cleanup_error("SPI bus free", spi_bus_free(eth_spi_host()));
+    if (driver_released && mac_released) {
+        const esp_err_t bus_err = spi_bus_free(eth_spi_host());
+        cleanup_error("SPI bus free", bus_err);
+        if (bus_err == ESP_OK) s_present.store(false);
+    }
 }
 
 EthStartResources::~EthStartResources() noexcept {
@@ -454,8 +457,11 @@ bool net_eth_start() {
     // chip's eFuse-derived Ethernet address — stable across reboots and distinct from the WiFi STA
     // MAC, so the two interfaces can never collide on one LAN.
     uint8_t mac_addr[6] = {0};
-    if (esp_read_mac(mac_addr, ESP_MAC_ETH) == ESP_OK)
-        esp_eth_ioctl(s_eth_handle, ETH_CMD_S_MAC_ADDR, mac_addr);
+    if (esp_read_mac(mac_addr, ESP_MAC_ETH) != ESP_OK ||
+        esp_eth_ioctl(s_eth_handle, ETH_CMD_S_MAC_ADDR, mac_addr) != ESP_OK) {
+        diag_printf("net: %s — continuing on WiFi\n", "W5500 MAC configuration failed");
+        return false;
+    }
 
     s_eth_glue = esp_eth_new_netif_glue(s_eth_handle);
     if (!s_eth_glue || esp_netif_attach(s_eth_netif, s_eth_glue) != ESP_OK) {

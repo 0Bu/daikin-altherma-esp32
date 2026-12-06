@@ -2366,9 +2366,8 @@ static esp_err_t h_coredump(httpd_req_t* req) {
     while (offset < size) {
         size_t to_read = (size - offset > sizeof(chunk)) ? sizeof(chunk) : (size - offset);
         if (esp_partition_read(pt, offset, chunk, to_read) != ESP_OK) {
-            // Abort chunked transfer by sending end-of-chunks with error status (though HTTP
-            // protocol allows just closing connection)
-            httpd_resp_send_chunk(req, nullptr, 0);
+            // Return ESP_FAIL without sending a zero-length chunk so the server closes the
+            // connection and the client detects an aborted/truncated transfer instead of EOF.
             return ESP_FAIL;
         }
         if (httpd_resp_send_chunk(req, chunk, to_read) != ESP_OK) {
