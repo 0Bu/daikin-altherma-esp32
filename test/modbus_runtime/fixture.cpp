@@ -1803,6 +1803,22 @@ void comp_starts_standalone_contract() {
         REQUIRE(cs.observed && cs.continuity_ok && cs.starts_session == 0 && cs.gaps_session == 0);
     }
 }
+void link_broken_clears_cache() {
+    reset();
+    Peer peer;
+    mb_poll_once();
+    REQUIRE(!s_cache.empty() && mb_values_live() && mb_status().connected &&
+            mb_status().values > 0);
+    s_cycle_tick = 0;
+    int sends    = 0;
+    sdk::on_send = [&] {
+        if (++sends == 1) peer.break_link = true;
+    };
+    mb_poll_once();
+    sdk::on_send = {};
+    REQUIRE(s_cache.empty() && !mb_values_live());
+    REQUIRE(!mb_status().connected && mb_status().values == 0);
+}
 } // namespace test
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
@@ -1844,7 +1860,8 @@ int main(int argc, char** argv) {
                     {"lifecycle", test::lifecycle},
                     {"retiring_reenable", test::retiring_reenable},
                     {"task_oom_and_quiesce", test::task_oom_and_quiesce},
-                    {"comp_starts_standalone_contract", test::comp_starts_standalone_contract}};
+                    {"comp_starts_standalone_contract", test::comp_starts_standalone_contract},
+                    {"link_broken_clears_cache", test::link_broken_clears_cache}};
     std::cout.setf(std::ios::unitbuf);
     int count = 0;
     for (auto& t : tests) {

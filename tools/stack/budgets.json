@@ -299,7 +299,7 @@
     },
     "modbus_read": {
       "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?mb_read\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?7mb_read[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
-      "max_bytes": 96
+      "max_bytes": 112
     },
     "env3_task": {
       "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?task\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?4task[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",

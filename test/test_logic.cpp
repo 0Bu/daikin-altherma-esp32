@@ -846,6 +846,19 @@ static void test_convert() {
     const uint8_t s111_b[] = {0x2C, 0x01}; // LE 300 -> 150.0
     CHECK(convert(s111, s111_b).ok && approx(convert(s111, s111_b).value, 150.0));
 
+    // Missing/zero-size payload fails closed across byte-reading converters; refrigerant ids
+    // (801..805) do not read payload bytes and succeed regardless.
+    for (int id : {105, 151, 405, 300, 312, 200, 201, 204, 211, 214, 219, 310, 311, 315, 316}) {
+        const auto zero_sz = convert(ValueDef{0, 0, id, 0, -1, "z"}, c);
+        const auto null_dt = convert(ValueDef{0, 0, id, 1, -1, "n"}, nullptr);
+        CHECK(!zero_sz.ok && !zero_sz.unimpl);
+        CHECK(!null_dt.ok && !null_dt.unimpl);
+    }
+    for (int id : {801, 802, 803, 804, 805}) {
+        const auto ref = convert(ValueDef{0, 0, id, 0, -1, "ref"}, nullptr);
+        CHECK(ref.ok && !ref.unimpl && ref.text[0] != '\0');
+    }
+
     ValueDef unk{0x00, 0, 998, 1, -1, "x"}; // layout marker -> unimplemented/skipped
     CHECK(convert(unk, c).unimpl);
 
@@ -1692,6 +1705,16 @@ static void test_config_model() {
     c.tx_pin = 43;
     CHECK(validate(c, why));
 
+    c.syslog_host = ""; // empty host still rejects out-of-range syslog port
+    c.syslog_port = 0;
+    CHECK(!validate(c, why));
+    c.syslog_port = -1;
+    CHECK(!validate(c, why));
+    c.syslog_port = 65536;
+    CHECK(!validate(c, why));
+    c.syslog_port = 514;
+    CHECK(validate(c, why));
+
     c.syslog_host = "1.2.3.4";
     c.syslog_port = 0; // syslog port out of range
     CHECK(!validate(c, why));
@@ -1731,6 +1754,9 @@ static void test_config_model() {
         CHECK(padded[0] == 'h' && padded[1] == 'i' && padded[2] == '\0' && padded[15] == '\0');
         wifi_config_field_copy(nullptr, sizeof(padded), std::string("hi"));
         wifi_config_field_copy(padded, 0, std::string("hi"));
+        wifi_config_field_copy(padded, sizeof(padded), std::string(sizeof(padded), 'z'));
+        CHECK(padded[0] == 'z' && padded[sizeof(padded) - 1] == 'z');
+        CHECK(protocol_for_profile("", Protocol::S) == Protocol::S);
         Config fixed_pins;
         fixed_pins.env3_enabled = false;
         CHECK(config_board_reserved_pins(fixed_pins).claims(fixed_pins.rx_pin));
@@ -1940,6 +1966,7 @@ static void test_config_model() {
     CHECK(!Config{}.board_user_set && Config{}.board_preset_id == BoardPresetId::Custom);
 
     CHECK(parse_protocol("S") == Protocol::S);
+    CHECK(parse_protocol("s") == Protocol::S);
     CHECK(parse_protocol("I") == Protocol::I);
     CHECK(parse_protocol("") == Protocol::I);
 

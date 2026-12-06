@@ -9,6 +9,7 @@
 #include "logic/config_model.hpp"
 #include "logic/detect.hpp"
 #include "logic/hexdump.hpp"
+#include "esp_task_wdt.h"
 #include "net.hpp"
 #include "sdkconfig.h"
 
@@ -78,6 +79,7 @@ static int read_page_retry(uint8_t reg, Protocol proto, uint8_t* out, int outmax
     final_kind          = HpReplyKind::NoReply;
     had_transport_error = false;
     for (int attempt = 0; attempt < DETECT_PAGE_TRIES; attempt++) {
+        esp_task_wdt_reset();
         HpReplyKind kind = HpReplyKind::NoReply;
         const int   n    = read_page(reg, proto, out, outmax, &kind);
         final_kind       = kind;
@@ -152,12 +154,16 @@ DetectResult hp_detect_run() {
                         cand[i].rx, cand[i].tx);
             continue;
         }
+        esp_task_wdt_reset();
         if (proto_answers(p0, r.local_failure)) {
             r.proto  = p0;
             r.bus_ok = true;
-        } else if (proto_answers(p1, r.local_failure)) {
-            r.proto  = p1;
-            r.bus_ok = true;
+        } else {
+            esp_task_wdt_reset();
+            if (proto_answers(p1, r.local_failure)) {
+                r.proto  = p1;
+                r.bus_ok = true;
+            }
         }
         if (r.bus_ok) {
             r.rx = cand[i].rx;
@@ -257,7 +263,7 @@ DetectResult hp_detect_run() {
             break;
         }
         if (dst) {
-            *len = paylen;
+            *len = (reg == 0x11 && paylen > cap) ? cap : paylen;
             for (int i = 0; i < paylen && i < cap; i++) dst[i] = pay[i];
         }
         if (reg == 0x11) continue; // 0x11 is not a fingerprint page bit
@@ -284,9 +290,13 @@ DetectResult hp_detect_run() {
             uint8_t        reg;
             const uint8_t* buf;
             int            len;
+            int            cap;
         } raw[] = {
-            {0x00, page00, len00}, {0x10, page10, len10}, {0x20, page20, len20},
-            {0xA0, pageA0, lenA0}, {0xA1, pageA1, lenA1},
+            {0x00, page00, len00, static_cast<int>(sizeof(page00))},
+            {0x10, page10, len10, static_cast<int>(sizeof(page10))},
+            {0x20, page20, len20, static_cast<int>(sizeof(page20))},
+            {0xA0, pageA0, lenA0, static_cast<int>(sizeof(pageA0))},
+            {0xA1, pageA1, lenA1, static_cast<int>(sizeof(pageA1))},
         };
         for (const auto& pg : raw) {
             if (pg.len < 0) { // page did not answer — say so, don't stay silent
@@ -294,7 +304,7 @@ DetectResult hp_detect_run() {
                 continue;
             }
             char      hex[104]; // 32 B -> 95 chars + NUL; see logic/hexdump.hpp
-            const int capped = pg.len < 32 ? pg.len : 32;
+            const int capped = pg.len < pg.cap ? pg.len : pg.cap;
             hex_render(pg.buf, capped, hex, static_cast<int>(sizeof(hex)));
             diag_printf("detect: raw 0x%02X len=%d [%s]\n", pg.reg, pg.len, hex);
         }

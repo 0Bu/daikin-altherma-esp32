@@ -199,12 +199,26 @@ void task_config_oom() {
     REQUIRE(env3_status().samples == 1 && env3_status().fresh);
     REQUIRE(sdk::bus.sda == 5 && sdk::bus.scl == 6);
 }
+void probe_busy_when_started() {
+    reset();
+    env3_start();
+    REQUIRE(env3_probe(5, 6) == Env3ProbeResult::BusUnavailable);
+    REQUIRE(sdk::bus_adds == 0);
+    reset();
+    sdk::task_fails = true;
+    env3_start();
+    REQUIRE(env3_probe(5, 6) == Env3ProbeResult::Ok);
+}
 using Case         = std::pair<const char*, void (*)()>;
-const Case cases[] = {
-    {"board_start", board_start},           {"task_start_failure", task_start_failure},
-    {"probe_success", probe_success},       {"probe_chip_crc", probe_chip_crc},
-    {"probe_resources", probe_resources},   {"initialize_retry", initialize_retry},
-    {"sample_lifecycle", sample_lifecycle}, {"task_config_oom", task_config_oom}};
+const Case cases[] = {{"board_start", board_start},
+                      {"task_start_failure", task_start_failure},
+                      {"probe_success", probe_success},
+                      {"probe_chip_crc", probe_chip_crc},
+                      {"probe_resources", probe_resources},
+                      {"initialize_retry", initialize_retry},
+                      {"sample_lifecycle", sample_lifecycle},
+                      {"task_config_oom", task_config_oom},
+                      {"probe_busy_when_started", probe_busy_when_started}};
 } // namespace test
 int main(int argc, char** argv) {
     int count = 0;

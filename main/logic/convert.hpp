@@ -127,6 +127,27 @@ inline const char* on_off_number(const char* text) {
 inline Reading convert(const ValueDef& def, const uint8_t* data, int rtype = 0) {
     Reading   r;
     const int n = def.size;
+    // ── Refrigerant type: encoded by the converter id itself; reads no bytes ──
+    switch (def.conv) {
+    case 801:
+        set_text(r, "R410A");
+        return r;
+    case 802:
+        set_text(r, "R32");
+        return r;
+    case 803:
+        set_text(r, "R22");
+        return r;
+    case 804:
+        set_text(r, "R407C");
+        return r;
+    case 805:
+        set_text(r, "R134a");
+        return r;
+    default:
+        break;
+    }
+    if (!data || n < 1) return r;
     switch (def.conv) {
     // Signed 16-bit; odd id = little-endian, even = big-endian; then a fixed-point scale.
     case 101:
@@ -299,23 +320,6 @@ inline Reading convert(const ValueDef& def, const uint8_t* data, int rtype = 0) 
     case 215:
         r.value = data[0];
         r.ok    = true;
-        break;
-
-    // ── Refrigerant type: encoded by the converter id itself; reads no bytes ──
-    case 801:
-        set_text(r, "R410A");
-        break;
-    case 802:
-        set_text(r, "R32");
-        break;
-    case 803:
-        set_text(r, "R22");
-        break;
-    case 804:
-        set_text(r, "R407C");
-        break;
-    case 805:
-        set_text(r, "R134a");
         break;
 
     // --- Reference Converter IDs documented in REGISTERS.md but not implemented/used by profiles

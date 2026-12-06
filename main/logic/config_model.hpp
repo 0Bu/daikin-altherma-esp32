@@ -705,7 +705,10 @@ inline bool validate(const Config& c, std::string& reason, int max_gpio = 48, bo
     if (!board_pin_offerable(c.rx_pin, octal_spi, reserved)) { reason = "rx_pin is a reserved GPIO"; return false; }
     if (!board_pin_offerable(c.tx_pin, octal_spi, reserved)) { reason = "tx_pin is a reserved GPIO"; return false; }
     if (c.proto != Protocol::I && c.proto != Protocol::S) { reason = "protocol must be I or S"; return false; }
-    if (!c.syslog_host.empty() && (c.syslog_port < 1 || c.syslog_port > 65535)) { reason = "syslog_port out of range"; return false; }
+    if (c.syslog_port < 1 || c.syslog_port > 65535) {
+        reason = "syslog_port out of range";
+        return false;
+    }
     // Modbus TCP link params. Checked UNCONDITIONALLY (not gated on transport): the struct defaults
     // 502/1 pass for every X10A config, so this only bites a bad Modbus setting. mb_host is free text
     // like syslog_host — empty disables the optional HomeHub stack and is valid.

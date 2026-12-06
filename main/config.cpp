@@ -196,7 +196,7 @@ static void log_blob_load_issue(ConfigLoadVerdict verdict, const std::vector<uin
 }
 
 void config_load() {
-    g_mtx = xSemaphoreCreateMutex();
+    if (!g_mtx) g_mtx = xSemaphoreCreateMutex();
     // FAIL STOP if the config mutex can't be created. config() is read + written concurrently by the
     // httpd and poll tasks; without the mutex it hands out TORN std::string snapshots — a real data
     // race, not a cosmetic one. Logging and continuing (the old behaviour) is not fail-safe. A mutex
@@ -662,6 +662,10 @@ void config_reset_detection() {
     Lock lk(g_mtx);
     g_cfg.profile          = "auto";
     g_cfg.fp_valid         = false;
+    g_cfg.fp_pages         = 0;
+    g_cfg.fp_kw_tenths     = -1;
+    g_cfg.fp_iu_kw_tenths  = -1;
+    g_cfg.fp_eeprom.clear();
     g_cfg.runtime_revision = config_next_revision(g_cfg.runtime_revision);
 }
 

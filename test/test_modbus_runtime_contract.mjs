@@ -57,7 +57,7 @@ try {
   const binary = compile(sourcePath, "production");
   const baseline = execute(binary, [], 20000);
   assert.equal(baseline.status, 0, `production runtime cases\n${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=38\b/);
+  assert.match(baseline.stdout, /PASS total=39\b/);
   console.log(baseline.stdout.trim());
 
   const injected = mutateOnce(
@@ -126,8 +126,8 @@ try {
     },
     {
       name: "fallback-watchdog", scenario: "fallback_watchdog",
-      before: "esp_task_wdt_reset();\n    const int sent = send(s_sock, req, n, 0);",
-      after: "const int sent = send(s_sock, req, n, 0);",
+      before: "esp_task_wdt_reset();\n    int err = 0;",
+      after: "int err = 0;",
     },
     ...["s_plant_gate_ms", "s_heating_mode_ms", "s_plant_outdoor_ms"].map(timestamp => ({
       name: `observation-age-${timestamp}`, scenario: "gate_age",
@@ -212,7 +212,7 @@ try {
       `${mutation.name}: only its specific assertion failure counts`);
     console.log(`negative control ${mutation.name}: rejected by ${mutation.scenario}`);
   }
-  console.log(`production Modbus runtime: 38 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
+  console.log(`production Modbus runtime: 39 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

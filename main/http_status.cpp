@@ -1973,8 +1973,8 @@ static esp_err_t h_values(httpd_req_t* req) { return http_send_values_json(req);
 
 static bool models_active_requested(httpd_req_t* req) {
     const size_t n = httpd_req_get_url_query_len(req);
-    if (n == 0 || n >= 32) return false;
-    char query[32];
+    if (n == 0 || n >= 64) return false;
+    char query[64];
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK) return false;
     char active[4];
     return httpd_query_key_value(query, "active", active, sizeof(active)) == ESP_OK &&
@@ -2026,9 +2026,14 @@ static esp_err_t h_active_model_values(httpd_req_t* req) {
     return j.finish() ? ESP_OK : ESP_FAIL;
 }
 
+static esp_err_t send_status_json_err(httpd_req_t* req, const char* status, const char* body);
+
 // Model catalog + pin hint (def/models_catalog.hpp, generated alongside the def/*.hpp profiles).
 // Without ?active=1 this remains the legacy read-only inspection payload for humans/scripts.
 static esp_err_t h_models(httpd_req_t* req) {
+    if (httpd_req_get_url_query_len(req) >= 64)
+        return send_status_json_err(req, "400 Bad Request",
+                                    "{\"ok\":false,\"error\":\"query too long\"}");
     if (models_active_requested(req)) return h_active_model_values(req);
     return http_send_json(req, def::MODELS_JSON);
 }
