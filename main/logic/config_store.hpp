@@ -266,8 +266,9 @@ inline void blob_put_u32(std::vector<uint8_t>& v, uint32_t x) {
     v.push_back(x & 0xFF); v.push_back((x >> 8) & 0xFF); v.push_back((x >> 16) & 0xFF); v.push_back((x >> 24) & 0xFF);
 }
 inline void blob_put_str(std::vector<uint8_t>& v, const std::string& s) {
-    blob_put_u16(v, static_cast<uint16_t>(s.size()));
-    v.insert(v.end(), s.begin(), s.end());
+    const size_t n = s.size() > 0xFFFFu ? static_cast<size_t>(0xFFFFu) : s.size();
+    blob_put_u16(v, static_cast<uint16_t>(n));
+    v.insert(v.end(), s.begin(), s.begin() + static_cast<std::ptrdiff_t>(n));
 }
 }  // namespace detail
 

@@ -445,7 +445,7 @@ BODIES = {'main/checkup.cpp': {'apply_reset_locked': '9f1503ad3ea37f686ffac767d9
  'main/hp_modbus.cpp': {'mb_record_poll_gap': '356ffdcf446942a5a23b830ac19ac946a8db122cb755b1e010225b03ae41fcf2'},
  'main/hp_poll.cpp': {'checkup_record_poll_gap': '593589633dc62701eedfa43cdd3451f59d7746f58ace155463247212333e041d',
                       'poll_detect': '7167ad1f968955eb0e146e0c98b653e19bd4474500f1ab42ebb7a703e90fa268',
-                      'poll_once': '7c00c294d51f0518f04046355b2a70292123a157209db7b32724510b95d0d45b',
+                      'poll_once': '13865fffb97d643f1da395d91cf3a0d57f990c8afe7d5c3b479270a4ef11fbad',
                       'poll_task': 'e4b394c895743b42e63d911cbad3fc3275ba5d4d4561c177cd412e22d0b503e6'},
  'main/http_config.cpp': {'do_detect': '22fd9b4a0da0665105a0dad61692cd77c29d2de6e42df36869d0c4e20ebe6b9c',
                           'read_config_document': '9b8505b7d63f7b8fc63f184a6f5311c77c0e7f56616c4669cc0008069c05a9ca',

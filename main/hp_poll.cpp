@@ -51,7 +51,8 @@
 
 namespace daik {
 
-static SemaphoreHandle_t      s_mtx = nullptr;
+static SemaphoreHandle_t        s_mtx = nullptr;
+static StaticSemaphore_t        s_mtx_storage;
 static std::vector<CachedValue> s_cache;
 static const char*              s_cache_profile = "";  // static def::Profile::id, guarded by s_mtx
 static uint64_t                 s_cache_identity_fp = 0; // same committed source, guarded by s_mtx
@@ -131,6 +132,7 @@ static std::string           s_incomplete_profile;
 // at REST; this one supplied legacy-194's decisive running-state evidence and remains available for
 // the next converter/layout mismatch.
 static logic::RawCaptureState s_raw_capture;
+static uint32_t               s_raw_capture_generation = 0;
 
 // The CROSS-PAGE saturation witness, carried from the PREVIOUS cycle (logic/availability.hpp).
 // Poll-task-owned, RAM only, no mutex: poll_once() runs on poll_task alone and nothing else reads
@@ -570,6 +572,11 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
     // converter scale from a wrong offset; hp_detect.cpp alone had covered only rest-state frames.
     // Keep the bounded running-state sampler for future converter/layout mismatches without
     // flooding the 6 KB diag ring.
+    if (hp_poll_generation_matches(cycle_generation) &&
+        s_raw_capture_generation != cycle_generation) {
+        s_raw_capture            = logic::RawCaptureState{};
+        s_raw_capture_generation = cycle_generation;
+    }
     if (hp_poll_generation_matches(cycle_generation) &&
         logic::raw_capture_due(s_raw_capture, rps_running, esp_timer_get_time(),
                                raw10_len > 0 || raw20_len > 0)) {
@@ -1054,7 +1061,7 @@ static void poll_task(void*) {
 }
 
 void hp_poll_start() {
-    s_mtx = xSemaphoreCreateMutex();
+    s_mtx = xSemaphoreCreateMutexStatic(&s_mtx_storage);
     if (!s_mtx) diag_printf("hp_poll: cache mutex alloc failed — value snapshots return empty\n");
     // Probe hand-off primitives live in .bss rather than consuming/fragmenting internal heap before
     // the core poll task's 8 KiB stack is allocated. The null check remains defensive against a

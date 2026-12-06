@@ -41,8 +41,11 @@ std::string nvs_get_str(const char* key, const std::string& def) {
     std::string out = def;
     if (::nvs_get_str(h, key, nullptr, &len) == ESP_OK && len > 0) {
         out.resize(len);
-        ::nvs_get_str(h, key, out.data(), &len);
-        if (!out.empty() && out.back() == '\0') out.pop_back();   // drop NUL terminator
+        if (::nvs_get_str(h, key, out.data(), &len) == ESP_OK) {
+            if (!out.empty() && out.back() == '\0') out.pop_back(); // drop NUL terminator
+        } else {
+            out = def;
+        }
     }
     ::nvs_close(h);
     return out;

@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -721,6 +721,7 @@ I18N.uk = localeValues([
   /* hh.saved */ "Налаштування Modbus збережено",
   /* hh.err_port */ "Порт має бути від 1 до 65535",
   /* hh.err_unit */ "Ідентифікатор блока має бути від 1 до 247",
+  /* hh.err_host */ "Адреса має містити щонайбільше 512 байтів UTF-8",
   /* board.title */ "Обладнання плати",
   /* board.ledtype */ "Індикатор стану",
   /* board.none */ "Немає",

@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -717,6 +717,7 @@ I18N.es = localeValues([
   /* hh.saved */ "Ajustes de Modbus guardados",
   /* hh.err_port */ "El puerto debe estar entre 1 y 65535",
   /* hh.err_unit */ "El ID de unidad debe estar entre 1 y 247",
+  /* hh.err_host */ "La dirección puede tener como máximo 512 bytes UTF-8",
   /* board.title */ "Hardware de la placa",
   /* board.ledtype */ "LED de estado",
   /* board.none */ "Ninguno",

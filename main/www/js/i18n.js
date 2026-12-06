@@ -792,6 +792,7 @@ const I18N = {
     "hh.saved": "Modbus settings saved",
     "hh.err_port": "Port must be between 1 and 65535",
     "hh.err_unit": "Unit id must be between 1 and 247",
+    "hh.err_host": "Address must be at most 512 UTF-8 bytes",
     "board.title": "Board hardware", "board.ledtype": "Status LED", "board.none": "None",
     "board.reset_section": "Reset button", "board.env3_section": "ENV III · Outdoor sensor",
     "board.preset": "Board", "board.preset_custom": "Custom", "board.not_selected": "Not selected",

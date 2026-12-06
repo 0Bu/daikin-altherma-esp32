@@ -548,6 +548,9 @@ struct MqttStartupActivity {
             s_publish_network_quiesced.store(true, std::memory_order_release);
             if (xTaskGetTickCount() - started >= max_wait) {
                 s_publish_network_quiesced.store(false, std::memory_order_release);
+                diag_printf(
+                    "mqtt: startup TLS hold-off budget spent after %u s, continuing startup\n",
+                    static_cast<unsigned>(OTA_QUIESCE_MAX_CYCLES));
                 return;
             }
             vTaskDelay(pdMS_TO_TICKS(250));
@@ -1679,7 +1682,8 @@ static void publish_crash(bool discovery = true) {
         // cancelled before retaining a new notable crash that the old probe would otherwise delete.
         s_retained_probe_progress[3].subscribe_retry = false;
         mqtt_publish(s_crash, js.c_str(), static_cast<int>(js.size()), 0, 1);   // retained
-    } else {
+    } else if (!discovery ||
+               (!s_crash_probe_active && !s_retained_probe_progress[3].subscribe_retry)) {
         start_retained_cleanup_probe(s_crash, s_crash_seen, s_crash_probe_active,
                                      s_crash_probe_deadline_us, "crash topic");
     }

@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -717,6 +717,7 @@ I18N.fi = localeValues([
   /* hh.saved */ "Modbus-asetukset tallennettu",
   /* hh.err_port */ "Portin on oltava 1–65535",
   /* hh.err_unit */ "Yksikkötunnuksen on oltava 1–247",
+  /* hh.err_host */ "Osoite saa olla enintään 512 UTF-8-tavua",
   /* board.title */ "Korttilaitteisto",
   /* board.ledtype */ "Tila-LED",
   /* board.none */ "Ei mitään",

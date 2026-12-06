@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -717,6 +717,7 @@ I18N.zh = localeValues([
   /* hh.saved */ "Modbus 设置已保存",
   /* hh.err_port */ "端口必须为 1 到 65535",
   /* hh.err_unit */ "单元 ID 必须为 1 到 247",
+  /* hh.err_host */ "地址最多只能包含 512 个 UTF-8 字节",
   /* board.title */ "开发板硬件",
   /* board.ledtype */ "状态 LED",
   /* board.none */ "无",

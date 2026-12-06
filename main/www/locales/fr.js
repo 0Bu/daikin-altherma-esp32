@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -717,6 +717,7 @@ I18N.fr = localeValues([
   /* hh.saved */ "Paramètres Modbus enregistrés",
   /* hh.err_port */ "Le port doit être compris entre 1 et 65535",
   /* hh.err_unit */ "L’ID d’unité doit être compris entre 1 et 247",
+  /* hh.err_host */ "L'adresse ne doit pas dépasser 512 octets UTF-8",
   /* board.title */ "Matériel de la carte",
   /* board.ledtype */ "LED d’état",
   /* board.none */ "Aucun",

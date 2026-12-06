@@ -415,7 +415,8 @@ template <typename JsonOut>
 template <typename JsonOut>
 [[gnu::noinline]] static void append_status_tenths_value(JsonOut& j, int value) {
     if (value < 0) j += "-";
-    const unsigned magnitude = static_cast<unsigned>(value < 0 ? -value : value);
+    const unsigned magnitude =
+        value < 0 ? 0u - static_cast<unsigned>(value) : static_cast<unsigned>(value);
     append_json_uint(j, magnitude / 10);
     j += ".";
     append_json_uint(j, magnitude % 10);

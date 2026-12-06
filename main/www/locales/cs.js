@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -717,6 +717,7 @@ I18N.cs = localeValues([
   /* hh.saved */ "Nastavení Modbus uloženo",
   /* hh.err_port */ "Port musí být mezi 1 a 65535",
   /* hh.err_unit */ "ID jednotky musí být mezi 1 a 247",
+  /* hh.err_host */ "Adresa smí mít nejvýše 512 bajtů UTF-8",
   /* board.title */ "Hardware desky",
   /* board.ledtype */ "Stavová LED",
   /* board.none */ "Žádná",
