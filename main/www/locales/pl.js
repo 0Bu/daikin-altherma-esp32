@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -257,7 +257,7 @@ I18N.pl = localeValues([
   /* check.cycling.cause_unavailable */ "Powód nieznany",
   /* check.cycling.cause_older_unavailable */ "Brak zapisanych szczegółów uruchomienia i zatrzymania dla tych wcześniejszych cykli.",
   /* check.heater_context.categories */ "flaga pracy awaryjnej|stan błędu|odszranianie/powrót|obieg ciepłej wody|flaga Silent Mode|na zewnątrz ≤+2°C|na zewnątrz >+2°C|sprężarka zgłoszona jako zatrzymana|Silent Mode + grzanie przy łagodnej pogodzie",
-  /* check.heater_context.notice */ "Co najmniej 15 minut zgłoszonej pracy grzałki z Silent Mode, grzaniem i łagodną temperaturą zewnętrzną: wstępna wskazówka projektu.",
+  /* check.heater_context.notice */ "Co najmniej 15 minut zgłoszonej pracy grzałki z Silent Mode, grzaniem i temperaturą na zewnątrz >+2°C: wstępna wskazówka projektu.",
   /* check.heater_insp.runtime */ "Zgłoszony czas ON (24 h)",
   /* check.heater_insp.zero */ "Brak zgłoszonego czasu ON w ciągu ostatnich 24 h.",
   /* check.heater_insp.zero_cov */ (d) => `Brak zgłoszonego czasu ON w ciągu ${d} obserwacji z ostatnich 24 h.`,
@@ -458,6 +458,13 @@ I18N.pl = localeValues([
   /* a4.buh_relay_help */ "Stan przekaźnika grzałki rezerwowej (bit FC02).",
   /* a4.limit_accept_help */ "Limit mocy zaakceptowany (wył. w trybie serwisowym).",
   /* a4.fc03_setting_help */ "Nastawa tylko do odczytu z rejestru holding FC03 Altherma 4.",
+  /* a4.bypass_valve */ "Położenie zaworu obejściowego",
+  /* a4.tank_valve */ "Położenie zaworu zasobnika",
+  /* a4.circ_pump_speed */ "Prędkość pompy obiegowej",
+  /* a4.lwt_tank_valve */ "Temperatura wody na zasilaniu zaworu zasobnika",
+  /* a4.dhw_upper */ "Górna temperatura ciepłej wody użytkowej",
+  /* a4.dhw_lower */ "Dolna temperatura ciepłej wody użytkowej",
+  /* a4.water_pressure */ "Ciśnienie wody",
   /* enum.unknown */ (n) => `Nieznane (${n})`,
   /* chip.space_on */ "Obieg WŁ.",
   /* chip.space_off */ "Obieg WYŁ.",

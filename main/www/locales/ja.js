@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -252,7 +252,7 @@ I18N.ja = localeValues([
   /* check.cycling.cause_unavailable */ "理由未記録",
   /* check.cycling.cause_older_unavailable */ "これらの過去の運転については、保存された起動・停止の詳細がありません。",
   /* check.heater_context.categories */ "緊急運転フラグ|エラー状態|除霜/回復|給湯経路|Silent Mode フラグ|外気 ≤+2°C|外気 >+2°C|圧縮機が停止と報告|Silent Mode + 温暖時の暖房",
-  /* check.heater_context.notice */ "Silent Mode、暖房、温暖な外気条件で報告されたヒーター時間が 15 分以上：プロジェクトの暫定的な注記です。",
+  /* check.heater_context.notice */ "Silent Mode、暖房、外気 >+2°C の条件で報告されたヒーター時間が 15 分以上：プロジェクトの暫定的な注記です。",
   /* check.heater_insp.runtime */ "報告された ON 時間 (24 時間)",
   /* check.heater_insp.zero */ "過去 24 時間に ON 時間は報告されていません。",
   /* check.heater_insp.zero_cov */ (d) => `過去 24 時間の ${d} の観測期間で ON 時間は報告されていません。`,
@@ -453,6 +453,13 @@ I18N.ja = localeValues([
   /* a4.buh_relay_help */ "補助ヒーターリレーの状態（FC02 離散ビット）。",
   /* a4.limit_accept_help */ "出力制限を受入済（メンテナンス時は無効）。",
   /* a4.fc03_setting_help */ "Altherma 4 の FC03 ホールディングレジスタから読む設定値。",
+  /* a4.bypass_valve */ "バイパス弁位置",
+  /* a4.tank_valve */ "タンク弁位置",
+  /* a4.circ_pump_speed */ "循環ポンプ速度",
+  /* a4.lwt_tank_valve */ "タンク弁往き水温",
+  /* a4.dhw_upper */ "給湯上部温度",
+  /* a4.dhw_lower */ "給湯下部温度",
+  /* a4.water_pressure */ "水圧",
   /* enum.unknown */ (n) => `不明 (${n})`,
   /* chip.space_on */ "室内空調 入",
   /* chip.space_off */ "室内空調 切",

@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -252,7 +252,7 @@ I18N.nb = localeValues([
   /* check.cycling.cause_unavailable */ "Årsak ikke registrert",
   /* check.cycling.cause_older_unavailable */ "Lagrede start- og stoppdetaljer er ikke tilgjengelige for disse eldre syklusene.",
   /* check.heater_context.categories */ "nøddriftsflagg|feilstatus|avriming/gjenoppretting|varmtvannsvei|Silent Mode-flagg|uteluft ≤+2°C|uteluft >+2°C|kompressor rapportert stoppet|Silent Mode + oppvarming ved mildvær",
-  /* check.heater_context.notice */ "Minst 15 minutter rapportert varmetid med Silent Mode, oppvarming og mild uteluft: foreløpig prosjektmerknad.",
+  /* check.heater_context.notice */ "Minst 15 minutter rapportert varmetid med Silent Mode, oppvarming og uteluft >+2°C: foreløpig prosjektmerknad.",
   /* check.heater_insp.runtime */ "Rapportert ON-tid (24 t)",
   /* check.heater_insp.zero */ "Ingen ON-tid rapportert de siste 24 t.",
   /* check.heater_insp.zero_cov */ (d) => `Ingen ON-tid rapportert i ${d} observasjonstid de siste 24 t.`,
@@ -453,6 +453,13 @@ I18N.nb = localeValues([
   /* a4.buh_relay_help */ "Tilstand for relé til reservevarmer (FC02-bit).",
   /* a4.limit_accept_help */ "Effektgrense godtatt (usann i vedlikeholdsmodus).",
   /* a4.fc03_setting_help */ "Skrivebeskyttet regulatorinnstilling fra et Altherma 4 FC03-holdingregister.",
+  /* a4.bypass_valve */ "Bypassventilposisjon",
+  /* a4.tank_valve */ "Tankventilposisjon",
+  /* a4.circ_pump_speed */ "Sirkulasjonspumpehastighet",
+  /* a4.lwt_tank_valve */ "Turvannstemperatur tankventil",
+  /* a4.dhw_upper */ "Varmtvannstemperatur øvre",
+  /* a4.dhw_lower */ "Varmtvannstemperatur nedre",
+  /* a4.water_pressure */ "Vanntrykk",
   /* enum.unknown */ (n) => `Ukjent (${n})`,
   /* chip.space_on */ "Romdrift PÅ",
   /* chip.space_off */ "Romdrift AV",

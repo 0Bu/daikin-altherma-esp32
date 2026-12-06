@@ -2883,14 +2883,24 @@ function displayHomeHubLabel(row) {
         78: "a4.room_heat_add", 79: "a4.room_cool_add", 80: "a4.dhw_mode",
       })[row.off];
       if (hk) return t(hk);
-    } else {
+    } else if (row.space === "input") {
       const ik = ({
-        9: "a4.quiet_selection", 54: "a4.heating_offset", 55: "a4.cooling_offset",
-        58: "a4.imposed_power_limit", 65: "a4.demand_response", 74: "a4.pre_phe_outdoor",
+        65: "a4.demand_response", 66: "a4.bypass_valve", 67: "a4.tank_valve",
+        68: "a4.circ_pump_speed", 74: "a4.pre_phe_outdoor", 75: "a4.lwt_tank_valve",
+        76: "a4.dhw_upper", 77: "a4.dhw_lower", 79: "a4.water_pressure",
         80: "a4.main_target", 81: "a4.add_target", 82: "a4.abnormality_counter",
         83: "a4.unit_operation",
       })[row.off];
       if (ik) return t(ik);
+    } else {
+      // Fallback for legacy rows omitting `space`: only unambiguous Altherma 4 offsets.
+      const uk = ({
+        9: "a4.quiet_selection", 54: "a4.heating_offset", 55: "a4.cooling_offset",
+        58: "a4.imposed_power_limit", 65: "a4.demand_response", 76: "a4.dhw_upper",
+        77: "a4.dhw_lower", 81: "a4.add_target", 82: "a4.abnormality_counter",
+        83: "a4.unit_operation",
+      })[row.off];
+      if (uk) return t(uk);
     }
   }
   const mbKey = mbLocaleKey(row);

@@ -1111,8 +1111,14 @@ async function collectBugReport() {
       body = before + lines[0] + "\n\n```text\n" + `[truncated: the oldest ${cut} lines were dropped to fit]\n` +
              lines.slice(cut).join("\n").replace(/^```text\n/, "");
     }
+    if (head.length + body.length > LIMIT) {
+      const notice = `\n...\n[truncated to fit ${LIMIT} chars]\n`;
+      const budget = Math.max(0, LIMIT - head.length - notice.length);
+      body = body.slice(0, budget) + notice;
+    }
   }
-  return { text: head + body, failed };
+  const full = head + body;
+  return { text: full.length > LIMIT ? full.slice(0, LIMIT) : full, failed };
 }
 
 function bugFilename(s) { return `daikin-report-${(s && s.version) || "unknown"}.md`; }
@@ -1128,14 +1134,20 @@ function downloadText(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+let bugPrepareGen = 0;
+
 function openBug() {
+  bugPrepareGen++;
   $("bugWhat").value = "";
   $("bugError").hidden = true;
   $("bugStep1").hidden = false;
   $("bugStep2").hidden = true;
   openPopup("bugModal");
 }
-function closeBug() { closePopup("bugModal"); }
+function closeBug() {
+  bugPrepareGen++;
+  closePopup("bugModal");
+}
 
 // Step 2: build the report and show it. GitHub is NOT opened here — the tab opens on the copy
 // button below, so that the moment the user arrives at the form the clipboard already holds what
@@ -1166,12 +1178,14 @@ async function bugPrepare() {
   });
   const issueUrl = `https://github.com/${REPO}/issues/new?${q}`;
 
+  const gen = ++bugPrepareGen;
   $("bugStep1").hidden = true;
   $("bugStep2").hidden = false;
   $("bugStep2Text").textContent = t("bug.step2");
   $("bugText").value = t("bug.collecting");
   $("bugCopy").disabled = true;
   const { text, failed } = await collectBugReport();
+  if (gen !== bugPrepareGen) return;
   $("bugText").value = text;
   $("bugCopy").disabled = false;
   // Copy AND open, in that order in the user's head but this order in code: window.open runs first

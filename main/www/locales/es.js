@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -252,7 +252,7 @@ I18N.es = localeValues([
   /* check.cycling.cause_unavailable */ "Motivo no registrado",
   /* check.cycling.cause_older_unavailable */ "No hay detalles guardados sobre el arranque y la parada de estos ciclos anteriores.",
   /* check.heater_context.categories */ "señal de emergencia|estado de error|desescarche/recuperación|circuito de agua caliente|señal Silent Mode|exterior ≤+2°C|exterior >+2°C|compresor notificado parado|Silent Mode + calefacción con exterior suave",
-  /* check.heater_context.notice */ "Al menos 15 minutos de señal de calentador con Silent Mode, calefacción y exterior suave: aviso provisional del proyecto.",
+  /* check.heater_context.notice */ "Al menos 15 minutos de señal de calentador con Silent Mode, calefacción y exterior >+2°C: aviso provisional del proyecto.",
   /* check.heater_insp.runtime */ "Tiempo ON notificado (24 h)",
   /* check.heater_insp.zero */ "No se notificó tiempo ON en las últimas 24 h.",
   /* check.heater_insp.zero_cov */ (d) => `No se notificó tiempo ON durante ${d} de observación en las últimas 24 h.`,
@@ -453,6 +453,13 @@ I18N.es = localeValues([
   /* a4.buh_relay_help */ "Estado de un relé del calentador de respaldo (bit FC02).",
   /* a4.limit_accept_help */ "Límite de potencia aceptado (falso en mantenimiento).",
   /* a4.fc03_setting_help */ "Ajuste de solo lectura de un registro holding FC03 de Altherma 4.",
+  /* a4.bypass_valve */ "Posición de la válvula de bypass",
+  /* a4.tank_valve */ "Posición de la válvula del depósito",
+  /* a4.circ_pump_speed */ "Velocidad de la bomba de circulación",
+  /* a4.lwt_tank_valve */ "Temperatura de impulsión de la válvula del depósito",
+  /* a4.dhw_upper */ "Temperatura superior del ACS",
+  /* a4.dhw_lower */ "Temperatura inferior del ACS",
+  /* a4.water_pressure */ "Presión del agua",
   /* enum.unknown */ (n) => `Desconocido (${n})`,
   /* chip.space_on */ "Clima activo",
   /* chip.space_off */ "Clima parado",

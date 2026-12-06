@@ -1,4 +1,4 @@
-// translation-source: 815b569b25556c858e2ef5926ae0c42a9db365c2cf489f8cfd926dcc01aa3c15
+// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -252,7 +252,7 @@ I18N.sv = localeValues([
   /* check.cycling.cause_unavailable */ "Orsak ej registrerad",
   /* check.cycling.cause_older_unavailable */ "Sparade start- och stoppuppgifter saknas för de här äldre körningarna.",
   /* check.heater_context.categories */ "nöddriftsflagga|felstatus|avfrostning/återhämtning|varmvattenväg|Silent Mode-flagga|uteluft ≤+2°C|uteluft >+2°C|kompressorn rapporterad stoppad|Silent Mode + uppvärmning vid milt väder",
-  /* check.heater_context.notice */ "Minst 15 minuter rapporterad värmartid med Silent Mode, uppvärmning och mild uteluft: preliminär projektanmärkning.",
+  /* check.heater_context.notice */ "Minst 15 minuter rapporterad värmartid med Silent Mode, uppvärmning och uteluft >+2°C: preliminär projektanmärkning.",
   /* check.heater_insp.runtime */ "Rapporterad ON-tid (24 h)",
   /* check.heater_insp.zero */ "Ingen ON-tid rapporterad under de senaste 24 h.",
   /* check.heater_insp.zero_cov */ (d) => `Ingen ON-tid rapporterad under ${d} observationstid de senaste 24 h.`,
@@ -453,6 +453,13 @@ I18N.sv = localeValues([
   /* a4.buh_relay_help */ "Status för relä till reservvärmare (FC02-bit).",
   /* a4.limit_accept_help */ "Effektgräns godkänd (falskt i serviceläge).",
   /* a4.fc03_setting_help */ "Skrivskyddad regulatorinställning från ett FC03-holdingregister på Altherma 4.",
+  /* a4.bypass_valve */ "Bypassventilläge",
+  /* a4.tank_valve */ "Tankventilläge",
+  /* a4.circ_pump_speed */ "Cirkulationspumphastighet",
+  /* a4.lwt_tank_valve */ "Framledningstemperatur tankventil",
+  /* a4.dhw_upper */ "Tappvarmvattentemperatur övre",
+  /* a4.dhw_lower */ "Tappvarmvattentemperatur nedre",
+  /* a4.water_pressure */ "Vattentryck",
   /* enum.unknown */ (n) => `Okänd (${n})`,
   /* chip.space_on */ "Rumsdrift PÅ",
   /* chip.space_off */ "Rumsdrift AV",

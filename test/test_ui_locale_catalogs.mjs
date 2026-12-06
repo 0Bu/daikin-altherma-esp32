@@ -63,7 +63,7 @@ const faultCodePackCodes = ["de", ...lazyDomainCodes];
 const annotatedDomainCodes = ["zh", "ja", "nb", "sv", "fi"];
 const englishKeys = Object.keys(catalog.en).sort();
 const englishKeyOrder = Object.keys(catalog.en);
-assert.equal(englishKeys.length, 970, "the test must track the complete current UI catalog");
+assert.equal(englishKeys.length, 977, "the test must track the complete current UI catalog");
 for (const [code, source] of localeSources) {
   const sections = [`INSPECT_I18N.${code}`, `MODEL_DESCRIPTION_I18N.${code}`]
     .map(marker => source.indexOf(marker)).filter(index => index >= 0);
@@ -97,6 +97,8 @@ for (const code of codes) {
   assert.ok(dict["check.defrost.normal"].toLocaleLowerCase(code)
     .includes(dict["check.defrost.share"].toLocaleLowerCase(code)),
     `${code} Normal wording must explain the defrost share`);
+  assert.ok(dict["check.heater_context.notice"].includes(">+2°C"),
+    `${code} check.heater_context.notice must state the >+2°C threshold`);
   if (code !== "en") {
     assert.ok(translatedStrings > stringCount * 0.65,
       `${code} translates too little of the catalog (${translatedStrings}/${stringCount})`);

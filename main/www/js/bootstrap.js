@@ -712,7 +712,7 @@ function wireRestOfApp() {
     let port = 514;
     if (raw) {
       const idx = raw.lastIndexOf(":");
-      if (idx !== -1) {
+      if (idx !== -1 && raw.indexOf("]", idx) === -1) {
         host = raw.substring(0, idx);
         // Validate the FULL port string. `parseInt(...) || 514` silently turned "0", "abc" and
         // "514abc" into 514 — masking a typo as a valid save. Require all-digits in 1–65535 instead.
