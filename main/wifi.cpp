@@ -431,8 +431,8 @@ static __attribute__((noinline)) bool wifi_wait_sta_connected(bool rollback_pend
 
 static __attribute__((noinline)) void wifi_finish_sta_rollback() {
     Config rollback_cfg = config();
-    ESP_LOGW(TAG, "new credentials failed (reason %d); restoring %s", s_last_disco_reason.load(),
-             rollback_cfg.wifi_ssid_backup.c_str());
+    ESP_LOGW(TAG, "new credentials failed (reason %d); restoring previous WiFi credentials",
+             s_last_disco_reason.load());
     rollback_cfg.wifi_ssid            = rollback_cfg.wifi_ssid_backup;
     rollback_cfg.wifi_pass            = rollback_cfg.wifi_pass_backup;
     rollback_cfg.wifi_rollback_active = false;

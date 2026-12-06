@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -717,6 +717,7 @@ I18N.sv = localeValues([
   /* hh.saved */ "Modbus-inställningar sparade",
   /* hh.err_port */ "Porten måste vara från 1 till 65535",
   /* hh.err_unit */ "Enhetens-ID måste vara från 1 till 247",
+  /* hh.err_host */ "Adressen får vara högst 512 UTF-8-byte",
   /* board.title */ "Kortmaskinvara",
   /* board.ledtype */ "Status-LED",
   /* board.none */ "Ingen",

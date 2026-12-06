@@ -2864,6 +2864,24 @@
       },
       "test_source_sha256": "c8b0c73baceedf363eff82976f5d46a94fd8364f96de1cfdc312e4b3e8758e03",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0 (clang-1700.6.4.2), arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Clamp blob_put_str length to 0xFFFF in main/logic/config_store.hpp before u16 framing and cover 65536-byte saturation in test/test_logic.cpp; update config_store.hpp branch counts (370/528 -> 372/530 Clang 17, 387/510 -> 389/512 GCC 13/15) with strictly higher branch ratios across all profiles.",
+      "sources": {
+        "main/logic/config_store.hpp": "1fa8f181b8650b3db236e66a5a0c1c25831582823b9293bb8152e6f82e5d3410"
+      },
+      "test_source_sha256": "bb6df809c48748ad22096c2f9a0bfdad18bf984a05e40582c1b26b180475886c",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2918,8 +2936,8 @@
         "taken": 268
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 528,
-        "taken": 370
+        "outcomes": 530,
+        "taken": 372
       },
       "main/logic/config_transaction.hpp": {
         "outcomes": 98,
@@ -3420,8 +3438,8 @@
         "taken": 307
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 510,
-        "taken": 387
+        "outcomes": 512,
+        "taken": 389
       },
       "main/logic/config_transaction.hpp": {
         "outcomes": 96,
@@ -3922,8 +3940,8 @@
         "taken": 307
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 510,
-        "taken": 387
+        "outcomes": 512,
+        "taken": 389
       },
       "main/logic/config_transaction.hpp": {
         "outcomes": 96,
@@ -4424,8 +4442,8 @@
         "taken": 307
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 510,
-        "taken": 387
+        "outcomes": 512,
+        "taken": 389
       },
       "main/logic/config_transaction.hpp": {
         "outcomes": 96,

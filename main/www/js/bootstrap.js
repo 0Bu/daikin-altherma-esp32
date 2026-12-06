@@ -775,6 +775,7 @@ function wireRestOfApp() {
     const host = $("hhHost").value.trim();
     const port = +($("hhPort").value.trim() || 502);
     const unit = +($("hhUnit").value.trim() || 1);
+    if (new TextEncoder().encode(host).length > 512) return bad("hhHost", t("hh.err_host"));
     if (!Number.isInteger(port) || port < 1 || port > 65535) return bad("hhPort", t("hh.err_port"));
     if (!Number.isInteger(unit) || unit < 1 || unit > 247)   return bad("hhUnit", t("hh.err_unit"));
     if (S.busy) { toast(t("toast.applying"), "info"); return; }

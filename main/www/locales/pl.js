@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -722,6 +722,7 @@ I18N.pl = localeValues([
   /* hh.saved */ "Zapisano ustawienia Modbus",
   /* hh.err_port */ "Port musi mieścić się w zakresie od 1 do 65535",
   /* hh.err_unit */ "ID jednostki musi mieścić się w zakresie od 1 do 247",
+  /* hh.err_host */ "Adres może mieć maksymalnie 512 bajtów UTF-8",
   /* board.title */ "Sprzęt płytki",
   /* board.ledtype */ "Dioda stanu",
   /* board.none */ "Brak",

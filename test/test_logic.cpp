@@ -12858,6 +12858,11 @@ static void test_config_blob_strings_fit() {
     CHECK(gas_max_rt.tariff_currency == at_max);
     GasComparisonBlob gas_over{3000, 1000, over};
     CHECK(!gas_comparison_blob_strings_fit(gas_over));
+
+    std::vector<uint8_t> framed_over;
+    const std::string    huge(65536, 'z');
+    detail::blob_put_str(framed_over, huge);
+    CHECK(framed_over.size() == 2u + 65535u && framed_over[0] == 0xFFu && framed_over[1] == 0xFFu);
     const std::vector<uint8_t> gas_over_buf = gas_comparison_blob_serialize(gas_over);
     CHECK(!gas_comparison_blob_deserialize(gas_over_buf.data(), gas_over_buf.size(), gas_max_rt));
 

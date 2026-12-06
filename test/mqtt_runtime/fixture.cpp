@@ -2298,6 +2298,21 @@ void retained_probe_delivery() {
                                          daik::s_legacy_probe_deadline_us);
     require(sdk::publish_calls == 2 && !daik::s_legacy_probe_active,
             "PROBE_CLEAN_BROKER_IS_READ_ONLY_AND_SILENT");
+
+    // Discovery-time publish_crash(true) must not emit a duplicate SUBSCRIBE while an active
+    // clean-broker crash probe is already running, whereas reconnect (discovery=false) still may.
+    cleanup_fixture();
+    const int crash_sub_before = sdk::subscribe_calls;
+    daik::publish_crash(false);
+    const int crash_sub_after_connect = sdk::subscribe_calls;
+    require(crash_sub_after_connect == crash_sub_before + 1 && daik::s_crash_probe_active,
+            "CRASH_CONNECT_STARTS_CLEANUP_PROBE");
+    daik::publish_crash(true);
+    require(sdk::subscribe_calls == crash_sub_after_connect,
+            "CRASH_DISCOVERY_SKIPS_DUPLICATE_ACTIVE_PROBE");
+    daik::publish_crash(false);
+    require(sdk::subscribe_calls == crash_sub_after_connect + 1,
+            "CRASH_RECONNECT_REISSUES_CLEANUP_PROBE");
 }
 
 void stale_value_retirement() {

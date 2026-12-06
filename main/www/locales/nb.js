@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -717,6 +717,7 @@ I18N.nb = localeValues([
   /* hh.saved */ "Modbus-innstillinger lagret",
   /* hh.err_port */ "Porten må være fra 1 til 65535",
   /* hh.err_unit */ "Enhets-ID må være fra 1 til 247",
+  /* hh.err_host */ "Adressen kan være på maks 512 UTF-8-byte",
   /* board.title */ "Kortmaskinvare",
   /* board.ledtype */ "Status-LED",
   /* board.none */ "Ingen",

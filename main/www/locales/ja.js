@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -717,6 +717,7 @@ I18N.ja = localeValues([
   /* hh.saved */ "Modbus設定を保存しました",
   /* hh.err_port */ "ポートは1～65535にしてください",
   /* hh.err_unit */ "ユニットIDは1～247にしてください",
+  /* hh.err_host */ "アドレスは最大 512 UTF-8 バイトまでです",
   /* board.title */ "基板ハードウェア",
   /* board.ledtype */ "状態LED",
   /* board.none */ "なし",

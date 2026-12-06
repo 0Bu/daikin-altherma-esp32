@@ -1,4 +1,4 @@
-// translation-source: 9fa4211896164f4b5c3f9bd4c5c59a6954f4df80bc352cb7ceaef4f3d0634310
+// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -717,6 +717,7 @@ I18N.de = localeValues([
   /* hh.saved */ "Modbus-Einstellungen gespeichert",
   /* hh.err_port */ "Port muss zwischen 1 und 65535 liegen",
   /* hh.err_unit */ "Unit-ID muss zwischen 1 und 247 liegen",
+  /* hh.err_host */ "Die Adresse darf höchstens 512 UTF-8-Bytes lang sein",
   /* board.title */ "Board-Hardware",
   /* board.ledtype */ "Status-LED",
   /* board.none */ "Keine",

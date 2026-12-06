@@ -930,6 +930,21 @@ for (const order of ["discovery-first", "rejection-first"]) {
   assert.equal(searchButton.disabled, false);
   assert.equal(searchButton.textContent, idleLabel);
 }
+{
+  const item = cases.find((entry) => entry.modal === "homehubModal");
+  fetchState.mode = "ok"; fetchState.calls = [];
+  ui.S.busy = false; open(item);
+  const hostInput = document.getElementById("hhHost");
+  hostInput.value = "ä".repeat(257); // 257 UTF-16 code units <= 512, but 514 UTF-8 bytes > 512
+  await document.getElementById("homehubForm").fire("submit");
+  assert.equal(hostInput.classList.contains("invalid"), true,
+    "homehub host exceeding 512 UTF-8 bytes must fail client-side validation");
+  assert.equal(document.getElementById("hhError").textContent,
+    "Die Adresse darf höchstens 512 UTF-8-Bytes lang sein");
+  assert.equal(fetchState.calls.some((call) => call.url === "/set_hp"), false,
+    "over-byte HomeHub address must not be sent to /set_hp");
+  document.getElementById("hhCancel").onclick();
+}
 for (const [broker, expectOk] of [
   ["broker.local:7", true],
   ["[::1]:1883", true],

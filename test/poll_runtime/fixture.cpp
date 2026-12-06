@@ -911,6 +911,12 @@ static void run_raw(const char* name) {
                "raw_at_most_eight_successful_rounds");
         for (const auto& line : adapter::raw_lines)
             oracle(raw_bytes(line) == 32, "raw_every_line_caps_32_bytes");
+        daik::hp_poll_reconfigure();
+        adapter::raw_lines.clear();
+        sdk::now_us += 301000000;
+        daik::poll_once();
+        oracle(daik::s_raw_capture.emitted == 1 && adapter::raw_lines.size() == 2,
+               "raw_reconfigure_resets_budget_for_new_generation");
     } else
         oracle(false, "known_raw_case");
 }
