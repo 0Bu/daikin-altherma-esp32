@@ -722,6 +722,19 @@ void bounds_and_modes() {
                       current.wifi_pass.size() == password_size,
                   "WiFi adjacent valid byte boundaries must be accepted exactly");
         }
+    prepare(route("syslog"));
+    check(invoke(daik::set_syslog, R"({"host":"","port":-5})").status == "400 Bad Request" &&
+              saves == 0 && reboots == 0,
+          "empty syslog host still rejects out-of-range port");
+    prepare(route("syslog"));
+    check(invoke(daik::set_syslog, R"({"host":"","port":0})").status == "400 Bad Request" &&
+              saves == 0 && reboots == 0,
+          "empty syslog host still rejects port zero");
+    prepare(route("mqtt"));
+    check(invoke(daik::set_mqtt, R"({"broker":"","user":"u","pass":"p"})").status ==
+                  "400 Bad Request" &&
+              saves == 0 && reboots == 0,
+          "empty mqtt broker rejects inline credentials");
     prepare(route("mqtt"));
     check(invoke(daik::set_mqtt, R"({"broker":"","clear_creds":true,"base":""})").status ==
                   "200 OK" &&

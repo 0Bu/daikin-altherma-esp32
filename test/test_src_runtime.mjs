@@ -67,11 +67,16 @@ const mutations = [
     before: "const TaskPins pins = *static_cast<const TaskPins*>(argument);",
     after: "(void)argument; const Config cfg = config(); const TaskPins pins{cfg.env3_sda, cfg.env3_scl};",
   },
+  {
+    name: "env3-probe-busy-guard", scenario: "probe_busy_when_started",
+    before: "if (g_runtime.i2c_claimed) {\n        portEXIT_CRITICAL(&g_mux);\n        return Env3ProbeResult::BusUnavailable;",
+    after: "if ((static_cast<void>(g_runtime.i2c_claimed), false)) {\n        portEXIT_CRITICAL(&g_mux);\n        return Env3ProbeResult::BusUnavailable;",
+  },
 ];
 try {
   const baseline = execute(compile("production-env3"), []);
   assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
-  assert.match(baseline.stdout, /PASS total=8\b/);
+  assert.match(baseline.stdout, /PASS total=9\b/);
   console.log(baseline.stdout.trim());
   for (const mutation of mutations) {
     const result = execute(compile(mutation.name, mutate(mutation)), [mutation.scenario]);
@@ -80,7 +85,7 @@ try {
     console.log(`negative control ${mutation.name}: rejected by ${mutation.scenario}`);
   }
   console.log("source runtime env3 sha256=" + createHash("sha256").update(source).digest("hex"));
-  console.log("production ENV III runtime: 8 cases, " + mutations.length + " negative controls");
+  console.log("production ENV III runtime: 9 cases, " + mutations.length + " negative controls");
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }

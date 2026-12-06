@@ -7,6 +7,7 @@
 #include "logic/redact.hpp"
 #include "logic/query_flag.hpp" // query_flag_on — a flag fires on "1" and nothing else
 #include "esp_http_server.h"
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
@@ -59,7 +60,15 @@ static esp_err_t ota_check(httpd_req_t* req) {
     int64_t ms = 0;
     if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
         char v[24];
-        if (httpd_query_key_value(q, "ms", v, sizeof(v)) == ESP_OK) ms = strtoll(v, nullptr, 10);
+        if (httpd_query_key_value(q, "ms", v, sizeof(v)) == ESP_OK) {
+            errno                  = 0;
+            char*           end    = nullptr;
+            const long long parsed = std::strtoll(v, &end, 10);
+            if (errno != 0 || end == v || *end != '\0' || parsed < 0)
+                return send_ota_json_err(req, "400 Bad Request",
+                                         "{\"ok\":false,\"error\":\"invalid ms parameter\"}");
+            ms = static_cast<int64_t>(parsed);
+        }
     }
     OtaFeedUrls hil_feed{};
     bool        manifest_present      = false;

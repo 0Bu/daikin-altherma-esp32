@@ -2845,6 +2845,25 @@
       },
       "test_source_sha256": "061d2e39d2723a0180016a3673eb44f83a26825295d4bb3b9725b3527e058949",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Enforce unconditional syslog_port range check in config_model.hpp and guard null/zero-size byte-reading inputs in convert.hpp while adding edge-case CHECKs in test_logic.cpp; update config_model.hpp (269/294 -> 268/292 Clang 17, 309/336 -> 307/332 GCC 13/15) and convert.hpp (185/192 -> 190/197 Clang 17, 197/206 -> 202/211 GCC 13/15) with strictly higher branch ratios across all three profiles.",
+      "sources": {
+        "main/logic/config_model.hpp": "d485d0bd2ecb9f895ed716972cfcfb1635e8791821015da8875e1610a3382a31",
+        "main/logic/convert.hpp": "0f89730895420c825784a18875ca17d64e9d33e9debf994f44bc7f1de9e09a46"
+      },
+      "test_source_sha256": "c8b0c73baceedf363eff82976f5d46a94fd8364f96de1cfdc312e4b3e8758e03",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2895,8 +2914,8 @@
         "taken": 144
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 294,
-        "taken": 269
+        "outcomes": 292,
+        "taken": 268
       },
       "main/logic/config_store.hpp": {
         "outcomes": 528,
@@ -2911,8 +2930,8 @@
         "taken": 25
       },
       "main/logic/convert.hpp": {
-        "outcomes": 192,
-        "taken": 185
+        "outcomes": 197,
+        "taken": 190
       },
       "main/logic/cop_scope.hpp": {
         "outcomes": 30,
@@ -3397,8 +3416,8 @@
         "taken": 162
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 336,
-        "taken": 309
+        "outcomes": 332,
+        "taken": 307
       },
       "main/logic/config_store.hpp": {
         "outcomes": 510,
@@ -3413,8 +3432,8 @@
         "taken": 30
       },
       "main/logic/convert.hpp": {
-        "outcomes": 206,
-        "taken": 197
+        "outcomes": 211,
+        "taken": 202
       },
       "main/logic/cop_scope.hpp": {
         "outcomes": 36,
@@ -3899,8 +3918,8 @@
         "taken": 162
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 336,
-        "taken": 309
+        "outcomes": 332,
+        "taken": 307
       },
       "main/logic/config_store.hpp": {
         "outcomes": 510,
@@ -3915,8 +3934,8 @@
         "taken": 30
       },
       "main/logic/convert.hpp": {
-        "outcomes": 206,
-        "taken": 197
+        "outcomes": 211,
+        "taken": 202
       },
       "main/logic/cop_scope.hpp": {
         "outcomes": 36,
@@ -4401,8 +4420,8 @@
         "taken": 162
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 336,
-        "taken": 309
+        "outcomes": 332,
+        "taken": 307
       },
       "main/logic/config_store.hpp": {
         "outcomes": 510,
@@ -4417,8 +4436,8 @@
         "taken": 30
       },
       "main/logic/convert.hpp": {
-        "outcomes": 206,
-        "taken": 197
+        "outcomes": 211,
+        "taken": 202
       },
       "main/logic/cop_scope.hpp": {
         "outcomes": 36,

@@ -41,6 +41,7 @@ HpReplyKind                      fallback;
 int                              active_rx, active_tx;
 std::string                      diagnostics;
 std::string                      scenario;
+int                              wdt_resets = 0;
 
 void check(bool pass, const char* oracle) {
     if (!pass) {
@@ -80,6 +81,7 @@ void reset(const char* name) {
     fallback  = HpReplyKind::Rejected;
     active_rx = active_tx = -1;
     diagnostics.clear();
+    wdt_resets = 0;
 }
 Reply ok(std::vector<uint8_t> bytes = {}) { return {HpReplyKind::Ok, std::move(bytes)}; }
 Reply error(HpReplyKind kind) { return {kind, {}}; }
@@ -197,6 +199,10 @@ void diag_printf(const char* format, ...) {
     adapter::diagnostics += line;
 }
 } // namespace daik
+int esp_task_wdt_reset() {
+    ++adapter::wdt_resets;
+    return 0;
+}
 
 namespace {
 using namespace daik;
@@ -208,6 +214,7 @@ void candidate_dedup() {
     check(inits == std::vector<std::pair<int, int>>{{44, 43}, {43, 44}},
           "dedup_cache_default_pairs");
     check(queries.size() == 4, "each_pair_two_protocols_once");
+    check(wdt_resets >= 4, "pin_sweep_resets_task_watchdog");
     check(diagnostics.find("check wiring/GND") != std::string::npos,
           "genuine_silence_wiring_diagnostic");
 }
@@ -231,6 +238,7 @@ void cache_first_winner() {
     identity();
     const auto r = hp_detect_run();
     check(r.bus_ok && r.rx == 1 && r.tx == 2, "cache_first_winner_kept");
+    check(wdt_resets > 1, "page_probe_resets_task_watchdog");
     check(inits == std::vector<std::pair<int, int>>{{1, 2}, {1, 2}}, "winning_pair_only_settled");
     check(queries.front().proto == Protocol::I, "cache_first_protocol_short_circuits");
 }

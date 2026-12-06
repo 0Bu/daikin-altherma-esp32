@@ -2,9 +2,9 @@
 """
 FINALIZED = True
 
-FINAL_ELF_SHA256 = '1cb63e9af8c0c60bd68c013fc4d34877848ebfc9be3fe6f5aac6c0d3092062b1'
+FINAL_ELF_SHA256 = '15dd015a880f61e8ca72371c76673da96eb5e7ef4f8f9111e32c1e070674b68c'
 
-FINAL_MAP_SHA256 = 'e0c2497c04a86ec7a62cd86397dc44ea7d2662fa62732d56a7853abef39af766'
+FINAL_MAP_SHA256 = '96e40a6fbe34e6947b4a28676cf26c0dc14a1c4f1e431e3a9de844cc427b4c96'
 
 SCHEMA_CHAIN = ('heater_profile_layout',)
 
@@ -55364,8 +55364,8 @@ SOURCE_DIGESTS = {'main/checkup.cpp': 'b13ef120501196474c65fb6298db946b85b9f8eeb
  'main/history.hpp': '7d1a0b302dffe47a92350448debfedd7f64e70af143bfc3ff8faad8e680805f9',
  'main/hp_poll.cpp': '808d21daf039bb55554955d45377e5a0be7509a3a0b08335002e07329103a633',
  'main/http_chunks.hpp': 'a9f2edd8067bf3764eabf6a92558fcdf8114f1d57de79d53b239f88d0eaf3b35',
- 'main/http_config.cpp': 'cee3b8e79998b63a94fe6c312a7e91cf5883f7fefe80a795aa07e9e97fa77f9e',
- 'main/http_status.cpp': 'bd7ea0ca6652762a0630647f159f8a7f4d3095459165b8c1495e3b5e41bd24a1',
+ 'main/http_config.cpp': '4a65f459b5c3fdb61491ec384a2bb9cdca8700b1cb66df879e89b5d68eaed0ae',
+ 'main/http_status.cpp': 'e0a81b4e10738f145073f6d983b84587545e21bb0a070f71480b16daf2b345fc',
  'main/logic/chunk_sink.hpp': 'd6a9ad61d443ddd95c948177c7a0fd7522f463dd09876e0bc28b4d960e90568f',
  'main/logic/heartbeat.hpp': '4f06587cc95283594501b0ba838517a039346ac9224e9be9a14daeb01a3ecb39',
  'main/logic/heater_context.hpp': '7291eb5ac0cbb2235260b497a0c4574938691da1e17e24c7067d24387b6e1646',

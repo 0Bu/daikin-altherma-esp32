@@ -87,6 +87,15 @@ int main() {
                std::string("{\"ok\":") + (installed ? "true" : "false") + ",\"generation\":17}");
     }
     assert(begun == 3 && completed == 3);
+    for (const char* bad_ms : {"/ota/check?ms=abc", "/ota/check?ms=-1", "/ota/check?ms=12abc",
+                               "/ota/check?ms=99999999999999999999"}) {
+        httpd_req_t bad_req;
+        bad_req.uri = bad_ms;
+        assert(daik::ota_check(&bad_req) == ESP_OK && bad_req.status == "400 Bad Request");
+    }
+    httpd_req_t ok_ms_req;
+    ok_ms_req.uri = "/ota/check?ms=1700000000000";
+    assert(daik::ota_check(&ok_ms_req) == ESP_OK && ok_ms_req.status == "503 Service Unavailable");
     std::puts("HTTP OTA upload: channel, SHA query, async refusal, copied ingress and completion "
               "responses passed");
 }

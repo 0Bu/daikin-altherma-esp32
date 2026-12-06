@@ -499,8 +499,12 @@ static int connect_socket(const sockaddr_in& addr, int timeout_ms, int& out_err)
     // Per-CALL recv timeout. recv_adu additionally bounds the WHOLE reply with MB_READ_TIMEOUT_MS —
     // this alone would not, since a peer trickling a byte per call keeps every call successful.
     timeval rt{MB_READ_TIMEOUT_MS / 1000, (MB_READ_TIMEOUT_MS % 1000) * 1000};
-    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &rt, sizeof(rt));
-    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &rt, sizeof(rt));
+    if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &rt, sizeof(rt)) < 0 ||
+        setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &rt, sizeof(rt)) < 0) {
+        out_err = errno;
+        close(sock);
+        return -1;
+    }
     return sock;
 }
 
@@ -672,6 +676,35 @@ struct MbRead {
     int64_t    observed_ms = -1; // successful parse time; shared by every word in this reply
 };
 
+static bool send_all_bounded(int sock, const uint8_t* data, int len, int& out_err) {
+    const int64_t send_deadline_us =
+        esp_timer_get_time() + static_cast<int64_t>(MB_READ_TIMEOUT_MS) * 1000;
+    int total_sent = 0;
+    while (total_sent < len) {
+        const int sent = send(sock, data + total_sent, len - total_sent, 0);
+        if (sent > 0) {
+            total_sent += sent;
+            if (total_sent < len && esp_timer_get_time() >= send_deadline_us) {
+                out_err = ETIMEDOUT;
+                return false;
+            }
+            continue;
+        }
+        const int err = sent < 0 ? errno : EIO;
+        if (err == EINTR) {
+            if (esp_timer_get_time() >= send_deadline_us) {
+                out_err = ETIMEDOUT;
+                return false;
+            }
+            continue;
+        }
+        out_err = err;
+        return false;
+    }
+    out_err = 0;
+    return true;
+}
+
 static bool mb_read(MbFunc space, uint16_t addr, uint16_t qty, MbRead& io, MbFailure& failure,
                     bool is_probe = false) {
     MbResponse& out = io.resp;
@@ -698,9 +731,8 @@ static bool mb_read(MbFunc space, uint16_t addr, uint16_t qty, MbRead& io, MbFai
     // Every request owns a feed, including each single read after a batched exception and probes.
     // A batch-level feed alone leaves six slow fallback reads outside the 20 s watchdog budget.
     esp_task_wdt_reset();
-    const int sent = send(s_sock, req, n, 0);
-    if (sent != n) {
-        const int err  = sent < 0 ? errno : EIO;
+    int err = 0;
+    if (!send_all_bounded(s_sock, req, n, err)) {
         failure.detail = err;
         if (err == EAGAIN || err == EWOULDBLOCK || err == ETIMEDOUT)
             failure.type = MbFailureType::SendTimeout;
@@ -1478,10 +1510,10 @@ static void mb_poll_once() {
     const int64_t cache_commit_ms = esp_timer_get_time() / 1000;
     {
         Lock lk(s_cache_mtx);
-        // Re-check while owning the store. If /set_hp bumped the target before waiting for this
-        // lock, refuse the old buffer; if it bumps afterwards, mb_reconfigure waits and clears it
-        // itself.
-        if (s_target_generation.load(std::memory_order_acquire) == cycle_target_generation) {
+        // Re-check while owning the store. A broken link or a target bump refuses partial cache
+        // publication; if /set_hp bumps afterwards, mb_reconfigure waits and clears it itself.
+        if (current_session && !link_broken &&
+            s_target_generation.load(std::memory_order_acquire) == cycle_target_generation) {
             // Update in place; excess strings free outside the cache lock.
             logic::commit_cached_values_in_place(s_cache, fresh);
             s_cache_generation        = cycle_generation;

@@ -26,7 +26,8 @@ constexpr int I2C_TIMEOUT_MS = 100;
 
 struct Runtime {
     Env3Status status;
-    int64_t sample_us = 0;
+    int64_t    sample_us   = 0;
+    bool       i2c_claimed = false;
 };
 
 Runtime g_runtime;
@@ -265,9 +266,20 @@ void task(void* argument) {
 } // namespace
 
 Env3ProbeResult env3_probe(int sda, int scl) {
+    portENTER_CRITICAL(&g_mux);
+    if (g_runtime.i2c_claimed) {
+        portEXIT_CRITICAL(&g_mux);
+        return Env3ProbeResult::BusUnavailable;
+    }
+    g_runtime.i2c_claimed = true;
+    portEXIT_CRITICAL(&g_mux);
+
     SensorBus sensor;
     const auto finish = [&](Env3ProbeResult result) {
         delete_bus(sensor);
+        portENTER_CRITICAL(&g_mux);
+        g_runtime.i2c_claimed = false;
+        portEXIT_CRITICAL(&g_mux);
         return result;
     };
     if (!create_bus(sensor, sda, scl) ||
@@ -310,11 +322,19 @@ void env3_start() {
     // than copying the allocating Config after entering the FreeRTOS C task boundary.
     static const TaskPins pins{cfg.env3_sda, cfg.env3_scl};
     portENTER_CRITICAL(&g_mux);
+    if (g_runtime.i2c_claimed) {
+        portEXIT_CRITICAL(&g_mux);
+        return;
+    }
+    g_runtime.i2c_claimed    = true;
     g_runtime.status.started = true;
-    g_runtime.status.error = "collecting";
+    g_runtime.status.error   = "collecting";
     portEXIT_CRITICAL(&g_mux);
     if (xTaskCreate(task, "env3", 4096, const_cast<TaskPins*>(&pins), TASK_PRIO_ENV3, nullptr) !=
         pdPASS) {
+        portENTER_CRITICAL(&g_mux);
+        g_runtime.i2c_claimed = false;
+        portEXIT_CRITICAL(&g_mux);
         publish_error("task_start_failed");
         // /status names the state (task_start_failed); /diag and syslog (and serial, which
         // diag_printf echoes to) say when and why, which a board without a serial console

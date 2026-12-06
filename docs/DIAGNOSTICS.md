@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 9787bbc561a8a2d13743b2a33ab3700168e29ab4808eb0eb103fffb6833c6c4f -->
+<!-- user-docs-contract: 4b3f725dddd8e12ed0ad36ecddf3a63c2a0eb4cb4692b6833a2d55a38618dfb0 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for

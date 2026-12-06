@@ -424,10 +424,11 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
     if (const char* error =
             config_request_field_error(j, HttpConfigFieldType::Boolean, {"clear_creds"}))
         return send_bad_req(req, error);
-    std::string broker      = js(j, "broker");
-    std::string user        = js(j, "user");
-    std::string pass        = js(j, "pass");
-    const bool  clear_creds = jb(j, "clear_creds", false);
+    std::string broker         = js(j, "broker");
+    std::string user           = js(j, "user");
+    std::string pass           = js(j, "pass");
+    const bool  clear_creds    = jb(j, "clear_creds", false);
+    const bool  creds_supplied = !user.empty() || !pass.empty();
     // OPTIONAL: absence keeps the stored base, including its implicit compile-time default.
     // The dashboard omits an unchanged value; other clients can post broker+credentials alone too.
     const bool  base_given  = cJSON_HasObjectItem(j, "base");
@@ -455,6 +456,9 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
             return http_send_json(req, "{\"ok\":true,\"reboot\":false}");
         }
     }
+
+    if (broker.empty() && creds_supplied)
+        return send_bad_req(req, "Credentials require mqtts:// or wss://");
 
     if (!broker.empty()) {
         // 1. Transport-neutral connectivity check (the broker is equally reachable over Ethernet)
@@ -895,7 +899,7 @@ static esp_err_t set_syslog(httpd_req_t* req) {
     // so the request path never blocks on a network probe. (/set_mqtt is the deliberate exception: it
     // pre-flights the broker connect synchronously so a bad address/credential is rejected at Save
     // rather than silently failing after the reboot — syslog is fire-and-forget UDP, MQTT is not.)
-    if (!host.empty() && (port < 1 || port > 65535)) return send_bad_req(req, "port out of range");
+    if (port < 1 || port > 65535) return send_bad_req(req, "port out of range");
 
     Config c = config();
     // Unchanged settings short-circuit — no NVS write, no reboot — exactly like /set_mqtt and
