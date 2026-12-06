@@ -8,5 +8,6 @@
 namespace daik {
 
 void captive_dns_start();
+void captive_dns_stop();
 
 } // namespace daik

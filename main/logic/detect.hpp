@@ -400,4 +400,41 @@ inline bool detect_incomplete_step(std::string& tracked_profile, int& consecutiv
     return detect_commit_incomplete(consecutive_count);
 }
 
+// Could any silent (NoReply) page have changed the selected representative profile if it had
+// answered? Pages that returned explicit NAK (Rejected) are affirmatively absent and excluded from
+// `silent_page_mask`. Because signature_consistent() is monotone in page_mask and detect_best()
+// maximizes over a fixed total order, checking `fp.page_mask | silent_page_mask` detects whether
+// ANY subset of the silent pages could select a different representative. Silent 0x00 (O/U
+// capacity) or 0x60 when O/U capacity is absent (fallback I/U capacity) are also treated as
+// discriminating because their payload bytes feed the capacity filter.
+inline bool detect_silent_pages_discriminate(const Signature* sigs, int nsig, const Fingerprint& fp,
+                                             uint32_t silent_page_mask) {
+    if (silent_page_mask == 0) return false;
+    if ((silent_page_mask & page_mask_bit(0x00)) != 0) return true;
+    if (fp.kw_tenths < 0 && (silent_page_mask & page_mask_bit(0x60)) != 0) return true;
+    const char* actual = detect_best(sigs, nsig, fp);
+    if (!actual) return false; // empty result already goes through DETECT_NO_MATCH_CONFIRMATIONS
+    Fingerprint optimistic = fp;
+    optimistic.page_mask |= silent_page_mask;
+    const char* with_silent = detect_best(sigs, nsig, optimistic);
+    return std::strcmp(actual, with_silent) != 0;
+}
+
+// Should a non-empty detection sweep require corroboration across consecutive sweeps before
+// committing?
+//   - Transport errors (CRC/short/unexpected/driver error) always require confirmation.
+//   - Profile-discriminating silent (NoReply) pages also require confirmation unless the sweep
+//     already reproduced the established history identity: this prevents a single silent page from
+//     jumping profiles and resetting history on reboot while letting normal reboots of units with
+//     genuinely unsupported silent pages finish in one sweep and real swaps/fresh boots finish in
+//     two sweeps.
+inline constexpr bool detect_needs_confirmation(bool     transport_incomplete,
+                                                bool     silent_discriminating,
+                                                uint32_t established_identity_fp,
+                                                uint32_t candidate_identity_fp) {
+    if (transport_incomplete) return true;
+    if (!silent_discriminating) return false;
+    return established_identity_fp == 0 || candidate_identity_fp != established_identity_fp;
+}
+
 } // namespace daik

@@ -103,6 +103,7 @@ const S = {
   hpProbeBusy: false,
   hpProbeResult: null,
   hpProbeError: "",
+  mqAutoUpgrade: null,
   // True when a reload into a running OTA restored the last complete status/value frame from this
   // browser tab. The data stays useful, but is explicitly labelled as a snapshot until one new
   // /status + /values pair lands; it must never silently masquerade as a live plant reading.
@@ -1052,7 +1053,9 @@ function redactedPaths(statusText) {
 // The token logic/redact.hpp substitutes. Kept as one constant because bug-triage keys on it too.
 const REDACTED_TOKEN = "<redacted>";
 
-async function collectBugReport() {
+async function collectBugReport(opts = {}) {
+  const signal = opts && opts.signal ? opts.signal : null;
+  const isStale = () => Boolean(signal?.aborted || (typeof opts?.isStale === "function" && opts.isStale()));
   const s = S.status || {};
   const parts = [
     ["Device report (/status)", "/status?redact=1", "json"],
@@ -1063,15 +1066,21 @@ async function collectBugReport() {
   const fetched = [];
   let failed = false;
   for (const [title, url, kind] of parts) {
+    if (isStale()) return { text: "", failed: false, aborted: true };
     try {
-      const r = await fetch(url);
+      const r = await (signal ? fetch(url, { signal }) : fetch(url));
+      if (isStale()) return { text: "", failed: false, aborted: true };
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      fetched.push([title, kind, (await r.text()).trim()]);
+      const text = await r.text();
+      if (isStale()) return { text: "", failed: false, aborted: true };
+      fetched.push([title, kind, text.trim()]);
     } catch (e) {
+      if (isStale()) return { text: "", failed: false, aborted: true };
       failed = true;
       fetched.push([title, kind, null, String(e && e.message ? e.message : e)]);
     }
   }
+  if (isStale()) return { text: "", failed: false, aborted: true };
   // fetched[0] is the redacted /status; [2] is its text, or null when the fetch failed.
   const scrubbed = fetched[0] && fetched[0][2] != null ? redactedPaths(fetched[0][2]) : null;
   const head = [
@@ -1134,18 +1143,38 @@ function downloadText(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-let bugPrepareGen = 0;
+let bugCollectGeneration = 0;
+let bugCollectAbort = null;
+
+function cancelBugCollection() {
+  ++bugCollectGeneration;
+  if (bugCollectAbort) {
+    const controller = bugCollectAbort;
+    bugCollectAbort = null;
+    try { controller.abort(); } catch {}
+  }
+}
+
+function resetBugActions() {
+  const copy = $("bugCopy");
+  if (copy) { copy.disabled = true; copy.onclick = null; }
+  const download = $("bugDownload");
+  if (download) { download.disabled = true; download.onclick = null; }
+}
 
 function openBug() {
-  bugPrepareGen++;
+  cancelBugCollection();
   $("bugWhat").value = "";
   $("bugError").hidden = true;
   $("bugStep1").hidden = false;
   $("bugStep2").hidden = true;
+  $("bugText").value = "";
+  resetBugActions();
   openPopup("bugModal");
 }
 function closeBug() {
-  bugPrepareGen++;
+  cancelBugCollection();
+  resetBugActions();
   closePopup("bugModal");
 }
 
@@ -1170,6 +1199,11 @@ async function bugPrepare() {
     $("bugWhat").focus();
     return;
   }
+  cancelBugCollection();
+  const generation = bugCollectGeneration;
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  bugCollectAbort = controller;
+  const isStale = () => generation !== bugCollectGeneration || $("bugModal")?.hidden || $("bugStep2")?.hidden;
   const s = S.status || {};
   const q = new URLSearchParams({
     template: "bug_report.yml",
@@ -1178,16 +1212,27 @@ async function bugPrepare() {
   });
   const issueUrl = `https://github.com/${REPO}/issues/new?${q}`;
 
-  const gen = ++bugPrepareGen;
   $("bugStep1").hidden = true;
   $("bugStep2").hidden = false;
   $("bugStep2Text").textContent = t("bug.step2");
   $("bugText").value = t("bug.collecting");
-  $("bugCopy").disabled = true;
-  const { text, failed } = await collectBugReport();
-  if (gen !== bugPrepareGen) return;
+  resetBugActions();
+  let result;
+  try {
+    result = await collectBugReport({ signal: controller?.signal, isStale });
+  } catch (e) {
+    if (isStale()) return;
+    $("bugText").value = `_Could not be read from the device: ${String(e && e.message ? e.message : e)}_`;
+    toast(t("bug.collect_fail"), "err");
+    return;
+  } finally {
+    if (bugCollectAbort === controller) bugCollectAbort = null;
+  }
+  if (!result || result.aborted || isStale()) return;
+  const { text, failed } = result;
   $("bugText").value = text;
   $("bugCopy").disabled = false;
+  $("bugDownload").disabled = false;
   // Copy AND open, in that order in the user's head but this order in code: window.open runs first
   // and synchronously, because a pop-up blocker only honours it while the click that caused it is
   // still the current task, and copyText is an async function — even its execCommand path (the one

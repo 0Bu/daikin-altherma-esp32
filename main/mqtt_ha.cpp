@@ -1681,7 +1681,8 @@ static void publish_crash(bool discovery = true) {
         // A rejected initial subscription owns no live topic, but its deferred retry must also be
         // cancelled before retaining a new notable crash that the old probe would otherwise delete.
         s_retained_probe_progress[3].subscribe_retry = false;
-        mqtt_publish(s_crash, js.c_str(), static_cast<int>(js.size()), 0, 1);   // retained
+        if (!mqtt_publish(s_crash, js.c_str(), static_cast<int>(js.size()), 0, 1)) // retained
+            return;
     } else if (!discovery ||
                (!s_crash_probe_active && !s_retained_probe_progress[3].subscribe_retry)) {
         start_retained_cleanup_probe(s_crash, s_crash_seen, s_crash_probe_active,
@@ -2125,7 +2126,8 @@ static void mqtt_task(void*) {
                     s_last_x10a_cache_gen   = 0;
                     s_last_modbus_cache_gen = 0;
                     s_last_env3_digest.clear();
-                    s_last_env3_samples = 0;
+                    s_last_env3_samples        = 0;
+                    s_env3_discovery_announced = false;
                     // Force the board/link diagnostic discovery to re-publish on THIS (re)connect. The
                     // disconnect handler also clears s_heartbeat_announced, but a DISCONNECT landing
                     // mid-discovery (after the check below, before the publishes finish) could leave it
@@ -2152,6 +2154,11 @@ static void mqtt_task(void*) {
                     // The raw-base crash record has independent ownership. A preserved-node
                     // discovery collision must not hold an old crash after a normal boot, or
                     // suppress this boot's notable record while HA migration remains pending.
+                    // Clear publication markers first so a refused reconnect publish retries on
+                    // the next heartbeat instead of appearing already synced from an earlier
+                    // broker session.
+                    s_crash_dump_pub    = false;
+                    s_crash_notable_pub = false;
                     publish_crash(false);
                 }
                 service_retained_cleanup_probe(s_legacy_state, s_legacy_state_seen,

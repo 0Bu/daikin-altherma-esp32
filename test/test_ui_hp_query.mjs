@@ -47,6 +47,14 @@ let renders = 0;
 let nextPost = async () => ({ ok: true, json: async () => ({ ok: true, status: "ok", decodes: [] }) });
 let nextGet = async () => ({ profile: "generic", values: [] });
 let getUrl = "", getOptions = null;
+const timers = new Map();
+let nextTimerId = 1;
+const fakeSetTimeout = (fn, ms) => {
+  const id = nextTimerId++;
+  timers.set(id, { fn, ms });
+  return id;
+};
+const fakeClearTimeout = (id) => { timers.delete(id); };
 const S = {
   status: { profile: { id: "generic" } }, descOpen: new Set(),
   hpProbeCatalog: [], hpProbeCatalogProfile: "",
@@ -56,7 +64,8 @@ const S = {
   hpProbeBusy: false, hpProbeResult: null, hpProbeError: "",
 };
 const context = {
-  S, LANG: "de", t, esc, console, setTimeout, clearTimeout,
+  S, LANG: "de", t, esc, console, AbortController,
+  setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
   $: (id) => elements[id] || null,
   recordRender: () => { renders++; },
   j: (...args) => { [getUrl, getOptions] = args; return nextGet(...args); },
@@ -266,6 +275,7 @@ resolvePost({ ok: true, json: async () => ({
 await first;
 assert.equal(S.hpProbeResult.decodes[0].value, 8);
 assert.equal(S.hpProbeBusy, false);
+assert.equal(timers.size, 0, "completed query must clear its client-side deadline timer");
 assert.equal(elements.hpProbeSubmit.disabled, false,
   "the query button must unlock only after the response has been handled");
 assert.ok(renders > 0);
@@ -285,5 +295,50 @@ html = sandbox.__result();
 assert.match(html, /probe-result-status err[^>]*><span><\/span>Unerwartete Antwort/);
 assert.match(html, /probe-frame">40 61 04 AA BB F5<\/div>/);
 assert.doesNotMatch(html, />Interpretation<\/div>/);
+
+// B04: a stalled /hp/query request (before headers OR during body read) must release hpProbeBusy
+// on the client-side deadline so live dashboard polling resumes.
+{
+  let capturedSignal = null;
+  nextPost = (_url, _body, opts) => {
+    capturedSignal = opts?.signal || null;
+    return new Promise(() => {}); // stalls before headers
+  };
+  const stalledHeaders = sandbox.__run();
+  assert.equal(S.hpProbeBusy, true);
+  assert.ok(capturedSignal && !capturedSignal.aborted, "query must attach an AbortSignal");
+  assert.equal(timers.size, 1, "stalled query must arm one client-side deadline timer");
+  const [deadlineEntry] = [...timers.values()];
+  assert.ok(deadlineEntry.ms >= 3000 && deadlineEntry.ms <= 15000, "deadline must bound stalled query");
+  deadlineEntry.fn();
+  await stalledHeaders;
+  assert.equal(capturedSignal.aborted, true, "deadline must abort stalled request");
+  assert.equal(S.hpProbeBusy, false, "stalled headers must release busy state for live polling");
+  assert.equal(elements.hpProbeSubmit.disabled, false);
+  assert.equal(S.hpProbeError, "Nicht erreichbar");
+  assert.equal(timers.size, 0);
+}
+{
+  let capturedSignal = null;
+  nextPost = async (_url, _body, opts) => {
+    capturedSignal = opts?.signal || null;
+    return {
+      ok: true,
+      json: () => new Promise(() => {}), // headers arrived, body stream stalls
+    };
+  };
+  const stalledBody = sandbox.__run();
+  await Promise.resolve();
+  assert.equal(S.hpProbeBusy, true);
+  assert.equal(timers.size, 1, "deadline must stay armed through response.json() body read");
+  const [deadlineEntry] = [...timers.values()];
+  deadlineEntry.fn();
+  await stalledBody;
+  assert.equal(capturedSignal.aborted, true, "deadline must abort stalled body read");
+  assert.equal(S.hpProbeBusy, false, "stalled body must release busy state for live polling");
+  assert.equal(elements.hpProbeSubmit.disabled, false);
+  assert.equal(S.hpProbeError, "Nicht erreichbar");
+  assert.equal(timers.size, 0);
+}
 
 console.log("X10A protocol-diagnosis UI contract verified");

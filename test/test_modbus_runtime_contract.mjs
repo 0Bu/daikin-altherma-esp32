@@ -57,7 +57,7 @@ try {
   const binary = compile(sourcePath, "production");
   const baseline = execute(binary, [], 20000);
   assert.equal(baseline.status, 0, `production runtime cases\n${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=39\b/);
+  assert.match(baseline.stdout, /PASS total=41\b/);
   console.log(baseline.stdout.trim());
 
   const injected = mutateOnce(
@@ -202,6 +202,21 @@ try {
       before: "cycle_target_generation, consent_epoch, true, resolved_basis);",
       after: "cycle_target_generation, consent_epoch, true, ModbusProfileBasis::Affirmative);",
     },
+    {
+      name: "ota-recheck-ignores-exhausted-cap", scenario: "ota_holdoff_cap_resumes",
+      before: "if (!ota_exhausted) {\n                if (ota_download_active()) ota_recheck_hold = true;\n            }",
+      after: "if (ota_download_active()) ota_recheck_hold = true;",
+    },
+    {
+      name: "ota-recheck-skipped-before-cap", scenario: "ota_holdoff_cap_resumes",
+      before: "if (ota_download_active()) ota_recheck_hold = true;",
+      after: "if (false && ota_download_active()) ota_recheck_hold = true;",
+    },
+    {
+      name: "retry-clears-unchanged-target-error", scenario: "retry_retains_error_episode",
+      before: "if (s_status.host != host || s_status.port != port || s_status.unit_id != unit) {",
+      after: "if (true) {",
+    },
   ];
   for (const mutation of mutations) {
     const mutated = mutateOnce(mutation.before, mutation.after, mutation.name);
@@ -212,7 +227,7 @@ try {
       `${mutation.name}: only its specific assertion failure counts`);
     console.log(`negative control ${mutation.name}: rejected by ${mutation.scenario}`);
   }
-  console.log(`production Modbus runtime: 39 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
+  console.log(`production Modbus runtime: 41 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

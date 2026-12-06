@@ -422,11 +422,16 @@ void exercise_mqtt_uri(const std::string& input) {
     const char* error = nullptr;
     if (!parse_mqtt_uri(input, host, port, tls, &error)) {
         REQUIRE(error != nullptr);
+        REQUIRE(error[0] != '\0');
         return;
     }
     REQUIRE(!host.empty());
     REQUIRE(port >= 1 && port <= 65535);
     REQUIRE(error == nullptr);
+    for (const unsigned char ch : host) {
+        REQUIRE(ch > 0x20 && ch < 0x7f);
+        REQUIRE(ch != '/' && ch != '@');
+    }
 
     // A successful result must survive a canonical raw-MQTT URI round trip. Skip exotic
     // colon-bearing unbracketed hosts; the production parser intentionally treats their final
@@ -449,14 +454,22 @@ void test_mqtt_uri_properties() {
     g_target                             = "mqtt-uri";
     const std::vector<std::string> seeds = {
         "broker",
+        "broker:1",
+        "broker:9",
         "broker:1883",
+        "192.0.2.10:1883",
         "mqtt://broker:1883",
         "mqtts://broker",
+        "mqtts://[fe80::1]:8883",
         "ws://broker/mqtt",
         "wss://broker:8084/mqtt",
+        "wss://mqtt.example.local:8084/ws/v1",
         "mqtt://[::1]",
         "mqtt://:1883",
+        "mqtt://broker:0",
         "mqtt://broker:65536",
+        "broker/bad-path",
+        "mqtt://[bad]",
         "scheme-only://",
         "mqtt://broker:-1",
         "mqtts://user:pw@broker:8883",
@@ -486,6 +499,21 @@ void test_mqtt_uri_properties() {
                 exercise_mqtt_uri(mutated);
                 mutated[offset] = seed[offset];
             }
+        }
+    }
+    // Exhaust forbidden control and whitespace bytes across valid broker URI components.
+    const std::string control_seed = "wss://broker:8084/mqtt";
+    for (unsigned ch = 0; ch <= 0x20; ++ch) {
+        for (const std::size_t pos :
+             {std::size_t{0}, std::size_t{8}, std::size_t{15}, control_seed.size() - 1}) {
+            std::string mutated = control_seed;
+            mutated[pos]        = static_cast<char>(ch);
+            std::string host;
+            int         port  = 0;
+            bool        tls   = false;
+            const char* error = nullptr;
+            REQUIRE(!parse_mqtt_uri(mutated, host, port, tls, &error));
+            REQUIRE(error != nullptr && error[0] != '\0');
         }
     }
     for (int digits = 1; digits <= 32; ++digits)

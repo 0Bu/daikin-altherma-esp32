@@ -157,8 +157,9 @@ busy) it answers with a two-byte NAK on **both** variants:
 `is_error_reply()` matches `buf[0]==0x15 && buf[1]==0xEA`. Treat it as "this register is not
 available on this unit" and move on — it is normal during detection and for registers a given model
 does not populate. (Certain models or absent expansion boards simply do not answer unpopulated pages
-at all, resulting in a bus timeout rather than a NAK; detection treats both as absent pages rather
-than transport errors.) One bad register must never stall the poll cycle.
+at all, resulting in a bus timeout rather than a NAK; neither counts as a transport error, though
+profile-discriminating Protocol I `NoReply` timeouts require a confirming sweep when they would
+change the profile — see [ARCHITECTURE.md](ARCHITECTURE.md#detection).) One bad register must never stall the poll cycle.
 
 Local UART failures are separate from device silence or malformed frames. The transport checks
 RX flushing, request transmission, TX completion and both read paths; an SDK error returns

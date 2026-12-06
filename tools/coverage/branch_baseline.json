@@ -2882,6 +2882,26 @@
       },
       "test_source_sha256": "bb6df809c48748ad22096c2f9a0bfdad18bf984a05e40582c1b26b180475886c",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Add silent-page profile-discrimination confirmation helpers in detect.hpp (134/149 -> 144/159 Clang 17, 160/177 -> 180/197 GCC 13/15), align MQTT URI syntax validation in mqtt_uri.hpp (36/36 -> 88/88 Clang 17, 47/52 -> 114/120 GCC 13/15), and add late Ethernet DHCP setup-AP watch/promotion predicates in net_link.hpp (41/49 -> 45/53 Clang 17, 60/71 -> 68/79 GCC 13/15) with full edge-case CHECKs in test_logic.cpp.",
+      "sources": {
+        "main/logic/detect.hpp": "1bb59369948d88f91a89428f96bc8b3c89da15dd25c8772ee604c1fb3c7b7d9c",
+        "main/logic/mqtt_uri.hpp": "fd9eb2bc9c14b4d85114d39cf5d302a4b5e639e3055956fee3cec2e19431bf75",
+        "main/logic/net_link.hpp": "08b57de22a0e1bdac7f8c521294fd106e48d017efb958090850a9c6a279d13df"
+      },
+      "test_source_sha256": "6e900e390a65238b9a05131bf2c0ba0d8161bc3963c272fda5e1f243bb8e508d",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2984,8 +3004,8 @@
         "taken": 41
       },
       "main/logic/detect.hpp": {
-        "outcomes": 149,
-        "taken": 134
+        "outcomes": 159,
+        "taken": 144
       },
       "main/logic/detect_backoff.hpp": {
         "outcomes": 10,
@@ -3236,16 +3256,16 @@
         "taken": 86
       },
       "main/logic/mqtt_uri.hpp": {
-        "outcomes": 36,
-        "taken": 36
+        "outcomes": 88,
+        "taken": 88
       },
       "main/logic/mqtt_weather_retirement.hpp": {
         "outcomes": 12,
         "taken": 6
       },
       "main/logic/net_link.hpp": {
-        "outcomes": 49,
-        "taken": 41
+        "outcomes": 53,
+        "taken": 45
       },
       "main/logic/observation_hourly.hpp": {
         "outcomes": 138,
@@ -3486,8 +3506,8 @@
         "taken": 49
       },
       "main/logic/detect.hpp": {
-        "outcomes": 177,
-        "taken": 160
+        "outcomes": 197,
+        "taken": 180
       },
       "main/logic/detect_backoff.hpp": {
         "outcomes": 10,
@@ -3738,16 +3758,16 @@
         "taken": 106
       },
       "main/logic/mqtt_uri.hpp": {
-        "outcomes": 52,
-        "taken": 47
+        "outcomes": 120,
+        "taken": 114
       },
       "main/logic/mqtt_weather_retirement.hpp": {
         "outcomes": 14,
         "taken": 7
       },
       "main/logic/net_link.hpp": {
-        "outcomes": 71,
-        "taken": 60
+        "outcomes": 79,
+        "taken": 68
       },
       "main/logic/observation_hourly.hpp": {
         "outcomes": 158,
@@ -3988,8 +4008,8 @@
         "taken": 49
       },
       "main/logic/detect.hpp": {
-        "outcomes": 177,
-        "taken": 160
+        "outcomes": 197,
+        "taken": 180
       },
       "main/logic/detect_backoff.hpp": {
         "outcomes": 10,
@@ -4240,16 +4260,16 @@
         "taken": 106
       },
       "main/logic/mqtt_uri.hpp": {
-        "outcomes": 52,
-        "taken": 47
+        "outcomes": 120,
+        "taken": 114
       },
       "main/logic/mqtt_weather_retirement.hpp": {
         "outcomes": 14,
         "taken": 7
       },
       "main/logic/net_link.hpp": {
-        "outcomes": 71,
-        "taken": 60
+        "outcomes": 79,
+        "taken": 68
       },
       "main/logic/observation_hourly.hpp": {
         "outcomes": 158,
@@ -4490,8 +4510,8 @@
         "taken": 49
       },
       "main/logic/detect.hpp": {
-        "outcomes": 177,
-        "taken": 160
+        "outcomes": 197,
+        "taken": 180
       },
       "main/logic/detect_backoff.hpp": {
         "outcomes": 10,
@@ -4742,16 +4762,16 @@
         "taken": 106
       },
       "main/logic/mqtt_uri.hpp": {
-        "outcomes": 52,
-        "taken": 47
+        "outcomes": 120,
+        "taken": 114
       },
       "main/logic/mqtt_weather_retirement.hpp": {
         "outcomes": 14,
         "taken": 7
       },
       "main/logic/net_link.hpp": {
-        "outcomes": 71,
-        "taken": 60
+        "outcomes": 79,
+        "taken": 68
       },
       "main/logic/observation_hourly.hpp": {
         "outcomes": 158,

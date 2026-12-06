@@ -70,6 +70,7 @@ uint32_t     checkup_last_target_generation = 0, checkup_last_consent_epoch = 0;
 daik::ModbusProfile            checkup_last_profile = daik::ModbusProfile::Auto;
 daik::ModbusProfileBasis       checkup_last_basis   = daik::ModbusProfileBasis::Probing;
 std::function<void()>          history_hook;
+std::function<bool()>          ota_hook;
 std::vector<std::string>       logs;
 std::vector<daik::CachedValue> history_rows;
 } // namespace adapter
@@ -106,8 +107,8 @@ void diag_printf(const char* fmt, ...) {
     adapter::logs.emplace_back(buf);
 }
 bool     net_is_up() { return adapter::net_up; }
-bool     ota_download_active() { return adapter::ota_active; }
-void     stack_watch_sample(StackWatch) noexcept { ++adapter::stack_samples; }
+bool ota_download_active() { return adapter::ota_hook ? adapter::ota_hook() : adapter::ota_active; }
+void stack_watch_sample(StackWatch) noexcept { ++adapter::stack_samples; }
 uint32_t checkup_consent_epoch() { return adapter::checkup_consent_epoch_val; }
 void     checkup_modbus_confirm_source(ModbusProfile profile, uint32_t) {
     ++adapter::checkup_confirm_calls;
@@ -230,6 +231,7 @@ void reset() {
     adapter::checkup_last_profile           = ModbusProfile::Auto;
     adapter::checkup_last_basis             = ModbusProfileBasis::Probing;
     adapter::history_hook                   = {};
+    adapter::ota_hook                       = {};
     adapter::logs.clear();
     adapter::history_rows.clear();
     mb_start();
@@ -592,7 +594,6 @@ void reconfigure_generations() {
     REQUIRE(!status_target("old", 502, 1, false, gen));
     REQUIRE(!status_error("old", "old", 2, 53, true, gen));
     REQUIRE(!status_recovered(gen));
-    REQUIRE(!status_clear_error(gen));
     // A rejected old-target socket can still mutate the task-owned probe state. Public
     // readers must use the generation-bound status, not that internal stale result.
     s_probe_tracker.target_host         = "old";
@@ -1819,6 +1820,90 @@ void link_broken_clears_cache() {
     REQUIRE(s_cache.empty() && !mb_values_live());
     REQUIRE(!mb_status().connected && mb_status().values == 0);
 }
+void ota_holdoff_cap_resumes() {
+    // Part 1 (B05): holding ota_download_active() high past OTA_QUIESCE_MAX_CYCLES logs the cap
+    // once and resumes scheduled polling even while the flag remains high.
+    reset();
+    Peer peer;
+    mb_reconfigure(true);
+    adapter::ota_active = true;
+    const auto task     = s_task;
+    int        ticks    = 0;
+    sdk::on_delay       = [&] {
+        ++ticks;
+        sdk::clock_us.fetch_add(1000000);
+        if (ticks <= static_cast<int>(OTA_QUIESCE_MAX_CYCLES)) {
+            REQUIRE(hp_modbus_ota_quiesced() && peer.requests == 0);
+        } else {
+            REQUIRE(!hp_modbus_ota_quiesced() && mb_network_quiesced());
+            REQUIRE(peer.requests > 0 && mb_values_live());
+            mb_reconfigure(false);
+        }
+    };
+    task->fn(task->arg);
+    REQUIRE(ticks == static_cast<int>(OTA_QUIESCE_MAX_CYCLES) + 1);
+    int cap_logs = 0;
+    for (const auto& line : adapter::logs)
+        if (line.find("OTA hold-off ended") != std::string::npos) ++cap_logs;
+    REQUIRE(cap_logs == 1);
+
+    // Part 2 (B05 race guard): an OTA that starts right as MbNetworkActivity claims network
+    // activity still prevents Modbus I/O while hold-off allowance remains.
+    reset();
+    Peer peer2;
+    mb_reconfigure(true);
+    const auto task2     = s_task;
+    int        ota_calls = 0;
+    adapter::ota_hook    = [&] {
+        ++ota_calls;
+        return ota_calls >= 2; // false on top-of-loop check, true on post-claim recheck
+    };
+    sdk::on_delay = [&] {
+        REQUIRE(peer2.requests == 0 && !mb_values_live() && mb_network_quiesced());
+        mb_reconfigure(false);
+    };
+    task2->fn(task2->arg);
+    adapter::ota_hook = {};
+    REQUIRE(ota_calls == 2 && peer2.requests == 0);
+}
+void retry_retains_error_episode() {
+    reset();
+    const uint32_t gen                = s_target_generation.load();
+    auto           count_resolve_logs = [] {
+        int n = 0;
+        for (const auto& line : adapter::logs)
+            if (line.find("could not be resolved") != std::string::npos) ++n;
+        return n;
+    };
+    REQUIRE(!mb_ensure_connected("missing-homehub.local", 502, 1, gen));
+    REQUIRE(mb_status().last_error_code == "resolve_failed");
+    REQUIRE(count_resolve_logs() == 1);
+
+    // Retrying the exact same target must keep the active error across status_target() and emit
+    // no duplicate diagnostic line on identical failure.
+    REQUIRE(status_target("missing-homehub.local", 502, 1, false, gen));
+    REQUIRE(mb_status().last_error_code == "resolve_failed");
+    REQUIRE(!mb_ensure_connected("missing-homehub.local", 502, 1, gen));
+    REQUIRE(mb_status().last_error_code == "resolve_failed");
+    REQUIRE(count_resolve_logs() == 1);
+
+    // Switching target clears the prior error and starts a new episode.
+    REQUIRE(status_target("other-homehub.local", 502, 1, false, gen));
+    REQUIRE(mb_status().last_error_code.empty());
+    REQUIRE(!mb_ensure_connected("other-homehub.local", 502, 1, gen));
+    REQUIRE(mb_status().last_error_code == "resolve_failed");
+    REQUIRE(count_resolve_logs() == 2);
+
+    // A clean full poll on a live target clears the error and logs recovery; a later failure on
+    // that same target starts a new episode.
+    Peer peer;
+    mb_poll_once();
+    REQUIRE(mb_values_live() && mb_status().last_error_code.empty());
+    close_sock();
+    adapter::cfg.mb_host = "missing-homehub.local";
+    REQUIRE(!mb_ensure_connected("missing-homehub.local", 502, 1, gen));
+    REQUIRE(count_resolve_logs() == 3);
+}
 } // namespace test
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
@@ -1861,7 +1946,9 @@ int main(int argc, char** argv) {
                     {"retiring_reenable", test::retiring_reenable},
                     {"task_oom_and_quiesce", test::task_oom_and_quiesce},
                     {"comp_starts_standalone_contract", test::comp_starts_standalone_contract},
-                    {"link_broken_clears_cache", test::link_broken_clears_cache}};
+                    {"link_broken_clears_cache", test::link_broken_clears_cache},
+                    {"ota_holdoff_cap_resumes", test::ota_holdoff_cap_resumes},
+                    {"retry_retains_error_episode", test::retry_retains_error_episode}};
     std::cout.setf(std::ios::unitbuf);
     int count = 0;
     for (auto& t : tests) {

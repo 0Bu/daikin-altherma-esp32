@@ -30,6 +30,7 @@ function wifiFieldError(msg) {
 // Cancel/backdrop/Esc dismiss without a write.
 function fillMqtt() {
   const m = S.status?.mqtt || {};
+  S.mqAutoUpgrade = null;
   $("mqBroker").value = m.broker || "";
   // The credential fields start empty every time (/status never exposes them), which the firmware
   // reads as "keep the stored ones". So empty can't also mean "clear" — the checkbox is the explicit
@@ -60,36 +61,41 @@ function openMqtt() {
   openPopup("mqttModal");
 }
 function closeMqtt() { closePopup("mqttModal"); }
-// Accept a bare host:port (defaults to plaintext mqtt://) OR an explicit scheme. Credentials require
-// mqtts:// (the bridge refuses plaintext + creds), so the field MUST allow a scheme — otherwise the
-// only secure path is un-enterable. mqtt(s)://host[:port] and ws(s):// forms pass; empty disables.
-// A URL path is allowed because a WebSocket broker normally has one (`wss://host:8084/mqtt`) — the
-// device takes only host+port for its pre-flight probe and hands esp-mqtt the whole URI. A bare
-// host:port is raw TCP, where a path would be meaningless, so it stays path-less.
-const validMqttPort = (p) => /^\d+$/.test(p) && +p >= 1 && +p <= 65535;
-const validMqttHost = (host) => /^[\w.\-]+$/.test(host) || /^\[[0-9a-fA-F:]+\]$/.test(host);
-const validMqtt = (h) => {
-  h = h.trim();
+// Accept a bare host[:port] (defaults to plaintext mqtt://, port 1883) OR an explicit lowercase
+// scheme mqtt(s):// / ws(s):// with optional :port (1..65535) and optional path; empty disables.
+// Mirrors firmware logic/mqtt_uri.hpp parse_mqtt_uri() so browser and device agree on syntax.
+const validMqtt = (raw) => {
+  const h = String(raw || "").trim();
   if (!h) return true;
-  if (/\s/.test(h)) return false;
-  const schemePos = h.indexOf("://");
-  let authority = h;
-  const hasScheme = schemePos !== -1;
+  if (/[\x00-\x20\x7f]/.test(h)) return false;
+  let rest = h;
+  const schemeSep = rest.indexOf("://");
+  const hasScheme = schemeSep >= 0;
   if (hasScheme) {
-    const scheme = h.slice(0, schemePos);
-    if (!/^(mqtts?|wss?)$/.test(scheme)) return false;
-    authority = h.slice(schemePos + 3);
-    const slash = authority.indexOf("/");
-    if (slash !== -1) authority = authority.slice(0, slash);
+    const scheme = rest.slice(0, schemeSep);
+    if (scheme !== "mqtt" && scheme !== "mqtts" && scheme !== "ws" && scheme !== "wss") return false;
+    rest = rest.slice(schemeSep + 3);
   }
-  if (!authority || authority.includes("@") || authority.includes("/")) return false;
-  const colon = authority.lastIndexOf(":");
-  const hasPort = colon !== -1 && authority.indexOf("]", colon) === -1;
-  if (!hasScheme && !hasPort) return false;
-  const host = hasPort ? authority.slice(0, colon) : authority;
-  if (!validMqttHost(host)) return false;
-  if (hasPort && !validMqttPort(authority.slice(colon + 1))) return false;
-  return true;
+  const slash = rest.indexOf("/");
+  if (slash >= 0) {
+    if (!hasScheme) return false;
+    rest = rest.slice(0, slash);
+  }
+  if (rest.includes("@")) return false;
+  let host = rest;
+  const colon = rest.lastIndexOf(":");
+  if (colon >= 0 && rest.indexOf("]", colon) < 0) {
+    host = rest.slice(0, colon);
+    const portStr = rest.slice(colon + 1);
+    if (!/^\d+$/.test(portStr)) return false;
+    const port = Number(portStr);
+    if (!Number.isSafeInteger(port) || port < 1 || port > 65535) return false;
+  }
+  if (!host) return false;
+  if (host.startsWith("[") || host.endsWith("]")) {
+    return /^\[[0-9a-fA-F:.%]+\]$/.test(host) && host.includes(":");
+  }
+  return /^[A-Za-z0-9._-]+$/.test(host);
 };
 
 // ── Gas heating comparison tariffs ──────────────────────────────────────
@@ -748,6 +754,11 @@ function syncHpProbeSubmitBusy() {
   if (button) button.disabled = S.hpProbeBusy;
 }
 
+// Client-side deadline for POST /hp/query. Firmware bounds hp_probe_run() to 3 s, so 8 s leaves
+// generous LAN/render headroom while ensuring a silent network stall (before headers or during the
+// response body) always releases S.hpProbeBusy and resumes live dashboard polling.
+const HP_PROBE_TIMEOUT_MS = 8000;
+
 async function runHpProbe() {
   if (S.hpProbeBusy) return;
   const request = hpProbeDraftRequest();
@@ -762,9 +773,25 @@ async function runHpProbe() {
   S.hpProbeResult = null;
   renderSettings();
   syncHpProbeSubmitBusy();
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  let timedOut = false;
+  let timer = null;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      if (controller) controller.abort();
+      reject(new Error("timeout"));
+    }, HP_PROBE_TIMEOUT_MS);
+  });
+  deadline.catch(() => {});
   try {
-    const response = await post("/hp/query", request);
-    const body = await response.json().catch(() => null);
+    const reqPromise = post("/hp/query", request, controller ? { signal: controller.signal } : undefined);
+    reqPromise.catch(() => {});
+    const response = await Promise.race([reqPromise, deadline]);
+    const bodyPromise = Promise.resolve().then(() => response.json());
+    bodyPromise.catch(() => {});
+    const body = await Promise.race([bodyPromise.catch(() => null), deadline]);
+    if (timedOut) throw new Error("timeout");
     if (!response.ok) {
       S.hpProbeError = body && typeof body.error === "string" ? body.error : t("probe.failed");
     } else if (body && typeof body === "object") {
@@ -775,6 +802,7 @@ async function runHpProbe() {
   } catch {
     S.hpProbeError = t("toast.unreachable");
   } finally {
+    clearTimeout(timer);
     S.hpProbeBusy = false;
     renderSettings();
     syncHpProbeSubmitBusy();

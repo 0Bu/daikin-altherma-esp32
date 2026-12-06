@@ -4432,6 +4432,38 @@
     "limit_deficit_129": {
       "max_bytes": 32,
       "pattern": "^daik::logic::limit_deficit_hourly::same_wire_counters\\(daik::logic::limit_deficit::Counters<unsigned\\ long,\\ unsigned\\ short>\\ const\\&,\\ daik::logic::limit_deficit::Counters<unsigned\\ long,\\ unsigned\\ short>\\ const\\&\\)$"
+    },
+    "eth_promote": {
+      "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?eth_promote_from_setup_ap\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?25eth_promote_from_setup_ap[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
+      "max_bytes": 96
+    },
+    "eth_retry_http": {
+      "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?eth_retry_http_restart\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?22eth_retry_http_restart[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
+      "max_bytes": 96
+    },
+    "http_stop": {
+      "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?http_stop\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?9http_stop[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
+      "max_bytes": 96
+    },
+    "http_start": {
+      "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?http_start\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?10http_start[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
+      "max_bytes": 256
+    },
+    "http_register_status": {
+      "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?http_register_status\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?20http_register_status[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
+      "max_bytes": 128
+    },
+    "provisioning_stop_ap": {
+      "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?provisioning_stop_ap\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?20provisioning_stop_ap[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
+      "max_bytes": 96
+    },
+    "captive_dns_stop": {
+      "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?captive_dns_stop\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?16captive_dns_stop[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
+      "max_bytes": 96
+    },
+    "net_mdns_start": {
+      "pattern": "^(?:daik::(?:\\(anonymous namespace\\)::)?net_mdns_start\\((?![^\\n]*\\{lambda)[^\\n]*\\)(?: \\[clone .+\\])?$|_ZN4daik(?:12_GLOBAL__N_1)?L?14net_mdns_start[^\\n]*\\$(?:constprop|isra|part)\\$[0-9]+$)",
+      "max_bytes": 128
     }
   },
   "paths": {
@@ -6393,7 +6425,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_checkup": {
       "symbols": [
@@ -6404,7 +6436,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_journal": {
       "symbols": [
@@ -14161,7 +14193,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_cycling_snapshot_clock": {
       "symbols": [
@@ -14177,7 +14209,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_cycling_read": {
       "symbols": [
@@ -14191,7 +14223,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_cycling_validate": {
       "symbols": [
@@ -14206,7 +14238,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_cycling_adopt": {
       "symbols": [
@@ -14219,7 +14251,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_cycling_adopt_clock": {
       "symbols": [
@@ -14234,7 +14266,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_snapshot": {
       "symbols": [
@@ -14745,7 +14777,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_cycling_build_crc": {
       "symbols": [
@@ -14759,7 +14791,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_reset_check": {
       "symbols": [
@@ -15187,7 +15219,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_cycling_shape": {
       "symbols": [
@@ -15202,7 +15234,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_cycling_decode": {
       "symbols": [
@@ -15215,7 +15247,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_build_shape": {
       "symbols": [
@@ -15575,7 +15607,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_cycling_append_ack": {
       "symbols": [
@@ -15588,7 +15620,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_append_shape": {
       "symbols": [
@@ -15783,7 +15815,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_append_owner": {
       "symbols": [
@@ -18467,7 +18499,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_checkup_fault_handoff_clock": {
       "symbols": [
@@ -18479,7 +18511,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_checkup_fault_handoff_crc": {
       "symbols": [
@@ -18493,7 +18525,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_snapshot": {
       "symbols": [
@@ -18512,7 +18544,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_snapshot_clock": {
       "symbols": [
@@ -18527,7 +18559,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_reset_check": {
       "symbols": [
@@ -18540,7 +18572,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_build_crc": {
       "symbols": [
@@ -18554,7 +18586,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_build_shape": {
       "symbols": [
@@ -18567,7 +18599,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_append_ack": {
       "symbols": [
@@ -18580,7 +18612,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_append_owner": {
       "symbols": [
@@ -18593,7 +18625,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_read": {
       "symbols": [
@@ -18607,7 +18639,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_validate": {
       "symbols": [
@@ -18622,7 +18654,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_shape": {
       "symbols": [
@@ -18636,7 +18668,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_decode": {
       "symbols": [
@@ -18650,7 +18682,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "eth_shutdown_fault_adopt": {
       "symbols": [
@@ -18663,7 +18695,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_checkup_fault_handoff": {
       "symbols": [
@@ -19427,7 +19459,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_run_checkpoint": {
       "symbols": [
@@ -19607,7 +19639,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_run_checkpoint_clock": {
       "symbols": [
@@ -19776,7 +19808,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_run_checkpoint_edges": {
       "symbols": [
@@ -19934,7 +19966,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_run_build_page": {
       "symbols": [
@@ -20099,7 +20131,7 @@
       ],
       "multipliers": {},
       "base_bytes": 1536,
-      "max_bytes": 3072
+      "max_bytes": 5120
     },
     "ota_shutdown_cycling_run_build_crc": {
       "symbols": [
@@ -20760,6 +20792,64 @@
       "multipliers": {},
       "base_bytes": 1536,
       "max_bytes": 3072
+    },
+    "eth_late_dhcp_http_start": {
+      "symbols": [
+        "eth_task",
+        "eth_promote",
+        "http_start",
+        "http_register_status",
+        "diag_log"
+      ],
+      "multipliers": {},
+      "base_bytes": 2048,
+      "max_bytes": 5120
+    },
+    "eth_late_dhcp_ap_stop": {
+      "symbols": [
+        "eth_task",
+        "eth_promote",
+        "provisioning_stop_ap",
+        "captive_dns_stop",
+        "diag_log"
+      ],
+      "multipliers": {},
+      "base_bytes": 2048,
+      "max_bytes": 5120
+    },
+    "eth_late_dhcp_mdns": {
+      "symbols": [
+        "eth_task",
+        "eth_promote",
+        "net_mdns_start",
+        "diag_log"
+      ],
+      "multipliers": {},
+      "base_bytes": 2048,
+      "max_bytes": 5120
+    },
+    "eth_late_dhcp_http_stop": {
+      "symbols": [
+        "eth_task",
+        "eth_promote",
+        "http_stop",
+        "diag_log"
+      ],
+      "multipliers": {},
+      "base_bytes": 2048,
+      "max_bytes": 5120
+    },
+    "eth_late_dhcp_retry_http": {
+      "symbols": [
+        "eth_task",
+        "eth_retry_http",
+        "http_start",
+        "http_register_status",
+        "diag_log"
+      ],
+      "multipliers": {},
+      "base_bytes": 2048,
+      "max_bytes": 5120
     }
   },
   "tasks": {
@@ -21652,7 +21742,7 @@
       ]
     },
     "eth": {
-      "stack_bytes": 4096,
+      "stack_bytes": 6144,
       "reserve_bytes": 1024,
       "paths": [
         "eth_diagnostic",
@@ -21715,7 +21805,12 @@
         "eth_shutdown_cycling_run_build_page",
         "eth_shutdown_cycling_run_build_crc",
         "eth_limit_deficit_restart_build",
-        "eth_limit_deficit_restart_erase"
+        "eth_limit_deficit_restart_erase",
+        "eth_late_dhcp_http_start",
+        "eth_late_dhcp_ap_stop",
+        "eth_late_dhcp_mdns",
+        "eth_late_dhcp_http_stop",
+        "eth_late_dhcp_retry_http"
       ]
     },
     "dns": {

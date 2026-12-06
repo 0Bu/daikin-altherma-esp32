@@ -523,6 +523,36 @@ void uncorroborated_capacity() {
           "uncorroborated_capacity_does_not_prune_all_classes");
     member(r);
 }
+void silent_discriminating_page() {
+    // 6.0 kW fingerprint: with all replies present, EBLA/EDLA Monobloc wins.
+    fingerprint(60, 60);
+    const auto full = hp_detect_run();
+    check(full.best == "altherma_ebla_edla_d_series_4_8kw_monobloc" && !full.transport_incomplete &&
+              !full.silent_discriminating,
+          "complete_6kw_fingerprint_selects_monobloc");
+
+    // Dropping page 0xA0 with NoReply x 3 selects Geo3, keeps transport_incomplete=false, and
+    // marks silent_discriminating=true so poll_detect requires corroboration before switching.
+    reset("silent_discriminating_page");
+    fingerprint(60, 60);
+    replies(
+        44, 43, Protocol::I, 0xA0,
+        {error(HpReplyKind::NoReply), error(HpReplyKind::NoReply), error(HpReplyKind::NoReply)});
+    const auto silent = hp_detect_run();
+    check(silent.best == "altherma_egsah_x_ewsah_x_d_series_6_10kw_geo3",
+          "silent_0xA0_selects_alternate_profile");
+    check(!silent.transport_incomplete, "silent_0xA0_not_transport_error");
+    check(silent.silent_discriminating, "silent_0xA0_marked_profile_discriminating");
+
+    // Affirmative NAK (Rejected) on 0xA0 is NOT a silent omission: detection may finish directly.
+    reset("silent_discriminating_page");
+    fingerprint(60, 60);
+    replies(44, 43, Protocol::I, 0xA0, {error(HpReplyKind::Rejected)});
+    const auto rejected = hp_detect_run();
+    check(rejected.best == "altherma_egsah_x_ewsah_x_d_series_6_10kw_geo3" &&
+              !rejected.transport_incomplete && !rejected.silent_discriminating,
+          "explicit_nak_0xA0_not_silent_discriminating");
+}
 struct Case {
     const char* name;
     void (*run)();
@@ -563,6 +593,7 @@ const Case cases[] = {
     {"outdoor_precedence", outdoor_precedence},
     {"unknown_capacity", unknown_capacity},
     {"uncorroborated_capacity", uncorroborated_capacity},
+    {"silent_discriminating_page", silent_discriminating_page},
 };
 } // namespace
 

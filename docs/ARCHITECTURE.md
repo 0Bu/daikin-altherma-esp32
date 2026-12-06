@@ -143,8 +143,10 @@ link reconfiguration resets that backoff. Pin defaults and board capabilities ar
 
 The receiver removes transmitted echoes and resynchronizes Protocol I preambles. Protocol S probes
 page `0x50`, selects curated `protocol_s` and bypasses Protocol I signature/capacity ranking. When
-frame corruption makes a detection sweep incomplete, two consecutive agreeing sweeps are required
-before committing its profile. Ordinary timeout/NAK probes do not count as frame corruption.
+frame corruption makes a detection sweep incomplete, or when Protocol I silent (`NoReply`,
+excluding `0x11`) pages could change the selected profile without reproducing the established
+`link` observation identity, two consecutive agreeing sweeps are required before committing its
+profile. Explicit `15 EA` NAKs stay affirmatively absent without requiring confirmation.
 A failed attempted sweep clears incomplete/no-match corroboration; skipped backoff ticks do not.
 Protocol S and native Altherma 4 remain unverified without a matching physical capture in this repo.
 Overlay eligibility follows row-identical generated tables, not the selected profile name.
@@ -386,7 +388,12 @@ accepted submission.
 At boot, probe an optional W5500 only when its SPI pads are not already claimed by X10A, ENV III,
 the indicator or the recovery button. A missing controller releases its bus/driver resources.
 Cable negotiation has a short deadline; DHCP has a separate lease budget. If Ethernet has a lease,
-do not start WiFi or an open setup AP. Otherwise try configured WiFi, then the setup portal.
+do not start WiFi or an open setup AP. Otherwise try configured WiFi, then the setup portal. If a
+present W5500 controller misses its boot DHCP window and the open setup AP starts, `eth_fb` (started
+after `http_start()`) keeps watching for a late lease: on arrival it stops `:80`, re-confirms the
+lease, tears down the open SoftAP radio and captive DNS (failing closed if stopping the AP fails),
+starts mDNS, and restarts `:80` on the `TrustedLan` surface before entering pulled-cable fallback
+monitoring.
 
 DHCP hostname/vendor class and mDNS publish static product identity, root path and firmware version,
 not private board/network identifiers. Ethernet's route priority exceeds WiFi for off-link traffic;
@@ -484,8 +491,10 @@ atomic `link` blob (RX/TX/protocol/observation identity), `"gas"` holds standalo
 tariffs (`DKG1` v1), and `"boot_fails"` / `"heap_rst"` track crash-loop and heap-restart counters
 (with legacy read-only fallbacks `"board_set"`, `"rx_pin"`, `"tx_pin"`, `"proto"`).
 
-HTTP writers own `"cfg"` and `"gas"`, while detection owns narrow revision-checked `"link"`/model
-updates (`config_save_link()` writes only `"link"`). Changes are staged, validated and durably
+HTTP `/set_hp` owns `"link"` updates via `config_save_link()`, detection owns narrow
+revision-checked `"link"`/model updates via `config_commit_detected_link()`, and committed `"cfg"`
+service-blob saves trigger a best-effort `"link"` maintenance rewrite (see
+[API.md](API.md#configuration-and-persistence)); HTTP writers also own `"cfg"` and `"gas"`. Changes are staged, validated and durably
 committed before live apply or reboot; route-owned write failures keep prior valid state and return
 an explicit error. X10A and HomeHub are separate durability domains: **update X10A and HomeHub in separate requests**.
 Unusable stored `"cfg"` blobs (newer layout, corruption, read error) stay untouched by automatic writers until an explicit save replaces them; a service save whose reconciled

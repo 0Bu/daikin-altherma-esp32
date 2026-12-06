@@ -7,6 +7,11 @@ namespace daik {
 
 void provisioning_start_ap();
 
+// Tear down the open SoftAP + captive DNS when a trusted wired LAN comes up after the portal
+// started. Returns true ONLY after the SoftAP radio has been stopped and provisioning_ap_active()
+// cleared; fails closed (keeping provisioning_ap_active() true) if esp_wifi_stop() fails.
+bool provisioning_stop_ap();
+
 // Is the OPEN setup SoftAP running right now? THE input to the HTTP trust surface
 // (logic/http_surface.hpp's http_surface_for): the restricted route set exists because an
 // unauthenticated radio client can associate, so it is this AP's existence that must decide —

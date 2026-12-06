@@ -110,6 +110,20 @@ inline bool net_eth_fallback_watch_needed(bool eth_present, bool eth_carried_boo
     return eth_present && eth_carried_boot;
 }
 
+// Whether to watch for a late Ethernet DHCP lease while the open setup AP is running. When a W5500
+// controller missed its boot DHCP window and WiFi did not come up, the driver stays active so a
+// later cable/DHCP completion can still claim the LAN — at which point the open AP must be torn
+// down and HTTP promoted from SetupAp to TrustedLan.
+inline bool net_eth_late_dhcp_watch_needed(bool eth_present, bool setup_ap_running) {
+    return eth_present && setup_ap_running;
+}
+
+// Ready to promote from the restricted SetupAp surface to TrustedLan once a late Ethernet lease
+// arrives while the open setup AP is still active.
+inline bool net_eth_late_dhcp_promote_ready(bool setup_ap_running, bool eth_lease) {
+    return setup_ap_running && eth_lease;
+}
+
 // ── Losing the wire ──────────────────────────────────────────────────────────────────────────
 // A board that came up wired has no WiFi station running (net_wifi_start_needed above). When the
 // cable is pulled it therefore has no transport at all, and no way to grow one: wifi_start_sta()

@@ -634,7 +634,7 @@ X10A link has its separate atomic `link` blob and revision-checked detection wri
 |---|---|
 | `cfg` | Credentials and WiFi backup/rollback flags; MQTT/base, syslog, NTP, board identity, OTA channel, language, HomeHub/discovery latch, ENV III, diagnostics consent/generation/source (keeping retired v15 circulation bytes zeroed for v21 wire compatibility) |
 | `gas` | Standalone gas-comparison tariff blob (`DKG1` v1: `elec_price`, `gas_price`, `currency`), written only by `/set_gas_comparison` so `cfg` remains v21 across downgrades or rollbacks |
-| `link` | Complete RX/TX/protocol/observation-identity cache; failed write preserves the previous complete entry. A rejected entry is reported in `/diag`; only detection (cached pair, build default, their swaps) or `/set_hp` rewrites it |
+| `link` | Complete RX/TX/protocol/observation-identity cache; failed write preserves the previous complete entry. A rejected entry is reported in `/diag`. Written by detection (cached pair, build default, their swaps), `/set_hp`, and as a best-effort maintenance rewrite after a committed `cfg` service-blob save (a maintenance failure is logged without failing the service save; an X10A save requires its `link` write) |
 | Legacy per-key credentials/services, `rx_pin`, `tx_pin`, `proto`, `board_set` | Read-only fallback inputs on devices upgraded from the per-key era; never written, removed only by a factory reset |
 | `boot_fails`, `heap_rst` | Independent crash-loop and bounded heap-restart counters; which boot or uptime clears which is in [ARCHITECTURE.md](ARCHITECTURE.md#boot-loop-safe-mode-config-recovery) |
 | Namespace `mqtt_retire` (`provenance`) | Retired legacy MQTT discovery provenance record (`main/mqtt_retirement_store.cpp`); cleared by a factory reset |

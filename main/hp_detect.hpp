@@ -29,7 +29,8 @@ struct DetectResult {
     // Matching page/capacity signatures do not guarantee identical register decoding.
     std::vector<std::string> candidates; // (empty = none → generic)
     std::string best;                    // single best-fit id to READ with ("" = none → generic)
-    bool transport_incomplete = false; // sweep had dropped pages due to transport errors
+    bool transport_incomplete  = false; // sweep had dropped pages due to transport errors
+    bool silent_discriminating = false; // a silent (NoReply) page could change the selected profile
 };
 
 // Run one detection pass on the configured rx/tx pins. UART I/O — call only from the poll task.

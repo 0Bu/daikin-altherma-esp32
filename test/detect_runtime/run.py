@@ -69,7 +69,7 @@ CASES = [
     'eeprom_error_optional', 'long_payload_bounded', 'short_eeprom_absent',
     'protocol_s', 'protocol_s56_optional',
     'short_capacity_fallback', 'outdoor_precedence', 'unknown_capacity',
-    'uncorroborated_capacity',
+    'uncorroborated_capacity', 'silent_discriminating_page',
 ]
 OLD_FAILURES = {
     'led_reservation': 'reserved_default_never_uart_touched',
@@ -173,6 +173,10 @@ mutations = [
     ('wrong_s_profile', 'r.candidates.emplace_back(b);\n            r.best = b;',
      'r.candidates.emplace_back(b);\n            r.best = "generic";',
      'protocol_s', 's_fingerprint_uses_s_profile'),
+    ('ignore_silent_discriminating_page',
+     'r.silent_discriminating =\n            detect_silent_pages_discriminate(sigs, nsig, fp, silent_page_mask);',
+     'r.silent_discriminating = ((void)silent_page_mask, false);',
+     'silent_discriminating_page', 'silent_0xA0_marked_profile_discriminating'),
 ]
 
 

@@ -11,9 +11,12 @@
 
 #include "config.hpp"
 #include "diag_log.hpp"
+#include "http_server.hpp"
 #include "logic/config_model.hpp"
+#include "logic/task_failure.hpp"
 #include "nvs_storage.hpp" // nvs_restart_held_by_factory_reset — the fallback restart defers
 #include "ota_update.hpp"
+#include "provisioning.hpp"
 #include "task_config.hpp"
 #include "stack_watch.hpp"
 #include "sdkconfig.h"
@@ -579,15 +582,107 @@ static __attribute__((noinline)) bool eth_fallback_ota_updating() {
     return ota_status().state == "updating";
 }
 
+// Promote a board whose open setup AP started before a late Ethernet DHCP lease arrived.
+// Ordering is the F01 boundary: close the SetupAp HTTP server first so no AP socket survives into
+// the trusted surface, re-confirm the Ethernet lease before tearing down the AP (so a transient
+// lease blip cannot strand an AP-only board), then stop the open SoftAP radio before clearing
+// provisioning_ap_active() or starting TrustedLan HTTP. If stopping the open AP fails, restore
+// only the SetupAp HTTP surface.
+static __attribute__((noinline)) bool eth_promote_from_setup_ap() {
+    if (nvs_restart_held_by_factory_reset("net")) return false;
+    if (!http_stop()) return false;
+    if (!s_lease.load()) {
+        http_start();
+        return false;
+    }
+    if (!provisioning_stop_ap()) {
+        http_start();
+        return false;
+    }
+    s_carried_boot.store(true);
+    net_mdns_start();
+    http_start();
+    if (http_server_handle() != nullptr) {
+        diag_printf("net: late Ethernet lease claimed — setup AP stopped, trusted-LAN UI active\n");
+    } else {
+        diag_printf(
+            "net: late Ethernet lease claimed — setup AP stopped, retrying trusted-LAN HTTP\n");
+    }
+    return true;
+}
+
+static __attribute__((noinline)) void eth_retry_http_restart(bool& pending, bool setup_ap,
+                                                             TaskFailureEpisode& failures) {
+    try {
+        if (!setup_ap) net_mdns_start();
+        http_start();
+        if (http_server_handle() != nullptr) {
+            pending = false;
+            failures.succeeded();
+            if (!setup_ap) diag_printf("net: late Ethernet trusted-LAN UI active\n");
+        }
+    } catch (const std::exception& e) {
+        if (failures.first_failure())
+            diag_printf("net: %s HTTP restart failed (%s) — retrying\n",
+                        setup_ap ? "setup-AP" : "late Ethernet", e.what());
+    } catch (...) {
+        if (failures.first_failure())
+            diag_printf("net: %s HTTP restart failed — retrying\n",
+                        setup_ap ? "setup-AP" : "late Ethernet");
+    }
+}
+
 static void eth_fallback_task(void*) {
-    EthFallbackWatch watch{};
+    EthFallbackWatch   watch{};
+    bool               http_restart_pending = false;
+    TaskFailureEpisode promote_failures{};
+    TaskFailureEpisode restart_failures{};
+    TaskFailureEpisode watch_failures{};
     for (;;) {
         stack_watch_sample(StackWatch::EthFallback);
+        if (provisioning_ap_active()) {
+            if (http_restart_pending && http_server_handle() == nullptr && !s_lease.load())
+                eth_retry_http_restart(http_restart_pending, /*setup_ap=*/true, restart_failures);
+            if (s_events) {
+                xEventGroupWaitBits(s_events, GOT_IP_BIT, pdFALSE, pdFALSE,
+                                    pdMS_TO_TICKS(ETH_FALLBACK_PERIOD_S * 1000));
+            } else {
+                vTaskDelay(pdMS_TO_TICKS(ETH_FALLBACK_PERIOD_S * 1000));
+            }
+            bool promoted = false;
+            try {
+                if (net_eth_late_dhcp_promote_ready(provisioning_ap_active(), s_lease.load())) {
+                    const bool had_http = (http_server_handle() != nullptr);
+                    promoted            = eth_promote_from_setup_ap();
+                    if (promoted) promote_failures.succeeded();
+                    if (http_server_handle() != nullptr) {
+                        http_restart_pending = false;
+                        restart_failures.succeeded();
+                    } else if (promoted || had_http) {
+                        http_restart_pending = true;
+                    }
+                }
+            } catch (const std::exception& e) {
+                if (http_server_handle() == nullptr) http_restart_pending = true;
+                if (promote_failures.first_failure())
+                    diag_printf("net: late Ethernet promotion failed (%s) — retrying\n", e.what());
+            } catch (...) {
+                if (http_server_handle() == nullptr) http_restart_pending = true;
+                if (promote_failures.first_failure())
+                    diag_printf("net: late Ethernet promotion failed — retrying\n");
+            }
+            if ((!promoted && s_lease.load()) || http_restart_pending)
+                vTaskDelay(pdMS_TO_TICKS(ETH_FALLBACK_PERIOD_S * 1000));
+            continue;
+        }
+        if (http_restart_pending)
+            eth_retry_http_restart(http_restart_pending, /*setup_ap=*/false, restart_failures);
         vTaskDelay(pdMS_TO_TICKS(ETH_FALLBACK_PERIOD_S * 1000));
         try {
             const bool configured = wifi_configured();
             const EthFallbackAction act =
                 net_eth_fallback_step(watch, s_lease.load(), wifi_running(), configured);
+            watch_failures.succeeded();
             if (act == EthFallbackAction::Wait && watch.down_periods == 1)
                 diag_printf("net: Ethernet lease lost — %d s before rebooting onto WiFi\n",
                             ETH_FALLBACK_PERIOD_S * ETH_FALLBACK_PERIODS);
@@ -616,20 +711,25 @@ static void eth_fallback_task(void*) {
             if (nvs_restart_held_by_factory_reset("net")) continue;
             esp_restart();
         } catch (const std::exception& e) {
-            diag_printf("net: fallback watch cycle failed (%s) — retrying\n", e.what());
+            if (watch_failures.first_failure())
+                diag_printf("net: fallback watch cycle failed (%s) — retrying\n", e.what());
         } catch (...) {
-            diag_printf("net: fallback watch cycle failed — retrying\n");
+            if (watch_failures.first_failure())
+                diag_printf("net: fallback watch cycle failed — retrying\n");
         }
     }
 }
 
 void net_eth_fallback_start() {
-    // Nothing to watch unless the wire is what brought this boot up: a board that fell back to
-    // WiFi already has the radio's own endless reconnect, and one with no controller has no wire
-    // to lose.
-    if (!net_eth_fallback_watch_needed(s_present.load(), s_carried_boot.load())) return;
-    // esp_restart runs the bounded history/checkup shutdown handlers on this task's stack.
-    if (xTaskCreate(eth_fallback_task, "eth_fb", 4096, nullptr, TASK_PRIO_ETH_FALLBACK, nullptr) !=
+    // Watch either a wire that carried this boot (pulled-cable fallback onto configured WiFi) or a
+    // present W5500 running alongside the open setup AP (late DHCP promotion to TrustedLan).
+    const bool watch_fallback =
+        net_eth_fallback_watch_needed(s_present.load(), s_carried_boot.load());
+    const bool watch_late_dhcp =
+        net_eth_late_dhcp_watch_needed(s_present.load(), provisioning_ap_active());
+    if (!watch_fallback && !watch_late_dhcp) return;
+    // Late-DHCP Setup-AP teardown / mDNS / HTTP restart and shutdown handlers run on this stack.
+    if (xTaskCreate(eth_fallback_task, "eth_fb", 6144, nullptr, TASK_PRIO_ETH_FALLBACK, nullptr) !=
         pdPASS)
         diag_printf("net: fallback watch task alloc failed — a pulled cable will need a manual "
                     "power cycle\n");

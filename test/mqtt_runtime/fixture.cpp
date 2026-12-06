@@ -1951,6 +1951,72 @@ void independent_source_reconnect() {
         sdk::task_fn(nullptr);
     } catch (const StopTask&) {}
 }
+void env3_discovery_reconnect() {
+    independent_sources_fixture();
+    auto env3_discovery_topics = [] {
+        std::array<std::string, daik::ENV3_HA_SENSOR_COUNT> topics;
+        for (size_t i = 0; i < daik::ENV3_HA_SENSOR_COUNT; ++i)
+            topics[i] =
+                daik::env3_discovery_topic(daik::s_prefix, daik::s_node, daik::ENV3_HA_SENSORS[i]);
+        return topics;
+    };
+    const auto topics = env3_discovery_topics();
+    sdk::on_delay     = [&](TickType_t delay) {
+        check_cycle(delay);
+        if (sdk::delays == 45) {
+            for (const auto& t : topics)
+                require(accepted_count(t) == 1, "ENV3_INITIAL_DISCOVERY_ANNOUNCED");
+            // Simulate broker reconnect with empty retained discovery state (no ESP restart).
+            daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_DISCONNECTED, nullptr);
+            daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
+        } else if (sdk::delays == 46) {
+            for (const auto& t : topics)
+                require(accepted_count(t) == 2,
+                            "ENV3_RECONNECT_REANNOUNCES_ALL_THREE_DISCOVERY_TOPICS");
+            throw StopTask{};
+        }
+    };
+    try {
+        sdk::task_fn(nullptr);
+    } catch (const StopTask&) {}
+}
+void crash_refused_publish_retries() {
+    independent_sources_fixture();
+    bool refused_triggered = false;
+    sdk::on_delay          = [&](TickType_t delay) {
+        check_cycle(delay);
+        if (sdk::delays == 45) {
+            const auto* initial = last_accepted(daik::s_crash);
+            require(initial != nullptr &&
+                                 std::strstr(initial->payload.data(), "\"coredump\":true") != nullptr,
+                             "CRASH_INITIAL_RETAINED_COREDUMP_TRUE");
+            // Clear coredump mid-session and refuse the next crash-topic publish (heartbeat at 51).
+            adapter::live_crash.coredump = false;
+            std::strcpy(sdk::reject_publish_topic, daik::s_crash.c_str());
+            refused_triggered = true;
+        } else if (refused_triggered && sdk::delays == 51) {
+            // Heartbeat at delay 51 attempted publish and was refused: accepted retained payload
+            // stays coredump:true, and markers must NOT have advanced.
+            const auto* still_stale = last_accepted(daik::s_crash);
+            require(still_stale != nullptr &&
+                                 std::strstr(still_stale->payload.data(), "\"coredump\":true") != nullptr,
+                             "CRASH_REFUSED_PUBLISH_STILL_PENDING");
+            require(daik::crash_publication_changed(),
+                             "CRASH_REFUSED_PUBLISH_DOES_NOT_ADVANCE_MARKERS");
+        } else if (refused_triggered && sdk::delays == 61) {
+            // Next heartbeat at delay 61 retries and succeeds with coredump:false.
+            const auto* updated = last_accepted(daik::s_crash);
+            require(updated != nullptr &&
+                                 std::strstr(updated->payload.data(), "\"coredump\":false") != nullptr,
+                             "CRASH_HEARTBEAT_RETRY_UPDATES_RETAINED_PAYLOAD");
+            require(!daik::crash_publication_changed(), "CRASH_ACCEPTED_RETRY_SYNCS_MARKERS");
+            throw StopTask{};
+        }
+    };
+    try {
+        sdk::task_fn(nullptr);
+    } catch (const StopTask&) {}
+}
 void independent_source_cutover() {
     independent_sources_fixture();
     int  mb_before = 0, env_before = 0;
@@ -3129,6 +3195,10 @@ int main(int argc, char** argv) {
             transport_source_lifecycle();
         else if (std::strcmp(scenario, "independent_source_reconnect") == 0)
             independent_source_reconnect();
+        else if (std::strcmp(scenario, "env3_discovery_reconnect") == 0)
+            env3_discovery_reconnect();
+        else if (std::strcmp(scenario, "crash_refused_publish_retries") == 0)
+            crash_refused_publish_retries();
         else if (std::strcmp(scenario, "independent_source_cutover") == 0)
             independent_source_cutover();
         else if (std::strcmp(scenario, "availability_retry_oom") == 0)

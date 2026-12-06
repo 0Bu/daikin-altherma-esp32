@@ -197,6 +197,30 @@ assert.ok(/net_eth_boot_ready\(\s*\(bits\s*&\s*GOT_IP_BIT\)\s*!=\s*0\s*,\s*s_lea
   "the Ethernet boot verdict must combine the wake event with the current lease");
 assert.ok(/net_eth_fallback_watch_needed\(\s*s_present\.load\(\)\s*,\s*s_carried_boot\.load\(\)\s*\)/.test(net),
   "fallback watch creation must use boot provenance, not a lease that can vanish before task start");
+assert.ok(/net_eth_late_dhcp_watch_needed\(\s*s_present\.load\(\)\s*,\s*provisioning_ap_active\(\)\s*\)/.test(net),
+  "late Ethernet DHCP watch must start when a W5500 is present alongside the open setup AP");
+assert.ok(main.indexOf("daik::http_start()") >= 0 &&
+          main.indexOf("daik::net_eth_fallback_start()") > main.indexOf("daik::http_start()"),
+  "main.cpp must start the Ethernet watcher after http_start() so late-DHCP promotion cannot race boot HTTP creation");
+const promoteStart = net.indexOf("bool eth_promote_from_setup_ap()");
+const promoteEnd = net.indexOf("static void eth_fallback_task(", promoteStart);
+assert.ok(promoteStart >= 0 && promoteEnd > promoteStart,
+  "late Ethernet promotion must remain a dedicated noinline boundary");
+const promote = net.slice(promoteStart, promoteEnd);
+assert.ok(promote.indexOf("http_stop()") >= 0 &&
+          promote.indexOf("provisioning_stop_ap()") > promote.indexOf("http_stop()") &&
+          promote.indexOf("net_mdns_start()") > promote.indexOf("provisioning_stop_ap()") &&
+          promote.lastIndexOf("http_start()") > promote.indexOf("provisioning_stop_ap()"),
+  "late Ethernet promotion must close HTTP before stopping the open AP and restart TrustedLan HTTP only after AP teardown succeeds");
+assert.match(promote, /if \(!provisioning_stop_ap\(\)\)\s*\{\s*http_start\(\);\s*return false;\s*\}/,
+  "failed AP teardown during late Ethernet promotion must fail closed and restore SetupAp HTTP");
+const prov = code("main/provisioning.cpp");
+const provStopStart = prov.indexOf("bool provisioning_stop_ap()");
+assert.ok(provStopStart >= 0, "provisioning_stop_ap() must exist for late Ethernet handover");
+const provStop = prov.slice(provStopStart);
+assert.ok(provStop.indexOf("esp_wifi_stop()") >= 0 &&
+          provStop.indexOf("s_ap_active.store(false") > provStop.indexOf("esp_wifi_stop()"),
+  "provisioning_stop_ap() must confirm esp_wifi_stop() before clearing provisioning_ap_active()");
 
 const ota = code("main/ota_update.cpp");
 assert.ok(/\.link\s*=\s*net_kind\(\)/.test(ota) &&
