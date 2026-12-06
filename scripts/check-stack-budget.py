@@ -517,7 +517,7 @@ def public_sdkconfig(header: Path) -> dict[str, int | None]:
                 if match is None or match.group(1) not in values:
                     continue
                 name, value = match.groups()
-                if name in seen or not re.fullmatch(r"(?:0x[0-9a-fA-F]+|[0-9]+)", value):
+                if name in seen or not re.fullmatch(r"(?:0[xX][0-9a-fA-F]+|0|[1-9][0-9]*)", value):
                     raise BudgetError(f"SDK public macro {name}: duplicate or non-integer definition")
                 seen.add(name)
                 values[name] = int(value, 0)
@@ -1645,6 +1645,14 @@ def validate_ota_upload_paths(budgets: dict[str, Any], sources: dict[str, str]) 
         raise BudgetError("OTA upload source: unreviewed indirect ingress/completion callbacks")
 
 
+def shutdown_path_owner(name: str, task_names: Any, *, presorted: bool = False) -> str:
+    ordered = task_names if presorted else sorted(task_names, key=len, reverse=True)
+    for task_name in ordered:
+        if name.startswith(task_name + "_"):
+            return task_name
+    raise BudgetError(f"shutdown path {name}: unknown owning task prefix")
+
+
 def validate_shutdown_paths(budgets: dict[str, Any], sources: dict[str, str]) -> None:
     expected = shutdown_path_members()
     reviewed_specs = {**heater_stack.shutdown_specs(), **stop_stack.shutdown_specs()}
@@ -1652,9 +1660,10 @@ def validate_shutdown_paths(budgets: dict[str, Any], sources: dict[str, str]) ->
                if "_shutdown" in name or name == "poll_board_journal"}
     if modeled != set(expected):
         raise BudgetError("shutdown paths: complete caller inventory changed")
+    ordered_tasks = tuple(sorted(budgets["tasks"], key=len, reverse=True))
     for name, members in expected.items():
         rule = budgets["paths"][name]
-        owner = "ota_health" if name.startswith("ota_health_") else name.split("_")[0]
+        owner = shutdown_path_owner(name, ordered_tasks, presorted=True)
         task = budgets["tasks"][owner]
         reviewed = reviewed_specs.get(name)
         base = 1536 if reviewed is None else reviewed[2]
@@ -5029,6 +5038,37 @@ def self_test() -> None:
         else:
             raise AssertionError(f"self-test accepted a changed shutdown caller in {path}: {before}")
         shutdown_controls += 1
+
+    # Public SDK header parser rejects leading-zero decimal/octal tokens cleanly, and
+    # shutdown-path ownership matches multi-word task prefixes longest-first.
+    with tempfile.TemporaryDirectory(prefix="stack-budget-sdk-") as sdk_tmp:
+        bad_header = Path(sdk_tmp) / "sdkconfig.h"
+        bad_header.write_text("#define CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN 08\n", encoding="utf-8")
+        try:
+            public_sdkconfig(bad_header)
+        except BudgetError as exc:
+            assert "non-integer definition" in str(exc)
+        else:
+            raise AssertionError("public_sdkconfig accepted leading-zero integer literal 08")
+        shutdown_controls += 1
+        bad_octal = Path(sdk_tmp) / "sdkconfig_oct.h"
+        bad_octal.write_text("#define CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN 010\n", encoding="utf-8")
+        try:
+            public_sdkconfig(bad_octal)
+        except BudgetError as exc:
+            assert "non-integer definition" in str(exc)
+        else:
+            raise AssertionError("public_sdkconfig accepted leading-zero integer literal 010")
+        shutdown_controls += 1
+    assert shutdown_path_owner("ota_health_journal", budgets["tasks"]) == "ota_health"
+    assert shutdown_path_owner("eth_fallback_shutdown", {"eth", "eth_fallback"}) == "eth_fallback"
+    try:
+        shutdown_path_owner("unknown_prefix_shutdown", budgets["tasks"])
+    except BudgetError as exc:
+        assert "unknown owning task prefix" in str(exc)
+    else:
+        raise AssertionError("shutdown_path_owner accepted an unknown task prefix")
+    shutdown_controls += 1
 
     for symbol, address, word, frame in (
         ("parse_value", "1f", "16008136", 64),

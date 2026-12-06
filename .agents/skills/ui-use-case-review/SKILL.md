@@ -138,7 +138,9 @@ Before ticking or stamping the gate:
 ## 5. Record the pass
 
 The runner-neutral [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) hook
-reruns the complete suite at merge time and requires a current PR record for UI-relevant changes.
+requires a current PR record for UI-relevant changes and verifies exact pre-push local release check
+evidence via `verify_push_proof.py local-pr` at merge time (falling back to rerunning the complete
+suite only in standalone policy fixtures where that verifier is absent).
 The record-free Renovate runner-pin class changes only `renovate.yaml`, so it never suppresses an
 otherwise applicable UI review.
 After every blocking finding is fixed, stamp the reviewed head in the PR body:

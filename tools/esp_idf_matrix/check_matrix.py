@@ -112,7 +112,7 @@ HEADER_ROWS = (
 def read_text(path: pathlib.Path) -> str:
     try:
         return path.read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeError) as error:
         raise MatrixFormatError(f"cannot read {path}: {error}") from error
 
 
@@ -121,12 +121,13 @@ def marked_section(text: str, name: str) -> str:
     end = f"<!-- esp-idf-matrix:{name}:end -->"
     if text.count(start) != 1 or text.count(end) != 1:
         raise MatrixFormatError(f"matrix section {name!r} must have exactly one start and end marker")
-    before, rest = text.split(start, 1)
-    body, after = rest.split(end, 1)
-    if len(before) + len(start) >= len(before) + len(start) + len(body):
-        raise MatrixFormatError(f"matrix section {name!r} is empty")
-    if start in after or end in before:
+    start_idx = text.index(start)
+    end_idx = text.index(end)
+    if end_idx < start_idx:
         raise MatrixFormatError(f"matrix section {name!r} markers are out of order")
+    body = text[start_idx + len(start):end_idx]
+    if not body.strip():
+        raise MatrixFormatError(f"matrix section {name!r} is empty")
     return body
 
 
@@ -185,11 +186,11 @@ def documentation_version(version: str) -> str:
 
 
 def parse_cmake_component_dependencies(path: pathlib.Path) -> list[str]:
-    text = read_text(path)
-    match = re.search(r"idf_component_register\s*\((.*?)\)\s*", text, re.DOTALL)
+    text = re.sub(r"#.*", "", read_text(path))
+    match = re.search(r"\bidf_component_register\s*\((.*?)\)", text, re.DOTALL)
     if not match:
         raise MatrixFormatError("main/CMakeLists.txt has no parseable idf_component_register block")
-    block = re.sub(r"#.*", "", match.group(1))
+    block = match.group(1)
     register_keywords = (
         "SRCS",
         "SRC_DIRS",
@@ -248,6 +249,8 @@ def parse_manifest(path: pathlib.Path) -> tuple[str, list[str]]:
 
 def parse_lock(path: pathlib.Path) -> tuple[str, str, list[str]]:
     text = read_text(path)
+    if text and not text.endswith("\n"):
+        text += "\n"
     target = re.search(r"^target:\s*([^\s#]+)", text, re.MULTILINE)
     idf_block = re.search(r"^  idf:\n((?:^    .*\n)+)", text, re.MULTILINE)
     direct = re.search(r"^direct_dependencies:\n((?:^- .*\n)+)", text, re.MULTILINE)

@@ -20,6 +20,8 @@ under the base with no node segment. `<node>` is the installation identity descr
 | `<base>/heater/buh` | No | Flat X10A BUH heater-context snapshot (`heater: 0`), every 10 s while diagnostics is enabled (QoS 0). |
 | `<base>/heater/bsh` | No | Flat X10A BSH heater-context snapshot (`heater: 1`), every 10 s while diagnostics is enabled (QoS 0). |
 | `<base>/retries/limits` | No | Flat X10A limiter and settled target-deficit snapshot, every 10 s while diagnostics is enabled (QoS 0). |
+| `<base>/working_figure` | No | X10A working-figure snapshot while diagnostics is enabled and `fp_valid` (every 10 s, QoS 0). |
+| `<base>/modbus/working_figure` | No | HomeHub Modbus working-figure snapshot while diagnostics is enabled and a Modbus host is configured (every 10 s, QoS 0). |
 | `<base>/crash` | Yes | Pending fault/dump summary; only while a notable record exists. |
 | `<prefix>/<component>/<node>/[<group>_]<object_id>/config` | Yes | Discovery config; `<group>_` applies to X10A (`binary_sensor` for converter 300–307, `sensor` otherwise) and is omitted for board, ENV III, heartbeat, and crash configs. |
 

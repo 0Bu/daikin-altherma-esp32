@@ -187,6 +187,21 @@ elif [ -n "${CI:-}" ]; then
     echo "FAIL: CI selftest requires clang-format-18" >&2
     fail=$((fail + 1))
 fi
+
+# Untracked file lacking a trailing newline must report both lines in --lines=1:2.
+seed_good
+git -C "$TMP" commit -am "seed baseline" >/dev/null
+printf '%s\n%s' '#pragma once' 'inline int untracked_no_nl() { return 3; }' >"$TMP/main/logic/untracked.hpp"
+PYTHONPATH="$PWD" python3 -c '
+import pathlib, sys
+from tools.format import check_format
+root = pathlib.Path(sys.argv[1]).resolve()
+paths, ranges = check_format.discover_changed(root, "HEAD")
+assert len(paths) == 1 and paths[0].name == "untracked.hpp", (paths, ranges)
+assert ranges[paths[0]] == [(1, 2)], ranges
+' "$TMP" >/dev/null 2>&1
+check_status "untracked file without trailing newline computes full line range" 0 "$?"
+rm -f "$TMP/main/logic/untracked.hpp"
 set -e
 
 if [ "$fail" -ne 0 ]; then

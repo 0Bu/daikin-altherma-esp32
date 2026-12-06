@@ -81,7 +81,7 @@ function collectPatternBindings(pattern, targetSet) {
   }
 }
 
-function hoistDeclarationsInBody(nodes, varScope, blockScope, skipBlockBody = false) {
+function hoistDeclarationsInBody(nodes, varScope, blockScope, hoistNestedVars = varScope === blockScope) {
   const visit = (node, inNestedBlock) => {
     if (!node || typeof node !== "object") return;
     switch (node.type) {
@@ -106,10 +106,11 @@ function hoistDeclarationsInBody(nodes, varScope, blockScope, skipBlockBody = fa
       case "ClassExpression":
         return;
       case "BlockStatement":
-        if (skipBlockBody && inNestedBlock) return;
+        if (inNestedBlock && !hoistNestedVars) return;
         for (const stmt of node.body) visit(stmt, true);
         return;
       case "IfStatement":
+        if (!hoistNestedVars) return;
         visit(node.consequent, true);
         visit(node.alternate, true);
         return;
@@ -117,19 +118,23 @@ function hoistDeclarationsInBody(nodes, varScope, blockScope, skipBlockBody = fa
       case "DoWhileStatement":
       case "WithStatement":
       case "LabeledStatement":
+        if (!hoistNestedVars) return;
         visit(node.body, true);
         return;
       case "ForStatement":
       case "ForInStatement":
       case "ForOfStatement":
+        if (!hoistNestedVars) return;
         if (node.init?.type === "VariableDeclaration" && node.init.kind === "var") visit(node.init, true);
         if (node.left?.type === "VariableDeclaration" && node.left.kind === "var") visit(node.left, true);
         visit(node.body, true);
         return;
       case "SwitchStatement":
+        if (!hoistNestedVars) return;
         for (const c of node.cases) for (const stmt of c.consequent) visit(stmt, true);
         return;
       case "TryStatement":
+        if (!hoistNestedVars) return;
         visit(node.block, true);
         if (node.handler) visit(node.handler.body, true);
         if (node.finalizer) visit(node.finalizer, true);
@@ -287,7 +292,7 @@ export function analyzeProgramScopes(ast, mapper, extraGlobals = new Set()) {
         break;
       case "BlockStatement": {
         const bScope = new Scope("block", scope);
-        hoistDeclarationsInBody(node.body, bScope.nearestVarScope(), bScope, true);
+        hoistDeclarationsInBody(node.body, bScope.nearestVarScope(), bScope, false);
         for (const stmt of node.body) visitNode(stmt, bScope);
         break;
       }
@@ -358,7 +363,7 @@ export function analyzeProgramScopes(ast, mapper, extraGlobals = new Set()) {
         visitNode(node.discriminant, scope);
         const sScope = new Scope("block", scope);
         const caseStmts = node.cases.flatMap((c) => c.consequent);
-        hoistDeclarationsInBody(caseStmts, sScope.nearestVarScope(), sScope, true);
+        hoistDeclarationsInBody(caseStmts, sScope.nearestVarScope(), sScope, false);
         for (const c of node.cases) {
           if (c.test) visitNode(c.test, sScope);
           for (const stmt of c.consequent) visitNode(stmt, sScope);
@@ -373,7 +378,7 @@ export function analyzeProgramScopes(ast, mapper, extraGlobals = new Set()) {
             collectPatternBindings(node.handler.param, cScope.bindings);
             visitPatternDefaults(node.handler.param, cScope);
           }
-          hoistDeclarationsInBody(node.handler.body.body, cScope.nearestVarScope(), cScope, true);
+          hoistDeclarationsInBody(node.handler.body.body, cScope.nearestVarScope(), cScope, false);
           for (const stmt of node.handler.body.body) visitNode(stmt, cScope);
         }
         if (node.finalizer) visitNode(node.finalizer, scope);

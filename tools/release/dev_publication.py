@@ -135,41 +135,58 @@ def completed_publication(source, payloads, api=None):
     response = api(f'{prefix}/workflows/build.yml/runs?branch=main&event=push&head_sha={source}&per_page=10')
     current = os.environ.get('GITHUB_RUN_ID')
     runs = response.get('workflow_runs') if isinstance(response, dict) else None
-    if not isinstance(runs, list):
+    if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
         raise Unproven('workflow run inventory is invalid')
     # Never fall back to an older green run behind a newer failed publication of the same source.
     candidates = [run for run in runs if str(run.get('id')) != current]
     if not candidates:
         raise Unproven('no completed dev publisher for this source')
     run = candidates[0]
+    run_path = run.get('path')
+    repo = run.get('repository')
+    repo_name = repo.get('full_name') if isinstance(repo, dict) else None
     if (run.get('head_sha') != source or run.get('head_branch') != 'main'
             or run.get('event') != 'push' or run.get('status') != 'completed'
-            or run.get('conclusion') != 'success' or run.get('path', '').split('@')[0] != WORKFLOW
-            or run.get('repository', {}).get('full_name', '').casefold() != REPOSITORY.casefold()
+            or run.get('conclusion') != 'success'
+            or not isinstance(run_path, str) or run_path.split('@')[0] != WORKFLOW
+            or not isinstance(repo_name, str) or repo_name.casefold() != REPOSITORY.casefold()
             or not positive(run.get('id')) or not positive(run.get('run_attempt'))):
         raise Unproven('latest source run is not a completed authoritative publisher')
     run_id, attempt = run['id'], run['run_attempt']
-    jobs = api(f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100').get('jobs', [])
+    jobs_response = api(f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100')
+    jobs = jobs_response.get('jobs') if isinstance(jobs_response, dict) else None
+    if not isinstance(jobs, list) or not all(isinstance(job, dict) for job in jobs):
+        raise Unproven('publisher job inventory is invalid')
     publishers = [job for job in jobs if job.get('name') == 'publish']
     if len(publishers) != 1:
         raise Unproven('publisher job is missing or ambiguous')
     job = publishers[0]
+    steps = job.get('steps')
+    if not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps):
+        raise Unproven('publisher step inventory is invalid')
     required = {'Verify public feed readback', 'Upload dev publication proof'}
-    passed = {step.get('name') for step in job.get('steps', [])
+    passed = {step.get('name') for step in steps
               if step.get('status') == 'completed' and step.get('conclusion') == 'success'}
     if job.get('status') != 'completed' or job.get('conclusion') != 'success' or not required <= passed:
         raise Unproven('publication/readback/proof did not complete successfully')
-    artifacts = api(f'{prefix}/runs/{run_id}/artifacts?per_page=100').get('artifacts', [])
+    artifacts_response = api(f'{prefix}/runs/{run_id}/artifacts?per_page=100')
+    artifacts = artifacts_response.get('artifacts') if isinstance(artifacts_response, dict) else None
+    if not isinstance(artifacts, list) or not all(isinstance(item, dict) for item in artifacts):
+        raise Unproven('publication artifact inventory is invalid')
     proofs = [item for item in artifacts if item.get('name') == f'dev-publication-proof-{attempt}']
     if len(proofs) != 1 or proofs[0].get('expired') is not False or not positive(proofs[0].get('id')):
         raise Unproven('publication proof missing, expired or ambiguous')
     archive = api(f'{prefix}/artifacts/{proofs[0]["id"]}/zip', binary=True)
     if len(archive) > 65536:
         raise Unproven('publication proof archive exceeds its limit')
-    with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
-        if zipped.namelist() != [PROOF_FILE] or zipped.getinfo(PROOF_FILE).file_size > 8192:
-            raise Unproven('publication proof archive has an incompatible shape')
-        proof = json.loads(zipped.read(PROOF_FILE))
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+            if zipped.namelist() != [PROOF_FILE] or zipped.getinfo(PROOF_FILE).file_size > 8192:
+                raise Unproven('publication proof archive has an incompatible shape')
+            proof = json.loads(zipped.read(PROOF_FILE))
+    except (zipfile.BadZipFile, UnicodeError, json.JSONDecodeError, KeyError, RuntimeError,
+            NotImplementedError) as error:
+        raise Unproven('publication proof archive is unreadable') from error
     expected = {'schema_version': 1, 'repository': REPOSITORY, 'workflow': WORKFLOW,
                 'source_sha': source, 'run_id': run_id, 'run_attempt': attempt,
                 'manifest_sha256': hashlib.sha256(payloads['manifest.json']).hexdigest(),

@@ -43,6 +43,8 @@ def parse_report(lines: list[str]) -> dict[str, tuple[int, int]]:
 
         canonical = logic_source(source)
         if canonical is not None:
+            if canonical in result:
+                raise ValueError(f"duplicate gcov line report section for {canonical}")
             percent = Decimal(line_match.group(1))
             executable = int(line_match.group(2))
             covered = int(
@@ -74,6 +76,8 @@ def parse_branch_report(lines: list[str]) -> dict[str, tuple[int, int]]:
 
         canonical = logic_source(source)
         if canonical is not None:
+            if canonical in result:
+                raise ValueError(f"duplicate gcov branch report section for {canonical}")
             percent = Decimal(branch_match.group(1))
             outcomes = int(branch_match.group(2))
             if outcomes > 0:
@@ -347,7 +351,11 @@ def main() -> int:
         if path.name not in args.exclude
     }
     report = list(sys.stdin)
-    sources = parse_report(report)
+    try:
+        sources = parse_report(report)
+    except ValueError as exc:
+        print(f"logic line coverage: {exc}", file=sys.stderr)
+        return 1
     missing = sorted(expected - sources.keys())
     if missing:
         print(

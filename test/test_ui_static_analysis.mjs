@@ -56,6 +56,15 @@ function checkSnippet(code) {
   const unusedFn = checkSnippet("function neverCalled() { return 1; }");
   assert.equal(unusedFn.topLevelFns.has("neverCalled"), true);
   assert.equal(unusedFn.referencedTopLevel.has("neverCalled"), false);
+
+  const nestedVarHoist = checkSnippet(
+    "function g(c) { const pre = hoisted; if (c) { var hoisted = 1; } try { for (var i = 0; i < 1; i++) { { var deepVar = i; } } } catch (e) { var caughtVar = e; } return pre + hoisted + i + deepVar + caughtVar; } g(true);",
+  );
+  assert.equal(nestedVarHoist.undefErrors.length, 0);
+
+  const nestedConstLeaked = checkSnippet("function h(c) { if (c) { const inner = 1; return inner; } return inner; } h(true);");
+  assert.equal(nestedConstLeaked.undefErrors.length, 1);
+  assert.match(nestedConstLeaked.undefErrors[0], /undeclared identifier 'inner'/);
 }
 
 console.log(

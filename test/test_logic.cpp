@@ -31488,8 +31488,8 @@ static void test_working_figure() {
         in.post_buh_tenths = 335; // +1.5 K (boundary -> NOT limited)
         in.now_us += 10 * kSec;
         working_figure_step(acc, cov, in);
-        const int32_t expected_phe_ws =
-            static_cast<int32_t>(std::llround(15.0 * (4186.0 / 60.0) * 2.0 * 10.0));
+        // 15.0 L/min * (4186 J/(L*K) / 60 s/min) * 2.0 K * 10 s = 20930 Ws.
+        const int32_t expected_phe_ws = 20930;
         CHECK(acc.pending.observed_s == 10 && acc.pending.buh_s == 0 &&
               acc.pending.heat_ws == expected_phe_ws && acc.pending.elec_ws == 20000 &&
               acc.pending.pel_kind == static_cast<uint8_t>(EnergyPelKind::Modbus) &&
@@ -31554,8 +31554,8 @@ static void test_working_figure() {
         xin.buh_on    = true;
         xin.now_us += 10 * kSec;
         working_figure_step(x10a_acc, x10a_cov, xin);
-        const int32_t expected_r2t_ws =
-            static_cast<int32_t>(std::llround(15.0 * (4186.0 / 60.0) * 10.0 * 10.0));
+        // 15.0 L/min * (4186 J/(L*K) / 60 s/min) * 10.0 K * 10 s = 104650 Ws.
+        const int32_t expected_r2t_ws = 104650;
         CHECK(x10a_acc.pending.observed_s == 10 && x10a_acc.pending.buh_s == 10 &&
               x10a_acc.pending.heat_ws == expected_r2t_ws &&
               x10a_acc.pending.pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aCt));
@@ -34908,10 +34908,16 @@ static void test_working_figure_ct_unwired_and_pel_kind() {
                                                             false, CHECKUP_WINDOW_S + 60);
             CHECK(wf_clamped.span_s == CHECKUP_WINDOW_S);
 
+            uint64_t mws_exact = 100ULL;
+            daik::logic::detail::wf_add_carnot_mws(mws_exact, ::rt(1000ULL), ::rt(300), ::rt(1000));
+            CHECK(mws_exact == 300100ULL);
+
             uint64_t mws = 100ULL;
             daik::logic::detail::wf_add_carnot_mws(mws, ::rt(UINT64_MAX / 2000ULL), ::rt(1000),
                                                    ::rt(2000));
-            CHECK(mws > 100ULL);
+            const uint64_t quarter_u64 = UINT64_MAX / 4ULL;
+            CHECK(mws >= quarter_u64 - (UINT64_MAX / 1000ULL) &&
+                  mws <= quarter_u64 + (UINT64_MAX / 1000ULL));
             daik::logic::detail::wf_add_carnot_mws(mws, ::rt(UINT64_MAX / 2ULL), ::rt(50000),
                                                    ::rt(10));
             CHECK(mws == UINT64_MAX);
@@ -35293,8 +35299,16 @@ static void test_checkup_and_history_edge_guards() {
         CHECK(ring.retained_bucket(0, 3) == nullptr);
         CHECK(ring.retained_bucket(0, CHECKUP_COMPLETED_BUCKETS + 2) == nullptr);
         ring.observe(-1LL);
+        CHECK(ring.first_sample_us == -1 && ring.latest_sample_us == -1 && ring.span_us() == 0);
         ring.observe(1000LL);
+        CHECK(ring.first_sample_us == 1000LL && ring.latest_sample_us == 1000LL &&
+              ring.span_us() == 0);
         ring.observe(500LL);
+        CHECK(ring.first_sample_us == 1000LL && ring.latest_sample_us == 1000LL &&
+              ring.span_us() == 0);
+        ring.observe(2500LL);
+        CHECK(ring.first_sample_us == 1000LL && ring.latest_sample_us == 2500LL &&
+              ring.span_us() == 1500LL);
     }
     {
         CheckupState  st{};

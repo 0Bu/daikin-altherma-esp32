@@ -160,17 +160,21 @@ def status_unwrapped_config_sites():
     # the file-static status helpers right above append_status_json, not at the compatibility
     # wrapper below it; otherwise fields inside append_status_*_json or the real body fall outside
     # this audit and the never-wrapped mutation passes silently.
-    start = next(i for i, line in enumerate(lines)
-                 if "static void append_status_gas_comparison_json(" in line)
-    end = next(i for i, line in enumerate(lines[start + 1:], start + 1)
-               if "struct ValuesSnapshot" in line)
+    start = next((i for i, line in enumerate(lines)
+                  if "static void append_status_gas_comparison_json(" in line), None)
+    if start is None:
+        raise RuntimeError("status_unwrapped_config_sites: start anchor missing in http_status.cpp")
+    end = next((i for i, line in enumerate(lines[start + 1:], start + 1)
+                if "struct ValuesSnapshot" in line), None)
+    if end is None:
+        raise RuntimeError("status_unwrapped_config_sites: end anchor missing in http_status.cpp")
     public = {"c.board_user_set", "c.profile", "c.fp_valid"}
     findings = []
     for i in range(start, end):
         line = lines[i]
-        m = re.search(r"\bjstr\s*\(\s*(c\.[A-Za-z_][A-Za-z0-9_]*)", line)
-        if m and m.group(1) not in public:
-            findings.append((i + 1, m.group(1)))
+        for m in re.finditer(r"\bjstr\s*\(\s*(c\.[A-Za-z_][A-Za-z0-9_]*)", line):
+            if m.group(1) not in public:
+                findings.append((i + 1, m.group(1)))
     return findings
 
 

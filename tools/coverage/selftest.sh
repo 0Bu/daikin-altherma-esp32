@@ -323,6 +323,29 @@ printf "%s\n" \
     "Lines executed:75.00% of 4" |
     run_report 95
 check_status "a wholly unreported nested logic header fails" 1 "$?"
+
+rm -rf "$TMP/main/logic/nested"
+printf "%s\n" \
+    "File 'main/logic/a.hpp'" \
+    "Lines executed:100.00% of 96" \
+    "File 'main/logic/a.hpp'" \
+    "Lines executed:50.00% of 96" \
+    "File 'main/logic/b.hpp'" \
+    "Lines executed:75.00% of 4" |
+    run_report 95
+check_status "duplicate gcov file line sections fail closed" 1 "$?"
+
+printf "%s\n" \
+    "File 'main/logic/a.hpp'" \
+    "Lines executed:100.00% of 96" \
+    "Taken at least once:80.00% of 10" \
+    "File 'main/logic/b.hpp'" \
+    "Lines executed:75.00% of 4" \
+    "Taken at least once:60.00% of 5" \
+    "File 'main/logic/a.hpp'" \
+    "Taken at least once:80.00% of 10" |
+    run_report 95 --branch-baseline "$BASELINE" --branch-profile test
+check_status "duplicate gcov file branch sections fail closed" 1 "$?"
 set -e
 
 if [ "$fail" -ne 0 ]; then
