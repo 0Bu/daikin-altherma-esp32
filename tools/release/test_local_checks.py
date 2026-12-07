@@ -159,7 +159,7 @@ echo controlled success
     def test_bad_evidence_runs_both_checks_again(self):
         self.assertFalse(local_checks.verify(self.root, premerge=True))
         rec = self.receipt()
-        trusted = json.loads(rec.read_text())
+        valid_receipt = json.loads(rec.read_text())
         invalid = [
             ("finished_at", int(time.time()) - local_checks.MAX_AGE_S - 1),
             ("finished_at", int(time.time()) + 30),
@@ -167,25 +167,25 @@ echo controlled success
             ("base", "0" * 40),
             ("tree", "1" * 40),
             ("checks", []),
-            ("checks", [{**trusted["checks"][0], "exit_code": False}, trusted["checks"][1]]),
-            ("checks", [{**trusted["checks"][0], "log": "modified log"}, trusted["checks"][1]]),
-            ("checks", [{**trusted["checks"][0], "command": ["true"]}, trusted["checks"][1]]),
+            ("checks", [{**valid_receipt["checks"][0], "exit_code": False}, valid_receipt["checks"][1]]),
+            ("checks", [{**valid_receipt["checks"][0], "log": "modified log"}, valid_receipt["checks"][1]]),
+            ("checks", [{**valid_receipt["checks"][0], "command": ["true"]}, valid_receipt["checks"][1]]),
         ]
         for key, value in invalid:
             with self.subTest(key=key, value=value):
-                rec.write_text(json.dumps({**trusted, key: value}))
+                rec.write_text(json.dumps({**valid_receipt, key: value}))
                 self.assertFalse(local_checks.verify(self.root))
-        rec.write_text('{"schema_version": 2, ' + json.dumps(trusted)[1:])
+        rec.write_text('{"schema_version": 2, ' + json.dumps(valid_receipt)[1:])
         self.assertFalse(local_checks.verify(self.root))
         rec.chmod(0o644)
         self.assertFalse(local_checks.verify(self.root))
         target = self.home / "untrusted-symlink-target"
-        target.write_text(json.dumps(trusted))
+        target.write_text(json.dumps(valid_receipt))
         target.chmod(0o600)
         rec.unlink()
         rec.symlink_to(target)
         self.assertFalse(local_checks.verify(self.root))
-        self.assertEqual(json.loads(target.read_text()), trusted)
+        self.assertEqual(json.loads(target.read_text()), valid_receipt)
         self.assertFalse(rec.is_symlink())
         self.assertEqual(len(self.commands()), 2 * (len(invalid) + 4))
 

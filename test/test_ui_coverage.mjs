@@ -231,7 +231,7 @@ try {
     [{ run_s: 1, share_pct: 15 }, "3", "15 %"],
   ]) {
     const html = ui.checkupDetailHtml({ ...observedDefrost, ...fields }, true, { source: "x10a", source_fresh: true });
-    assert.ok(html.includes(expectedCount) && html.includes(expectedShare.replace("<", "&lt;")));
+    assert.ok(html.includes(expectedCount) && html.includes(expectedShare.replace(/</g, "&lt;")));
   }
   ui.checkupDetailHtml({ id: "defrost", verdict: "collecting" }, true, { source: "x10a", source_fresh: true });
   ui.checkupDetailHtml({ ...observedDefrost, verdict: "unavailable" }, true, { source: "x10a", source_fresh: true });

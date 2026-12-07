@@ -18,6 +18,7 @@
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readAppFragments, readUiLocale } from "../tools/ui/read_app_source.mjs";
+import { stripHtmlTags } from "../tools/ui/inline_page.mjs";
 
 const SOURCE = readAppFragments(["i18n.js"]) + readUiLocale("de") +
   readAppFragments(["descriptions.js", "history.js", "schematic.js"]);
@@ -31,7 +32,7 @@ const ROW = (extra = {}) => ({
 
 // The reader sees TEXT, so the sentence assertions run on text content: a tag between "OFF" and the
 // age must not fail a check about the wording. The markup itself is asserted separately, once.
-const txt = (html) => String(html).replace(/<[^>]+>/g, "");
+const txt = (html) => stripHtmlTags(html);
 
 function api({ lang = "en", x10a = true, values = [] } = {}) {
   const context = {

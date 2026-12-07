@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(process.env.PRODUCTION_OTA_CONTRACT_ROOT ||
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
 const probe = String.raw`
-import ast, errno, inspect, runpy, socket, sys, threading, time
+import ast, errno, inspect, runpy, socket, ssl, sys, threading, time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -220,14 +220,19 @@ def controller_default(reader_impl=reader):
         finally:
             peer.close()
     thread = threading.Thread(target=serve)
-    tls = SimpleNamespace(create_default_context=lambda: SimpleNamespace(
-        wrap_socket=lambda *a, **k: client))
+    tls_ctx = SimpleNamespace(minimum_version=None, wrap_socket=lambda *a, **k: client)
+    tls = SimpleNamespace(
+        TLSVersion=ssl.TLSVersion,
+        create_default_context=lambda: tls_ctx,
+    )
     with patch.dict(ns, socket=transport(client), ssl=tls,
                     read_bounded_http_response=reader_impl):
         try:
             thread.start()
             check(ns["control_json"]("https://controller.invalid/control", method="GET",
                   token="fixture", payload=None, label="fixture") == {}, "HTTPS result")
+            check(tls_ctx.minimum_version == ssl.TLSVersion.TLSv1_2,
+                  "HTTPS controller enforces TLS 1.2+")
             check(not client.half_closed, "HTTPS controller opted into raw close")
             checks += 1
         finally:

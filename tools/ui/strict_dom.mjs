@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripTagBlocks } from "./inline_page.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const VOID_TAGS = new Set([
@@ -11,14 +12,20 @@ const VOID_TAGS = new Set([
   "param", "source", "track", "wbr",
 ]);
 
+const HTML_ENTITIES = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": "\u00A0",
+};
+
 function decodeEntities(text) {
-  return String(text || "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, "\u00A0");
+  return String(text || "").replace(
+    /(?:&#39;|&(?:amp|lt|gt|quot|nbsp);)/g,
+    (entity) => HTML_ENTITIES[entity],
+  );
 }
 
 function escapeHtmlText(text) {
@@ -789,8 +796,7 @@ export class StrictDocument {
     this.documentElement = new StrictElement("html", this);
     this.body = new StrictElement("body", this);
     this.documentElement.appendChild(this.body);
-    parseHtmlInto(htmlText.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ""), this.body, this, false);
+    parseHtmlInto(stripTagBlocks(htmlText, ["script", "style"]), this.body, this, false);
     for (const id of dynamicIds) {
       const tag = id.startsWith("e32") ? "select" : "div";
       this._dynamicById.set(id, new StrictElement(tag, this, id));

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { readAppFragments } from "../tools/ui/read_app_source.mjs";
+import { stripHtmlTags } from "../tools/ui/inline_page.mjs";
 
 const style = fs.readFileSync(new URL("../main/www/style.css", import.meta.url), "utf8");
 const historySource = fs.readFileSync(new URL("../main/www/js/history.js", import.meta.url), "utf8");
@@ -991,7 +992,7 @@ S.histPin.delete("outdoor_air");
       get innerHTML() { return html; }, set innerHTML(value) { html = String(value); },
       get textContent() {
         const entities = { "&amp;":"&", "&lt;":"<", "&gt;":">", "&quot;":'"' };
-        return html.replace(/<[^>]*>/g, "").replace(/&(?:amp|lt|gt|quot);/g, entity => entities[entity])
+        return stripHtmlTags(html).replace(/&(?:amp|lt|gt|quot);/g, entity => entities[entity])
           .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(+code));
       },
       set textContent(value) { html = String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); },

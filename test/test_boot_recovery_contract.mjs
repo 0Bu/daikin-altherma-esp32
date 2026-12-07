@@ -140,7 +140,7 @@ const replay = body(syslog, "syslog_replay_boot", "syslog.cpp");
 for (const [field, source] of [["cause", "safe_mode_cause()"], ["crash_boots", "safe_mode_crash_boots()"],
                                ["heap_restarts", "heap_guard_restarts()"],
                                ["nvs_ok", "nvs_storage_available()"]]) {
-  const assign = replay.search(new RegExp(`id\\.${field}\\s*=\\s*${source.replace(/[()]/g, "\\$&")};`));
+  const assign = replay.search(new RegExp(`id\\.${field}\\s*=\\s*${source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")};`));
   assert.ok(assign >= 0 && assign < replay.indexOf("build_boot_line(id)"),
     `the boot record must fill ${field} from ${source} before building the line`);
 }

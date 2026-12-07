@@ -5,6 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJavaScript, SourceMapper } from "../tools/ui/js_ast.mjs";
 import { analyzeProgramScopes, runStaticChecks } from "../tools/ui/check_ui_static.mjs";
+import { extractTagBlocks, stripHtmlTags, stripTagBlocks } from "../tools/ui/inline_page.mjs";
+import { StrictDocument } from "../tools/ui/strict_dom.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -65,6 +67,28 @@ function checkSnippet(code) {
   const nestedConstLeaked = checkSnippet("function h(c) { if (c) { const inner = 1; return inner; } return inner; } h(true);");
   assert.equal(nestedConstLeaked.undefErrors.length, 1);
   assert.match(nestedConstLeaked.undefErrors[0], /undeclared identifier 'inner'/);
+}
+
+// 3. Verify zero-regex HTML helpers and single-pass entity decoding.
+{
+  const html = 'İ<SCRIPT data-x=">">let a = 1;</script ><div>ok</div><script type="text/javascript">let b = 2;</SCRIPT foo="bar">';
+  const blocks = extractTagBlocks(html, "script");
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].content, "let a = 1;");
+  assert.equal(html.slice(blocks[0].contentStart, blocks[0].contentStart + blocks[0].content.length), "let a = 1;");
+  assert.equal(blocks[1].content, "let b = 2;");
+
+  const nested = '<div><scr<script>x</script>ipt>y</script><STYLE>.a{}</style ><script>unclosed';
+  const stripped = stripTagBlocks(nested, ["script", "style"]);
+  assert.equal(stripped, "<div>");
+  assert.ok(!stripped.toLowerCase().includes("<script") && !stripped.toLowerCase().includes("<style"));
+
+  const strippedTags = stripHtmlTags('a<b title=">">c<scr<script>ipt>d');
+  assert.equal(strippedTags, "acipt>d");
+  assert.ok(!strippedTags.includes("<"));
+
+  const doc = new StrictDocument('<div id="e">&amp;lt;script&amp;gt;&#39;</div><script>evil()</script foo="bar">');
+  assert.equal(doc.getElementById("e").textContent, "&lt;script&gt;'");
 }
 
 console.log(

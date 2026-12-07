@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { readAppFragments, readHistoryLifecycle, readHtmlRenderer, readUiLocale } from "../tools/ui/read_app_source.mjs";
+import { stripHtmlTags } from "../tools/ui/inline_page.mjs";
 
 const index = fs.readFileSync(new URL("../main/www/index.html", import.meta.url), "utf8");
 const dashboard = fs.readFileSync(new URL("../main/www/js/dashboard.js", import.meta.url), "utf8");
@@ -59,7 +60,7 @@ function element() {
     get innerHTML() { return this._html; },
     set innerHTML(html) {
       this._html = html;
-      this.textContent = html.replace(/<[^>]*>/g, "");
+      this.textContent = stripHtmlTags(html);
     },
     setAttribute(name, value) { this.attrs[name] = String(value); },
     removeAttribute(name) { delete this.attrs[name]; },

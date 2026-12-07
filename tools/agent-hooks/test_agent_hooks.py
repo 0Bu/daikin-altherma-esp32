@@ -71,7 +71,7 @@ class AgentHookFastTests(unittest.TestCase):
                         "scripts/gh-with-git-credentials.sh stat scripts/idf-docker.sh"):
             with self.subTest(command=command):
                 self.assertFalse(agent_hook.literal_source_metadata_inspection(command))
-                self.assertIsNotNone(agent_hook.secret_violation(
+                self.assertIsNotNone(agent_hook.policy_guard_violation(
                     {"cwd": str(ROOT), "tool_name": "exec_command", "tool_input": {"cmd": command}}))
 
     def test_metadata_passes_both_native_hooks_without_pr_discovery_or_suites(self):
