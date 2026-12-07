@@ -45,7 +45,7 @@ function replaceOnce(text, before, after, name) {
 try {
   const baseline = execute(compile(sourcePath, "production"), []);
   assert.equal(baseline.status, 0, `production OTA cases\n${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=87\b/);
+  assert.match(baseline.stdout, /PASS total=89\b/);
   console.log(baseline.stdout.trim());
 
   const mutations = [
@@ -248,8 +248,13 @@ try {
     },
     {
       name: "health-recovery-wiring", scenario: "health_ap_recovery",
-      before: "= provisioning_ap_active(),",
-      after: "= (provisioning_ap_active(), false),",
+      before: ".recovery_surface = ap_active,",
+      after: ".recovery_surface = (static_cast<void>(ap_active), false),",
+    },
+    {
+      name: "health-http-wiring", scenario: "health_http_missing",
+      before: "http_recovery_ready(http_surface_for(ap_active))",
+      after: "(static_cast<void>(http_recovery_ready(http_surface_for(ap_active))), true)",
     },
     ...["poll", "mqtt", "mqtt_transport", "modbus", "syslog"].map((owner, index) => ({
       name: `owner-ack-${owner}`, scenario: `quiesce_${index + 1}`,
@@ -303,7 +308,7 @@ try {
       `${mutation.name}: only the specific assertion failure counts`);
     console.log(`negative control ${mutation.name}: rejected by ${mutation.scenario}`);
   }
-  console.log(`production OTA runtime: 87 cases, ${mutations.length} negative controls; source sha256=`
+  console.log(`production OTA runtime: 89 cases, ${mutations.length} negative controls; source sha256=`
     + createHash("sha256").update(source).digest("hex"));
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

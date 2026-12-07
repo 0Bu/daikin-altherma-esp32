@@ -2998,7 +2998,7 @@ async function assertNativeAltherma4(page, context, locale = "en") {
       // temperatures and power can offer real trends; their API/history contract is tested separately.
       S.status.history = { rows: [], modbus_rows: [], env3_rows: [] };
       S._values = [];
-      S._modbus = ${JSON.stringify(nativeAltherma4Rows)}.map(
+      S._modbus = ${JSON.stringify(nativeAltherma4Rows.filter(row => !(row.off === 12 && row.space === "discrete")))}.map(
         ({ labelKey, valueKey, helpKey, ...row }) => ({ ...row, profile: "altherma4" }));
       S.descOpen = new Set();
       S.hist = new Map();
@@ -3014,8 +3014,6 @@ async function assertNativeAltherma4(page, context, locale = "en") {
       return true;
     })()`);
     await page.frame();
-    assert.equal(await page.evaluate("document.querySelectorAll('#valueGroups .vrow').length"),
-      nativeAltherma4Rows.length, `${context}: every native Modbus row must be visible with X10A down`);
     assert.deepEqual(await page.evaluate(`(() => ({
       x10aDown: x10aDown(),
       quiet: S.live?.quiet,
@@ -3028,6 +3026,40 @@ async function assertNativeAltherma4(page, context, locale = "en") {
       selectionMetadata: { off: 9, space: "holding", label: "Quiet mode selection", value: 1, unit: "",
         enum: "altherma4_quiet_selection", profile: "altherma4" },
     }, `${context}: quiet selection must not invent binary activity, a lit pill or a history source`);
+
+    await page.evaluate(`(() => {
+      S._modbus = [
+        ...${JSON.stringify(nativeAltherma4Rows)}.map(
+          ({ labelKey, valueKey, helpKey, ...row }) => ({ ...row, profile: "altherma4" })),
+        { off: 17, space: "discrete", label: "Defrost", value: 1, unit: "", binary: true, profile: "altherma4" },
+        { off: 31, space: "input", label: "Compressor running", value: 1, unit: "", binary: true, profile: "altherma4" },
+      ];
+      renderApp();
+      return true;
+    })()`);
+    await page.frame();
+    assert.deepEqual(await page.evaluate(`(() => ({
+      x10aDown: x10aDown(),
+      quiet: S.live?.quiet,
+      quietActive: document.getElementById("schem").classList.contains("quiet-on"),
+      defrost: S.live?.defrost,
+      defrostActive: document.getElementById("schem").classList.contains("defrost-on"),
+      fanOn: document.getElementById("schem").classList.contains("fan-on"),
+      quietHistory: hasModbusHist("quiet_state"),
+    }))()`), {
+      x10aDown: true, quiet: true, quietActive: true,
+      defrost: true, defrostActive: true, fanOn: false, quietHistory: false,
+    }, `${context}: native Altherma 4 discrete inputs 12 and 17 must drive quiet/defrost pills and halt fan during defrost`);
+
+    await page.evaluate(`(() => {
+      S._modbus = ${JSON.stringify(nativeAltherma4Rows)}.map(
+        ({ labelKey, valueKey, helpKey, ...row }) => ({ ...row, profile: "altherma4" }));
+      renderApp();
+      return true;
+    })()`);
+    await page.frame();
+    assert.equal(await page.evaluate("document.querySelectorAll('#valueGroups .vrow').length"),
+      nativeAltherma4Rows.length, `${context}: every native Modbus row must be visible with X10A down`);
 
     for (const row of nativeAltherma4Rows) {
       const selector = `#valueGroups button[data-desc=${JSON.stringify(row.label)}]`;

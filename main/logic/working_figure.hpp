@@ -29,6 +29,7 @@ inline constexpr uint8_t  WORKING_FIGURE_FULL_COVERAGE_PCT        = 90;
 inline constexpr uint32_t WORKING_FIGURE_FULL_OBSERVED_S          = 77760; // 90% of 86400 s
 inline constexpr int32_t  WORKING_FIGURE_CT_UNWIRED_RPS_TENTHS    = 100;   // > 10.0 rps
 inline constexpr uint32_t WORKING_FIGURE_CT_UNWIRED_CONFIRM_S     = 30;
+inline constexpr uint32_t WORKING_FIGURE_CT_REWIRED_CONFIRM_S     = 30;
 inline constexpr int32_t  WORKING_FIGURE_MODBUS_BUH_DELTA_TENTHS  = 15; // 1.5 K LWT BUH - PHE rise
 inline constexpr double   WORKING_FIGURE_MODBUS_POWER_MAX_W       = 50000.0;
 inline constexpr double   WORKING_FIGURE_SINK_HX_OFFSET_K         = 2.0;
@@ -219,7 +220,9 @@ energy_modbus_coverage(ModbusProfile      profile,
     c.has_post_buh     = true;
     c.has_rwt          = true;
     c.has_bsh          = true;
-    c.has_defrost      = true;
+    // HomeHub Input 35 is a combined "Defrost / Restart" flag (see checkup_modbus_coverage); never
+    // attribute energy or defrost runtime to it as an unambiguous reverse-cycle defrost.
+    c.has_defrost      = false;
     c.has_valve_dhw    = true;
     c.has_iu_mode      = true;
     c.has_outdoor      = true;
@@ -291,10 +294,12 @@ inline void energy_cover_row(EnergyCoverage& cov, const ValueDef& row) noexcept 
 
 struct EnergyAccumulator {
     EnergyBucket pending;
-    CtWireState  ct_state                = CtWireState::Unknown;
-    uint16_t     ct_zero_run_s           = 0;
-    bool         ct_switch_reset_pending = false;
-    bool         have_bucket             = false;
+    CtWireState  ct_state                 = CtWireState::Unknown;
+    uint16_t     ct_zero_run_s            = 0;
+    uint16_t     ct_rewired_run_s         = 0;
+    bool         ct_switch_reset_pending  = false;
+    bool         ct_rewired_reset_pending = false;
+    bool         have_bucket              = false;
     uint32_t     bucket                  = 0;
     int64_t      last_us                 = -1;
     int64_t      first_sample_us         = -1;
@@ -311,8 +316,9 @@ struct EnergyAccumulator {
     bool     open_has_subhour         = false;
 
     void reset_continuity() noexcept {
-        last_us       = -1;
-        ct_zero_run_s = 0;
+        last_us          = -1;
+        ct_zero_run_s    = 0;
+        ct_rewired_run_s = 0;
     }
 
     void reset() noexcept { *this = EnergyAccumulator{}; }
@@ -358,6 +364,23 @@ struct EnergyAccumulator {
         }
         reset_pending();
         ct_switch_reset_pending = false;
+        return cleared_ring;
+    }
+
+    // Retire X10aInv (and ENERGY_F_CT_UNWIRED-flagged) ring buckets when previously unwired CT
+    // clamps are confirmed wired again so mixed electrical scopes never blend in one 24 h window.
+    // Returns true if any completed ring bucket was cleared.
+    bool acknowledge_ct_rewired_switch(EnergyRing& ring) noexcept {
+        bool cleared_ring = false;
+        for (size_t i = 0; i < CHECKUP_COMPLETED_BUCKETS; ++i) {
+            if (ring.buf[i].pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aInv) ||
+                (ring.buf[i].flags & ENERGY_F_CT_UNWIRED) != 0) {
+                ring.buf[i]  = EnergyBucket{};
+                cleared_ring = true;
+            }
+        }
+        reset_pending();
+        ct_rewired_reset_pending = false;
         return cleared_ring;
     }
 
@@ -532,7 +555,8 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
     }
     acc.last_us = in.now_us;
     if (!continuous) {
-        acc.ct_zero_run_s = 0;
+        acc.ct_zero_run_s    = 0;
+        acc.ct_rewired_run_s = 0;
         return;
     }
 
@@ -545,22 +569,42 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
     // 2. Explicit IU_MODE filtering (never reject "DHW" or "Stop").
     if (in.iu_cooling_only) {
         acc.ct_zero_run_s              = 0;
+        acc.ct_rewired_run_s           = 0;
         acc.pending.cooling_excluded_s = checkup_add_u16(acc.pending.cooling_excluded_s, dt);
         return;
     }
     if (in.iu_cooling_dhw) {
-        acc.ct_zero_run_s = 0;
+        acc.ct_zero_run_s    = 0;
+        acc.ct_rewired_run_s = 0;
         if (!in.valve_dhw_known) goto unpairable;
         if (!in.valve_dhw_on) {
             acc.pending.cooling_excluded_s = checkup_add_u16(acc.pending.cooling_excluded_s, dt);
             return;
         }
     } else if (cov.has_iu_mode && !in.iu_heating_or_dhw_or_stop) {
-        acc.ct_zero_run_s = 0;
+        acc.ct_zero_run_s    = 0;
+        acc.ct_rewired_run_s = 0;
         goto unpairable;
     }
 
     // 3. Electrical source selection & strict no-fallback.
+    if (!cov.is_modbus && cov.ct_rows > 0 && acc.ct_state == CtWireState::Unwired) {
+        if (in.ct_valid_count >= cov.ct_rows && in.ct_sum_tenths > 0) {
+            acc.ct_rewired_run_s = checkup_add_u16(acc.ct_rewired_run_s, dt);
+            if (acc.ct_rewired_run_s >= WORKING_FIGURE_CT_REWIRED_CONFIRM_S) {
+                acc.ct_state                 = CtWireState::Wired;
+                acc.ct_zero_run_s            = 0;
+                acc.ct_rewired_run_s         = 0;
+                acc.ct_switch_reset_pending  = false;
+                acc.ct_rewired_reset_pending = true;
+                acc.reset_pending();
+                goto unpairable;
+            }
+        } else {
+            acc.ct_rewired_run_s = 0;
+        }
+    }
+
     if (cov.is_modbus) {
         if (!cov.has_modbus_power) return;
         if (!in.modbus_power_known || !std::isfinite(in.modbus_power_w) ||
@@ -649,14 +693,29 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
     // standby can draw ~10-80 W; require >= 150 W (above pump/PCB draw) or active BUH to treat
     // flow as active thermal generation instead of standby drift. Modbus always requires RPS.
     {
+        // On HomeHub Modbus, an active-flow rise > 1.5 K across the backup heater (Input 41 -
+        // Input 40) always flags limited electrical/thermal scope — including BUH-only heating with
+        // the compressor stopped, which must stay unpairable rather than inflating standstill
+        // power.
+        const bool modbus_buh_rise =
+            cov.is_modbus && in.flow_tenths > 5 && in.post_buh_known &&
+            (in.post_buh_tenths - in.lwt_tenths) > WORKING_FIGURE_MODBUS_BUH_DELTA_TENTHS;
+        if (modbus_buh_rise) acc.pending.flags |= ENERGY_F_LIMITED_BUH;
+
+        // Profiles with a compressor witness (HomeHub Modbus and RPS-capable X10A tables) must
+        // treat a missing compressor reading as unpairable instead of misbooking electricity into
+        // standstill.
+        if ((cov.is_modbus || cov.has_rps) && !in.rps_known) goto unpairable;
+
         const bool compressor_running = in.rps_known && in.rps_running;
-        const bool buh_active         = !is_compressor_only && in.buh_known && in.buh_on;
+        if (modbus_buh_rise && !compressor_running) goto unpairable;
+        const bool buh_active = !is_compressor_only && in.buh_known && in.buh_on;
         const bool heat_active =
             cov.is_modbus ? compressor_running
                           : ((cov.has_rps ? compressor_running
                                           : (in.rps_known ? in.rps_running : (pel_w >= 150.0))) ||
                              buh_active);
-        const bool defrost_active = in.defrost_known && in.defrost_on;
+        const bool defrost_active = cov.has_defrost && in.defrost_known && in.defrost_on;
         const bool is_standstill =
             !defrost_active && !compressor_running && !buh_active && !heat_active;
         if (!defrost_active && !is_standstill && cov.has_valve_dhw && !in.valve_dhw_known)
@@ -669,10 +728,6 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
 
         if (is_compressor_only && ((in.buh_known && in.buh_on) || (in.bsh_known && in.bsh_on)))
             acc.pending.flags |= ENERGY_F_LIMITED_BUH;
-        if (cov.is_modbus && heat_active && in.flow_tenths > 5 && in.post_buh_known &&
-            (in.post_buh_tenths - in.lwt_tenths) > WORKING_FIGURE_MODBUS_BUH_DELTA_TENTHS) {
-            acc.pending.flags |= ENERGY_F_LIMITED_BUH;
-        }
 
         int64_t delta_ws = 0;
         if (heat_active && in.flow_tenths > 5 && dt > 0) {

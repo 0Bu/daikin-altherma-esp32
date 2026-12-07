@@ -403,6 +403,9 @@ bool     mqtt_x10a_publish_required() { return sdk::state.x10a_required; }
 bool     mqtt_x10a_publish_proven() { return sdk::state.x10a_proven; }
 NetLink  net_kind() { return sdk::state.health_offline ? NetLink::None : NetLink::Wifi; }
 bool     provisioning_ap_active() { return sdk::state.recovery_ap; }
+bool     http_recovery_ready(HttpSurface expected_surface) noexcept {
+    return sdk::state.http_ready && expected_surface == http_surface_for(sdk::state.recovery_ap);
+}
 void     diag_printf(const char*, ...) {}
 // Only the reset_hold/reset_latched cases model a factory reset; the others take the ordinary path.
 bool     nvs_factory_reset_latched() { return sdk::state.reset_latched; }
@@ -969,6 +972,15 @@ void health(const char* name) {
         s.free_bytes = s.largest_block = 1;
         s.mqtt_skips                   = 1;
     }
+    if (std::strcmp(name, "health_http_missing") == 0) {
+        s.http_ready = false;
+        reject       = true;
+    }
+    if (std::strcmp(name, "health_ap_http_missing") == 0) {
+        s.health_offline = s.recovery_ap = true;
+        s.http_ready                     = false;
+        reject                           = true;
+    }
     if (std::strcmp(name, "health_task_error_unknown") == 0) {
         s.fail_task_create = true;
         daik::s_runtime_image_state.store(
@@ -1198,26 +1210,15 @@ int main(int argc, char** argv) {
         std::cout << "PASS " << name << '\n';
         ++count;
     }
-    const char* health_cases[] = {"health_unknown",
-                                  "health_valid",
-                                  "health_unarmed",
-                                  "health_commit",
-                                  "health_timeout",
-                                  "health_timeout_held",
-                                  "health_mark_error",
-                                  "health_task_error",
-                                  "health_heap_boundary",
-                                  "health_low_free",
-                                  "health_low_block",
-                                  "health_heap_restart",
-                                  "health_mqtt_skip",
-                                  "health_poll_skip",
-                                  "health_x10a_missing",
-                                  "health_x10a_proven",
-                                  "health_x10a_optional",
-                                  "health_ap_recovery",
-                                  "health_task_error_unknown",
-                                  "health_static_storage"};
+    const char* health_cases[] = {
+        "health_unknown",       "health_valid",           "health_unarmed",
+        "health_commit",        "health_timeout",         "health_timeout_held",
+        "health_mark_error",    "health_task_error",      "health_heap_boundary",
+        "health_low_free",      "health_low_block",       "health_heap_restart",
+        "health_mqtt_skip",     "health_poll_skip",       "health_x10a_missing",
+        "health_x10a_proven",   "health_x10a_optional",   "health_ap_recovery",
+        "health_http_missing",  "health_ap_http_missing", "health_task_error_unknown",
+        "health_static_storage"};
     for (const auto* name : health_cases) {
         if (argc > 1 && std::strcmp(argv[1], name) != 0) continue;
         try {

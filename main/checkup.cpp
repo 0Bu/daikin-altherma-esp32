@@ -732,9 +732,11 @@ void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, in
     if (!slot.is_modbus && slot.energy_acc.ct_state == logic::CtWireState::Unknown &&
         logic::energy_ring_implies_ct_unwired(slot.P().energy, slot.energy_cov,
                                               slot.slot_times.expiry_us, now_us)) {
-        slot.energy_acc.ct_state                = logic::CtWireState::Unwired;
-        slot.energy_acc.ct_zero_run_s           = 0;
-        slot.energy_acc.ct_switch_reset_pending = false;
+        slot.energy_acc.ct_state                 = logic::CtWireState::Unwired;
+        slot.energy_acc.ct_zero_run_s            = 0;
+        slot.energy_acc.ct_rewired_run_s         = 0;
+        slot.energy_acc.ct_switch_reset_pending  = false;
+        slot.energy_acc.ct_rewired_reset_pending = false;
         if (slot.energy_acc.pending.pel_kind == static_cast<uint8_t>(logic::EnergyPelKind::X10aCt))
             slot.energy_acc.pending = logic::EnergyBucket{};
     }
@@ -751,18 +753,29 @@ void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, in
         slot.energy_acc.have_bucket = true;
     }
     logic::working_figure_step(slot.energy_acc, slot.energy_cov, ein, nullptr);
+    bool need_seal = false;
     if (slot.energy_acc.ct_switch_reset_pending) {
-        const bool cleared_ring = slot.energy_acc.acknowledge_ct_unwired_switch(slot.P().energy);
-        if (cleared_ring) {
+        if (slot.energy_acc.acknowledge_ct_unwired_switch(slot.P().energy)) {
             if (!logic::energy_ring_has_pel_kind(slot.P().energy, logic::EnergyPelKind::X10aInv,
                                                  slot.slot_times.expiry_us, ein.now_us)) {
                 slot.energy_carried_span_us = 0;
                 slot.energy_restart_armed   = true;
                 slot.energy_restart_bucket  = bucket;
             }
-            checkup_persist_seal(slot);
+            need_seal = true;
+        }
+    } else if (slot.energy_acc.ct_rewired_reset_pending) {
+        if (slot.energy_acc.acknowledge_ct_rewired_switch(slot.P().energy)) {
+            if (!logic::energy_ring_has_pel_kind(slot.P().energy, logic::EnergyPelKind::X10aCt,
+                                                 slot.slot_times.expiry_us, ein.now_us)) {
+                slot.energy_carried_span_us = 0;
+                slot.energy_restart_armed   = true;
+                slot.energy_restart_bucket  = bucket;
+            }
+            need_seal = true;
         }
     }
+    if (need_seal) checkup_persist_seal(slot);
 }
 
 // Software restart: date the open hour so history_flash_save() can try to journal it.
@@ -1529,7 +1542,6 @@ void checkup_modbus_confirm_source(ModbusProfile profile, uint32_t source_fp) {
         ein.set_iu_mode(logic::EnergyIuMode::Unknown);
     }
 
-    bool seen_defrost  = false;
     bool seen_lwt      = false;
     bool seen_post_buh = false;
     bool seen_rwt      = false;
@@ -1540,17 +1552,9 @@ void checkup_modbus_confirm_source(ModbusProfile profile, uint32_t source_fp) {
         const def::HomeHubReg* row = modbus_row_for_cv(cv, profile);
         if (!row || row->space != MbFunc::ReadInput) continue;
         switch (row->offset) {
-        case 35: {
-            int val = 0;
-            if (!seen_defrost) {
-                seen_defrost = true;
-                if (exact_int(cv, val) && (val == 0 || val == 1)) {
-                    ein.defrost_known = true;
-                    ein.defrost_on    = (val == 1);
-                }
-            }
-            break;
-        }
+        // Input 35 ("Defrost / Restart") is intentionally omitted: it cannot distinguish
+        // reverse-cycle defrost from restart preparation, so Modbus energy keeps defrost_s = 0
+        // while signed negative dT still accounts for defrost heat withdrawal in heat_ws.
         case 40:
             if (!seen_lwt) capture_tenths(cv, seen_lwt, ein.lwt_known, ein.lwt_tenths);
             break;

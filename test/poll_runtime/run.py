@@ -29,6 +29,7 @@ CASES = [
     'held_new_generation', 'held_expired_verdict', 'held_link_lost',
     'held_no_witness_profile',
     'consent_before_config', 'consent_during_uart', 'consent_after_history', 'consent_uart_failure',
+    'timeout_classification',
 ]
 REGRESSION_ORACLES = {
     'detect_silent': 'detect_silence_breaks_confirmation',

@@ -16,11 +16,56 @@
 // registration call sites. http_common.cpp's http_register_on() gates each route through here; the
 // captive catch-all ("/*") is registered on BOTH surfaces separately (it only ever serves the setup
 // page / SPA shell, never data), so it is intentionally not listed below.
+#include <cstdint>
 #include <string_view>
 
 namespace daik {
 
 enum class HttpSurface { SetupAp, TrustedLan };
+
+// Required recovery routes per surface. OTA rollback probation commits an image only after
+// httpd_start() succeeds AND every recovery route needed by the active surface registered cleanly;
+// otherwise a broken update whose web UI or OTA endpoints failed to bind stays rollback-armed.
+enum HttpRecoveryRoute : uint32_t {
+    HTTP_RECOVERY_NONE       = 0u,
+    HTTP_RECOVERY_INDEX      = 1u << 0, // GET /
+    HTTP_RECOVERY_SET_WIFI   = 1u << 1, // POST /set_wifi
+    HTTP_RECOVERY_CAPTIVE    = 1u << 2, // GET /*
+    HTTP_RECOVERY_STATUS     = 1u << 3, // GET /status
+    HTTP_RECOVERY_OTA_STATUS = 1u << 4, // GET /ota/status
+    HTTP_RECOVERY_OTA_CHECK  = 1u << 5, // GET /ota/check
+    HTTP_RECOVERY_OTA_UPDATE = 1u << 6, // POST /ota/update
+    HTTP_RECOVERY_OTA_UPLOAD = 1u << 7, // POST /ota/upload
+};
+
+inline constexpr uint32_t http_recovery_route_bit(std::string_view path, bool is_post) noexcept {
+    if (is_post) {
+        if (path == "/set_wifi") return HTTP_RECOVERY_SET_WIFI;
+        if (path == "/ota/update") return HTTP_RECOVERY_OTA_UPDATE;
+        if (path == "/ota/upload") return HTTP_RECOVERY_OTA_UPLOAD;
+        return HTTP_RECOVERY_NONE;
+    }
+    if (path == "/") return HTTP_RECOVERY_INDEX;
+    if (path == "/*") return HTTP_RECOVERY_CAPTIVE;
+    if (path == "/status") return HTTP_RECOVERY_STATUS;
+    if (path == "/ota/status") return HTTP_RECOVERY_OTA_STATUS;
+    if (path == "/ota/check") return HTTP_RECOVERY_OTA_CHECK;
+    return HTTP_RECOVERY_NONE;
+}
+
+inline constexpr uint32_t http_recovery_routes_mask(HttpSurface surface) noexcept {
+    if (surface == HttpSurface::SetupAp) {
+        return HTTP_RECOVERY_INDEX | HTTP_RECOVERY_SET_WIFI | HTTP_RECOVERY_CAPTIVE;
+    }
+    return HTTP_RECOVERY_INDEX | HTTP_RECOVERY_STATUS | HTTP_RECOVERY_OTA_STATUS |
+           HTTP_RECOVERY_OTA_CHECK | HTTP_RECOVERY_OTA_UPDATE | HTTP_RECOVERY_OTA_UPLOAD;
+}
+
+inline constexpr bool http_recovery_routes_ready(HttpSurface surface,
+                                                 uint32_t    registered_mask) noexcept {
+    const uint32_t required = http_recovery_routes_mask(surface);
+    return (registered_mask & required) == required;
+}
 
 // WHICH surface this boot serves. The input is the one fact that actually decides it: is the OPEN
 // provisioning SoftAP running (provisioning.cpp knows, because it started it)?

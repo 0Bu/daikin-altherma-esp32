@@ -121,6 +121,7 @@ struct mdns_result_t {
         static_cast<unsigned>(((ip)->addr >> 24) & 0xff)
 namespace sdk {
 extern mdns_result_t* mdns_results;
+extern int            mdns_ptr_status;
 extern bool           discovery_time_model;
 extern int            mdns_a_calls;
 } // namespace sdk
@@ -132,7 +133,11 @@ inline int mdns_query_a(const char*, int timeout_ms, esp_ip4_addr_t*) {
 inline int mdns_query_ptr(const char*, const char*, int, int, mdns_result_t** result) {
     ++sdk::mdns_ptr_calls;
     if (sdk::discovery_time_model) sdk::clock_us.fetch_add(3000000);
+    if (sdk::mdns_ptr_status != ESP_OK) {
+        *result = nullptr;
+        return sdk::mdns_ptr_status;
+    }
     *result = sdk::mdns_results;
-    return *result ? ESP_OK : -1;
+    return ESP_OK;
 }
 inline void mdns_query_results_free(mdns_result_t*) {}

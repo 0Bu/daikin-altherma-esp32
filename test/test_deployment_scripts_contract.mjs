@@ -129,6 +129,14 @@ async function observeCase(label, { statuses = [newImage], ota = [active, done, 
 }
 
 await observeCase("completed existing canonical update while full status is guarded", { expectedStatus: 0 });
+await observeCase("accepted update still quiescing in idle state with busy=true",
+  { ota: [{ ...active, state: "idle", busy: true, progress: 0 }, active, done, valid], expectedStatus: 0 });
+await observeCase("accepted update still re-checking manifest with busy=true",
+  { ota: [{ ...active, state: "checking", busy: true, progress: 0 }, active, done, valid], expectedStatus: 0 });
+await observeCase("idle state with busy=false is not an accepted update",
+  { ota: [{ ...active, state: "idle", busy: false }], expectedError: /No existing update matches/ });
+await observeCase("checking state with busy=false is not an accepted update",
+  { ota: [{ ...active, state: "checking", busy: false }], expectedError: /No existing update matches/ });
 await observeCase("already completed transfer still requires a boot reset",
   { ota: [done, valid], expectedStatus: 0 });
 await observeCase("pending rollback probation may settle normally",

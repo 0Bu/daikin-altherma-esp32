@@ -19,6 +19,7 @@
 #include "wifi.hpp"
 #include "esp_err.h"
 #include "esp_timer.h"
+#include <atomic>
 #include <cstring>
 #include <cstdlib>
 #include <new>          // std::bad_alloc
@@ -277,6 +278,16 @@ void http_close_session(httpd_handle_t server, int socket) {
     if (state && state->admitted) close(socket);
 }
 
+static std::atomic<uint32_t> s_recovery_routes_mask{0};
+
+void http_recovery_routes_reset() noexcept {
+    s_recovery_routes_mask.store(0u, std::memory_order_release);
+}
+
+uint32_t http_recovery_routes_registered() noexcept {
+    return s_recovery_routes_mask.load(std::memory_order_acquire);
+}
+
 void http_register(httpd_handle_t s, const char* uri, httpd_method_t method,
                    esp_err_t (*fn)(httpd_req_t*)) {
     httpd_uri_t u = {};
@@ -290,6 +301,10 @@ void http_register(httpd_handle_t s, const char* uri, httpd_method_t method,
     // captive/SPA catch-all — so adding a route would break deep links while the new route worked.
     const esp_err_t err = httpd_register_uri_handler(s, &u);
     if (err != ESP_OK) diag_printf("http: route %s not registered: %s\n", uri, esp_err_to_name(err));
+    if (err == ESP_OK && (method == HTTP_GET || method == HTTP_POST)) {
+        const uint32_t bit = http_recovery_route_bit(uri ? uri : "", method == HTTP_POST);
+        if (bit != 0u) s_recovery_routes_mask.fetch_or(bit, std::memory_order_acq_rel);
+    }
 }
 
 void http_register_on(httpd_handle_t s, HttpSurface surface, const char* uri, httpd_method_t method,

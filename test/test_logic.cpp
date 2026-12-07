@@ -1603,7 +1603,8 @@ static void test_config_model() {
         CHECK(c.fp_valid);
         CHECK(c.x10a_identity_fp == 0xA1B2C3D4u);
 
-        // Moving one wire is an identity change; the model stays a detection field.
+        // Moving one wire is an identity change AND invalidates any previously detected model /
+        // fingerprint so stale device metadata cannot survive onto a newly wired unit.
         SetHpX10aPatch rx_only;
         rx_only.rx_sent = true;
         rx_only.rx      = 44;
@@ -1613,8 +1614,72 @@ static void test_config_model() {
         CHECK(c.rx_pin == 44);
         CHECK(c.tx_pin == 2);
         CHECK(c.x10a_identity_fp == 0);
-        CHECK(c.profile == detected.profile);
-        CHECK(c.fp_valid);
+        CHECK(c.profile == "auto");
+        CHECK(!c.fp_valid);
+        CHECK(c.fp_eeprom.empty());
+
+        // Moving one wire on an explicitly pinned manual profile (!fp_valid) keeps the manual
+        // profile while still resetting identity.
+        Config manual_pinned   = detected;
+        manual_pinned.fp_valid = false;
+        CHECK(set_hp_apply_x10a(manual_pinned, rx_only, reset));
+        CHECK(reset);
+        CHECK(manual_pinned.rx_pin == 44);
+        CHECK(manual_pinned.profile == detected.profile);
+        CHECK(!manual_pinned.fp_valid);
+        CHECK(manual_pinned.x10a_identity_fp == 0);
+
+        // Changing pins together with switching to protocol_s succeeds even when the previous
+        // wiring had a detected Protocol I fingerprint.
+        SetHpX10aPatch pin_and_s;
+        pin_and_s.rx_sent      = true;
+        pin_and_s.rx           = 44;
+        pin_and_s.profile_sent = true;
+        pin_and_s.profile      = "protocol_s";
+        c                      = detected;
+        CHECK(set_hp_apply_x10a(c, pin_and_s, reset));
+        CHECK(reset);
+        CHECK(c.rx_pin == 44 && c.proto == Protocol::S && c.profile == "protocol_s" && !c.fp_valid);
+
+        // set_hp_has_update rejects empty payloads before any persistence write.
+        CHECK(!set_hp_has_update(false, false));
+        CHECK(set_hp_has_update(true, false));
+        CHECK(set_hp_has_update(false, true));
+        CHECK(set_hp_has_update(true, true));
+
+        // apply_wifi_credentials_update preserves the verified backup while an earlier unverified
+        // WiFi change is still pending rollback (e.g. repeated /set_wifi saves while on Ethernet).
+        Config w;
+        w.wifi_ssid = "ExampleNet";
+        w.wifi_pass = "good-pass";
+        apply_wifi_credentials_update(w, "new-net", "pass-1");
+        CHECK(w.wifi_ssid == "new-net" && w.wifi_pass == "pass-1");
+        CHECK(w.wifi_rollback_active && !w.wifi_rolled_back);
+        CHECK(w.wifi_ssid_backup == "ExampleNet" && w.wifi_pass_backup == "good-pass");
+        apply_wifi_credentials_update(w, "test-wifi", "pass-2");
+        CHECK(w.wifi_ssid == "test-wifi" && w.wifi_pass == "pass-2");
+        CHECK(w.wifi_rollback_active && !w.wifi_rolled_back);
+        CHECK(w.wifi_ssid_backup == "ExampleNet" && w.wifi_pass_backup == "good-pass");
+        // Same SSID as backup but different password keeps rollback armed and preserves backup.
+        apply_wifi_credentials_update(w, "ExampleNet", "wrong-pass");
+        CHECK(w.wifi_ssid == "ExampleNet" && w.wifi_pass == "wrong-pass");
+        CHECK(w.wifi_rollback_active && w.wifi_ssid_backup == "ExampleNet" &&
+              w.wifi_pass_backup == "good-pass");
+        apply_wifi_credentials_update(w, "ExampleNet", "good-pass");
+        CHECK(w.wifi_ssid == "ExampleNet" && w.wifi_pass == "good-pass");
+        CHECK(!w.wifi_rollback_active && w.wifi_ssid_backup.empty() && w.wifi_pass_backup.empty());
+        // First-time WiFi setup (previously empty SSID) does not arm rollback.
+        Config fresh_wifi;
+        apply_wifi_credentials_update(fresh_wifi, "home", "init-pass");
+        CHECK(fresh_wifi.wifi_ssid == "home" && fresh_wifi.wifi_pass == "init-pass");
+        CHECK(!fresh_wifi.wifi_rollback_active && fresh_wifi.wifi_ssid_backup.empty());
+        // Saving identical credentials without an active rollback does not arm rollback.
+        apply_wifi_credentials_update(fresh_wifi, "home", "init-pass");
+        CHECK(!fresh_wifi.wifi_rollback_active && fresh_wifi.wifi_ssid_backup.empty());
+        // Changing only the password on the same SSID arms rollback with the previous password.
+        apply_wifi_credentials_update(fresh_wifi, "home", "new-pass");
+        CHECK(fresh_wifi.wifi_rollback_active && fresh_wifi.wifi_ssid_backup == "home" &&
+              fresh_wifi.wifi_pass_backup == "init-pass");
 
         // "auto" is an explicit re-detect: fingerprint cleared, identity reset, pins kept.
         SetHpX10aPatch redetect;
@@ -1686,9 +1751,9 @@ static void test_config_model() {
         CHECK(fresh.rx_pin == 44);
         CHECK(fresh.tx_pin == 43);
         CHECK(fresh.x10a_identity_fp == 0);
-        CHECK(fresh.profile == "altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw");
-        CHECK(fresh.fp_valid);
-        CHECK(fresh.fp_eeprom == "01 50 29 63 07 02");
+        CHECK(fresh.profile == "auto");
+        CHECK(!fresh.fp_valid);
+        CHECK(fresh.fp_eeprom.empty());
     }
 
     Config c;
@@ -4323,6 +4388,25 @@ static void test_detect() {
     CHECK(!is_transport_error(HpReplyKind::NoReply));
     CHECK(!is_transport_error(HpReplyKind::Rejected));
 
+    // Only genuine no-reply / short-reply framing timeouts increment timeout_err.
+    CHECK(hp_reply_is_timeout(HpReplyKind::NoReply));
+    CHECK(hp_reply_is_timeout(HpReplyKind::ShortReply));
+    CHECK(!hp_reply_is_timeout(HpReplyKind::Ok));
+    CHECK(!hp_reply_is_timeout(HpReplyKind::BadCrc));
+    CHECK(!hp_reply_is_timeout(HpReplyKind::UnexpectedReply));
+    CHECK(!hp_reply_is_timeout(HpReplyKind::InvalidLength));
+    CHECK(!hp_reply_is_timeout(HpReplyKind::DriverError));
+    CHECK(!hp_reply_is_timeout(HpReplyKind::Rejected));
+    CHECK(std::string(hp_reply_error_name(HpReplyKind::Ok)) == "ok");
+    CHECK(std::string(hp_reply_error_name(HpReplyKind::NoReply)) == "timeout");
+    CHECK(std::string(hp_reply_error_name(HpReplyKind::ShortReply)) == "short reply");
+    CHECK(std::string(hp_reply_error_name(HpReplyKind::UnexpectedReply)) == "unexpected reply");
+    CHECK(std::string(hp_reply_error_name(HpReplyKind::InvalidLength)) == "invalid length");
+    CHECK(std::string(hp_reply_error_name(HpReplyKind::DriverError)) == "uart error");
+    CHECK(std::string(hp_reply_error_name(HpReplyKind::Rejected)) == "rejected");
+    CHECK(std::string(hp_reply_error_name(HpReplyKind::BadCrc)) == "bad crc");
+    CHECK(std::string(hp_reply_error_name(static_cast<HpReplyKind>(99))) == "error");
+
     // ── Protocol S detection via page_mask (M5) ──
     CHECK(detect_profile_for_protocol_s(0) == nullptr);
     CHECK(detect_profile_for_protocol_s(page_mask_bit(0x00)) == nullptr);
@@ -6843,10 +6927,12 @@ static void test_health_gate() {
     const int              base = 90, cap = 300;
     const OtaServiceHealth healthy_wifi{
         .link       = NetLink::Wifi,
+        .http_ready = true,
         .heap_ready = true,
     };
     const OtaServiceHealth healthy_eth{
         .link       = NetLink::Eth,
+        .http_ready = true,
         .heap_ready = true,
     };
     // Not yet at the base window -> keep waiting even if already online.
@@ -6857,6 +6943,12 @@ static void test_health_gate() {
     CHECK(health_gate_decide(90, base, cap, healthy_wifi) == HealthVerdict::Commit);
     CHECK(health_gate_decide(90, base, cap, healthy_eth) == HealthVerdict::Commit);
     CHECK(health_gate_decide(120, base, cap, healthy_eth) == HealthVerdict::Commit);
+    // Missing HTTP / recovery routes must block Commit on both LAN and Setup AP paths.
+    for (OtaServiceHealth no_http : {healthy_wifi, healthy_eth}) {
+        no_http.http_ready = false;
+        CHECK(health_gate_decide(90, base, cap, no_http) == HealthVerdict::Wait);
+        CHECK(health_gate_decide(300, base, cap, no_http) == HealthVerdict::GiveUp);
+    }
     OtaServiceHealth fragmented = healthy_wifi;
     fragmented.heap_ready       = false;
     CHECK(health_gate_decide(90, base, cap, fragmented) == HealthVerdict::Wait);
@@ -6873,9 +6965,12 @@ static void test_health_gate() {
     CHECK(health_gate_decide(90, base, cap, offline) == HealthVerdict::Wait);
     CHECK(health_gate_decide(295, base, cap, offline) == HealthVerdict::Wait);
     CHECK(health_gate_decide(300, base, cap, offline) == HealthVerdict::GiveUp);
-    // A portal that is actually running is a valid recovery surface after the base window.
+    // A portal that is actually running WITH its HTTP recovery routes is valid after base window.
     OtaServiceHealth portal{};
     portal.recovery_surface = true;
+    CHECK(health_gate_decide(90, base, cap, portal) == HealthVerdict::Wait);
+    CHECK(health_gate_decide(300, base, cap, portal) == HealthVerdict::GiveUp);
+    portal.http_ready = true;
     CHECK(health_gate_decide(90, base, cap, portal) == HealthVerdict::Commit);
     CHECK(health_gate_decide(0, base, cap, portal) == HealthVerdict::Wait);
     // Critical wired/no-SSID loss: lack of credentials does not invent a portal that boot kept off.
@@ -10617,10 +10712,12 @@ static void test_link_watch() {
     CHECK(link_watch_step(mix, true, GwProbe::Unreachable, true) == WdAction::None);
 
     // A gateway that never answered ICMP may simply firewall it — never re-associate on its
-    // silence, however long, or a healthy link churns every ~60 s forever.
+    // silence, however long, and keep counters at zero rather than growing past thresholds.
     LinkWatch fw;
-    for (int i = 0; i < 10; i++)
+    for (int i = 0; i < 10; i++) {
         CHECK(link_watch_step(fw, true, GwProbe::Unreachable, false) == WdAction::None);
+        CHECK(fw.unreachable == 0 && fw.blind == 0);
+    }
 
     // THE fix. Unmeasurable is not a failure: it never trips the fast (2-period) path...
     LinkWatch b;
@@ -10637,10 +10734,13 @@ static void test_link_watch() {
     // absence of evidence stays the last resort.
     CHECK(WD_BLIND_TO_REASSOC > WD_UNREACHABLE_TO_REASSOC * 4);
 
-    // Blindness is gated on the same baseline as silence: only ever act on a verified link.
+    // Blindness is gated on the same baseline as silence: only ever act on a verified link,
+    // and never bank unbounded blind counts without a baseline.
     LinkWatch bn;
-    for (int i = 0; i < WD_BLIND_TO_REASSOC * 2; i++)
+    for (int i = 0; i < WD_BLIND_TO_REASSOC * 2; i++) {
         CHECK(link_watch_step(bn, true, GwProbe::Unmeasurable, false) == WdAction::None);
+        CHECK(bn.unreachable == 0 && bn.blind == 0);
+    }
 
     // A probe that RUNS ends the blind spell whatever its verdict...
     LinkWatch c;
@@ -10655,6 +10755,77 @@ static void test_link_watch() {
     CHECK(link_watch_step(l, true, GwProbe::Unmeasurable, true) == WdAction::None);
     CHECK(l.unreachable == 1); // still standing
     CHECK(link_watch_step(l, true, GwProbe::Unreachable, true) == WdAction::Reassociate);
+    // Sustained blindness after a prior miss clears both counters when it triggers re-association.
+    LinkWatch mb;
+    CHECK(link_watch_step(mb, true, GwProbe::Unreachable, true) == WdAction::None);
+    for (int i = 0; i < WD_BLIND_TO_REASSOC - 1; ++i)
+        CHECK(link_watch_step(mb, true, GwProbe::Unmeasurable, true) == WdAction::None);
+    CHECK(mb.unreachable == 1);
+    CHECK(link_watch_step(mb, true, GwProbe::Unmeasurable, true) == WdAction::Reassociate);
+    CHECK(mb.blind == 0 && mb.unreachable == 0);
+
+    // Per-gateway ICMP baseline (link_watch_step_for_gateway): switching to a different gateway IP
+    // that drops ICMP must NOT inherit an earlier gateway's baseline and churn the link.
+    {
+        LinkWatch      gw;
+        const uint32_t gw_a = 0x010200C0u;
+        const uint32_t gw_b = 0xFE0200C0u;
+        CHECK(!link_watch_has_baseline(gw, gw_a) && !link_watch_has_baseline(gw, 0));
+        CHECK(link_watch_step_for_gateway(gw, true, gw_a, GwProbe::Reachable) == WdAction::None);
+        CHECK(gw.baseline_gw == gw_a && gw.observed_gw == gw_a);
+        CHECK(link_watch_has_baseline(gw, gw_a) && link_watch_has_baseline(gw, 0));
+        CHECK(!link_watch_has_baseline(gw, gw_b));
+        for (int i = 0; i < 10; ++i) {
+            CHECK(link_watch_step_for_gateway(gw, true, gw_b, GwProbe::Unreachable) ==
+                  WdAction::None);
+            CHECK(!link_watch_has_baseline(gw, gw_b));
+            CHECK(gw.unreachable == 0 && gw.blind == 0);
+        }
+        for (int i = 0; i < WD_BLIND_TO_REASSOC * 2; ++i) {
+            CHECK(link_watch_step_for_gateway(gw, true, gw_b, GwProbe::Unmeasurable) ==
+                  WdAction::None);
+            CHECK(gw.unreachable == 0 && gw.blind == 0);
+        }
+        // Re-confirming gw_a re-arms ghost detection on gw_a.
+        CHECK(link_watch_step_for_gateway(gw, true, gw_a, GwProbe::Reachable) == WdAction::None);
+        CHECK(link_watch_has_baseline(gw, gw_a));
+        CHECK(link_watch_step_for_gateway(gw, true, gw_a, GwProbe::Unreachable) == WdAction::None);
+        CHECK(gw.unreachable == 1);
+        CHECK(link_watch_step_for_gateway(gw, true, gw_a, GwProbe::Unreachable) ==
+              WdAction::Reassociate);
+        CHECK(gw.unreachable == 0);
+        // Lost gateway IP (0) while gw_a was baseline recovers on both fast unreachable and slow
+        // blind paths, whereas gw_addr == 0 with no baseline stays passive with zero counters.
+        CHECK(link_watch_step_for_gateway(gw, true, 0, GwProbe::Unreachable) == WdAction::None);
+        CHECK(gw.unreachable == 1 && link_watch_has_baseline(gw, 0));
+        CHECK(link_watch_step_for_gateway(gw, true, 0, GwProbe::Unreachable) ==
+              WdAction::Reassociate);
+        CHECK(gw.unreachable == 0);
+        for (int i = 0; i < WD_BLIND_TO_REASSOC - 1; ++i)
+            CHECK(link_watch_step_for_gateway(gw, true, 0, GwProbe::Unmeasurable) ==
+                  WdAction::None);
+        CHECK(link_watch_step_for_gateway(gw, true, 0, GwProbe::Unmeasurable) ==
+              WdAction::Reassociate);
+        // Switching to a new gateway mid-blind-spell clears the old baseline and blind counter.
+        CHECK(link_watch_step_for_gateway(gw, true, gw_a, GwProbe::Unmeasurable) == WdAction::None);
+        CHECK(gw.blind == 1 && link_watch_has_baseline(gw, gw_a));
+        CHECK(link_watch_step_for_gateway(gw, true, gw_b, GwProbe::Unmeasurable) == WdAction::None);
+        CHECK(gw.blind == 0 && !link_watch_has_baseline(gw, gw_b));
+        // Link down resets counters while retaining baseline_gw; no baseline + gw 0 stays idle.
+        CHECK(link_watch_step_for_gateway(gw, true, gw_a, GwProbe::Reachable) == WdAction::None);
+        CHECK(link_watch_step_for_gateway(gw, false, gw_a, GwProbe::Unreachable) == WdAction::None);
+        CHECK(gw.unreachable == 0 && gw.blind == 0 && gw.baseline_gw == gw_a);
+        LinkWatch no_base;
+        for (int i = 0; i < 4; ++i) {
+            CHECK(link_watch_step_for_gateway(no_base, true, 0, GwProbe::Unreachable) ==
+                  WdAction::None);
+            CHECK(no_base.unreachable == 0 && no_base.blind == 0 &&
+                  !link_watch_has_baseline(no_base, 0));
+        }
+        CHECK(link_watch_step_for_gateway(no_base, true, 0, GwProbe::Unmeasurable) ==
+              WdAction::None);
+        CHECK(!link_watch_has_baseline(no_base, 0));
+    }
 }
 
 // ── WiFi credential-rollback policy (logic/wifi_rollback.hpp) ────────────────────────────────
@@ -10766,10 +10937,9 @@ static void test_captive() {
     CHECK(captive_reply_for("/hotspot-detect.html", false) == CaptiveReply::Page);
     CHECK(captive_reply_for("/anything/at/all", false) == CaptiveReply::Page);
 
-    // The four advertisements of the portal address must agree, or the redirect points somewhere
-    // the DNS never answers for and nothing on the device would notice. The octets feed the DNS
-    // A-record RDATA and the SoftAP's own DHCP address; the string feeds the Location header and
-    // the RFC 8910 option-114 payload.
+    // The portal address advertisements must agree, or the redirect points somewhere the DNS never
+    // answers for and nothing on the device would notice. The octets feed the DNS A-record RDATA
+    // and the SoftAP's own DHCP address; the string feeds the HTTP 302 Location header.
     CHECK(std::string(CAPTIVE_PORTAL_URI) == "http://" + std::string(CAPTIVE_PORTAL_IP) + "/");
     CHECK(std::to_string(CAPTIVE_PORTAL_OCTETS[0]) + "." +
               std::to_string(CAPTIVE_PORTAL_OCTETS[1]) + "." +
@@ -13258,6 +13428,19 @@ static void test_mcp() {
                 "\"protocolVersion\":\"2025-11-25\"}}")
               .error == -32602);
 
+    // MCP utility method `ping` (with omitted or object params) is supported; non-object params
+    // fail with -32602.
+    r = parse("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}");
+    CHECK(!r.error && r.method == McpMethod::Ping && r.id_raw == "7" && !r.notification);
+    r = parse("{\"jsonrpc\":\"2.0\",\"id\":\"p1\",\"method\":\"ping\",\"params\":{}}");
+    CHECK(!r.error && r.method == McpMethod::Ping && r.id_raw == "\"p1\"");
+    r = parse("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"ping\",\"params\":{\"_meta\":{}}}");
+    CHECK(!r.error && r.method == McpMethod::Ping);
+    CHECK(parse("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\",\"params\":[]}").error ==
+          -32602);
+    CHECK(parse("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"ping\",\"params\":42}").error ==
+          -32602);
+
     // tools/list has no required params. A supplied params value must still be an object.
     r = parse("{\"extra\":[1,{\"nested\":true}],\"jsonrpc\":\"2.0\",\"id\":3,"
               "\"method\":\"tools/list\"}");
@@ -13632,6 +13815,28 @@ static void test_http_surface() {
         CHECK(http_surface_serves(lan, p, false));
         CHECK(http_surface_serves(lan, p, true));
     }
+
+    // Mode-specific recovery route bitmasks used by the OTA rollback health gate.
+    CHECK(http_recovery_route_bit("/", false) == HTTP_RECOVERY_INDEX);
+    CHECK(http_recovery_route_bit("/set_wifi", true) == HTTP_RECOVERY_SET_WIFI);
+    CHECK(http_recovery_route_bit("/*", false) == HTTP_RECOVERY_CAPTIVE);
+    CHECK(http_recovery_route_bit("/status", false) == HTTP_RECOVERY_STATUS);
+    CHECK(http_recovery_route_bit("/ota/status", false) == HTTP_RECOVERY_OTA_STATUS);
+    CHECK(http_recovery_route_bit("/ota/check", false) == HTTP_RECOVERY_OTA_CHECK);
+    CHECK(http_recovery_route_bit("/ota/update", true) == HTTP_RECOVERY_OTA_UPDATE);
+    CHECK(http_recovery_route_bit("/ota/upload", true) == HTTP_RECOVERY_OTA_UPLOAD);
+    CHECK(http_recovery_route_bit("/set_wifi", false) == HTTP_RECOVERY_NONE);
+    CHECK(http_recovery_route_bit("/unknown", false) == HTTP_RECOVERY_NONE);
+    CHECK(http_recovery_route_bit("/unknown", true) == HTTP_RECOVERY_NONE);
+    const uint32_t ap_mask  = http_recovery_routes_mask(ap);
+    const uint32_t lan_mask = http_recovery_routes_mask(lan);
+    CHECK(http_recovery_routes_ready(ap, ap_mask));
+    CHECK(!http_recovery_routes_ready(ap, ap_mask & ~HTTP_RECOVERY_SET_WIFI));
+    CHECK(!http_recovery_routes_ready(ap, ap_mask & ~HTTP_RECOVERY_INDEX));
+    CHECK(http_recovery_routes_ready(lan, lan_mask));
+    CHECK(!http_recovery_routes_ready(lan, lan_mask & ~HTTP_RECOVERY_OTA_UPLOAD));
+    CHECK(!http_recovery_routes_ready(lan, lan_mask & ~HTTP_RECOVERY_OTA_UPDATE));
+    CHECK(!http_recovery_routes_ready(lan, lan_mask & ~HTTP_RECOVERY_STATUS));
 
     // Open setup AP: ONLY the provisioning routes.
     CHECK(http_surface_serves(ap, "/", false));
@@ -31096,7 +31301,7 @@ static void test_working_figure() {
         const EnergyCoverage hh_cov = energy_modbus_coverage(ModbusProfile::HomeHub);
         CHECK(hh_cov.supported() && hh_cov.is_modbus && hh_cov.has_modbus_power && hh_cov.has_rps &&
               hh_cov.has_flow && hh_cov.has_lwt && hh_cov.has_post_buh && hh_cov.has_rwt &&
-              hh_cov.has_bsh && hh_cov.has_defrost && hh_cov.has_valve_dhw && hh_cov.has_iu_mode &&
+              hh_cov.has_bsh && !hh_cov.has_defrost && hh_cov.has_valve_dhw && hh_cov.has_iu_mode &&
               hh_cov.has_outdoor);
         CHECK(!energy_modbus_coverage(ModbusProfile::Altherma4).supported());
         CHECK(!energy_modbus_coverage(ModbusProfile::Auto).supported());
@@ -31572,19 +31777,85 @@ static void test_working_figure() {
               acc.pending.heat_ws == 2 * expected_phe_ws &&
               (acc.pending.flags & ENERGY_F_LIMITED_BUH) != 0);
 
-        // Modbus standby (!rps_running): P_th == 0 and no ENERGY_F_LIMITED_BUH even if 41 - 40 >
-        // 1.5 K, while electrical standby power integrates normally.
+        // Modbus standby (!rps_running) with no flow (even if residual 41 - 40 > 1.5 K): P_th == 0,
+        // no ENERGY_F_LIMITED_BUH, electrical standby power integrates into idle_s.
         EnergyAccumulator mb_idle;
         EnergyStepInput   imin = in;
         imin.rps_running       = false;
+        imin.flow_tenths       = 0;
         imin.modbus_power_w    = 50.0;
         imin.now_us            = 100 * kSec;
         working_figure_step(mb_idle, cov, imin);
         imin.now_us += 10 * kSec;
         working_figure_step(mb_idle, cov, imin);
-        CHECK(mb_idle.pending.observed_s == 10 && mb_idle.pending.heat_ws == 0 &&
-              mb_idle.pending.elec_ws == 500 &&
+        CHECK(mb_idle.pending.observed_s == 10 && mb_idle.pending.idle_s == 10 &&
+              mb_idle.pending.heat_ws == 0 && mb_idle.pending.elec_ws == 500 &&
               (mb_idle.pending.flags & ENERGY_F_LIMITED_BUH) == 0);
+
+        // Modbus BUH-only heating (!rps_running, flow > 0.5 L/min, 41 - 40 > 1.5 K): must latch
+        // ENERGY_F_LIMITED_BUH and book unpairable_s instead of inflating standstill energy.
+        EnergyAccumulator mb_buh_only;
+        EnergyStepInput   buh_in = in;
+        buh_in.rps_running       = false;
+        buh_in.flow_tenths       = 150;
+        buh_in.lwt_tenths        = 320;
+        buh_in.post_buh_tenths   = 350; // +3.0 K across BUH
+        buh_in.modbus_power_w    = 3000.0;
+        buh_in.now_us            = 100 * kSec;
+        working_figure_step(mb_buh_only, cov, buh_in);
+        buh_in.now_us += 10 * kSec;
+        working_figure_step(mb_buh_only, cov, buh_in);
+        CHECK((mb_buh_only.pending.flags & ENERGY_F_LIMITED_BUH) != 0 &&
+              mb_buh_only.pending.unpairable_s == 10 && mb_buh_only.pending.idle_s == 0 &&
+              mb_buh_only.pending.observed_s == 0 && mb_buh_only.pending.elec_ws == 0);
+
+        // Unknown compressor status (!rps_known) on RPS-capable X10A or HomeHub
+        // Modbus must book unpairable_s instead of standstill with 0 heat and full electrical draw.
+        {
+            EnergyAccumulator mb_nocomp;
+            EnergyStepInput   nc = in;
+            nc.rps_known         = false;
+            nc.rps_running       = false;
+            nc.lwt_tenths        = 350;
+            nc.post_buh_tenths   = 350;
+            nc.rwt_tenths        = 300;
+            nc.modbus_power_w    = 2300.0;
+            nc.now_us            = 100 * kSec;
+            working_figure_step(mb_nocomp, cov, nc);
+            nc.now_us += 10 * kSec;
+            working_figure_step(mb_nocomp, cov, nc);
+            CHECK(mb_nocomp.pending.unpairable_s == 10 && mb_nocomp.pending.observed_s == 0 &&
+                  mb_nocomp.pending.idle_s == 0 && mb_nocomp.pending.elec_ws == 0 &&
+                  mb_nocomp.pending.heat_ws == 0);
+
+            const auto        x10a_rps_cov = make_full_cov(true, true, true);
+            EnergyAccumulator x_nocomp;
+            EnergyStepInput   xnc = make_base_input();
+            xnc.rps_known         = false;
+            xnc.rps_running       = false;
+            xnc.ct_sum_tenths     = 100; // 2300 W
+            xnc.now_us            = 100 * kSec;
+            working_figure_step(x_nocomp, x10a_rps_cov, xnc);
+            xnc.now_us += 10 * kSec;
+            working_figure_step(x_nocomp, x10a_rps_cov, xnc);
+            CHECK(x_nocomp.pending.unpairable_s == 10 && x_nocomp.pending.observed_s == 0 &&
+                  x_nocomp.pending.idle_s == 0 && x_nocomp.pending.elec_ws == 0);
+        }
+
+        // Modbus has_defrost is false (Input 35 is ambiguous Defrost / Restart), so
+        // defrost_on never books defrost_s on HomeHub Modbus.
+        {
+            EnergyAccumulator mb_def;
+            EnergyStepInput   din = in;
+            din.defrost_known     = true;
+            din.defrost_on        = true;
+            din.post_buh_tenths   = 320;
+            din.now_us            = 100 * kSec;
+            working_figure_step(mb_def, cov, din);
+            din.now_us += 10 * kSec;
+            working_figure_step(mb_def, cov, din);
+            CHECK(mb_def.pending.defrost_s == 0 && mb_def.pending.observed_s == 10);
+        }
 
         // Modbus cooling mode (Input 38 == 2 -> CoolingDhw): valve off excluded, valve on DHW
         // included.
@@ -34908,6 +35179,95 @@ static void test_working_figure_ct_unwired_and_pel_kind() {
     CHECK(ring.buf[0].observed_s == 1800 &&
           ring.buf[0].pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aInv));
     CHECK(ring.buf[1].observed_s == 0);
+
+    // Reconnected CT clamps recover from Unwired after WORKING_FIGURE_CT_REWIRED_CONFIRM_S
+    // of continuous positive CT readings and retire X10aInv / ENERGY_F_CT_UNWIRED buckets.
+    {
+        EnergyRing   rewire_ring;
+        EnergyBucket inv_old{};
+        inv_old.observed_s = 3600;
+        inv_old.pel_kind   = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+        EnergyBucket ct_old{};
+        ct_old.observed_s = 1200;
+        ct_old.pel_kind   = static_cast<uint8_t>(EnergyPelKind::X10aCt);
+        EnergyBucket flagged{};
+        flagged.unpairable_s = 10;
+        flagged.flags        = ENERGY_F_CT_UNWIRED;
+        rewire_ring.push(inv_old);
+        rewire_ring.push(ct_old);
+        rewire_ring.push(flagged);
+
+        EnergyAccumulator rw_acc;
+        rw_acc.ct_state = CtWireState::Unwired;
+        EnergyStepInput rw_in{};
+        rw_in.source_ok       = true;
+        rw_in.ct_valid_count  = 3;
+        rw_in.ct_sum_tenths   = 100; // 10.0 A CT
+        rw_in.inv_known       = true;
+        rw_in.inv_tenths      = 20; // 2.0 A INV
+        rw_in.rps_known       = true;
+        rw_in.rps_running     = true;
+        rw_in.rps_tenths      = 300;
+        rw_in.flow_known      = true;
+        rw_in.flow_tenths     = 150;
+        rw_in.lwt_known       = true;
+        rw_in.lwt_tenths      = 350;
+        rw_in.post_buh_known  = true;
+        rw_in.post_buh_tenths = 350;
+        rw_in.rwt_known       = true;
+        rw_in.rwt_tenths      = 300;
+        rw_in.buh_known       = true;
+        rw_in.bsh_known       = true;
+        rw_in.valve_dhw_known = true;
+        rw_in.set_iu_mode(EnergyIuMode::HeatingOrDhwOrStop);
+
+        EnergyCoverage dual_full = dual;
+        dual_full.has_flow       = true;
+        dual_full.has_rwt        = true;
+        dual_full.has_lwt        = true;
+        dual_full.has_post_buh   = true;
+        dual_full.has_iu_mode    = true;
+        dual_full.has_valve_dhw  = true;
+        dual_full.has_bsh        = true;
+
+        rw_in.now_us = 100LL * 1000000LL;
+        working_figure_step(rw_acc, dual_full, rw_in); // anchor
+        rw_in.now_us += 10LL * 1000000LL;
+        working_figure_step(rw_acc, dual_full, rw_in); // 10 s positive CT
+        CHECK(rw_acc.ct_state == CtWireState::Unwired && rw_acc.ct_rewired_run_s == 10);
+        // Zero CT resets the confirmation counter
+        rw_in.ct_sum_tenths = 0;
+        rw_in.now_us += 10LL * 1000000LL;
+        working_figure_step(rw_acc, dual_full, rw_in);
+        CHECK(rw_acc.ct_state == CtWireState::Unwired && rw_acc.ct_rewired_run_s == 0);
+        // 30 continuous seconds of positive CT recovers to Wired
+        rw_in.ct_sum_tenths = 100;
+        for (int s = 0; s < 2; ++s) {
+            rw_in.now_us += 10LL * 1000000LL;
+            working_figure_step(rw_acc, dual_full, rw_in);
+            CHECK(rw_acc.ct_state == CtWireState::Unwired);
+        }
+        rw_in.now_us += 10LL * 1000000LL;
+        working_figure_step(rw_acc, dual_full, rw_in);
+        CHECK(rw_acc.ct_state == CtWireState::Wired && rw_acc.ct_rewired_reset_pending);
+        CHECK(rw_acc.acknowledge_ct_rewired_switch(rewire_ring));
+        CHECK(!rw_acc.acknowledge_ct_rewired_switch(rewire_ring));
+        CHECK(!rw_acc.ct_rewired_reset_pending);
+        CHECK(rewire_ring.buf[0].observed_s == 0);    // X10aInv retired
+        CHECK(rewire_ring.buf[1].observed_s == 1200); // X10aCt preserved
+        CHECK(rewire_ring.buf[2].unpairable_s == 0);  // ENERGY_F_CT_UNWIRED retired
+        // Next tick integrates CT power (10 A * 230 V = 2300 W -> 23000 Ws), not INV (4600 Ws).
+        rw_in.now_us += 10LL * 1000000LL;
+        working_figure_step(rw_acc, dual_full, rw_in);
+        CHECK(rw_acc.pending.pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aCt) &&
+              rw_acc.pending.elec_ws == 23000);
+        // Incomplete CT phases during Unwired reset ct_rewired_run_s without switching.
+        rw_acc.ct_state      = CtWireState::Unwired;
+        rw_in.ct_valid_count = 2;
+        rw_in.now_us += 10LL * 1000000LL;
+        working_figure_step(rw_acc, dual_full, rw_in);
+        CHECK(rw_acc.ct_state == CtWireState::Unwired && rw_acc.ct_rewired_run_s == 0);
+    }
 
     // Every energy_bucket_non_empty() field, empty flagged slot, and energy_slot_expired now_us <
     // 0.

@@ -149,32 +149,32 @@ static const int kWdPingCount     = 3;    // echoes per check; healthy if ≥1 r
 // internal thread is NOT joined by esp_ping_delete_session() and calls wd_on_ping_end()
 // unconditionally once started. A per-call frame would be a use-after-free if take() timed out
 // first; file-scope storage removes the window (a stale give is drained at the next probe).
-struct WdPing { SemaphoreHandle_t done; uint32_t received; };
-static WdPing s_wd = { nullptr, 0 };
-
-// True the first time the gateway answers ICMP, never cleared. Until a baseline exists we have no
-// evidence this gateway answers echo at all, so a router that drops LAN ICMP must NOT read as "link
-// dead" (that would re-associate a healthy link every ~60 s forever). A real ghost replied before.
-static std::atomic<bool> s_gw_ever_reachable{false};
+struct WdPing {
+    SemaphoreHandle_t     done;
+    std::atomic<uint32_t> received;
+};
+static WdPing s_wd = {nullptr, {0}};
 
 static void wd_on_ping_end(esp_ping_handle_t hdl, void* args) {
     auto* p = static_cast<WdPing*>(args);
     uint32_t recv = 0;
     esp_ping_get_profile(hdl, ESP_PING_PROF_REPLY, &recv, sizeof(recv));
-    p->received = recv;
+    p->received.store(recv, std::memory_order_release);
     xSemaphoreGive(p->done);
 }
 
 // Blocking ICMP echo to the current default gateway. Reports what was ESTABLISHED, not a verdict:
-// Reachable (≥1 reply), Unreachable (the probe ran, nothing replied) or Unmeasurable (it could not
-// be taken at all). The distinction matters — folding "couldn't measure" into "reachable" is what
-// let a wedged board look healthy to this watchdog forever, and silently. logic/link_watch.hpp
-// decides what to DO with each; this function only observes.
-static GwProbe gateway_probe() {
+// Reachable (≥1 reply), Unreachable (the probe ran to completion and nothing replied) or
+// Unmeasurable (it could not be taken or did not finish before the wait deadline). Also outputs
+// the probed gateway IPv4 address so link_watch_step_for_gateway() binds its ICMP baseline to the
+// current gateway instead of carrying reachability across a DHCP gateway change.
+static GwProbe gateway_probe(uint32_t& out_gw_addr) {
+    out_gw_addr = 0;
     if (!s_wd.done) return GwProbe::Unmeasurable;   // watchdog not fully initialised yet
     esp_netif_ip_info_t ip;
     if (!s_sta_netif || esp_netif_get_ip_info(s_sta_netif, &ip) != ESP_OK || ip.gw.addr == 0)
         return GwProbe::Unreachable;   // no gateway/lease while link=up IS a proven broken link
+    out_gw_addr = ip.gw.addr;
 
     char gw[16];
     esp_ip4addr_ntoa(&ip.gw, gw, sizeof(gw));
@@ -199,17 +199,23 @@ static GwProbe gateway_probe() {
         return GwProbe::Unmeasurable;
 
     xSemaphoreTake(s_wd.done, 0);  // drain any stale give from a prior timed-out probe
-    s_wd.received = 0;
-    esp_ping_start(hdl);
-    // Wait out the whole sequence (count × (timeout + interval)) plus margin. A take() timeout is
-    // harmless because s_wd is persistent (see above).
-    xSemaphoreTake(s_wd.done, pdMS_TO_TICKS(kWdPingCount * (kWdPingTimeoutMs + 250) + 2000));
+    s_wd.received.store(0, std::memory_order_release);
+    if (esp_ping_start(hdl) != ESP_OK) {
+        esp_ping_delete_session(hdl);
+        return GwProbe::Unmeasurable;
+    }
+    // Wait out the whole sequence (count × (timeout + interval)) plus margin. Check the return
+    // value: a timed-out wait means the probe never reported completion (Unmeasurable), NOT proven
+    // silence (Unreachable). s_wd is file-scope so a late callback after timeout stays safe.
+    const BaseType_t completed =
+        xSemaphoreTake(s_wd.done, pdMS_TO_TICKS(kWdPingCount * (kWdPingTimeoutMs + 250) + 2000));
     esp_ping_stop(hdl);
     vTaskDelay(pdMS_TO_TICKS(100)); // allow the ping task context to safely exit before deletion
     esp_ping_delete_session(hdl);
 
-    if (s_wd.received > 0) { s_gw_ever_reachable = true; return GwProbe::Reachable; }
-    return GwProbe::Unreachable;   // the probe ran and nothing answered — proven silence
+    if (completed != pdTRUE) return GwProbe::Unmeasurable;
+    if (s_wd.received.load(std::memory_order_acquire) > 0) return GwProbe::Reachable;
+    return GwProbe::Unreachable; // the probe completed and nothing answered — proven silence
 }
 
 static void wifi_watchdog_task(void*) {
@@ -225,8 +231,11 @@ static void wifi_watchdog_task(void*) {
         vTaskDelete(nullptr);
         return;
     }
-    LinkWatch lw;              // consecutive-observation counters; the policy owns the thresholds
-    bool blind_logged = false; // latch: one line per blind SPELL, not one per 30 s period
+    LinkWatch lw; // consecutive-observation counters; the policy owns the thresholds
+    bool      blind_logged          = false; // latch: one line per blind SPELL, not per 30 s
+    bool      blind_logged_baseline = false; // baseline state when blind_logged was emitted
+    bool      passive_logged        = false; // latch: one line per unbaselined-gateway silent spell
+    uint32_t  passive_gw            = 0;     // gateway IPv4 for which passive_logged was emitted
     for (;;) {
         stack_watch_sample(StackWatch::WifiWatchdog);
         vTaskDelay(pdMS_TO_TICKS(kWdPeriodS * 1000));
@@ -234,20 +243,48 @@ static void wifi_watchdog_task(void*) {
         // When the link already knows it is down, the endless-retry handler owns recovery — there is
         // nothing for the watchdog to detect (the ghost case is link=up by definition), and
         // counting/logging every period would only flood the /diag ring across a long router outage.
-        const bool link_up = s_wifi_connected;
-        const GwProbe probe = link_up ? gateway_probe() : GwProbe::Unmeasurable;
-        const WdAction act  = link_watch_step(lw, link_up, probe, s_gw_ever_reachable);
+        const bool     link_up      = s_wifi_connected;
+        uint32_t       gw_addr      = 0;
+        const GwProbe  probe        = link_up ? gateway_probe(gw_addr) : GwProbe::Unmeasurable;
+        const WdAction act          = link_watch_step_for_gateway(lw, link_up, gw_addr, probe);
+        const bool     has_baseline = link_watch_has_baseline(lw, gw_addr);
 
         // diag_printf, not ESP_LOGW: only diag lines reach /diag and syslog → VictoriaLogs. The old
         // ESP_LOGW lines existed but were serial-only, so a board that wedged in a ghost association
         // left NO watchdog trace anywhere off-device — the one place a post-mortem would look.
-        if (link_up && probe == GwProbe::Unreachable)
-            diag_printf("wifi: watchdog — no LAN connectivity (%d/%d, link=up)\n",
-                        lw.unreachable, WD_UNREACHABLE_TO_REASSOC);
-        if (link_up && probe == GwProbe::Unmeasurable && !blind_logged) {
-            blind_logged = true;   // cleared once a probe runs again (below)
-            diag_printf("wifi: watchdog — cannot probe the gateway (link=up); "
-                        "acting after %d blind periods\n", WD_BLIND_TO_REASSOC);
+        if (link_up && probe == GwProbe::Unreachable) {
+            if (has_baseline) {
+                // link_watch_step resets lw.unreachable to 0 before returning Reassociate; report
+                // the threshold count that just triggered re-association instead of 0/N.
+                const int misses =
+                    (act == WdAction::Reassociate) ? WD_UNREACHABLE_TO_REASSOC : lw.unreachable;
+                diag_printf("wifi: watchdog — no LAN connectivity (%d/%d, link=up)\n", misses,
+                            WD_UNREACHABLE_TO_REASSOC);
+            } else if (!passive_logged || gw_addr != passive_gw) {
+                // Without an ICMP baseline for this gateway, silence may simply be a firewall rule
+                // (or an isolated LAN with no default gateway). Log once per gateway rather than
+                // flooding the 6 KiB /diag ring every 30 s.
+                passive_logged = true;
+                passive_gw     = gw_addr;
+                diag_printf("wifi: watchdog — %s (no baseline yet; ghost recovery passive)\n",
+                            gw_addr == 0 ? "no default gateway" : "gateway not answering ICMP");
+            }
+        }
+        if (has_baseline) {
+            passive_logged = false;
+            passive_gw     = 0;
+        }
+        if (link_up && probe == GwProbe::Unmeasurable &&
+            (!blind_logged || blind_logged_baseline != has_baseline)) {
+            blind_logged          = true; // cleared once a probe runs again (below)
+            blind_logged_baseline = has_baseline;
+            if (has_baseline)
+                diag_printf("wifi: watchdog — cannot probe the gateway (link=up); "
+                            "acting after %d blind periods\n",
+                            WD_BLIND_TO_REASSOC);
+            else
+                diag_printf("wifi: watchdog — cannot probe the gateway (link=up; "
+                            "no ICMP baseline yet)\n");
         }
         // Unlatch once a probe actually runs again — and also when the link goes knowingly down,
         // since we stop probing there: leaving it latched would swallow the first line of the NEXT
@@ -256,10 +293,11 @@ static void wifi_watchdog_task(void*) {
 
         if (act != WdAction::Reassociate) continue;
 
-        // Act ONLY on a link this gateway has verified before (link_watch_step gates on
-        // s_gw_ever_reachable, so its silence is real rather than a firewall). One disconnect is
-        // enough — the handler's else-branch reconnects (s_wifi_ever_connected is true), so we don't
-        // call esp_wifi_connect() ourselves and avoid a cross-task double-connect.
+        // Act ONLY on a link this current gateway has verified before (link_watch_step_for_gateway
+        // binds the baseline to gw_addr, so its silence is real rather than a firewall). One
+        // disconnect is enough — the handler's else-branch reconnects (s_wifi_ever_connected is
+        // true), so we don't call esp_wifi_connect() ourselves and avoid a cross-task
+        // double-connect.
         diag_printf("wifi: watchdog — %s; forcing re-association\n",
                     probe == GwProbe::Unmeasurable ? "blind for too long while link claims up"
                                                    : "ghost association");

@@ -659,7 +659,7 @@ restart paths are refused.
 | POST route | JSON | Effect |
 |---|---|---|
 | `/set_wifi` | `{ssid,pass}` | SSID 1–32 bytes; password empty for open or 8–63 bytes. Persist and reboot, including rollback backup for a changed configured network. Re-save deliberately re-arms the trial. |
-| `/set_mqtt` | `{broker,user,pass,clear_creds[,base]}` | Validate base and TLS policy; DNS/TCP/MQTT CONNECT/auth preflight up to about 8 s, then save/reboot. Empty broker disables without probe; unchanged settings do not probe/reboot. |
+| `/set_mqtt` | `{broker,user,pass,clear_creds[,base]}` | Validate base and TLS policy; DNS/TCP/MQTT CONNECT/auth preflight up to about 11 s (including up to ~3 s waiting for a live MQTT transport to quiesce; returns 503 without saving if live MQTT stays active), then save/reboot. Empty broker disables without probe; unchanged settings do not probe/reboot. |
 | `/set_syslog` | `{host,port}` | Validate port, save/reboot; empty host disables. No request-path DNS/ping. Unchanged returns `reboot:false`. |
 | `/set_ntp` | `{server}` | Save/reboot; empty resets to compile-time default, not disabled. No request-path DNS. Unchanged returns `reboot:false`. |
 | `/set_ota` | `{channel:"release"\|"dev"}` | Persist, next check uses new channel; no reboot. Unknown choice rejected. |
@@ -680,7 +680,12 @@ Successful lease clears the backup; failed rollback persistence opens recovery r
 `POST /set_hp` accepts optional `profile`, `rx`, `tx`, `mb_host`, `mb_port`, `mb_unit_id`. Omitted keys
 keep their value. Mixing an X10A key with a HomeHub key is 400 before any side effect:
 **update X10A and HomeHub in separate requests**. RX/TX persist; a concrete profile is session-only;
-the UI sends `auto`. Only those six keys are read (unknown keys are ignored); protocol is
+the UI sends `auto`. Only those six keys are read (unknown keys are ignored); a request with none
+of the six recognized keys (such as `{}` or unknown keys only) returns `200 {"ok":true}` without
+saving `cfg`/`link` or bumping the configuration revision (preserving a newer stored schema after
+downgrade). Changing `rx` or `tx` clears the cached detection fingerprint (`fp_valid`, `fp_pages`,
+`fp_kw_tenths`, `fp_iu_kw_tenths`, `fp_eeprom`), reverts an omitted detected `profile` to `"auto"`,
+skips the prior-protocol fast path, and resets X10A checkup/dwell/history state. Protocol is
 auto-detected and cadence is fixed at 1 s.
 The X10A writer revalidates a parsed patch against the current revision. Three failed race attempts
 return 409 without saving; revalidation can return 400. A service save reconciles newer detection-owned
@@ -802,7 +807,7 @@ this also applies to `/status` and `/diag`.
 
 ## MCP POST
 
-`POST /mcp` implements stateless `initialize`, `tools/list`, `tools/call` with `get_status`,
+`POST /mcp` implements stateless `initialize`, `ping`, `tools/list`, `tools/call` with `get_status`,
 `get_hp_values` and read-only `get_ota_info`. Snapshot results use the status/values serializers with
 bounded JSON-RPC framing; OTA discovery describes the separate HTTP upload without executing it.
 Notifications return 202; no SSE, session or write tool. Protocol and client setup: [MCP.md](MCP.md).

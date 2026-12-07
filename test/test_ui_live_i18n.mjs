@@ -115,12 +115,19 @@ function assertPersistentBannerRepaints(name, status) {
     "a live language switch must repaint the schematic group's accessible interaction hint");
 }
 
+const { api: schematicFlowApi } = productionApi(
+  schematicSource,
+  ["compressorRunning", "waterMoving"],
+  {},
+);
+
 {
   const { api } = productionApi(
     appStateSource,
     ["plantState", "modbusStatusView", "PLANT_COOL_RESIDUAL", "PLANT_RUNNING"],
     {
-      compressorRunning: (d) => d?.rps != null ? d.rps > 0 : d?.compressorOn === true,
+      compressorRunning: schematicFlowApi.compressorRunning,
+      waterMoving: schematicFlowApi.waterMoving,
       t: (key) => key,
     },
   );
@@ -130,6 +137,14 @@ function assertPersistentBannerRepaints(name, status) {
   assert.equal(residual.key, "sys.residual_circulating",
     "hot pump-only circulation in Cooling must be named as residual heat, not active cooling");
   assert.equal(residual.tone, "idle", "residual circulation must not receive the running-green tone");
+  assert.equal(api.plantState({ rps: 0, pumpOn: false, flow: 12 }).key, "sys.circulating",
+    "measured flow > 0.5 l/min overrides pumpOn=false so header and schematic agree");
+  assert.equal(api.plantState({ rps: 0, pumpOn: null, flow: 0.8 }).key, "sys.circulating",
+    "0.8 l/min without pump flag uses the same > 0.5 l/min flow threshold as the schematic");
+  assert.equal(api.plantState({ rps: 0, pumpOn: true, flow: 0 }).key, "sys.standby",
+    "zero measured flow stays standby even if pump flag reports on");
+  assert.equal(api.plantState({ rps: 0, pumpOn: true, flow: null }).key, "sys.standby",
+    "pump flag without flow reading stays standby instead of contradicting schematic waterMoving");
   assert.equal(api.plantState({ rps: 42, pumpOn: true, thermalMode: "cool", pthRaw: -4 }).key,
     "sys.operating", "a running compressor remains active plant operation");
   assert.equal(api.plantState({ rps: null, compressorOn: true, pumpOn: true,
@@ -187,7 +202,8 @@ function assertPersistentBannerRepaints(name, status) {
   const { api } = productionApi(
     appStateSource,
     ["plantState", "modbusStatusView", "TONE_FILL"],
-    { compressorRunning: (d) => d?.rps != null ? d.rps > 0 : d?.compressorOn === true,
+    { compressorRunning: schematicFlowApi.compressorRunning,
+      waterMoving: schematicFlowApi.waterMoving,
       t: (key) => key },
   );
   const style = fs.readFileSync(new URL("../main/www/style.css", import.meta.url), "utf8");

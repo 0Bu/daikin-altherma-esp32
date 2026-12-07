@@ -55,8 +55,9 @@ size_t live_arrays = 0, body_capacity = 0;
 bool   fail_next_array    = false;
 bool   deny_after_boot_id = false, deny_rejection_allocations = false;
 
-bool   tracking = false, durable_started = false, network = true, dns_ok = true, tcp_ok = true;
-bool   semaphore_ok = true, mqtt_init_ok = true, mqtt_connected = true, mqtt_error = false;
+bool tracking = false, durable_started = false, network = true, dns_ok = true, tcp_ok = true;
+bool semaphore_ok = true, mqtt_mac_ok = true, mqtt_init_ok = true, mqtt_connected = true,
+     mqtt_error         = false;
 bool   mqtt_register_ok = true, mqtt_start_ok = true, mqtt_wait_ok = true, semaphore_given = false;
 size_t largest_block            = 65536;
 daik::Env3ProbeResult env_probe = daik::Env3ProbeResult::Ok;
@@ -65,8 +66,16 @@ void (*mqtt_callback)(void*, esp_event_base_t, int32_t, void*) = nullptr;
 void*                    mqtt_context                          = nullptr;
 int                      mqtt_token = 1, semaphore_token = 1;
 esp_mqtt_client_config_t mqtt_config;
-unsigned                 ota_calls     = 0;
-bool                     ota_downgrade = false;
+std::string              mqtt_client_id;
+unsigned                 mqtt_pauses = 0, mqtt_resumes = 0, mqtt_quiesce_waits = 0;
+int                      mqtt_pause_depth            = 0;
+int                      mqtt_quiesce_after          = 0;
+bool                     mqtt_never_quiesces         = false;
+int                      mqtt_publish_quiesce_after  = 0;
+bool                     mqtt_publish_never_quiesces = false;
+bool                     mqtt_paused_on_init         = false;
+unsigned                 ota_calls                   = 0;
+bool                     ota_downgrade               = false;
 // esp_random() adapter: the value the next draw returns and how often the TU drew one, plus the
 // generation the handler handed to the live checkup producer.
 uint32_t random_value = 0x10203040U, runtime_generation = 0;
@@ -168,7 +177,11 @@ void reset() {
     body_capacity             = 0;
     fail_next_array           = false;
     deny_after_boot_id = deny_rejection_allocations = false;
-    network = dns_ok = tcp_ok = semaphore_ok = mqtt_init_ok = mqtt_connected = true;
+    network = dns_ok = tcp_ok = semaphore_ok = mqtt_mac_ok = mqtt_init_ok = mqtt_connected = true;
+    mqtt_client_id.clear();
+    mqtt_pauses = mqtt_resumes = mqtt_quiesce_waits = 0;
+    mqtt_pause_depth = mqtt_quiesce_after = mqtt_publish_quiesce_after = 0;
+    mqtt_never_quiesces = mqtt_publish_never_quiesces = mqtt_paused_on_init = false;
     mqtt_register_ok = mqtt_start_ok = mqtt_wait_ok = true;
     mqtt_error = semaphore_given = false;
     largest_block                = 65536;
@@ -430,11 +443,31 @@ void     history_reset_on_detect(uint32_t) { ++fixture::runtime_changes; }
 uint32_t history_x10a_identity(const char* profile, int32_t rx, int32_t tx, char proto) {
     return logic::history_x10a_target_fingerprint(profile, rx, tx, proto);
 }
-void history_checkup_reset() { ++fixture::runtime_changes; }
-void history_set_diagnostics(bool) { ++fixture::runtime_changes; }
-void history_modbus_reset(uint32_t) noexcept { ++fixture::runtime_changes; }
-void hp_poll_reconfigure() { ++fixture::runtime_changes; }
-void mb_reconfigure(bool) noexcept { ++fixture::runtime_changes; }
+void        history_checkup_reset() { ++fixture::runtime_changes; }
+void        history_set_diagnostics(bool) { ++fixture::runtime_changes; }
+void        history_modbus_reset(uint32_t) noexcept { ++fixture::runtime_changes; }
+void        hp_poll_reconfigure() { ++fixture::runtime_changes; }
+void        mb_reconfigure(bool) noexcept { ++fixture::runtime_changes; }
+std::string mqtt_board_client_id() {
+    return fixture::mqtt_mac_ok ? std::string("daikin_altherma_esp32__board_020000000001")
+                                : std::string();
+}
+void mqtt_transport_pause_for_network_heap() {
+    ++fixture::mqtt_pauses;
+    ++fixture::mqtt_pause_depth;
+}
+void mqtt_transport_resume_after_network_heap() {
+    ++fixture::mqtt_resumes;
+    --fixture::mqtt_pause_depth;
+}
+bool mqtt_publish_network_quiesced() {
+    if (fixture::mqtt_publish_never_quiesces) return false;
+    return fixture::mqtt_publish_quiesce_after <= 0;
+}
+bool mqtt_transport_network_quiesced() {
+    if (fixture::mqtt_never_quiesces) return false;
+    return fixture::mqtt_quiesce_after <= 0;
+}
 bool mb_discover_homehub(std::string& found) {
     found = "192.0.2.12";
     return true;
@@ -469,6 +502,12 @@ uint32_t ota_update_async(uint32_t after, const char*, const char*, const char*,
 } // namespace daik
 
 void vTaskDelay(TickType_t delay) {
+    if (delay == 50) {
+        ++fixture::mqtt_quiesce_waits;
+        if (fixture::mqtt_quiesce_after > 0) --fixture::mqtt_quiesce_after;
+        if (fixture::mqtt_publish_quiesce_after > 0) --fixture::mqtt_publish_quiesce_after;
+        return;
+    }
     fixture::check(delay == 400, "reboot delay must remain bounded");
     ++fixture::delays;
     if (fixture::latch_during_delay) fixture::reset_latched = true;
@@ -490,7 +529,10 @@ void                     vSemaphoreDelete(SemaphoreHandle_t) { ++fixture::semaph
 esp_err_t                esp_crt_bundle_attach(void*) { return ESP_OK; }
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t* config) {
     ++fixture::mqtt_inits;
-    fixture::mqtt_config = *config;
+    fixture::mqtt_config         = *config;
+    fixture::mqtt_paused_on_init = fixture::mqtt_pause_depth > 0;
+    fixture::mqtt_client_id =
+        config->credentials.client_id ? std::string(config->credentials.client_id) : std::string();
     return fixture::mqtt_init_ok ? &fixture::mqtt_token : nullptr;
 }
 esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t, int,
@@ -1360,6 +1402,105 @@ void profile_layout_staging() {
               profile_layout_preparations == 2 && profile_layout_commits == 1,
           "HomeHub reconfiguration does not touch X10A checkup layout");
 }
+void audit_regressions() {
+    // 1. Empty / unknown-only POST /set_hp must return 200 OK without saving cfg/link or bumping
+    //    runtime_revision (protects a preserved newer NVS schema after firmware downgrade).
+    reset();
+    const uint32_t rev_before = current.runtime_revision;
+    for (const char* body : {"{}", R"({"unknown":123})"}) {
+        saves = service_writes = link_writes = runtime_changes = 0;
+        const auto res                                         = invoke(daik::set_hp, body);
+        check(res.status == "200 OK" && res.response == "{\"ok\":true}",
+              "empty /set_hp must return ok");
+        check(saves == 0 && service_writes == 0 && link_writes == 0 && runtime_changes == 0 &&
+                  current.runtime_revision == rev_before,
+              "empty /set_hp must not write cfg/link or bump revision");
+    }
+
+    // 2. Repeated POST /set_wifi while a rollback trial is still pending (e.g. Ethernet boot)
+    //    must preserve the last proven working backup instead of overwriting it with untested
+    //    creds.
+    reset();
+    current.wifi_ssid            = "ExampleNet";
+    current.wifi_pass            = "goodpass1";
+    current.wifi_rollback_active = false;
+    durable_started              = false;
+    check(invoke(daik::set_wifi, R"({"ssid":"new-net","pass":"badpass11"})").status == "200 OK",
+          "first wifi update must succeed");
+    check(current.wifi_ssid == "new-net" && current.wifi_ssid_backup == "ExampleNet" &&
+              current.wifi_pass_backup == "goodpass1" && current.wifi_rollback_active,
+          "first wifi update must stash ExampleNet as backup");
+    durable_started = false;
+    check(invoke(daik::set_wifi, R"({"ssid":"test-wifi","pass":"badpass22"})").status == "200 OK",
+          "second wifi update while pending must succeed");
+    check(current.wifi_ssid == "test-wifi" && current.wifi_ssid_backup == "ExampleNet" &&
+              current.wifi_pass_backup == "goodpass1" && current.wifi_rollback_active,
+          "second wifi update must keep original ExampleNet backup intact");
+    durable_started = false;
+    check(invoke(daik::set_wifi, R"({"ssid":"ExampleNet","pass":"goodpass1"})").status == "200 OK",
+          "reverting to backed-up wifi must succeed");
+    check(current.wifi_ssid == "ExampleNet" && current.wifi_ssid_backup.empty() &&
+              !current.wifi_rollback_active,
+          "reverting to backed-up wifi must clear rollback state");
+
+    // 3. Changing only rx via /set_hp must invalidate stale detected profile and fp_valid.
+    reset();
+    current.profile         = "altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw";
+    current.fp_valid        = true;
+    current.fp_pages        = 0x1bff;
+    current.fp_kw_tenths    = 80;
+    current.fp_iu_kw_tenths = 80;
+    current.fp_eeprom       = "01 50 29 63 07 02";
+    check(invoke(daik::set_hp, R"({"rx":18})").status == "200 OK", "rx-only /set_hp must succeed");
+    check(current.rx_pin == 18 && current.profile == "auto" && !current.fp_valid &&
+              current.fp_pages == 0 && current.fp_kw_tenths == -1 && current.fp_eeprom.empty(),
+          "rx-only pin change must clear stale detected profile and fingerprint");
+
+    // 4. MQTT preflight must pause any live MQTT transport, use the board-specific production
+    //    client ID, resume on exit, and fail closed on MAC error or unquiesced live transport.
+    reset();
+    mqtt_quiesce_after = 2;
+    check(invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid","user":"u","pass":"p"})")
+                  .status == "200 OK",
+          "valid MQTT preflight must succeed after live MQTT quiesces");
+    check(mqtt_client_id == "daikin_altherma_esp32__board_020000000001",
+          "MQTT preflight must authenticate with board-specific client id");
+    check(mqtt_pauses == 1 && mqtt_resumes == 1 && mqtt_pause_depth == 0 && mqtt_paused_on_init &&
+              mqtt_quiesce_waits == 2,
+          "MQTT preflight must pause live transport before probing and release lease cleanly");
+    reset();
+    mqtt_never_quiesces = true;
+    check(invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid","user":"u","pass":"p"})")
+                  .status == "503 Service Unavailable",
+          "unquiesced live MQTT transport must fail preflight closed with 503");
+    check(mqtt_inits == 0 && saves == 0 && mqtt_pauses == 1 && mqtt_resumes == 1 &&
+              mqtt_pause_depth == 0 && mqtt_quiesce_waits == 60,
+          "unquiesced live MQTT must not initialize probe client and must release pause lease");
+    reset();
+    mqtt_mac_ok = false;
+    check(invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid","user":"u","pass":"p"})")
+                  .status == "500 Internal Server Error",
+          "missing board MAC must fail MQTT preflight closed");
+    check(mqtt_pauses == 1 && mqtt_resumes == 1 && mqtt_pause_depth == 0,
+          "missing board MAC failure must still release live MQTT pause lease");
+    reset();
+    mqtt_publish_quiesce_after = 3;
+    check(invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid","user":"u","pass":"p"})")
+                  .status == "200 OK",
+          "MQTT preflight must succeed once publish/connect cycle quiesces");
+    check(mqtt_pauses == 1 && mqtt_resumes == 1 && mqtt_pause_depth == 0 && mqtt_paused_on_init &&
+              mqtt_quiesce_waits == 3,
+          "MQTT preflight must wait on publish/connect quiesce even if transport is paused");
+    reset();
+    mqtt_publish_never_quiesces = true;
+    check(invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid","user":"u","pass":"p"})")
+                  .status == "503 Service Unavailable",
+          "unquiesced MQTT publish/connect cycle must fail preflight closed with 503");
+    check(mqtt_inits == 0 && saves == 0 && mqtt_pauses == 1 && mqtt_resumes == 1 &&
+              mqtt_pause_depth == 0 && mqtt_quiesce_waits == 60,
+          "unquiesced MQTT publish/connect cycle must not initialize probe client and must release "
+          "lease");
+}
 } // namespace test
 
 int main(int argc, char** argv) {
@@ -1392,7 +1533,8 @@ int main(int argc, char** argv) {
                           {"diagnostics_generation", test::diagnostics_generation},
                           {"board_draft_revision", test::board_draft_revision},
                           {"diagnostics_source", test::diagnostics_source},
-                          {"gas_comparison", test::gas_comparison}};
+                          {"gas_comparison", test::gas_comparison},
+                          {"audit_regressions", test::audit_regressions}};
     unsigned   ran     = 0;
     for (const auto& candidate : cases) {
         if (argc > 1 && std::strcmp(argv[1], candidate.name) != 0) continue;

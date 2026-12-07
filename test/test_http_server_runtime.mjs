@@ -173,7 +173,7 @@ try {
   const compiler = execute(cxx,["--version"]).stdout.trim();
   const production = compile("production");
   const baseline = execute(production,[]);
-  assert.match(baseline.stdout,/PASS total=33\b/);
+  assert.match(baseline.stdout,/PASS total=35\b/);
   const shutdownControls = ["enomem","ebadf","reset"].map(error => {
     const scenario = `async_upload_shutdown_${error}`;
     const result = execute(production,[scenario]);
@@ -279,6 +279,6 @@ try {
       "HTTP sockets, FreeRTOS scheduling, live device heap/stack, NVS, physical source truth, signing, OTA delivery and rendered browser behavior are separate evidence.",
     ] };
   if (process.env.HTTP_RUNTIME_RECORD) fs.writeFileSync(process.env.HTTP_RUNTIME_RECORD,JSON.stringify(record,null,2)+"\n");
-  console.log(`production HTTP server runtime: 33 cases, ${negativeControls.length} compiling negative controls; sanitizer=${record.sanitizers}`);
+  console.log(`production HTTP server runtime: 35 cases, ${negativeControls.length} compiling negative controls; sanitizer=${record.sanitizers}`);
   for (const [file,hash] of Object.entries(sourceHashes)) console.log(`input ${file} sha256=${hash}`);
 } finally { fs.rmSync(temporary,{ recursive: true, force: true }); }

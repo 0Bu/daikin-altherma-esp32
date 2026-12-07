@@ -13,6 +13,7 @@
 namespace daik {
 
 static std::atomic<httpd_handle_t> s_server{nullptr};
+static std::atomic<uint8_t>        s_ready_surface{0}; // 0=none, 1=SetupAp, 2=TrustedLan
 
 void http_start() {
     if (s_server.load(std::memory_order_acquire)) return;
@@ -60,11 +61,22 @@ void http_start() {
     const bool ap_up          = provisioning_ap_active();
     const HttpSurface surface = http_surface_for(ap_up);
 
+    s_ready_surface.store(0u, std::memory_order_release);
+    http_recovery_routes_reset();
     http_register_status(server, surface);
     http_register_config(server, surface);
     http_register_ota(server, surface);
     http_register_mcp(server, surface);
     http_register_captive(server); // catch-all — both surfaces, keep last so specific routes win
+    const uint32_t registered = http_recovery_routes_registered();
+    const bool     ready      = http_recovery_routes_ready(surface, registered);
+    if (!ready) {
+        diag_printf("http: recovery routes incomplete on %s surface (mask=0x%x)\n",
+                    ap_up ? "setup-AP" : "trusted-LAN", static_cast<unsigned>(registered));
+    }
+    s_ready_surface.store(ready ? static_cast<uint8_t>(surface == HttpSurface::SetupAp ? 1u : 2u)
+                                : 0u,
+                          std::memory_order_release);
     s_server.store(server, std::memory_order_release);
     ESP_LOGI("http", "server on :80 (%s surface)", ap_up ? "setup-AP" : "trusted-LAN");
 }
@@ -77,10 +89,18 @@ bool http_stop() {
         diag_printf("http: server stop failed (%s)\n", esp_err_to_name(stop_err));
         return false;
     }
+    s_ready_surface.store(0u, std::memory_order_release);
+    http_recovery_routes_reset();
     s_server.store(nullptr, std::memory_order_release);
     return true;
 }
 
 httpd_handle_t http_server_handle() { return s_server.load(std::memory_order_acquire); }
+
+bool http_recovery_ready(HttpSurface expected_surface) noexcept {
+    if (!s_server.load(std::memory_order_acquire)) return false;
+    const uint8_t want = expected_surface == HttpSurface::SetupAp ? 1u : 2u;
+    return s_ready_surface.load(std::memory_order_acquire) == want;
+}
 
 } // namespace daik

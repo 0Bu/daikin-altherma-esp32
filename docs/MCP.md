@@ -55,6 +55,8 @@ state. Request bodies must declare `Content-Type: application/json` (other media
 
 - `initialize` negotiates `2025-06-18` or `2025-11-25`; missing/unsupported requested
   revision receives the latest supported revision, `2025-11-25`.
+- `ping` returns an empty result object (`{}`) per the MCP ping utility contract; optional params
+  must be a JSON object (`-32602` otherwise).
 - `tools/list` returns exactly the three tools with read-only annotations.
 - `tools/call` accepts only those names and no non-empty arguments.
 - Valid notifications return HTTP **202** with no body; supplied params must be an object.

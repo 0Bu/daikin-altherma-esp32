@@ -164,12 +164,37 @@ const mutations = [
     name: "timestamp-conversion", file: "timestamp", scenario: "timestamp_framing",
     before: 'if (!gmtime_r(&t, &tm_utc)) return "";', after: "gmtime_r(&t, &tm_utc);",
   },
+  {
+    name: "watchdog-reassoc-count", file: "wifi", scenario: "watchdog_gateway_change",
+    before: "(act == WdAction::Reassociate) ? WD_UNREACHABLE_TO_REASSOC : lw.unreachable",
+    after: "lw.unreachable /* mutation: print post-reset 0/N on Reassociate */",
+  },
+  {
+    name: "watchdog-unbaselined-log-gate", file: "wifi", scenario: "watchdog_unbaselined_from_boot",
+    before: "if (has_baseline) {\n                // link_watch_step resets lw.unreachable to 0 before returning Reassociate; report",
+    after: "if (true) {\n                // mutation: log no-LAN-connectivity without ICMP baseline",
+  },
+  {
+    name: "watchdog-unbaselined-latch", file: "wifi", scenario: "watchdog_unbaselined_from_boot",
+    before: "} else if (!passive_logged || gw_addr != passive_gw) {",
+    after: "} else if (((void)passive_logged, (void)passive_gw, true)) { /* mutation: flood passive log every 30 s */",
+  },
+  {
+    name: "watchdog-zero-gw-wording", file: "wifi", scenario: "watchdog_unbaselined_from_boot",
+    before: 'gw_addr == 0 ? "no default gateway" : "gateway not answering ICMP"',
+    after: '"gateway not answering ICMP" /* mutation: misreport missing gateway as silent ICMP */',
+  },
+  {
+    name: "watchdog-blind-baseline-relatch", file: "wifi", scenario: "watchdog_blind_baseline_loss_and_zero_gw",
+    before: "(!blind_logged || blind_logged_baseline != has_baseline)",
+    after: "(!blind_logged && ((void)blind_logged_baseline, true)) /* mutation: keep stale acting-after log on baseline loss */",
+  },
 ];
 try {
   const binary = compile("production");
   const baseline = execute(binary, []);
   assert.equal(baseline.status, 0, `${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=19\b/);
+  assert.match(baseline.stdout, /PASS total=23\b/);
   console.log(baseline.stdout.trim());
   for (const mutation of mutations) {
     const result = execute(compile(mutation.name, mutate(mutation)), [mutation.scenario]);
@@ -564,7 +589,13 @@ inline esp_netif_t* esp_netif_get_handle_from_ifkey(const char* k) { return (eth
 inline esp_err_t esp_netif_dhcps_stop(esp_netif_t*) { return ESP_OK; }
 inline esp_err_t esp_netif_dhcps_start(esp_netif_t*) { return ESP_OK; }
 inline esp_err_t esp_netif_set_dns_info(esp_netif_t*, int, esp_netif_dns_info_t*) { return ESP_OK; }
-inline esp_err_t esp_netif_dhcps_option(esp_netif_t*, int, int, void*, size_t) { return ESP_OK; }
+inline esp_err_t esp_netif_dhcps_option(esp_netif_t*, int, int id, void*, size_t) {
+    if (id == ESP_NETIF_CAPTIVEPORTAL_URI) {
+        std::fprintf(stderr, "FAIL unexpected_dhcp_option_114_without_rfc8908_api\n");
+        std::exit(1);
+    }
+    return ESP_OK;
+}
 inline esp_err_t esp_event_handler_register(esp_event_base_t b, int32_t id, void (*fn)(void*, esp_event_base_t, int32_t, void*), void* arg) {
     eth_sim::handlers.push_back({b, id, fn, arg}); return ESP_OK;
 }
@@ -1083,7 +1114,7 @@ int main(int argc, char** argv) {
     assert.equal(negRes.status, 1, `${m.name}: oracle must reject mutation\n${negRes.stdout}${negRes.stderr}`);
     console.log(`negative control ${m.name}: rejected by ${m.scenario}`);
   }
-  console.log(`production network runtime: 19 cases, ${mutations.length} negative controls (+2 extra WiFi cases, ${extraMutations.length} negative controls; +7 extra late-Ethernet cases, ${ethMutations.length} negative controls)`);
+  console.log(`production network runtime: 23 cases, ${mutations.length} negative controls (+2 extra WiFi cases, ${extraMutations.length} negative controls; +7 extra late-Ethernet cases, ${ethMutations.length} negative controls)`);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

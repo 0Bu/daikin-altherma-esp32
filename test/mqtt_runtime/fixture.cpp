@@ -1275,6 +1275,46 @@ void transport_pause_ownership() {
     daik::mqtt_transport_resume_after_network_heap();
     require(daik::s_transport_pause_state.load() == 0,
             "FINAL_PREEMPTED_OTA_RESUME_CLEARS_PAUSE_STATE");
+
+    // Non-OTA pause owners (such as POST /set_mqtt preflight probing with the board client ID)
+    // must pause a running mqtt_task and cleanly stop esp-mqtt without setting ota_active or
+    // withdrawing retained online availability, then resume cleanly on release.
+    adapter::cfg.mqtt_uri = "mqtt://host-witness";
+    adapter::ota_active   = false;
+    daik::mqtt_ha_start();
+    require(sdk::task_fn != nullptr, "NON_OTA_PAUSE_TASK_CREATED");
+    sdk::on_delay = [](TickType_t delay) {
+        require(delay == 1000 && sdk::locks == 0 && !sdk::mutex.held && sdk::takes == sdk::gives &&
+                    adapter::config_locks == 0,
+                "NON_OTA_PAUSE_DELAY_RELEASES_LOCKS");
+        if (sdk::delays == 1) {
+            require(sdk::start_calls == 1 && daik::s_client_running.load() &&
+                        !daik::mqtt_transport_network_quiesced(),
+                    "NON_OTA_PAUSE_CLIENT_RUNNING_BEFORE_PAUSE");
+            daik::mqtt_transport_pause_for_network_heap();
+        } else if (sdk::delays == 2) {
+            require(sdk::stop_calls == 1 && !daik::s_client_running.load() &&
+                        daik::s_transport_paused.load() && daik::mqtt_transport_network_quiesced(),
+                    "NON_OTA_PAUSE_STOPS_LIVE_TRANSPORT_WITHOUT_OTA_FLAG");
+            bool withdrew_offline = false;
+            for (int i = 0; i < sdk::publish_calls; ++i) {
+                const auto& row = sdk::published[i];
+                if (row.accepted && daik::s_avail == row.topic.data() &&
+                    std::strcmp(row.payload.data(), "offline") == 0)
+                    withdrew_offline = true;
+            }
+            require(!withdrew_offline, "NON_OTA_PAUSE_DOES_NOT_WITHDRAW_ONLINE_AVAILABILITY");
+            daik::mqtt_transport_resume_after_network_heap();
+        } else if (sdk::delays == 3) {
+            require(sdk::start_calls == 2 && daik::s_client_running.load() &&
+                        !daik::s_transport_paused.load(),
+                    "NON_OTA_PAUSE_RESUMES_LIVE_TRANSPORT_AFTER_RELEASE");
+            throw StopTask{};
+        }
+    };
+    try {
+        sdk::task_fn(nullptr);
+    } catch (const StopTask&) {}
 }
 using daik::MqttCleanupDeliveryOutcome;
 using daik::MqttRetirementOwner;
@@ -1790,10 +1830,21 @@ void discovery_guard_crash_task(bool notable) {
             require(crash && crash->length > 0 &&
                         std::strstr(crash->payload.data(), "\"coredump\":true"),
                     "DISCOVERY_BLOCKED_TASK_STILL_PUBLISHES_CURRENT_NOTABLE_RAW_CRASH");
-        else
-            require(crash && crash->length == 0 && crash->enqueued && crash->qos == 1 &&
-                        !daik::s_crash_probe_active && !daik::s_retirement_delivery.busy(),
+        else {
+            int clear_idx = -1, delete_idx = -1;
+            for (int i = 0; i < sdk::publish_calls; ++i) {
+                const auto& row = sdk::published[i];
+                if (!row.accepted || daik::s_crash != row.topic.data()) continue;
+                if (row.retain == 0 && std::strcmp(row.payload.data(), "{\"coredump\":false}") == 0)
+                    clear_idx = i;
+                if (row.retain == 1 && row.length == 0 && row.enqueued && row.qos == 1)
+                    delete_idx = i;
+            }
+            require(clear_idx >= 0 && delete_idx > clear_idx && crash && crash->length == 0 &&
+                        crash->enqueued && crash->qos == 1 && !daik::s_crash_probe_active &&
+                        !daik::s_retirement_delivery.busy(),
                     "DISCOVERY_BLOCKED_NORMAL_BOOT_STILL_ACK_CLEANS_OLD_RAW_CRASH");
+        }
         require(last_accepted(daik::s_heartbeat) && last_accepted(daik::s_avail),
                 "DISCOVERY_BLOCKED_TASK_KEEP_HEARTBEAT_AND_AVAILABILITY_LIVE");
         for (int i = 0; i < sdk::publish_calls; ++i)

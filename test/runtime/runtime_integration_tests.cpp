@@ -216,6 +216,13 @@ void test_config_detection_http_interleaving() {
         CHECK_EQ(refused_link.rx_pin, 3);
         CHECK_EQ(refused_link.identity_fp, uint32_t{0x55667788u});
 
+        // Same-pins retry preserves the detected model and fingerprint; moving to different pins
+        // invalidates the old connection's detected profile/fingerprint so /status never pairs new
+        // pins with the old unit's EEPROM/capacity.
+        const daik::Config same_hp = with_pins(coordinator.snapshot(), 3, 4);
+        CHECK_EQ(same_hp.profile, std::string("altherma3_r_erga"));
+        CHECK_EQ(same_hp.fp_valid, true);
+
         const daik::Config fresh_hp = with_pins(coordinator.snapshot(), 10, 11);
         const size_t       cfg_sets = nvs.sets(daik::CONFIG_KEY_SERVICE);
         CHECK_EQ(coordinator.save(fresh_hp, /*owns_link=*/true).result,
@@ -224,8 +231,8 @@ void test_config_detection_http_interleaving() {
         CHECK_EQ(coordinator.snapshot().rx_pin, 10);
         CHECK_EQ(coordinator.snapshot().tx_pin, 11);
         CHECK(coordinator.snapshot().proto == daik::Protocol::I);
-        CHECK_EQ(coordinator.snapshot().profile, std::string("altherma3_r_erga"));
-        CHECK_EQ(coordinator.snapshot().fp_valid, true);
+        CHECK_EQ(coordinator.snapshot().profile, std::string("auto"));
+        CHECK_EQ(coordinator.snapshot().fp_valid, false);
     }
 }
 

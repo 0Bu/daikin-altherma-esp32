@@ -15,7 +15,7 @@ namespace daik {
 
 constexpr const char* MCP_PROTOCOL_LATEST = "2025-11-25";
 
-enum class McpMethod { Initialize, ToolsList, ToolsCall, Unknown };
+enum class McpMethod { Initialize, Ping, ToolsList, ToolsCall, Unknown };
 enum class McpIdKind { None, Null, Number, String, Invalid };
 
 struct McpRequest {
@@ -412,6 +412,11 @@ inline McpRequest mcp_parse(const char* body, int len) {
         }
         if (!mcp_protocol_supported(out.protocol_version))
             out.protocol_version = MCP_PROTOCOL_LATEST;
+        return out;
+    }
+    if (method == "ping") {
+        out.method = McpMethod::Ping;
+        if (seen_params && !mcp_detail::object_value(params_begin, params_end)) out.error = -32602;
         return out;
     }
     if (method == "tools/list") {

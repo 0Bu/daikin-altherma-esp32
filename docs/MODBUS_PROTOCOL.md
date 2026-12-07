@@ -185,10 +185,14 @@ mDNS or the hub. Coupling them lets either failure mask the other.
 What that buys, concretely:
 
 * Pull the service cable and the HomeHub keeps reporting. Lose the LAN and X10A keeps polling.
-* **A device with no configured HomeHub has no cost.** Empty configuration performs no discovery and
-  creates no task, socket or traffic — which is also why `hp_poll` could give
-  back the 4 KB an earlier revision had taken from it (its stack is 8192 again; the
-  `getaddrinfo`/mDNS/socket call chain now lives on the task that actually makes those calls).
+* **A device with no configured HomeHub starts no polling task, socket or LAN traffic.** Empty
+  configuration performs no discovery and saves the 6,144-byte `hp_modbus` task stack — which is
+  also why `hp_poll` could give back the 4 KB an earlier revision had taken from it (its stack is
+  8192 again; the `getaddrinfo`/mDNS/socket call chain now lives on the task that actually makes
+  those calls). Normal boot still creates two small mutexes (so `/status` can answer
+  `enabled: false`) and pins the 82-entry `CachedValue` cache capacity (3,280 bytes on ESP32-S3)
+  in lower DRAM ahead of `mqtt_ha_start()` so enabling HomeHub live later cannot fragment the
+  runtime heap.
 * Disabling it live retires the task: it checks the flag at the top of its cycle and deletes itself.
 
 | | X10A | Modbus (HomeHub) |

@@ -245,7 +245,7 @@ clean boot ([classification](ARCHITECTURE.md#boot-loop-safe-mode-config-recovery
 state class `measurement`. `mqtt_skipped` counts a publish
 cycle interrupted by an allocation failure or the flat Modbus payload exceeding its **4 KiB**
 bound; earlier topics in that cycle may already have published. `mqtt_quiesced` counts deliberate
-OTA pauses; `poll_skipped` counts sweeps not performed. These use `total_increasing`.
+network-heap pauses (OTA and `/set_mqtt` preflight); `poll_skipped` counts sweeps not performed. These use `total_increasing`.
 Field/entity definitions: [`heartbeat.hpp`](../main/logic/heartbeat.hpp).
 
 ## Crash summary

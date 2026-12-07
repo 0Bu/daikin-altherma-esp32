@@ -269,7 +269,10 @@ which store `/status.health` renders.
   checkup mutex. On dual CT/INV X10A profiles, `seed_ct_unwired_from_ring_locked()`
   seeds `ct_state` to `Unwired` on flash restore or live sweeps when non-expired restored `X10aInv`
   (or `ENERGY_F_CT_UNWIRED`) energy buckets exist without `X10aCt`, preserving restored span and
-  buckets across idle startup windows before compressor run-up. `DIAGNOSTICS.md` owns meanings;
+  buckets across idle startup windows before compressor run-up; `>= 30 s` of continuous
+  all-phase CT validity (`ct_valid_count >= cov.ct_rows`) with positive combined CT current
+  (`ct_sum_tenths > 0`) recovers `ct_state` to `Wired` and retires `X10aInv` / `ENERGY_F_CT_UNWIRED`
+  energy buckets via `acknowledge_ct_rewired_switch()`. `DIAGNOSTICS.md` owns meanings;
   `PLANT.md` owns lifecycle and same-boot vs reboot caveats.
 - **Expiration & shutdown**: Live hours expire 24 h after monotonic start; restored hours project
   23 h past saved end onto the boot monotonic clock. Because ESP-IDF runs shutdown handlers in

@@ -255,8 +255,11 @@ independently of measured water flow, and water pipes animate solely from qualif
 
 Quiet/Defrost pills remain grey while inactive/unknown and blue while active. E-heater stays grey
 or orange; its accessible name and inspector state ON/OFF/unknown. Native Altherma 4 holding register 9
-reports Off/Automatic/Manual quiet selection, not activity: Quiet stays unknown without independent
-X10A activity evidence and has no native activity timeline. The permanent `BOOST` pill displays only
+reports Off/Automatic/Manual quiet selection (not activity), whereas native Altherma 4 FC02 discrete
+input `12` (`Quiet mode active`) supplies live quiet activity for the Quiet pill/inspector when X10A
+has no live reading (still without a native `quiet_state` timeline), and FC02 discrete input `17`
+(`Defrost`) supplies unambiguous live defrost status for the Defrost pill/inspector and halts outdoor
+fan animation during defrost when X10A is down. The permanent `BOOST` pill displays only
 `BOOST`: `Recommended on` uses teal (`--src-mb`), and other/unknown states stay grey. Its four-state timeline retains
 Free running, Forced off, Recommended on and Forced on. Only Recommended on contributes to Boost
 time. HomeHub's live network request outranks physical X10A SG contacts for this subject; the
@@ -485,8 +488,10 @@ temporarily insufficient readings:
 
 The `defrost` diagnosis row embeds the 24-hour `defrost_state` timeline above observed starts, runtime
 share, status interpretation, and **Normal** context. The outdoor unit's **Defrost** inspector keeps
-only the current X10A state when readable, a description, **Normal** context, and the 24-hour trend
-(falling back to the combined **Defrost / Restart** Modbus trend when X10A history is unavailable).
+the current X10A state when readable (or native Altherma 4 discrete input `17` when X10A is
+unavailable, without attaching retained X10A or EKRHH **Defrost / Restart** history), a description, **Normal**
+context, and the 24-hour trend (falling back to the combined **Defrost / Restart** Modbus trend only
+when neither X10A history/state nor native Altherma 4 discrete input `17` is available).
 
 The `pressure` diagnosis row embeds the 24-hour X10A `water_pressure` chart with threshold bands, a
 confirmed finding marker when identified, and pinned assessment criteria (`checkupPressureExplanation`),
@@ -640,11 +645,13 @@ unplugging only disconnects.
 With exactly one port already granted, the page connects to it on load and on replug.
 
 Flash keeps NVS, coredump and history; Clean flash erases all flash first. Flash is offered only when
-the installed app is this project and its NVS partition has the offered label, offset and size, which
-includes the former 4 MB layout. Otherwise Flash is hidden and refused, and Clean flash uses the
-primary button style. An unreadable device keeps both, because an unneeded erase loses configuration while an
-in-place update can still be followed by Clean flash; once the table is read, NVS elsewhere still
-rules out Flash even if the app header cannot be read. Progress fills the pressed button.
+the partition table was read (`nvsMatches === true`) and its `nvs` partition has the offered label,
+offset and size (which includes the former 4 MB layout), either with this project's app or with an
+unreadable app header while NVS matches. When the partition table cannot be read (`unknown`), Flash
+is hidden and refused, **Retry read** uses the primary button style to re-probe without writing,
+and Clean flash remains available as the destructive fallback. Once read with NVS elsewhere or an
+unrelated installed app, Clean flash uses the primary button style and Flash is hidden and refused.
+Progress fills the pressed button.
 
 Everything the page reports goes to the log as time-stamped lines between the device's own output:
 the probe, the installed firmware, refusals, failures and the 115200-baud boot after Connect, Reset

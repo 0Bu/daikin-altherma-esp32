@@ -96,7 +96,10 @@ GPIO0/3/45/46 are straps, 19/20 are the USB console, 39–42 are dedicated JTAG,
 indicator uses GPIO21.
 
 Detection tries the saved pair, the default pair, and both swapped orders—**it never scans all
-GPIOs**. Swapped signal wires recover automatically; mixing a signal with 5 V or GND is unsafe.
+GPIOs**. Software role swapping only recovers a swapped GPIO assignment on the 3.3 V side while the
+input-level divider remains on **HP-TX**. If the two signal wires are swapped on the heat-pump (5 V)
+side of a one-sided voltage divider, 5 V **HP-TX** lands directly on an unprotected ESP32 GPIO and
+cannot be made safe in software. Mixing a signal with +5 V or GND is also unsafe.
 GPIO16/17 from classic ESP32 guides are absent on the two presets.
 
 ## Check the link

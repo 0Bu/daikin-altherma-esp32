@@ -114,6 +114,34 @@ inline HpReplyKind hp_reply_classify(uint8_t reg, Protocol proto, const uint8_t*
     return HpReplyKind::Ok;
 }
 
+// Whether a failed X10A reply represents a timeout (no bytes or truncated reply before the read
+// timeout), as opposed to a framing, protocol, NAK, CRC or local UART driver failure.
+inline constexpr bool hp_reply_is_timeout(HpReplyKind kind) noexcept {
+    return kind == HpReplyKind::NoReply || kind == HpReplyKind::ShortReply;
+}
+
+inline constexpr const char* hp_reply_error_name(HpReplyKind kind) noexcept {
+    switch (kind) {
+    case HpReplyKind::Ok:
+        return "ok";
+    case HpReplyKind::NoReply:
+        return "timeout";
+    case HpReplyKind::ShortReply:
+        return "short reply";
+    case HpReplyKind::Rejected:
+        return "rejected";
+    case HpReplyKind::BadCrc:
+        return "bad crc";
+    case HpReplyKind::UnexpectedReply:
+        return "unexpected reply";
+    case HpReplyKind::InvalidLength:
+        return "invalid length";
+    case HpReplyKind::DriverError:
+        return "uart error";
+    }
+    return "error";
+}
+
 // Where the value payload starts inside a full reply (past the header): protocol S = 1,
 // protocol I = 3.
 inline int payload_offset(Protocol proto) { return proto == Protocol::S ? 1 : 3; }

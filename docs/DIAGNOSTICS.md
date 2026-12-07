@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: b0f4b7e1c26a2c5fbc94fa3f7f75d7e6b593944d7c43c2534b0a2cbb1a6325e2 -->
+<!-- user-docs-contract: 18b6f459525ae24dbd3bd463a5347f20ab3bd3e4601a05a835cc5d8517bc7340 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -315,15 +315,20 @@ collected history.
 
 On **X10A**, electrical input comes either from X10A CT current sensors (`0x63/14–16`, `0.5 A` steps
 assuming `~230 V`, whole-unit scope) or, when unavailable or latched unwired, X10A inverter primary
-current (`0x21/0`, assuming `~230 V`, compressor-only scope gated by fresh compressor speed).
+current (`0x21/0`, assuming `~230 V`, compressor-only scope gated by fresh compressor speed). If
+previously unwired CT clamps report all configured phases readable with positive combined current
+continuously for `30 s`, whole-unit CT metering resumes automatically and retires earlier
+inverter-only buckets.
 When using inverter primary current (`x10a_inv`), standstill intervals with the compressor off do
 not fabricate `0 W` electrical energy or count toward observed coverage; they are tracked separately
 as unmeasured standstill time so standstill draw remains honestly unknown (`null`). Whole-unit CT
 clamps and HomeHub Modbus include standstill draw in the `idle` breakdown while keeping passive
-pump-only residual heat out of heat-pump thermal production.
+pump-only residual heat out of heat-pump thermal production; missing compressor status on
+compressor-witnessed profiles stays unpairable instead of counting as standstill.
 
 The expanded panel also splits 24-hour totals into **Space heating**, **Hot water (DHW)**,
-**Defrost** (including signed heat withdrawal from the water circuit), and **Standstill**, and —
+**Defrost** (on X10A profiles with a dedicated defrost bit, including signed heat withdrawal from
+the water circuit), and **Standstill**, and —
 when the active model provides a fresh, unambiguous outdoor-air or geothermal brine temperature and
 at least 2 hours (`7200 s`) and `1.0 kWh` of positive heating/DHW production are observed — shows
 mean **temperature lift** ($\Delta T_{\text{lift}} = T_{\text{LWT}} - T_{\text{src}}$) beside two
@@ -334,9 +339,11 @@ references, not universal good/poor ratings.
 On **HomeHub (`EKRHH`) Modbus**, the firmware pairs plate-heat-exchanger leaving/return
 temperatures (`LWT PHE 40 − RWT 42`) and water flow (`49` `/100`) with Input `51` electrical power
 (whose measurement boundary and heater inclusion are left unspecified in Daikin's EKRHH guide),
-compressor running (`31`), mode (`38`), 3-way valve (`37`), defrost (`35`), and outdoor air (`44`);
-tank booster `BSH` (`32`) intervals are excluded, and a `> 1.5 K` post-BUH rise (`41 − 40`) flags the
-window **Limited**.
+compressor running (`31`), mode (`38`), 3-way valve (`37`), and outdoor air (`44`). Combined Input
+`35` (`Defrost / Restart`) is not booked as unambiguous defrost runtime (signed negative ΔT during
+active flow still deducts defrost heat withdrawal from net heat), tank booster `BSH` (`32`)
+intervals are excluded, and any `> 1.5 K` post-BUH rise (`41 − 40`) during active flow flags the
+window **Limited** (and stays unpairable rather than standstill when the compressor is off).
 
 **Important limit:** This observation uses uncalibrated flow, temperature and onboard electrical
 estimates, does not account for glycol heat capacity, fixed utility charges or inverter power

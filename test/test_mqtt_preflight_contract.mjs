@@ -103,7 +103,7 @@ struct httpd_req_t { std::string status = "200 OK", body; };
 struct Config {
     std::string mqtt_uri, mqtt_user, mqtt_pass, mqtt_base;
 };
-enum class Mode { Connected, InitRejected, RegistrationRejected, StartRejected,
+enum class Mode { Connected, MacFailed, InitRejected, RegistrationRejected, StartRejected,
                   Timeout, AuthRejected, TcpRejected, Disconnected, SemaphoreRejected };
 struct Recording {
     Mode mode = Mode::Connected;
@@ -143,11 +143,15 @@ esp_err_t send_err(httpd_req_t* req, const char* status, const char* message) {
 Config config() { return {}; }
 bool config_save(const Config& c) { ++r.saves; r.saved = c; r.order.push_back("save"); return true; }
 void reboot_soon() { ++r.reboots; r.order.push_back("reboot"); }
+std::string mqtt_board_client_id() {
+    return r.mode == Mode::MacFailed ? std::string() : std::string("daikin_altherma_esp32__board_020000000001");
+}
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t* cfg) {
     ++r.inits; r.order.push_back("init");
     check(std::string(cfg->broker.address.uri) == (r.tls ? "mqtts://probe.example" : "mqtt://probe.example"),
           "the client must receive the staged URI");
-    check(std::string(cfg->credentials.client_id) == "daikin_val", "the probe must keep its distinct id");
+    check(std::string(cfg->credentials.client_id) == "daikin_altherma_esp32__board_020000000001",
+          "the probe must use the board-specific production client id");
     check(cfg->session.keepalive == 15, "the probe must keep its bounded keepalive");
     check((cfg->broker.verification.crt_bundle_attach != nullptr) == r.tls,
           "only TLS probes must attach the certificate bundle");
@@ -220,6 +224,7 @@ struct Case { const char* name; Mode mode; bool tls; size_t heap; const char* er
 const Case cases[] = {
     {"connected", Mode::Connected, false, 64 * 1024, nullptr},
     {"tls_connected", Mode::Connected, true, 64 * 1024, nullptr},
+    {"mac_failed", Mode::MacFailed, false, 64 * 1024, "Board MAC read failed"},
     {"init_rejected", Mode::InitRejected, false, 64 * 1024, "MQTT init failed"},
     {"registration_rejected", Mode::RegistrationRejected, false, 64 * 1024, "MQTT event registration failed"},
     {"start_rejected", Mode::StartRejected, false, 64 * 1024, "MQTT client start failed"},
@@ -244,11 +249,14 @@ void run(const Case& c) {
         check(r.destroys == 1 && r.deletes == 1 && r.stops == 0,
               "registration failure must destroy the client and semaphore exactly once without stop");
     }
-    const bool noClient = c.mode == Mode::SemaphoreRejected || r.heap < (r.tls ? 48u : 12u) * 1024u;
+    const bool macFailed = c.mode == Mode::MacFailed;
+    const bool noClient = macFailed || c.mode == Mode::SemaphoreRejected ||
+                          r.heap < (r.tls ? 48u : 12u) * 1024u;
     const bool initRejected = c.mode == Mode::InitRejected;
     const bool notStarted = noClient || initRejected || c.mode == Mode::RegistrationRejected ||
                             c.mode == Mode::StartRejected;
-    check(r.creates == 1 && r.deletes == (c.mode == Mode::SemaphoreRejected ? 0 : 1),
+    check(r.creates == (macFailed ? 0 : 1) &&
+          r.deletes == ((macFailed || c.mode == Mode::SemaphoreRejected) ? 0 : 1),
           "the request semaphore must be balanced");
     check(r.inits == (noClient ? 0 : 1), "insufficient heap must reject before client initialization");
     check(r.registrations == (noClient || initRejected ? 0 : 1),
@@ -259,10 +267,10 @@ void run(const Case& c) {
           "a failed start must neither wait five seconds nor stop an unstarted task");
     check(r.destroys == (noClient || initRejected ? 0 : 1), "the temporary client must be balanced");
     if (c.error) {
-        const bool serverFailure = initRejected || c.mode == Mode::RegistrationRejected ||
+        const bool serverFailure = macFailed || initRejected || c.mode == Mode::RegistrationRejected ||
                                    c.mode == Mode::StartRejected;
-        check(req.status == (noClient ? "503 Service Unavailable" : serverFailure ?
-              "500 Internal Server Error" : "400 Bad Request"), "failure must retain its HTTP status");
+        check(req.status == (serverFailure ? "500 Internal Server Error" : noClient ?
+              "503 Service Unavailable" : "400 Bad Request"), "failure must retain its HTTP status");
         check(req.body == std::string("{\"ok\":false,\"error\":\"") + c.error + "\"}",
               "failure must retain its explicit JSON reason");
         check(r.saves == 0 && r.reboots == 0, "a rejected preflight must not save or reboot");
@@ -316,7 +324,7 @@ function compile(name, clientPhase) {
 try {
   const production = execute(compile("production", phase), []);
   assert.equal(production.status, 0, `production cases\n${production.stdout}${production.stderr}`);
-  assert.match(production.stdout, /^PASS total=14\n$/);
+  assert.match(production.stdout, /^PASS total=15\n$/);
   const mutated = phase.replace(registrationShortCircuit, "");
   assert.notEqual(mutated, phase, "negative control must remove only the registration/start short circuit");
   const control = execute(compile("registration-start-short-circuit", mutated), ["registration_rejected"]);
@@ -324,7 +332,7 @@ try {
   assert.equal(control.stderr,
     "FAIL registration_rejected: registration failure must not start transport\n",
     "only the named registration assertion counts; a compiler error, crash or other failure cannot pass");
-  console.log(`MQTT preflight: 14 production cases, registration-start-short-circuit negative control; source sha256=${sourceHash}; extraction sha256=${extractionHash}`);
+  console.log(`MQTT preflight: 15 production cases, registration-start-short-circuit negative control; source sha256=${sourceHash}; extraction sha256=${extractionHash}`);
 } finally {
   fs.rmSync(temporary, { recursive: true, force: true });
 }
