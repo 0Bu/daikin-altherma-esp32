@@ -10,7 +10,7 @@ import vm from "node:vm";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { TextDecoder } from "node:util";
-import { spliceInlineAssets } from "../tools/ui/inline_page.mjs";
+import { extractTagBlocks, spliceInlineAssets, stripTagBlocks } from "../tools/ui/inline_page.mjs";
 import { readAppSource } from "../tools/ui/read_app_source.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -219,7 +219,7 @@ try {
   const localeTag = tagProc.stdout.trim();
   assert.match(localeTag, /^[0-9a-f]{8}$/);
 
-  const startup = minified.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const startup = extractTagBlocks(minified, "script")[0]?.content;
   assert.ok(startup, "packed page must retain its one inline startup script");
   assert.doesNotMatch(startup, /\bwindow\.(?:LZMA|LZMA_WORKER|onmessage)\b/,
     "startup wrapper must not touch global LZMA/worker namespaces");
@@ -247,7 +247,7 @@ try {
     "--output", path.join(work, "index-unpacked.gz"), "--html-output", plain,
     "--max-gzip-bytes", String(assembled.length)], { cwd: root, encoding: "utf8" });
   assert.equal(plainRun.status, 0, plainRun.stderr || plainRun.stdout);
-  const plainScript = fs.readFileSync(plain, "utf8").match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const plainScript = extractTagBlocks(fs.readFileSync(plain, "utf8"), "script")[0]?.content;
   const expectedScript = plainScript.includes('const LOCALE_ASSET_TAG=""')
     ? plainScript.replace('const LOCALE_ASSET_TAG=""', `const LOCALE_ASSET_TAG="${localeTag}"`)
     : plainScript;
@@ -263,7 +263,7 @@ try {
     "print(packed)",
   ].join("\n"), path.dirname(tool), localeTag], { cwd: root, encoding: "utf8" });
   assert.equal(tagStamp.status, 0, tagStamp.stderr || tagStamp.stdout);
-  const stampedWrapper = tagStamp.stdout.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const stampedWrapper = extractTagBlocks(tagStamp.stdout, "script")[0]?.content;
   assert.equal(unpack(stampedWrapper), `const LOCALE_ASSET_TAG="${localeTag}";console.log(LOCALE_ASSET_TAG);`,
     "startup packer must substitute the build-time locale asset tag into the minified declaration");
   const dupTag = childProcess.spawnSync("python3", ["-c", [
@@ -285,9 +285,7 @@ try {
   // rendered perfectly and the budget simply drained.  Assert the SOURCE still has comments too, so
   // a future index.html that happens to carry none cannot make this pass vacuously.
   assert.ok(/<!--/.test(html), "index.html must still keep its source comments (this test's premise)");
-  const shellOnly = minified
-    .replace(/<style>[\s\S]*?<\/style>/, "")
-    .replace(/<script>[\s\S]*?<\/script>/, "");
+  const shellOnly = stripTagBlocks(minified, ["style", "script"]);
   assert.ok(!/<!--/.test(shellOnly),
     "shipped markup must carry no HTML comments — the source keeps them, the artefact must not");
 
@@ -323,7 +321,7 @@ try {
       "--max-gzip-bytes", String(cap)], { cwd: root, encoding: "utf8" });
     assert.equal(reduced.status, 0, reduced.stderr || reduced.stdout);
     shipped[name] = zlib.gunzipSync(fs.readFileSync(gz)).toString("utf8");
-    assert.doesNotThrow(() => new vm.Script(shipped[name].match(/<script>([\s\S]*?)<\/script>/)[1]));
+    assert.doesNotThrow(() => new vm.Script(extractTagBlocks(shipped[name], "script")[0].content));
     assert.match(cmake, new RegExp(`--output "\\$\\{CMAKE_CURRENT_BINARY_DIR\\}/${name}\\.html\\.gz"\\s+--max-gzip-bytes ${cap}`));
   }
   const mcpPath = path.join(work, "mcp.min.html");
@@ -351,7 +349,7 @@ try {
     }]));
     const context = vm.createContext({ document: { getElementById: id => nodes[id] }, TextEncoder,
       fetch: async (url, options) => { requests.push({ url, options }); return reply; } });
-    vm.runInContext(shipped.setup.match(/<script>([\s\S]*?)<\/script>/)[1], context);
+    vm.runInContext(extractTagBlocks(shipped.setup, "script")[0].content, context);
     await submit({ preventDefault() {} });
     assert.equal(requests.length, posts);
     assert.ok(nodes.msg.textContent.includes(expected), nodes.msg.textContent);
@@ -386,10 +384,10 @@ try {
   ], { cwd: root, encoding: "utf8" });
   assert.equal(fixtureRun.status, 0, fixtureRun.stderr || fixtureRun.stdout);
   const fixtureMin = zlib.gunzipSync(fs.readFileSync(fixtureGzip)).toString("utf8");
-  const fixtureScript = fixtureMin.match(/<script>([\s\S]*?)<\/script>/);
+  const fixtureScript = extractTagBlocks(fixtureMin, "script")[0];
   const fixtureContext = {};
   vm.createContext(fixtureContext);
-  vm.runInContext(fixtureScript[1], fixtureContext);
+  vm.runInContext(fixtureScript.content, fixtureContext);
   assert.deepEqual(Array.from(fixtureContext.fixtureResult),
     ["Request failed for register 7.", "Request failed."],
     "nested template literal text must remain byte-for-byte meaningful after minification");
@@ -411,8 +409,7 @@ try {
   const adversarialRun = childProcess.spawnSync("python3", [tool, "--input", fixtureInput,
     "--output", fixtureGzip, "--max-gzip-bytes", String(budget)], { cwd: root, encoding: "utf8" });
   assert.equal(adversarialRun.status, 0, adversarialRun.stderr || adversarialRun.stdout);
-  const adversarialMin = zlib.gunzipSync(fs.readFileSync(fixtureGzip)).toString("utf8")
-    .match(/<script>([\s\S]*?)<\/script>/)[1];
+  const adversarialMin = extractTagBlocks(zlib.gunzipSync(fs.readFileSync(fixtureGzip)).toString("utf8"), "script")[0].content;
   const beforeContext = vm.createContext({}), afterContext = vm.createContext({});
   vm.runInContext(adversarialScript, beforeContext);
   vm.runInContext(adversarialMin, afterContext);

@@ -3762,7 +3762,9 @@ def control_json(
             raise OSError(f"controller TCP connection failed: {last_connect_error}")
 
         raw_socket.settimeout(remaining())
-        tls_socket = ssl.create_default_context().wrap_socket(
+        ssl_context = ssl.create_default_context()
+        ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        tls_socket = ssl_context.wrap_socket(
             raw_socket, server_hostname=parsed.hostname, do_handshake_on_connect=False,
         )
         tls_socket.settimeout(remaining())

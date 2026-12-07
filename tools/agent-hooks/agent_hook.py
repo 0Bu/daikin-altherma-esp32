@@ -184,8 +184,8 @@ def direct_credential_wrapper_token(command: str) -> str:
     return shell_guards.direct_credential_wrapper_token(command, hook_root=HOOK_ROOT)
 
 
-def secret_violation(payload: dict[str, Any]) -> str | None:
-    return shell_guards.secret_violation(payload, hook_root=HOOK_ROOT)
+def policy_guard_violation(payload: dict[str, Any]) -> str | None:
+    return shell_guards.policy_guard_violation(payload, hook_root=HOOK_ROOT)
 
 
 def canonical_production_ota_command(payload: dict[str, Any], command: str) -> bool:
@@ -238,7 +238,7 @@ def emit_permission(decision: str, reason: str) -> None:
 
 
 def guard_secrets(payload: dict[str, Any] | None, error: str | None) -> bool:
-    reason = error or (secret_violation(payload or {}) if payload is not None else "unknown payload error")
+    reason = error or (policy_guard_violation(payload or {}) if payload is not None else "unknown payload error")
     if not reason:
         return False
     emit_permission(

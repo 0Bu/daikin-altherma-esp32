@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readAppFragments, readUiLocale } from "../tools/ui/read_app_source.mjs";
+import { stripHtmlTags } from "../tools/ui/inline_page.mjs";
 
 const decode = text => text.replace(/&(amp|lt|gt|quot);/g,
   (_, entity) => ({ amp: "&", lt: "<", gt: ">", quot: '"' }[entity]));
@@ -46,7 +47,7 @@ class Element {
       const child = new Element(this.document);
       for (const attribute of match[1].matchAll(/([\w:-]+)="([^"]*)"/g))
         child.setAttribute(attribute[1], decode(attribute[2]));
-      child.textContent = decode((match[2] || "").replace(/<[^>]*>/g, ""));
+      child.textContent = decode(stripHtmlTags(match[2] || ""));
       this.children.push(child);
     }
   }

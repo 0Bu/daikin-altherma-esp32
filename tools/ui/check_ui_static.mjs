@@ -10,6 +10,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildLineStarts, lineColFromStarts, parseJavaScript, SourceMapper } from "./js_ast.mjs";
+import { extractTagBlocks } from "./inline_page.mjs";
 import { appSourceFiles } from "./read_app_source.mjs";
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -492,10 +493,10 @@ function extractInlineScriptsAndHandlers(htmlText, relPath) {
   const scripts = [];
   const handlers = [];
   const cleanHtml = stripHtmlComments(htmlText);
-  for (const m of cleanHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
-    const prefix = htmlText.slice(0, m.index + m[0].indexOf(">") + 1);
+  for (const block of extractTagBlocks(cleanHtml, "script")) {
+    const prefix = htmlText.slice(0, block.contentStart);
     const baseLine = prefix.split("\n").length;
-    scripts.push({ file: relPath, content: m[1], baseLine });
+    scripts.push({ file: relPath, content: block.content, baseLine });
   }
   for (const m of cleanHtml.matchAll(/\bon[a-z]+\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
     handlers.push(m[1] ?? m[2] ?? "");

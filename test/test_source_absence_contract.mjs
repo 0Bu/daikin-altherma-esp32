@@ -50,7 +50,7 @@ assert.match(history, /void history_record_board\(\)\s*\{[\s\S]*?advance_raster_
 // assertion would then permit the very defect it was written for, since the board trends' original
 // failure was being reachable only when the heat pump was.
 const prologue = poll.match(
-  /^\s*history_record_board\(\);((?:\s*\n\s*(?:\/\/[^\n]*|[A-Za-z_][A-Za-z0-9_:]*\([^;]*\);))*)\s*\n\s*if \((?:config\(\)\.profile|config_profile\(\)) == "auto"\)/m);
+  /^[ \t]*history_record_board\(\);[ \t]*\r?\n((?:[ \t]*(?:\/\/[^\r\n]*|[A-Za-z_][A-Za-z0-9_:]*\([^;]*\);[ \t]*)?\r?\n)*)[ \t]*if \((?:config\(\)\.profile|config_profile\(\)) == "auto"\)/m);
 assert.ok(prologue,
   "the poll task must record the board trends BEFORE it decides whether to detect or to sweep — " +
   "inside either branch is what made them depend on the heat pump being reachable");

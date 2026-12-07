@@ -3,14 +3,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { spliceInlineAssets } from "../tools/ui/inline_page.mjs";
+import { extractTagBlocks, spliceInlineAssets } from "../tools/ui/inline_page.mjs";
 import { createStrictDocument } from "../tools/ui/strict_dom.mjs";
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
 const html = read("../main/www/mcp_dashboard.html");
 const css = read("../main/www/mcp_dashboard.css");
 const js = process.env.DAIKIN_MCP_PAGE
-  ? fs.readFileSync(process.env.DAIKIN_MCP_PAGE, "utf8").match(/<script>([\s\S]*?)<\/script>/)?.[1]
+  ? extractTagBlocks(fs.readFileSync(process.env.DAIKIN_MCP_PAGE, "utf8"), "script")[0]?.content
   : read("../main/www/mcp_dashboard.js");
 assert.ok(js, "the tested MCP page must retain its inline script");
 const server = read("../main/mcp_server.cpp");

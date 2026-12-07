@@ -875,7 +875,7 @@ def is_exact_espsecure_sign(command: str) -> bool:
     return True
 
 
-def secret_violation(payload: dict[str, Any], *, hook_root: Path | None = None) -> str | None:
+def policy_guard_violation(payload: dict[str, Any], *, hook_root: Path | None = None) -> str | None:
     root = DEFAULT_HOOK_ROOT if hook_root is None else hook_root
     raw_tool = payload.get("tool_name")
     if not isinstance(raw_tool, str) or not raw_tool.strip():

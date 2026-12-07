@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { createStrictDocument } from "../tools/ui/strict_dom.mjs";
+import { extractTagBlocks } from "../tools/ui/inline_page.mjs";
 
 const html = fs.readFileSync(new URL("../main/www/setup.html", import.meta.url), "utf8");
-const scripts = [...html.matchAll(/<script>([^]*?)<\/script>/g)];
+const scripts = extractTagBlocks(html, "script");
 assert.equal(scripts.length, 1, "standalone setup must expose one complete script");
-const source = scripts[0][1];
+const source = scripts[0].content;
 const cases = [
   ["Network", "password8", true], ["", "password8", false],
   ["ä".repeat(16), "ä".repeat(4), true], ["ä".repeat(17), "password8", false],
