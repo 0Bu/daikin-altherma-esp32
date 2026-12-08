@@ -86,10 +86,14 @@ valid_identity() {
 
 # Full /status deliberately returns 503 during the OTA network lease. Start from the compact
 # receipt, which remains available, rather than inventing a pre-write uptime baseline.
+# Immediately after acceptance the worker may still be quiescing other tasks (busy=true with
+# state="idle" or "checking") before transitioning to "updating" or "done".
 initial_ota=$(get_status ota/status || true)
 if ! printf '%s' "$initial_ota" | jq -e --argjson generation "$EXPECTED_GEN" --arg version "$EXPECTED_VERSION" '
     type == "object" and .generation == $generation and .available == $version and
-    (.state == "updating" or .state == "done") and (.busy | type == "boolean") and
+    (.busy | type == "boolean") and
+    (.state == "updating" or .state == "done" or
+     (.busy == true and (.state == "idle" or .state == "checking"))) and
     (.current | type == "string" and length > 0)
 ' >/dev/null 2>&1; then
     err "No existing update matches the expected version and accepted generation; use scripts/production-ota-gate.py"

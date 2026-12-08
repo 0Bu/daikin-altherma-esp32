@@ -27,11 +27,13 @@ Connect the board by USB using a data-capable cable, open the
 the board. When only one port is permitted for the site, it reconnects automatically on page load
 and plug-in.
 
-- **Flash** updates a configured board while preserving NVS settings. It is offered when the board
-  already runs this firmware with NVS in the same place, or when the installed firmware could not be
-  read (unless a moved NVS partition was found).
-- **Clean flash** factory-resets the chip and erases settings (the only choice for other firmware or
-  an empty chip).
+- **Flash** updates a configured board while preserving NVS settings. It is offered only after the
+  partition table is read and confirmed to place `nvs` at the matching offset and size (with this
+  firmware or an unreadable app header while NVS matches).
+- **Retry read** re-probes the chip without writing when the partition table could not be read
+  (`unknown`), while keeping **Clean flash** available as the destructive fallback.
+- **Clean flash** factory-resets the chip and erases settings (required for other firmware, an empty
+  chip, or a differing NVS layout).
 
 The log ends with `Installed <version>` and a restart. The manual merged image also overwrites NVS;
 source builds must be signed and checked with `scripts/require-signed.sh` before flashing (unsigned

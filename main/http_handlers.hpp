@@ -48,6 +48,8 @@ void http_register(httpd_handle_t s, const char* uri, httpd_method_t method,
 // host-tested policy rather than a per-file judgement call.
 void http_register_on(httpd_handle_t s, HttpSurface surface, const char* uri, httpd_method_t method,
                       esp_err_t (*fn)(httpd_req_t*));
+void     http_recovery_routes_reset() noexcept;
+uint32_t http_recovery_routes_registered() noexcept;
 
 // Route registration (one per concern). `surface` selects which routes are exposed: on the open
 // setup AP only the provisioning routes register; on the trusted LAN, the full API.

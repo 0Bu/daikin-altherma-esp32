@@ -70,15 +70,15 @@ h1 { margin:0; font:600 15px/1.3 var(--font-mono); letter-spacing:.1px; overflow
 .installer-button-secondary:hover:not(:disabled) { background-color:var(--soft); }
 .installer-button:focus-visible { outline:3px solid var(--focus-ring); outline-offset:2px; }
 .installer-button:disabled { cursor:default; opacity:.5; transform:none; box-shadow:none; }
-/* Without data worth keeping, Clean flash is the only firmware action, so it takes the primary look. */
-#flash-button[hidden] + #clean-flash-button { color:#fff; background-color:var(--brand); border-color:var(--brand); box-shadow:var(--shadow-cta); }
+/* Without data worth keeping and no pending retry, Clean flash is the only firmware action, so it takes the primary look. */
+#retry-read-button[hidden] + #flash-button[hidden] + #clean-flash-button { color:#fff; background-color:var(--brand); border-color:var(--brand); box-shadow:var(--shadow-cta); }
 /* Flash progress fills the button that started it, from left to right. */
 .installer-button[data-progress] {
   opacity:1;
   background-image:linear-gradient(to right, var(--progress-fill) var(--progress, 0%), transparent var(--progress, 0%));
 }
-.installer-button-primary, #flash-button[hidden] + #clean-flash-button { --progress-fill:var(--brand-strong); }
-.installer-button-primary[data-progress], #flash-button[hidden] + #clean-flash-button[data-progress] { background-color:color-mix(in srgb,var(--brand) 55%,var(--card)); }
+.installer-button-primary, #retry-read-button[hidden] + #flash-button[hidden] + #clean-flash-button { --progress-fill:var(--brand-strong); }
+.installer-button-primary[data-progress], #retry-read-button[hidden] + #flash-button[hidden] + #clean-flash-button[data-progress] { background-color:color-mix(in srgb,var(--brand) 55%,var(--card)); }
 .installer-button-secondary { --progress-fill:color-mix(in srgb,var(--brand) 26%,transparent); }
 
 /* The log hangs below the card as a tongue at a height that depends only on the window. It slides out
@@ -163,6 +163,8 @@ h1 { margin:0; font:600 15px/1.3 var(--font-mono); letter-spacing:.1px; overflow
         <button class="installer-button installer-button-secondary" type="button" id="reset-button" disabled>Reset</button>
       </div>
       <div class="installer-group" aria-label="Firmware">
+        <button class="installer-button installer-button-primary" type="button" id="retry-read-button"
+                title="Re-read installed partition table and firmware" hidden disabled>Retry read</button>
         <button class="installer-button installer-button-primary" type="button" id="flash-button"
                 title="Keeps WiFi, MQTT and X10A settings" disabled>Flash</button>
         <button class="installer-button installer-button-secondary" type="button" id="clean-flash-button"

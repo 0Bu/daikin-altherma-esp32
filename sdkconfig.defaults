@@ -95,7 +95,7 @@ CONFIG_LWIP_MAX_SOCKETS=16
 CONFIG_LWIP_DHCP_DISABLE_VENDOR_CLASS_ID=n
 CONFIG_LWIP_DHCP_OPTIONS_LEN=109
 CONFIG_LWIP_DHCPS_STATIC_ENTRIES=n
-# SoftAP DHCP server only sets DNS and Captive Portal URI; it never reads client hostnames.
+# SoftAP DHCP server only sets DNS; it never reads client hostnames.
 CONFIG_LWIP_DHCPS_REPORT_CLIENT_HOSTNAME=n
 
 # LWIP TCP windows — double the default send/receive windows (8xMSS).  The dashboard has a strict

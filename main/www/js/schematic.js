@@ -289,18 +289,20 @@ function liveData() {
     // Exact anchor is intentional: "Thermal protector BSH" is a different flag. BSH is the tank's
     // electric immersion heater and can be the only active component during an SG-Ready boost.
     bsh: stateOf(/^bsh$/i, 32, "input"),
-    defrost: vOn(/defrost operation/i),
+    // X10A leads while its link is live; otherwise native Altherma 4 FC02 discrete input 17
+    // ("Defrost") supplies unambiguous live defrost status (never EKRHH input 35 "Defrost / Restart").
+    defrost: (x10aDown() ? null : vOn(/defrost operation/i)) ?? mbDiscreteBool(17),
     disinfection: mbBool(33, "input"),
     // "Space heating Operation ON/OFF" and HomeHub input 53 both mean normal SPACE heat/cool
     // OPERATION — not a thermostat demand and not heating-only. The controller can report it ON in
     // Cooling while Thermostat is OFF (live unit, 2026-08-01). Keep the exact row anchor, but name
     // the field for what Daikin documents instead of preserving the old interpretation in code.
     spaceOp: stateOf(/^space heating operation/i, 53, "input"),
-    // Only the validated hydronic `Silent Mode` row is the Quiet state. The profile-specific
-    // outdoor `Low noise control` bit is P2 observation telemetry whose polarity/trigger remains
-    // uncorrelated; letting it fall through here would colour the pill and feed quiet history when
-    // the hydronic page misses one sweep.
-    quiet: stateOf(/^silent mode$/i, 9, "holding"),
+    // Only the validated hydronic `Silent Mode` row, EKRHH holding 9 (`binary`), or native
+    // Altherma 4 FC02 discrete input 12 (`Quiet mode active`) is the Quiet state. The
+    // profile-specific outdoor `Low noise control` bit and Altherma 4 holding 9 policy selection
+    // cannot assert live quiet activity.
+    quiet: stateOf(/^silent mode$/i, 9, "holding") ?? mbDiscreteBool(12),
     // HomeHub holding offset 56 is the EXTERNAL Smart-Grid request. It is intentionally independent
     // of the plant's operating mode: mode 2 proves that evcc's boost reached the controller, while
     // the DHW flag / valve / flow separately prove whether the controller acted on it.
@@ -486,8 +488,8 @@ function liveData() {
     // what used to blank the pump and the demand next to readings that were arriving.
     // sgSrc rides with sgMode: a preserved value whose provenance was blanked would let the
     // inspector name the wrong instrument, which is the one thing that pill's copy must get right.
-    const KEEP = new Set(["pumpOn", "compressorOn", "valveDhw", "spaceOp", "bsh", "quiet", "disinfection",
-                          "sgMode", "sgSrc", "mbFields"]);
+    const KEEP = new Set(["pumpOn", "compressorOn", "valveDhw", "spaceOp", "bsh", "defrost", "quiet",
+                          "disinfection", "sgMode", "sgSrc", "mbFields"]);
     Object.keys(d).forEach((k) => { if (!KEEP.has(k)) d[k] = null; });
     d.ouHeldOver = false;         // nothing to hold over: the whole bus is silent, not one unit
     d.ouUnknown = false;
@@ -502,7 +504,7 @@ function liveData() {
     d.dt = (d.lwt != null && d.ret != null) ? d.lwt - d.ret : null;
     d.dtStale = waterMoving(d) !== true;
     d.spaceMode = mbCurrentSpaceMode();
-    d.thermalMode = d.valveDhw === true ? "heat" : d.spaceMode;
+    d.thermalMode = d.defrost === true ? "defrost" : d.valveDhw === true ? "heat" : d.spaceMode;
     const mbTankSet = mbRow(10, "holding");
     if (mbTankSet) {
       const n = parseFloat(mbTankSet.value);
@@ -1692,12 +1694,17 @@ function renderInspectHist(e, row, mode = "") {
   const offered = (id) => trendSource === "modbus" ? hasModbusHist(id)
     : trendSource === "x10a" ? hasHist(id) : hasHist(id) || hasModbusHist(id);
   const explicitId = trendId && offered(trendId) ? trendId : "";
+  // Native Altherma 4 DI 17 ("Defrost") has no Modbus history ring; when it backs the headline
+  // (`!row`), attach neither EKRHH input 35 ("Defrost / Restart") nor retained X10A defrost history.
+  const nativeMbDefrost =
+    S.insp === "defrost" && !row && typeof mbForInspect === "function" && !!mbForInspect("defrost");
   const mbFallbackId = S.insp === "pel" ? (!explicitId && S.live?.pelSrc === "MB" ? "modbus_power" : "")
-    : (!explicitId || down ? (MB_INSPECT_TREND[S.insp] || "") : "");
+    : (!explicitId || down ? (nativeMbDefrost ? "" : (MB_INSPECT_TREND[S.insp] || "")) : "");
   const useMbFallback = !!mbFallbackId && hasModbusHist(mbFallbackId);
   if (useMbFallback) trendSource = "modbus";
-  const id = (useMbFallback ? mbFallbackId : explicitId)
-    || (row ? histIdFor(row.label) : pairedId || (e?.sample ? histIdFor(e.sample) : ""));
+  const id = nativeMbDefrost ? ""
+    : (useMbFallback ? mbFallbackId : explicitId)
+      || (row ? histIdFor(row.label) : pairedId || (e?.sample ? histIdFor(e.sample) : ""));
   if (id && mayFetch) {
     if (trendSource) request(id, trendSource);
     else started = ensureHistPair(id, mode);
@@ -1760,9 +1767,11 @@ function renderInspect(mode = "") {
   // Modbus ring, so a petrol headline gets petrol history without reviving stale X10A samples.
   const defrostInspector = S.insp === "defrost";
   const row = S.live && e ? inspCurRow(e) : null;
+  const fb = row ? null : mbForInspect(S.insp);
   renderInspectHist(e, row, mode);
-  // The combined Modbus trend describes historical readings, without supplying a live X10A state.
-  const modbusDefrost = defrostInspector && !row && S.inspHistId === "modbus_defrost_state";
+  // The combined Modbus trend describes historical readings without supplying a live state, unless
+  // native Altherma 4 discrete input 17 (`fb`) supplies unambiguous live defrost status.
+  const modbusDefrost = defrostInspector && !row && !fb && S.inspHistId === "modbus_defrost_state";
   // Compare the inspector signature before rendering changed live readings; unchanged polls need
   // no DOM writes and preserve the reader's text selection.
   const sig = inspectSig(e, modbusDefrost);
@@ -1814,9 +1823,8 @@ function renderInspect(mode = "") {
   // rather than a blank card. So "is there a snapshot" and "is the X10A row current" are two
   // questions, and inspCurRow asks the second one.
   const d = S.live;
-  // The gateway's reading of this target while X10A is silent — null in normal operation, so
-  // everything below is the panel it always was unless the drawing itself has switched source.
-  const fb = row ? null : mbForInspect(S.insp);
+  // `fb` was resolved above alongside `row` so `modbusDefrost` and the panel body agree on whether
+  // native Altherma 4 DI 17 or another Modbus row backs this target while X10A is silent.
   const fbUnit = fb ? displayUnit(fb) : "";
   inspectSourceStyle(!!fb);
   setTxt("inspTitle", inspTitleText(e, d));
@@ -1857,7 +1865,7 @@ function renderInspect(mode = "") {
   // same shape — the two are mutually exclusive, since a sentence about what a reading is doing is
   // void when there is no reading. Never the headline either: a sentence in a 19px number slot
   // reads as a broken value.
-  const sentence = defrostInspector && !row ? null : inspNowText(e, d);
+  const sentence = defrostInspector && !row && !fb ? null : inspNowText(e, d);
   const desc = fb ? descFor(fb.label, fb) : (e.sample ? descFor(e.sample, row) : null);
   const ownWhat = inspFieldText(e, "what", d);
   // A native replacement must retain its source-specific interpretation limits in every locale.

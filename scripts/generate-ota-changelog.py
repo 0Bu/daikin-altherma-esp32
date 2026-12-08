@@ -155,9 +155,19 @@ def dev_version_key(version: str) -> tuple[int, int, int, int]:
     return tuple(int(value) for value in match.groups())
 
 
+def release_version_key(version: str) -> tuple[int, int, int]:
+    match = STRICT_RELEASE_VERSION.fullmatch(version)
+    if not match:
+        raise ChangelogError(f"invalid release version {version!r}")
+    return tuple(int(value) for value in match.groups())
+
+
+def dev_core_key(version: str) -> tuple[int, int, int]:
+    return dev_version_key(version)[:3]
+
+
 def dev_core(version: str) -> str:
-    key = dev_version_key(version)
-    return ".".join(str(value) for value in key[:3])
+    return ".".join(str(value) for value in dev_core_key(version))
 
 
 def format_dev_history(entries: list[tuple[str, str]]) -> str:
@@ -242,14 +252,25 @@ def require_ancestor(older: str, newer: str, description: str) -> None:
 
 
 def release_baseline_for_new_dev_core(published_ref: str, prior_dev_version: str,
-                                      prior_dev_source: str, source_sha: str) -> str:
+                                      prior_dev_source: str, target_dev_version: str,
+                                      source_sha: str) -> str:
     release_source, release_version = published_feed_identity("release", published_ref)
-    expected_release = dev_core(prior_dev_version)
+    prior_core = dev_core_key(prior_dev_version)
+    target_core = dev_core_key(target_dev_version)
     if (not release_source or not release_version or
-            not STRICT_RELEASE_VERSION.fullmatch(release_version) or
-            release_version != expected_release):
+            not STRICT_RELEASE_VERSION.fullmatch(release_version)):
         raise ChangelogError(
-            f"development core transition requires published release {expected_release}"
+            f"development core transition requires published release >= {dev_core(prior_dev_version)}"
+        )
+    release_key = release_version_key(release_version)
+    # Dev builds always target the next patch (scripts/next-version.sh), while manual releases may
+    # cut a patch, minor, major or version.txt-floored release >= prior_core. Accept any published
+    # release that completes or surpasses the previous dev cycle and strictly precedes the new dev
+    # core, while keeping commit ancestry anchored to that exact release.
+    if release_key < prior_core or target_core <= release_key:
+        raise ChangelogError(
+            f"development core transition from {prior_dev_version} to {target_dev_version} "
+            f"cannot use published release {release_version}"
         )
     require_ancestor(
         prior_dev_source, release_source,
@@ -309,7 +330,7 @@ def build(channel: str, version: str, source_sha: str, published_ref: str) -> di
                 # core resets the cumulative list and the commit range, reclaiming the legacy
                 # document budget without hiding changes from devices already on that release.
                 prior = release_baseline_for_new_dev_core(
-                    published_ref, published_version, published_source, source_sha,
+                    published_ref, published_version, published_source, version, source_sha,
                 )
 
     if prior:
@@ -574,6 +595,91 @@ def self_test() -> None:
             assert reset == {
                 "version": "1.0.4-dev.1",
                 "changelog": "v1.0.4-dev.1 — Begin next development core",
+            }
+
+            # Full sequence Dev -> Minor -> next Dev and Dev -> Major -> next Dev (with
+            # scripts/next-version.sh) must align on the same transition rule.
+            fixture_git("switch", "main")
+            fixture_git("tag", "v1.0.3", release_source)
+            Path("version.txt").write_text("1.0.0\n", encoding="utf-8")
+            fixture_git("add", "version.txt")
+            fixture_git("commit", "-m", "chore: seed version floor")
+            dev_104_source = commit_file("fix: tighten flow handling", "dev-1.0.4-work\n")
+            next_version_script = Path(__file__).resolve().with_name("next-version.sh")
+            # Run next-version.sh from a copied scripts/ path inside the fixture repo so repo_root
+            # resolves to the isolated fixture instead of the workspace checkout.
+            fixture_scripts = Path(temporary) / "scripts"
+            fixture_scripts.mkdir(exist_ok=True)
+            fixture_nv = fixture_scripts / "next-version.sh"
+            fixture_nv.write_text(next_version_script.read_text(encoding="utf-8"), encoding="utf-8")
+            fixture_nv.chmod(0o755)
+            def fixture_next_version(*nv_args: str) -> str:
+                return subprocess.run(
+                    [str(fixture_nv), *nv_args], check=True, capture_output=True, text=True,
+                ).stdout.strip()
+
+            dev_104_ver = fixture_next_version("--dev")
+            assert dev_104_ver.startswith("1.0.4-dev.")
+            dev_104_doc = build("dev", dev_104_ver, dev_104_source, release_baseline_ref)
+
+            # Cut a MINOR release (1.1.0) above 1.0.4-dev.N, then build the next dev (1.1.1-dev.1).
+            minor_ver = fixture_next_version("minor")
+            assert minor_ver == "1.1.0"
+            minor_source = commit_file("feat: minor release milestone", "minor-1.1.0\n")
+            fixture_git("tag", f"v{minor_ver}", minor_source)
+            minor_doc = build("release", minor_ver, minor_source, release_baseline_ref)
+            assert "Minor release milestone" in minor_doc["changelog"]
+
+            fixture_git("switch", "pages")
+            write_json("dev/manifest.json", {
+                "version": dev_104_ver, "provenance": {"source_sha": dev_104_source},
+            })
+            write_json("dev/changelog.json", dev_104_doc)
+            write_json("manifest.json", {
+                "version": minor_ver, "provenance": {"source_sha": minor_source},
+            })
+            write_json("changelog.json", minor_doc)
+            minor_pages_ref = commit_pages("test: publish minor 1.1.0 after 1.0.4-dev")
+
+            fixture_git("switch", "main")
+            after_minor_source = commit_file("fix: follow-up after minor release", "dev-1.1.1\n")
+            after_minor_ver = fixture_next_version("--dev")
+            assert after_minor_ver == "1.1.1-dev.1"
+            # Must reject a target core not strictly above the published 1.1.0 release.
+            expect_build_error("dev", "1.1.0-dev.1", after_minor_source, minor_pages_ref)
+            after_minor_doc = build("dev", after_minor_ver, after_minor_source, minor_pages_ref)
+            assert after_minor_doc == {
+                "version": "1.1.1-dev.1",
+                "changelog": "v1.1.1-dev.1 — Follow-up after minor release",
+            }
+
+            # Cut a MAJOR release (2.0.0) above 1.1.1-dev.1, then build the next dev (2.0.1-dev.1).
+            major_ver = fixture_next_version("major")
+            assert major_ver == "2.0.0"
+            major_source = commit_file("feat: major release milestone", "major-2.0.0\n")
+            fixture_git("tag", f"v{major_ver}", major_source)
+            major_doc = build("release", major_ver, major_source, minor_pages_ref)
+            assert "Major release milestone" in major_doc["changelog"]
+
+            fixture_git("switch", "pages")
+            write_json("dev/manifest.json", {
+                "version": after_minor_ver, "provenance": {"source_sha": after_minor_source},
+            })
+            write_json("dev/changelog.json", after_minor_doc)
+            write_json("manifest.json", {
+                "version": major_ver, "provenance": {"source_sha": major_source},
+            })
+            write_json("changelog.json", major_doc)
+            major_pages_ref = commit_pages("test: publish major 2.0.0 after 1.1.1-dev.1")
+
+            fixture_git("switch", "main")
+            after_major_source = commit_file("fix: follow-up after major release", "dev-2.0.1\n")
+            after_major_ver = fixture_next_version("--dev")
+            assert after_major_ver == "2.0.1-dev.1"
+            after_major_doc = build("dev", after_major_ver, after_major_source, major_pages_ref)
+            assert after_major_doc == {
+                "version": "2.0.1-dev.1",
+                "changelog": "v2.0.1-dev.1 — Follow-up after major release",
             }
         finally:
             os.chdir(original_cwd)

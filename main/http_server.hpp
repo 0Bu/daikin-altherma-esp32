@@ -5,11 +5,13 @@
 // /set_*), http_ota.cpp (/ota/*) and mcp_server.cpp (/mcp).
 
 #include "esp_http_server.h"
+#include "logic/http_surface.hpp"
 
 namespace daik {
 
 void           http_start();
 bool           http_stop();
 httpd_handle_t http_server_handle();
+bool           http_recovery_ready(HttpSurface expected_surface) noexcept;
 
 } // namespace daik

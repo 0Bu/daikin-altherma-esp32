@@ -142,12 +142,14 @@ Only a recorded `PENDING_VERIFY` image arms the health task (4,096-byte aligned 
 task storage, armed once). After ~90 seconds, normal service must simultaneously show:
 
 - active WiFi/Ethernet IP link;
+- started HTTP server with all trusted-LAN recovery routes (`/`, `/status`, `/ota/status`, `/ota/check`, `/ota/update`, `/ota/upload`) registered;
 - at least 24 KiB free internal heap and 16 KiB largest internal block;
 - no inherited heap-restart evidence or skipped MQTT/poll allocation cycle;
 - if X10A is live and MQTT configured, one retained X10A state accepted by the MQTT client.
 
-The recovery exception is a provisioning portal that is actually running (stored credentials or a
-lost Ethernet lease do not qualify). Missing proof at ~10 minutes restarts while pending to trigger
+The recovery exception is a provisioning portal that is actually running with its HTTP server and
+setup recovery routes (`/`, `/set_wifi`, `/*`) registered (stored credentials, a lost Ethernet lease,
+or a failed `httpd_start()` do not qualify). Missing proof at ~10 minutes restarts while pending to trigger
 rollback. Blank USB otadata leaves unknown state without arming this task; host tests do not prove
 physical rollback.
 

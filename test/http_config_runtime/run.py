@@ -103,7 +103,7 @@ before = inputs([OUT / 'preflight.d', OUT / 'cjson.d'])
 source_text, ota_text = SOURCE.read_text(), OTA_SOURCE.read_text()
 binary = compile(SOURCE, 'production')
 baseline = command([binary])
-if 'PASS total=19 assertions=3952\n' not in baseline.stdout:
+if 'PASS total=20 assertions=4004\n' not in baseline.stdout:
     raise RuntimeError('the current behavioral group inventory changed\n' + baseline.stdout)
 print(baseline.stdout, end='')
 

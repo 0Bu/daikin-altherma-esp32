@@ -859,10 +859,15 @@ const mbForInspect = (key) => {
   // needs to prove that an external energy manager's request reached the HomeHub.
   if (key === "sgrequest") return mbRow(MB_OFF_SMART_GRID, "holding");
   if (!mbLive()) return null;
-  // Quiet is not a numeric pill in MB_PAIRS. Its inspector still needs the matching HomeHub row as
-  // a named source, including while X10A is live as the second opinion. The BSH inspector is
-  // intentionally X10A-only and therefore has no equivalent exception here.
-  if (key === "quiet") return mbByConcept("quiet_state");
+  // Quiet is not a numeric pill in MB_PAIRS. Its inspector still needs the matching HomeHub row
+  // (holding 9 concept) or native Altherma 4 discrete input 12 ("Quiet mode active") as a named
+  // source, including while X10A is live as the second opinion. The BSH inspector is intentionally
+  // X10A-only and therefore has no equivalent exception here.
+  if (key === "quiet") return mbByConcept("quiet_state") || mbDiscreteRow(12);
+  // Native Altherma 4 exposes dedicated FC02 discrete input 17 ("Defrost"), distinct from EKRHH's
+  // combined input 35 ("Defrost / Restart"). When X10A lacks a current defrost row, DI 17 backs
+  // both liveData().defrost and the Defrost inspector.
+  if (key === "defrost") return mbDiscreteRow(17);
   const p = MB_PAIRS.find((q) => q.insp === key);
   // Normally only a silent X10A link makes the gateway lead. `mbFields` is the per-reading exception:
   // liveData marks outdoor air there while X10A is connected but its sleeping outdoor-unit row is
@@ -911,6 +916,17 @@ const mbBinaryValue = (r) => {
 // answer it either). State is not a reading: it carries no unit and no trend, so it rides the offset
 // rather than the concept vocabulary logic/homehub_map.hpp reserves for paired MEASUREMENTS.
 const mbBool = (off, space = null) => mbBinaryValue(mbRow(off, space));
+// Native Altherma 4 discrete inputs (FC02) share numeric offsets with EKRHH holding/input
+// registers (e.g. DI 12 "Quiet mode active" vs holding 12 "DHW reheat on/off", DI 17 "Defrost").
+// Require `space === "discrete"` explicitly so other banks or untagged rows can never substitute.
+const mbDiscreteRow = (off) =>
+  mbLive()
+    ? (S._modbus || []).find(
+        (m) => m && m.off === off && m.space === "discrete" &&
+          (!m.profile || m.profile === "altherma4") && m.value != null
+      ) || null
+    : null;
+const mbDiscreteBool = (off) => mbBinaryValue(mbDiscreteRow(off));
 // EKRHH input 21 is a three-state enum, not a flag. Preserve the raw constant while ensuring the
 // status header never treats an unknown future value as a known Fault or Warning.
 const mbUnitAbnormality = () => modbusEnumNumber(mbRow(21, "input"), "unit_abnormality", 2);

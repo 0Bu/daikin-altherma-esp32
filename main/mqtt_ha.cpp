@@ -697,7 +697,8 @@ mqtt_network_hold_step(OtaQuiesceState& quiesce, bool ota_busy, bool& hold_logge
 
     s_mqtt_quiesced.fetch_add(1, std::memory_order_relaxed);
     if (!hold_logged) {                                // once per operation; the ring is small
-        diag_printf("mqtt: holding off publishes during OTA\n");
+        diag_printf("mqtt: holding off publishes during %s\n",
+                    ota_download_active() ? "OTA" : "network operation");
         hold_logged = true;
     }
     mqtt_transport_pause_if_requested();
@@ -855,6 +856,7 @@ static bool retire_exact_topic(MqttRetirementOwner owner, const std::string& top
 
 struct RetainedProbeProgress {
     bool subscribe_retry  = false;
+    bool clear_published  = false;
     bool delete_confirmed = false;
 };
 static std::array<RetainedProbeProgress, 4> s_retained_probe_progress;
@@ -880,6 +882,7 @@ static void start_retained_cleanup_probe(const std::string& topic, std::atomic<b
     auto& progress = s_retained_probe_progress[retained_probe_index(seen)];
     if (!active && !progress.subscribe_retry) {
         seen                      = false;
+        progress.clear_published  = false;
         progress.delete_confirmed = false;
     }
     const int sub_id = esp_mqtt_client_subscribe(s_client, topic.c_str(), 0);
@@ -906,13 +909,23 @@ static void service_retained_cleanup_probe(const std::string& topic, std::atomic
     const bool retained_seen = seen.load(std::memory_order_acquire);
     const bool probe_done = esp_timer_get_time() >= deadline_us;
     if (retained_seen && !progress.delete_confirmed) {
+        if (retained_probe_owner(index) == MqttRetirementOwner::CrashProbe &&
+            !progress.clear_published) {
+            // Home Assistant's MQTT binary_sensor ignores empty retained tombstones, so a running
+            // instance would stay stuck ON after a crash dump is cleared. Publish an explicit
+            // non-retained false payload first, then delete the retained record on the broker.
+            static constexpr const char kCrashClearJson[] = "{\"coredump\":false}";
+            if (!mqtt_publish(topic, kCrashClearJson, sizeof(kCrashClearJson) - 1, 0, 0)) return;
+            progress.clear_published = true;
+        }
         if (!retire_exact_topic(retained_probe_owner(index), topic)) return;
         progress.delete_confirmed = true;
     }
     if (retained_seen || probe_done) {
         if (esp_mqtt_client_unsubscribe(s_client, topic.c_str()) < 0) return;
-        active = false;
+        active                    = false;
         seen                      = false;
+        progress.clear_published  = false;
         progress.delete_confirmed = false;
     }
 }
@@ -1683,10 +1696,22 @@ static void publish_crash(bool discovery = true) {
         s_retained_probe_progress[3].subscribe_retry = false;
         if (!mqtt_publish(s_crash, js.c_str(), static_cast<int>(js.size()), 0, 1)) // retained
             return;
-    } else if (!discovery ||
-               (!s_crash_probe_active && !s_retained_probe_progress[3].subscribe_retry)) {
-        start_retained_cleanup_probe(s_crash, s_crash_seen, s_crash_probe_active,
-                                     s_crash_probe_deadline_us, "crash topic");
+    } else {
+        bool cleared_live = false;
+        if (s_crash_dump_pub) {
+            // We published coredump:true during this connection; push a non-retained OFF transition
+            // right away so running Home Assistant instances clear immediately even if the broker
+            // lost its retained copy before the cleanup probe below runs.
+            static constexpr const char kCrashClearJson[] = "{\"coredump\":false}";
+            if (!mqtt_publish(s_crash, kCrashClearJson, sizeof(kCrashClearJson) - 1, 0, 0)) return;
+            cleared_live = true;
+        }
+        if (!discovery ||
+            (!s_crash_probe_active && !s_retained_probe_progress[3].subscribe_retry)) {
+            start_retained_cleanup_probe(s_crash, s_crash_seen, s_crash_probe_active,
+                                         s_crash_probe_deadline_us, "crash topic");
+        }
+        if (cleared_live) s_retained_probe_progress[3].clear_published = true;
     }
     s_crash_dump_pub    = ci.coredump;
     s_crash_notable_pub = !js.empty();
@@ -2033,7 +2058,7 @@ static void mqtt_task(void*) {
         // that gap (mqtt_ota_withdraw_online()).
         // Bounded by logic/ota_quiesce.hpp — an operation that never finishes must not silence the
         // bridge for the rest of the boot.
-        const bool ota_busy = ota_download_active();
+        const bool ota_busy = ota_download_active() || transport_pause_requested();
         if (mqtt_network_hold_step(network_quiesce, ota_busy, network_quiesce_logged, delay_s))
             continue;
         if (mqtt_cleanup_evidence_recovery_step(delay_s)) continue;
@@ -2560,6 +2585,7 @@ bool mqtt_transport_network_quiesced() {
            s_transport_paused.load(std::memory_order_acquire);
 }
 
+std::string mqtt_board_client_id() { return board_id(); }
 
 void mqtt_request_modbus_cleanup() { s_modbus_cleanup_requested = true; }
 

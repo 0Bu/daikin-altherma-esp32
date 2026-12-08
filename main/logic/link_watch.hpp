@@ -36,10 +36,13 @@ enum class GwProbe : uint8_t {
 
 enum class WdAction : uint8_t { None, Reassociate };
 
-// Consecutive-observation counters. Reset on any evidence of health.
+// Consecutive-observation counters and per-gateway ICMP baseline. Reset on any evidence of health
+// or when DHCP switches to a different gateway IPv4 address.
 struct LinkWatch {
-    int unreachable = 0;   // consecutive PROVEN-silent probes
-    int blind       = 0;   // consecutive probes that could not be taken at all
+    int      unreachable = 0; // consecutive PROVEN-silent probes
+    int      blind       = 0; // consecutive probes that could not be taken at all
+    uint32_t baseline_gw = 0; // IPv4 gateway address that proved it answers ICMP (0 = none)
+    uint32_t observed_gw = 0; // IPv4 gateway address observed on the previous period
 };
 
 // ~60 s at the 30 s cadence: two proven-silent probes are a ghost.
@@ -55,9 +58,12 @@ inline constexpr int WD_BLIND_TO_REASSOC = 10;
 //                       baseline we have no evidence it answers echo AT ALL, so its silence may
 //                       just be a firewall — re-associating on it would churn a healthy link
 //                       forever. Gates BOTH paths: the watchdog only ever acts on a link it has
-//                       verified before.
+//                       verified before, and leaves counters at zero until a baseline exists.
 inline WdAction link_watch_step(LinkWatch& s, bool link_up, GwProbe probe, bool gw_ever_reachable) {
-    if (!link_up) {                       // the handler is already reconnecting — nothing to detect
+    if (!link_up || !gw_ever_reachable) {
+        // When the link knows it is down, the reconnect handler owns recovery. Without an ICMP
+        // baseline for this gateway, silence or blindness cannot prove a ghost — keep counters at
+        // zero rather than growing past the thresholds indefinitely.
         s.unreachable = 0;
         s.blind       = 0;
         return WdAction::None;
@@ -73,7 +79,7 @@ inline WdAction link_watch_step(LinkWatch& s, bool link_up, GwProbe probe, bool 
             // A probe was actually taken, so blindness is over regardless of the verdict.
             s.blind = 0;
             s.unreachable++;
-            if (s.unreachable < WD_UNREACHABLE_TO_REASSOC || !gw_ever_reachable) return WdAction::None;
+            if (s.unreachable < WD_UNREACHABLE_TO_REASSOC) return WdAction::None;
             s.unreachable = 0;
             return WdAction::Reassociate;
 
@@ -82,11 +88,42 @@ inline WdAction link_watch_step(LinkWatch& s, bool link_up, GwProbe probe, bool 
             // It is not evidence of health either, so `unreachable` is left standing rather than
             // cleared: a blind period must not launder away proven silence we already observed.
             s.blind++;
-            if (s.blind < WD_BLIND_TO_REASSOC || !gw_ever_reachable) return WdAction::None;
-            s.blind = 0;
+            if (s.blind < WD_BLIND_TO_REASSOC) return WdAction::None;
+            s.blind       = 0;
+            s.unreachable = 0;
             return WdAction::Reassociate;
     }
     return WdAction::None;
+}
+
+// True when the watchdog holds an ICMP baseline for the gateway currently under observation.
+// A zero gw_addr (e.g. lost IP/gateway info while link claims up) keeps the last verified baseline
+// so a broken lease on a previously verified link still recovers.
+inline bool link_watch_has_baseline(const LinkWatch& s, uint32_t gw_addr) {
+    return gw_addr != 0 ? (s.baseline_gw == gw_addr) : (s.baseline_gw != 0);
+}
+
+// Per-gateway wrapper used by wifi.cpp. A DHCP gateway change to a router that drops LAN ICMP must
+// not inherit the previous gateway's reachability baseline and churn a healthy WiFi association.
+inline WdAction link_watch_step_for_gateway(LinkWatch& s, bool link_up, uint32_t gw_addr,
+                                            GwProbe probe) {
+    if (!link_up) {
+        s.unreachable = 0;
+        s.blind       = 0;
+        return WdAction::None;
+    }
+    if (gw_addr != 0) {
+        if (s.observed_gw != 0 && gw_addr != s.observed_gw) {
+            s.unreachable = 0;
+            s.blind       = 0;
+        }
+        if (s.baseline_gw != 0 && gw_addr != s.baseline_gw) {
+            s.baseline_gw = 0;
+        }
+        s.observed_gw = gw_addr;
+        if (probe == GwProbe::Reachable) s.baseline_gw = gw_addr;
+    }
+    return link_watch_step(s, link_up, probe, link_watch_has_baseline(s, gw_addr));
 }
 
 } // namespace daik

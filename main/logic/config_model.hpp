@@ -740,6 +740,34 @@ inline bool wifi_credentials_valid(const std::string& ssid, const std::string& p
     return true;
 }
 
+// Apply validated WiFi credentials from POST /set_wifi while preserving any unconfirmed rollback
+// backup. On Ethernet, a saved WiFi credential change is not exercised at boot, so a second save
+// must keep the last proven working backup instead of overwriting it with untested credentials.
+inline void apply_wifi_credentials_update(Config& c, const std::string& ssid,
+                                          const std::string& pass) {
+    if (c.wifi_rollback_active && !c.wifi_ssid_backup.empty()) {
+        if (ssid == c.wifi_ssid_backup && pass == c.wifi_pass_backup) {
+            c.wifi_ssid_backup.clear();
+            c.wifi_pass_backup.clear();
+            c.wifi_rollback_active = false;
+        }
+    } else if (!c.wifi_ssid.empty() && (ssid != c.wifi_ssid || pass != c.wifi_pass)) {
+        c.wifi_ssid_backup     = c.wifi_ssid;
+        c.wifi_pass_backup     = c.wifi_pass;
+        c.wifi_rollback_active = true;
+    } else {
+        c.wifi_ssid_backup.clear();
+        c.wifi_pass_backup.clear();
+        c.wifi_rollback_active = false;
+    }
+    // A fresh attempt retires the previous one's verdict: /status.wifi.rolled_back describes the
+    // change being replaced here, so leaving it set would keep reporting a rollback the user has
+    // already seen and acted on.
+    c.wifi_rolled_back = false;
+    c.wifi_ssid        = ssid;
+    c.wifi_pass        = pass;
+}
+
 // Copy SSID / password strings into fixed-size ESP-IDF buffers (wc.sta.ssid has capacity 32,
 // wc.sta.password has capacity 64). An 802.11 SSID can be exactly 32 bytes without a null
 // terminator. WPA2 passphrases are validated to 8..63 chars; raw 64-hex PSKs are intentionally not
@@ -799,13 +827,13 @@ inline bool set_hp_profile_compatible(const std::string& profile, Protocol proto
     return profile != "protocol_s";
 }
 
-// A /set_hp update carries the model "profile" only when the request explicitly sends it. A
-// wiring-only patch (RX/TX pins, no "profile" key) OMITS it, and such a patch must not disturb a
-// settled detection. Only an explicit "auto" — a re-detect request or the Wiring Save — clears the
-// cached fingerprint so the next poll re-sweeps; a concrete id pins the model and leaves the
-// fingerprint alone. Returns whether fp_valid should be cleared.
-inline bool set_hp_clears_fingerprint(bool profile_present, const std::string& profile_value) {
-    return profile_present && profile_value == "auto";
+// A /set_hp update carries the model "profile" only when the request explicitly sends it. Keeping
+// the same pins without "profile" preserves a settled detection. Explicit "auto" OR physically
+// moving either X10A pin invalidates the cached fingerprint so /status never pairs new pins with
+// another unit's EEPROM/capacity and the next poll re-detects on the new link.
+inline bool set_hp_clears_fingerprint(bool profile_present, const std::string& profile_value,
+                                      bool pins_changed = false) {
+    return pins_changed || (profile_present && profile_value == "auto");
 }
 
 // The X10A-backed part of the rolling plant diagnosis belongs to one physical link/profile identity. An explicit profile
@@ -833,6 +861,12 @@ inline bool set_hp_update_domains_compatible(bool x10a_present, bool homehub_pre
     return !(x10a_present && homehub_present);
 }
 
+// An empty /set_hp body (or one carrying only unknown keys) touches neither durability domain and
+// must return without saving so a preserved newer NVS schema cannot be overwritten by a no-op call.
+inline bool set_hp_has_update(bool x10a_present, bool homehub_present) {
+    return x10a_present || homehub_present;
+}
+
 // The X10A half of one /set_hp request, parsed once so the handler can apply it to more than one
 // snapshot (config_save_revision). An absent key keeps the snapshot's value.
 struct SetHpX10aPatch {
@@ -852,17 +886,34 @@ struct SetHpX10aPatch {
 // changes the X10A observation identity; when it does, the identity is cleared for the caller to
 // re-derive.
 inline bool set_hp_apply_x10a(Config& c, const SetHpX10aPatch& p, bool& reset_checkup) {
-    reset_checkup    = false;
-    const int old_rx = c.rx_pin;
-    const int old_tx = c.tx_pin;
+    reset_checkup           = false;
+    const int  old_rx       = c.rx_pin;
+    const int  old_tx       = c.tx_pin;
+    const int  new_rx       = p.rx_sent ? p.rx : old_rx;
+    const int  new_tx       = p.tx_sent ? p.tx : old_tx;
+    const bool pins_changed = (old_rx != new_rx || old_tx != new_tx);
+    const bool was_detected = c.fp_valid;
     if (p.profile_sent) {
         c.profile = p.profile;
-        if (!set_hp_profile_compatible(c.profile, c.proto, c.fp_valid)) return false;
+        // Compatibility against the previously settled protocol only applies on the same pins;
+        // moving wires attaches a new link whose protocol has not been probed yet.
+        if (!set_hp_profile_compatible(c.profile, c.proto, c.fp_valid && !pins_changed))
+            return false;
         if (c.profile != "auto") c.proto = protocol_for_profile(c.profile, c.proto);
+    } else if (pins_changed && was_detected) {
+        // The detected profile belonged to the previous pins; revert to auto-detect on the new
+        // connection rather than combining new wires with the old unit's model/EEPROM identity.
+        c.profile = "auto";
     }
-    if (set_hp_clears_fingerprint(p.profile_sent, c.profile)) c.fp_valid = false;
-    if (p.rx_sent) c.rx_pin = p.rx;
-    if (p.tx_sent) c.tx_pin = p.tx;
+    if (set_hp_clears_fingerprint(p.profile_sent, c.profile, pins_changed)) {
+        c.fp_valid        = false;
+        c.fp_pages        = 0;
+        c.fp_kw_tenths    = -1;
+        c.fp_iu_kw_tenths = -1;
+        c.fp_eeprom.clear();
+    }
+    c.rx_pin      = new_rx;
+    c.tx_pin      = new_tx;
     reset_checkup = set_hp_resets_checkup(p.profile_sent, old_rx, old_tx, c.rx_pin, c.tx_pin);
     if (reset_checkup) c.x10a_identity_fp = 0;
     return true;

@@ -482,31 +482,72 @@ int main(int argc, char** argv) {
     });
     run("ap_to_lan_surface_promotion", [] {
         start(true);
-        check(sdk::routes.size() == 5 && daik::http_server_handle() != nullptr,
+        check(sdk::routes.size() == 5 && daik::http_server_handle() != nullptr &&
+                  daik::http_recovery_ready(daik::HttpSurface::SetupAp) &&
+                  !daik::http_recovery_ready(daik::HttpSurface::TrustedLan),
               "initial SetupAp route set wrong");
         // Idempotent start must not leak a second server or widen routes while AP is active.
         daik::http_start();
-        check(sdk::start_calls == 1 && sdk::routes.size() == 5,
+        check(sdk::start_calls == 1 && sdk::routes.size() == 5 &&
+                  daik::http_recovery_ready(daik::HttpSurface::SetupAp),
               "duplicate http_start must be a no-op while server is running");
         // Failed stop must retain handle and SetupAp surface (fail closed).
         sdk::fail_stop = true;
         check(!daik::http_stop() && daik::http_server_handle() != nullptr &&
                   sdk::routes.size() == 5 &&
+                  daik::http_recovery_ready(daik::HttpSurface::SetupAp) &&
                   sdk::log.find("server stop failed") != std::string::npos,
               "failed http_stop must retain server handle and log");
         // Clean stop -> AP torn down -> restart on TrustedLan exposes full operational API.
         sdk::fail_stop = false;
-        check(daik::http_stop() && daik::http_server_handle() == nullptr && sdk::routes.empty(),
-              "http_stop must clear handle and routes");
+        check(daik::http_stop() && daik::http_server_handle() == nullptr && sdk::routes.empty() &&
+                  !daik::http_recovery_ready(daik::HttpSurface::SetupAp) &&
+                  !daik::http_recovery_ready(daik::HttpSurface::TrustedLan),
+              "http_stop must clear handle, readiness and routes");
         ap = false;
         daik::http_start();
-        check(sdk::routes.size() == 37 && daik::http_server_handle() != nullptr,
+        check(sdk::routes.size() == 37 && daik::http_server_handle() != nullptr &&
+                  daik::http_recovery_ready(daik::HttpSurface::TrustedLan) &&
+                  !daik::http_recovery_ready(daik::HttpSurface::SetupAp),
               "restarted server did not promote to full TrustedLan route set");
         auto req            = request();
         req.headers["Host"] = "192.0.2.20";
         check(dispatch(req, "/status", HTTP_GET) == ESP_OK && req.status == "200 OK" &&
                   status_calls == 1,
               "promoted TrustedLan server must serve /status over Ethernet IP");
+    });
+    run("http_recovery_readiness_fails_closed", [] {
+        reset();
+        sdk::fail_start = true;
+        ap              = true;
+        daik::http_start();
+        check(daik::http_server_handle() == nullptr &&
+                  !daik::http_recovery_ready(daik::HttpSurface::SetupAp) &&
+                  !daik::http_recovery_ready(daik::HttpSurface::TrustedLan),
+              "failed httpd_start on SetupAp must not claim HTTP recovery readiness");
+        reset();
+        sdk::fail_start = true;
+        ap              = false;
+        daik::http_start();
+        check(daik::http_server_handle() == nullptr &&
+                  !daik::http_recovery_ready(daik::HttpSurface::TrustedLan),
+              "failed httpd_start on TrustedLan must not claim HTTP recovery readiness");
+        // Missing captive catch-all (fifth route on SetupAp) must leave SetupAp recovery unready.
+        reset();
+        ap                     = true;
+        sdk::fail_registration = 4;
+        daik::http_start();
+        check(daik::http_server_handle() != nullptr &&
+                  !daik::http_recovery_ready(daik::HttpSurface::SetupAp),
+              "missing SetupAp recovery route must fail readiness closed");
+        // Missing /ota/update or another required route on TrustedLan must fail readiness closed.
+        reset();
+        ap                     = false;
+        sdk::fail_registration = 0; // GET /
+        daik::http_start();
+        check(daik::http_server_handle() != nullptr &&
+                  !daik::http_recovery_ready(daik::HttpSurface::TrustedLan),
+              "missing TrustedLan recovery route must fail readiness closed");
     });
     run("post_media_policy", [] {
         start();
@@ -836,6 +877,25 @@ int main(int argc, char** argv) {
         error(args, -32602, "5");
         check(handler_calls == 0 && status_calls == 0 && values_calls == 0,
               "unsupported write dispatched service");
+    });
+    run("mcp_ping_utility", [] {
+        start();
+        const auto ok = invoke("/mcp", HTTP_POST, R"({"jsonrpc":"2.0","id":7,"method":"ping"})");
+        check(ok.status == "200 OK" && ok.response == R"({"jsonrpc":"2.0","id":7,"result":{}})",
+              "valid MCP ping must return empty success object");
+        const auto with_obj =
+            invoke("/mcp", HTTP_POST, R"({"jsonrpc":"2.0","id":"p1","method":"ping","params":{}})");
+        check(with_obj.status == "200 OK" &&
+                  with_obj.response == R"({"jsonrpc":"2.0","id":"p1","result":{}})",
+              "MCP ping with empty object params must return empty success object");
+        const auto bad =
+            invoke("/mcp", HTTP_POST, R"({"jsonrpc":"2.0","id":8,"method":"ping","params":[]})");
+        check(bad.status == "200 OK", "invalid ping params returns JSON-RPC error over HTTP 200");
+        error(bad, -32602, "8");
+        auto no_ver = request(R"({"jsonrpc":"2.0","id":9,"method":"ping"})");
+        no_ver.headers.erase("MCP-Protocol-Version");
+        check(dispatch(no_ver, "/mcp", HTTP_POST) == ESP_OK && no_ver.status == "400 Bad Request",
+              "post-initialize MCP ping still requires MCP-Protocol-Version header");
     });
     run("body_fragmentation_and_limits", [] {
         start();

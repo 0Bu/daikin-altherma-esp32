@@ -148,12 +148,35 @@ struct esp_ping_callbacks_t {
 #define ESP_PING_DEFAULT_CONFIG()                                                                  \
     esp_ping_config_t {}
 constexpr int ESP_PING_PROF_REPLY = 0;
-inline int    esp_ping_new_session(const esp_ping_config_t*, const esp_ping_callbacks_t*,
-                                   esp_ping_handle_t*) {
+namespace sdk {
+inline esp_err_t            ping_new_result   = ESP_FAIL;
+inline esp_err_t            ping_start_result = ESP_OK;
+inline bool                 ping_cb_on_start  = true;
+inline bool                 ping_take_timeout = false;
+inline uint32_t             ping_replies      = 0;
+inline esp_ping_callbacks_t ping_cbs{};
+inline int                  disconnects = 0;
+} // namespace sdk
+inline int esp_ping_new_session(const esp_ping_config_t*, const esp_ping_callbacks_t* cbs,
+                                esp_ping_handle_t* out) {
+    if (sdk::ping_new_result != ESP_OK) return sdk::ping_new_result;
+    sdk::ping_cbs = cbs ? *cbs : esp_ping_callbacks_t{};
+    if (out) *out = reinterpret_cast<esp_ping_handle_t>(0x1);
+    return ESP_OK;
+}
+inline int esp_ping_get_profile(esp_ping_handle_t, int prof, void* data, size_t size) {
+    if (prof == ESP_PING_PROF_REPLY && data && size >= sizeof(uint32_t)) {
+        std::memcpy(data, &sdk::ping_replies, sizeof(uint32_t));
+        return ESP_OK;
+    }
     return -1;
 }
-inline int esp_ping_get_profile(esp_ping_handle_t, int, void*, size_t) { return -1; }
-inline int esp_ping_start(esp_ping_handle_t) { return 0; }
+inline int esp_ping_start(esp_ping_handle_t hdl) {
+    if (sdk::ping_start_result != ESP_OK) return sdk::ping_start_result;
+    if (sdk::ping_cb_on_start && sdk::ping_cbs.on_ping_end)
+        sdk::ping_cbs.on_ping_end(hdl, sdk::ping_cbs.cb_args);
+    return ESP_OK;
+}
 inline int esp_ping_stop(esp_ping_handle_t) { return 0; }
 inline int esp_ping_delete_session(esp_ping_handle_t) { return 0; }
 struct esp_app_desc_t {
@@ -257,8 +280,9 @@ inline SemaphoreHandle_t xSemaphoreCreateBinary() {
     sdk::semaphores.push_back(p);
     return p;
 }
-inline BaseType_t xSemaphoreTake(SemaphoreHandle_t p, TickType_t) {
+inline BaseType_t xSemaphoreTake(SemaphoreHandle_t p, TickType_t timeout) {
     if (!p) return 0;
+    if (timeout != portMAX_DELAY && sdk::ping_take_timeout) return pdFALSE;
     p->held = true;
     ++sdk::lock_depth;
     return pdTRUE;
@@ -340,6 +364,7 @@ inline esp_err_t esp_wifi_connect() {
     return ESP_OK;
 }
 inline esp_err_t esp_wifi_disconnect() {
+    ++sdk::disconnects;
     sdk::emit(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED);
     return ESP_OK;
 }

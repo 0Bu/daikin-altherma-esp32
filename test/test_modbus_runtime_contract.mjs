@@ -57,7 +57,7 @@ try {
   const binary = compile(sourcePath, "production");
   const baseline = execute(binary, [], 20000);
   assert.equal(baseline.status, 0, `production runtime cases\n${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=41\b/);
+  assert.match(baseline.stdout, /PASS total=43\b/);
   console.log(baseline.stdout.trim());
 
   const injected = mutateOnce(
@@ -74,6 +74,17 @@ try {
   assert.equal(escapedFailure.status, 1);
   assert.match(escapedFailure.stderr, /^FAIL completed_poll_error_reporting:/m);
   console.log("completed poll stays visible when its error message cannot allocate; escaped error rejected");
+
+  // Injected std::bad_alloc inside status_socket_open() during a target switch must
+  // close the new socket via SocketGuard and leave s_sock < 0 / s_have_req == false so the next
+  // retry cleanly initializes the new target.
+  const injectedConnectOom = mutateOnce(
+    /static bool status_socket_open\(std::string host, int port, int unit,\s*uint32_t expected_target_generation\) \{/,
+    "$&\n    static int oom_once = 0; if (++oom_once == 2) throw std::bad_alloc();",
+    "connect-status-socket-open-oom");
+  const connectOomRes = execute(compile(injectedConnectOom, "connect-oom"), ["target_switch_connect_oom_cleanup"]);
+  assert.equal(connectOomRes.status, 0, connectOomRes.stdout + connectOomRes.stderr);
+  console.log("target switch connect OOM inside status_socket_open closes socket and rolls back cleanly");
 
   // A successfully compiled mutation must fail its particular behavioral oracle. A crash,
   // compilation failure or another test failure cannot count as evidence that the oracle works.
@@ -227,7 +238,7 @@ try {
       `${mutation.name}: only its specific assertion failure counts`);
     console.log(`negative control ${mutation.name}: rejected by ${mutation.scenario}`);
   }
-  console.log(`production Modbus runtime: 41 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
+  console.log(`production Modbus runtime: 43 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

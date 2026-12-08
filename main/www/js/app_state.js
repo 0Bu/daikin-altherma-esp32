@@ -712,8 +712,9 @@ function plantState(d) {
   if (d.rps == null && d.compressorOn == null) return PLANT_UNKNOWN;
   if (compressorRunning(d)) return PLANT_RUNNING;
   // Compressor off but water still moving: pump overrun, or the backup heater carrying the load on
-  // its own. Something IS happening — it just isn't the heat pump, which is the point of saying so.
-  const moving = d.pumpOn ?? (d.flow != null && d.flow > 1);
+  // its own. Share waterMoving() with the schematic so header status and hydraulic animations
+  // always apply the same flow-over-flag priority and 0.5 L/min threshold.
+  const moving = waterMoving(d) === true;
   // Positive R1T-R4T while Cooling is selected is the exact residual-hot circulation case: the
   // compressor is stopped, so it cannot be cooling, and the water is losing stored heat on its way
   // around the loop. This can be pump overrun/protection; it must not inherit the generic green

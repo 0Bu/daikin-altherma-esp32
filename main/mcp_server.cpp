@@ -73,6 +73,9 @@ static esp_err_t mcp_post(httpd_req_t* req) {
             response += mcp_initialize_result(r.protocol_version,
                                               esp_app_get_description()->version);
             break;
+        case McpMethod::Ping:
+            response += "{}";
+            break;
         case McpMethod::ToolsList:
             response += mcp_tools_list_result();
             break;

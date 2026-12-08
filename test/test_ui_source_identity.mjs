@@ -445,6 +445,26 @@ for (const failOld of [false, true]) {
   ui.S.inspHistSig = "";
   ui.renderInspectHist({}, null);
   assert.equal(rendered.at(-1), "", "INV pel keeps inspector history hidden");
+  context.mbForInspect = (key) => key === "defrost"
+    ? { off: 17, space: "discrete", label: "Defrost", value: "1", binary: true, profile: "altherma4" }
+    : null;
+  ui.S.insp = "defrost";
+  ui.S.inspHistSig = "";
+  ui.renderInspectHist({ trend: "defrost_state", sample: "Defrost Operation" }, null);
+  assert.equal(rendered.at(-1), "", "native Altherma 4 DI 17 must not attach EKRHH modbus_defrost_state history");
+  assert.equal(ui.S.inspHistId, "", "native Altherma 4 DI 17 leaves inspector history id empty");
+  await status({ ...mbOnly, hp: { ...mbOnly.hp, connected: false }, history: { ...mbOnly.history, rows: [{ id: "defrost_state", label: "Defrost Operation" }] } });
+  ui.S.hist.set("defrost_state", { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [0, 10, 0] });
+  ui.S.insp = "defrost";
+  ui.S.inspHistSig = "";
+  ui.renderInspectHist({ trend: "defrost_state", sample: "Defrost Operation" }, null);
+  assert.equal(rendered.at(-1), "", "dual-stack X10A-down DI 17 must not attach retained X10A defrost_state history");
+  assert.equal(ui.S.inspHistId, "", "dual-stack X10A-down DI 17 keeps inspector history id empty");
+  await status({ ...mbOnly, hp: { ...mbOnly.hp, connected: true }, history: { ...mbOnly.history, rows: [{ id: "defrost_state", label: "Defrost Operation" }] } });
+  ui.S.inspHistSig = "";
+  ui.renderInspectHist({ trend: "defrost_state", sample: "Defrost Operation" }, { label: "Defrost Operation", unit: "" });
+  assert.match(rendered.at(-1), /data-hist="defrost_state"/, "live X10A defrost row still renders X10A defrost_state history");
+  context.mbForInspect = undefined;
   ui.S.insp = null;
 }
 

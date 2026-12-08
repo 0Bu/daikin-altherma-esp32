@@ -28,19 +28,17 @@ bool provisioning_ap_active() { return s_ap_active.load(std::memory_order_acquir
 
 static const char* TAG = "prov";
 
-// RFC 8910 DHCP option 114 (Captive-Portal Identification). NOT const and NOT a local: IDF stores
-// the POINTER it is handed (esp_netif.h: "set operation copies the pointer to the URI, so it is
-// owned by the application"), so this must outlive the DHCP server — the same lifetime trap as
-// sntp_time.cpp's server string. Filled from CAPTIVE_PORTAL_URI at run time rather than spelled out
-// again, so the address stays written in exactly one place (logic/captive.hpp).
-static char s_portal_uri[32];
-
 // Make the SoftAP DHCP hand out 192.168.4.1 as the DNS server, so every client resolves through
-// our captive DNS (captive_dns.cpp) and its connectivity probe lands on the setup page — plus the
-// RFC 8910 portal URI, which modern iOS/Android prefer over probing at all.
+// our captive DNS (captive_dns.cpp) and its plain-HTTP connectivity probe lands on the 302
+// redirect to the setup page.
+//
+// DHCP option 114 (RFC 8910) is deliberately NOT advertised: RFC 8908 §3 requires an HTTPS
+// application/captive+json API endpoint, whereas this firmware runs an HTTP-only setup portal
+// (CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y). Pointing option 114 at http://192.168.4.1/ (HTML) violates
+// the API contract on compliant clients; DNS + HTTP 302 redirection handles captive detection.
 //
 // Every step is CHECKED rather than fired and forgotten: a silent failure here IS the "portal
-// doesn't pop" report, and the old code discarded all four return codes.
+// doesn't pop" report.
 //
 // Failures go to diag_printf, which in AP mode reaches the serial console only — GET /diag is
 // withheld from the setup-AP surface on purpose (logic/http_surface.hpp: the ring can carry
@@ -57,8 +55,6 @@ static void offer_self_as_dns() {
                                            CAPTIVE_PORTAL_OCTETS[2], CAPTIVE_PORTAL_OCTETS[3]);
     uint8_t offer_dns = 0x02;   // dhcps_offer_t OFFER_DNS — advertise the DNS option
 
-    std::snprintf(s_portal_uri, sizeof s_portal_uri, "%s", CAPTIVE_PORTAL_URI);
-
     // The DHCP server must be STOPPED to accept option/DNS changes; restart it either way below.
     esp_err_t stop = esp_netif_dhcps_stop(ap);
     if (stop != ESP_OK && stop != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED)
@@ -71,12 +67,6 @@ static void offer_self_as_dns() {
                                &offer_dns, sizeof(offer_dns));
     if (e != ESP_OK)
         diag_printf("prov: DNS option not offered (%s) — portal won't auto-pop\n", esp_err_to_name(e));
-
-    // Advertised as well as, never instead of, the DNS+probe path: option 114 is honoured by recent
-    // iOS/Android only, and a client that ignores it still finds the portal via the probe redirect.
-    e = esp_netif_dhcps_option(ap, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI,
-                               s_portal_uri, std::strlen(s_portal_uri));
-    if (e != ESP_OK) diag_printf("prov: RFC 8910 portal URI not offered (%s)\n", esp_err_to_name(e));
 
     e = esp_netif_dhcps_start(ap);
     if (e != ESP_OK) diag_printf("prov: dhcps_start failed (%s) — clients get no lease\n", esp_err_to_name(e));

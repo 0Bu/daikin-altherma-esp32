@@ -323,17 +323,20 @@ static bool resolve_host(const std::string& host, int port, sockaddr_in& out) {
     return true;
 }
 
+enum class DiscoveryResult : uint8_t { Found, NotFound, ServiceError };
+
 // mDNS-discover a HomeHub: browse _http._tcp (the service EKRHH advertises, guide §2.5), keep the
 // first responder whose hostname is "homehub-*" (logic/modbus.hpp is_homehub_hostname — this browse
 // also hears OUR OWN _http advert and unrelated HTTP devices, so the filter is mandatory), and take
 // its first IPv4. `found` returns that numeric address for this session and /status — discovery
 // uses the mDNS name to IDENTIFY the HomeHub, but the editable Host field must show the resolved
-// IP.
-static bool discover_homehub(std::string& found) {
+// IP. Distinguish a service failure (ESP-mDNS error) from a clean browse with no HomeHub so boot
+// does not permanently mark initial discovery "done" when mDNS itself failed.
+static DiscoveryResult discover_homehub(std::string& found) {
     const int64_t  deadline_us = esp_timer_get_time() + MB_DISCOVERY_ATTEMPT_MS * 1000;
     mdns_result_t* results     = nullptr;
     if (mdns_query_ptr("_http", "_tcp", 3000, MB_DISCOVERY_MAX_RESULTS, &results) != ESP_OK)
-        return false;
+        return DiscoveryResult::ServiceError;
     bool ok         = false;
     int  matches    = 0;
     int  responders = 0;
@@ -374,29 +377,44 @@ static bool discover_homehub(std::string& found) {
     if (!ok && responders >= MB_DISCOVERY_MAX_RESULTS)
         diag_printf("modbus: mDNS browse hit %d-result limit without HomeHub\n",
                     MB_DISCOVERY_MAX_RESULTS);
-    return ok;
+    return ok ? DiscoveryResult::Found : DiscoveryResult::NotFound;
 }
 
-static bool discover_homehub_bounded(std::string& found, const char* origin) {
+static DiscoveryResult discover_homehub_bounded(std::string& found, const char* origin) {
+    bool any_query_succeeded = false;
     for (int attempt = 1; attempt <= MB_DISCOVERY_ATTEMPTS; attempt++) {
         found.clear();
-        if (discover_homehub(found)) {
+        const DiscoveryResult res = discover_homehub(found);
+        if (res == DiscoveryResult::Found) {
             // The success line contains a private LAN IP and is covered by logic/redact.hpp.
             diag_printf("modbus: %s mDNS search found gateway %s\n", origin, found.c_str());
-            return true;
+            return DiscoveryResult::Found;
         }
+        if (res == DiscoveryResult::NotFound) any_query_succeeded = true;
         if (attempt < MB_DISCOVERY_ATTEMPTS) {
-            diag_printf("modbus: %s mDNS %d/%d found no HomeHub; retrying\n", origin, attempt,
-                        MB_DISCOVERY_ATTEMPTS);
+            if (res == DiscoveryResult::ServiceError) {
+                diag_printf("modbus: %s mDNS %d/%d service error; retrying\n", origin, attempt,
+                            MB_DISCOVERY_ATTEMPTS);
+            } else {
+                diag_printf("modbus: %s mDNS %d/%d found no HomeHub; retrying\n", origin, attempt,
+                            MB_DISCOVERY_ATTEMPTS);
+            }
             vTaskDelay(pdMS_TO_TICKS(MB_DISCOVERY_RETRY_MS));
         }
     }
+    if (!any_query_succeeded) {
+        diag_printf("modbus: %s mDNS search failed after %d attempts\n", origin,
+                    MB_DISCOVERY_ATTEMPTS);
+        return DiscoveryResult::ServiceError;
+    }
     diag_printf("modbus: no HomeHub via %s mDNS after %d attempts\n", origin,
                 MB_DISCOVERY_ATTEMPTS);
-    return false;
+    return DiscoveryResult::NotFound;
 }
 
-bool mb_discover_homehub(std::string& found) { return discover_homehub_bounded(found, "manual"); }
+bool mb_discover_homehub(std::string& found) {
+    return discover_homehub_bounded(found, "manual") == DiscoveryResult::Found;
+}
 
 void mb_autodiscover_initial() {
     if (!config_modbus_should_search(config())) return;
@@ -416,11 +434,16 @@ void mb_autodiscover_initial() {
         return;
     }
 
-    std::string found;
-    const bool  ok = discover_homehub_bounded(found, "initial");
+    std::string           found;
+    const DiscoveryResult res = discover_homehub_bounded(found, "initial");
+    if (res == DiscoveryResult::ServiceError) {
+        diag_printf("modbus: initial mDNS search failed; deferred to next boot\n");
+        return;
+    }
+    const bool ok = (res == DiscoveryResult::Found);
     // This function is called before http_start(), so config_save's whole-blob write cannot race a
-    // web save. Persist the decision even on a miss: later hubs are configured manually and boot
-    // never becomes a continuous multicast scan loop.
+    // web save. Persist the decision even on a clean miss: later hubs are configured manually and
+    // boot never becomes a continuous multicast scan loop.
     Config c = config();
     if (!config_modbus_should_search(c)) return;
     c.mb_discovery_done = true;
@@ -586,19 +609,26 @@ static bool mb_ensure_connected(const std::string& host, int port, int unit_id,
                      expected_target_generation);
         return false;
     }
-    if (s_target_generation.load(std::memory_order_acquire) != expected_target_generation) {
-        close(sock);
+    struct SocketGuard {
+        int fd;
+        ~SocketGuard() {
+            if (fd >= 0) close(fd);
+        }
+    } sock_guard{sock};
+    if (s_target_generation.load(std::memory_order_acquire) != expected_target_generation)
         return false;
-    }
-    s_sock     = sock;
-    s_req_host = resolved;
+    std::string req_host = resolved;
+    if (!status_socket_open(std::move(resolved), port, unit_id, expected_target_generation))
+        return false;
+    // Expose the new socket as reusable ONLY after profile initialization and session generation
+    // commit without throwing (e.g. std::bad_alloc inside on_socket_open). All writes below are
+    // noexcept, so a failed target switch can never leak a socket or pair it with the old profile.
+    s_sock        = sock_guard.fd;
+    sock_guard.fd = -1;
+    s_req_host.swap(req_host);
     s_req_port = port;
     s_unit     = unit_id;
     s_have_req = true;
-    if (!status_socket_open(std::move(resolved), port, unit_id, expected_target_generation)) {
-        close_sock();
-        return false;
-    }
     return true;
 }
 

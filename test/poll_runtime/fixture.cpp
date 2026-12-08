@@ -42,6 +42,8 @@ bool                     available[256];
 uint8_t                  pages[256][40] = {};
 int                      page_lengths[256];
 unsigned                 link_commits = 0, model_commits = 0;
+bool                     inject_reply_kind = false;
+daik::HpReplyKind        injected_kind     = daik::HpReplyKind::NoReply;
 std::string              committed_profile;
 std::string              committed_eeprom;
 std::vector<std::string> raw_lines;
@@ -128,6 +130,16 @@ int  hp_query(uint8_t reg, Protocol proto, uint8_t* buf, size_t cap, HpQueryLogP
 }
 HpQueryResult hp_query_detailed(uint8_t reg, Protocol proto, uint8_t* frame, size_t cap,
                                 HpQueryLogPolicy policy) {
+    if (policy == HpQueryLogPolicy::All) {
+        if (adapter::inject_reply_kind) {
+            ++sdk::queries;
+            if (adapter::on_query) adapter::on_query(reg);
+            return {adapter::injected_kind, -1};
+        }
+        const int len = hp_query(reg, proto, frame, cap, policy);
+        return len < 0 ? HpQueryResult{HpReplyKind::NoReply, -1}
+                       : HpQueryResult{HpReplyKind::Ok, len};
+    }
     if (policy != HpQueryLogPolicy::IntegrityOnly)
         throw std::runtime_error("probe transport policy changed");
     if (adapter::on_query) adapter::on_query(reg);
@@ -1286,12 +1298,42 @@ static void run_consent(const char* name) {
            "poll_consent_new_sweep_positive_control");
 }
 
+static void run_timeout_classification() {
+    using namespace daik;
+    setup_populated();
+    const HpReplyKind non_timeouts[] = {
+        HpReplyKind::BadCrc,      HpReplyKind::UnexpectedReply, HpReplyKind::InvalidLength,
+        HpReplyKind::DriverError, HpReplyKind::Rejected,
+    };
+    adapter::inject_reply_kind = true;
+    for (HpReplyKind kind : non_timeouts) {
+        adapter::injected_kind = kind;
+        const auto before      = hp_stats();
+        poll_once();
+        const auto after = hp_stats();
+        oracle(after.rx_fail_total > before.rx_fail_total, "non_timeout_increments_rx_fail");
+        oracle(after.timeout_err == before.timeout_err,
+               "non_timeout_does_not_increment_timeout_err");
+    }
+    for (HpReplyKind kind : {HpReplyKind::NoReply, HpReplyKind::ShortReply}) {
+        adapter::injected_kind = kind;
+        const auto before      = hp_stats();
+        poll_once();
+        const auto after = hp_stats();
+        oracle(after.rx_fail_total > before.rx_fail_total, "timeout_increments_rx_fail");
+        oracle(after.timeout_err > before.timeout_err, "timeout_increments_timeout_err");
+    }
+    adapter::inject_reply_kind = false;
+}
+
 int main(int argc, char** argv) {
     const char* name = argc > 1 ? argv[1] : "oom_raii";
     if (!std::strcmp(name, "heater_auto_gap"))
         run_heater_auto_gap();
     else if (!std::strcmp(name, "oom_raii"))
         run_oom();
+    else if (!std::strcmp(name, "timeout_classification"))
+        run_timeout_classification();
     else if (!std::strncmp(name, "detect_", 7))
         run_detect(name);
     else if (!std::strncmp(name, "saturation_", 11))

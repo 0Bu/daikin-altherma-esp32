@@ -32,10 +32,9 @@
 
 namespace daik {
 
-// The SoftAP's own address, in the two forms the firmware needs it. Declared here so the four
-// places that advertise it cannot drift apart: the DNS A-record answer and the DHCP server's own
-// address use the OCTETS, the HTTP Location header and the RFC 8910 option-114 payload use the
-// URI. A redirect pointing somewhere the DNS does not answer for is a dead end, and nothing would
+// The SoftAP's own address, in the forms the firmware needs it. Declared here so the DNS A-record
+// answer, the DHCP server's DNS option, the HTTP 302 Location header and the boot log cannot drift
+// apart. A redirect pointing somewhere the DNS does not answer for is a dead end, and nothing would
 // catch it — so the literal is written once, here.
 inline constexpr unsigned char CAPTIVE_PORTAL_OCTETS[4] = {192, 168, 4, 1};
 inline constexpr const char*   CAPTIVE_PORTAL_IP        = "192.168.4.1";

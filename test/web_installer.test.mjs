@@ -939,13 +939,14 @@ test("serial monitor resets into user firmware with IO0 high before reading logs
 
 test("the published page checks the device first and keeps one log below the card", () => {
   const html = fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
-  for (const id of ["connect-button", "disconnect-button", "reset-button", "flash-button", "clean-flash-button",
-    "serial-monitor-output", "serial-monitor-live", "firmware-version-value", "release-channel"]) {
+  for (const id of ["connect-button", "disconnect-button", "reset-button", "retry-read-button",
+    "flash-button", "clean-flash-button", "serial-monitor-output", "serial-monitor-live",
+    "firmware-version-value", "release-channel"]) {
     assert.equal((html.match(new RegExp(`id="${id}"`, "g")) || []).length, 1, id);
   }
   // Device controls come first. Until the page has checked its offer and a device, controls are greyed
-  // out; only Disconnect, which shares Connect's place, starts hidden.
-  assert.match(html, /id="connect-button"[\s\S]*id="disconnect-button"[\s\S]*id="reset-button"[\s\S]*id="flash-button"[\s\S]*id="clean-flash-button"/);
+  // out; Disconnect and Retry read start hidden.
+  assert.match(html, /id="connect-button"[\s\S]*id="disconnect-button"[\s\S]*id="reset-button"[\s\S]*id="retry-read-button"[\s\S]*id="flash-button"[\s\S]*id="clean-flash-button"/);
   assert.doesNotMatch(html, /unpair|Remove browser permission|release-serial-port/i,
     "Disconnect unpairs; there is no separate permission control");
   for (const id of ["connect-button", "reset-button", "flash-button", "clean-flash-button"]) {
@@ -954,9 +955,12 @@ test("the published page checks the device first and keeps one log below the car
     assert.doesNotMatch(tag, /\shidden\b/, id);
   }
   assert.match(html, /<button[^>]*id="disconnect-button"[^>]*hidden disabled>/);
+  assert.match(html, /<button[^>]*id="retry-read-button"[^>]*hidden disabled>/);
   assert.match(html, /\.installer-button:disabled \{ cursor:default; opacity:\.5;/);
-  // Flash and Clean flash are two buttons side by side; the page offers no erase choice besides them.
-  assert.match(html, /<div class="installer-group" aria-label="Firmware">\s*<button[^>]*id="flash-button"[^>]*>Flash<\/button>\s*<button[^>]*id="clean-flash-button"[^>]*>Clean flash<\/button>\s*<\/div>/);
+  // Flash and Clean flash sit side by side; Retry read replaces Flash only when the partition table
+  // could not be read, so Clean flash takes primary look only when both others are hidden.
+  assert.match(html, /<div class="installer-group" aria-label="Firmware">\s*<button[^>]*id="retry-read-button"[^>]*>Retry read<\/button>\s*<button[^>]*id="flash-button"[^>]*>Flash<\/button>\s*<button[^>]*id="clean-flash-button"[^>]*>Clean flash<\/button>\s*<\/div>/);
+  assert.match(html, /#retry-read-button\[hidden\] \+ #flash-button\[hidden\] \+ #clean-flash-button/);
   assert.match(html, /id="flash-button"\s+title="Keeps WiFi, MQTT and X10A settings"/);
   assert.match(html, /id="clean-flash-button"\s+title="Erases all flash first"/);
   assert.doesNotMatch(html, /aria-haspopup|role="menu"|type="checkbox"|type="radio"|role="switch"|install-mode/);
@@ -1679,7 +1683,7 @@ test("the former 4 MB layout keeps NVS in place, so Flash updates it without era
   assert.deepEqual([a.erases, a.writes], [undefined, 1], "Flash writes the new table around NVS without erasing");
 });
 
-test("a stuck flash read leaves the firmware unknown, keeps both actions and releases the port", async (t) => {
+test("a stuck partition-table read refuses keep-data Flash, offers Retry read and releases the port", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const a = lifecyclePort("A");
   const reads = [];
@@ -1696,12 +1700,22 @@ test("a stuck flash read leaves the firmware unknown, keeps both actions and rel
   assert.equal(dom.root.dataset.connected, "true");
   assert.equal(serialPortLease(a), undefined, "the probe closed the port normally");
   assert.match(logLines(dom, "warning").join("\n"),
-    /\] Installed firmware unknown: Reading flash at 0x8000 timed out\.$/);
-  assert.deepEqual(["flash-button", "clean-flash-button"].map((id) => [dom.element(id).hidden, dom.element(id).disabled]),
-    [[false, false], [false, false]], "unknown is not foreign: Flash and Clean flash stay available");
-  a.flash = null;
+    /\] Installed firmware unknown: Reading flash at 0x8000 timed out\.; NVS layout unknown\n.*\] Retry read to verify NVS layout, or use Clean flash$/);
+  assert.deepEqual(["retry-read-button", "flash-button", "clean-flash-button"].map((id) => [dom.element(id).hidden, dom.element(id).disabled]),
+    [[false, false], [true, true], [false, false]],
+    "without a verified NVS layout, Flash stays hidden while Retry read and Clean flash are offered");
   await controller.install();
-  assert.deepEqual([a.erases, a.writes], [undefined, 1], "a keep-data update is allowed");
+  assert.equal(a.writes, 0, "keep-data Flash is refused until NVS layout is verified");
+  assert.match(logLines(dom, "error").at(-1), /\] Flash refused: NVS layout unverified; retry read or Clean flash$/);
+
+  // Retrying once flash reads answer verifies NVS and restores keep-data Flash.
+  a.flash = INSTALLED_FLASH;
+  await dom.element("retry-read-button").listeners.get("click")();
+  assert.deepEqual(["retry-read-button", "flash-button", "clean-flash-button"].map((id) => [dom.element(id).hidden, dom.element(id).disabled]),
+    [[true, true], [false, false], [false, false]],
+    "after a clean retry read, Retry read hides and keep-data Flash becomes available");
+  await controller.install();
+  assert.deepEqual([a.erases, a.writes], [undefined, 1], "a keep-data update succeeds only after NVS match is confirmed");
 });
 
 test("a failed app read after the table keeps the table's NVS verdict", async (t) => {
@@ -1991,6 +2005,8 @@ test("installed firmware inspection follows the ESP-IDF partition, otadata and a
   assert.equal(boot([otadataEntry(1), otadataEntry(2)]), "ota_1");
   assert.equal(boot([otadataEntry(3), otadataEntry(2)]), "ota_0");
   assert.equal(boot([otadataEntry(1), otadataEntry(2, 2, 0)]), "ota_0", "wrong CRC");
+  assert.equal(boot([otadataEntry(1), otadataEntry(2, 0)]), "ota_1", "ESP_OTA_IMG_NEW");
+  assert.equal(boot([otadataEntry(1), otadataEntry(2, 1)]), "ota_0", "ESP_OTA_IMG_PENDING_VERIFY rolls back on next boot");
   assert.equal(boot([otadataEntry(1), otadataEntry(2, 3)]), "ota_0", "ESP_OTA_IMG_INVALID");
   assert.equal(boot([otadataEntry(1), otadataEntry(2, 4)]), "ota_0", "ESP_OTA_IMG_ABORTED");
   assert.deepEqual(parseAppDescription(appHead("daikin-altherma-esp32", "1.0.12-dev.8")),

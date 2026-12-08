@@ -1197,6 +1197,59 @@ void modbus_dual_source() {
                 wf_mb_idle.observed_s == 20,
             "modbus_whole_unit_standstill_records_idle_energy");
 
+    // EKRHH Input 35 ("Defrost / Restart" = 1) must NOT book defrost_s on Modbus (ambiguous flag).
+    const std::vector<CachedValue> wf_restart_rows{
+        mb_row(21, "0"),    mb_row(30, "1"),     mb_row(31, "0"),    mb_row(32, "0"),
+        mb_row(35, "1"),    mb_row(37, "0"),     mb_row(38, "1"),    mb_row(40, "28.0"),
+        mb_row(41, "28.0"), mb_row(42, "27.0"),  mb_row(43, "45.0"), mb_row(44, "5.0"),
+        mb_row(49, "0.0"),  mb_row(51, "0.045"),
+    };
+    sdk::now_us = wf_base_us + 40000000LL;
+    checkup_record_modbus(wf_restart_rows.data(), wf_restart_rows.size(), ModbusProfile::HomeHub,
+                          adapter::mb_target_generation, wf_epoch, true);
+    const auto wf_mb_restart =
+        checkup_working_figure_status(adapter::cfg, DiagnosticsSource::Modbus);
+    require(wf_mb_restart.defrost_s == 0 && wf_mb_restart.idle_s == 20 &&
+                wf_mb_restart.observed_s == 30,
+            "modbus_input35_restart_not_booked_as_defrost");
+
+    // Missing compressor state (Input 31 omitted) must book unpairable_s, NOT standstill.
+    const std::vector<CachedValue> wf_no_comp_rows{
+        mb_row(21, "0"),     mb_row(30, "1"),    mb_row(32, "0"),    mb_row(35, "0"),
+        mb_row(37, "0"),     mb_row(38, "1"),    mb_row(40, "35.0"), mb_row(41, "35.0"),
+        mb_row(42, "30.0"),  mb_row(43, "45.0"), mb_row(44, "5.0"),  mb_row(49, "15.0"),
+        mb_row(51, "2.300"),
+    };
+    sdk::now_us = wf_base_us + 50000000LL;
+    checkup_record_modbus(wf_no_comp_rows.data(), wf_no_comp_rows.size(), ModbusProfile::HomeHub,
+                          adapter::mb_target_generation, wf_epoch, true);
+    const auto wf_mb_nocomp =
+        checkup_working_figure_status(adapter::cfg, DiagnosticsSource::Modbus);
+    require(wf_mb_nocomp.unpairable_s == 10 && wf_mb_nocomp.idle_s == 20 &&
+                wf_mb_nocomp.observed_s == 30,
+            "modbus_missing_compressor_books_unpairable_not_idle");
+
+    // Fresh Modbus generation: BUH-only heating (compressor=0, flow=15 L/min, 41-40=+3.0 K) must
+    // latch ENERGY_F_LIMITED_BUH and book unpairable_s without inflating standstill energy.
+    checkup_set_diagnostics(true, 26);
+    const uint32_t                 wf_buh_epoch = checkup_consent_epoch();
+    const std::vector<CachedValue> wf_buh_only_rows{
+        mb_row(21, "0"),    mb_row(30, "1"),     mb_row(31, "0"),    mb_row(32, "0"),
+        mb_row(35, "0"),    mb_row(37, "0"),     mb_row(38, "1"),    mb_row(40, "32.0"),
+        mb_row(41, "35.0"), mb_row(42, "30.0"),  mb_row(43, "45.0"), mb_row(44, "5.0"),
+        mb_row(49, "15.0"), mb_row(51, "3.000"),
+    };
+    sdk::now_us = wf_base_us + 100000000LL;
+    checkup_record_modbus(wf_buh_only_rows.data(), wf_buh_only_rows.size(), ModbusProfile::HomeHub,
+                          adapter::mb_target_generation, wf_buh_epoch, true);
+    sdk::now_us = wf_base_us + 110000000LL;
+    checkup_record_modbus(wf_buh_only_rows.data(), wf_buh_only_rows.size(), ModbusProfile::HomeHub,
+                          adapter::mb_target_generation, wf_buh_epoch, true);
+    const auto wf_mb_buh = checkup_working_figure_status(adapter::cfg, DiagnosticsSource::Modbus);
+    require((wf_mb_buh.flags & ENERGY_F_LIMITED_BUH) != 0 && wf_mb_buh.unpairable_s == 10 &&
+                wf_mb_buh.idle_s == 0 && wf_mb_buh.observed_s == 0 && wf_mb_buh.elec_kwh == 0.0,
+            "modbus_buh_only_with_stopped_compressor_flags_limited_and_unpairable");
+
     checkup_modbus_confirm_source(ModbusProfile::Altherma4, 0x55667788U);
     const auto wf_a4 = checkup_working_figure_status(adapter::cfg, DiagnosticsSource::Modbus);
     require(!wf_a4.supported && wf_a4.state == WorkingFigureState::Unsupported &&
@@ -1735,6 +1788,37 @@ void working_figure_ct_unwired_restore() {
     require(s_x10a.energy_acc.ct_state == CtWireState::Unwired &&
                 s_x10a.energy_carried_span_us == 0 && s_x10a.energy_restart_armed,
             "wf_ct_switch_clears_carried_span_when_no_inv_exists");
+
+    // 4. Reconnected CT clamps recover from flash-seeded Unwired after >= 30 s continuous positive
+    //    CT readings, retiring restored X10aInv buckets and switching cleanly back to X10aCt.
+    sdk::now_us = 0;
+    adapter::unix_origin += 10000;
+    boot();
+    CheckupFlashRecord inv_rec2 = inv_rec;
+    inv_rec2.payload.end_unix_s = adapter::unix_origin - 3600;
+    inv_rec2.bucket             = checkup_journal_bucket(inv_rec2.payload.end_unix_s);
+    require(checkup_flash_restore(&inv_rec2, 1, adapter::unix_origin + 10) ==
+                    CheckupFlashRestoreResult::Restored &&
+                s_x10a.energy_acc.ct_state == CtWireState::Unwired &&
+                s_x10a.energy_carried_span_us > 0,
+            "wf_rewire_restore_seeds_unwired_from_inv_ring");
+    const auto ct_reconnected = wf_rows("25.0", "10.0", "2.0"); // 10 A CT vs 2 A INV
+    sample(10, ct_reconnected, cov, true, true);                // anchor
+    sample(20, ct_reconnected, cov, true, true);                // 10 s
+    sample(30, ct_reconnected, cov, true, true);                // 20 s (< 30 s, still Unwired)
+    require(s_x10a.energy_acc.ct_state == CtWireState::Unwired,
+            "wf_rewire_requires_30s_before_switching");
+    sample(40, ct_reconnected, cov, true, true); // 30 s -> Wired + retire X10aInv ring
+    require(s_x10a.energy_acc.ct_state == CtWireState::Wired &&
+                s_x10a.energy_carried_span_us == 0 && s_x10a.energy_restart_armed,
+            "wf_rewire_switches_to_wired_and_retires_inv_ring");
+    sample(50, ct_reconnected, cov, true,
+           true); // 10 s on X10aCt (10 A * 230 V = 2300 W -> 0.00639 kWh)
+    const auto wf_rewired = checkup_working_figure_status(adapter::cfg);
+    require(wf_rewired.pel_kind == EnergyPelKind::X10aCt && !wf_rewired.is_compressor_only &&
+                (wf_rewired.flags & ENERGY_F_CT_UNWIRED) == 0 && wf_rewired.observed_s == 10 &&
+                wf_rewired.elec_kwh > 0.006 && wf_rewired.elec_kwh < 0.007,
+            "wf_rewire_uses_ct_power_instead_of_inv_power");
 }
 
 void fault_and_modbus_cycling_restore_guards() {

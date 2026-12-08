@@ -30,6 +30,7 @@ std::atomic<bool>     real_clock{false};
 bool                  transport_time_model = false;
 int64_t               send_delay_us = 0, receive_delay_us = 1499000;
 mdns_result_t*        mdns_results         = nullptr;
+int                   mdns_ptr_status      = ESP_OK;
 bool                  discovery_time_model = false;
 int                   mdns_a_calls         = 0;
 std::function<void()> on_send;
@@ -156,6 +157,7 @@ void reset() {
     sdk::send_delay_us        = 0;
     sdk::receive_delay_us     = 1499000;
     sdk::mdns_results         = nullptr;
+    sdk::mdns_ptr_status      = ESP_OK;
     sdk::discovery_time_model = false;
     sdk::mdns_a_calls         = 0;
     close_sock();
@@ -1615,6 +1617,7 @@ void discovery_budget() {
     REQUIRE(elapsed > 0 && elapsed <= 17 && sdk::mdns_ptr_calls >= 1 && sdk::mdns_ptr_calls <= 3 &&
             sdk::mdns_a_calls < 192);
     sdk::mdns_results         = nullptr;
+    sdk::mdns_ptr_status      = ESP_OK;
     sdk::discovery_time_model = false;
 }
 
@@ -1904,51 +1907,119 @@ void retry_retains_error_episode() {
     REQUIRE(!mb_ensure_connected("missing-homehub.local", 502, 1, gen));
     REQUIRE(count_resolve_logs() == 3);
 }
+void initial_discovery_service_error_defers() {
+    reset();
+    adapter::cfg.mb_host.clear();
+    adapter::cfg.mb_discovery_done = false;
+    adapter::config_saves          = 0;
+    sdk::mdns_results              = nullptr;
+    sdk::mdns_ptr_status           = -1; // mDNS service unavailable / error
+    mb_autodiscover_initial();
+    REQUIRE(adapter::config_saves == 0);
+    REQUIRE(!adapter::cfg.mb_discovery_done);
+    REQUIRE(adapter::cfg.mb_host.empty());
+
+    // Clean empty mDNS browse (ESP_OK with no matching records) persists mb_discovery_done.
+    sdk::mdns_ptr_status = ESP_OK;
+    mb_autodiscover_initial();
+    REQUIRE(adapter::config_saves == 1);
+    REQUIRE(adapter::cfg.mb_discovery_done);
+    REQUIRE(adapter::cfg.mb_host.empty());
+}
+void target_switch_connect_oom_cleanup() {
+    reset();
+    Peer p1;
+    mb_poll_once();
+    REQUIRE(s_sock >= 0 && s_have_req && mb_values_live());
+
+    // Ephemeral loopback TCP listener to exercise mb_ensure_connected() target switch end-to-end.
+    int listen_fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    REQUIRE(listen_fd >= 0);
+    struct CloseGuard {
+        int fd;
+        ~CloseGuard() {
+            if (fd >= 0) ::close(fd);
+        }
+    } guard{listen_fd};
+    sockaddr_in addr{};
+    addr.sin_family      = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port        = 0;
+    REQUIRE(::bind(listen_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    REQUIRE(::listen(listen_fd, 4) == 0);
+    socklen_t len = sizeof(addr);
+    REQUIRE(::getsockname(listen_fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0);
+    const uint16_t port2 = ntohs(addr.sin_port);
+    REQUIRE(port2 != 0 && port2 != 502);
+
+    const uint32_t gen = s_target_generation.load() + 1;
+    s_target_generation.store(gen, std::memory_order_release);
+
+    bool threw = false;
+    try {
+        REQUIRE(mb_ensure_connected("127.0.0.1", port2, 1, gen));
+    } catch (const std::bad_alloc&) {
+        threw = true;
+    }
+    if (threw) {
+        // When status_socket_open throws during a target switch, the newly opened socket must be
+        // closed and s_sock/s_have_req must NOT be left committed for the new target.
+        REQUIRE(s_sock < 0 && !s_have_req);
+        REQUIRE(mb_ensure_connected("127.0.0.1", port2, 1, gen));
+    }
+    REQUIRE(s_sock >= 0 && s_have_req && s_req_port == port2);
+    const auto st2 = mb_status();
+    REQUIRE(!st2.connected && st2.host == "127.0.0.1" && st2.port == port2 &&
+            st2.profile == ModbusProfile::Auto && st2.profile_basis == ModbusProfileBasis::Probing);
+}
 } // namespace test
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     using T = std::pair<const char*, void (*)()>;
-    const T tests[]{{"deadline", test::deadline},
-                    {"receive_boundaries", test::receive_boundaries},
-                    {"whole_adu_deadline", test::whole_adu_deadline},
-                    {"read_success_lifetime", test::read_success_lifetime},
-                    {"transaction", test::transaction},
-                    {"read_failures", test::read_failures},
-                    {"snapshot_generation", test::snapshot_generation},
-                    {"expiry", test::expiry},
-                    {"reconfigure_generations", test::reconfigure_generations},
-                    {"homehub_definition_rows", test::homehub_definition_rows},
-                    {"native_definition_rows", test::native_definition_rows},
-                    {"native_current_mode", test::native_current_mode},
-                    {"native_demand_response", test::native_demand_response},
-                    {"native_unit_mode", test::native_unit_mode},
-                    {"native_quiet_selection", test::native_quiet_selection},
-                    {"native_power_label", test::native_power_label},
-                    {"probe_native_promotion", test::probe_native_promotion},
-                    {"probe_homehub_rows", test::probe_homehub_rows},
-                    {"probe_0x00_and_flow_scale", test::probe_0x00_and_flow_scale},
-                    {"definition_snapshot_cutover", test::definition_snapshot_cutover},
-                    {"poll_full_fast_break", test::poll_full_fast_break},
-                    {"poll_batch_fallback", test::poll_batch_fallback},
-                    {"completed_poll_error_reporting", test::completed_poll_error_reporting},
-                    {"space_route_values", test::space_route_values},
-                    {"space_route_missing", test::space_route_missing},
-                    {"space_route_age", test::space_route_age},
-                    {"space_route_cutover", test::space_route_cutover},
-                    {"poll_cutover", test::poll_cutover},
-                    {"zero_cache_commit", test::zero_cache_commit},
-                    {"profile_cutover", test::profile_cutover},
-                    {"cache_count", test::cache_count},
-                    {"discovery_budget", test::discovery_budget},
-                    {"fallback_watchdog", test::fallback_watchdog},
-                    {"gate_age", test::gate_age},
-                    {"lifecycle", test::lifecycle},
-                    {"retiring_reenable", test::retiring_reenable},
-                    {"task_oom_and_quiesce", test::task_oom_and_quiesce},
-                    {"comp_starts_standalone_contract", test::comp_starts_standalone_contract},
-                    {"link_broken_clears_cache", test::link_broken_clears_cache},
-                    {"ota_holdoff_cap_resumes", test::ota_holdoff_cap_resumes},
-                    {"retry_retains_error_episode", test::retry_retains_error_episode}};
+    const T tests[]{
+        {"deadline", test::deadline},
+        {"receive_boundaries", test::receive_boundaries},
+        {"whole_adu_deadline", test::whole_adu_deadline},
+        {"read_success_lifetime", test::read_success_lifetime},
+        {"transaction", test::transaction},
+        {"read_failures", test::read_failures},
+        {"snapshot_generation", test::snapshot_generation},
+        {"expiry", test::expiry},
+        {"reconfigure_generations", test::reconfigure_generations},
+        {"homehub_definition_rows", test::homehub_definition_rows},
+        {"native_definition_rows", test::native_definition_rows},
+        {"native_current_mode", test::native_current_mode},
+        {"native_demand_response", test::native_demand_response},
+        {"native_unit_mode", test::native_unit_mode},
+        {"native_quiet_selection", test::native_quiet_selection},
+        {"native_power_label", test::native_power_label},
+        {"probe_native_promotion", test::probe_native_promotion},
+        {"probe_homehub_rows", test::probe_homehub_rows},
+        {"probe_0x00_and_flow_scale", test::probe_0x00_and_flow_scale},
+        {"definition_snapshot_cutover", test::definition_snapshot_cutover},
+        {"poll_full_fast_break", test::poll_full_fast_break},
+        {"poll_batch_fallback", test::poll_batch_fallback},
+        {"completed_poll_error_reporting", test::completed_poll_error_reporting},
+        {"space_route_values", test::space_route_values},
+        {"space_route_missing", test::space_route_missing},
+        {"space_route_age", test::space_route_age},
+        {"space_route_cutover", test::space_route_cutover},
+        {"poll_cutover", test::poll_cutover},
+        {"zero_cache_commit", test::zero_cache_commit},
+        {"profile_cutover", test::profile_cutover},
+        {"cache_count", test::cache_count},
+        {"discovery_budget", test::discovery_budget},
+        {"fallback_watchdog", test::fallback_watchdog},
+        {"gate_age", test::gate_age},
+        {"lifecycle", test::lifecycle},
+        {"retiring_reenable", test::retiring_reenable},
+        {"task_oom_and_quiesce", test::task_oom_and_quiesce},
+        {"comp_starts_standalone_contract", test::comp_starts_standalone_contract},
+        {"link_broken_clears_cache", test::link_broken_clears_cache},
+        {"ota_holdoff_cap_resumes", test::ota_holdoff_cap_resumes},
+        {"retry_retains_error_episode", test::retry_retains_error_episode},
+        {"initial_discovery_service_error_defers", test::initial_discovery_service_error_defers},
+        {"target_switch_connect_oom_cleanup", test::target_switch_connect_oom_cleanup}};
     std::cout.setf(std::ios::unitbuf);
     int count = 0;
     for (auto& t : tests) {

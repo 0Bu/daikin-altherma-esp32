@@ -447,17 +447,20 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
         // slow-but-progressing sweep from ever looking like a hang — only a genuinely stuck read trips.
         esp_task_wdt_reset();
 
-        uint8_t buf[64];
-        int n = hp_query(reg, c.proto, buf, sizeof(buf));
-        if (n < 0) {
+        uint8_t             buf[64];
+        const HpQueryResult query = hp_query_detailed(reg, c.proto, buf, sizeof(buf));
+        if (query.kind != HpReplyKind::Ok) {
             d_rx_fail++;
-            if (n == -1)      d_timeout++;
-            else if (n == -3) d_crc++;
-            char eb[32];
-            snprintf(eb, sizeof(eb), "reg 0x%02X error %d", reg, n);   // identify the failing register
+            if (hp_reply_is_timeout(query.kind))
+                d_timeout++;
+            else if (query.kind == HpReplyKind::BadCrc)
+                d_crc++;
+            char eb[48];
+            snprintf(eb, sizeof(eb), "reg 0x%02X %s", reg, hp_reply_error_name(query.kind));
             err = eb;
             continue;
         }
+        const int n = query.received;
         d_rx_ok++;
         any_ok = true;
         const int      poff    = payload_offset(c.proto);

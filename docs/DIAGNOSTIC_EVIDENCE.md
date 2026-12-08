@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 0445d601a345b0e8a6228d1b485fa2e806b0fe7c3583af73a327bc2a2c8eada3 -->
+<!-- diagnostic-evidence-contract: d5ef99acf5e54086900a90075c9ab2b7067961f49f6be68495a183e518463d42 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -199,9 +199,10 @@ density (`1 kg/L`); it is not calibrated calorimetry and overestimates water–g
   rate`, `L/min`, `Int16 / 100`), Input `40` (`Leaving water temperature PHE`, `°C`, `Temp16`),
   Input `41` (`Leaving water temperature BUH`, `°C`, `Temp16`), Input `42` (`Return water
   temperature`, `°C`, `Temp16`), Input `44` (`Outside air temperature`, `°C`, `Temp16`), Input `31`
-  (`Compressor running`), Input `32` (`Booster heater run`, BSH), Input `35` (`Defrost / Restart`),
+  (`Compressor running`), Input `32` (`Booster heater run`, BSH),
   Input `37` (`3-way valve`), Input `38` (`Current operation mode`, `1` Heating / `2` Cooling), and
-  Input `51` (`Heat pump power consumption`, `kW`, `Pow16`, scaled via `kw * 1000.0` W). Input `51`
+  Input `51` (`Heat pump power consumption`, `kW`, `Pow16`, scaled via `kw * 1000.0` W; ambiguous
+  Input `35` `Defrost / Restart` is excluded from defrost energy accounting). Input `51`
   has unspecified electrical scope in the HomeHub register specification (whether BUH or indoor
   auxiliaries are always included is unverified), and Altherma 4 Modbus Input `49` flow scaling
   remains unverified, so Altherma 4 is explicitly `unsupported`.
@@ -235,8 +236,8 @@ integrates continuous second-level intervals (`dt <= CHECKUP_MAX_GAP_S = 15 s`) 
 sweeps; longer gaps, non-monotonic timestamps, missing source sweeps, or source/consent transitions
 break continuity without bridging. X10A (`s_x10a`) and Modbus (`s_modbus`) maintain separate
 accumulators, 23-slot `EnergyRing` buffers (`EnergyBucket`, `64 bytes`, zero padding), open live-hour
-counters, and v8 `CheckupJournalPayload` flash journals (`CHECKUP_PERSIST_VERSION = 6`,
-`CHECKUP_JOURNAL_LAYOUT_VERSION = 8`, `192 bytes`, `pel_source_fp` CRC-derived from domain tag
+counters, and v9 `CheckupJournalPayload` flash journals (`CHECKUP_PERSIST_VERSION = 6`,
+`CHECKUP_JOURNAL_LAYOUT_VERSION = 9`, `168 bytes` inside a `192-byte` history journal slot, `pel_source_fp` CRC-derived from domain tag
 `"x10a-pel-v1"` on X10A and `"modbus-pel-v1"` on Modbus). On flash restore,
 `checkup_journal_rebuild()` retains checkup/DHW buckets independently while retiring only energy
 buckets whose `pel_source_fp` differs from the active electrical source identity
@@ -253,10 +254,12 @@ whole-unit X10A (`x10a_ct`) and HomeHub Modbus (`modbus`) require `BSH` known of
 (`cop_is_post_buh`), falling back to `R1T` only while `BUH` is known off (otherwise setting
 `ENERGY_F_UNPAIRED_BUH` and `unpairable_s`), while compressor-only `x10a_inv` pairs with `R1T` and
 latches `ENERGY_F_LIMITED_BUH` whenever `BUH` or `BSH` is observed on. On HomeHub Modbus, thermal ΔT
-pairs Input `40` (`LWT PHE`, pre-BUH) with Input `42` (`RWT`), and if active flow (`flow_tenths > 5`)
-shows `(Input 41 − Input 40) > 1.5 K` (`WORKING_FIGURE_MODBUS_BUH_DELTA_TENTHS = 15`),
-`ENERGY_F_LIMITED_BUH` latches (`limited`) because Input `51` electrical scope vs. post-BUH heat
-cannot be guaranteed.
+pairs Input `40` (`LWT PHE`, pre-BUH) with Input `42` (`RWT`); whenever active flow
+(`flow_tenths > 5`) shows `(Input 41 − Input 40) > 1.5 K`
+(`WORKING_FIGURE_MODBUS_BUH_DELTA_TENTHS = 15`), `ENERGY_F_LIMITED_BUH` latches (`limited`) because
+Input `51` electrical scope vs. post-BUH heat cannot be guaranteed — and if the compressor is
+stopped (`!rps_running`), that BUH-only interval books `unpairable_s` instead of standstill
+(`idle_s` / `idle_elec_kj`).
 
 Thermal energy integrates exact `int64_t` integer watt-seconds
 `round((flow_tenths * 4186 * dt * (selected_lwt_tenths - rwt_tenths)) / 6000)` (half away from
@@ -264,13 +267,16 @@ zero, overflow-guarded and clamped to `int32_t` bounds on `heat_ws`) only when `
 (`flow_tenths > 5`), `dt > 0`, and active heat generation is confirmed (`rps_running` on Modbus or
 RPS-capable X10A profiles, whole-unit X10A `buh_on`, or `pel_w >= 150 W` when an X10A profile lacks
 an `rps` witness so pump-only standby draw ~10–80 W cannot integrate residual pipe temperature
-differences). Signed `ΔT` stays signed during active operation to capture defrost heat withdrawal
-and 3-way valve transients. Admitted intervals are routed cleanly into **Space Heating** (`space`),
-**DHW** (`dhw` when `valve_dhw` is active and defrost is inactive), **Defrost** (`defrost`, explicit
-signed `heat_ws` and `elec_ws` branch whenever `defrost_on` is active), and **Standstill** (`idle`
-when `!compressor_running && !buh_active && !heat_active`). Missing required flow/temperature inputs
-book `unpairable_s`; fresh running-compressor outdoor air populates `outdoor_mean_c` and
-`outdoor_min_c` without changing energy rules.
+differences). On HomeHub Modbus and RPS-capable X10A profiles, an unreadable compressor witness
+(`!rps_known`) books `unpairable_s` instead of standstill. Signed `ΔT` stays signed during active
+operation to capture defrost heat withdrawal and 3-way valve transients. Admitted intervals are
+routed cleanly into **Space Heating** (`space`), **DHW** (`dhw` when `valve_dhw` is active and
+defrost is inactive), **Defrost** (`defrost`, explicit signed `heat_ws` and `elec_ws` branch
+whenever `cov.has_defrost && defrost_known && defrost_on` — leaving HomeHub Modbus
+`has_defrost = false` because EKRHH Input `35` combines `Defrost / Restart`), and **Standstill**
+(`idle` when `!defrost_active && !compressor_running && !buh_active && !heat_active`). Missing
+required flow/temperature inputs book `unpairable_s`; fresh running-compressor outdoor air
+populates `outdoor_mean_c` and `outdoor_min_c` without changing energy rules.
 
 On Stage B lift & Carnot evaluation, source temperature resolves strictly by model family (`energy_lift_source()`):
 air-source profiles (and HomeHub Modbus Input `44`) resolve `LiftSourceKind::Air` from outdoor air
@@ -301,7 +307,12 @@ Electrical sources select strictly from the active diagnostic bus (`diagnostics.
    (`!cov.is_modbus && cov.ct_rows > 0 && cov.has_inv && cov.has_rps`),
    `energy_ring_implies_ct_unwired()` seeds `ct_state` to `Unwired` whenever non-expired restored
    `X10aInv` (or `ENERGY_F_CT_UNWIRED`) buckets exist without `X10aCt`, preserving restored span and
-   energy buckets across idle startup windows before compressor run-up.
+   energy buckets across idle startup windows before compressor run-up. While `ct_state == Unwired`,
+   if all configured CT phases are readable (`ct_valid_count >= cov.ct_rows`) with positive combined
+   current (`ct_sum_tenths > 0`) continuously for `>= 30 s`
+   (`WORKING_FIGURE_CT_REWIRED_CONFIRM_S`), `ct_state` recovers to `Wired` and
+   `acknowledge_ct_rewired_switch()` retires `X10aInv` and `ENERGY_F_CT_UNWIRED`-flagged ring
+   buckets so reconnected CT clamps resume whole-unit metering without blending scopes.
 3. **X10A INV primary current (`x10a_inv`, `0x21/0`, unit `A`):** gated by `rps` freshness
    (`ou_stale.hpp`); unknown `rps` books `unpairable_s`, `rps_running == true` integrates fresh
    non-negative `inv_tenths * 23 W`, and `!rps_running` during standstill **never credits `0 W`** into
@@ -327,7 +338,7 @@ energy history.
 `0.2 kWh` electrical minimums (`standby`), `86400 s` span with `77760 s` (`90%`) coverage
 (`partial`), Carnot lift display thresholds matching `lift_observed_s >= 7200 s`, `carnot_heat >= 1.0 kWh`,
 and valid non-null `az`, `0.5 L/min` flow gate, `150 W` no-RPS standby threshold, `30 s` / `> 10.0 rps` CT
-unwired latch, `50000 W` Modbus power ceiling, `1.5 K` Modbus post-BUH rise threshold, the fixed
+unwired latch and `30 s` positive-CT rewired recovery, `50000 W` Modbus power ceiling, `1.5 K` Modbus post-BUH rise threshold, the fixed
 `88%` (H<sub>s</sub>) modern condensing gas boiler baseline (`GAS_EFFICIENCY_PCT = 88`) and curated
 12-currency allowlist, and the uniform `±20%` neutral comparison band (`neutral_band_pct = 20`) are
 project rules, not Daikin or statutory limits. State precedence is `unsupported`, `collecting`,

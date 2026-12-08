@@ -165,8 +165,10 @@ Local UART failures are separate from device silence or malformed frames. The tr
 RX flushing, request transmission, TX completion and both read paths; an SDK error returns
 `DriverError` with its stage and numeric result in `/diag`, without resending the request.
 Detection treats it as incomplete transport, and a manual query reports `no_link` (HTTP 503).
-The poller's legacy `timeout_err` counter still includes these negative transport results;
-use the per-register diagnostic line to identify the failure kind.
+The poller's `timeout_err` counter counts only bus timeouts (`NoReply` and `ShortReply`), not
+`DriverError`, `Rejected`, `UnexpectedReply`, or `InvalidLength` (and detection skips
+incrementing it on local UART driver errors); each failed register read records
+`reg 0xXX <kind>` in `last_error`.
 
 ---
 

@@ -223,10 +223,12 @@ assert.ok(provStop.indexOf("esp_wifi_stop()") >= 0 &&
   "provisioning_stop_ap() must confirm esp_wifi_stop() before clearing provisioning_ap_active()");
 
 const ota = code("main/ota_update.cpp");
-assert.ok(/\.link\s*=\s*net_kind\(\)/.test(ota) &&
-          /\.recovery_surface\s*=\s*provisioning_ap_active\(\)/.test(ota) &&
+assert.ok(/const\s+bool\s+ap_active\s*=\s*provisioning_ap_active\(\)/.test(ota) &&
+          /\.link\s*=\s*net_kind\(\)/.test(ota) &&
+          /\.recovery_surface\s*=\s*ap_active\b/.test(ota) &&
+          /\.http_ready\s*=\s*http_recovery_ready\(http_surface_for\(ap_active\)\)/.test(ota) &&
           /health_gate_decide\([\s\S]*?service\s*\)/.test(ota),
-  "OTA health must sample an active transport and an actually running recovery portal");
+  "OTA health must sample an active transport, an actually running recovery portal, and matching HTTP recovery routes");
 assert.ok(/\.x10a_required\s*=\s*hp_link_connected\(\)/.test(ota) &&
           !/const\s+HpStats\s+hp\s*=\s*hp_stats\(\)/.test(ota),
   "rollback proof must sample the X10A link without allocating a copied HpStats string");

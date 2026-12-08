@@ -35,6 +35,7 @@
 #include "hp_modbus.hpp"
 #include "http_client_diag.hpp"
 #include "http_deadline.hpp"
+#include "http_server.hpp"
 #include "mqtt_ha.hpp"
 #include "net.hpp"
 #include "nvs_storage.hpp" // nvs_restart_held_by_factory_reset — both restarts defer to a reset
@@ -2103,9 +2104,11 @@ static OtaServiceHealth ota_service_health() {
     const MqttSkipStats mqtt_skips = mqtt_skip_stats();
     const size_t        free_bytes = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     const size_t        largest    = heap_largest_internal_block();
+    const bool          ap_active  = provisioning_ap_active();
     return {
         .link             = net_kind(),
-        .recovery_surface = provisioning_ap_active(),
+        .recovery_surface = ap_active,
+        .http_ready       = http_recovery_ready(http_surface_for(ap_active)),
         .heap_ready       = ota_health_heap_ready(free_bytes, largest),
         .allocation_failures =
             heap_guard_restarts() != 0 || mqtt_skips.skipped != 0 || hp_skipped_cycles() != 0,

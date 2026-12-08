@@ -614,6 +614,7 @@ const PARTITION_MD5_MAGIC = 0xebeb;
 // its middle when a pause outlasted the stub's send timeout. The first few hundred bytes always arrived.
 const FLASH_READ_CHUNK_BYTES = 0x100;
 const OTA_SELECT_SECTOR_BYTES = 0x1000;
+const OTA_IMG_PENDING_VERIFY = 1;
 const OTA_IMG_INVALID = 3;
 const OTA_IMG_ABORTED = 4;
 const APP_HEAD_BYTES = 0x70; // image and first segment headers (0x20), esp_app_desc_t through project_name
@@ -651,8 +652,10 @@ export function otaSequenceCrc(sequence) {
   return ~crc >>> 0;
 }
 
-// Mirrors the bootloader: the valid otadata entry with the highest sequence selects
-// ota[(seq - 1) % count]; without one it boots factory, else ota_0.
+// Mirrors the bootloader with CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y (bootloader_utility.c):
+// the bootable otadata entry with the highest sequence selects ota[(seq - 1) % count]; without one
+// it boots factory, else ota_0. A PENDING_VERIFY entry has already booted once without confirming
+// itself valid, so the next reset aborts it and reverts to the previous valid slot.
 export function selectBootPartition(partitions, otadataEntries = []) {
   const apps = partitions.filter((partition) => partition.type === 0);
   const ota = apps.filter((partition) => partition.subtype >= 0x10 && partition.subtype < 0x20)
@@ -663,7 +666,8 @@ export function selectBootPartition(partitions, otadataEntries = []) {
     const view = littleEndian(entry);
     const candidate = view.getUint32(0, true);
     const state = view.getUint32(24, true);
-    if (candidate === 0xffffffff || state === OTA_IMG_INVALID || state === OTA_IMG_ABORTED ||
+    if (candidate === 0xffffffff || state === OTA_IMG_PENDING_VERIFY ||
+        state === OTA_IMG_INVALID || state === OTA_IMG_ABORTED ||
         view.getUint32(28, true) !== otaSequenceCrc(candidate)) continue;
     if (sequence === undefined || candidate > sequence) sequence = candidate;
   }
@@ -886,6 +890,7 @@ export function attachWebInstaller({
   const connectButton = element("connect-button");
   const disconnectButton = element("disconnect-button");
   const resetButton = element("reset-button");
+  const retryReadButton = element("retry-read-button");
   const flashButton = element("flash-button");
   const cleanFlashButton = element("clean-flash-button");
   const monitorOutput = element("serial-monitor-output");
@@ -1009,8 +1014,14 @@ export function attachWebInstaller({
     disconnectButton.disabled = foreground?.kind === "flash";
     resetButton.hidden = false;
     resetButton.disabled = !portReady;
-    // Other firmware or another partition layout leaves no data worth keeping: only Clean flash remains.
+    // Keep-data Flash requires confirmed NVS offset and size match. When the partition table could
+    // not be read, offer Retry read beside Clean flash instead of risking an NVS-layout mismatch.
+    const retryReadNeeded = Boolean(connected && current.device?.nvsReadFailed);
     const eraseRequired = Boolean(connected && !current.device?.updatable);
+    if (retryReadButton) {
+      retryReadButton.hidden = !retryReadNeeded;
+      retryReadButton.disabled = !portReady || !retryReadNeeded;
+    }
     flashButton.hidden = eraseRequired;
     flashButton.disabled = !portReady || eraseRequired;
     cleanFlashButton.hidden = false;
@@ -1018,7 +1029,8 @@ export function attachWebInstaller({
     root.dataset.busy = busy ? "true" : "false";
     root.dataset.ownership = lease?.phase || "idle";
     root.setAttribute?.("aria-busy", busy ? "true" : "false");
-    for (const [button, kind] of [[connectButton, "probe"], [flashButton, "flash"], [cleanFlashButton, "flash"], [resetButton, "monitor"]]) {
+    for (const [button, kind] of [[connectButton, "probe"], [retryReadButton, "probe"], [flashButton, "flash"], [cleanFlashButton, "flash"], [resetButton, "monitor"]]) {
+      if (!button) continue;
       button.setAttribute("aria-busy", foreground?.kind === kind || (nativePending && lease.kind === kind) ? "true" : "false");
     }
   };
@@ -1210,6 +1222,35 @@ export function attachWebInstaller({
       syncControls();
     }
   };
+  const applyProbeResult = (session, result) => {
+    const { installed } = result;
+    // Keep-data Flash requires a confirmed match on NVS offset and size. An unreadable partition
+    // table leaves NVS unknown (neither true nor false), so Flash stays disabled and Retry read
+    // is offered instead of risking overwriting settings stored at another offset.
+    const nvsConfirmed = installed?.nvsMatches === true;
+    const nvsReadFailed = Boolean(installed?.error) && installed?.nvsMatches !== true &&
+      installed?.nvsMatches !== false;
+    const unknown = Boolean(installed?.error) && nvsConfirmed;
+    session.compatible = true;
+    session.device = {
+      chipFamily: result.chipFamily, flashSize: result.flashSize, mac: result.mac,
+      firmware: installed?.firmware || null, unknown, nvsReadFailed,
+      updatable: Boolean(nvsConfirmed && (installed.error || installed.firmware?.project === manifest.name))
+    };
+    root.dataset.connected = "true";
+    if (installed?.error) {
+      const nvs = installed.nvsMatches === false ? "; NVS elsewhere"
+        : nvsConfirmed ? "; NVS layout matches" : "; NVS layout unknown";
+      appendStatusLine(`Installed firmware unknown: ${installed.error}${nvs}`, "warning");
+    } else {
+      const firmware = installed?.firmware?.project
+        ? `${installed.firmware.project} ${installed.firmware.version} (${installed.slot})` : "none";
+      const table = installed?.layoutMatches ? "matches" : nvsConfirmed ? "differs; NVS layout matches" : "differs";
+      appendStatusLine(`Installed: ${firmware}; partition table ${table}`);
+    }
+    if (nvsReadFailed) appendStatusLine("Retry read to verify NVS layout, or use Clean flash", "warning");
+    else if (!session.device.updatable) appendStatusLine("Clean flash required", "warning");
+  };
   // Connect always asks with the browser's chooser; `paired` is a port the browser already lists as
   // paired, reconnected without asking (see reconnectPaired), which may leave a busy port unlogged.
   const connect = async ({ paired = null, quietBusy = false } = {}) => {
@@ -1238,27 +1279,7 @@ export function attachWebInstaller({
         onStep: (message) => { if (isCurrent(session)) appendStatusLine(message); }
       });
       if (!isCurrent(session) || foreground !== token) return;
-      const { installed } = result;
-      // Only a device known to hold other firmware or NVS elsewhere forces Clean flash; an unread
-      // device keeps both choices. A table read before a failed app read still decides on NVS.
-      const unknown = Boolean(installed?.error) && installed?.nvsMatches !== false;
-      session.compatible = true;
-      session.device = {
-        chipFamily: result.chipFamily, flashSize: result.flashSize, mac: result.mac,
-        firmware: installed?.firmware || null, unknown,
-        updatable: unknown || Boolean(installed?.nvsMatches && installed.firmware?.project === manifest.name)
-      };
-      root.dataset.connected = "true";
-      if (installed?.error) {
-        const nvs = installed.nvsMatches === false ? "; NVS elsewhere" : installed.nvsMatches ? "; NVS layout matches" : "";
-        appendStatusLine(`Installed firmware unknown: ${installed.error}${nvs}`, "warning");
-      } else {
-        const firmware = installed?.firmware?.project
-          ? `${installed.firmware.project} ${installed.firmware.version} (${installed.slot})` : "none";
-        const table = installed?.layoutMatches ? "matches" : installed?.nvsMatches ? "differs; NVS layout matches" : "differs";
-        appendStatusLine(`Installed: ${firmware}; partition table ${table}`);
-      }
-      if (!session.device.updatable) appendStatusLine("Clean flash required", "warning");
+      applyProbeResult(session, result);
     } catch (error) {
       if (foreground !== token || generation !== token.id) return;
       setDisconnected();
@@ -1270,6 +1291,38 @@ export function attachWebInstaller({
         }
         return PORT_BUSY;
       } else appendStatusLine(`Probe failed: ${errorMessage(error)}`, "error");
+      return;
+    } finally {
+      if (foreground === token) foreground = null;
+      syncControls();
+    }
+    if (followLog && isCurrent(session)) await startMonitor();
+    return result;
+  };
+  const retryRead = async () => {
+    const session = current;
+    if (!session?.compatible || !offer || !expectedTable || foreground) return;
+    const token = { kind: "probe", session };
+    foreground = token;
+    syncControls();
+    let result;
+    try {
+      await stopMonitor({ session, keepOpen: true });
+      if (!isCurrent(session) || foreground !== token) return;
+      result = await probeDevice({
+        port: session.port, manifest, expectedPartitionTable: expectedTable,
+        TransportCtor: LoggedTransport, ESPLoaderCtor, trace,
+        keepOpen: followLog,
+        onOpened: () => { if (isCurrent(session)) appendStatusLine("Retry read"); },
+        onOwnership: (operation) => { token.operation = operation; captureOwnership(session)(operation); },
+        onLog: (text) => { if (isCurrent(session)) appendMonitor(text); },
+        onStep: (message) => { if (isCurrent(session)) appendStatusLine(message); }
+      });
+      if (!isCurrent(session) || foreground !== token) return;
+      applyProbeResult(session, result);
+    } catch (error) {
+      if (!isCurrent(session) || foreground !== token) return;
+      appendStatusLine(`Retry read failed: ${errorMessage(error)}`, "error");
       return;
     } finally {
       if (foreground === token) foreground = null;
@@ -1306,7 +1359,9 @@ export function attachWebInstaller({
     const session = current;
     if (!session?.compatible || !offer || foreground) return;
     if (!eraseFirst && !session.device?.updatable) {
-      appendStatusLine("Flash refused: Clean flash required", "error");
+      appendStatusLine(session.device?.nvsReadFailed
+        ? "Flash refused: NVS layout unverified; retry read or Clean flash"
+        : "Flash refused: Clean flash required", "error");
       syncControls();
       return;
     }
@@ -1337,7 +1392,7 @@ export function attachWebInstaller({
       if (!isCurrent(session) || foreground !== token) return;
       root.dataset.flashing = "false";
       root.dataset.finished = "true";
-      Object.assign(session.device, { firmware: { project: name, version }, unknown: false, updatable: true });
+      Object.assign(session.device, { firmware: { project: name, version }, unknown: false, nvsReadFailed: false, updatable: true });
       setProgress(null);
       appendStatusLine(`Installed ${version}`);
       installed = true;
@@ -1408,6 +1463,7 @@ export function attachWebInstaller({
   connectButton.addEventListener("click", () => connect());
   disconnectButton.addEventListener("click", disconnectAndUnpair);
   resetButton.addEventListener("click", reset);
+  retryReadButton?.addEventListener("click", () => retryRead());
   flashButton.addEventListener("click", () => install());
   cleanFlashButton.addEventListener("click", () => install({ eraseFirst: true }));
   if (typeof serial?.addEventListener === "function") {
@@ -1445,7 +1501,7 @@ export function attachWebInstaller({
     });
 
   return {
-    connect, reconnectPaired, disconnect, disconnectAndUnpair, reset, install, startMonitor, stopMonitor, ready,
+    connect, retryRead, reconnectPaired, disconnect, disconnectAndUnpair, reset, install, startMonitor, stopMonitor, ready,
     getSelectedPort: () => current?.port || null,
     isConnected: () => Boolean(current?.compatible)
   };

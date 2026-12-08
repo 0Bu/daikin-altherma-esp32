@@ -13,6 +13,9 @@ namespace daik {
 struct Config;
 
 void mqtt_ha_start();
+// Board-specific MQTT client identity derived from the STA eFuse MAC (empty on read failure).
+// Shared by the live publisher and /set_mqtt preflight so broker client-ID ACLs see one identity.
+std::string mqtt_board_client_id();
 
 // For /status.mqtt
 struct MqttStatus { bool configured=false, connected=false, tls=false; std::string broker, error; };

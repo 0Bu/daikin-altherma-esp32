@@ -176,7 +176,14 @@ void reset() {
     sdk::wait_budgets.clear();
     sdk::ticks                   = 0;
     sdk::connects                = 0;
+    sdk::disconnects             = 0;
     sdk::restarts                = 0;
+    sdk::ping_new_result         = ESP_FAIL;
+    sdk::ping_start_result       = ESP_OK;
+    sdk::ping_cb_on_start        = true;
+    sdk::ping_take_timeout       = false;
+    sdk::ping_replies            = 0;
+    sdk::ping_cbs                = {};
     sdk::mdns_starts             = 0;
     sdk::netif_reads             = 0;
     sdk::ap_reads                = 0;
@@ -201,8 +208,8 @@ void reset() {
     s_last_disco_reason   = 0;
     s_rollback_pending    = false;
     s_sta_running         = false;
-    s_wd                  = {nullptr, 0};
-    s_gw_ever_reachable   = false;
+    s_wd.done             = nullptr;
+    s_wd.received.store(0, std::memory_order_relaxed);
     s_queue               = nullptr;
     s_status_mtx          = xSemaphoreCreateMutexStatic(&s_status_mtx_storage);
     s_queue_dropped       = 0;
@@ -585,6 +592,232 @@ void syslog_complete_cycle_episode() {
     syslog_episode_recovery(syslog_episode::Recovery::CompleteCycle);
 }
 
+struct StopWatchdog : std::exception {};
+
+void watchdog_gateway_change() {
+    reset();
+    start_connected(); // gw = 192.0.2.1
+    sdk::ping_new_result = ESP_OK;
+    sdk::ping_replies    = 1;
+
+    int step      = 0;
+    sdk::on_delay = [&](TickType_t ticks) {
+        if (ticks < 1000) return; // skip gateway_probe's 100 ms cleanup delay
+        ++step;
+        if (step == 1) {
+            // Tick 1 probes 192.0.2.1 -> reachable (establishes baseline_gw = 192.0.2.1).
+        } else if (step == 2) {
+            // Switch to an ICMP-dropping gateway 192.0.2.254: baseline from 192.0.2.1 must NOT
+            // trigger reconnect loops on the new gateway.
+            s_sta_netif->ip.gw.addr = inet_addr("192.0.2.254");
+            sdk::ping_replies       = 0;
+        } else if (step == 8) {
+            REQUIRE(sdk::disconnects == 0);
+            // Switch back to 192.0.2.1 and re-establish baseline, then simulate ghost-link loss.
+            s_sta_netif->ip.gw.addr = inet_addr("192.0.2.1");
+            sdk::ping_replies       = 1;
+        } else if (step == 9) {
+            sdk::ping_replies = 0;
+        } else if (step == 12) {
+            throw StopWatchdog{};
+        }
+    };
+    bool stopped = false;
+    try {
+        adapter::stack_owner = StackWatch::WifiWatchdog;
+        wifi_watchdog_task(nullptr);
+    } catch (const StopWatchdog&) {
+        stopped = true;
+    }
+    adapter::stack_owner = StackWatch::COUNT;
+    sdk::on_delay        = {};
+    REQUIRE(stopped);
+    REQUIRE(sdk::disconnects == 1);
+    std::vector<std::string> no_lan_logs;
+    unsigned                 passive_logs = 0;
+    unsigned                 ghost_logs   = 0;
+    for (const auto& log : adapter::logs) {
+        if (log.find("wifi: watchdog — no LAN connectivity") != std::string::npos)
+            no_lan_logs.push_back(log);
+        if (log.find("no baseline yet; ghost recovery passive") != std::string::npos)
+            ++passive_logs;
+        if (log.find("ghost association; forcing re-association") != std::string::npos)
+            ++ghost_logs;
+    }
+    // Switching to an unbaselined ICMP-dropping gateway logs once (not every 30 s) and never emits
+    // misleading "no LAN connectivity (3/2, ...)" lines. Re-association reports (2/2), never (0/2).
+    REQUIRE(passive_logs == 1);
+    REQUIRE(no_lan_logs.size() == 2);
+    REQUIRE(no_lan_logs[0].find("(1/2, link=up)") != std::string::npos);
+    REQUIRE(no_lan_logs[1].find("(2/2, link=up)") != std::string::npos);
+    REQUIRE(ghost_logs == 1);
+}
+
+void watchdog_unbaselined_from_boot() {
+    reset();
+    start_connected();
+    // Start with no default gateway (isolated LAN from boot), then switch across two
+    // ICMP-dropping gateways and finally enter an unbaselined blind spell.
+    s_sta_netif->ip.gw.addr = 0;
+    sdk::ping_new_result    = ESP_OK;
+    sdk::ping_replies       = 0;
+
+    int step      = 0;
+    sdk::on_delay = [&](TickType_t ticks) {
+        if (ticks < 1000) return; // skip gateway_probe's 100 ms cleanup delay
+        ++step;
+        if (step == 4) {
+            s_sta_netif->ip.gw.addr = inet_addr("192.0.2.254");
+        } else if (step == 9) {
+            // Switch to a second ICMP-dropping gateway; should latch one passive line per gateway.
+            s_sta_netif->ip.gw.addr = inet_addr("192.0.2.253");
+        } else if (step == 13) {
+            // Unmeasurable probes without a baseline must not falsely promise action after N
+            // periods and must latch to a single diagnostic line.
+            sdk::ping_start_result = ESP_FAIL;
+        } else if (step == 17) {
+            throw StopWatchdog{};
+        }
+    };
+    bool stopped = false;
+    try {
+        adapter::stack_owner = StackWatch::WifiWatchdog;
+        wifi_watchdog_task(nullptr);
+    } catch (const StopWatchdog&) {
+        stopped = true;
+    }
+    adapter::stack_owner = StackWatch::COUNT;
+    sdk::on_delay        = {};
+    REQUIRE(stopped);
+    REQUIRE(sdk::disconnects == 0);
+    unsigned no_lan_logs = 0, no_gw_passive_logs = 0, icmp_passive_logs = 0;
+    unsigned blind_passive_logs = 0, blind_acting_logs = 0;
+    for (const auto& log : adapter::logs) {
+        if (log.find("no LAN connectivity") != std::string::npos) ++no_lan_logs;
+        if (log.find("no default gateway (no baseline yet; ghost recovery passive)") !=
+            std::string::npos)
+            ++no_gw_passive_logs;
+        if (log.find("gateway not answering ICMP (no baseline yet; ghost recovery passive)") !=
+            std::string::npos)
+            ++icmp_passive_logs;
+        if (log.find("cannot probe the gateway (link=up; no ICMP baseline yet)") !=
+            std::string::npos)
+            ++blind_passive_logs;
+        if (log.find("acting after") != std::string::npos) ++blind_acting_logs;
+    }
+    REQUIRE(no_lan_logs == 0);
+    REQUIRE(no_gw_passive_logs == 1); // once for gw=0 across 3 ticks
+    REQUIRE(icmp_passive_logs == 2);  // once for 192.0.2.254, once for 192.0.2.253
+    REQUIRE(blind_passive_logs == 1);
+    REQUIRE(blind_acting_logs == 0);
+}
+
+void watchdog_blind_baseline_loss_and_zero_gw() {
+    reset();
+    start_connected(); // gw = 192.0.2.1
+    sdk::ping_new_result = ESP_OK;
+    sdk::ping_replies    = 1;
+
+    int step      = 0;
+    sdk::on_delay = [&](TickType_t ticks) {
+        if (ticks < 1000) return; // skip gateway_probe's 100 ms cleanup delay
+        ++step;
+        if (step == 2) {
+            // Baselined 192.0.2.1 enters a blind spell -> logs "acting after 10 blind periods".
+            sdk::ping_start_result = ESP_FAIL;
+            sdk::ping_replies      = 0;
+        } else if (step == 5) {
+            // While still blind, DHCP switches to unbaselined 192.0.2.254 -> must log once that
+            // baseline is absent instead of leaving "acting after 10 blind periods" standing.
+            s_sta_netif->ip.gw.addr = inet_addr("192.0.2.254");
+        } else if (step == 10) {
+            // Re-establish baseline on 192.0.2.1, then lose the default gateway (gw=0) while link
+            // stays up -> must recover via (1/2), (2/2), and one disconnect.
+            sdk::ping_start_result  = ESP_OK;
+            s_sta_netif->ip.gw.addr = inet_addr("192.0.2.1");
+            sdk::ping_replies       = 1;
+        } else if (step == 11) {
+            s_sta_netif->ip.gw.addr = 0;
+            sdk::ping_replies       = 0;
+        } else if (step == 14) {
+            throw StopWatchdog{};
+        }
+    };
+    bool stopped = false;
+    try {
+        adapter::stack_owner = StackWatch::WifiWatchdog;
+        wifi_watchdog_task(nullptr);
+    } catch (const StopWatchdog&) {
+        stopped = true;
+    }
+    adapter::stack_owner = StackWatch::COUNT;
+    sdk::on_delay        = {};
+    REQUIRE(stopped);
+    REQUIRE(sdk::disconnects == 1);
+    unsigned                 blind_acting_logs = 0, blind_passive_logs = 0, ghost_logs = 0;
+    std::vector<std::string> no_lan_logs;
+    for (const auto& log : adapter::logs) {
+        if (log.find("acting after 10 blind periods") != std::string::npos) ++blind_acting_logs;
+        if (log.find("cannot probe the gateway (link=up; no ICMP baseline yet)") !=
+            std::string::npos)
+            ++blind_passive_logs;
+        if (log.find("wifi: watchdog — no LAN connectivity") != std::string::npos)
+            no_lan_logs.push_back(log);
+        if (log.find("ghost association; forcing re-association") != std::string::npos)
+            ++ghost_logs;
+    }
+    REQUIRE(blind_acting_logs == 1);
+    REQUIRE(blind_passive_logs == 1);
+    REQUIRE(no_lan_logs.size() == 2);
+    REQUIRE(no_lan_logs[0].find("(1/2, link=up)") != std::string::npos);
+    REQUIRE(no_lan_logs[1].find("(2/2, link=up)") != std::string::npos);
+    REQUIRE(ghost_logs == 1);
+}
+
+void watchdog_ping_errors_unmeasurable() {
+    reset();
+    start_connected(); // gw = 192.0.2.1
+    sdk::ping_new_result = ESP_OK;
+    sdk::ping_replies    = 1;
+
+    int step      = 0;
+    sdk::on_delay = [&](TickType_t ticks) {
+        if (ticks < 1000) return; // skip gateway_probe's 100 ms cleanup delay
+        ++step;
+        if (step == 2) {
+            // esp_ping_start fails -> Unmeasurable, must not count toward unreachable threshold.
+            sdk::ping_start_result = ESP_FAIL;
+            sdk::ping_replies      = 0;
+        } else if (step == 6) {
+            // Semaphore wait times out -> Unmeasurable, must not count toward unreachable
+            // threshold.
+            sdk::ping_start_result = ESP_OK;
+            sdk::ping_cb_on_start  = false;
+            sdk::ping_take_timeout = true;
+        } else if (step == 10) {
+            throw StopWatchdog{};
+        }
+    };
+    bool stopped = false;
+    try {
+        adapter::stack_owner = StackWatch::WifiWatchdog;
+        wifi_watchdog_task(nullptr);
+    } catch (const StopWatchdog&) {
+        stopped = true;
+    }
+    adapter::stack_owner = StackWatch::COUNT;
+    sdk::on_delay        = {};
+    REQUIRE(stopped);
+    REQUIRE(sdk::disconnects == 0);
+    unsigned blind_acting_logs = 0, no_lan_logs = 0;
+    for (const auto& log : adapter::logs) {
+        if (log.find("acting after 10 blind periods") != std::string::npos) ++blind_acting_logs;
+        if (log.find("no LAN connectivity") != std::string::npos) ++no_lan_logs;
+    }
+    REQUIRE(blind_acting_logs == 1);
+    REQUIRE(no_lan_logs == 0);
+}
+
 } // namespace test
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> cases[] = {
@@ -607,6 +840,11 @@ int main(int argc, char** argv) {
         {"syslog_unconfigured_episode", test::syslog_unconfigured_episode},
         {"syslog_network_down_episode", test::syslog_network_down_episode},
         {"syslog_complete_cycle_episode", test::syslog_complete_cycle_episode},
+        {"watchdog_gateway_change", test::watchdog_gateway_change},
+        {"watchdog_unbaselined_from_boot", test::watchdog_unbaselined_from_boot},
+        {"watchdog_blind_baseline_loss_and_zero_gw",
+         test::watchdog_blind_baseline_loss_and_zero_gw},
+        {"watchdog_ping_errors_unmeasurable", test::watchdog_ping_errors_unmeasurable},
     };
     unsigned count = 0;
     for (const auto& item : cases) {

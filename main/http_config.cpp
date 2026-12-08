@@ -281,21 +281,7 @@ static esp_err_t set_wifi(httpd_req_t* req) {
         return send_bad_req(req, reason.c_str());
     }
     Config c = config();
-    if (!c.wifi_ssid.empty()) {
-        c.wifi_ssid_backup = c.wifi_ssid;
-        c.wifi_pass_backup = c.wifi_pass;
-        c.wifi_rollback_active = true;
-    } else {
-        c.wifi_ssid_backup = "";
-        c.wifi_pass_backup = "";
-        c.wifi_rollback_active = false;
-    }
-    // A fresh attempt retires the previous one's verdict: /status.wifi.rolled_back describes the
-    // change being replaced here, so leaving it set would keep reporting a rollback the user has
-    // already seen and acted on.
-    c.wifi_rolled_back = false;
-    c.wifi_ssid = ssid;
-    c.wifi_pass = pass;
+    apply_wifi_credentials_update(c, ssid, pass);
     j.reset();
     // A failed save leaves NVS *and* RAM on the old credentials, so rebooting would silently drop
     // the user back onto the old network behind an {"ok":true} — say so and stay up instead.
@@ -316,12 +302,14 @@ static esp_err_t set_wifi(httpd_req_t* req) {
 // scheme/credential policy (creds require mqtts:// or wss://) so the pre-flight and the real bridge
 // agree.
 //
-// Cost & safety: the handler blocks up to ~3 s (TCP probe) + ~5 s (MQTT connect) — acceptable for a
-// user-initiated Save, and it runs under http_common.cpp's handle_all try/catch (an OOM throw
-// becomes a 503, not a crash). The temp client uses a distinct client_id ("daikin_val") so it never
-// collides with the live bridge. A TLS broker spins up a transient mbedTLS session; on this
-// heap-tight target that is the main memory cost of the probe, released as soon as the client is
-// destroyed.
+// Cost & safety: the handler blocks up to ~3 s (TCP probe) + ~3 s (live MQTT quiesce if active) +
+// ~5 s (MQTT connect) — acceptable for a user-initiated Save, and it runs under http_common.cpp's
+// handle_all try/catch (an OOM throw becomes a 503, not a crash). The temp client uses the same
+// board-specific client_id as the live bridge (mqtt_board_client_id) so broker client-ID ACLs
+// evaluate the real production identity; the live MQTT transport is paused before probing so the
+// shared client_id cannot collide on the broker (MQTT §3.1.4-2) or compete for TLS heap. A TLS
+// broker spins up a transient mbedTLS session; on this heap-tight target that is the main memory
+// cost of the probe, released as soon as the client is destroyed.
 struct MqttValidateCtx {
     SemaphoreHandle_t sem;
     bool connected;
@@ -498,8 +486,38 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
         if (!tcp_port_probe(target_addr.sin_addr, port, 3000))
             return send_bad_req(req, "Broker port unreachable");
 
+        // Pause any running live MQTT client before probing with the shared board client_id so
+        // the broker cannot kick off / fight with the live session (MQTT §3.1.4-2) and any active
+        // live TLS session releases contiguous internal heap first. Returns immediately when no
+        // live MQTT client is running; resumes automatically on every return or exception path.
+        struct MqttPreflightPauseGuard {
+            bool        active = false;
+            static bool quiesced() {
+                return mqtt_publish_network_quiesced() && mqtt_transport_network_quiesced();
+            }
+            bool pause_and_wait() {
+                mqtt_transport_pause_for_network_heap();
+                active = true;
+                for (int waited = 0; waited < 60 && !quiesced(); ++waited) {
+                    vTaskDelay(pdMS_TO_TICKS(50));
+                }
+                return quiesced();
+            }
+            ~MqttPreflightPauseGuard() {
+                if (active) mqtt_transport_resume_after_network_heap();
+            }
+        } mqtt_pause;
+        if (!mqtt_pause.pause_and_wait()) {
+            diag_printf("mqtt: broker connect probe deferred: live MQTT transport still active\n");
+            return send_err(req, "503 Service Unavailable", "Device busy; retry MQTT verification");
+        }
+
         // 6. Connect and authenticate with credentials — but only if the heap can afford it.
         const size_t need = is_tls ? 48u * 1024u : 12u * 1024u;
+        const std::string probe_client_id = mqtt_board_client_id();
+        if (probe_client_id.empty()) {
+            return send_err(req, "500 Internal Server Error", "Board MAC read failed");
+        }
         MqttValidateCtx ctx{};                       // error_msg zero-inits to nullptr
         ctx.sem = xSemaphoreCreateBinary();
         if (!ctx.sem || heap_largest_internal_block() < need) {
@@ -511,7 +529,7 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
         esp_mqtt_client_config_t cfg = {};
         cfg.broker.address.uri = test_uri.c_str();
         if (is_tls) cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
-        cfg.credentials.client_id = "daikin_val";
+        cfg.credentials.client_id = probe_client_id.c_str();
         if (!user.empty()) cfg.credentials.username = user.c_str();
         if (!pass.empty()) cfg.credentials.authentication.password = pass.c_str();
         cfg.session.keepalive = 15;
@@ -711,11 +729,11 @@ static esp_err_t set_hp(httpd_req_t* req) {
                                                        {"rx", "tx", "mb_port", "mb_unit_id"}))
         return send_err(req, "400 Bad Request", error);
     // The RX/TX pins are the physical X10A wiring: PERSISTED so a manual override survives a reboot
-    // (config_save_link below). The model "profile" is session-only — only touched when the request
-    // explicitly sends "profile"; a wiring-only patch omits it so it does not re-select the model
-    // or invalidate a settled fingerprint (which would force a spurious re-detect next poll). The
-    // request is parsed once into a patch; logic/config_model.hpp's set_hp_apply_x10a applies it to
-    // each snapshot this handler reads.
+    // (config_save_link below). The model "profile" is session-only — keeping the same pins without
+    // "profile" preserves a settled detection, whereas moving either pin clears the cached
+    // fingerprint and reverts a detected profile to "auto" so /status never pairs new wires with an
+    // old unit's identity. The request is parsed once into a patch; logic/config_model.hpp's
+    // set_hp_apply_x10a applies it to each snapshot this handler reads.
     cJSON*         profItem = cJSON_GetObjectItem(j, "profile");
     cJSON*         rxItem   = cJSON_GetObjectItem(j, "rx");
     cJSON*         txItem   = cJSON_GetObjectItem(j, "tx");
@@ -754,6 +772,10 @@ static esp_err_t set_hp(httpd_req_t* req) {
         j.reset();
         return send_err(req, "400 Bad Request",
                         "update X10A and HomeHub in separate requests");
+    }
+    if (!set_hp_has_update(x10a_sent, homehub_sent)) {
+        j.reset();
+        return http_send_json(req, "{\"ok\":true}");
     }
     const bool        port_sent = cJSON_IsNumber(portItem);
     const bool        unit_sent = cJSON_IsNumber(unitItem);

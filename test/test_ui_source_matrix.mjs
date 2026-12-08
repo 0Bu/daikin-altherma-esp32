@@ -1989,6 +1989,49 @@ assert.doesNotMatch(SOURCE, /chip\.demand_(?:on|off)|schem\.to_heat/);
   }
 }
 
+// Native Altherma 4 FC02 discrete inputs 12 ("Quiet mode active") and 17 ("Defrost") drive live
+// quiet/defrost states and inspectors in Modbus-only mode, while EKRHH holding 12 and input 35
+// must never substitute for them.
+{
+  const a4QuietOn = { off: 12, space: "discrete", label: "Quiet mode active", value: "1",
+    unit: "", binary: true, profile: "altherma4" };
+  const a4DefrostOn = { off: 17, space: "discrete", label: "Defrost", value: "1",
+    unit: "", binary: true, profile: "altherma4" };
+  const a4CompOn = M(31, "Compressor running", "1", null, { space: "input", unit: "", binary: true, profile: "altherma4" });
+  const a4ModeHeat = M(38, "Current operation mode", "1", null, { space: "input", unit: "", enum: "altherma4_current_operation_mode", profile: "altherma4" });
+  const a4 = ctx({ x10a: false, mbEnabled: true, mbConnected: true, values: [],
+    modbus: [a4QuietOn, a4DefrostOn, a4CompOn, a4ModeHeat] });
+  const d = a4.liveData();
+  assert.equal(d.quiet, true, "Altherma 4 DI 12 sets live quiet state");
+  assert.equal(d.defrost, true, "Altherma 4 DI 17 sets live defrost state");
+  assert.equal(d.thermalMode, "defrost", "Altherma 4 DI 17 switches Modbus-only thermalMode to defrost");
+  assert.equal(a4.mbForInspect("quiet"), a4QuietOn, "Quiet inspector binds to Altherma 4 DI 12");
+  assert.equal(a4.mbForInspect("defrost"), a4DefrostOn, "Defrost inspector binds to Altherma 4 DI 17");
+  assert.equal(a4.compressorRunning(d) && d.defrost !== true, false,
+    "fan animation must stop during active Altherma 4 DI 17 defrost even with compressor running");
+
+  const a4Off = ctx({ x10a: false, mbEnabled: true, mbConnected: true, values: [],
+    modbus: [{ ...a4QuietOn, value: "0" }, { ...a4DefrostOn, value: "0" }, a4CompOn, a4ModeHeat] });
+  const dOff = a4Off.liveData();
+  assert.equal(dOff.quiet, false, "Altherma 4 DI 12 = 0 sets quiet false");
+  assert.equal(dOff.defrost, false, "Altherma 4 DI 17 = 0 sets defrost false");
+  assert.equal(dOff.thermalMode, "heat", "Altherma 4 DI 17 = 0 keeps space mode heat");
+
+  // Negative controls: EKRHH holding 12 ("DHW reheat on/off") and input 35 ("Defrost / Restart")
+  // must NEVER substitute for Altherma 4 discrete inputs 12 and 17.
+  const ekrhh = ctx({ x10a: false, mbEnabled: true, mbConnected: true, values: [],
+    modbus: [
+      { off: 12, space: "holding", label: "DHW reheat on/off", value: "1", unit: "", binary: true },
+      { off: 35, space: "input", label: "Defrost / Restart", value: "1", unit: "", binary: true },
+      M(31, "Compressor running", "1", null, { space: "input", unit: "", binary: true }),
+    ] });
+  const dEk = ekrhh.liveData();
+  assert.equal(dEk.quiet, null, "EKRHH holding 12 must never masquerade as Altherma 4 DI 12 quiet");
+  assert.equal(dEk.defrost, null, "EKRHH input 35 Defrost/Restart must never set live defrost");
+  assert.equal(ekrhh.mbForInspect("quiet"), null);
+  assert.equal(ekrhh.mbForInspect("defrost"), null);
+}
+
 console.log("UI source matrix: arbitration, Smart-Grid and mode-aware cooling semantics correct");
 console.log("value-table grouping: §6 groups resolved over the real catalog, Protection intact");
 console.log("cop block reasons: every code liveData sets reaches its own bilingual sentence");
