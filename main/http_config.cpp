@@ -448,6 +448,33 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
     if (broker.empty() && creds_supplied)
         return send_bad_req(req, "Credentials require mqtts:// or wss://");
 
+    // Pause any running live MQTT client before probing with the shared board client_id so
+    // the broker cannot kick off / fight with the live session (MQTT §3.1.4-2) and any active
+    // live TLS session releases contiguous internal heap first. Withdraw retained `online`
+    // before the clean DISCONNECT so switching brokers cannot leave the old broker stuck online,
+    // and hold the pause across the 400 ms reboot delay on success so the old client cannot
+    // reconnect and republish `online` before esp_restart(). Returns immediately when no live
+    // MQTT client is running; resumes automatically on every error, save-failure or held-restart
+    // return/exception path.
+    struct MqttPreflightPauseGuard {
+        bool        active = false;
+        static bool quiesced() {
+            return mqtt_publish_network_quiesced() && mqtt_transport_network_quiesced();
+        }
+        bool pause_and_wait() {
+            mqtt_transport_withdraw_online_on_pause();
+            mqtt_transport_pause_for_network_heap();
+            active = true;
+            for (int waited = 0; waited < 60 && !quiesced(); ++waited) {
+                vTaskDelay(pdMS_TO_TICKS(50));
+            }
+            return quiesced();
+        }
+        ~MqttPreflightPauseGuard() {
+            if (active) mqtt_transport_resume_after_network_heap();
+        }
+    } mqtt_pause;
+
     if (!broker.empty()) {
         // 1. Transport-neutral connectivity check (the broker is equally reachable over Ethernet)
         if (!net_is_up()) return send_bad_req(req, "Network not connected");
@@ -486,27 +513,6 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
         if (!tcp_port_probe(target_addr.sin_addr, port, 3000))
             return send_bad_req(req, "Broker port unreachable");
 
-        // Pause any running live MQTT client before probing with the shared board client_id so
-        // the broker cannot kick off / fight with the live session (MQTT §3.1.4-2) and any active
-        // live TLS session releases contiguous internal heap first. Returns immediately when no
-        // live MQTT client is running; resumes automatically on every return or exception path.
-        struct MqttPreflightPauseGuard {
-            bool        active = false;
-            static bool quiesced() {
-                return mqtt_publish_network_quiesced() && mqtt_transport_network_quiesced();
-            }
-            bool pause_and_wait() {
-                mqtt_transport_pause_for_network_heap();
-                active = true;
-                for (int waited = 0; waited < 60 && !quiesced(); ++waited) {
-                    vTaskDelay(pdMS_TO_TICKS(50));
-                }
-                return quiesced();
-            }
-            ~MqttPreflightPauseGuard() {
-                if (active) mqtt_transport_resume_after_network_heap();
-            }
-        } mqtt_pause;
         if (!mqtt_pause.pause_and_wait()) {
             diag_printf("mqtt: broker connect probe deferred: live MQTT transport still active\n");
             return send_err(req, "503 Service Unavailable", "Device busy; retry MQTT verification");
@@ -895,9 +901,14 @@ static esp_err_t set_hp(httpd_req_t* req) {
 // Cancel whether it becomes configuration. A bounded miss returns control for manual entry.
 static esp_err_t discover_homehub_now(httpd_req_t* req) {
     if (!net_is_up()) return send_bad_req(req, "Network not connected");
-    std::string found;
-    if (!mb_discover_homehub(found))
+    std::string             found;
+    const MbDiscoveryResult res = mb_discover_homehub(found);
+    if (res == MbDiscoveryResult::NotFound)
         return send_err(req, "404 Not Found", "No HomeHub found");
+    if (res == MbDiscoveryResult::Unresolved)
+        return send_err(req, "503 Service Unavailable", "HomeHub found but IPv4 resolution failed");
+    if (res != MbDiscoveryResult::Found)
+        return send_err(req, "503 Service Unavailable", "mDNS discovery unavailable");
     // mb_discover_homehub returns a numeric IPv4 assembled by firmware, never caller text.
     char body[64];
     std::snprintf(body, sizeof(body), "{\"ok\":true,\"host\":\"%s\"}", found.c_str());

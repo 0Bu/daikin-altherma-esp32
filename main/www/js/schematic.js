@@ -1694,15 +1694,21 @@ function renderInspectHist(e, row, mode = "") {
   const offered = (id) => trendSource === "modbus" ? hasModbusHist(id)
     : trendSource === "x10a" ? hasHist(id) : hasHist(id) || hasModbusHist(id);
   const explicitId = trendId && offered(trendId) ? trendId : "";
-  // Native Altherma 4 DI 17 ("Defrost") has no Modbus history ring; when it backs the headline
-  // (`!row`), attach neither EKRHH input 35 ("Defrost / Restart") nor retained X10A defrost history.
+  // Native Altherma 4 DI 17 ("Defrost") and DI 12 ("Quiet mode active") have no Modbus history
+  // ring; when they back the headline (`!row`), attach neither EKRHH input 35 ("Defrost / Restart")
+  // nor retained X10A history underneath. EKRHH quiet (holding 9, concept "quiet_state") has a
+  // Modbus history ring and keeps rendering it.
   const nativeMbDefrost =
     S.insp === "defrost" && !row && typeof mbForInspect === "function" && !!mbForInspect("defrost");
+  const mbQuietRow =
+    S.insp === "quiet" && !row && typeof mbForInspect === "function" ? mbForInspect("quiet") : null;
+  const nativeMbQuiet =
+    !!mbQuietRow && (mbQuietRow.space === "discrete" || !hasModbusHist("quiet_state"));
   const mbFallbackId = S.insp === "pel" ? (!explicitId && S.live?.pelSrc === "MB" ? "modbus_power" : "")
     : (!explicitId || down ? (nativeMbDefrost ? "" : (MB_INSPECT_TREND[S.insp] || "")) : "");
   const useMbFallback = !!mbFallbackId && hasModbusHist(mbFallbackId);
   if (useMbFallback) trendSource = "modbus";
-  const id = nativeMbDefrost ? ""
+  const id = (nativeMbDefrost || nativeMbQuiet) ? ""
     : (useMbFallback ? mbFallbackId : explicitId)
       || (row ? histIdFor(row.label) : pairedId || (e?.sample ? histIdFor(e.sample) : ""));
   if (id && mayFetch) {

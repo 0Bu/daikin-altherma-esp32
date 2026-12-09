@@ -40,11 +40,15 @@ static int read_page(uint8_t reg, Protocol proto, uint8_t* out, int outmax,
     return paylen;
 }
 
-static bool proto_answers(Protocol p, bool& local_failure) {
-    uint8_t tmp[64];
+static bool proto_answers(Protocol p, bool& local_failure, bool& saw_timeout, bool& saw_crc_err) {
+    uint8_t     tmp[64];
     HpReplyKind kind = HpReplyKind::NoReply;
     const int   n    = read_page(p == Protocol::S ? 0x50 : 0x00, p, tmp, sizeof(tmp), &kind);
     if (kind == HpReplyKind::DriverError) local_failure = true;
+    else if (hp_reply_is_timeout(kind))
+        saw_timeout = true;
+    else if (kind == HpReplyKind::BadCrc)
+        saw_crc_err = true;
     return n >= 0;
 }
 
@@ -155,12 +159,12 @@ DetectResult hp_detect_run() {
             continue;
         }
         esp_task_wdt_reset();
-        if (proto_answers(p0, r.local_failure)) {
+        if (proto_answers(p0, r.local_failure, r.saw_timeout, r.saw_crc_err)) {
             r.proto  = p0;
             r.bus_ok = true;
         } else {
             esp_task_wdt_reset();
-            if (proto_answers(p1, r.local_failure)) {
+            if (proto_answers(p1, r.local_failure, r.saw_timeout, r.saw_crc_err)) {
                 r.proto  = p1;
                 r.bus_ok = true;
             }
@@ -176,6 +180,10 @@ DetectResult hp_detect_run() {
             diag_printf("detect: no permitted rx/tx pin candidates to probe — check config\n");
         } else if (r.local_failure) {
             diag_printf("detect: local UART/probe failure without a usable X10A response\n");
+        } else if (r.saw_crc_err) {
+            diag_printf("detect: X10A replied with bad CRC on identity probes "
+                        "(last tried rx=%d tx=%d)\n",
+                        cand[nc - 1].rx, cand[nc - 1].tx);
         } else {
             diag_printf("detect: no X10A response on any pin/proto (last tried rx=%d tx=%d) — "
                         "check wiring/GND\n",

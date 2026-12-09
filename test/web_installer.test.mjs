@@ -2243,3 +2243,65 @@ test("the shared transport fits the vendored esptool-js Transport, not only the 
   await unlocked.release();
   assert.equal(unlocked.reader, undefined, "release leaves no reader behind");
 });
+
+test("swapping boards on a persistent USB-UART adapter before Flash is refused before erasing or writing", async (t) => {
+  const nvsAtAppTable = partitionTableBytes([
+    ["nvs", "data", "nvs", "0x20000", "0x6000"],
+    ["otadata", "data", "ota", "0x26000", "0x2000"],
+    ["ota_0", "app", "ota_0", "0x30000", "0x100000"]
+  ]);
+  const boardBFlash = (offset, length) => offset >= 0x8000 && offset < 0x8000 + nvsAtAppTable.length
+    ? nvsAtAppTable.subarray(offset - 0x8000, offset - 0x8000 + length)
+    : new Uint8Array(length).fill(0xff);
+
+  // Case 1: MAC changes between probe (Board A) and Flash or Clean flash (Board B).
+  for (const eraseFirst of [false, true]) {
+    const adapter = lifecyclePort("UART");
+    let currentMac = "aa:bb:cc:dd:ee:01";
+    const { controller, dom, fake } = await attachedLifecycle(t, [adapter], { followLog: false });
+    const origMain = fake.Loader.prototype.main;
+    fake.Loader.prototype.main = async function main() {
+      await origMain.call(this);
+      this.chip.readMac = async () => currentMac;
+    };
+    await controller.connect();
+    assert.equal(dom.element("flash-button").disabled, false);
+
+    // Swap Board A -> Board B on the same plugged-in USB-UART adapter.
+    currentMac = "aa:bb:cc:dd:ee:02";
+    adapter.flash = boardBFlash;
+    await controller.install({ eraseFirst });
+    assert.equal(adapter.writes, 0, "swapped board must never be written");
+    assert.equal(adapter.erases || 0, 0, "swapped board must never be erased");
+    assert.equal(dom.element("flash-button").disabled, true, "Flash must lock after MAC mismatch");
+    assert.equal(dom.element("retry-read-button").hidden, false, "Retry read must be offered");
+    assert.match(logLines(dom, "error").at(-1), /different ESP32 is now connected/);
+  }
+
+  // Case 2: Board swap where readMac is unavailable — pre-write partition-table re-check catches NVS at 0x20000.
+  {
+    const adapter = lifecyclePort("UART-no-mac");
+    const { controller, dom } = await attachedLifecycle(t, [adapter], { followLog: false });
+    await controller.connect();
+    assert.equal(dom.element("flash-button").disabled, false);
+
+    adapter.flash = boardBFlash;
+    await controller.install({ eraseFirst: false });
+    assert.equal(adapter.writes, 0, "Board B with NVS at 0x20000 must never be written");
+    assert.equal(dom.element("flash-button").disabled, true, "Flash must lock after NVS mismatch");
+    assert.match(logLines(dom, "error").at(-1), /different NVS partition layout/);
+  }
+
+  // Case 3: Standalone flashDevice({ eraseFirst: false }) without expectedPartitionTable still checks NVS.
+  {
+    const fixture = firmwareFixture();
+    const offer = await fixture.load();
+    const fake = fakeEsptool();
+    fake.Loader.prototype.readFlash = async (offset, length) => boardBFlash(offset, length);
+    await assert.rejects(flashDevice({
+      port: { getInfo() { return {}; } }, offer, eraseFirst: false,
+      TransportCtor: fake.Transport, ESPLoaderCtor: fake.Loader, fetchImpl: fixture.fetch
+    }), /different NVS partition layout/);
+    assert.equal(fake.calls.includes("write"), false, "standalone keep-data flash must refuse mismatched NVS");
+  }
+});

@@ -143,8 +143,13 @@ const { api: schematicFlowApi } = productionApi(
     "0.8 l/min without pump flag uses the same > 0.5 l/min flow threshold as the schematic");
   assert.equal(api.plantState({ rps: 0, pumpOn: true, flow: 0 }).key, "sys.standby",
     "zero measured flow stays standby even if pump flag reports on");
-  assert.equal(api.plantState({ rps: 0, pumpOn: true, flow: null }).key, "sys.standby",
-    "pump flag without flow reading stays standby instead of contradicting schematic waterMoving");
+  assert.equal(api.plantState({ rps: 0, pumpOn: false, flow: null }).key, "sys.standby",
+    "stopped pump without flow reading stays standby");
+  const pumpUnknownFlow = api.plantState({ rps: 0, pumpOn: true, flow: null });
+  assert.equal(pumpUnknownFlow.key, "dyn.state_gate",
+    "running pump without a flow reading must not claim standby while circulation is unconfirmed");
+  assert.equal(pumpUnknownFlow.tone, "warn",
+    "unconfirmed pump-on circulation receives the warn tone instead of confirmed standby");
   assert.equal(api.plantState({ rps: 42, pumpOn: true, thermalMode: "cool", pthRaw: -4 }).key,
     "sys.operating", "a running compressor remains active plant operation");
   assert.equal(api.plantState({ rps: null, compressorOn: true, pumpOn: true,

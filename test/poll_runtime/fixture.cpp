@@ -1324,6 +1324,61 @@ static void run_timeout_classification() {
         oracle(after.timeout_err > before.timeout_err, "timeout_increments_timeout_err");
     }
     adapter::inject_reply_kind = false;
+
+    // Auto-detection failure accounting must classify CRC, rejected, timeout and local failures
+    // consistently with regular polling (never counting CRC or rejected replies as timeouts).
+    setup("auto");
+    {
+        adapter::detect             = {};
+        adapter::detect.saw_crc_err = true;
+        const auto before           = hp_stats();
+        oracle(!poll_detect(), "detect_crc_returns_false");
+        const auto after = hp_stats();
+        oracle(after.crc_err == before.crc_err + 1 && after.timeout_err == before.timeout_err &&
+                   after.rx_fail_total == before.rx_fail_total + 1,
+               "detect_crc_increments_crc_not_timeout");
+    }
+    {
+        adapter::detect             = {};
+        adapter::detect.saw_crc_err = true;
+        adapter::detect.saw_timeout = true;
+        const auto before           = hp_stats();
+        oracle(!poll_detect(), "detect_mixed_crc_timeout_returns_false");
+        const auto after = hp_stats();
+        oracle(after.crc_err == before.crc_err + 1 && after.timeout_err == before.timeout_err &&
+                   after.rx_fail_total == before.rx_fail_total + 1,
+               "detect_mixed_crc_timeout_bounded_by_rx_fail");
+    }
+    {
+        adapter::detect   = {};
+        const auto before = hp_stats();
+        oracle(!poll_detect(), "detect_rejected_returns_false");
+        const auto after = hp_stats();
+        oracle(after.crc_err == before.crc_err && after.timeout_err == before.timeout_err &&
+                   after.rx_fail_total == before.rx_fail_total + 1,
+               "detect_rejected_increments_neither_crc_nor_timeout");
+    }
+    {
+        adapter::detect             = {};
+        adapter::detect.saw_timeout = true;
+        const auto before           = hp_stats();
+        oracle(!poll_detect(), "detect_timeout_returns_false");
+        const auto after = hp_stats();
+        oracle(after.crc_err == before.crc_err && after.timeout_err == before.timeout_err + 1 &&
+                   after.rx_fail_total == before.rx_fail_total + 1,
+               "detect_timeout_increments_timeout_err");
+    }
+    {
+        adapter::detect               = {};
+        adapter::detect.local_failure = true;
+        adapter::detect.saw_timeout   = true;
+        const auto before             = hp_stats();
+        oracle(!poll_detect(), "detect_local_failure_returns_false");
+        const auto after = hp_stats();
+        oracle(after.crc_err == before.crc_err && after.timeout_err == before.timeout_err &&
+                   after.rx_fail_total == before.rx_fail_total + 1,
+               "detect_local_failure_increments_neither");
+    }
 }
 
 int main(int argc, char** argv) {

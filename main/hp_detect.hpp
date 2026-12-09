@@ -11,9 +11,11 @@
 namespace daik {
 
 struct DetectResult {
-    bool        bus_ok    = false;       // the identity page answered on some protocol/pin pair
+    bool        bus_ok        = false;       // the identity page answered on some protocol/pin pair
     bool        local_failure = false;       // pin policy, UART bring-up or driver operation failed
-    Protocol    proto     = Protocol::I; // winning framing
+    bool        saw_timeout   = false;       // identity sweep saw NoReply/ShortReply timeout
+    bool        saw_crc_err   = false;       // identity sweep saw BadCrc reply
+    Protocol    proto         = Protocol::I; // winning framing
     int         rx        = -1;          // winning RX/TX pins (auto-corrects a swapped wiring)
     int         tx        = -1;
     uint32_t    page_mask = 0;           // pages that answered (logic/detect.hpp page_bit)

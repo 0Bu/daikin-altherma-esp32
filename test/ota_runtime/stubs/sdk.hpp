@@ -154,8 +154,8 @@ struct State {
     unsigned  prime_gets = 0, sem_allocations = 0, network_uses = 0, worker_wakeups = 0;
     bool      dev_channel = true, no_partition = false;
     size_t    partition_size = 8192;
-    bool      recovery_ap = false, http_ready = true, hp_live = false, x10a_required = false,
-         x10a_proven = false;
+    bool      recovery_ap = false, http_ready = true, deadline_ready = true, hp_live = false,
+         x10a_required = false, x10a_proven = false;
     // Factory-reset latch adapter: `reset_latched` is what nvs_factory_reset_latched() reads
     // (operation start); `reset_hold` is what the last-moment restart refusal answers.
     bool                 reset_latched = false, reset_hold = false;

@@ -125,7 +125,9 @@ const supplementalContract = () => {
   assert.match(fullDownload,
     /wait_for_ota_offer\([\s\S]{0,260}?expected_channel=saved_channel[\s\S]{0,220}?preserve_saved_channel=True, \*\*official_feed_override\(release_manifest_url\)/);
   assert.match(fullDownload,
-    /post_update_once\([\s\S]{0,180}?expected_channel=saved_channel[\s\S]{0,80}?allow_downgrade=True/);
+    /post_update_once\([\s\S]{0,180}?expected_channel=saved_channel[\s\S]{0,80}?allow_downgrade=excursion_downgrade/);
+  assert.match(fullDownload,
+    /post_update_once\([\s\S]{0,180}?expected_channel=saved_channel[\s\S]{0,80}?allow_downgrade=restore_downgrade/);
   assert.doesNotMatch(fullDownload, /set_update_channel/);
   const limitedRemoteDocument = section(
     gate, "def request_limited_bytes(", "\ndef request_json(",
@@ -902,7 +904,7 @@ try {
     ["the committed candidate is not proved valid before cold cycle", () =>
       replaceOnce("scripts/production-ota-gate.py", "wait_for_ota_image_state(committed_endpoint, rollback_pending=False)", "committed_image_state_bypassed()")],
     ["the candidate writer is not allowed to select the older pinned bootstrap", () =>
-      replaceNth("scripts/production-ota-gate.py", "allow_downgrade=True", "allow_downgrade=False", 3)],
+      replaceOnce("scripts/production-ota-gate.py", "allow_downgrade=True", "allow_downgrade=False")],
     ["the candidate-writer source identity is not the committed candidate", () =>
       replaceOnce(
         "scripts/production-ota-gate.py",
@@ -1030,8 +1032,8 @@ try {
         "preserve_saved_channel=True,")],
     ["the ordinary release write expects a persisted release channel", () =>
       replaceOnce("scripts/production-ota-gate.py",
-        "expected_channel=saved_channel, allow_downgrade=True,\n        )\n        evidence[\"release_write_acknowledged\"] = True\n        journal_checkpoint(\"bench_release_write_acknowledged\")\n        release_status = wait_for_new_firmware(",
-        "expected_channel=\"release\", allow_downgrade=True,\n        )\n        evidence[\"release_write_acknowledged\"] = True\n        journal_checkpoint(\"bench_release_write_acknowledged\")\n        release_status = wait_for_new_firmware(")],
+        "expected_channel=saved_channel, allow_downgrade=excursion_downgrade,\n        )\n        evidence[\"release_write_acknowledged\"] = True\n        journal_checkpoint(\"bench_release_write_acknowledged\")\n        release_status = wait_for_new_firmware(",
+        "expected_channel=\"release\", allow_downgrade=excursion_downgrade,\n        )\n        evidence[\"release_write_acknowledged\"] = True\n        journal_checkpoint(\"bench_release_write_acknowledged\")\n        release_status = wait_for_new_firmware(")],
     ["the official release manifest fetch is no longer host-memory bounded", () =>
       replaceOnce("scripts/production-ota-gate.py",
         "release_manifest_bytes = request_limited_bytes(",

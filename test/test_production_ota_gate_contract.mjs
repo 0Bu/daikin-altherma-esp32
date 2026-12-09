@@ -1335,6 +1335,97 @@ for saved in ("dev", "release"):
                   "receipt conflates artifact feed and preference")
         check(len(writes) == writes_expected, "wrong write/retry count for " + str(defect))
 
+# Same-source official dev writers whose numeric core differs from the stable release
+# (minor/major jump '1.2.4-dev.1 -> 1.3.0' and post-tag dev '1.0.26 <-> 1.0.27-dev.0') must be
+# accepted with exact per-leg downgrade semantics, while foreign-source or non-dev writers fail.
+for stable_ver, dev_ver, excursion_is_down, restore_is_down in (
+    ("1.3.0", "1.2.4-dev.1", True, False),
+    ("1.0.26", "1.0.27-dev.0", False, True),
+):
+    g["validate_stable_excursion_dev_writer"](dev_ver, source, stable_ver, source)
+    rejected(lambda: g["validate_stable_excursion_dev_writer"](dev_ver, "e" * 40, stable_ver, source),
+             "foreign source on stable excursion " + dev_ver)
+    rejected(lambda: g["validate_stable_excursion_dev_writer"](stable_ver, source, stable_ver, source),
+             "non-dev version on stable excursion " + stable_ver)
+    pair_docs = {
+        root: json.dumps(manifest(stable_ver, app), separators=(",", ":")).encode(),
+        dev: json.dumps(manifest(dev_ver, other_app), separators=(",", ":")).encode(),
+    }
+    pair_digests = {url: hashlib.sha256(raw).hexdigest() for url, raw in pair_docs.items()}
+    pair_writes, pair_events = [], []
+    pair_state = {"version": stable_ver, "elf": elf, "offer": None, "worker": False}
+    def pair_board():
+        return {"version": pair_state["version"], "app_elf_sha256": pair_state["elf"], "uptime_s": 13,
+                "wifi": {"mac": mac, "connected": True, "rolled_back": False},
+                "ota": {"channel": "release"}, "mqtt": {"connected": True},
+                "sys": {"free_heap": 65536, "max_alloc": 32768, "reset_reason": "sw", **counters},
+                "hp": {"crc_err": 0, "timeout_err": 0}}
+    class PairStop:
+        def __init__(self): self.stopped = False
+        def is_set(self): return self.stopped
+        def wait(self, seconds): self.stopped = True
+        def set(self): self.stopped = True
+    pair_stop = PairStop()
+    class PairWorker:
+        name = "pair fixture worker"
+        def __init__(self, *, target, args, daemon): self.target, self.args = target, args
+        def start(self):
+            pair_stop.stopped, pair_state["worker"] = False, True
+            try: self.target(*self.args)
+            finally: pair_state["worker"] = False
+        def join(self, timeout): pass
+        def is_alive(self): return False
+    def pair_status(endpoint, **kwargs):
+        if pair_state["worker"]: raise HTTPError("http://bench.invalid", 503, "busy", {}, None)
+        return pair_board()
+    def pair_request(endpoint, route, *, method="GET", extra_headers=None, **kwargs):
+        if route.startswith("/ota/check?"):
+            is_restore = bool(pair_writes)
+            wanted = root if is_restore else dev
+            is_down = restore_is_down if is_restore else excursion_is_down
+            pair_state["offer"] = {"generation": 7, "busy": False, "state": "idle",
+                "available": stable_ver if is_restore else dev_ver,
+                "available_sha256": app if is_restore else other_app,
+                "channel": "release", "available_channel": "release",
+                "update_available": not is_down, "downgrade": is_down,
+                "effective_manifest_url": wanted,
+                "effective_firmware_base_url": wanted.replace("manifest.json", "")}
+            return {"ok": True, "generation": 7}
+        if route == "/ota/status": return pair_state["offer"] or {}
+        is_restore = bool(pair_writes)
+        is_down = restore_is_down if is_restore else excursion_is_down
+        query = parse_qs(urlparse(route).query)
+        expected_q = {"after": ["7"], "channel": ["release"],
+            "version": [stable_ver if is_restore else dev_ver],
+            "sha256": [app if is_restore else other_app],
+            **({"downgrade": ["1"]} if is_down else {})}
+        check(query == expected_q, f"wrong downgrade flag for {stable_ver}/{dev_ver} restore={is_restore}: {query}")
+        pair_writes.append(query)
+        return {"ok": True, "generation": 8}
+    def pair_wait(host, version, image, endpoint, evidence):
+        g["record_ota_transfer_evidence"](dict(transfer), evidence)
+        pair_state["version"], pair_state["elf"] = version, image
+        return pair_board()
+    pair_replacements = {
+        "resolve_http_endpoint": lambda host: host, "request_status_deadline": pair_status,
+        "request_values_deadline": lambda *a, **k: (_ for _ in ()).throw(HTTPError("http://bench.invalid", 503, "busy", {}, None)),
+        "request_diag_deadline": lambda *a, **k: b"diag", "request_json_deadline": pair_request,
+        "request_limited_bytes": lambda url, *a, **k: pair_docs[url.split("?")[0]],
+        "wait_for_new_firmware": pair_wait, "wait_for_bench_health_window": lambda *a, **k: pair_board(),
+        "stress_board": lambda **k: {"uptime": [13, 193], "counters_after": counters},
+        "confirm_bench_probation": lambda **k: {"uptime_s": 194, "image_state": "valid", "rollback_pending": False},
+        "journal_checkpoint": lambda phase, **k: pair_events.append(phase),
+    }
+    with patch.dict(ns, pair_replacements), patch.object(ns["threading"], "Event", lambda: pair_stop), \
+         patch.object(ns["threading"], "Thread", PairWorker), patch.object(ns["time"], "sleep", lambda *a: None):
+        pair_receipt = g["exercise_bench_full_download"](host="bench.invalid", mac=mac,
+            target_source_sha=source, target_version=stable_ver, target_sha256=app,
+            target_manifest_sha256=pair_digests[root], target_elf=elf, release_version=dev_ver,
+            release_sha256=other_app, release_elf=other_elf, release_source_sha=source,
+            release_manifest_sha256=pair_digests[dev], target_manifest_url=root)
+        check(len(pair_writes) == 2 and pair_receipt["returned_version"] == stable_ver,
+              f"cross-core stable excursion {stable_ver}/{dev_ver} failed")
+
 # The first delivery stage is an ordinary stable bench install, independently of promotion's
 # round trip above. Keep the real installer, raw-feed checks, offer/update handshake and writer
 # telemetry verifier; only transport, elapsed pressure and confirmation are fixtures.
@@ -1906,8 +1997,11 @@ assert.equal(occurrences(fullDownload, "rebind_feeds()"), 5,
 assert.match(fullDownload,
   /wait_for_ota_offer\([\s\S]{0,260}?expected_channel=saved_channel[\s\S]{0,220}?preserve_saved_channel=True, \*\*official_feed_override\(release_manifest_url\)/);
 assert.match(fullDownload,
-  /post_update_once\([\s\S]{0,180}?expected_channel=saved_channel[\s\S]{0,80}?allow_downgrade=True/,
-  "the release write must consume the accepted transient HIL generation without persisting a channel switch");
+  /post_update_once\([\s\S]{0,180}?expected_channel=saved_channel[\s\S]{0,80}?allow_downgrade=excursion_downgrade/,
+  "the excursion write must consume the accepted transient HIL generation with exact version-derived downgrade semantics");
+assert.match(fullDownload,
+  /post_update_once\([\s\S]{0,180}?expected_channel=saved_channel[\s\S]{0,80}?allow_downgrade=restore_downgrade/,
+  "the restore write must consume the accepted transient HIL generation with exact version-derived downgrade semantics");
 assert.doesNotMatch(fullDownload, /set_update_channel/,
   "the bench release exercise must not persist a channel change before its sole write");
 assert.match(fullDownload, /finally:[\s\S]{0,180}?stop\.set\(\)[\s\S]{0,180}?worker\.join/);

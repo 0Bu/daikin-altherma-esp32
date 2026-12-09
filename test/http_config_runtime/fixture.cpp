@@ -67,13 +67,16 @@ void*                    mqtt_context                          = nullptr;
 int                      mqtt_token = 1, semaphore_token = 1;
 esp_mqtt_client_config_t mqtt_config;
 std::string              mqtt_client_id;
-unsigned                 mqtt_pauses = 0, mqtt_resumes = 0, mqtt_quiesce_waits = 0;
+unsigned mqtt_pauses = 0, mqtt_resumes = 0, mqtt_withdraws = 0, mqtt_quiesce_waits = 0;
 int                      mqtt_pause_depth            = 0;
+int                      mqtt_pause_depth_at_reboot  = 0;
+bool                     mqtt_withdraw_before_pause  = false;
 int                      mqtt_quiesce_after          = 0;
 bool                     mqtt_never_quiesces         = false;
 int                      mqtt_publish_quiesce_after  = 0;
 bool                     mqtt_publish_never_quiesces = false;
 bool                     mqtt_paused_on_init         = false;
+daik::MbDiscoveryResult  mb_discover_result          = daik::MbDiscoveryResult::Found;
 unsigned                 ota_calls                   = 0;
 bool                     ota_downgrade               = false;
 // esp_random() adapter: the value the next draw returns and how often the TU drew one, plus the
@@ -179,9 +182,12 @@ void reset() {
     deny_after_boot_id = deny_rejection_allocations = false;
     network = dns_ok = tcp_ok = semaphore_ok = mqtt_mac_ok = mqtt_init_ok = mqtt_connected = true;
     mqtt_client_id.clear();
-    mqtt_pauses = mqtt_resumes = mqtt_quiesce_waits = 0;
-    mqtt_pause_depth = mqtt_quiesce_after = mqtt_publish_quiesce_after = 0;
+    mqtt_pauses = mqtt_resumes = mqtt_withdraws = mqtt_quiesce_waits = 0;
+    mqtt_pause_depth = mqtt_pause_depth_at_reboot = mqtt_quiesce_after =
+        mqtt_publish_quiesce_after                = 0;
+    mqtt_withdraw_before_pause                    = false;
     mqtt_never_quiesces = mqtt_publish_never_quiesces = mqtt_paused_on_init = false;
+    mb_discover_result = daik::MbDiscoveryResult::Found;
     mqtt_register_ok = mqtt_start_ok = mqtt_wait_ok = true;
     mqtt_error = semaphore_given = false;
     largest_block                = 65536;
@@ -452,6 +458,10 @@ std::string mqtt_board_client_id() {
     return fixture::mqtt_mac_ok ? std::string("daikin_altherma_esp32__board_020000000001")
                                 : std::string();
 }
+void mqtt_transport_withdraw_online_on_pause() {
+    ++fixture::mqtt_withdraws;
+    if (fixture::mqtt_pauses == 0) fixture::mqtt_withdraw_before_pause = true;
+}
 void mqtt_transport_pause_for_network_heap() {
     ++fixture::mqtt_pauses;
     ++fixture::mqtt_pause_depth;
@@ -468,9 +478,9 @@ bool mqtt_transport_network_quiesced() {
     if (fixture::mqtt_never_quiesces) return false;
     return fixture::mqtt_quiesce_after <= 0;
 }
-bool mb_discover_homehub(std::string& found) {
-    found = "192.0.2.12";
-    return true;
+MbDiscoveryResult mb_discover_homehub(std::string& found) {
+    if (fixture::mb_discover_result == MbDiscoveryResult::Found) found = "192.0.2.12";
+    return fixture::mb_discover_result;
 }
 void            config_reset_detection() { ++fixture::runtime_changes; }
 Env3Status      env3_status() { return fixture::env_status; }
@@ -512,7 +522,10 @@ void vTaskDelay(TickType_t delay) {
     ++fixture::delays;
     if (fixture::latch_during_delay) fixture::reset_latched = true;
 }
-void              esp_restart() { ++fixture::reboots; }
+void esp_restart() {
+    fixture::mqtt_pause_depth_at_reboot = fixture::mqtt_pause_depth;
+    ++fixture::reboots;
+}
 uint32_t          esp_random() { return fixture::random_draw(); }
 SemaphoreHandle_t xSemaphoreCreateBinary() {
     return fixture::semaphore_ok ? &fixture::semaphore_token : nullptr;
@@ -1456,8 +1469,27 @@ void audit_regressions() {
               current.fp_pages == 0 && current.fp_kw_tenths == -1 && current.fp_eeprom.empty(),
           "rx-only pin change must clear stale detected profile and fingerprint");
 
-    // 4. MQTT preflight must pause any live MQTT transport, use the board-specific production
-    //    client ID, resume on exit, and fail closed on MAC error or unquiesced live transport.
+    // 3b. Manual profile chosen after auto-detection must survive a subsequent rx-only change.
+    reset();
+    current.profile        = "altherma_erga_e_ehv_ehb_ehvz_e_ej_series_04_08kw";
+    current.fp_valid       = true;
+    current.profile_manual = false;
+    current.fp_pages       = 0x1bff;
+    current.fp_eeprom      = "01 50 29 63 07 02";
+    check(invoke(daik::set_hp, R"({"profile":"altherma3_r_erga"})").status == "200 OK",
+          "manual profile override after auto-detection must succeed");
+    check(current.profile == "altherma3_r_erga" && current.fp_valid && current.profile_manual,
+          "manual override must preserve same-pin fingerprint while marking profile manual");
+    durable_started = false;
+    check(invoke(daik::set_hp, R"({"rx":18})").status == "200 OK",
+          "rx-only change after manual profile override must succeed");
+    check(current.rx_pin == 18 && current.profile == "altherma3_r_erga" && !current.fp_valid &&
+              current.profile_manual && current.fp_eeprom.empty(),
+          "rx-only pin change must keep manual profile while clearing old unit fingerprint");
+
+    // 4. MQTT preflight must withdraw retained online before pausing live MQTT transport, use the
+    //    board-specific production client ID, hold the pause across the reboot delay on success,
+    //    resume on exit, and fail closed on MAC error or unquiesced live transport.
     reset();
     mqtt_quiesce_after = 2;
     check(invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid","user":"u","pass":"p"})")
@@ -1465,6 +1497,9 @@ void audit_regressions() {
           "valid MQTT preflight must succeed after live MQTT quiesces");
     check(mqtt_client_id == "daikin_altherma_esp32__board_020000000001",
           "MQTT preflight must authenticate with board-specific client id");
+    check(mqtt_withdraws == 1 && mqtt_withdraw_before_pause && mqtt_pause_depth_at_reboot == 1,
+          "MQTT broker switch must withdraw retained online before pause and hold pause through "
+          "reboot");
     check(mqtt_pauses == 1 && mqtt_resumes == 1 && mqtt_pause_depth == 0 && mqtt_paused_on_init &&
               mqtt_quiesce_waits == 2,
           "MQTT preflight must pause live transport before probing and release lease cleanly");
@@ -1500,6 +1535,25 @@ void audit_regressions() {
               mqtt_pause_depth == 0 && mqtt_quiesce_waits == 60,
           "unquiesced MQTT publish/connect cycle must not initialize probe client and must release "
           "lease");
+
+    // 5. /discover_homehub must distinguish clean miss (404) from mDNS / IPv4 resolution errors
+    // (503).
+    reset();
+    mb_discover_result = daik::MbDiscoveryResult::Found;
+    check(invoke(daik::discover_homehub_now, "{}").status == "200 OK",
+          "manual HomeHub search returns 200 on Found");
+    reset();
+    mb_discover_result = daik::MbDiscoveryResult::NotFound;
+    check(invoke(daik::discover_homehub_now, "{}").status == "404 Not Found",
+          "manual HomeHub search returns 404 on clean NotFound");
+    reset();
+    mb_discover_result = daik::MbDiscoveryResult::Unresolved;
+    check(invoke(daik::discover_homehub_now, "{}").status == "503 Service Unavailable",
+          "manual HomeHub search returns 503 when homehub-* IPv4 resolution fails");
+    reset();
+    mb_discover_result = daik::MbDiscoveryResult::ServiceError;
+    check(invoke(daik::discover_homehub_now, "{}").status == "503 Service Unavailable",
+          "manual HomeHub search returns 503 when mDNS service fails");
 }
 } // namespace test
 

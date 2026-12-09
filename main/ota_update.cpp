@@ -2100,6 +2100,12 @@ static StaticTask_t      s_ota_health_task_storage{};
 static std::atomic<bool> s_health_gate_armed{false};
 static_assert(sizeof(s_ota_health_task_stack) == kHealthTaskStack);
 
+static bool ota_worker_ready() {
+    if (!http_deadline_ready() || !s_ota_lwip_ready.load(std::memory_order_acquire)) return false;
+    Lock lk(s_mtx);
+    return s_ota_task != nullptr;
+}
+
 static OtaServiceHealth ota_service_health() {
     const MqttSkipStats mqtt_skips = mqtt_skip_stats();
     const size_t        free_bytes = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -2109,6 +2115,7 @@ static OtaServiceHealth ota_service_health() {
         .link             = net_kind(),
         .recovery_surface = ap_active,
         .http_ready       = http_recovery_ready(http_surface_for(ap_active)),
+        .ota_ready        = ota_worker_ready(),
         .heap_ready       = ota_health_heap_ready(free_bytes, largest),
         .allocation_failures =
             heap_guard_restarts() != 0 || mqtt_skips.skipped != 0 || hp_skipped_cycles() != 0,

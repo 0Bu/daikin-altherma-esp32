@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: d5ef99acf5e54086900a90075c9ab2b7067961f49f6be68495a183e518463d42 -->
+<!-- diagnostic-evidence-contract: c50847bce0fa2391da404fada243dc7ed0e76877d68463a4f6c86c0765c5e057 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -231,18 +231,21 @@ gross calorific value H<sub>s</sub> modern condensing gas boiler baseline alongs
 `4.186 kJ/(L·K)`). Every supported electrical source carries `is_estimate: true` and a `±20%`
 neutral comparison band (`neutral_band_pct = 20`).
 
-**Firmware rule:** [`working_figure.hpp`](../main/logic/working_figure.hpp) (`WORKING_FIGURE_METHOD_VERSION = 2`)
+**Firmware rule:** [`working_figure.hpp`](../main/logic/working_figure.hpp) (`WORKING_FIGURE_METHOD_VERSION = 3`)
 integrates continuous second-level intervals (`dt <= CHECKUP_MAX_GAP_S = 15 s`) across monotonic
 sweeps; longer gaps, non-monotonic timestamps, missing source sweeps, or source/consent transitions
 break continuity without bridging. X10A (`s_x10a`) and Modbus (`s_modbus`) maintain separate
 accumulators, 23-slot `EnergyRing` buffers (`EnergyBucket`, `64 bytes`, zero padding), open live-hour
 counters, and v9 `CheckupJournalPayload` flash journals (`CHECKUP_PERSIST_VERSION = 6`,
 `CHECKUP_JOURNAL_LAYOUT_VERSION = 9`, `168 bytes` inside a `192-byte` history journal slot, `pel_source_fp` CRC-derived from domain tag
-`"x10a-pel-v1"` on X10A and `"modbus-pel-v1"` on Modbus). On flash restore,
+`"x10a-pel-v1"` on X10A and `"modbus-pel-v1"` on Modbus plus `WORKING_FIGURE_METHOD_VERSION`). On flash restore,
 `checkup_journal_rebuild()` retains checkup/DHW buckets independently while retiring only energy
 buckets whose `pel_source_fp` differs from the active electrical source identity
 (`checkup_journal_pel_identity_matches`) or after an unwired-CT switch
-(`checkup_journal_energy_withheld`).
+(`checkup_journal_energy_withheld`). During evaluation, `working_figure_evaluate()` folds only
+buckets whose `pel_kind` matches the active electrical source (or `None` exclusion-only buckets
+without a stale unwired-CT marker), so restored inverter hours can never mix into or display as
+`x10a_ct`.
 
 Mode and boundary pairing exclude `Cooling` (`cooling_excluded_s`), admit `Cooling + DHW` only when
 `valve_dhw == 1` (excluding `!valve_dhw` as `cooling_excluded_s` and unknown valve as `unpairable_s`),
@@ -307,12 +310,24 @@ Electrical sources select strictly from the active diagnostic bus (`diagnostics.
    (`!cov.is_modbus && cov.ct_rows > 0 && cov.has_inv && cov.has_rps`),
    `energy_ring_implies_ct_unwired()` seeds `ct_state` to `Unwired` whenever non-expired restored
    `X10aInv` (or `ENERGY_F_CT_UNWIRED`) buckets exist without `X10aCt`, preserving restored span and
-   energy buckets across idle startup windows before compressor run-up. While `ct_state == Unwired`,
+   energy buckets across idle startup windows before compressor run-up (clearing any provisional
+   open CT bucket and its sub-hour accumulators); any restored energy buckets
+   conflicting with the resulting `ct_state` (`X10aInv`/`ENERGY_F_CT_UNWIRED` under `Wired`, or
+   `X10aCt` under `Unwired`) are retired on restore while retaining the carried span of surviving
+   compatible hours, and on CT-capable profiles (`cov.ct_rows > 0`) while `ct_state == Unknown`
+   only CT-compatible restored hours contribute to the displayed `x10a_ct` span (with coexisting
+   restored `X10aInv` hours retired on `Unknown -> Wired` and carried span narrowed to surviving
+   `X10aInv` hours on `Unknown -> Unwired`; INV-only profiles with `cov.ct_rows == 0` retain their
+   full restored `X10aInv` span) so late-restored mixed histories never blend
+   scopes. While `ct_state == Unwired`,
    if all configured CT phases are readable (`ct_valid_count >= cov.ct_rows`) with positive combined
    current (`ct_sum_tenths > 0`) continuously for `>= 30 s`
    (`WORKING_FIGURE_CT_REWIRED_CONFIRM_S`), `ct_state` recovers to `Wired` and
    `acknowledge_ct_rewired_switch()` retires `X10aInv` and `ENERGY_F_CT_UNWIRED`-flagged ring
-   buckets so reconnected CT clamps resume whole-unit metering without blending scopes.
+   buckets so reconnected CT clamps resume whole-unit metering without blending scopes. Both CT
+   unwired and rewired confirmation timers continue running during admitted summer DHW intervals in
+   `Cooling + DHW` mode (`valve_dhw_known && valve_dhw_on`) and reset only on excluded space cooling
+   or unknown valve state.
 3. **X10A INV primary current (`x10a_inv`, `0x21/0`, unit `A`):** gated by `rps` freshness
    (`ou_stale.hpp`); unknown `rps` books `unpairable_s`, `rps_running == true` integrates fresh
    non-negative `inv_tenths * 23 W`, and `!rps_running` during standstill **never credits `0 W`** into

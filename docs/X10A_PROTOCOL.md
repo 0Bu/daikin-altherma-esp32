@@ -166,9 +166,10 @@ RX flushing, request transmission, TX completion and both read paths; an SDK err
 `DriverError` with its stage and numeric result in `/diag`, without resending the request.
 Detection treats it as incomplete transport, and a manual query reports `no_link` (HTTP 503).
 The poller's `timeout_err` counter counts only bus timeouts (`NoReply` and `ShortReply`), not
-`DriverError`, `Rejected`, `UnexpectedReply`, or `InvalidLength` (and detection skips
-incrementing it on local UART driver errors); each failed register read records
-`reg 0xXX <kind>` in `last_error`.
+`DriverError`, `BadCrc`, `Rejected`, `UnexpectedReply`, or `InvalidLength`, during both regular
+polling and failed auto-detection passes (a failed detection pass with `BadCrc` replies increments
+`crc_err` instead of `timeout_err`, and `Rejected` or local UART failures increment neither); each
+failed register read records `reg 0xXX <kind>` in `last_error`.
 
 ---
 

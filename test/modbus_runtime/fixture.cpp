@@ -1609,7 +1609,7 @@ void discovery_budget() {
     sdk::discovery_time_model = true;
     const int64_t start       = sdk::clock_us;
     std::string   found;
-    REQUIRE(!mb_discover_homehub(found));
+    REQUIRE(mb_discover_homehub(found) == MbDiscoveryResult::Unresolved);
     const auto elapsed = (sdk::clock_us - start) / 1000000;
     std::cout << "discovery controlled-elapsed=" << elapsed
               << "s browse-calls=" << sdk::mdns_ptr_calls << " a-calls=" << sdk::mdns_a_calls
@@ -1918,13 +1918,34 @@ void initial_discovery_service_error_defers() {
     REQUIRE(adapter::config_saves == 0);
     REQUIRE(!adapter::cfg.mb_discovery_done);
     REQUIRE(adapter::cfg.mb_host.empty());
+    std::string found;
+    REQUIRE(mb_discover_homehub(found) == MbDiscoveryResult::ServiceError);
+
+    // A matching homehub-* responder whose IPv4 resolution fails 3 times must defer initial
+    // discovery (leaving mb_discovery_done false) so the next call retries mDNS instead of
+    // permanently disabling automatic search.
+    mdns_result_t unresolved{};
+    unresolved.hostname    = "homehub-001122";
+    sdk::mdns_ptr_status   = ESP_OK;
+    sdk::mdns_results      = &unresolved;
+    const int calls_before = sdk::mdns_ptr_calls;
+    mb_autodiscover_initial();
+    REQUIRE(sdk::mdns_ptr_calls > calls_before);
+    REQUIRE(adapter::config_saves == 0);
+    REQUIRE(!adapter::cfg.mb_discovery_done);
+    REQUIRE(adapter::cfg.mb_host.empty());
+    REQUIRE(mb_discover_homehub(found) == MbDiscoveryResult::Unresolved);
 
     // Clean empty mDNS browse (ESP_OK with no matching records) persists mb_discovery_done.
-    sdk::mdns_ptr_status = ESP_OK;
+    sdk::mdns_results     = nullptr;
+    sdk::mdns_ptr_status  = ESP_OK;
+    const int calls_clean = sdk::mdns_ptr_calls;
     mb_autodiscover_initial();
+    REQUIRE(sdk::mdns_ptr_calls > calls_clean);
     REQUIRE(adapter::config_saves == 1);
     REQUIRE(adapter::cfg.mb_discovery_done);
     REQUIRE(adapter::cfg.mb_host.empty());
+    REQUIRE(mb_discover_homehub(found) == MbDiscoveryResult::NotFound);
 }
 void target_switch_connect_oom_cleanup() {
     reset();

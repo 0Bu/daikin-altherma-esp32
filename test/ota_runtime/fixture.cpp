@@ -410,8 +410,8 @@ void     diag_printf(const char*, ...) {}
 // Only the reset_hold/reset_latched cases model a factory reset; the others take the ordinary path.
 bool     nvs_factory_reset_latched() { return sdk::state.reset_latched; }
 bool     nvs_restart_held_by_factory_reset(const char*) { return sdk::state.reset_hold; }
-bool     http_deadline_init() noexcept { return true; }
-bool     http_deadline_ready() noexcept { return true; }
+bool     http_deadline_init() noexcept { return sdk::state.deadline_ready; }
+bool     http_deadline_ready() noexcept { return sdk::state.deadline_ready; }
 HttpSocketDeadline::~HttpSocketDeadline() { disarm(); }
 esp_err_t HttpSocketDeadline::arm(esp_http_client_handle_t, TickType_t started,
                                   TickType_t duration) noexcept {
@@ -917,6 +917,21 @@ void manifest_bounds() {
 void health(const char* name) {
     reset(sdk::Fault::None);
     auto& s       = sdk::state;
+    struct WorkerGuard {
+        bool started = false;
+        ~WorkerGuard() {
+            if (started) sdk::stop_worker();
+        }
+    } worker_guard;
+    const bool skip_worker_init  = std::strcmp(name, "health_ota_task_missing") == 0;
+    const bool fail_worker_prime = std::strcmp(name, "health_ota_worker_failed") == 0;
+    if (!skip_worker_init) {
+        if (fail_worker_prime) s.prime = sdk::Prime::Null;
+        daik::ota_update_init();
+        worker_guard.started = true;
+        s.created            = 0;
+        s.static_creations   = 0;
+    }
     s.image_state = ESP_OTA_IMG_PENDING_VERIFY;
     daik::s_runtime_image_state.store(
         static_cast<uint8_t>(daik::OtaRuntimeImageState::PendingVerify));
@@ -975,6 +990,14 @@ void health(const char* name) {
     if (std::strcmp(name, "health_http_missing") == 0) {
         s.http_ready = false;
         reject       = true;
+    }
+    if (std::strcmp(name, "health_ota_worker_failed") == 0 ||
+        std::strcmp(name, "health_ota_task_missing") == 0) {
+        reject = true;
+    }
+    if (std::strcmp(name, "health_ota_deadline_missing") == 0) {
+        s.deadline_ready = false;
+        reject           = true;
     }
     if (std::strcmp(name, "health_ap_http_missing") == 0) {
         s.health_offline = s.recovery_ap = true;
@@ -1210,15 +1233,31 @@ int main(int argc, char** argv) {
         std::cout << "PASS " << name << '\n';
         ++count;
     }
-    const char* health_cases[] = {
-        "health_unknown",       "health_valid",           "health_unarmed",
-        "health_commit",        "health_timeout",         "health_timeout_held",
-        "health_mark_error",    "health_task_error",      "health_heap_boundary",
-        "health_low_free",      "health_low_block",       "health_heap_restart",
-        "health_mqtt_skip",     "health_poll_skip",       "health_x10a_missing",
-        "health_x10a_proven",   "health_x10a_optional",   "health_ap_recovery",
-        "health_http_missing",  "health_ap_http_missing", "health_task_error_unknown",
-        "health_static_storage"};
+    const char* health_cases[] = {"health_unknown",
+                                  "health_valid",
+                                  "health_unarmed",
+                                  "health_commit",
+                                  "health_timeout",
+                                  "health_timeout_held",
+                                  "health_mark_error",
+                                  "health_task_error",
+                                  "health_heap_boundary",
+                                  "health_low_free",
+                                  "health_low_block",
+                                  "health_heap_restart",
+                                  "health_mqtt_skip",
+                                  "health_poll_skip",
+                                  "health_x10a_missing",
+                                  "health_x10a_proven",
+                                  "health_x10a_optional",
+                                  "health_ap_recovery",
+                                  "health_http_missing",
+                                  "health_ota_worker_failed",
+                                  "health_ota_deadline_missing",
+                                  "health_ota_task_missing",
+                                  "health_ap_http_missing",
+                                  "health_task_error_unknown",
+                                  "health_static_storage"};
     for (const auto* name : health_cases) {
         if (argc > 1 && std::strcmp(argv[1], name) != 0) continue;
         try {

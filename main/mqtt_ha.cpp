@@ -1661,15 +1661,19 @@ static void publish_env3_state() {
 // reset reason is surfaced independently by the heartbeat's own "Reset Reason" sensor. A real crash
 // is retained so a late subscriber still sees it; it never carries secrets or the raw dump — just
 // the reason + a raw-hex backtrace; the binary stays behind GET /coredump.
-static void publish_crash(bool discovery = true) {
+static bool publish_crash(bool discovery = true) {
+    bool discovery_accepted = !discovery;
     if (discovery && discovery_mutation_allowed()) {
-        if (!s_legacy_fixed_retracted && !retract_legacy_fixed()) return;
+        if (!s_legacy_fixed_retracted && !retract_legacy_fixed()) return false;
+        discovery_accepted = true;
         std::string ct;
         for (int i = 0; i < CRASH_SENSOR_COUNT; i++) {
             const CrashSensor& s = CRASH_SENSORS[i];
             build_ha_config_topic(ct, s.component, nullptr, s.object_id);
-            mqtt_publish_retained_str(
-                ct, crash_discovery_config(s_node, s_board, s_crash, s_avail, s)); // retained
+            discovery_accepted =
+                mqtt_publish_retained_str(
+                    ct, crash_discovery_config(s_node, s_board, s_crash, s_avail, s)) &&
+                discovery_accepted; // retained
         }
     }
     // _live(): read `coredump` from flash, not the boot-time cache — a dump pulled + cleared via
@@ -1685,8 +1689,9 @@ static void publish_crash(bool discovery = true) {
             // subscription ownership on a rejected teardown, then retry this publication later.
             if (s_retirement_delivery.owner() == MqttRetirementOwner::CrashProbe &&
                 !s_retirement_delivery.take_confirmed(MqttRetirementOwner::CrashProbe))
-                return;
-            if (esp_mqtt_client_unsubscribe(s_client, s_crash.c_str()) < 0) return;
+                return discovery_accepted;
+            if (esp_mqtt_client_unsubscribe(s_client, s_crash.c_str()) < 0)
+                return discovery_accepted;
             s_crash_probe_active = false;
             s_crash_seen = false;
             s_retained_probe_progress[3] = {};
@@ -1695,7 +1700,7 @@ static void publish_crash(bool discovery = true) {
         // cancelled before retaining a new notable crash that the old probe would otherwise delete.
         s_retained_probe_progress[3].subscribe_retry = false;
         if (!mqtt_publish(s_crash, js.c_str(), static_cast<int>(js.size()), 0, 1)) // retained
-            return;
+            return discovery_accepted;
     } else {
         bool cleared_live = false;
         if (s_crash_dump_pub) {
@@ -1703,7 +1708,8 @@ static void publish_crash(bool discovery = true) {
             // right away so running Home Assistant instances clear immediately even if the broker
             // lost its retained copy before the cleanup probe below runs.
             static constexpr const char kCrashClearJson[] = "{\"coredump\":false}";
-            if (!mqtt_publish(s_crash, kCrashClearJson, sizeof(kCrashClearJson) - 1, 0, 0)) return;
+            if (!mqtt_publish(s_crash, kCrashClearJson, sizeof(kCrashClearJson) - 1, 0, 0))
+                return discovery_accepted;
             cleared_live = true;
         }
         if (!discovery ||
@@ -1715,6 +1721,7 @@ static void publish_crash(bool discovery = true) {
     }
     s_crash_dump_pub    = ci.coredump;
     s_crash_notable_pub = !js.empty();
+    return discovery_accepted;
 }
 
 // Snapshot board/link diagnostics from the IDF heap/timer APIs + the poll/WiFi/MQTT state, and
@@ -2200,10 +2207,8 @@ static void mqtt_task(void*) {
                                                s_crash_probe_active,
                                                s_crash_probe_deadline_us);
                 if (!s_heartbeat_announced) {                  // board/link diagnostics — independent
-                    if (publish_heartbeat_discovery()) {
-                        publish_crash(); // crash report if notable, else stale-record probe
+                    if (publish_heartbeat_discovery() && publish_crash())
                         s_heartbeat_announced = true;
-                    }
                 }
                 // Only this source depends on the X10A observation boundary. Its cache marker
                 // cannot advance on a refused write; recovery/reconnect force a fresh accepted

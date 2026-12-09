@@ -227,8 +227,9 @@ assert.ok(/const\s+bool\s+ap_active\s*=\s*provisioning_ap_active\(\)/.test(ota) 
           /\.link\s*=\s*net_kind\(\)/.test(ota) &&
           /\.recovery_surface\s*=\s*ap_active\b/.test(ota) &&
           /\.http_ready\s*=\s*http_recovery_ready\(http_surface_for\(ap_active\)\)/.test(ota) &&
+          /\.ota_ready\s*=\s*ota_worker_ready\(\)/.test(ota) &&
           /health_gate_decide\([\s\S]*?service\s*\)/.test(ota),
-  "OTA health must sample an active transport, an actually running recovery portal, and matching HTTP recovery routes");
+  "OTA health must sample an active transport, an actually running recovery portal, matching HTTP recovery routes, and OTA worker readiness");
 assert.ok(/\.x10a_required\s*=\s*hp_link_connected\(\)/.test(ota) &&
           !/const\s+HpStats\s+hp\s*=\s*hp_stats\(\)/.test(ota),
   "rollback proof must sample the X10A link without allocating a copied HpStats string");

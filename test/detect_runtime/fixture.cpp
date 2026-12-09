@@ -211,6 +211,7 @@ void candidate_dedup() {
     fallback     = HpReplyKind::NoReply;
     const auto r = hp_detect_run();
     check(!r.bus_ok && !local(r), "silence_is_not_local_failure");
+    check(r.saw_timeout && !r.saw_crc_err, "silence_sets_saw_timeout");
     check(inits == std::vector<std::pair<int, int>>{{44, 43}, {43, 44}},
           "dedup_cache_default_pairs");
     check(queries.size() == 4, "each_pair_two_protocols_once");
@@ -338,7 +339,23 @@ void exclusive_driver_error() {
     const auto r = hp_detect_run();
     check(diagnostics.find("check wiring/GND") == std::string::npos,
           "driver_error_not_wiring_diagnosis");
-    check(!r.bus_ok && local(r), "driver_error_retains_local_failure");
+    check(!r.bus_ok && local(r) && !r.saw_timeout && !r.saw_crc_err,
+          "driver_error_retains_local_failure");
+}
+void detect_crc_errors() {
+    fallback     = HpReplyKind::BadCrc;
+    const auto r = hp_detect_run();
+    check(!r.bus_ok && !local(r), "crc_errors_not_local_failure");
+    check(r.saw_crc_err && !r.saw_timeout, "crc_errors_classified_as_crc_not_timeout");
+    check(queries.size() == 4, "crc_errors_sweep_all_probes");
+    check(diagnostics.find("bad CRC") != std::string::npos, "crc_errors_diagnostic");
+}
+void detect_rejected_replies() {
+    fallback     = HpReplyKind::Rejected;
+    const auto r = hp_detect_run();
+    check(!r.bus_ok && !local(r), "rejected_not_local_failure");
+    check(!r.saw_crc_err && !r.saw_timeout, "rejected_neither_crc_nor_timeout");
+    check(queries.size() == 4, "rejected_sweep_all_probes");
 }
 void driver_error_then_winner() {
     replies(44, 43, Protocol::I, 0x00, {error(HpReplyKind::DriverError)});
@@ -572,6 +589,8 @@ const Case cases[] = {
     {"init_failure", init_failure},
     {"remap_failure", remap_failure},
     {"exclusive_driver_error", exclusive_driver_error},
+    {"detect_crc_errors", detect_crc_errors},
+    {"detect_rejected_replies", detect_rejected_replies},
     {"driver_error_then_winner", driver_error_then_winner},
     {"init_failure_then_winner", init_failure_then_winner},
     {"reinit_failure", reinit_failure},

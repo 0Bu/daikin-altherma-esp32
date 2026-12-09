@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 18b6f459525ae24dbd3bd463a5347f20ab3bd3e4601a05a835cc5d8517bc7340 -->
+<!-- user-docs-contract: c2263e4a42339fc6d22339a862e4289490c16e23da1e63023c7fa9f4754f9364 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -317,8 +317,10 @@ On **X10A**, electrical input comes either from X10A CT current sensors (`0x63/1
 assuming `~230 V`, whole-unit scope) or, when unavailable or latched unwired, X10A inverter primary
 current (`0x21/0`, assuming `~230 V`, compressor-only scope gated by fresh compressor speed). If
 previously unwired CT clamps report all configured phases readable with positive combined current
-continuously for `30 s`, whole-unit CT metering resumes automatically and retires earlier
-inverter-only buckets.
+continuously for `30 s` (including during hot-water runs in `Cooling + DHW` mode), whole-unit CT
+metering resumes automatically and retires earlier inverter-only buckets; restored CT and
+inverter-only hours are never blended into one scope, and calculation-method updates retire older
+energy hours rather than carrying them forward.
 When using inverter primary current (`x10a_inv`), standstill intervals with the compressor off do
 not fabricate `0 W` electrical energy or count toward observed coverage; they are tracked separately
 as unmeasured standstill time so standstill draw remains honestly unknown (`null`). Whole-unit CT

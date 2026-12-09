@@ -310,8 +310,9 @@ The transaction has two stages:
 
 1. **Bench full-download round trip.** A dev target takes a pinned official stable excursion and
    returns to dev; a stable target takes a pinned official dev excursion and returns to Release
-   (for stable promotion, wait for the exact `main` dev build with the same source and numeric
-   version core before publishing Release, then freeze both feeds). Both signed binaries, their
+   (for stable promotion, require a published official dev build from the exact same `main` source
+   commit — whether pre-tag, minor/major-jump or post-tag `X.Y.(Z+1)-dev.0` — and keep both feeds
+   frozen). Both signed binaries, their
    source/version/application SHAs and the stable tag (except the gate's exact signed historical
    stable excursion tuple) are verified; raw manifests remain bounded to 1024 bytes (matching the
    historical restore writer's ASCII/no-escape frame, with inventory in sibling `artifacts.json`).

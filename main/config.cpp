@@ -487,6 +487,7 @@ void config_load() {
     c.fp_iu_kw_tenths = -1;
     c.fp_eeprom.clear();
     c.fp_valid        = false;
+    c.profile_manual  = false;
     publish(std::move(c));
 }
 
@@ -662,6 +663,7 @@ void config_reset_detection() {
     Lock lk(g_mtx);
     g_cfg.profile          = "auto";
     g_cfg.fp_valid         = false;
+    g_cfg.profile_manual   = false;
     g_cfg.fp_pages         = 0;
     g_cfg.fp_kw_tenths     = -1;
     g_cfg.fp_iu_kw_tenths  = -1;

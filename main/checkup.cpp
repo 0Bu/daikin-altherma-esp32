@@ -161,8 +161,10 @@ struct CheckupSlot {
     int64_t last_commit_us = kNoCommitUs;
     // When energy evidence last restarted without the shared lifecycle, in this boot's
     // monotonic clock.
-    int64_t energy_scope_us        = -1;
-    int64_t energy_carried_span_us = 0;
+    int64_t                       energy_scope_us            = -1;
+    int64_t                       energy_carried_span_us     = 0;
+    int64_t                       energy_carried_span_ct_us  = 0;
+    int64_t                       energy_carried_span_inv_us = 0;
     uint8_t live_commit_count      = 0; // completed in THIS monotonic clock, max 23
     logic::CheckupJournalRevision revision{};
     std::atomic<int64_t>          revision_acked{INT64_MIN};
@@ -594,9 +596,11 @@ void persist_wipe(CheckupSlot& slot, bool keep_handoff = false) {
         0; // reserved integrity counter; no completed RAM hours are adopted
     slot.last_commit_us         = kNoCommitUs;
     slot.live_commit_count      = 0;
-    slot.energy_scope_us        = -1;
-    slot.energy_carried_span_us = 0;
-    slot.energy_acc             = kEmptyEnergyAccumulator;
+    slot.energy_scope_us            = -1;
+    slot.energy_carried_span_us     = 0;
+    slot.energy_carried_span_ct_us  = 0;
+    slot.energy_carried_span_inv_us = 0;
+    slot.energy_acc                 = kEmptyEnergyAccumulator;
     slot.source_last_us         = -1;
     slot.pressure_now           = -1;
     slot.revision               = {};    // the withdrawn hours have nothing left to re-append
@@ -622,9 +626,11 @@ bool apply_reset_locked(CheckupSlot& slot) {
         slot.modbus_profile = ModbusProfile::Auto;
         slot.energy_cov     = kEmptyEnergyCoverage;
     }
-    slot.energy_acc             = kEmptyEnergyAccumulator;
-    slot.energy_carried_span_us = 0;
-    slot.energy_restart_armed   = false;
+    slot.energy_acc                 = kEmptyEnergyAccumulator;
+    slot.energy_carried_span_us     = 0;
+    slot.energy_carried_span_ct_us  = 0;
+    slot.energy_carried_span_inv_us = 0;
+    slot.energy_restart_armed       = false;
     slot.energy_restart_bucket  = 0;
     slot.pel_source_fp          = slot.source_confirmed ? effective_pel_source_fp_locked(slot) : 0;
     persist_wipe(slot); // clears rings and the checkpoint to withdraw the previous scope
@@ -637,9 +643,11 @@ bool apply_energy_reset_locked(CheckupSlot& slot) {
     slot.P().energy.head        = slot.P().ring.head;
     slot.P().energy.count       = slot.P().ring.count;
     slot.pel_source_fp          = effective_pel_source_fp_locked(slot);
-    slot.energy_acc             = kEmptyEnergyAccumulator;
-    slot.energy_carried_span_us = 0;
-    slot.energy_scope_us        = esp_timer_get_time();
+    slot.energy_acc                 = kEmptyEnergyAccumulator;
+    slot.energy_carried_span_us     = 0;
+    slot.energy_carried_span_ct_us  = 0;
+    slot.energy_carried_span_inv_us = 0;
+    slot.energy_scope_us            = esp_timer_get_time();
     slot.energy_restart_armed   = true;
     slot.energy_restart_bucket  = logic::checkup_bucket(slot.energy_scope_us);
     checkup_persist_seal(slot);
@@ -738,7 +746,7 @@ void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, in
         slot.energy_acc.ct_switch_reset_pending  = false;
         slot.energy_acc.ct_rewired_reset_pending = false;
         if (slot.energy_acc.pending.pel_kind == static_cast<uint8_t>(logic::EnergyPelKind::X10aCt))
-            slot.energy_acc.pending = logic::EnergyBucket{};
+            slot.energy_acc.reset_pending();
     }
 }
 
@@ -752,25 +760,64 @@ void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, in
         slot.energy_acc.bucket      = bucket;
         slot.energy_acc.have_bucket = true;
     }
+    const auto prev_ct_state = slot.energy_acc.ct_state;
     logic::working_figure_step(slot.energy_acc, slot.energy_cov, ein, nullptr);
     bool need_seal = false;
+    if (!slot.is_modbus && slot.energy_cov.ct_rows > 0 &&
+        prev_ct_state == logic::CtWireState::Unknown &&
+        slot.energy_acc.ct_state == logic::CtWireState::Wired) {
+        bool cleared_inv = false;
+        for (size_t i = 0; i < logic::CHECKUP_COMPLETED_BUCKETS; ++i) {
+            if (slot.P().energy.buf[i].pel_kind ==
+                    static_cast<uint8_t>(logic::EnergyPelKind::X10aInv) ||
+                (slot.P().energy.buf[i].flags & logic::ENERGY_F_CT_UNWIRED) != 0) {
+                slot.P().energy.buf[i] = logic::EnergyBucket{};
+                cleared_inv            = true;
+            }
+        }
+        if (cleared_inv) {
+            slot.energy_carried_span_us =
+                std::min(slot.energy_carried_span_us, slot.energy_carried_span_ct_us);
+            slot.energy_carried_span_ct_us  = slot.energy_carried_span_us;
+            slot.energy_carried_span_inv_us = 0;
+            if (slot.energy_carried_span_us == 0 &&
+                !logic::energy_ring_has_pel_kind(slot.P().energy, logic::EnergyPelKind::X10aCt,
+                                                 slot.slot_times.expiry_us, ein.now_us)) {
+                slot.energy_restart_armed  = true;
+                slot.energy_restart_bucket = bucket;
+            }
+            need_seal = true;
+        }
+    }
     if (slot.energy_acc.ct_switch_reset_pending) {
         if (slot.energy_acc.acknowledge_ct_unwired_switch(slot.P().energy)) {
+            slot.energy_carried_span_us =
+                std::min(slot.energy_carried_span_us, slot.energy_carried_span_inv_us);
+            slot.energy_carried_span_inv_us = slot.energy_carried_span_us;
+            slot.energy_carried_span_ct_us  = 0;
             if (!logic::energy_ring_has_pel_kind(slot.P().energy, logic::EnergyPelKind::X10aInv,
                                                  slot.slot_times.expiry_us, ein.now_us)) {
-                slot.energy_carried_span_us = 0;
-                slot.energy_restart_armed   = true;
-                slot.energy_restart_bucket  = bucket;
+                slot.energy_carried_span_us     = 0;
+                slot.energy_carried_span_ct_us  = 0;
+                slot.energy_carried_span_inv_us = 0;
+                slot.energy_restart_armed       = true;
+                slot.energy_restart_bucket      = bucket;
             }
             need_seal = true;
         }
     } else if (slot.energy_acc.ct_rewired_reset_pending) {
         if (slot.energy_acc.acknowledge_ct_rewired_switch(slot.P().energy)) {
+            slot.energy_carried_span_us =
+                std::min(slot.energy_carried_span_us, slot.energy_carried_span_ct_us);
+            slot.energy_carried_span_ct_us  = slot.energy_carried_span_us;
+            slot.energy_carried_span_inv_us = 0;
             if (!logic::energy_ring_has_pel_kind(slot.P().energy, logic::EnergyPelKind::X10aCt,
                                                  slot.slot_times.expiry_us, ein.now_us)) {
-                slot.energy_carried_span_us = 0;
-                slot.energy_restart_armed   = true;
-                slot.energy_restart_bucket  = bucket;
+                slot.energy_carried_span_us     = 0;
+                slot.energy_carried_span_ct_us  = 0;
+                slot.energy_carried_span_inv_us = 0;
+                slot.energy_restart_armed       = true;
+                slot.energy_restart_bucket      = bucket;
             }
             need_seal = true;
         }
@@ -969,9 +1016,11 @@ void slot_start(CheckupSlot& slot, bool diagnostics_enabled, uint32_t diagnostic
     slot.modbus_profile            = ModbusProfile::Auto;
     slot.energy_cov                = kEmptyEnergyCoverage;
     slot.energy_acc                = kEmptyEnergyAccumulator;
-    slot.pel_source_fp             = effective_pel_source_fp_locked(slot);
-    slot.energy_carried_span_us    = 0;
-    slot.energy_restart_armed      = false;
+    slot.pel_source_fp              = effective_pel_source_fp_locked(slot);
+    slot.energy_carried_span_us     = 0;
+    slot.energy_carried_span_ct_us  = 0;
+    slot.energy_carried_span_inv_us = 0;
+    slot.energy_restart_armed       = false;
     slot.energy_restart_bucket     = 0;
     slot.cycling_restore_allowed   = !safe_mode_active();
     slot.fault_restore_allowed     = !safe_mode_active();
@@ -1021,9 +1070,11 @@ void slot_set_diagnostics(CheckupSlot& slot, bool enabled, bool generation_chang
         slot.state                  = logic::CheckupState{};
         slot.cov                    = logic::CheckupCoverage{};
         slot.fault_now              = daik::FaultClass::Unknown;
-        slot.energy_acc             = kEmptyEnergyAccumulator;
-        slot.energy_carried_span_us = 0;
-        slot.energy_restart_armed   = false;
+        slot.energy_acc                 = kEmptyEnergyAccumulator;
+        slot.energy_carried_span_us     = 0;
+        slot.energy_carried_span_ct_us  = 0;
+        slot.energy_carried_span_inv_us = 0;
+        slot.energy_restart_armed       = false;
         slot.energy_restart_bucket  = 0;
         persist_wipe(slot);
         slot.pel_source_fp   = slot.source_confirmed ? effective_pel_source_fp_locked(slot) : 0;
@@ -2199,12 +2250,16 @@ logic::WorkingFigureReport checkup_working_figure_status(const Config&     c,
         slot.reset_requested.load() || !slot.source_confirmed)
         return report;
     expire_restored_locked(slot);
-    const int64_t  now_us       = esp_timer_get_time();
-    const bool     source_fresh = slot_source_fresh(slot, now_us);
-    const bool     energy_reset = slot.energy_reset_requested.load();
+    const int64_t now_us       = esp_timer_get_time();
+    const bool    source_fresh = slot_source_fresh(slot, now_us);
+    const bool    energy_reset = slot.energy_reset_requested.load();
+    const int64_t carried_span_us =
+        (!slot.is_modbus && slot.energy_cov.ct_rows > 0 &&
+         slot.energy_acc.ct_state == logic::CtWireState::Unknown)
+            ? std::min(slot.energy_carried_span_us, slot.energy_carried_span_ct_us)
+            : slot.energy_carried_span_us;
     const uint32_t span_s =
-        energy_reset ? 0u
-                     : logic::energy_span_s(slot.energy_acc, slot.energy_carried_span_us, now_us);
+        energy_reset ? 0u : logic::energy_span_s(slot.energy_acc, carried_span_us, now_us);
     report = logic::working_figure_evaluate(
         energy_reset ? nullptr : &slot.P().energy,
         energy_reset ? kEmptyEnergyAccumulator : slot.energy_acc, slot.energy_cov, tariffs,
@@ -2342,10 +2397,9 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
         latest_bucket - static_cast<int64_t>(logic::CHECKUP_COMPLETED_BUCKETS - 1);
     if (earliest_bucket < capacity_start) earliest_bucket = capacity_start;
 
-    size_t     materialized               = 0;
-    int64_t    earliest_stored_end        = INT64_MAX;
-    int64_t    earliest_energy_stored_end = INT64_MAX;
-    const bool energy_reset_pending       = slot.energy_reset_requested.load();
+    size_t     materialized         = 0;
+    int64_t    earliest_stored_end  = INT64_MAX;
+    const bool energy_reset_pending = slot.energy_reset_requested.load();
     for (int64_t b = earliest_bucket; b <= latest_bucket; ++b) {
         const auto* rec =
             logic::checkup_journal_choose(b, live, records, count, now_unix_s,
@@ -2356,10 +2410,6 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
         ++materialized;
         if (rec->payload.end_unix_s < earliest_stored_end)
             earliest_stored_end = rec->payload.end_unix_s;
-        if (!energy_reset_pending &&
-            logic::checkup_journal_pel_identity_matches(rec->payload, slot.pel_source_fp) &&
-            rec->payload.end_unix_s < earliest_energy_stored_end)
-            earliest_energy_stored_end = rec->payload.end_unix_s;
     }
     if (!materialized) return fresh_if_pending();
 
@@ -2368,21 +2418,91 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
         P().ring, slot.slot_times, live, records, count, earliest_bucket, latest_bucket, now_unix_s,
         now_us, slot.source_confirmed, slot.model_fp, slot.source_fp, s_diagnostics_generation,
         reset_requested, P().energy, slot.pel_source_fp, energy_reset_pending, energy_retired);
+    uint32_t ct_retired_mask = 0;
+    if (!slot.is_modbus) {
+        seed_ct_unwired_from_ring_locked(slot, now_us);
+        if (slot.energy_acc.ct_state == logic::CtWireState::Wired) {
+            for (size_t i = 0; i < logic::CHECKUP_COMPLETED_BUCKETS; ++i) {
+                if (P().energy.buf[i].pel_kind ==
+                        static_cast<uint8_t>(logic::EnergyPelKind::X10aInv) ||
+                    (P().energy.buf[i].flags & logic::ENERGY_F_CT_UNWIRED) != 0) {
+                    P().energy.buf[i] = logic::EnergyBucket{};
+                    ct_retired_mask |= (1u << i);
+                }
+            }
+        } else if (slot.energy_acc.ct_state == logic::CtWireState::Unwired) {
+            for (size_t i = 0; i < logic::CHECKUP_COMPLETED_BUCKETS; ++i) {
+                if (P().energy.buf[i].pel_kind ==
+                    static_cast<uint8_t>(logic::EnergyPelKind::X10aCt)) {
+                    P().energy.buf[i] = logic::EnergyBucket{};
+                    ct_retired_mask |= (1u << i);
+                }
+            }
+        }
+    }
+    int64_t    earliest_energy_stored_end = INT64_MAX;
+    uint32_t   earliest_ct_end            = 0;
+    uint32_t   earliest_inv_end           = 0;
+    const bool ct_capable                 = !slot.is_modbus && slot.energy_cov.ct_rows > 0;
+    const bool ct_unknown_split =
+        ct_capable && slot.energy_acc.ct_state == logic::CtWireState::Unknown;
+    if (!energy_reset_pending && !energy_retired) {
+        for (size_t i = 0; i < logic::CHECKUP_COMPLETED_BUCKETS; ++i) {
+            if ((ct_retired_mask & (1u << i)) != 0) continue;
+            const uint32_t end_u32 = slot.slot_times.restored_end_unix_s[i];
+            if (end_u32 == 0) continue;
+            const int64_t end_s = static_cast<int64_t>(end_u32);
+            if (end_s < earliest_energy_stored_end) earliest_energy_stored_end = end_s;
+            if (ct_unknown_split) {
+                const uint8_t kind = P().energy.buf[i].pel_kind;
+                if (kind != static_cast<uint8_t>(logic::EnergyPelKind::X10aInv) &&
+                    (P().energy.buf[i].flags & logic::ENERGY_F_CT_UNWIRED) == 0 &&
+                    (earliest_ct_end == 0 || end_u32 < earliest_ct_end)) {
+                    earliest_ct_end = end_u32;
+                }
+                if (kind != static_cast<uint8_t>(logic::EnergyPelKind::X10aCt) &&
+                    (earliest_inv_end == 0 || end_u32 < earliest_inv_end)) {
+                    earliest_inv_end = end_u32;
+                }
+            }
+        }
+    }
+    const int64_t energy_live_span_us =
+        slot.energy_acc.first_sample_us >= 0 && now_us >= slot.energy_acc.first_sample_us
+            ? now_us - slot.energy_acc.first_sample_us
+            : 0;
+    auto carried_span_from = [now_unix_s, energy_live_span_us](int64_t earliest_end) -> int64_t {
+        if (earliest_end == INT64_MAX || now_unix_s < earliest_end) return 0;
+        const auto energy_wall_span_s =
+            static_cast<uint32_t>(now_unix_s - earliest_end) + logic::CHECKUP_DT_S;
+        const int64_t energy_wall_span_us = static_cast<int64_t>(energy_wall_span_s) * 1000000LL;
+        return energy_wall_span_us > energy_live_span_us ? energy_wall_span_us - energy_live_span_us
+                                                         : 0;
+    };
+    if (!energy_retired && ct_retired_mask != 0 && earliest_energy_stored_end == INT64_MAX)
+        energy_retired = true;
     if (energy_retired || earliest_energy_stored_end == INT64_MAX) {
         if (energy_retired) slot.energy_scope_us = now_us;
-        slot.energy_carried_span_us = 0;
+        slot.energy_carried_span_us     = 0;
+        slot.energy_carried_span_ct_us  = 0;
+        slot.energy_carried_span_inv_us = 0;
     } else {
-        const auto energy_wall_span_s =
-            static_cast<uint32_t>(now_unix_s - earliest_energy_stored_end) + logic::CHECKUP_DT_S;
-        const int64_t energy_live_span_us =
-            slot.energy_acc.first_sample_us >= 0 && now_us >= slot.energy_acc.first_sample_us
-                ? now_us - slot.energy_acc.first_sample_us
-                : 0;
-        const int64_t energy_wall_span_us = static_cast<int64_t>(energy_wall_span_s) * 1000000LL;
-        slot.energy_carried_span_us       = energy_wall_span_us > energy_live_span_us
-                                                ? energy_wall_span_us - energy_live_span_us
-                                                : 0;
-        seed_ct_unwired_from_ring_locked(slot, now_us);
+        slot.energy_carried_span_us = carried_span_from(earliest_energy_stored_end);
+        if (ct_unknown_split) {
+            slot.energy_carried_span_ct_us =
+                earliest_ct_end ? carried_span_from(static_cast<int64_t>(earliest_ct_end)) : 0;
+            slot.energy_carried_span_inv_us =
+                earliest_inv_end ? carried_span_from(static_cast<int64_t>(earliest_inv_end)) : 0;
+        } else if (ct_capable && slot.energy_acc.ct_state == logic::CtWireState::Wired) {
+            slot.energy_carried_span_ct_us  = slot.energy_carried_span_us;
+            slot.energy_carried_span_inv_us = 0;
+        } else if (ct_capable && slot.energy_acc.ct_state == logic::CtWireState::Unwired) {
+            slot.energy_carried_span_ct_us  = 0;
+            slot.energy_carried_span_inv_us = slot.energy_carried_span_us;
+        } else {
+            slot.energy_carried_span_ct_us  = slot.energy_carried_span_us;
+            slot.energy_carried_span_inv_us = slot.energy_carried_span_us;
+        }
     }
     P().ring.age_buckets = static_cast<uint8_t>(
         P().ring.count < logic::CHECKUP_BUCKETS ? P().ring.count : logic::CHECKUP_BUCKETS);

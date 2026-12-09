@@ -21,7 +21,7 @@
 
 namespace daik::logic {
 
-inline constexpr uint32_t WORKING_FIGURE_METHOD_VERSION           = 2;
+inline constexpr uint32_t WORKING_FIGURE_METHOD_VERSION           = 3;
 inline constexpr uint32_t WORKING_FIGURE_MIN_OBSERVED_S           = 7200; // 2 h minimum
 inline constexpr uint32_t WORKING_FIGURE_MIN_HEAT_WH              = 1000; // 1.0 kWh
 inline constexpr uint32_t WORKING_FIGURE_MIN_ELEC_WH              = 200;  // 0.2 kWh
@@ -574,10 +574,14 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         return;
     }
     if (in.iu_cooling_dhw) {
-        acc.ct_zero_run_s    = 0;
-        acc.ct_rewired_run_s = 0;
-        if (!in.valve_dhw_known) goto unpairable;
+        if (!in.valve_dhw_known) {
+            acc.ct_zero_run_s    = 0;
+            acc.ct_rewired_run_s = 0;
+            goto unpairable;
+        }
         if (!in.valve_dhw_on) {
+            acc.ct_zero_run_s              = 0;
+            acc.ct_rewired_run_s           = 0;
             acc.pending.cooling_excluded_s = checkup_add_u16(acc.pending.cooling_excluded_s, dt);
             return;
         }
@@ -1061,6 +1065,15 @@ working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
     uint64_t carnot_hx_mws       = 0;
 
     auto fold = [&](const EnergyBucket& b, bool is_open) {
+        // Never mix completed/open buckets recorded under a different electrical measurement
+        // source into the active report (e.g. restored X10aInv hours during an Unknown/Wired
+        // X10aCt window after a delayed cold-start restore).
+        if (b.pel_kind != static_cast<uint8_t>(EnergyPelKind::None) &&
+            b.pel_kind != static_cast<uint8_t>(r.pel_kind))
+            return;
+        if (b.pel_kind == static_cast<uint8_t>(EnergyPelKind::None) &&
+            r.pel_kind == EnergyPelKind::X10aCt && (b.flags & ENERGY_F_CT_UNWIRED) != 0)
+            return;
         heat_ws_sum += static_cast<int64_t>(b.heat_ws);
         elec_ws_sum += static_cast<uint64_t>(b.elec_ws);
         r.observed_s += b.observed_s;

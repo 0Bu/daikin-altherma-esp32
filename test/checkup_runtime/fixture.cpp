@@ -1727,7 +1727,8 @@ void working_figure_ct_unwired_restore() {
     require(checkup_flash_restore(&inv_rec, 1, now_warm) == CheckupFlashRestoreResult::Restored,
             "wf_warm_flash_restore_succeeds");
     require(s_x10a.energy_acc.ct_state == CtWireState::Unwired &&
-                s_x10a.energy_acc.pending.observed_s == 0 && s_x10a.energy_carried_span_us > 0,
+                s_x10a.energy_acc.pending.observed_s == 0 && !s_x10a.energy_acc.open_has_subhour &&
+                s_x10a.energy_carried_span_us > 0,
             "wf_flash_restore_seeds_ct_unwired_clears_ct_pending_and_keeps_span");
 
     sample(30, running, cov, true, true);
@@ -1759,6 +1760,10 @@ void working_figure_ct_unwired_restore() {
             "wf_cold_flash_restore_succeeds_alongside_live_ct_bucket");
     require(s_x10a.energy_acc.ct_state == CtWireState::Unknown && s_x10a.energy_carried_span_us > 0,
             "wf_mixed_ring_keeps_unknown_until_confirm");
+    const auto wf_cold_unknown = checkup_working_figure_status(adapter::cfg);
+    require(wf_cold_unknown.pel_kind == EnergyPelKind::X10aCt && wf_cold_unknown.observed_s == 10 &&
+                wf_cold_unknown.elec_kwh == 0.0 && wf_cold_unknown.span_s < 100,
+            "wf_cold_unknown_excludes_restored_inv_energy_and_span");
     const int64_t carried_before_switch = s_x10a.energy_carried_span_us;
 
     for (int t = 3610; t <= 3650; t += 10) sample(t, running, cov, true, true);
@@ -1819,6 +1824,146 @@ void working_figure_ct_unwired_restore() {
                 (wf_rewired.flags & ENERGY_F_CT_UNWIRED) == 0 && wf_rewired.observed_s == 10 &&
                 wf_rewired.elec_kwh > 0.006 && wf_rewired.elec_kwh < 0.007,
             "wf_rewire_uses_ct_power_instead_of_inv_power");
+
+    // 5. Cold boot with live spurious X10aCt + delayed X10aInv flash restore, then positive CT
+    //    current transitions Unknown -> Wired: must retire stale X10aInv buckets and drop the
+    //    X10aInv-only carried span without discarding the live X10aCt open bucket.
+    sdk::reset_reason = 1;
+    sdk::now_us       = 0;
+    adapter::unix_origin += 10000;
+    boot();
+    sample(3580, idle, cov, true, true);
+    sample(3590, idle, cov, true, true);
+    sample(3600, idle, cov, true, true);
+    const int64_t      now_unknown_wired = adapter::unix_origin + 3600;
+    CheckupFlashRecord inv_rec3          = inv_rec;
+    inv_rec3.payload.end_unix_s          = now_unknown_wired - 14400;
+    inv_rec3.bucket                      = checkup_journal_bucket(inv_rec3.payload.end_unix_s);
+    require(checkup_flash_restore(&inv_rec3, 1, now_unknown_wired) ==
+                    CheckupFlashRestoreResult::Restored &&
+                s_x10a.energy_acc.ct_state == CtWireState::Unknown,
+            "wf_unknown_to_wired_restores_inv_alongside_live_ct");
+    sample(3610, ct_reconnected, cov, true, true); // positive CT confirms Wired immediately
+    const auto wf_unknown_wired = checkup_working_figure_status(adapter::cfg);
+    require(s_x10a.energy_acc.ct_state == CtWireState::Wired &&
+                s_x10a.energy_carried_span_us == 0 &&
+                wf_unknown_wired.pel_kind == EnergyPelKind::X10aCt &&
+                wf_unknown_wired.observed_s == 20 && wf_unknown_wired.span_s < 100 &&
+                wf_unknown_wired.elec_kwh > 0.006 && wf_unknown_wired.elec_kwh < 0.007,
+            "wf_unknown_to_wired_retires_inv_and_drops_inv_span");
+
+    // 6. Live Wired boot + flash restore with mixed older X10aInv (6 h) and newer X10aCt (2 h):
+    //    retires only X10aInv and preserves the X10aCt carried span (neither zero nor 6 h).
+    sdk::now_us = 0;
+    adapter::unix_origin += 10000;
+    boot();
+    sample(10, ct_reconnected, cov, true, true);
+    sample(20, ct_reconnected, cov, true, true);
+    require(s_x10a.energy_acc.ct_state == CtWireState::Wired, "wf_mixed_wired_boot_is_wired");
+    const int64_t      now_mixed_wired = adapter::unix_origin + 20;
+    CheckupFlashRecord mixed_wired[2]{};
+    mixed_wired[0]                    = inv_rec;
+    mixed_wired[0].payload.end_unix_s = now_mixed_wired - 21600; // 6 h old X10aInv
+    mixed_wired[0].bucket             = checkup_journal_bucket(mixed_wired[0].payload.end_unix_s);
+    mixed_wired[1]                    = ct_rec;
+    mixed_wired[1].payload.end_unix_s = now_mixed_wired - 7200; // 2 h old X10aCt
+    mixed_wired[1].bucket             = checkup_journal_bucket(mixed_wired[1].payload.end_unix_s);
+    mixed_wired[1].payload.energy.elec_ws = 1'800'000;
+    require(checkup_flash_restore(mixed_wired, 2, now_mixed_wired) ==
+                CheckupFlashRestoreResult::Restored,
+            "wf_mixed_wired_flash_restore_succeeds");
+    const auto wf_mixed_wired = checkup_working_figure_status(adapter::cfg);
+    require(wf_mixed_wired.pel_kind == EnergyPelKind::X10aCt && wf_mixed_wired.observed_s == 3610 &&
+                wf_mixed_wired.span_s >= 7200 && wf_mixed_wired.span_s < 14400 &&
+                wf_mixed_wired.elec_kwh > 0.5 && wf_mixed_wired.elec_kwh < 0.52,
+            "wf_mixed_wired_retires_inv_and_keeps_ct_span");
+
+    // 7. Live Unwired boot + flash restore with mixed older X10aCt (6 h) and newer X10aInv (2 h):
+    //    retires only X10aCt and preserves the X10aInv carried span (neither zero nor 6 h).
+    sdk::now_us = 0;
+    adapter::unix_origin += 10000;
+    boot();
+    for (int t = 10; t <= 50; t += 10) sample(t, running, cov, true, true);
+    require(s_x10a.energy_acc.ct_state == CtWireState::Unwired, "wf_mixed_unwired_boot_is_unwired");
+    const int64_t      now_mixed_unwired = adapter::unix_origin + 50;
+    CheckupFlashRecord mixed_unwired[2]{};
+    mixed_unwired[0]                    = ct_rec;
+    mixed_unwired[0].payload.end_unix_s = now_mixed_unwired - 21600; // 6 h old X10aCt
+    mixed_unwired[0].bucket = checkup_journal_bucket(mixed_unwired[0].payload.end_unix_s);
+    mixed_unwired[1]        = inv_rec;
+    mixed_unwired[1].payload.end_unix_s = now_mixed_unwired - 7200; // 2 h old X10aInv
+    mixed_unwired[1].bucket = checkup_journal_bucket(mixed_unwired[1].payload.end_unix_s);
+    require(checkup_flash_restore(mixed_unwired, 2, now_mixed_unwired) ==
+                CheckupFlashRestoreResult::Restored,
+            "wf_mixed_unwired_flash_restore_succeeds");
+    const auto wf_mixed_unwired = checkup_working_figure_status(adapter::cfg);
+    require(wf_mixed_unwired.pel_kind == EnergyPelKind::X10aInv &&
+                wf_mixed_unwired.observed_s == 3610 && wf_mixed_unwired.span_s >= 7200 &&
+                wf_mixed_unwired.span_s < 14400 && wf_mixed_unwired.elec_kwh > 0.83 &&
+                wf_mixed_unwired.elec_kwh < 0.85,
+            "wf_mixed_unwired_retires_ct_and_keeps_inv_span");
+
+    // 8. INV-only X10A profile (ct_rows == 0, has_inv && has_rps): ct_state stays Unknown forever,
+    //    so flash restore of X10aInv hours MUST retain the restored carried span instead of
+    //    clamping it to an empty CT-only span.
+    sdk::now_us = 0;
+    adapter::unix_origin += 10000;
+    const char* inv_only_profile = "altherma_lt_ca_cb_11_16kw";
+    checkup_start(true, 23);
+    reset_detect(inv_only_profile, 0x12345679);
+    require(s_x10a.energy_cov.supported() && s_x10a.energy_cov.ct_rows == 0 &&
+                s_x10a.energy_cov.has_inv && s_x10a.energy_cov.has_rps &&
+                s_x10a.energy_acc.ct_state == CtWireState::Unknown,
+            "wf_inv_only_profile_coverage");
+    CheckupFlashRecord inv_only_rec{};
+    const int64_t      now_inv_only             = adapter::unix_origin + 20;
+    inv_only_rec.payload.model_fp               = s_x10a.model_fp;
+    inv_only_rec.payload.source_fp              = s_x10a.source_fp;
+    inv_only_rec.payload.diagnostics_generation = 23;
+    inv_only_rec.payload.pel_source_fp          = s_x10a.pel_source_fp;
+    inv_only_rec.payload.end_unix_s             = now_inv_only - 21600; // 6 h old X10aInv
+    inv_only_rec.bucket = checkup_journal_bucket(inv_only_rec.payload.end_unix_s);
+    inv_only_rec.payload.checkup.covered_s = 3600;
+    inv_only_rec.payload.energy.observed_s = 3600;
+    inv_only_rec.payload.energy.heat_ws    = 10'000'000;
+    inv_only_rec.payload.energy.elec_ws    = 3'000'000;
+    inv_only_rec.payload.energy.pel_kind   = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+    require(checkup_flash_restore(&inv_only_rec, 1, now_inv_only) ==
+                CheckupFlashRestoreResult::Restored,
+            "wf_inv_only_flash_restore_succeeds");
+    const auto wf_inv_only = checkup_working_figure_status(adapter::cfg);
+    require(wf_inv_only.pel_kind == EnergyPelKind::X10aInv && wf_inv_only.observed_s == 3600 &&
+                wf_inv_only.span_s >= 21600 && wf_inv_only.elec_kwh > 0.83 &&
+                wf_inv_only.elec_kwh < 0.85,
+            "wf_inv_only_preserves_carried_span_under_unknown_ct_state");
+
+    // 9. CT-capable Unknown boot + flash restore with older X10aCt (6 h) and newer X10aInv (2 h),
+    //    then 60 s >10 rps with 0 A CT transitions Unknown -> Unwired: retiring X10aCt must narrow
+    //    energy_carried_span_us to the surviving 2 h X10aInv span instead of retaining the 6 h CT
+    //    span.
+    sdk::now_us = 0;
+    adapter::unix_origin += 10000;
+    boot();
+    const int64_t      now_mixed_unknown = adapter::unix_origin + 10;
+    CheckupFlashRecord mixed_unknown[2]{};
+    mixed_unknown[0]                    = ct_rec;
+    mixed_unknown[0].payload.end_unix_s = now_mixed_unknown - 21600; // 6 h old X10aCt
+    mixed_unknown[0].bucket = checkup_journal_bucket(mixed_unknown[0].payload.end_unix_s);
+    mixed_unknown[1]        = inv_rec;
+    mixed_unknown[1].payload.end_unix_s = now_mixed_unknown - 7200; // 2 h old X10aInv
+    mixed_unknown[1].bucket = checkup_journal_bucket(mixed_unknown[1].payload.end_unix_s);
+    require(checkup_flash_restore(mixed_unknown, 2, now_mixed_unknown) ==
+                    CheckupFlashRestoreResult::Restored &&
+                s_x10a.energy_acc.ct_state == CtWireState::Unknown,
+            "wf_mixed_unknown_flash_restore_succeeds");
+    for (int t = 10; t <= 50; t += 10) sample(t, running, cov, true, true);
+    const auto wf_mixed_unknown_switched = checkup_working_figure_status(adapter::cfg);
+    require(s_x10a.energy_acc.ct_state == CtWireState::Unwired &&
+                wf_mixed_unknown_switched.pel_kind == EnergyPelKind::X10aInv &&
+                wf_mixed_unknown_switched.observed_s == 3610 &&
+                wf_mixed_unknown_switched.span_s >= 7200 &&
+                wf_mixed_unknown_switched.span_s < 14400,
+            "wf_mixed_unknown_to_unwired_narrows_span_to_surviving_inv");
 }
 
 void fault_and_modbus_cycling_restore_guards() {
