@@ -570,11 +570,138 @@ def _restore_one_output(disassembly, data, elf, objdump, tool_output, raw_body, 
     return ''.join(lines)
 
 
+def _check_string_load(line, register, value, data, text_section, rodata_section, error):
+    """Match the instruction, its literal-pool word and the complete C string in flash."""
+    def read(section, address, size):
+        base, offset, length = section[3:6]
+        require(base <= address and address + size <= base + length,
+                'sink: string literal escapes its ELF section', error)
+        return _bounded(data, offset + address - base, size, error)
+
+    insn = INSTRUCTION.fullmatch(line.rstrip())
+    operand = re.fullmatch(r'l32r\s+(a\d+),\s*([0-9a-f]+) <.+> \(([0-9a-f]+) <(.+)>\)',
+                           (insn[3] or '').strip()) if insn else None
+    require(operand and operand[1] == register and len(insn[2]) == 6,
+            'sink: expected string argument register and l32r', error)
+    # Preserve the literal pool reference; replace only the nearest symbol describing its target.
+    target_label_start = line.index(operand[0]) + operand.start(4)
+    normalized = line[:target_label_start] + 'cstring:' + value + '>)\n'
+    if data is None:
+        offset = rules.ARCHIVED_CSTRING_OFFSETS.get(value)
+        require(offset is not None and operand[4] == f'_esp_libc_clock_array_end+0x{offset:x}',
+                'sink: a relocated C-string argument requires --elf', error)
+        return normalized
+    pc, word = int(insn[1], 16), int(insn[2], 16)
+    pool, target = int(operand[2], 16), int(operand[3], 16)
+    # Xtensa L32R uses an always-negative, word-scaled 16-bit PC-relative offset.
+    require(read(text_section, pc, 3) == word.to_bytes(3, 'little') and
+            word & 0xff == (int(register[1:]) << 4 | 1) and
+            pool == ((pc + 3) & ~3) + ((word >> 8) - 0x10000) * 4 and
+            int.from_bytes(read(text_section, pool, 4), 'little') == target,
+            'sink: string literal pointer differs from the ELF instruction or pool', error)
+    expected = value.encode('ascii') + b'\0'
+    require(read(rodata_section, target, len(expected)) == expected,
+            'sink: incorrect C string at reviewed argument', error)
+    return normalized
+
+
+def bind_string_literals(disassembly, data, error):
+    """Resolve only leased C-string arguments. Call destinations keep their original symbols."""
+    sites = {}
+    for name, calls in rules.INDIRECT_SITES.items():
+        positions = {}
+        for call, window in enumerate(calls):
+            for i, setup in enumerate(window):
+                literal = re.fullmatch(r'l32r (a\d+), <cstring:(.+)>', setup)
+                if literal:
+                    positions.setdefault(call, []).append((i - len(window), *literal.groups()))
+        if positions:
+            sites[name] = positions
+
+    lines = disassembly.splitlines(keepends=True)
+    sections = []
+    if data is not None:
+        table, names, _, zstr = _elf_metadata(data, error)
+        for section_name, flags in (('.flash.text', 6), ('.flash.rodata', 2)):
+            found = [sh for sh in table if zstr(names, sh[0]) == section_name]
+            require(len(found) == 1 and found[0][1] == 1 and (found[0][2] & 6) == flags,
+                    'sink: missing or ambiguous flash section for string argument', error)
+            sections.append(found[0])
+    else:
+        sections = [None, None]
+    active = None
+    for at, line in enumerate(lines):
+        header = FUNCTION.match(line)
+        if header or SECTION.match(line):
+            active = sites.get(header[2]) if header else None
+            window, call = [], 0
+            continue
+        if not active or not (insn := INSTRUCTION.match(line)):
+            continue
+        window = (window + [at])[-4:]
+        if not (insn[3] or '').lstrip().startswith('callx'):
+            continue
+        for offset, register, value in active.get(call, ()):
+            require(-offset <= len(window), 'sink: missing string argument load', error)
+            pos = window[offset]
+            lines[pos] = _check_string_load(lines[pos], register, value, data, *sections, error)
+        call += 1
+    return ''.join(lines)
+
+
 def restore_packed_output(disassembly, data, elf, objdump, tool_output, raw_body, error):
     for name, raw in rules.PACKED_BRIDGES.items():
         disassembly = _restore_one_output(disassembly, data, elf, objdump, tool_output,
                                           raw_body, error, name, raw)
-    return disassembly
+    return bind_string_literals(disassembly, data, error)
+
+
+def _string_load_self_test(error):
+    value = 'basic_string::append'
+    expected = value.encode('ascii') + b'\0'
+    pool, pc, rodata = 0x42001000, 0x42001011, 0x3c020000
+    word = 0xfffba1  # l32r a10, ((pc + 3) & ~3) - 5 * 4.
+    text_section = (0, 1, 6, pool, 0, 0x20)
+    rodata_section = (0, 1, 2, rodata, 0x20, 0x100)
+
+    def load(offset=0x44, pointer=None, listing_pointer=None, raw=expected, encoding=word,
+             listing_pool=pool, printed_word=word, register='a10', label='moved+0x44', archived=False):
+        data = bytearray(0x120)
+        target = rodata + offset
+        data[:4] = (target if pointer is None else pointer).to_bytes(4, 'little')
+        data[pc - pool:pc - pool + 3] = encoding.to_bytes(3, 'little')
+        data[0x20 + offset:0x20 + offset + len(raw)] = raw
+        shown = target if listing_pointer is None else listing_pointer
+        line = f'{pc:x}: {printed_word:06x} l32r {register}, {listing_pool:x} <pool> ({shown:x} <{label}>)\n'
+        return _check_string_load(line, 'a10', value, None if archived else data, text_section, rodata_section, error)
+
+    for offset in (0x06, 0x44):  # Equal strings with the observed +0x3e relocation.
+        require(load(offset=offset).endswith(' <cstring:basic_string::append>)\n'),
+                'self-test: relocated literal rejected', AssertionError)
+    require(load(archived=True, label='_esp_libc_clock_array_end+0x7a4f').endswith(
+        ' <cstring:basic_string::append>)\n'), 'self-test: archived literal rejected', AssertionError)
+    cases = (
+        ({'raw': b'other_string::append\0'}, 'incorrect C string'),
+        ({'raw': expected[:-1] + b'X\0'}, 'incorrect C string'),
+        ({'pointer': rodata + 0x45}, 'instruction or pool'),
+        ({'listing_pointer': rodata + 0x45}, 'instruction or pool'),
+        ({'pointer': pool, 'listing_pointer': pool}, 'escapes its ELF section'),
+        ({'offset': 0xff}, 'escapes its ELF section'),
+        ({'listing_pool': pool + 4}, 'instruction or pool'),
+        ({'encoding': word - 1}, 'instruction or pool'),
+        ({'encoding': word - 0x10, 'printed_word': word - 0x10}, 'instruction or pool'),
+        ({'register': 'a9'}, 'expected string argument register'),
+        ({'archived': True, 'label': '_esp_libc_clock_array_end+0x7a8d'}, 'requires --elf'),
+        ({'archived': True, 'label': 'cstring:' + value}, 'requires --elf'),
+    )
+    for arguments, failure in cases:
+        try:
+            load(**arguments)
+        except error as exc:
+            require(failure in str(exc), 'self-test: unrelated literal failure: ' + str(exc), AssertionError)
+        else:
+            raise AssertionError('accepted changed literal: ' + str(arguments))
+    return len(cases)
 
 
 def packed_self_test(error, raw_body):
@@ -702,7 +829,7 @@ def packed_self_test(error, raw_body):
             raise AssertionError('accepted Heater storage regression: ' + label)
     validate_storage(image(info=1, flags=3, file_owner='fixture.cpp'), error,
                      {OUTPUT_RAW: {'bytes': 5, 'alignment': 1, 'owner': 'fixture.cpp'}})
-    return count
+    return count + _string_load_self_test(error)
 
 
 def mechanical_self_test(budgets, listing, error):
@@ -754,6 +881,12 @@ def mechanical_self_test(budgets, listing, error):
     wrapper = next(name for name in rules.INDIRECT_SITES if 'json_output<std::' in name)
     altered = edit(wrapper, lambda text: text.replace('::append(char const*, unsigned int)>', '::unreviewed_append(char const*, unsigned int)>', 1))
     reject(lambda: validate_inlining(altered, error), 'exact indirect register/literal setup')
+    http_append = next(name for name in rules.INDIRECT_SITES if name.startswith('daik::BoundedChunkSink<')
+                       and '::append(' in name)
+    for original, changed in (('<cstring:basic_string::append>', '<cstring:wrong>'),
+                              ('<std::__throw_length_error(char const*)>', '<unreviewed_target>')):
+        altered = edit(http_append, lambda text: text.replace(original, changed, 1))
+        reject(lambda: validate_inlining(altered, error), 'exact indirect register/literal setup')
     cb_target = next(iter(rules.CALLBACK_REFERENCES))
     altered = listing + '\nff0000 <unreviewed_callback()>:\nff0000: 004136 entry a1, 32\n' + \
         'ff0003: 000081 l32r a8, 1000 <literal> (1000 <' + cb_target + '>)\n'
