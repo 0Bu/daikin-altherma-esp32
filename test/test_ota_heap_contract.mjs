@@ -1206,32 +1206,32 @@ const resumeStep = mqtt.slice(resumeStart, resumeEnd);
 assert.match(pauseStep,
   /transport_pause_requested\(\)[\s\S]{0,260}?esp_mqtt_client_stop\(s_client\)[\s\S]{0,260}?s_client_running\.store\(false,\s*std::memory_order_release\)[\s\S]{0,260}?s_transport_paused\.store\(true,\s*std::memory_order_release\)/,
   "the MQTT owner must stop and acknowledge esp-mqtt before a competing TLS session starts");
-// The clean stop discards the transport LWT, and an OTA install restarts the board while the
-// client is stopped. The connected transport must therefore retain `offline` itself, on the same
-// stream and ahead of the DISCONNECT, and only for the OTA lease (logic/mqtt_publish_gate.hpp).
+// A clean DISCONNECT cancels the LWT. A local refusal must leave a live transport for retry.
 const withdrawStart = mqtt.indexOf(
-  "static __attribute__((noinline)) void mqtt_ota_withdraw_online(");
+  "static __attribute__((noinline)) bool mqtt_withdraw_online_before_stop(");
 assert.ok(withdrawStart >= 0 && withdrawStart < pauseStart,
-  "the OTA availability withdrawal must remain a scalar helper ahead of the pause step");
+  "the availability withdrawal must remain a scalar helper ahead of the pause step");
 const withdrawStep = mqtt.slice(withdrawStart, pauseStart);
 assert.match(withdrawStep,
-  /s_transport_pause_state\.fetch_and\(~withdraw_bits,\s*std::memory_order_acq_rel\)[\s\S]{0,120}?if\s*\(!mqtt_pause_withdraws_online\(ota_pause,\s*s_client != nullptr,\s*s_connected\.load\(std::memory_order_acquire\)\)\)\s*return;\s*if\s*\(mqtt_publish\(s_avail,\s*"offline",\s*0,\s*1,\s*1\)\)/,
-  "an OTA pause must consume its intent and retain QoS-1 `offline` only from a connected transport");
+  /mqtt_pause_withdraws_online\(withdraw,\s*s_client != nullptr,\s*s_connected\.load\(std::memory_order_acquire\)\)\)\s*return true;\s*const bool accepted = mqtt_publish\(s_avail,\s*"offline",\s*0,\s*1,\s*1\);/,
+  "the connected transport must attempt retained QoS-1 offline");
+assert.match(withdrawStep, /return accepted;/,
+  "a local refusal must propagate to the transport owner");
 assert.doesNotMatch(withdrawStep, /std::string|esp_mqtt_client_(?:stop|start|enqueue)|"online"/,
   "the withdrawal must stay allocation-free on the firmware side and must never claim `online`");
 const pauseQuiescedAt = pauseStep.indexOf("s_publish_network_quiesced.store(false");
-const pauseWithdrawAt = pauseStep.indexOf("mqtt_ota_withdraw_online();");
+const pauseWithdrawAt = pauseStep.indexOf("if (!mqtt_withdraw_online_before_stop() || !transport_pause_requested()) return;");
 const pauseStopAt = pauseStep.indexOf("esp_mqtt_client_stop(s_client)");
 assert.ok(pauseQuiescedAt >= 0 && pauseWithdrawAt > pauseQuiescedAt && pauseStopAt > pauseWithdrawAt,
   "the withdrawal must run inside the unacknowledged pause, before the clean DISCONNECT");
-assert.equal(occurrences(mqtt, "mqtt_ota_withdraw_online();"), 1,
+assert.equal(occurrences(mqtt, "!mqtt_withdraw_online_before_stop()"), 1,
   "only the network-heap pause stop may withdraw installation availability");
 assert.equal(occurrences(mqtt, "s_transport_pause_state.fetch_or(TRANSPORT_PAUSE_WITHDRAW_STAGED"), 1,
   "only the public OTA entry point may raise the withdrawal intent");
 assert.doesNotMatch(mqtt, /\bs_transport_pause_(?:owners|requested|withdraws_online)\b/,
   "network-heap pause owners and withdrawal state must share one atomic word without TOCTOU split atomics");
 assert.match(mqtt,
-  /void mqtt_transport_resume_after_network_heap\(\)\s*\{[\s\S]{0,420}?if\s*\(owners\s*==\s*1\)\s*next\s*&=\s*~TRANSPORT_PAUSE_WITHDRAW_ARMED;\s*if\s*\(s_transport_pause_state\.compare_exchange_weak\(/,
+  /void mqtt_transport_resume_after_network_heap\(\)\s*\{[\s\S]{0,420}?if\s*\(owners\s*==\s*1\)\s*next\s*&=\s*~\(TRANSPORT_PAUSE_WITHDRAW_ARMED\s*\|\s*TRANSPORT_PAUSE_OFFLINE_REFUSED\);\s*if\s*\(s_transport_pause_state\.compare_exchange_weak\(/,
   "the final network lease owner must clear pause state and armed withdrawal intent in one atomic transition");
 assert.match(holdStep,
   /ota_quiesce_step\(quiesce, ota_busy\)[\s\S]{0,600}?mqtt_transport_pause_if_requested\(\)[\s\S]{0,180}?s_publish_network_quiesced\.store\(true,\s*std::memory_order_release\)[\s\S]{0,120}?vTaskDelay\([\s\S]{0,100}?return true;/,

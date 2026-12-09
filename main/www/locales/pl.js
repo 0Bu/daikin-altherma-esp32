@@ -1,4 +1,4 @@
-// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
+// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -719,6 +719,9 @@ I18N.pl = localeValues([
   /* hh.searching */ "Wyszukiwanie…",
   /* hh.found */ (host) => `Znaleziono HomeHub: ${host}`,
   /* hh.not_found */ "Nie znaleziono HomeHub — wpisz adres ręcznie.",
+  /* err.homehub_unresolved */ "Znaleziono HomeHub, ale nie udało się ustalić jego adresu IPv4.",
+  /* err.homehub_discovery_unavailable */ "Wyszukiwanie mDNS jest niedostępne.",
+  /* err.homehub_search_incomplete */ "Zbyt wiele wyników. Wyszukaj ponownie lub wpisz adres ręcznie.",
   /* hh.saved */ "Zapisano ustawienia Modbus",
   /* hh.err_port */ "Port musi mieścić się w zakresie od 1 do 65535",
   /* hh.err_unit */ "ID jednostki musi mieścić się w zakresie od 1 do 247",

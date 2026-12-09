@@ -99,6 +99,27 @@ class IdfDockerWrapperTests(unittest.TestCase):
         self.assertIn("IDF_COMPONENT_CACHE_PATH=/idf-components", envs)
         self.assertNotIn("CCACHE_DISABLE=1", envs)
 
+    def test_existing_shared_caches_are_refused(self):
+        cache = self.root / "shared"
+        cache.mkdir()
+        for setting in ("DAIKIN_CCACHE_DIR", "DAIKIN_IDF_COMPONENT_CACHE_DIR"):
+            for mode in (0o775, 0o701, 0o740):
+                with self.subTest(setting=setting, mode=oct(mode)):
+                    cache.chmod(mode)
+                    res = self.run_wrapper("idf.py", "build", extra_env={setting: str(cache)})
+                    self.assertEqual(res.returncode, 2, res.stderr)
+                    self.assertIn("must be private", res.stderr)
+                    self.assertFalse(self.log.exists())
+                    self.assertEqual(stat.S_IMODE(cache.stat().st_mode), mode)
+
+    def test_relative_xdg_cache_home_uses_home_default(self):
+        res = self.run_wrapper("idf.py", "build", extra_env={"XDG_CACHE_HOME": "relative"})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        mounts = self.pair_values(self.read_docker_args(), "-v")
+        parent = self.home / ".cache" / "daikin-altherma-esp32"
+        self.assertIn(f"{parent}/ccache:/ccache", mounts)
+        self.assertIn(f"{parent}/idf-components:/idf-components", mounts)
+
     def test_ccache_disable_and_idf_ccache_zero_omit_mounts(self):
         for extra in ({"CCACHE_DISABLE": "1"}, {"IDF_CCACHE_ENABLE": "0"}, {"DAIKIN_IDF_CCACHE": "0"}):
             with self.subTest(extra=extra):

@@ -35,14 +35,15 @@ board does not expose. A Grove cable needs three connected wires when USB powers
 
 ```text
 Daikin X10A                     Grove breakout           AtomS3 Lite
-2  HP-TX ── input divider ────── yellow ───────────────── G1 / GPIO1 (RX)
-3  HP-RX ─────────────────────── white ────────────────── G2 / GPIO2 (TX)
+2  HP-TX ── input divider ────── white ────────────────── G1 / GPIO1 (RX)
+3  HP-RX ─────────────────────── yellow ───────────────── G2 / GPIO2 (TX)
 5  GND ───────────────────────── black ────────────────── GND
 1  +5 V                         red: disconnected
 4  NC                           disconnected
 ```
 
-Grove colours follow the standard cable; verify non-standard adapters by pin position. Without Grove,
+The [AtomS3 Lite pin map](https://docs.m5stack.com/en/core/AtomS3%20Lite) identifies yellow as G2
+and white as G1 on the standard Grove cable. Verify non-standard adapters by pin position. Without Grove,
 use two offered side-header GPIOs (e.g. RX5 / TX6); see [BOARDS.md](BOARDS.md) for pin limits.
 
 ### The cable chain, connector by connector

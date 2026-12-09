@@ -295,12 +295,11 @@ inline void energy_cover_row(EnergyCoverage& cov, const ValueDef& row) noexcept 
 struct EnergyAccumulator {
     EnergyBucket pending;
     CtWireState  ct_state                 = CtWireState::Unknown;
-    uint16_t     ct_zero_run_s            = 0;
-    uint16_t     ct_rewired_run_s         = 0;
     bool         ct_switch_reset_pending  = false;
     bool         ct_rewired_reset_pending = false;
     bool         have_bucket              = false;
     uint32_t     bucket                  = 0;
+    int64_t      ct_candidate_since_us    = -1;
     int64_t      last_us                 = -1;
     int64_t      first_sample_us         = -1;
     int64_t      latest_sample_us        = -1;
@@ -316,9 +315,8 @@ struct EnergyAccumulator {
     bool     open_has_subhour         = false;
 
     void reset_continuity() noexcept {
-        last_us          = -1;
-        ct_zero_run_s    = 0;
-        ct_rewired_run_s = 0;
+        last_us               = -1;
+        ct_candidate_since_us = -1;
     }
 
     void reset() noexcept { *this = EnergyAccumulator{}; }
@@ -554,11 +552,7 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         }
     }
     acc.last_us = in.now_us;
-    if (!continuous) {
-        acc.ct_zero_run_s    = 0;
-        acc.ct_rewired_run_s = 0;
-        return;
-    }
+    if (!continuous) acc.ct_candidate_since_us = -1;
 
     double        pel_w               = 0.0;
     EnergyPelKind pel_kind            = EnergyPelKind::None;
@@ -568,47 +562,58 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
 
     // 2. Explicit IU_MODE filtering (never reject "DHW" or "Stop").
     if (in.iu_cooling_only) {
-        acc.ct_zero_run_s              = 0;
-        acc.ct_rewired_run_s           = 0;
+        acc.ct_candidate_since_us      = -1;
         acc.pending.cooling_excluded_s = checkup_add_u16(acc.pending.cooling_excluded_s, dt);
         return;
     }
     if (in.iu_cooling_dhw) {
         if (!in.valve_dhw_known) {
-            acc.ct_zero_run_s    = 0;
-            acc.ct_rewired_run_s = 0;
+            acc.ct_candidate_since_us = -1;
             goto unpairable;
         }
         if (!in.valve_dhw_on) {
-            acc.ct_zero_run_s              = 0;
-            acc.ct_rewired_run_s           = 0;
+            acc.ct_candidate_since_us      = -1;
             acc.pending.cooling_excluded_s = checkup_add_u16(acc.pending.cooling_excluded_s, dt);
             return;
         }
     } else if (cov.has_iu_mode && !in.iu_heating_or_dhw_or_stop) {
-        acc.ct_zero_run_s    = 0;
-        acc.ct_rewired_run_s = 0;
+        acc.ct_candidate_since_us = -1;
         goto unpairable;
     }
 
-    // 3. Electrical source selection & strict no-fallback.
-    if (!cov.is_modbus && cov.ct_rows > 0 && acc.ct_state == CtWireState::Unwired) {
-        if (in.ct_valid_count >= cov.ct_rows && in.ct_sum_tenths > 0) {
-            acc.ct_rewired_run_s = checkup_add_u16(acc.ct_rewired_run_s, dt);
-            if (acc.ct_rewired_run_s >= WORKING_FIGURE_CT_REWIRED_CONFIRM_S) {
+    // The first qualifying reading starts the clock. The preceding interval may have the
+    // opposite sign, and whole-second integration would round a fractional start down.
+    if (!cov.is_modbus && cov.ct_rows > 0) {
+        const bool rewiring = acc.ct_state == CtWireState::Unwired;
+        const bool qualifies =
+            in.ct_valid_count >= cov.ct_rows &&
+            (rewiring ? in.ct_sum_tenths > 0
+                      : in.ct_sum_tenths == 0 && in.rps_known &&
+                            in.rps_tenths > WORKING_FIGURE_CT_UNWIRED_RPS_TENTHS);
+        const uint32_t confirm_s =
+            rewiring ? WORKING_FIGURE_CT_REWIRED_CONFIRM_S : WORKING_FIGURE_CT_UNWIRED_CONFIRM_S;
+        if (!qualifies) {
+            acc.ct_candidate_since_us = -1;
+        } else if (acc.ct_candidate_since_us < 0) {
+            acc.ct_candidate_since_us = in.now_us;
+        } else if (in.now_us - acc.ct_candidate_since_us >= confirm_s * 1000000LL) {
+            acc.ct_candidate_since_us = -1;
+            if (rewiring) {
                 acc.ct_state                 = CtWireState::Wired;
-                acc.ct_zero_run_s            = 0;
-                acc.ct_rewired_run_s         = 0;
                 acc.ct_switch_reset_pending  = false;
                 acc.ct_rewired_reset_pending = true;
                 acc.reset_pending();
-                goto unpairable;
+            } else {
+                acc.ct_state = CtWireState::Unwired;
+                acc.pending.flags |= ENERGY_F_CT_UNWIRED;
+                if (cov.has_inv && cov.has_rps) acc.ct_switch_reset_pending = true;
             }
-        } else {
-            acc.ct_rewired_run_s = 0;
+            goto unpairable;
         }
     }
+    if (!continuous) return;
 
+    // 3. Electrical source selection & strict no-fallback.
     if (cov.is_modbus) {
         if (!cov.has_modbus_power) return;
         if (!in.modbus_power_known || !std::isfinite(in.modbus_power_w) ||
@@ -619,26 +624,8 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         pel_w    = in.modbus_power_w;
         pel_kind = EnergyPelKind::Modbus;
     } else if (cov.ct_rows > 0 && acc.ct_state != CtWireState::Unwired) {
-        if (in.ct_valid_count < cov.ct_rows || in.ct_sum_tenths < 0) {
-            acc.ct_zero_run_s = 0;
-            goto unpairable;
-        }
-        if (in.ct_sum_tenths > 0) {
-            acc.ct_state      = CtWireState::Wired;
-            acc.ct_zero_run_s = 0;
-        } else {
-            if (in.rps_known && in.rps_tenths > WORKING_FIGURE_CT_UNWIRED_RPS_TENTHS) {
-                acc.ct_zero_run_s = checkup_add_u16(acc.ct_zero_run_s, dt);
-                if (acc.ct_zero_run_s >= WORKING_FIGURE_CT_UNWIRED_CONFIRM_S) {
-                    acc.ct_state = CtWireState::Unwired;
-                    acc.pending.flags |= ENERGY_F_CT_UNWIRED;
-                    if (cov.has_inv && cov.has_rps) acc.ct_switch_reset_pending = true;
-                    goto unpairable;
-                }
-            } else {
-                acc.ct_zero_run_s = 0;
-            }
-        }
+        if (in.ct_valid_count < cov.ct_rows || in.ct_sum_tenths < 0) goto unpairable;
+        if (in.ct_sum_tenths > 0) acc.ct_state = CtWireState::Wired;
         pel_w    = static_cast<double>(in.ct_sum_tenths) * 23.0;
         pel_kind = EnergyPelKind::X10aCt;
     } else if (cov.has_inv && cov.has_rps) {

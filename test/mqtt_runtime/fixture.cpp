@@ -97,7 +97,7 @@ void  operator delete[](void* p, size_t) noexcept { std::free(p); }
 
 namespace adapter {
 daik::Config cfg;
-int          config_locks = 0, skipped_logs = 0, retirement_logs = 0;
+int          config_locks = 0, skipped_logs = 0, retirement_logs = 0, cleanup_defer_logs = 0;
 int64_t                                                            clock_shift_s = 0;
 char         last_skip[256]{};
 daik::HpStats               hp;
@@ -193,6 +193,7 @@ void diag_printf(const char* format, ...) {
                       static_cast<int>(sizeof(adapter::last_skip) - 1), line);
     }
     if (std::strstr(line, "retirement metadata")) ++adapter::retirement_logs;
+    if (std::strstr(line, "cleanup evidence recovery deferred")) ++adapter::cleanup_defer_logs;
 }
 void stack_watch_sample(StackWatch slot) noexcept {
     if (slot == StackWatch::Mqtt) ++sdk::samples;
@@ -1267,16 +1268,14 @@ void transport_pause_ownership() {
     require(daik::transport_pause_requested() &&
                 (daik::s_transport_pause_state.load() & daik::TRANSPORT_PAUSE_WITHDRAW_ARMED) != 0,
             "PREEMPTED_OTA_ACQUIRE_PROMOTES_STAGED_WITHDRAWAL_WITHOUT_LOSS");
-    daik::mqtt_ota_withdraw_online();
-    require(daik::transport_pause_requested() && (daik::s_transport_pause_state.load() &
-                                                  (daik::TRANSPORT_PAUSE_WITHDRAW_ARMED |
-                                                   daik::TRANSPORT_PAUSE_WITHDRAW_STAGED)) == 0,
-            "OTA_WITHDRAW_CONSUMES_ONLY_WITHDRAWAL_BITS");
+    require(daik::mqtt_withdraw_online_before_stop() &&
+                (daik::s_transport_pause_state.load() & daik::TRANSPORT_PAUSE_WITHDRAW_ARMED) != 0,
+            "PAUSE_WITHOUT_CONNECTED_CLIENT_PRESERVES_LEASE_UNTIL_RELEASE");
     daik::mqtt_transport_resume_after_network_heap();
     require(daik::s_transport_pause_state.load() == 0,
             "FINAL_PREEMPTED_OTA_RESUME_CLEARS_PAUSE_STATE");
 
-    // Non-OTA pause owners (such as POST /set_mqtt preflight probing with the board client ID)
+    // A temporary heap pause without a withdrawal request
     // must pause a running mqtt_task and cleanly stop esp-mqtt without setting ota_active or
     // withdrawing retained online availability, then resume cleanly on release.
     adapter::cfg.mqtt_uri = "mqtt://host-witness";
@@ -1866,6 +1865,130 @@ int accepted_count(const std::string& topic, const char* payload = nullptr) {
             ++count;
     }
     return count;
+}
+void broker_pause_refusal() {
+    using namespace daik;
+    adapter::cfg.mqtt_uri = "mqtt://original-broker";
+    mqtt_ha_start();
+    sdk::on_delay = [](TickType_t) {
+        const auto pause = [] {
+            mqtt_transport_withdraw_online_on_pause();
+            mqtt_transport_pause_for_network_heap();
+        };
+        switch (sdk::delays) {
+        case 1:
+            require(accepted_count(s_avail, "online") == 1, "OLD_BROKER_ONLINE");
+            pause();
+            std::strcpy(sdk::reject_publish_topic, s_avail.c_str());
+            break;
+        case 2:
+            require(sdk::stop_calls == 0 && !mqtt_transport_network_quiesced() &&
+                        mqtt_transport_offline_refused() && mqtt_status().connected,
+                    "REFUSED_OFFLINE_PRESERVES_LIVE_TRANSPORT");
+            // Another owner must see the same failure when the first request times out.
+            pause();
+            mqtt_transport_resume_after_network_heap();
+            require(mqtt_transport_offline_refused(), "OVERLAPPING_PAUSE_RETAINS_FAILURE");
+            std::strcpy(sdk::reject_publish_topic, s_avail.c_str());
+            break;
+        case 3:
+            require(sdk::stop_calls == 0 && accepted_count(s_avail, "offline") == 0,
+                    "REPEATED_REFUSAL_NEVER_SENDS_CLEAN_DISCONNECT");
+            mqtt_transport_resume_after_network_heap();
+            require(!mqtt_transport_offline_refused(), "PAUSE_RELEASE_CLEARS_FAILURE");
+            break;
+        case 4:
+            require(sdk::start_calls == 1 && mqtt_status().connected,
+                    "TIMEOUT_ROLLS_BACK_ON_ORIGINAL_SESSION");
+            pause();
+            std::strcpy(sdk::reject_publish_topic, s_avail.c_str());
+            sdk::on_publish = [](const sdk::PublishTrace& row) {
+                if (row.topic.data() == s_avail && !std::strcmp(row.payload.data(), "offline") &&
+                    !row.accepted)
+                    mqtt_transport_pause_for_network_heap();
+            };
+            break;
+        case 5:
+            sdk::on_publish = nullptr;
+            require(sdk::stop_calls == 0 && mqtt_transport_offline_refused(),
+                    "CONCURRENT_PAUSE_OWNER_PRESERVES_OFFLINE_RESULT");
+            mqtt_transport_resume_after_network_heap();
+            require(sdk::stop_calls == 0 && mqtt_transport_offline_refused(),
+                    "NEXT_REQUEST_CAN_RETRY_OFFLINE");
+            sdk::stop_failures = 1;
+            sdk::on_publish    = [](const sdk::PublishTrace& row) {
+                if (row.topic.data() == s_avail && !std::strcmp(row.payload.data(), "offline") &&
+                    row.accepted)
+                    mqtt_transport_pause_for_network_heap();
+            };
+            break;
+        case 6:
+            sdk::on_publish = nullptr;
+            require(sdk::stop_calls == 1 && accepted_count(s_avail, "offline") == 1 &&
+                        !mqtt_transport_offline_refused() && !mqtt_transport_network_quiesced(),
+                    "ACCEPTED_RETRY_ALONE_DOES_NOT_ACKNOWLEDGE_FAILED_STOP");
+            mqtt_transport_resume_after_network_heap();
+            mqtt_transport_resume_after_network_heap();
+            break;
+        case 7:
+            require(accepted_count(s_avail, "online") == 3 && sdk::start_calls == 1,
+                    "CANCELLED_PAUSE_RESTORES_ONLINE_ON_SURVIVING_CONNECTION");
+            pause();
+            break;
+        case 8:
+            require(sdk::stop_calls == 2 && accepted_count(s_avail, "offline") == 2 &&
+                        mqtt_transport_network_quiesced(),
+                    "BROKER_PROBE_MAY_FOLLOW_ACCEPTED_OFFLINE_AND_STOP");
+            throw StopTask{};
+        }
+    };
+    try {
+        sdk::task_fn(nullptr);
+    } catch (const StopTask&) {}
+}
+void broker_pause_during_cleanup_recovery() {
+    using namespace daik;
+    adapter::cfg.mqtt_uri = "mqtt://original-broker";
+    mqtt_ha_start();
+    sdk::on_delay = [](TickType_t) {
+        switch (sdk::delays) {
+        case 1:
+            require(accepted_count(s_avail, "online") == 1, "RECOVERY_ORIGINAL_BROKER_ONLINE");
+            s_source_cleanup_evidence_lost.store(true);
+            std::strcpy(sdk::reject_publish_topic, s_avail.c_str());
+            break;
+        case 2:
+            require(sdk::stop_calls == 0 && !mqtt_transport_network_quiesced() &&
+                        s_source_cleanup_evidence_lost.load() && adapter::cleanup_defer_logs == 1,
+                    "REFUSED_RECOVERY_OFFLINE_PRESERVES_LIVE_TRANSPORT");
+            std::strcpy(sdk::reject_publish_topic, s_avail.c_str());
+            break;
+        case 3:
+            require(sdk::stop_calls == 0 && !mqtt_transport_network_quiesced() &&
+                        s_source_cleanup_evidence_lost.load() && adapter::cleanup_defer_logs == 1,
+                    "REFUSED_RECOVERY_OFFLINE_THROTTLES_DEFER_LOG");
+            break;
+        case 4: {
+            const auto* offline = last_accepted(s_avail);
+            require(offline && !std::strcmp(offline->payload.data(), "offline") &&
+                        offline->qos == 0 && offline->retain && sdk::stop_calls == 1,
+                    "CLEANUP_RECOVERY_WITHDRAWS_WITHOUT_NEEDING_OUTBOX_SLOT");
+            mqtt_transport_withdraw_online_on_pause();
+            mqtt_transport_pause_for_network_heap();
+            require(mqtt_publish_network_quiesced() && mqtt_transport_network_quiesced(),
+                    "BROKER_PROBE_DURING_RECOVERY_CAN_PROCEED");
+            break;
+        }
+        case 5:
+            require(sdk::start_calls == 1 && accepted_count(s_avail, "online") == 1 &&
+                        accepted_count(s_avail, "offline") == 1,
+                    "BROKER_CHANGE_WHILE_RECOVERY_STOPPED_LEAVES_ORIGINAL_OFFLINE");
+            throw StopTask{};
+        }
+    };
+    try {
+        sdk::task_fn(nullptr);
+    } catch (const StopTask&) {}
 }
 void independent_sources_fixture() {
     adapter::cfg.env3_enabled    = true;
@@ -3326,6 +3449,10 @@ int main(int argc, char** argv) {
             journal_prior_quarantined_row();
         else if (std::strcmp(scenario, "discovery_topic_roundtrip") == 0)
             discovery_topic_roundtrip();
+        else if (std::strcmp(scenario, "broker_pause_during_cleanup_recovery") == 0)
+            broker_pause_during_cleanup_recovery();
+        else if (std::strcmp(scenario, "broker_pause_refusal") == 0)
+            broker_pause_refusal();
         else if (std::strcmp(scenario, "transport_pause_ownership") == 0)
             transport_pause_ownership();
         else if (std::strcmp(scenario, "startup_failure_recovery") == 0)

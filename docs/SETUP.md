@@ -31,7 +31,8 @@ and plug-in.
   partition table is read and confirmed to place `nvs` at the matching offset and size (with this
   firmware or an unreadable app header while NVS matches).
 - **Retry read** re-probes the chip without writing when the partition table could not be read
-  (`unknown`), while keeping **Clean flash** available as the destructive fallback.
+  (`unknown`), while keeping **Clean flash** available as the destructive fallback. A detected
+  board change blocks both flash actions until **Retry read** identifies the replacement.
 - **Clean flash** factory-resets the chip and erases settings (required for other firmware, an empty
   chip, or a differing NVS layout).
 

@@ -1056,7 +1056,8 @@ export function attachWebInstaller({
     resetButton.disabled = !portReady;
     // Keep-data Flash requires confirmed NVS offset and size match. When the partition table could
     // not be read, offer Retry read beside Clean flash instead of risking an NVS-layout mismatch.
-    const retryReadNeeded = Boolean(connected && current.device?.nvsReadFailed);
+    const changedBoard = Boolean(connected && current.device?.identityChanged);
+    const retryReadNeeded = changedBoard || Boolean(connected && current.device?.nvsReadFailed);
     const eraseRequired = Boolean(connected && !current.device?.updatable);
     if (retryReadButton) {
       retryReadButton.hidden = !retryReadNeeded;
@@ -1065,7 +1066,7 @@ export function attachWebInstaller({
     flashButton.hidden = eraseRequired;
     flashButton.disabled = !portReady || eraseRequired;
     cleanFlashButton.hidden = false;
-    cleanFlashButton.disabled = !portReady;
+    cleanFlashButton.disabled = !portReady || changedBoard;
     root.dataset.busy = busy ? "true" : "false";
     root.dataset.ownership = lease?.phase || "idle";
     root.setAttribute?.("aria-busy", busy ? "true" : "false");
@@ -1398,6 +1399,11 @@ export function attachWebInstaller({
   const install = async ({ eraseFirst = false } = {}) => {
     const session = current;
     if (!session?.compatible || !offer || foreground) return;
+    if (session.device?.identityChanged) {
+      appendStatusLine("Flash refused: retry read to identify the connected ESP32", "error");
+      syncControls();
+      return;
+    }
     if (!eraseFirst && !session.device?.updatable) {
       appendStatusLine(session.device?.nvsReadFailed
         ? "Flash refused: NVS layout unverified; retry read or Clean flash"
@@ -1452,7 +1458,7 @@ export function attachWebInstaller({
         applyProbeResult(session, error.recheck);
       } else if (error?.name === "DeviceChangedError") {
         session.device = {
-          ...session.device, mac: "", firmware: null, unknown: false, nvsReadFailed: true, updatable: false
+          ...session.device, identityChanged: true, firmware: null, updatable: false
         };
       }
       appendStatusLine(`Flash failed: ${errorMessage(error)}`, "error");

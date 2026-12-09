@@ -24,12 +24,9 @@ static const uint8_t PROBE_PAGES_S[] = {0x50, 0x53, 0x54, 0x55, 0x56};
 // Query one register; on a valid reply copy its payload into out[0..outmax) and return the payload
 // length, else -1 (or -2 for NAK). (hp_query_detailed retains the exact kind for transport error
 // accounting.)
-static int read_page(uint8_t reg, Protocol proto, uint8_t* out, int outmax,
-                     HpReplyKind* out_kind = nullptr) {
-    uint8_t             buf[64];
-    const HpQueryResult res =
-        hp_query_detailed(reg, proto, buf, sizeof(buf), HpQueryLogPolicy::IntegrityOnly);
-    if (out_kind) *out_kind = res.kind;
+static int read_page(uint8_t reg, Protocol proto, uint8_t* out, int outmax, HpQueryResult& res) {
+    uint8_t buf[64];
+    res = hp_query_detailed(reg, proto, buf, sizeof(buf), HpQueryLogPolicy::IntegrityOnly);
     if (res.kind == HpReplyKind::Rejected) return -2;
     if (res.kind != HpReplyKind::Ok) return -1;
     const int poff   = payload_offset(proto);
@@ -40,15 +37,18 @@ static int read_page(uint8_t reg, Protocol proto, uint8_t* out, int outmax,
     return paylen;
 }
 
-static bool proto_answers(Protocol p, bool& local_failure, bool& saw_timeout, bool& saw_crc_err) {
+static bool proto_answers(Protocol p, DetectResult& result, bool& saw_reply) {
     uint8_t     tmp[64];
-    HpReplyKind kind = HpReplyKind::NoReply;
-    const int   n    = read_page(p == Protocol::S ? 0x50 : 0x00, p, tmp, sizeof(tmp), &kind);
-    if (kind == HpReplyKind::DriverError) local_failure = true;
+    HpQueryResult     reply{};
+    const int         n    = read_page(p == Protocol::S ? 0x50 : 0x00, p, tmp, sizeof(tmp), reply);
+    const HpReplyKind kind = reply.kind;
+    if (reply.received > 0) saw_reply = true;
+    if (kind == HpReplyKind::DriverError)
+        result.local_failure = true;
     else if (hp_reply_is_timeout(kind))
-        saw_timeout = true;
+        result.saw_timeout = true;
     else if (kind == HpReplyKind::BadCrc)
-        saw_crc_err = true;
+        result.saw_crc_err = true;
     return n >= 0;
 }
 
@@ -84,9 +84,10 @@ static int read_page_retry(uint8_t reg, Protocol proto, uint8_t* out, int outmax
     had_transport_error = false;
     for (int attempt = 0; attempt < DETECT_PAGE_TRIES; attempt++) {
         esp_task_wdt_reset();
-        HpReplyKind kind = HpReplyKind::NoReply;
-        const int   n    = read_page(reg, proto, out, outmax, &kind);
-        final_kind       = kind;
+        HpQueryResult     reply{};
+        const int         n    = read_page(reg, proto, out, outmax, reply);
+        const HpReplyKind kind = reply.kind;
+        final_kind             = kind;
         if (is_transport_error(kind)) {
             had_transport_error = true;
         }
@@ -107,6 +108,7 @@ DetectResult hp_detect_run() {
     const Config& c = config();
 
     DetectResult r;
+    bool         saw_reply = false;
     r.rx = c.rx_pin;
     r.tx = c.tx_pin;
 
@@ -159,12 +161,12 @@ DetectResult hp_detect_run() {
             continue;
         }
         esp_task_wdt_reset();
-        if (proto_answers(p0, r.local_failure, r.saw_timeout, r.saw_crc_err)) {
+        if (proto_answers(p0, r, saw_reply)) {
             r.proto  = p0;
             r.bus_ok = true;
         } else {
             esp_task_wdt_reset();
-            if (proto_answers(p1, r.local_failure, r.saw_timeout, r.saw_crc_err)) {
+            if (proto_answers(p1, r, saw_reply)) {
                 r.proto  = p1;
                 r.bus_ok = true;
             }
@@ -184,6 +186,10 @@ DetectResult hp_detect_run() {
             diag_printf("detect: X10A replied with bad CRC on identity probes "
                         "(last tried rx=%d tx=%d)\n",
                         cand[nc - 1].rx, cand[nc - 1].tx);
+        } else if (saw_reply) {
+            diag_printf(
+                "detect: X10A replied without a usable identity page (last tried rx=%d tx=%d)\n",
+                cand[nc - 1].rx, cand[nc - 1].tx);
         } else {
             diag_printf("detect: no X10A response on any pin/proto (last tried rx=%d tx=%d) — "
                         "check wiring/GND\n",

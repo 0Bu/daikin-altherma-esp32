@@ -6046,7 +6046,8 @@ def main(argv: list[str]) -> int:
         text = disassemble(args.elf, args.objdump)
     else:
         try:
-            text = args.disassembly.read_text(encoding="utf-8")
+            listing = args.disassembly.read_text(encoding="utf-8")
+            text = heater_stack.bind_string_literals(listing, None, BudgetError)
         except (OSError, UnicodeError) as exc:
             raise BudgetError(f"cannot read {args.disassembly}: {exc}") from exc
     validate_packed_config_inventory(text)

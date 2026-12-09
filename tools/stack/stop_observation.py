@@ -20,6 +20,7 @@ INLINED_INDEX_HELPERS = (
     'observation_identity_word', 'observation_index_note_loss', 'observation_index_incomplete',
     'flash_index_stop_observation_record', 'flash_journal_scan',
     'observation_append_owned',
+    'checkup_journal_read_fingerprint', 'checkup_v2_journal_fingerprint',
     'history_journal_reserve_sequence',
 )
 INLINED_SUPPRESSION_HELPERS = ('stop_context_unavailable_report',)

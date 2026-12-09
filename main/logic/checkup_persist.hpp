@@ -456,6 +456,21 @@ inline uint32_t checkup_modbus_journal_fingerprint() {
     return config_crc32_final(crc);
 }
 
+// These are the released layout-9 fingerprints on either side of the energy method change.
+// Only this exact ABI/evidence pair can share the dated core counters. A later change to the
+// current fingerprint must explicitly establish compatibility before decoding old bytes again.
+[[gnu::always_inline]] inline constexpr uint32_t checkup_v2_journal_fingerprint(bool modbus) {
+    return modbus ? 0x50412703u : 0x290e2d14u;
+}
+
+[[gnu::always_inline]] inline constexpr uint32_t
+checkup_journal_read_fingerprint(uint32_t stored, uint32_t current, bool modbus) {
+    if (stored == checkup_v2_journal_fingerprint(modbus) &&
+        current == (modbus ? 0x1cdc6d2cu : 0xdcbb189fu))
+        return stored;
+    return current;
+}
+
 inline constexpr int64_t checkup_journal_bucket(int64_t end_unix_s) {
     return end_unix_s >= 0 ? end_unix_s / static_cast<int64_t>(CHECKUP_DT_S) : INT64_MIN;
 }
@@ -858,7 +873,7 @@ struct CheckupJournalSlotTimes {
 // follows its newest: the layout of a cleared ring refilled in order, which checkup_aggregate and
 // working_figure_evaluate assume while a ring is not full. A reversed or wider-than-ring window
 // leaves the rings empty and every deadline zero. An electrical-source reconfiguration retires only
-// its own bucket; `energy_retired` tells the caller to restart that independent scope.
+// its own bucket; the mask names retired energy slots in the final, rotated ring.
 inline constexpr uint16_t CHECKUP_SEL_EMPTY = 0xFFFFu;
 inline constexpr uint16_t CHECKUP_SEL_LIVE  = 0xFFFEu;
 
@@ -918,12 +933,14 @@ checkup_reset_gap_slot(CheckupBucket& c, EnergyBucket& e) noexcept(CHECKUP_REBUI
 #if defined(__GNUC__) && !defined(__clang__) && defined(__XTENSA__)
 [[gnu::optimize("no-tree-loop-im")]]
 #endif
-inline void checkup_journal_rebuild(
-    CheckupRing& ring, CheckupJournalSlotTimes& times, const CheckupJournalLiveSpan& live,
-    const CheckupJournalRecord* stored, size_t stored_count, int64_t earliest, int64_t latest,
-    int64_t now_unix_s, int64_t now_us, bool confirmed, uint32_t model_fp, uint32_t source_fp,
-    uint32_t generation, bool reset_requested, EnergyRing& energy, uint32_t pel_source_fp,
-    bool energy_reset_requested, bool& energy_retired) noexcept(CHECKUP_REBUILD_NOEXCEPT) {
+inline void
+checkup_journal_rebuild(CheckupRing& ring, CheckupJournalSlotTimes& times,
+                        const CheckupJournalLiveSpan& live, const CheckupJournalRecord* stored,
+                        size_t stored_count, int64_t earliest, int64_t latest, int64_t now_unix_s,
+                        int64_t now_us, bool confirmed, uint32_t model_fp, uint32_t source_fp,
+                        uint32_t generation, bool reset_requested, EnergyRing& energy,
+                        uint32_t pel_source_fp, bool energy_reset_requested,
+                        uint32_t& retired_energy_slots) noexcept(CHECKUP_REBUILD_NOEXCEPT) {
     constexpr size_t   kSlots              = CHECKUP_COMPLETED_BUCKETS;
     constexpr uint16_t kSelEmpty           = CHECKUP_SEL_EMPTY;
     constexpr uint16_t kSelLive            = CHECKUP_SEL_LIVE;
@@ -940,7 +957,8 @@ inline void checkup_journal_rebuild(
                                         confirmed,  reset_requested};
         start = checkup_journal_plan(sel, n, ctx);
     }
-    energy_retired   = false;
+    static_assert(kSlots <= 32);
+    retired_energy_slots = 0;
     for (size_t j = 0; j < kSlots; ++j) {
         const size_t p         = (start + j) % kSlots;
         restored_end_unix_s[p] = 0;
@@ -953,8 +971,8 @@ inline void checkup_journal_rebuild(
         }
         if (c.live != SIZE_MAX) { // already in slot p, under the current energy identity
             if (energy_reset_requested || !pel_source_fp) {
-                energy.buf[p]  = EnergyBucket{};
-                energy_retired = true;
+                energy.buf[p] = EnergyBucket{};
+                retired_energy_slots |= 1u << j;
             }
             // Keep the boot-local deadline or its gap/expired marker. The wall label used to
             // select this slot may have clamped its end into a different hour.
@@ -962,9 +980,9 @@ inline void checkup_journal_rebuild(
             const bool keep_energy =
                 !energy_reset_requested &&
                 checkup_journal_pel_identity_matches(c.stored->payload, pel_source_fp);
-            ring.buf[p]    = c.stored->payload.checkup;
-            energy.buf[p]  = keep_energy ? c.stored->payload.energy : EnergyBucket{};
-            energy_retired = energy_retired || !keep_energy;
+            ring.buf[p]   = c.stored->payload.checkup;
+            energy.buf[p] = keep_energy ? c.stored->payload.energy : EnergyBucket{};
+            if (!keep_energy) retired_energy_slots |= 1u << j;
             expiry_us[p] =
                 checkup_restore_expiry_us(c.stored->payload.end_unix_s, now_unix_s, now_us);
             const int64_t end = c.stored->payload.end_unix_s;

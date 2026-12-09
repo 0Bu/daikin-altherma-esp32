@@ -558,23 +558,23 @@ try {
       replaceOnce("main/ota_update.cpp", "mqtt_transport_withdraw_online_on_pause();\n", "")],
     ["the availability withdrawal follows the clean DISCONNECT", () =>
       replaceOnce("main/mqtt_ha.cpp",
-        "    mqtt_ota_withdraw_online();\n    const esp_err_t stop_rc = esp_mqtt_client_stop(s_client);",
-        "    const esp_err_t stop_rc = esp_mqtt_client_stop(s_client);\n    mqtt_ota_withdraw_online();")],
+        "    if (!mqtt_withdraw_online_before_stop() || !transport_pause_requested()) return;\n    const esp_err_t stop_rc = esp_mqtt_client_stop(s_client);",
+        "    const esp_err_t stop_rc = esp_mqtt_client_stop(s_client);\n    if (!mqtt_withdraw_online_before_stop() || !transport_pause_requested()) return;")],
     ["a missing MQTT client withdraws installation availability", () =>
       replaceOnce("main/mqtt_ha.cpp",
         "s_client != nullptr,\n", "true,\n")],
     ["a disconnected publisher queues the marker into the outbox the stop deletes", () =>
       replaceOnce("main/mqtt_ha.cpp", "s_connected.load(std::memory_order_acquire)))", "true))")],
     ["the availability withdrawal is not retained", () =>
-      replaceOnce("main/mqtt_ha.cpp", "mqtt_publish(s_avail, \"offline\", 0, 1, 1))",
-        "mqtt_publish(s_avail, \"offline\", 0, 1, 0))")],
-    ["the withdrawal intent is read without being consumed", () =>
+      replaceOnce("main/mqtt_ha.cpp", "mqtt_publish(s_avail, \"offline\", 0, 1, 1);",
+        "mqtt_publish(s_avail, \"offline\", 0, 1, 0);")],
+    ["a locally refused availability publish authorizes a clean stop", () =>
       replaceOnce("main/mqtt_ha.cpp",
-        "s_transport_pause_state.fetch_and(~withdraw_bits, std::memory_order_acq_rel)",
-        "s_transport_pause_state.load(std::memory_order_acquire)")],
+        "keeping transport open\\n\");\n    return accepted;",
+        "keeping transport open\\n\");\n    return true;")],
     ["an unconsumed withdrawal intent outlives its network lease", () =>
       replaceOnce("main/mqtt_ha.cpp",
-        "        if (owners == 1) next &= ~TRANSPORT_PAUSE_WITHDRAW_ARMED;\n", "")],
+        /        if \(owners == 1\)\s+next &= ~\(TRANSPORT_PAUSE_WITHDRAW_ARMED \| TRANSPORT_PAUSE_OFFLINE_REFUSED\);\n/, "")],
     ["MQTT transport pause is never acknowledged", () =>
       replaceOnce("main/mqtt_ha.cpp",
         "s_transport_paused.store(true, std::memory_order_release);",
@@ -826,7 +826,7 @@ try {
         "s_cache.swap(fresh);")],
     ["overlapping pause leases release MQTT pause early", () =>
       replaceOnce("main/mqtt_ha.cpp",
-        "        if (owners == 1) next &= ~TRANSPORT_PAUSE_WITHDRAW_ARMED;",
+        /        if \(owners == 1\)\s+next &= ~\(TRANSPORT_PAUSE_WITHDRAW_ARMED \| TRANSPORT_PAUSE_OFFLINE_REFUSED\);/,
         "        if (owners >= 1) next = 0;")],
     ["split pause/withdraw atomics reintroduce TOCTOU race across overlapping leases", () =>
       replaceOnce("main/mqtt_ha.cpp",

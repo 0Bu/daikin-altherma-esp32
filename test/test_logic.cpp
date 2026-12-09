@@ -23553,7 +23553,7 @@ struct CheckupRestoreOut {
     CheckupRing             ring;
     EnergyRing              energy;
     CheckupJournalSlotTimes times;
-    bool                    energy_retired = false;
+    uint32_t                energy_retired = 0;
 };
 
 // Copy this boot's completed hours into records, clear both rings, then push the selected interval
@@ -23595,7 +23595,7 @@ CheckupRestoreOut checkup_restore_reference(const CheckupRestoreCase& c) {
             if (!c.energy_reset && checkup_journal_pel_identity_matches(rec->payload, c.pel_fp))
                 eb = rec->payload.energy;
             else
-                out.energy_retired = true;
+                out.energy_retired |= 1u << out.ring.head;
             if (from_flash) {
                 const int64_t end = rec->payload.end_unix_s;
                 expiry            = checkup_restore_expiry_us(end, c.now_unix_s, c.now_us);
@@ -23904,7 +23904,7 @@ static void test_checkup_journal_rebuild_in_place() {
         compared++;
         production_shaped += production;
         with_live += c.live.count != 0;
-        energy_retired_count += got.energy_retired;
+        energy_retired_count += got.energy_retired != 0;
         // A selected live hour whose slot differs from its window position had to move.
         bool any_moved = false;
         for (size_t k = 0; k < c.live.count; k++) {
@@ -31655,7 +31655,7 @@ static void test_working_figure() {
             in.now_us += 10 * kSec;
             working_figure_step(acc, ct_inv_cov, in, &ring);
         }
-        CHECK(acc.ct_state == CtWireState::Wired && acc.ct_zero_run_s == 0 &&
+        CHECK(acc.ct_state == CtWireState::Wired && acc.ct_candidate_since_us < 0 &&
               !acc.ct_switch_reset_pending);
 
         // Missing CT phase (e.g., CT-L3 Bit 7 fault -> ct_valid_count < ct_rows) records
@@ -31671,11 +31671,12 @@ static void test_working_figure() {
         in.ct_sum_tenths  = 0;
         in.rps_running    = true;
         in.rps_tenths     = WORKING_FIGURE_CT_UNWIRED_RPS_TENTHS + 1; // 10.1 rps
-        for (int s = 0; s < 2; ++s) {
+        for (int s = 0; s < 3; ++s) {
             in.now_us += 10 * kSec;
             working_figure_step(acc, ct_inv_cov, in, &ring);
         }
-        CHECK(acc.ct_state == CtWireState::Wired && acc.ct_zero_run_s == 20);
+        CHECK(acc.ct_state == CtWireState::Wired &&
+              in.now_us - acc.ct_candidate_since_us == 20 * kSec);
         in.now_us += 10 * kSec; // reaches 30 s -> latches Unwired
         working_figure_step(acc, ct_inv_cov, in, &ring);
         CHECK(acc.ct_state == CtWireState::Unwired);
@@ -31705,7 +31706,7 @@ static void test_working_figure() {
         ct_in.now_us            = 100 * kSec;
         working_figure_step(ct_only_acc, ct_only, ct_in, &ct_only_ring);
         ct_in.ct_sum_tenths = 0;
-        for (int s = 0; s < 3; ++s) {
+        for (int s = 0; s < 4; ++s) {
             ct_in.now_us += 10 * kSec;
             working_figure_step(ct_only_acc, ct_only, ct_in, &ct_only_ring);
         }
@@ -35272,19 +35273,53 @@ static void test_working_figure_ct_unwired_and_pel_kind() {
         dual_full.has_valve_dhw  = true;
         dual_full.has_bsh        = true;
 
+        // A 15 s polling interval containing the opposite reading cannot count. Fractional
+        // samples around the 30 s boundary exercise both directions with the production step.
+        for (bool rewire : {false, true}) {
+            EnergyAccumulator witness;
+            const auto        prior = rewire ? CtWireState::Unwired : CtWireState::Wired;
+            witness.ct_state        = prior;
+            auto sample             = rw_in;
+            auto feed               = [&](int64_t when, int amps_tenths) {
+                sample.now_us        = when;
+                sample.ct_sum_tenths = amps_tenths;
+                working_figure_step(witness, dual_full, sample);
+            };
+            const int candidate = rewire ? 100 : 0;
+            feed(500000, rewire ? 0 : 100);
+            feed(15400000, candidate);
+            feed(30400000, candidate);
+            CHECK(witness.ct_state == prior);
+            feed(45399999, candidate);
+            CHECK(witness.ct_state == prior);
+            feed(45400000, candidate);
+            CHECK(witness.ct_state == (rewire ? CtWireState::Wired : CtWireState::Unwired));
+
+            witness.reset();
+            witness.ct_state = prior;
+            feed(0, candidate);
+            feed(15000000, candidate);
+            feed(30000001, candidate); // one microsecond beyond the maximum gap
+            feed(45000001, candidate);
+            CHECK(witness.ct_state == prior);
+            feed(60000001, candidate);
+            CHECK(witness.ct_state == (rewire ? CtWireState::Wired : CtWireState::Unwired));
+        }
+
         rw_in.now_us = 100LL * 1000000LL;
         working_figure_step(rw_acc, dual_full, rw_in); // anchor
         rw_in.now_us += 10LL * 1000000LL;
         working_figure_step(rw_acc, dual_full, rw_in); // 10 s positive CT
-        CHECK(rw_acc.ct_state == CtWireState::Unwired && rw_acc.ct_rewired_run_s == 10);
+        CHECK(rw_acc.ct_state == CtWireState::Unwired &&
+              rw_in.now_us - rw_acc.ct_candidate_since_us == 10000000);
         // Zero CT resets the confirmation counter
         rw_in.ct_sum_tenths = 0;
         rw_in.now_us += 10LL * 1000000LL;
         working_figure_step(rw_acc, dual_full, rw_in);
-        CHECK(rw_acc.ct_state == CtWireState::Unwired && rw_acc.ct_rewired_run_s == 0);
+        CHECK(rw_acc.ct_state == CtWireState::Unwired && rw_acc.ct_candidate_since_us < 0);
         // 30 continuous seconds of positive CT recovers to Wired
         rw_in.ct_sum_tenths = 100;
-        for (int s = 0; s < 2; ++s) {
+        for (int s = 0; s < 3; ++s) {
             rw_in.now_us += 10LL * 1000000LL;
             working_figure_step(rw_acc, dual_full, rw_in);
             CHECK(rw_acc.ct_state == CtWireState::Unwired);
@@ -35303,12 +35338,13 @@ static void test_working_figure_ct_unwired_and_pel_kind() {
         working_figure_step(rw_acc, dual_full, rw_in);
         CHECK(rw_acc.pending.pel_kind == static_cast<uint8_t>(EnergyPelKind::X10aCt) &&
               rw_acc.pending.elec_ws == 23000);
-        // Incomplete CT phases during Unwired reset ct_rewired_run_s without switching.
+        // Incomplete CT phases during Unwired interrupt positive-current confirmation without
+        // switching.
         rw_acc.ct_state      = CtWireState::Unwired;
         rw_in.ct_valid_count = 2;
         rw_in.now_us += 10LL * 1000000LL;
         working_figure_step(rw_acc, dual_full, rw_in);
-        CHECK(rw_acc.ct_state == CtWireState::Unwired && rw_acc.ct_rewired_run_s == 0);
+        CHECK(rw_acc.ct_state == CtWireState::Unwired && rw_acc.ct_candidate_since_us < 0);
 
         // Summer DHW ("Cooling + DHW" with 3-way valve on DHW) must allow both CT rewired
         // confirmation and CT unwired confirmation after 30 s, while cooling/unknown-valve
@@ -35329,29 +35365,29 @@ static void test_working_figure_ct_unwired_and_pel_kind() {
                 working_figure_step(dhw_acc, dual_full, dhw_in);
             }
             CHECK(dhw_acc.ct_state == CtWireState::Wired && dhw_acc.ct_rewired_reset_pending);
-            // Active cooling (valve_dhw_on == false) resets ct_zero_run_s.
+            // Active cooling (valve_dhw_on == false) interrupts zero-current confirmation.
             dhw_acc.ct_rewired_reset_pending = false;
             dhw_in.ct_sum_tenths             = 0;
             dhw_in.now_us += 10LL * 1000000LL;
             working_figure_step(dhw_acc, dual_full, dhw_in);
-            CHECK(dhw_acc.ct_zero_run_s == 10);
+            CHECK(dhw_acc.ct_candidate_since_us == dhw_in.now_us);
             dhw_in.valve_dhw_on = false;
             dhw_in.now_us += 10LL * 1000000LL;
             working_figure_step(dhw_acc, dual_full, dhw_in);
-            CHECK(dhw_acc.ct_zero_run_s == 0 && dhw_acc.ct_state == CtWireState::Wired);
-            // Unknown valve resets ct_zero_run_s as well.
+            CHECK(dhw_acc.ct_candidate_since_us < 0 && dhw_acc.ct_state == CtWireState::Wired);
+            // Unknown valve interrupts zero-current confirmation as well.
             dhw_in.valve_dhw_on = true;
             dhw_in.now_us += 10LL * 1000000LL;
             working_figure_step(dhw_acc, dual_full, dhw_in);
-            CHECK(dhw_acc.ct_zero_run_s == 10);
+            CHECK(dhw_acc.ct_candidate_since_us == dhw_in.now_us);
             dhw_in.valve_dhw_known = false;
             dhw_in.now_us += 10LL * 1000000LL;
             working_figure_step(dhw_acc, dual_full, dhw_in);
-            CHECK(dhw_acc.ct_zero_run_s == 0 && dhw_acc.ct_state == CtWireState::Wired);
+            CHECK(dhw_acc.ct_candidate_since_us < 0 && dhw_acc.ct_state == CtWireState::Wired);
             // 30 s of 0 A at > 10 rps during Cooling + DHW (valve on DHW) confirms Unwired.
             dhw_in.valve_dhw_known = true;
             dhw_in.valve_dhw_on    = true;
-            for (int s = 0; s < 3; ++s) {
+            for (int s = 0; s < 4; ++s) {
                 dhw_in.now_us += 10LL * 1000000LL;
                 working_figure_step(dhw_acc, dual_full, dhw_in);
             }

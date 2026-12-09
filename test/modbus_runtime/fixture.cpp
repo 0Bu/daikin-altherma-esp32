@@ -1616,6 +1616,20 @@ void discovery_budget() {
               << "\n";
     REQUIRE(elapsed > 0 && elapsed <= 17 && sdk::mdns_ptr_calls >= 1 && sdk::mdns_ptr_calls <= 3 &&
             sdk::mdns_a_calls < 192);
+    for (auto& result : results) result.hostname = "other-http";
+    REQUIRE(mb_discover_homehub(found) == MbDiscoveryResult::Truncated);
+    mb_autodiscover_initial();
+    REQUIRE(adapter::config_saves == 0 && !adapter::cfg.mb_discovery_done);
+    // A HomeHub at the limit is still accepted; a shorter, empty-of-hubs list is conclusive.
+    results.back().hostname = "homehub-last";
+    mdns_ip_addr_t ip{};
+    ip.addr.type            = ESP_IPADDR_TYPE_V4;
+    ip.addr.u_addr.ip4.addr = htonl(0xc0000201);
+    results.back().addr     = &ip;
+    REQUIRE(mb_discover_homehub(found) == MbDiscoveryResult::Found);
+    REQUIRE(found == "192.0.2.1");
+    results[results.size() - 2].next = nullptr;
+    REQUIRE(mb_discover_homehub(found) == MbDiscoveryResult::NotFound);
     sdk::mdns_results         = nullptr;
     sdk::mdns_ptr_status      = ESP_OK;
     sdk::discovery_time_model = false;

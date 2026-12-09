@@ -2,6 +2,23 @@
   "measurement_records": [
     {
       "compilers": {
+        "clang-17-darwin": "Apple clang version 17.0.0, arm64 (confirmed natively; matches Debian Clang 19.1.7 + libc++ 19 candidate)",
+        "gcc-13-linux-ubuntu24-aarch64": "Candidate from Debian GCC 13.3.0 on Linux x86-64, which reproduced both parent counts.",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2.0-16ubuntu1 from tools/release/Coverage.Dockerfile on x86-64.",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate from the measured Ubuntu 26.04 GCC 15.2.0 x86-64 delta."
+      },
+      "hosted_confirmation": "The Darwin arm64 and GCC 15 x86-64 results were measured locally. GitHub-hosted and native arm64 GCC confirmation are separate.",
+      "runner": "Full test/test_logic.cpp CHECK suite on 31dfcc2 and 6352d04 with -std=c++17 --coverage and gcov -n -b -c or llvm-cov gcov -n -b -c. Linux Clang demoted the pre-existing tautological comparison warning in timestamp.hpp on both revisions.",
+      "scope": "Per-slot energy retirement and continuous CT confirmation. For both measured GCC versions, checkup_persist.hpp changed from 411/411 to 409/409 and working_figure.hpp from 789/869 to 797/877. For Clang 19 with libc++, the corresponding counts were 349/349 on both revisions and 756/849 to 760/849.",
+      "sources": {
+        "main/logic/checkup_persist.hpp": "5f875afbb97006e2f2a00b9b1e2c40c969d9f637b3e290cc6138d851cc5f0799",
+        "main/logic/working_figure.hpp": "ffdd4387a0ef9f52f3efafec66bc8edb6e039945160a699c497b648b6d102246"
+      },
+      "test_source_sha256": "856d8215e07fc6576e3106d774fcc642ae11d1b38633c493c1f271d430518c08",
+      "validation_boundary": "Linux x86-64 measurements only. Clang 17.0.6 with libstdc++ recorded 749/835 to 751/835 for working_figure.hpp, and Clang 19.1.7 with libstdc++ recorded 749/835 to 753/835. The libc++ run reproduced the parent Darwin inventory and supplies its candidate. GCC 13 and 15 matched both parent arm64 profiles and supplied their candidates. Only the two changed headers were recalibrated."
+    },
+    {
+      "compilers": {
         "clang-17-darwin": "Apple clang version 17.0.0, arm64",
         "gcc-13-linux-ubuntu24-aarch64": "g++ 13.3.0 via ESP-IDF v6.1 Docker, aarch64",
         "gcc-15-github-linux-ubuntu26": "g++ 15.2.0 via Ubuntu 26.04 x86-64 Coverage Docker",
@@ -3442,7 +3459,7 @@
       },
       "main/logic/working_figure.hpp": {
         "outcomes": 849,
-        "taken": 756
+        "taken": 760
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 32,
@@ -3491,8 +3508,8 @@
         "taken": 1054
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 411,
-        "taken": 411
+        "outcomes": 409,
+        "taken": 409
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -3943,8 +3960,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 869,
-        "taken": 789
+        "outcomes": 877,
+        "taken": 797
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -3993,8 +4010,8 @@
         "taken": 1054
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 411,
-        "taken": 411
+        "outcomes": 409,
+        "taken": 409
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -4445,8 +4462,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 869,
-        "taken": 789
+        "outcomes": 877,
+        "taken": 797
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -4495,8 +4512,8 @@
         "taken": 1054
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 411,
-        "taken": 411
+        "outcomes": 409,
+        "taken": 409
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -4947,8 +4964,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 869,
-        "taken": 789
+        "outcomes": 877,
+        "taken": 797
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,

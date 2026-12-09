@@ -1,4 +1,4 @@
-// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
+// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -714,6 +714,9 @@ I18N.nb = localeValues([
   /* hh.searching */ "Søker…",
   /* hh.found */ (host) => `Fant HomeHub: ${host}`,
   /* hh.not_found */ "Fant ingen HomeHub — angi adressen manuelt.",
+  /* err.homehub_unresolved */ "Fant HomeHub, men kunne ikke finne IPv4-adressen.",
+  /* err.homehub_discovery_unavailable */ "mDNS-søk er utilgjengelig.",
+  /* err.homehub_search_incomplete */ "For mange treff. Søk på nytt eller skriv inn adressen manuelt.",
   /* hh.saved */ "Modbus-innstillinger lagret",
   /* hh.err_port */ "Porten må være fra 1 til 65535",
   /* hh.err_unit */ "Enhets-ID må være fra 1 til 247",

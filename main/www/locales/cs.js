@@ -1,4 +1,4 @@
-// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
+// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -714,6 +714,9 @@ I18N.cs = localeValues([
   /* hh.searching */ "Hledám…",
   /* hh.found */ (host) => `HomeHub nalezen: ${host}`,
   /* hh.not_found */ "Nebyl nalezen žádný HomeHub — zadejte adresu ručně.",
+  /* err.homehub_unresolved */ "HomeHub byl nalezen, ale jeho adresu IPv4 se nepodařilo zjistit.",
+  /* err.homehub_discovery_unavailable */ "Vyhledávání mDNS není dostupné.",
+  /* err.homehub_search_incomplete */ "Příliš mnoho výsledků. Zkuste hledat znovu nebo zadejte adresu ručně.",
   /* hh.saved */ "Nastavení Modbus uloženo",
   /* hh.err_port */ "Port musí být mezi 1 a 65535",
   /* hh.err_unit */ "ID jednotky musí být mezi 1 a 247",

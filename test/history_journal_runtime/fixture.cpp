@@ -38,6 +38,7 @@ bool                             mb_core_pending         = false;
 int64_t                          mb_core_bucket          = 0;
 unsigned                         mb_core_appended        = 0;
 unsigned                         mb_core_restore         = 0;
+std::vector<daik::CheckupFlashRecord> restored_core[2];
 constexpr uint32_t               mb_cycling_model        = 303;
 constexpr uint32_t               mb_cycling_source       = 404;
 uint32_t                         mb_cycling_offer_unix_s = 0;
@@ -208,6 +209,7 @@ void checkup_flash_appended(int64_t, DiagnosticsSource source) {
 }
 CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* records, size_t count,
                                                 int64_t, DiagnosticsSource                source) {
+    restored_core[source == DiagnosticsSource::Modbus].assign(records, records + count);
     if (source == DiagnosticsSource::Modbus) {
         ++mb_core_restore;
         for (size_t i = 0; i < count; ++i)
@@ -1223,6 +1225,53 @@ void read_nor_file(const char* nor_path) {
     std::fclose(in);
     require(read_bytes == journal_sdk::flash.size(), "read_nor_image");
 }
+void legacy_checkup_journal() {
+    journal_sdk::flash.assign(HISTORY_FLASH_PARTITION_BYTES, 0xff);
+    const int64_t newest = journal_sdk::unix_origin / CHECKUP_DT_S - 1;
+    // Two released v2 envelopes, their v3 successors, and a physically sound unknown layout.
+    const uint32_t ids[] = {0x290e2d14u, 0x50412703u, 0xdcbb189fu, 0x1cdc6d2cu, 0x290e2d15u};
+    for (size_t i = 0; i < 5; ++i) {
+        const bool            modbus = i % 2;
+        const int64_t         bucket = newest - 2 + static_cast<int64_t>(i / 2);
+        CheckupJournalPayload payload{};
+        payload.model_fp               = modbus ? mb_cycling_model : 202;
+        payload.source_fp              = modbus ? mb_cycling_source : 101;
+        payload.diagnostics_generation = 11;
+        payload.end_unix_s             = bucket * CHECKUP_DT_S;
+        payload.checkup.covered_s      = 1800 + i;
+        payload.checkup.space_run_s    = 900 + i;
+        payload.pel_source_fp          = 345;
+        payload.energy.observed_s      = 1200;
+        payload.energy.elec_ws         = 500000;
+        FlashJournalRecord record;
+        flash_init_checkup_header(record, ids[i], sizeof(payload), bucket, i + 1, true);
+        std::memcpy(record.payload, &payload, sizeof(payload));
+        record.header.crc =
+            history_journal_crc_bytes(record.header, record.payload, sizeof(payload));
+        record.header.commit = HISTORY_JOURNAL_COMMITTED;
+        require(esp_partition_write(&partition, history_journal_slot_offset(i), &record,
+                                    sizeof(record)) == ESP_OK,
+                "seed_committed_checkup_record");
+    }
+    boot(false);
+    for (unsigned bus = 0; bus < 2; ++bus) {
+        const auto& records = restored_core[bus];
+        require(records.size() == 2, "restore_exactly_two_known_checkup_layouts_per_bus");
+        const auto& old     = records[0].payload;
+        const auto& current = records[1].payload;
+        require(old.end_unix_s == (newest - 2) * CHECKUP_DT_S &&
+                    old.source_fp == (bus ? mb_cycling_source : 101) &&
+                    old.diagnostics_generation == 11 && old.checkup.covered_s == 1800 + bus &&
+                    old.checkup.space_run_s == 900 + bus && old.pel_source_fp == 0 &&
+                    old.energy.observed_s == 0 && old.energy.elec_ws == 0,
+                "legacy_layout_keeps_core_identity_and_durations_discards_energy");
+        require(current.end_unix_s == (newest - 1) * CHECKUP_DT_S &&
+                    current.checkup.covered_s == 1802 + bus && current.pel_source_fp == 345 &&
+                    current.energy.observed_s == 1200 && current.energy.elec_ws == 500000,
+                "current_layout_keeps_compatible_energy_and_core");
+    }
+}
+
 void seed_modbus_checkup_journal(const char* nor_path) {
     boot();
     mb_core_pending         = true;
@@ -1498,6 +1547,8 @@ int main(int argc, char** argv) {
             seed_late_correction(argv[2]);
         else if (name == "restore_late_correction" && argc == 3)
             restore_late_correction(argv[2]);
+        else if (name == "legacy_checkup_journal" && argc == 2)
+            legacy_checkup_journal();
         else if (name == "seed_modbus_checkup_journal" && argc == 3)
             seed_modbus_checkup_journal(argv[2]);
         else if (name == "restore_modbus_checkup_journal" && argc == 3)

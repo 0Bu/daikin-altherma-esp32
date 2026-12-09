@@ -741,8 +741,7 @@ void commit_and_fold_locked(CheckupSlot& slot, const logic::CheckupSample& s, in
         logic::energy_ring_implies_ct_unwired(slot.P().energy, slot.energy_cov,
                                               slot.slot_times.expiry_us, now_us)) {
         slot.energy_acc.ct_state                 = logic::CtWireState::Unwired;
-        slot.energy_acc.ct_zero_run_s            = 0;
-        slot.energy_acc.ct_rewired_run_s         = 0;
+        slot.energy_acc.ct_candidate_since_us    = -1;
         slot.energy_acc.ct_switch_reset_pending  = false;
         slot.energy_acc.ct_rewired_reset_pending = false;
         if (slot.energy_acc.pending.pel_kind == static_cast<uint8_t>(logic::EnergyPelKind::X10aCt))
@@ -2413,12 +2412,12 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
     }
     if (!materialized) return fresh_if_pending();
 
-    bool energy_retired = false;
-    logic::checkup_journal_rebuild(
-        P().ring, slot.slot_times, live, records, count, earliest_bucket, latest_bucket, now_unix_s,
-        now_us, slot.source_confirmed, slot.model_fp, slot.source_fp, s_diagnostics_generation,
-        reset_requested, P().energy, slot.pel_source_fp, energy_reset_pending, energy_retired);
-    uint32_t ct_retired_mask = 0;
+    uint32_t retired_energy_slots = 0;
+    logic::checkup_journal_rebuild(P().ring, slot.slot_times, live, records, count, earliest_bucket,
+                                   latest_bucket, now_unix_s, now_us, slot.source_confirmed,
+                                   slot.model_fp, slot.source_fp, s_diagnostics_generation,
+                                   reset_requested, P().energy, slot.pel_source_fp,
+                                   energy_reset_pending, retired_energy_slots);
     if (!slot.is_modbus) {
         seed_ct_unwired_from_ring_locked(slot, now_us);
         if (slot.energy_acc.ct_state == logic::CtWireState::Wired) {
@@ -2427,7 +2426,7 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
                         static_cast<uint8_t>(logic::EnergyPelKind::X10aInv) ||
                     (P().energy.buf[i].flags & logic::ENERGY_F_CT_UNWIRED) != 0) {
                     P().energy.buf[i] = logic::EnergyBucket{};
-                    ct_retired_mask |= (1u << i);
+                    retired_energy_slots |= (1u << i);
                 }
             }
         } else if (slot.energy_acc.ct_state == logic::CtWireState::Unwired) {
@@ -2435,7 +2434,7 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
                 if (P().energy.buf[i].pel_kind ==
                     static_cast<uint8_t>(logic::EnergyPelKind::X10aCt)) {
                     P().energy.buf[i] = logic::EnergyBucket{};
-                    ct_retired_mask |= (1u << i);
+                    retired_energy_slots |= (1u << i);
                 }
             }
         }
@@ -2446,9 +2445,9 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
     const bool ct_capable                 = !slot.is_modbus && slot.energy_cov.ct_rows > 0;
     const bool ct_unknown_split =
         ct_capable && slot.energy_acc.ct_state == logic::CtWireState::Unknown;
-    if (!energy_reset_pending && !energy_retired) {
+    if (!energy_reset_pending) {
         for (size_t i = 0; i < logic::CHECKUP_COMPLETED_BUCKETS; ++i) {
-            if ((ct_retired_mask & (1u << i)) != 0) continue;
+            if ((retired_energy_slots & (1u << i)) != 0) continue;
             const uint32_t end_u32 = slot.slot_times.restored_end_unix_s[i];
             if (end_u32 == 0) continue;
             const int64_t end_s = static_cast<int64_t>(end_u32);
@@ -2479,10 +2478,8 @@ CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord* record
         return energy_wall_span_us > energy_live_span_us ? energy_wall_span_us - energy_live_span_us
                                                          : 0;
     };
-    if (!energy_retired && ct_retired_mask != 0 && earliest_energy_stored_end == INT64_MAX)
-        energy_retired = true;
-    if (energy_retired || earliest_energy_stored_end == INT64_MAX) {
-        if (energy_retired) slot.energy_scope_us = now_us;
+    if (earliest_energy_stored_end == INT64_MAX) {
+        if (retired_energy_slots) slot.energy_scope_us = now_us;
         slot.energy_carried_span_us     = 0;
         slot.energy_carried_span_ct_us  = 0;
         slot.energy_carried_span_inv_us = 0;

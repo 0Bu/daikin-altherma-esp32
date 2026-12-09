@@ -1,4 +1,4 @@
-// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
+// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -714,6 +714,9 @@ I18N.fr = localeValues([
   /* hh.searching */ "Recherche…",
   /* hh.found */ (host) => `HomeHub trouvé : ${host}`,
   /* hh.not_found */ "Aucun HomeHub trouvé — saisissez l’adresse manuellement.",
+  /* err.homehub_unresolved */ "HomeHub détecté, mais son adresse IPv4 est introuvable.",
+  /* err.homehub_discovery_unavailable */ "La recherche mDNS est indisponible.",
+  /* err.homehub_search_incomplete */ "Trop de résultats. Relancez la recherche ou saisissez l’adresse manuellement.",
   /* hh.saved */ "Paramètres Modbus enregistrés",
   /* hh.err_port */ "Le port doit être compris entre 1 et 65535",
   /* hh.err_unit */ "L’ID d’unité doit être compris entre 1 et 247",
