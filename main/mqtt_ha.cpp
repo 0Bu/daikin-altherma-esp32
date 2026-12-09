@@ -152,6 +152,7 @@ static MqttRetirementDelivery       s_retirement_delivery;
 static void                         service_source_cleanup_evidence();
 static MqttCleanupEvidenceQueue<32> s_source_cleanup_evidence;
 static std::atomic<bool>            s_source_cleanup_evidence_lost{false};
+static bool                         s_cleanup_recovery_defer_logged = false; // mqtt_task only
 static std::atomic<uint32_t>        s_mqtt_client_epoch{0};
 static std::atomic<uint32_t>        s_connected_client_epoch{0};
 static uint32_t                     s_source_cleanup_evidence_drops_reported = 0; // mqtt_task only
@@ -597,6 +598,7 @@ static void source_cleanup_outbox_cleared_after_transport_stop() noexcept {
     s_retirement_delivery.outbox_cleared_after_transport_stop();
     s_source_cleanup_evidence.clear_after_producer_stop();
     s_source_cleanup_evidence_lost.store(false, std::memory_order_release);
+    s_cleanup_recovery_defer_logged = false;
     s_connected_client_epoch.store(0, std::memory_order_release);
 }
 
@@ -616,18 +618,27 @@ static __attribute__((noinline)) void release_paused_state_caches() {
 // connected with its previous retained marker. Keep it open and retry on the next held cycle.
 // The last owner releases the intent. Overlapping owners cannot lose it on a failed attempt.
 static __attribute__((noinline)) bool mqtt_withdraw_online_before_stop() {
-    uint32_t   state = s_transport_pause_state.load(std::memory_order_acquire);
-    const bool withdraw =
+    const uint32_t state = s_transport_pause_state.load(std::memory_order_acquire);
+    const bool     withdraw =
         (state & (TRANSPORT_PAUSE_WITHDRAW_ARMED | TRANSPORT_PAUSE_WITHDRAW_STAGED)) != 0;
     if (!mqtt_pause_withdraws_online(withdraw, s_client != nullptr,
                                      s_connected.load(std::memory_order_acquire)))
         return true;
     const bool accepted = mqtt_publish(s_avail, "offline", 0, 1, 1);
-    // Record the result only against the observed lease; a timeout can release it mid-write.
-    const uint32_t next = accepted ? state & ~TRANSPORT_PAUSE_OFFLINE_REFUSED
-                                   : state | TRANSPORT_PAUSE_OFFLINE_REFUSED;
-    s_transport_pause_state.compare_exchange_strong(state, next, std::memory_order_acq_rel);
-    if (!accepted) diag_printf("mqtt: availability offline refused; keeping transport open\n");
+    // Record the result only while a pause lease remains active; another owner may join or leave
+    // mid-write, while a timeout dropping owners to zero must stay clear.
+    uint32_t cur             = s_transport_pause_state.load(std::memory_order_acquire);
+    bool     already_refused = false;
+    while ((cur & TRANSPORT_PAUSE_OWNER_MASK) > 0) {
+        already_refused     = (cur & TRANSPORT_PAUSE_OFFLINE_REFUSED) != 0;
+        const uint32_t next = accepted ? (cur & ~TRANSPORT_PAUSE_OFFLINE_REFUSED)
+                                       : (cur | TRANSPORT_PAUSE_OFFLINE_REFUSED);
+        if (s_transport_pause_state.compare_exchange_weak(cur, next, std::memory_order_acq_rel,
+                                                          std::memory_order_acquire))
+            break;
+    }
+    if (!accepted && !already_refused)
+        diag_printf("mqtt: availability offline refused; keeping transport open\n");
     return accepted;
 }
 
@@ -682,7 +693,8 @@ static __attribute__((noinline)) bool mqtt_cleanup_evidence_recovery_step(int de
         set_status(false, "restarting after MQTT cleanup evidence loss");
         release_paused_state_caches();
         diag_printf("mqtt: cleanup evidence lost — transport stopped for bounded retry\n");
-    } else {
+    } else if (!s_cleanup_recovery_defer_logged) {
+        s_cleanup_recovery_defer_logged = true;
         diag_printf("mqtt: cleanup evidence recovery deferred (%s)\n", esp_err_to_name(stop_rc));
     }
     s_publish_network_quiesced.store(true, std::memory_order_release);

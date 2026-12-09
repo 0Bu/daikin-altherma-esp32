@@ -624,7 +624,7 @@ def bind_string_literals(disassembly, data, error):
         table, names, _, zstr = _elf_metadata(data, error)
         for section_name, flags in (('.flash.text', 6), ('.flash.rodata', 2)):
             found = [sh for sh in table if zstr(names, sh[0]) == section_name]
-            require(len(found) == 1 and found[0][1] == 1 and (found[0][2] & 6) == flags,
+            require(len(found) == 1 and found[0][1] == 1 and (found[0][2] & 7) == flags,
                     'sink: missing or ambiguous flash section for string argument', error)
             sections.append(found[0])
     else:

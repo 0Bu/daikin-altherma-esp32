@@ -1401,6 +1401,7 @@ export function attachWebInstaller({
     if (!session?.compatible || !offer || foreground) return;
     if (session.device?.identityChanged) {
       appendStatusLine("Flash refused: retry read to identify the connected ESP32", "error");
+      syncControls();
       return;
     }
     if (!eraseFirst && !session.device?.updatable) {
