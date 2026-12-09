@@ -2245,10 +2245,11 @@ test("the shared transport fits the vendored esptool-js Transport, not only the 
 });
 
 test("an unidentified ESP32 cannot be probed or flashed", async (t) => {
+  const syntheticMac = (first, rest) => [first, ...Array(5).fill(rest)].join(":");
   for (const [name, readMac] of [
     ["missing reader", undefined], ["read failure", async () => { throw new Error("read failed"); }],
-    ["malformed", async () => ""], ["unprogrammed", async () => "00:00:00:00:00:00"],
-    ["broadcast", async () => "ff:ff:ff:ff:ff:ff"], ["multicast", async () => "01:00:5e:00:00:01"]
+    ["malformed", async () => ""], ["unprogrammed", async () => syntheticMac("00", "00")],
+    ["broadcast", async () => syntheticMac("ff", "ff")], ["multicast", async () => syntheticMac("03", "00")]
   ]) {
     await t.test(name, async () => {
       const fixture = firmwareFixture(), offer = await fixture.load(), fake = fakeEsptool();
