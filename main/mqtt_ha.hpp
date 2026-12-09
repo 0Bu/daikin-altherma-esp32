@@ -54,8 +54,9 @@ bool mqtt_publish_network_quiesced();
 void mqtt_transport_pause_for_network_heap();
 void mqtt_transport_resume_after_network_heap();
 bool mqtt_transport_network_quiesced();
-// OTA only, immediately before its pause request: a connected publisher retains `offline` ahead of
-// the clean stop, because an install can restart the board before that client reconnects
+// Immediately before a pause that may reboot without reconnecting (OTA install or /set_mqtt
+// broker switch): a connected publisher retains `offline` ahead of the clean stop so the old
+// broker is not left stuck `online` when the clean DISCONNECT discards the LWT
 // (logic/mqtt_publish_gate.hpp). Resume discards an intent that no stop consumed.
 void mqtt_transport_withdraw_online_on_pause();
 

@@ -593,7 +593,7 @@ Catalog ids and source eligibility are in `main/logic/history.hpp` and
 | `POST /coredump/clear` | Erases only the dump; keeps the reset/crash record. |
 | `POST /crash/dismiss` | Erases dump and dismisses this boot's cached crash report; MQTT summary clears on the next heartbeat. A current-dump erase failure is 500 and does not dismiss. |
 | `POST /detect` | Invalidates RAM fingerprint/profile, re-runs detection on the next poll cycle, and restarts the current X10A diagnosis window (`checkup_reset()`), state durations (`dwell_reset()`), and X10A trend lineage (`history_reset()`); no reboot. |
-| `POST /discover_homehub` | Bounded `_http._tcp` browse; `{ok:true,host}` or 404. No persistence/task reconfiguration until a separate Save. |
+| `POST /discover_homehub` | Bounded `_http._tcp` browse; `{ok:true,host}` on hit, 404 on a clean miss, or 503 if mDNS querying fails or a `homehub-*` responder's IPv4 could not be resolved. No persistence/task reconfiguration until a separate Save. |
 
 For `/hp/query`, `reg` is required in 0–255; `offset` is 0–31 (default 0), `size` is 1 or 2
 (default 1), and `conv` is 0–999 or -1 for a sweep (also the default when absent). Present fields
@@ -658,7 +658,7 @@ restart paths are refused.
 
 | POST route | JSON | Effect |
 |---|---|---|
-| `/set_wifi` | `{ssid,pass}` | SSID 1–32 bytes; password empty for open or 8–63 bytes. Persist and reboot, including rollback backup for a changed configured network. Re-save deliberately re-arms the trial. |
+| `/set_wifi` | `{ssid,pass}` | SSID 1–32 bytes; password empty for open or 8–63 bytes. Persist and reboot: changing an already configured network arms the rollback backup; saving while a rollback is still pending preserves that backup (or clears it when matching the backup), whereas re-saving already confirmed, unchanged credentials reboots to retry without arming rollback. |
 | `/set_mqtt` | `{broker,user,pass,clear_creds[,base]}` | Validate base and TLS policy; DNS/TCP/MQTT CONNECT/auth preflight up to about 11 s (including up to ~3 s waiting for a live MQTT transport to quiesce; returns 503 without saving if live MQTT stays active), then save/reboot. Empty broker disables without probe; unchanged settings do not probe/reboot. |
 | `/set_syslog` | `{host,port}` | Validate port, save/reboot; empty host disables. No request-path DNS/ping. Unchanged returns `reboot:false`. |
 | `/set_ntp` | `{server}` | Save/reboot; empty resets to compile-time default, not disabled. No request-path DNS. Unchanged returns `reboot:false`. |

@@ -420,6 +420,10 @@ mutations = {
         'if (!st.connected) st.ou_freshness = logic::OuFreshness::Unknown;',
         'if (!recent) st.ou_freshness = logic::OuFreshness::Unknown;',
         'held_verdict_ends_with_link', 'held_link_lost'),
+    'count_detect_crc_as_timeout': (
+        'if (!d.local_failure) {\n                        if (d.saw_crc_err)\n                            s_stats.crc_err++;\n                        else if (d.saw_timeout)\n                            s_stats.timeout_err++;\n                    }',
+        'if (!d.local_failure) s_stats.timeout_err++;',
+        'detect_crc_increments_crc_not_timeout', 'timeout_classification'),
 }
 MUTANT_POSITIVE_CASES = {'narrow_detection_catch_to_transport': ['detect_throw']}
 results = []

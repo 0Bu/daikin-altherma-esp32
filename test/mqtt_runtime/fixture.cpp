@@ -2033,10 +2033,32 @@ void env3_discovery_reconnect() {
 }
 void crash_refused_publish_retries() {
     independent_sources_fixture();
-    bool refused_triggered = false;
-    sdk::on_delay          = [&](TickType_t delay) {
+    // Reject the first "Crash Dump Waiting" discovery publish without dropping the broker link.
+    // The publisher must NOT latch s_heartbeat_announced on that refusal and must retry on the
+    // very next cycle until accepted.
+    std::string crash_disc_topic;
+    daik::build_ha_config_topic(crash_disc_topic, daik::CRASH_SENSORS[0].component, nullptr,
+                                daik::CRASH_SENSORS[0].object_id);
+    std::strncpy(sdk::reject_publish_topic, crash_disc_topic.c_str(),
+                 sizeof(sdk::reject_publish_topic) - 1);
+    bool refused_triggered     = false;
+    bool saw_disc_refused_hold = false;
+    sdk::on_delay              = [&](TickType_t delay) {
         check_cycle(delay);
+        int disc_attempts = 0;
+        for (int i = 0; i < sdk::publish_calls; ++i) {
+            if (crash_disc_topic == sdk::published[i].topic.data()) ++disc_attempts;
+        }
+        const int disc_accepted = accepted_count(crash_disc_topic);
+        if (disc_attempts == 1 && disc_accepted == 0) {
+            require(!daik::s_heartbeat_announced.load(),
+                                 "CRASH_DISCOVERY_REFUSAL_MUST_NOT_LATCH_ANNOUNCED");
+            saw_disc_refused_hold = true;
+        }
         if (sdk::delays == 45) {
+            require(saw_disc_refused_hold && disc_attempts >= 2 && disc_accepted >= 1 &&
+                                     daik::s_heartbeat_announced.load(),
+                                 "CRASH_DISCOVERY_RETRIES_WITHOUT_RECONNECT");
             const auto* initial = last_accepted(daik::s_crash);
             require(initial != nullptr &&
                                  std::strstr(initial->payload.data(), "\"coredump\":true") != nullptr,

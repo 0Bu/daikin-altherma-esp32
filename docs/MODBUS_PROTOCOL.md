@@ -79,9 +79,11 @@ advertises on the `_http._tcp.local.` service."* Three consequences shape the im
 **How it behaves:** a genuinely fresh device browses automatically once on its first boot with a LAN
 lease, before HTTP and the background config writers start. It tries `_http._tcp` up to three times,
 accepting up to 64 responders per browse, and atomically persists both the resulting IPv4 and a
-`searched` latch. A miss is persisted too: boot never becomes a continuous multicast scan loop. If
-the device is in the captive portal without a LAN lease, or in safe mode, the decision remains
-pending for the next normal networked boot.
+`searched` latch on a hit or a clean miss: boot never becomes a continuous multicast scan loop. If
+all attempts fail with mDNS service errors or a `homehub-*` responder answers without a resolvable
+IPv4 address, the latch is not persisted and discovery remains pending for the next normal networked
+boot (and manual `POST /discover_homehub` returns HTTP 503 rather than 404). If the device is in
+the captive portal without a LAN lease, or in safe mode, the decision likewise remains pending.
 
 The HomeHub edit dialog retains a manual **Search** button with the same bounded browse. Its result
 fills the ordinary editable address field and is not saved behind the dialog's Cancel/Save boundary.
@@ -185,14 +187,15 @@ mDNS or the hub. Coupling them lets either failure mask the other.
 What that buys, concretely:
 
 * Pull the service cable and the HomeHub keeps reporting. Lose the LAN and X10A keeps polling.
-* **A device with no configured HomeHub starts no polling task, socket or LAN traffic.** Empty
-  configuration performs no discovery and saves the 6,144-byte `hp_modbus` task stack — which is
-  also why `hp_poll` could give back the 4 KB an earlier revision had taken from it (its stack is
-  8192 again; the `getaddrinfo`/mDNS/socket call chain now lives on the task that actually makes
-  those calls). Normal boot still creates two small mutexes (so `/status` can answer
-  `enabled: false`) and pins the 82-entry `CachedValue` cache capacity (3,280 bytes on ESP32-S3)
-  in lower DRAM ahead of `mqtt_ha_start()` so enabling HomeHub live later cannot fragment the
-  runtime heap.
+* **Once HomeHub is disabled (an explicitly saved empty host or a completed empty initial search),
+  the device starts no polling task, socket, automatic discovery, or Modbus LAN traffic.** A
+  genuinely fresh device performs only the one-shot first-boot mDNS browse described above; leaving
+  `mb_host` empty after that saves the 6,144-byte `hp_modbus` task stack — which is also why
+  `hp_poll` could give back the 4 KB an earlier revision had taken from it (its stack is 8192 again;
+  the `getaddrinfo`/mDNS/socket call chain now lives on the task that actually makes those calls).
+  Normal boot still creates two small mutexes (so `/status` can answer `enabled: false`) and pins
+  the 82-entry `CachedValue` cache capacity (3,280 bytes on ESP32-S3) in lower DRAM ahead of
+  `mqtt_ha_start()` so enabling HomeHub live later cannot fragment the runtime heap.
 * Disabling it live retires the task: it checks the flag at the top of its cycle and deletes itself.
 
 | | X10A | Modbus (HomeHub) |
@@ -510,7 +513,7 @@ Everything is runtime — no reflash, and no reboot.
 | Field | Meaning |
 |---|---|
 | `mb_host` | HomeHub IP or `.local`/DNS hostname, at most 512 bytes; longer input returns 400 before persistence. An explicitly saved empty value disables automatic discovery, task, requests and dependent diagnosis. |
-| `mb_discovery_done` | Internal v18 latch. Fresh=false triggers the one initial networked search; every result and every explicit `mb_host` save sets true. Exposed read-only as `/status.modbus.searched` |
+| `mb_discovery_done` | Internal v18 latch. Fresh=false triggers the one initial networked search; a hit, a clean miss, or an explicit `mb_host` save sets true (mDNS service errors and unresolved `homehub-*` responders keep discovery pending). Exposed read-only as `/status.modbus.searched` |
 | `mb_port` | Modbus TCP port, default `502` (validated 1–65535) |
 | `mb_unit_id` | Modbus unit id, default `1` (validated 1–247) |
 | *(retired)* | The v9 `actuation_enabled` consent bit is no longer a config field. It is still present in the blob layout as a permanently-zero bit and is discarded on decode |

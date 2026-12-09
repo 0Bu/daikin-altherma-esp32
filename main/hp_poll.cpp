@@ -680,6 +680,7 @@ static bool poll_detect() { // false only when an attempted sweep found no bus
         DetectResult d = hp_detect_run();
         if (!d.bus_ok) {
             std::string err = d.local_failure ? "local UART failure (detecting)"
+                              : d.saw_crc_err ? "bad X10A CRC (detecting)"
                                               : "no usable X10A response (detecting)";
             {
                 Lock lk(s_mtx);
@@ -687,7 +688,12 @@ static bool poll_detect() { // false only when an attempted sweep found no bus
                     reset_detect_confirmation();
                     s_stats.connected = false;
                     s_stats.last_error.swap(err); // noexcept — see poll_once's commit
-                    if (!d.local_failure) s_stats.timeout_err++;
+                    if (!d.local_failure) {
+                        if (d.saw_crc_err)
+                            s_stats.crc_err++;
+                        else if (d.saw_timeout)
+                            s_stats.timeout_err++;
+                    }
                     s_stats.rx_fail_total++;
                 }
             }

@@ -2926,6 +2926,27 @@
       },
       "test_source_sha256": "b03b99268a4ad9739fefbf27c4c37e842dbdc7fefc442bd43f3ed817349f5886",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Follow-up audit fixes across health_gate.hpp (ota_ready worker gate), working_figure.hpp (method v3, summer Cooling + DHW CT unwired/rewired confirmation, strict pel_kind isolation in evaluation), checkup_persist.hpp (WORKING_FIGURE_METHOD_VERSION folded into pel_source_fp), and config_model.hpp (RAM-only profile_manual flag preserving manual profile override across pin changes) with full CHECK coverage in test_logic.cpp.",
+      "sources": {
+        "main/logic/checkup_persist.hpp": "f84a15f34c5683e12e37965cb1e9703cb69baa108f4e62ec1f321f1c88c240b0",
+        "main/logic/config_model.hpp": "d1a6c30d1e6317559eda5d25766ea9bed53e622fab1498ed1dfe94f0a6cab88c",
+        "main/logic/health_gate.hpp": "dd229c528a4bff2c72a0fa7de35216dadcf8ed533291eb09dad28a03d59ed542",
+        "main/logic/working_figure.hpp": "d7b23acf5b7c35a17b6eb6cb91d59b7bc311a247e07fcce59e4bc95d17464475"
+      },
+      "test_source_sha256": "76559f884c38345bc2001bf37d287f8b13beca8602cb00b588273dc7f122acfe",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -2976,8 +2997,8 @@
         "taken": 144
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 318,
-        "taken": 293
+        "outcomes": 320,
+        "taken": 295
       },
       "main/logic/config_store.hpp": {
         "outcomes": 530,
@@ -3084,8 +3105,8 @@
         "taken": 141
       },
       "main/logic/health_gate.hpp": {
-        "outcomes": 22,
-        "taken": 22
+        "outcomes": 24,
+        "taken": 24
       },
       "main/logic/heap_watchdog.hpp": {
         "outcomes": 22,
@@ -3420,8 +3441,8 @@
         "taken": 10
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 839,
-        "taken": 746
+        "outcomes": 849,
+        "taken": 756
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 32,
@@ -3478,8 +3499,8 @@
         "taken": 162
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 370,
-        "taken": 343
+        "outcomes": 374,
+        "taken": 347
       },
       "main/logic/config_store.hpp": {
         "outcomes": 512,
@@ -3586,8 +3607,8 @@
         "taken": 163
       },
       "main/logic/health_gate.hpp": {
-        "outcomes": 32,
-        "taken": 32
+        "outcomes": 34,
+        "taken": 34
       },
       "main/logic/heap_watchdog.hpp": {
         "outcomes": 24,
@@ -3922,8 +3943,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 859,
-        "taken": 779
+        "outcomes": 869,
+        "taken": 789
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -3980,8 +4001,8 @@
         "taken": 162
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 370,
-        "taken": 343
+        "outcomes": 374,
+        "taken": 347
       },
       "main/logic/config_store.hpp": {
         "outcomes": 512,
@@ -4088,8 +4109,8 @@
         "taken": 161
       },
       "main/logic/health_gate.hpp": {
-        "outcomes": 32,
-        "taken": 32
+        "outcomes": 34,
+        "taken": 34
       },
       "main/logic/heap_watchdog.hpp": {
         "outcomes": 24,
@@ -4424,8 +4445,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 859,
-        "taken": 779
+        "outcomes": 869,
+        "taken": 789
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -4482,8 +4503,8 @@
         "taken": 162
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 370,
-        "taken": 343
+        "outcomes": 374,
+        "taken": 347
       },
       "main/logic/config_store.hpp": {
         "outcomes": 512,
@@ -4590,8 +4611,8 @@
         "taken": 163
       },
       "main/logic/health_gate.hpp": {
-        "outcomes": 32,
-        "taken": 32
+        "outcomes": 34,
+        "taken": 34
       },
       "main/logic/heap_watchdog.hpp": {
         "outcomes": 24,
@@ -4926,8 +4947,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 859,
-        "taken": 779
+        "outcomes": 869,
+        "taken": 789
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,

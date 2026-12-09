@@ -1629,6 +1629,21 @@ static void test_config_model() {
         CHECK(!manual_pinned.fp_valid);
         CHECK(manual_pinned.x10a_identity_fp == 0);
 
+        // Manually choosing a profile AFTER auto-detection (which preserves fp_valid on the same
+        // pins) must keep that manual profile when a subsequent request only changes RX/TX pins.
+        Config         detected_then_manual = detected;
+        SetHpX10aPatch manual_override;
+        manual_override.profile_sent = true;
+        manual_override.profile      = "altherma3_r_erga";
+        CHECK(set_hp_apply_x10a(detected_then_manual, manual_override, reset));
+        CHECK(reset && detected_then_manual.profile == "altherma3_r_erga" &&
+              detected_then_manual.fp_valid && detected_then_manual.profile_manual);
+        CHECK(set_hp_apply_x10a(detected_then_manual, rx_only, reset));
+        CHECK(reset && detected_then_manual.rx_pin == 44 &&
+              detected_then_manual.profile == "altherma3_r_erga" &&
+              !detected_then_manual.fp_valid && detected_then_manual.profile_manual &&
+              detected_then_manual.fp_eeprom.empty());
+
         // Changing pins together with switching to protocol_s succeeds even when the previous
         // wiring had a detected Protocol I fingerprint.
         SetHpX10aPatch pin_and_s;
@@ -6928,11 +6943,13 @@ static void test_health_gate() {
     const OtaServiceHealth healthy_wifi{
         .link       = NetLink::Wifi,
         .http_ready = true,
+        .ota_ready  = true,
         .heap_ready = true,
     };
     const OtaServiceHealth healthy_eth{
         .link       = NetLink::Eth,
         .http_ready = true,
+        .ota_ready  = true,
         .heap_ready = true,
     };
     // Not yet at the base window -> keep waiting even if already online.
@@ -6943,11 +6960,16 @@ static void test_health_gate() {
     CHECK(health_gate_decide(90, base, cap, healthy_wifi) == HealthVerdict::Commit);
     CHECK(health_gate_decide(90, base, cap, healthy_eth) == HealthVerdict::Commit);
     CHECK(health_gate_decide(120, base, cap, healthy_eth) == HealthVerdict::Commit);
-    // Missing HTTP / recovery routes must block Commit on both LAN and Setup AP paths.
+    // Missing HTTP / recovery routes or failed OTA worker must block Commit on LAN paths.
     for (OtaServiceHealth no_http : {healthy_wifi, healthy_eth}) {
         no_http.http_ready = false;
         CHECK(health_gate_decide(90, base, cap, no_http) == HealthVerdict::Wait);
         CHECK(health_gate_decide(300, base, cap, no_http) == HealthVerdict::GiveUp);
+    }
+    for (OtaServiceHealth no_ota : {healthy_wifi, healthy_eth}) {
+        no_ota.ota_ready = false;
+        CHECK(health_gate_decide(90, base, cap, no_ota) == HealthVerdict::Wait);
+        CHECK(health_gate_decide(300, base, cap, no_ota) == HealthVerdict::GiveUp);
     }
     OtaServiceHealth fragmented = healthy_wifi;
     fragmented.heap_ready       = false;
@@ -22900,7 +22922,8 @@ static void test_checkup_persist() {
     // something else by them. The fingerprint has to be STABLE across calls and SENSITIVE to that.
     CHECK(checkup_layout_fingerprint() == fp);
     CHECK(fp != 0);
-    CHECK(fp == 0xc6c2d3e1u); // Moved with Method 8 (removing Flow locators/CHECKUP_FLOW_RUNUP_S).
+    CHECK(fp == 0x5d679f8eu); // Moved with WORKING_FIGURE_METHOD_VERSION = 3 (from 0xc6c2d3e1u).
+    CHECK(fp != 0xc6c2d3e1u);
 
     // The model identity is separate and is compared at detection. Different profile, different
     // window; the same profile re-detected on a fresh boot is the same unit and keeps its day.
@@ -34207,9 +34230,28 @@ static void test_working_figure_stage_ab() {
     static_assert(std::has_unique_object_representations_v<EnergyBucket>);
     static_assert(sizeof(CheckupJournalPayload) == 168);
     static_assert(CHECKUP_JOURNAL_WORDS == 84);
-    CHECK(WORKING_FIGURE_METHOD_VERSION == 2);
+    CHECK(WORKING_FIGURE_METHOD_VERSION == 3);
     CHECK(CHECKUP_PERSIST_VERSION == 6);
     CHECK(CHECKUP_JOURNAL_LAYOUT_VERSION == 9);
+    // Old v2 pel_source_fp values (without WORKING_FIGURE_METHOD_VERSION = 3) must be rejected.
+    {
+        uint32_t legacy_x10a = checkup_profile_name_crc("x10a-pel-v1");
+        legacy_x10a          = checkup_fp_u32(legacy_x10a, 3u);
+        CHECK(checkup_nonzero_fp(legacy_x10a) != checkup_x10a_pel_source_fingerprint(true, true));
+        uint32_t v2_x10a = checkup_profile_name_crc("x10a-pel-v1");
+        v2_x10a          = checkup_fp_u32(v2_x10a, 2u);
+        v2_x10a          = checkup_fp_u32(v2_x10a, 3u);
+        CHECK(checkup_nonzero_fp(v2_x10a) != checkup_x10a_pel_source_fingerprint(true, true));
+        uint32_t legacy_mb = checkup_profile_name_crc("modbus-pel-v1");
+        legacy_mb = checkup_fp_u32(legacy_mb, static_cast<uint32_t>(ModbusProfile::HomeHub));
+        CHECK(checkup_nonzero_fp(legacy_mb) !=
+              checkup_modbus_pel_source_fingerprint(ModbusProfile::HomeHub));
+        uint32_t v2_mb = checkup_profile_name_crc("modbus-pel-v1");
+        v2_mb          = checkup_fp_u32(v2_mb, 2u);
+        v2_mb          = checkup_fp_u32(v2_mb, static_cast<uint32_t>(ModbusProfile::HomeHub));
+        CHECK(checkup_nonzero_fp(v2_mb) !=
+              checkup_modbus_pel_source_fingerprint(ModbusProfile::HomeHub));
+    }
 
     // Layout v7 (192-byte payload / 96 words, before retiring DhwLossBucket) and mismatching
     // catalog fingerprints must be rejected under Layout v9.
@@ -35267,6 +35309,90 @@ static void test_working_figure_ct_unwired_and_pel_kind() {
         rw_in.now_us += 10LL * 1000000LL;
         working_figure_step(rw_acc, dual_full, rw_in);
         CHECK(rw_acc.ct_state == CtWireState::Unwired && rw_acc.ct_rewired_run_s == 0);
+
+        // Summer DHW ("Cooling + DHW" with 3-way valve on DHW) must allow both CT rewired
+        // confirmation and CT unwired confirmation after 30 s, while cooling/unknown-valve
+        // intervals still reset both counters.
+        {
+            EnergyAccumulator dhw_acc;
+            dhw_acc.ct_state       = CtWireState::Unwired;
+            EnergyStepInput dhw_in = rw_in;
+            dhw_in.ct_valid_count  = 3;
+            dhw_in.ct_sum_tenths   = 100; // 10.0 A
+            dhw_in.set_iu_mode(EnergyIuMode::CoolingDhw);
+            dhw_in.valve_dhw_known = true;
+            dhw_in.valve_dhw_on    = true;
+            dhw_in.now_us          = 500LL * 1000000LL;
+            working_figure_step(dhw_acc, dual_full, dhw_in); // anchor
+            for (int s = 0; s < 3; ++s) {
+                dhw_in.now_us += 10LL * 1000000LL;
+                working_figure_step(dhw_acc, dual_full, dhw_in);
+            }
+            CHECK(dhw_acc.ct_state == CtWireState::Wired && dhw_acc.ct_rewired_reset_pending);
+            // Active cooling (valve_dhw_on == false) resets ct_zero_run_s.
+            dhw_acc.ct_rewired_reset_pending = false;
+            dhw_in.ct_sum_tenths             = 0;
+            dhw_in.now_us += 10LL * 1000000LL;
+            working_figure_step(dhw_acc, dual_full, dhw_in);
+            CHECK(dhw_acc.ct_zero_run_s == 10);
+            dhw_in.valve_dhw_on = false;
+            dhw_in.now_us += 10LL * 1000000LL;
+            working_figure_step(dhw_acc, dual_full, dhw_in);
+            CHECK(dhw_acc.ct_zero_run_s == 0 && dhw_acc.ct_state == CtWireState::Wired);
+            // Unknown valve resets ct_zero_run_s as well.
+            dhw_in.valve_dhw_on = true;
+            dhw_in.now_us += 10LL * 1000000LL;
+            working_figure_step(dhw_acc, dual_full, dhw_in);
+            CHECK(dhw_acc.ct_zero_run_s == 10);
+            dhw_in.valve_dhw_known = false;
+            dhw_in.now_us += 10LL * 1000000LL;
+            working_figure_step(dhw_acc, dual_full, dhw_in);
+            CHECK(dhw_acc.ct_zero_run_s == 0 && dhw_acc.ct_state == CtWireState::Wired);
+            // 30 s of 0 A at > 10 rps during Cooling + DHW (valve on DHW) confirms Unwired.
+            dhw_in.valve_dhw_known = true;
+            dhw_in.valve_dhw_on    = true;
+            for (int s = 0; s < 3; ++s) {
+                dhw_in.now_us += 10LL * 1000000LL;
+                working_figure_step(dhw_acc, dual_full, dhw_in);
+            }
+            CHECK(dhw_acc.ct_state == CtWireState::Unwired && dhw_acc.ct_switch_reset_pending);
+        }
+
+        // Cross-source isolation during evaluation: restored X10aInv buckets must never fold into
+        // or display under X10aCt after a cold start, and X10aCt buckets must never fold into
+        // X10aInv.
+        {
+            EnergyRing   mix_ring;
+            EnergyBucket inv_hour{};
+            inv_hour.pel_kind   = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+            inv_hour.observed_s = 3600;
+            inv_hour.heat_ws    = 9'000'000;
+            inv_hour.elec_ws    = 3'000'000; // 0.8333 kWh
+            inv_hour.flags      = ENERGY_F_CT_UNWIRED;
+            mix_ring.push(inv_hour);
+
+            EnergyAccumulator ct_acc;
+            ct_acc.ct_state           = CtWireState::Unknown;
+            ct_acc.pending.pel_kind   = static_cast<uint8_t>(EnergyPelKind::X10aCt);
+            ct_acc.pending.observed_s = 10;
+            ct_acc.pending.elec_ws    = 0;
+            const auto ct_rep =
+                working_figure_evaluate(&mix_ring, ct_acc, dual_full, {}, true, 3610U);
+            CHECK(ct_rep.pel_kind == EnergyPelKind::X10aCt && !ct_rep.is_compressor_only);
+            CHECK(ct_rep.observed_s == 10 && ct_rep.elec_kwh == 0.0 && ct_rep.heat_kwh == 0.0);
+            CHECK((ct_rep.flags & ENERGY_F_CT_UNWIRED) == 0);
+
+            EnergyAccumulator inv_acc;
+            inv_acc.ct_state           = CtWireState::Unwired;
+            inv_acc.pending.pel_kind   = static_cast<uint8_t>(EnergyPelKind::X10aCt);
+            inv_acc.pending.observed_s = 10;
+            inv_acc.pending.elec_ws    = 1'800'000;
+            const auto inv_rep =
+                working_figure_evaluate(&mix_ring, inv_acc, dual_full, {}, true, 3610U);
+            CHECK(inv_rep.pel_kind == EnergyPelKind::X10aInv && inv_rep.is_compressor_only);
+            CHECK(inv_rep.observed_s == 3600 &&
+                  std::abs(inv_rep.elec_kwh - (3'000'000.0 / 3'600'000.0)) < 1e-6);
+        }
     }
 
     // Every energy_bucket_non_empty() field, empty flagged slot, and energy_slot_expired now_us <

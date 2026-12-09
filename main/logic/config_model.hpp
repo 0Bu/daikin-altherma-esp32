@@ -248,7 +248,8 @@ struct Config {
     // so the UI can say which unit the figure came from instead of implying an O/U reading.
     int         fp_iu_kw_tenths = -1;
     std::string fp_eeprom;          // rendered O/U EEPROM digits (display only)
-    bool        fp_valid     = false;
+    bool        fp_valid = false;
+    bool profile_manual  = false; // explicit /set_hp profile selection (distinct from fp_valid)
 };
 
 // Zero is the migration/default-off generation. Once the owner makes an explicit choice, use a
@@ -295,6 +296,7 @@ inline void reconcile_detected_config(Config& c, const Config& current) {
     c.fp_iu_kw_tenths  = current.fp_iu_kw_tenths;
     c.fp_eeprom        = current.fp_eeprom;
     c.fp_valid         = current.fp_valid;
+    c.profile_manual   = current.profile_manual;
 }
 
 // Decide whether a whole-struct config save achieved what its CALLER requires. The atomic service
@@ -379,6 +381,7 @@ inline void apply_model(Config& c, std::string profile, uint32_t fp_pages, int f
     c.fp_kw_tenths    = fp_kw_tenths;
     c.fp_iu_kw_tenths = fp_iu_kw_tenths;
     c.fp_valid        = true;
+    c.profile_manual  = false;
 }
 
 // Coarse GPIO upper-bound guard. `max_gpio` is the target's highest GPIO number; the device caller
@@ -892,7 +895,7 @@ inline bool set_hp_apply_x10a(Config& c, const SetHpX10aPatch& p, bool& reset_ch
     const int  new_rx       = p.rx_sent ? p.rx : old_rx;
     const int  new_tx       = p.tx_sent ? p.tx : old_tx;
     const bool pins_changed = (old_rx != new_rx || old_tx != new_tx);
-    const bool was_detected = c.fp_valid;
+    const bool was_detected = c.fp_valid && !c.profile_manual;
     if (p.profile_sent) {
         c.profile = p.profile;
         // Compatibility against the previously settled protocol only applies on the same pins;
@@ -900,10 +903,12 @@ inline bool set_hp_apply_x10a(Config& c, const SetHpX10aPatch& p, bool& reset_ch
         if (!set_hp_profile_compatible(c.profile, c.proto, c.fp_valid && !pins_changed))
             return false;
         if (c.profile != "auto") c.proto = protocol_for_profile(c.profile, c.proto);
+        c.profile_manual = (c.profile != "auto");
     } else if (pins_changed && was_detected) {
-        // The detected profile belonged to the previous pins; revert to auto-detect on the new
+        // The auto-detected profile belonged to the previous pins; revert to auto-detect on the new
         // connection rather than combining new wires with the old unit's model/EEPROM identity.
-        c.profile = "auto";
+        c.profile        = "auto";
+        c.profile_manual = false;
     }
     if (set_hp_clears_fingerprint(p.profile_sent, c.profile, pins_changed)) {
         c.fp_valid        = false;

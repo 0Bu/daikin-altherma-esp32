@@ -9,14 +9,14 @@
 # is to RE-RECORD (that is what the stamp is for), never to edit this file — and the writer
 # refuses a stamp whose ui moved while gif stayed identical, because that is what re-stamping an
 # old recording looks like from here.
-ui=db6a4846b89c3fc8dd39fab285cca1aaa171a6e7c8ac6c3df3a463942b741372
+ui=00b8bb46524403e6cd9d8b3f37178bb47ec804c86623bcdfec0f86894c83fab9
 part.schematic_markup=f373d1a793bf6c06ed255437760aad3f7652821fe429cfc0d526441278cada37
 part.schematic_css=1c9929761a9722529d7aaddbf96e5143bd8393d0489ba9ccde3ed47953af35a8
-part.painting_code=d7673dfd98bfb462f4554b89a1443c3c3fde8865101619c2d47d1f2e555a060b
+part.painting_code=62080238b36004ce4ea605d846262be7599de73ac9cb867617af3fefe6f0a334
 part.drawing_strings=8576f80f58c1238b11f7c3dad4e34c06a8e0015f0daee93131c81803317ecab9
 part.scenes=8b73479f7c1de83c3ee20be9ea6cdb2cea94258bd34932e49ad469ee937f1a0f
 part.framing=467960462503a34f0a64760f4d90b756a7130bf097ae659b045cf2b37598fec8
-gif=db3b97a36ba6da1a91c59869d9917cad67f07520ff9a4f5fca0d52085162c32b
+gif=2ed0e713df7962916bf9dc19d44120e98e9e3fa1f2ead2d4a0c7eeb868a20690
 frames=135
 size=900x524
-recorded=2026-12-07
+recorded=2026-12-09

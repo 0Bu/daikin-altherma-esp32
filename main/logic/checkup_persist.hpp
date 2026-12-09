@@ -342,19 +342,23 @@ inline uint32_t checkup_modbus_model_fingerprint(ModbusProfile profile, const Re
 
 // Stable non-zero identity for onboard X10A electrical power sources (CT clamps or INV+RPS),
 // using a domain tag distinct from checkup_modbus_pel_source_fingerprint() so X10A and Modbus
-// energy records never cross-admit. Returns 0 when the X10A profile provides neither source.
+// energy records never cross-admit, and folding WORKING_FIGURE_METHOD_VERSION so method updates
+// retire older energy hours cleanly. Returns 0 when the X10A profile provides neither source.
 inline uint32_t checkup_x10a_pel_source_fingerprint(bool has_ct, bool has_inv_rps) {
     if (!has_ct && !has_inv_rps) return 0;
     uint32_t crc = checkup_profile_name_crc("x10a-pel-v1");
+    crc          = checkup_fp_u32(crc, WORKING_FIGURE_METHOD_VERSION);
     crc          = checkup_fp_u32(crc, (has_ct ? 1u : 0u) | (has_inv_rps ? 2u : 0u));
     return checkup_nonzero_fp(crc);
 }
 
-// Stable non-zero identity for HomeHub (EKRHH) Modbus electrical power estimation. Returns 0 for
+// Stable non-zero identity for HomeHub (EKRHH) Modbus electrical power estimation, folding
+// WORKING_FIGURE_METHOD_VERSION so method updates retire older energy hours cleanly. Returns 0 for
 // Altherma4 (whose Input 49 flow scaling remains unverified) or Unknown.
 inline uint32_t checkup_modbus_pel_source_fingerprint(ModbusProfile profile) {
     if (profile != ModbusProfile::HomeHub) return 0;
     uint32_t crc = checkup_profile_name_crc("modbus-pel-v1");
+    crc          = checkup_fp_u32(crc, WORKING_FIGURE_METHOD_VERSION);
     crc          = checkup_fp_u32(crc, static_cast<uint32_t>(profile));
     return checkup_nonzero_fp(crc);
 }

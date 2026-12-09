@@ -32,6 +32,7 @@ struct OtaServiceHealth {
     NetLink link = NetLink::None;
     bool recovery_surface = false;
     bool    http_ready          = false;
+    bool    ota_ready           = false;
     bool heap_ready = false;
     bool allocation_failures = false;
     bool x10a_required = false;
@@ -54,8 +55,9 @@ inline bool ota_health_heap_ready(size_t free_bytes, size_t largest_free_block) 
 //   service           link/recovery evidence plus heap and X10A-publish proof
 //
 // "healthy" = a recovery surface that is truly up WITH its HTTP recovery routes, OR connectivity
-// plus started HTTP server/OTA routes, enough contiguous heap, no allocation-failure cycle, and
-// (when live X10A + configured MQTT make it possible) one accepted retained publish.
+// plus started HTTP server/OTA routes, a ready OTA update worker/deadline guard, enough contiguous
+// heap, no allocation-failure cycle, and (when live X10A + configured MQTT make it possible) one
+// accepted retained publish.
 // Deriving setup mode from "no stored SSID" is wrong for a wired boot: that path deliberately keeps
 // the AP off, and if the lease disappears before the base window it has neither transport nor
 // portal. Passing the observed AP state keeps that image rollback-armed. Using NetLink rather than
@@ -64,7 +66,8 @@ inline HealthVerdict health_gate_decide(int elapsed_s, int base_window_s, int ha
                                         const OtaServiceHealth& service) {
     const bool x10a_ready     = !service.x10a_required || service.x10a_published;
     const bool normal_service = service.link != NetLink::None && service.http_ready &&
-                                service.heap_ready && !service.allocation_failures && x10a_ready;
+                                service.ota_ready && service.heap_ready &&
+                                !service.allocation_failures && x10a_ready;
     const bool portal_service = service.recovery_surface && service.http_ready;
     const bool healthy        = portal_service || normal_service;
     if (elapsed_s >= base_window_s && healthy) return HealthVerdict::Commit;

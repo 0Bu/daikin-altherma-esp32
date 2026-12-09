@@ -464,6 +464,56 @@ for (const failOld of [false, true]) {
   ui.S.inspHistSig = "";
   ui.renderInspectHist({ trend: "defrost_state", sample: "Defrost Operation" }, { label: "Defrost Operation", unit: "" });
   assert.match(rendered.at(-1), /data-hist="defrost_state"/, "live X10A defrost row still renders X10A defrost_state history");
+
+  // Native Altherma 4 DI 12 ("Quiet mode active") has no Modbus history ring; when X10A is down,
+  // never attach retained X10A quiet_state history underneath the live Modbus headline.
+  context.mbForInspect = (key) => key === "quiet"
+    ? { off: 12, space: "discrete", label: "Quiet mode active", value: "1", binary: true, profile: "altherma4" }
+    : null;
+  await status({
+    ...mbOnly,
+    hp: { ...mbOnly.hp, connected: false },
+    history: {
+      ...mbOnly.history,
+      rows: [{ id: "quiet_state", label: "Silent Mode" }],
+      modbus_rows: [],
+    },
+  });
+  ui.S.hist.set("quiet_state", { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [0, 10, 0] });
+  ui.S.insp = "quiet";
+  ui.S.inspHistSig = "";
+  ui.renderInspectHist({ trend: "quiet_state", sample: "Silent Mode" }, null);
+  assert.equal(rendered.at(-1), "", "dual-stack X10A-down Altherma 4 DI 12 must not attach retained X10A quiet_state history");
+  assert.equal(ui.S.inspHistId, "", "dual-stack X10A-down Altherma 4 DI 12 keeps inspector history id empty");
+  await status({
+    ...mbOnly,
+    hp: { ...mbOnly.hp, connected: true },
+    history: {
+      ...mbOnly.history,
+      rows: [{ id: "quiet_state", label: "Silent Mode" }],
+      modbus_rows: [],
+    },
+  });
+  ui.S.inspHistSig = "";
+  ui.renderInspectHist({ trend: "quiet_state", sample: "Silent Mode" }, { label: "Silent Mode", unit: "" });
+  assert.match(rendered.at(-1), /data-hist="quiet_state"/, "live X10A quiet row still renders X10A quiet_state history");
+  context.mbForInspect = (key) => key === "quiet"
+    ? { off: 9, space: "holding", label: "Quiet mode operation", value: "1", binary: true, concept: "quiet_state" }
+    : null;
+  await status({
+    ...mbOnly,
+    hp: { ...mbOnly.hp, connected: false },
+    history: {
+      ...mbOnly.history,
+      rows: [{ id: "quiet_state", label: "Silent Mode" }],
+      modbus_rows: [{ id: "quiet_state", label: "Quiet mode operation" }],
+    },
+  });
+  ui.S.hist.set("modbus:quiet_state", { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [0, 10, 0] });
+  ui.S.insp = "quiet";
+  ui.S.inspHistSig = "";
+  ui.renderInspectHist({ trend: "quiet_state", sample: "Silent Mode" }, null);
+  assert.match(rendered.at(-1), /data-hist="quiet_state"/, "EKRHH holding 9 quiet inspector keeps rendering Modbus quiet_state history when X10A is down");
   context.mbForInspect = undefined;
   ui.S.insp = null;
 }

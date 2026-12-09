@@ -1361,6 +1361,37 @@ def official_artifact_feed(manifest_url: str, version: str) -> str:
     fail("manifest must be the exact official dev or release URL with its matching version")
 
 
+def official_version_key(version: str) -> tuple[int, int, int, int, int]:
+    """Compare strict official X.Y.Z and X.Y.Z-dev.N strings by SemVer order."""
+    match = re.fullmatch(
+        r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-dev\.(0|[1-9][0-9]*))?",
+        version if isinstance(version, str) else "",
+    )
+    if not match:
+        fail(f"official version is not strict SemVer: {version!r}")
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    if match.group(4) is None:
+        return (major, minor, patch, 1, 0)
+    return (major, minor, patch, 0, int(match.group(4)))
+
+
+def validate_stable_excursion_dev_writer(
+    dev_version: Any, dev_source_sha: Any, target_version: str, target_source_sha: str,
+) -> None:
+    """Require an official same-source dev writer without pinning its numeric core.
+
+    `scripts/next-version.sh --dev` always targets the next patch release, so a minor/major
+    release (e.g. `1.2.4-dev.1` -> `1.3.0`) and a post-tag dev build on the same commit
+    (e.g. `1.0.26` + `1.0.27-dev.0`) legitimately carry different numeric cores while sharing
+    the exact validated source commit.
+    """
+    if not isinstance(dev_version, str) or dev_source_sha != target_source_sha:
+        fail("stable excursion requires the same-source official dev writer")
+    official_artifact_feed(OFFICIAL_MANIFEST_URL, dev_version)
+    if dev_version == target_version:
+        fail("stable excursion requires a dev version distinct from the stable target")
+
+
 def official_app_url(manifest_url: str, path: str) -> str:
     if path != "daikin-altherma-esp32.bin":
         fail("official manifest must name the firmware writer's fixed application filename")
@@ -3060,11 +3091,12 @@ def exercise_bench_full_download(
     artifact_feed = official_artifact_feed(target_manifest_url, target_version)
     saved_channel = require_saved_channel(pinned_before)
     release_manifest_url = OFFICIAL_RELEASE_MANIFEST_URL if artifact_feed == "dev" else OFFICIAL_MANIFEST_URL
-    if artifact_feed == "release" and (
-        release_source_sha != target_source_sha or
-        release_version.split("-dev.")[0] != target_version
-    ):
-        fail("stable excursion requires the same-source, same-core official dev writer")
+    if artifact_feed == "release":
+        validate_stable_excursion_dev_writer(
+            release_version, release_source_sha, target_version, target_source_sha,
+        )
+    excursion_downgrade = official_version_key(release_version) < official_version_key(target_version)
+    restore_downgrade = official_version_key(target_version) < official_version_key(release_version)
 
     def rebind_feeds() -> None:
         require_official_manifest_snapshot(
@@ -3081,7 +3113,7 @@ def exercise_bench_full_download(
     # fails. Its URL remains part of the exact accepted update generation.
     generation = wait_for_ota_offer(
         status_endpoint, release_version, release_sha256,
-        expected_channel=saved_channel, allow_downgrade=True,
+        expected_channel=saved_channel, allow_downgrade=excursion_downgrade,
         preserve_saved_channel=True, **official_feed_override(release_manifest_url),
     )
 
@@ -3151,7 +3183,7 @@ def exercise_bench_full_download(
         journal_checkpoint("bench_release_write_attempted")
         post_update_once(
             status_endpoint, generation, release_version, release_sha256,
-            expected_channel=saved_channel, allow_downgrade=True,
+            expected_channel=saved_channel, allow_downgrade=excursion_downgrade,
         )
         evidence["release_write_acknowledged"] = True
         journal_checkpoint("bench_release_write_acknowledged")
@@ -3207,6 +3239,8 @@ def exercise_bench_full_download(
     ) == (LEGACY_RELEASE_VERSION, LEGACY_RELEASE_ELF_ID, LEGACY_RELEASE_APP_SHA256)
     restore_generation = None
     if legacy_restore:
+        if restore_downgrade:
+            fail("legacy bench restore cannot downgrade to the target version")
         accepted = request_json_deadline(
             status_endpoint, f"/ota/check?ms={int(time.time() * 1000)}", timeout=HTTP_TIMEOUT_S,
         )
@@ -3233,6 +3267,7 @@ def exercise_bench_full_download(
     else:
         restore_generation = wait_for_ota_offer(
             status_endpoint, target_version, target_sha256, expected_channel=saved_channel,
+            allow_downgrade=restore_downgrade,
             preserve_saved_channel=True, **official_feed_override(target_manifest_url),
         )
     rebind_feeds()
@@ -3242,7 +3277,7 @@ def exercise_bench_full_download(
     journal_checkpoint("bench_restore_attempted")
     if restore_generation is not None:
         post_update_once(status_endpoint, restore_generation, target_version, target_sha256,
-                         expected_channel=saved_channel)
+                         expected_channel=saved_channel, allow_downgrade=restore_downgrade)
     else:
         # Exactly one un-retried BENCH restore write; production never uses this legacy endpoint.
         restored = request_json_deadline(
@@ -6283,9 +6318,9 @@ def main() -> int:
         provenance = release_manifest.get("provenance", {})
         release_source_sha = provenance.get("source_sha") if isinstance(provenance, dict) else None
         release_sha256 = provenance.get("app_sha256") if isinstance(provenance, dict) else None
-        if not isinstance(release_version, str) or release_source_sha != args.expected_source_sha or \
-           release_version.split("-dev.")[0] != args.expected_version:
-            fail("stable excursion requires the same-source, same-core official dev writer")
+        validate_stable_excursion_dev_writer(
+            release_version, release_source_sha, args.expected_version, args.expected_source_sha,
+        )
         release_url = validate_manifest(OFFICIAL_MANIFEST_URL, release_manifest,
                                         args.expected_source_sha, release_version, release_sha256)
         require_legacy_bench_restore_manifest(release_manifest_bytes, release_manifest)

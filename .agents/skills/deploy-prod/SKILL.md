@@ -75,7 +75,7 @@ Authorized without further approval; serialize with other sessions' bench/merge/
 
 ### 3b. Explicitly requested stable Release delivery
 
-Run Step 3a.3 with requested `X.Y.Z` and validated main source (matching runner `HEAD`), verify Release manifest/app/tag/GitHub Release, keep the same-source/core dev artifact for the bench excursion, and substitute `https://0bu.github.io/daikin-altherma-esp32/manifest.json` + `X.Y.Z` in Steps 4–5 without changing saved channel ([Maintenance](../../../docs/MAINTENANCE.md#role-pinned-ota)).
+Run Step 3a.3 with requested `X.Y.Z` and validated main source (matching runner `HEAD`), verify Release manifest/app/tag/GitHub Release, keep the same-source official dev artifact for the bench excursion, and substitute `https://0bu.github.io/daikin-altherma-esp32/manifest.json` + `X.Y.Z` in Steps 4–5 without changing saved channel ([Maintenance](../../../docs/MAINTENANCE.md#role-pinned-ota)).
 
 ### 4. Bench delivery gate
 

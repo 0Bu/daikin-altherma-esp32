@@ -101,7 +101,7 @@ new discovery pause. A shorter empty sweep changes neither the retained payload 
 Recovery seeds current state before source online. This clock comes from the poller, independently
 of the allocating configuration snapshot. Offline and cleanup requests survive allocation failures.
 
-For an OTA check/install, a connected client attempts retained transport `offline` before its clean
+For an OTA check/install or `/set_mqtt` broker preflight pause, a connected client attempts retained transport `offline` before its clean
 stop, without waiting for PUBACK. Refusal, delivery failure or an already reconnecting client can
 leave the previous marker until reconnection refreshes transport and source markers. Retained
 markers alone do not establish current source availability. Older single-marker discovery needs

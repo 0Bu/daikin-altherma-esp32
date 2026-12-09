@@ -93,11 +93,19 @@ bool mb_target_enabled() noexcept;
 // its Config/DNS/socket/vector allocation region; a disabled/non-started task is quiescent too.
 bool mb_network_quiesced();
 
+enum class MbDiscoveryResult : uint8_t {
+    Found,
+    NotFound,
+    Unresolved,
+    ServiceError,
+};
+
 // Run the bounded mDNS search used by the HomeHub dialog's explicit Search button. This does not
-// modify configuration or the running Modbus link: success returns a numeric IPv4 for the form,
-// and only a later POST /set_hp save makes it persistent. Failure returns false after the bounded
-// attempts, leaving an existing/manual entry untouched.
-bool mb_discover_homehub(std::string& found);
+// modify configuration or the running Modbus link: Found returns a numeric IPv4 for the form,
+// and only a later POST /set_hp save makes it persistent. NotFound indicates a clean browse with
+// no homehub-* responder; Unresolved indicates a matching responder whose IPv4 lookup failed;
+// ServiceError indicates mDNS itself failed.
+MbDiscoveryResult mb_discover_homehub(std::string& found);
 
 // Thread-safe snapshot of the link state.
 ModbusStatus mb_status();

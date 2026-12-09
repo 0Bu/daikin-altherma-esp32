@@ -45,7 +45,7 @@ function replaceOnce(text, before, after, name) {
 try {
   const baseline = execute(compile(sourcePath, "production"), []);
   assert.equal(baseline.status, 0, `production OTA cases\n${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=89\b/);
+  assert.match(baseline.stdout, /PASS total=92\b/);
   console.log(baseline.stdout.trim());
 
   const mutations = [
@@ -256,6 +256,16 @@ try {
       before: "http_recovery_ready(http_surface_for(ap_active))",
       after: "(static_cast<void>(http_recovery_ready(http_surface_for(ap_active))), true)",
     },
+    {
+      name: "health-ota-worker-wiring", scenario: "health_ota_worker_failed",
+      before: ".ota_ready        = ota_worker_ready(),",
+      after: ".ota_ready        = (static_cast<void>(ota_worker_ready()), true),",
+    },
+    {
+      name: "health-ota-deadline-wiring", scenario: "health_ota_deadline_missing",
+      before: "if (!http_deadline_ready() || !s_ota_lwip_ready.load(std::memory_order_acquire)) return false;",
+      after: "if (!s_ota_lwip_ready.load(std::memory_order_acquire)) return false;",
+    },
     ...["poll", "mqtt", "mqtt_transport", "modbus", "syslog"].map((owner, index) => ({
       name: `owner-ack-${owner}`, scenario: `quiesce_${index + 1}`,
       before: `if (!wait_for_${owner}_quiesce()) {`,
@@ -308,7 +318,7 @@ try {
       `${mutation.name}: only the specific assertion failure counts`);
     console.log(`negative control ${mutation.name}: rejected by ${mutation.scenario}`);
   }
-  console.log(`production OTA runtime: 89 cases, ${mutations.length} negative controls; source sha256=`
+  console.log(`production OTA runtime: 92 cases, ${mutations.length} negative controls; source sha256=`
     + createHash("sha256").update(source).digest("hex"));
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

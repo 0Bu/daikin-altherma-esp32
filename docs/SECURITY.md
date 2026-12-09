@@ -143,6 +143,7 @@ task storage, armed once). After ~90 seconds, normal service must simultaneously
 
 - active WiFi/Ethernet IP link;
 - started HTTP server with all trusted-LAN recovery routes (`/`, `/status`, `/ota/status`, `/ota/check`, `/ota/update`, `/ota/upload`) registered;
+- primed boot-resident OTA worker task and ready absolute HTTP deadline guard (the same readiness required to accept another network update);
 - at least 24 KiB free internal heap and 16 KiB largest internal block;
 - no inherited heap-restart evidence or skipped MQTT/poll allocation cycle;
 - if X10A is live and MQTT configured, one retained X10A state accepted by the MQTT client.

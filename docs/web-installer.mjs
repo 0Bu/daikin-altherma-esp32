@@ -813,7 +813,8 @@ export async function probeDevice({
 // With `keepOpen`, a successful install leaves the port open for the live log, which starts the new
 // firmware; otherwise the install resets the chip itself and closes the port.
 export async function flashDevice({
-  port, offer, eraseFirst, TransportCtor, ESPLoaderCtor, fetchImpl = fetch, trace = false, keepOpen = false,
+  port, offer, eraseFirst, expectedMac = "", expectedPartitionTable = null,
+  TransportCtor, ESPLoaderCtor, fetchImpl = fetch, trace = false, keepOpen = false,
   onState = () => {}, onLog = () => {}, onOwnership
 }) {
   requireOffer(offer);
@@ -839,11 +840,50 @@ export async function flashDevice({
     const build = selectManifestBuild(manifest, chipFamily, port.getInfo());
     if (!build) throw errorWithName("UnsupportedChipError",
       chipFamily ? `${chipFamily} is not supported by this firmware.` : "The ESP chip could not be identified.");
-    await requireOfficialFlashCapacity(loader);
+    const flashSize = await requireOfficialFlashCapacity(loader);
     operation.guard();
+    const rawMac = typeof loader.chip.readMac === "function" ? String(await loader.chip.readMac(loader)) : "";
+    operation.guard();
+    const mac = MAC_PATTERN.test(rawMac) ? rawMac.toLowerCase() : "";
+    if (expectedMac && mac !== expectedMac.toLowerCase()) {
+      throw errorWithName("DeviceChangedError",
+        "A different ESP32 is now connected. Retry read before flashing.");
+    }
+    const verifyKeepDataLayout = async (table) => {
+      let installed;
+      try {
+        installed = await inspectInstalledFirmware(loader, table, flashSize, () => operation.guard());
+      } catch (error) {
+        if (error?.name === "SerialOperationCancelledError") throw error;
+        const readError = errorWithName("NvsVerifyError",
+          `Pre-flash NVS layout check failed: ${errorMessage(error)}`);
+        readError.recheck = { chipFamily, flashSize, mac, installed: { error: errorMessage(error) } };
+        throw readError;
+      }
+      const nvsConfirmed = installed?.nvsMatches === true;
+      const updatable = Boolean(nvsConfirmed && (installed.error || installed.firmware?.project === manifest.name));
+      if (!updatable) {
+        const mismatch = errorWithName("NvsLayoutMismatchError",
+          nvsConfirmed
+            ? "The connected ESP32 is not running this firmware. Clean flash required."
+            : "The connected ESP32 has a different NVS partition layout. Clean flash required.");
+        mismatch.recheck = { chipFamily, flashSize, mac, installed };
+        throw mismatch;
+      }
+    };
+    if (!eraseFirst && expectedPartitionTable) {
+      await verifyKeepDataLayout(expectedPartitionTable);
+      operation.guard();
+    }
     report({ stage: "preparing", percentage: 0, message: "Loading firmware" });
     const fileArray = await fetchFirmwareParts(build, offer, fetchImpl);
     operation.guard();
+    if (!eraseFirst && !expectedPartitionTable) {
+      const tablePart = fileArray.find((part) => part.address === PARTITION_TABLE_OFFSET);
+      if (!tablePart) throw integrityError("The firmware offer is missing its partition table.");
+      await verifyKeepDataLayout(tablePart.data);
+      operation.guard();
+    }
     if (eraseFirst) {
       report({ stage: "erasing", percentage: 0, message: "Erasing flash" });
       await loader.eraseFlash();
@@ -864,7 +904,7 @@ export async function flashDevice({
     if (!keepOpen) await loader.after("hard_reset");
     operation.guard();
     completed = true;
-    return { chipFamily, build };
+    return { chipFamily, flashSize, build, mac };
   }, (operation) => settleTransport(port, transport, loader,
     !completed || (keepOpen && operation.cancelled) ? { reset: "hard_reset" } : { keepOpen }), onOwnership);
   return awaitPortOperation(state, DEVICE_FLASH_TIMEOUT_MS,
@@ -1382,8 +1422,10 @@ export function attachWebInstaller({
       monitorLive.dataset.state = "flashing";
       setProgress(progressButton, 0);
       appendStatusLine(eraseFirst ? `Clean flash ${version}: erase all` : `Flash ${version}: NVS kept`);
-      await flashDevice({
-        port: session.port, offer: selectedOffer, eraseFirst, TransportCtor: LoggedTransport, ESPLoaderCtor, fetchImpl, trace,
+      const flashed = await flashDevice({
+        port: session.port, offer: selectedOffer, eraseFirst,
+        expectedMac: session.device?.mac || "", expectedPartitionTable: expectedTable,
+        TransportCtor: LoggedTransport, ESPLoaderCtor, fetchImpl, trace,
         keepOpen: followLog,
         onOwnership: (operation) => { token.operation = operation; captureOwnership(session)(operation); },
         onLog: (text) => { if (isCurrent(session)) appendMonitor(text); },
@@ -1392,7 +1434,12 @@ export function attachWebInstaller({
       if (!isCurrent(session) || foreground !== token) return;
       root.dataset.flashing = "false";
       root.dataset.finished = "true";
-      Object.assign(session.device, { firmware: { project: name, version }, unknown: false, nvsReadFailed: false, updatable: true });
+      Object.assign(session.device, {
+        chipFamily: flashed.chipFamily || session.device.chipFamily,
+        flashSize: flashed.flashSize || session.device.flashSize,
+        mac: flashed.mac || session.device.mac,
+        firmware: { project: name, version }, unknown: false, nvsReadFailed: false, updatable: true
+      });
       setProgress(null);
       appendStatusLine(`Installed ${version}`);
       installed = true;
@@ -1401,6 +1448,13 @@ export function attachWebInstaller({
       root.dataset.flashing = "false";
       root.dataset.finished = "false";
       setProgress(null);
+      if (error?.recheck) {
+        applyProbeResult(session, error.recheck);
+      } else if (error?.name === "DeviceChangedError") {
+        session.device = {
+          ...session.device, mac: "", firmware: null, unknown: false, nvsReadFailed: true, updatable: false
+        };
+      }
       appendStatusLine(`Flash failed: ${errorMessage(error)}`, "error");
     } finally {
       if (isCurrent(session) && monitorLive.dataset.state === "flashing") {

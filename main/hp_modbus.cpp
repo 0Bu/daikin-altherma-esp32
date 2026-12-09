@@ -323,20 +323,19 @@ static bool resolve_host(const std::string& host, int port, sockaddr_in& out) {
     return true;
 }
 
-enum class DiscoveryResult : uint8_t { Found, NotFound, ServiceError };
-
 // mDNS-discover a HomeHub: browse _http._tcp (the service EKRHH advertises, guide §2.5), keep the
 // first responder whose hostname is "homehub-*" (logic/modbus.hpp is_homehub_hostname — this browse
 // also hears OUR OWN _http advert and unrelated HTTP devices, so the filter is mandatory), and take
 // its first IPv4. `found` returns that numeric address for this session and /status — discovery
 // uses the mDNS name to IDENTIFY the HomeHub, but the editable Host field must show the resolved
-// IP. Distinguish a service failure (ESP-mDNS error) from a clean browse with no HomeHub so boot
-// does not permanently mark initial discovery "done" when mDNS itself failed.
-static DiscoveryResult discover_homehub(std::string& found) {
+// IP. Distinguish a service failure (ESP-mDNS error) and an unresolved matching homehub-* responder
+// from a clean browse with no HomeHub so boot does not permanently mark initial discovery "done"
+// when mDNS or IPv4 resolution failed.
+static MbDiscoveryResult discover_homehub(std::string& found) {
     const int64_t  deadline_us = esp_timer_get_time() + MB_DISCOVERY_ATTEMPT_MS * 1000;
     mdns_result_t* results     = nullptr;
     if (mdns_query_ptr("_http", "_tcp", 3000, MB_DISCOVERY_MAX_RESULTS, &results) != ESP_OK)
-        return DiscoveryResult::ServiceError;
+        return MbDiscoveryResult::ServiceError;
     bool ok         = false;
     int  matches    = 0;
     int  responders = 0;
@@ -377,24 +376,31 @@ static DiscoveryResult discover_homehub(std::string& found) {
     if (!ok && responders >= MB_DISCOVERY_MAX_RESULTS)
         diag_printf("modbus: mDNS browse hit %d-result limit without HomeHub\n",
                     MB_DISCOVERY_MAX_RESULTS);
-    return ok ? DiscoveryResult::Found : DiscoveryResult::NotFound;
+    if (ok) return MbDiscoveryResult::Found;
+    if (matches > 0) return MbDiscoveryResult::Unresolved;
+    return MbDiscoveryResult::NotFound;
 }
 
-static DiscoveryResult discover_homehub_bounded(std::string& found, const char* origin) {
-    bool any_query_succeeded = false;
+static MbDiscoveryResult discover_homehub_bounded(std::string& found, const char* origin) {
+    bool any_clean_miss = false;
+    bool saw_unresolved = false;
     for (int attempt = 1; attempt <= MB_DISCOVERY_ATTEMPTS; attempt++) {
         found.clear();
-        const DiscoveryResult res = discover_homehub(found);
-        if (res == DiscoveryResult::Found) {
+        const MbDiscoveryResult res = discover_homehub(found);
+        if (res == MbDiscoveryResult::Found) {
             // The success line contains a private LAN IP and is covered by logic/redact.hpp.
             diag_printf("modbus: %s mDNS search found gateway %s\n", origin, found.c_str());
-            return DiscoveryResult::Found;
+            return MbDiscoveryResult::Found;
         }
-        if (res == DiscoveryResult::NotFound) any_query_succeeded = true;
+        if (res == MbDiscoveryResult::Unresolved) saw_unresolved = true;
+        if (res == MbDiscoveryResult::NotFound) any_clean_miss = true;
         if (attempt < MB_DISCOVERY_ATTEMPTS) {
-            if (res == DiscoveryResult::ServiceError) {
+            if (res == MbDiscoveryResult::ServiceError) {
                 diag_printf("modbus: %s mDNS %d/%d service error; retrying\n", origin, attempt,
                             MB_DISCOVERY_ATTEMPTS);
+            } else if (res == MbDiscoveryResult::Unresolved) {
+                diag_printf("modbus: %s mDNS %d/%d HomeHub IPv4 unresolved; retrying\n", origin,
+                            attempt, MB_DISCOVERY_ATTEMPTS);
             } else {
                 diag_printf("modbus: %s mDNS %d/%d found no HomeHub; retrying\n", origin, attempt,
                             MB_DISCOVERY_ATTEMPTS);
@@ -402,18 +408,23 @@ static DiscoveryResult discover_homehub_bounded(std::string& found, const char* 
             vTaskDelay(pdMS_TO_TICKS(MB_DISCOVERY_RETRY_MS));
         }
     }
-    if (!any_query_succeeded) {
+    if (saw_unresolved) {
+        diag_printf("modbus: %s mDNS saw HomeHub but IPv4 resolution failed after %d attempts\n",
+                    origin, MB_DISCOVERY_ATTEMPTS);
+        return MbDiscoveryResult::Unresolved;
+    }
+    if (!any_clean_miss) {
         diag_printf("modbus: %s mDNS search failed after %d attempts\n", origin,
                     MB_DISCOVERY_ATTEMPTS);
-        return DiscoveryResult::ServiceError;
+        return MbDiscoveryResult::ServiceError;
     }
     diag_printf("modbus: no HomeHub via %s mDNS after %d attempts\n", origin,
                 MB_DISCOVERY_ATTEMPTS);
-    return DiscoveryResult::NotFound;
+    return MbDiscoveryResult::NotFound;
 }
 
-bool mb_discover_homehub(std::string& found) {
-    return discover_homehub_bounded(found, "manual") == DiscoveryResult::Found;
+MbDiscoveryResult mb_discover_homehub(std::string& found) {
+    return discover_homehub_bounded(found, "manual");
 }
 
 void mb_autodiscover_initial() {
@@ -434,13 +445,14 @@ void mb_autodiscover_initial() {
         return;
     }
 
-    std::string           found;
-    const DiscoveryResult res = discover_homehub_bounded(found, "initial");
-    if (res == DiscoveryResult::ServiceError) {
-        diag_printf("modbus: initial mDNS search failed; deferred to next boot\n");
+    std::string             found;
+    const MbDiscoveryResult res = discover_homehub_bounded(found, "initial");
+    if (res == MbDiscoveryResult::ServiceError || res == MbDiscoveryResult::Unresolved) {
+        diag_printf("modbus: initial mDNS search %s; deferred to next boot\n",
+                    res == MbDiscoveryResult::Unresolved ? "saw unresolved HomeHub" : "failed");
         return;
     }
-    const bool ok = (res == DiscoveryResult::Found);
+    const bool ok = (res == MbDiscoveryResult::Found);
     // This function is called before http_start(), so config_save's whole-blob write cannot race a
     // web save. Persist the decision even on a clean miss: later hubs are configured manually and
     // boot never becomes a continuous multicast scan loop.
