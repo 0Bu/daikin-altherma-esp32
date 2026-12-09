@@ -19,7 +19,13 @@ CI PR artifacts contain compressed ELF/checksum and size diagnostics, never app/
 images or installer manifests. Changes to dependency ranges require a deliberate
 `idf.py update-dependencies` through the same Docker wrapper and review of `dependencies.lock`.
 Keep source/build SHA explicit when interpreting artifacts; a local version string alone is not
-provenance. Stack and image-size gates run against the exact ELF/image.
+provenance. Stack and image-size gates run against the exact ELF/image. For ordinary local builds
+and local release checks, `scripts/idf-docker.sh` mounts private per-user `ccache` and ESP-IDF
+component-manager caches under `~/.cache/daikin-altherma-esp32/` (with
+`CCACHE_COMPILERCHECK=content`; configurable via `DAIKIN_CCACHE_DIR`,
+`DAIKIN_IDF_COMPONENT_CACHE_DIR`, and `CCACHE_MAXSIZE`, or disabled via `CCACHE_DISABLE=1`).
+Reproducibility verification (`--verify-reproducible`) unmounts those caches and enforces
+`CCACHE_DISABLE=1` and `IDF_CCACHE_ENABLE=0`.
 
 ## Publication feeds
 

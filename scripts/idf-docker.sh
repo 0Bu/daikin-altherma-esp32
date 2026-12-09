@@ -39,8 +39,110 @@ fi
 tty_flags=()
 if [ -t 0 ] && [ -t 1 ]; then tty_flags=(-it); fi
 
+cache_enabled=true
+case "${CCACHE_DISABLE:-0}" in
+  0|''|false|FALSE|no|NO|off|OFF) ;;
+  *) cache_enabled=false ;;
+esac
+case "${IDF_CCACHE_ENABLE:-1}" in
+  0|false|FALSE|no|NO|off|OFF) cache_enabled=false ;;
+esac
+case "${DAIKIN_IDF_CCACHE:-1}" in
+  0|false|FALSE|no|NO|off|OFF) cache_enabled=false ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    *--verify-reproducible*) cache_enabled=false ;;
+  esac
+done
+
+prepare_private_cache_dir() {
+  local dir="$1" label="$2" cur="$1"
+  case "$dir" in
+    /*) ;;
+    *)
+      echo "idf-docker: $label must be an absolute path: $dir" >&2
+      exit 2 ;;
+  esac
+  case "/$dir/" in
+    */../*)
+      echo "idf-docker: $label must not contain '..': $dir" >&2
+      exit 2 ;;
+  esac
+  while [ "$cur" != "/" ] && [ -n "$cur" ]; do
+    if [ -L "$cur" ]; then
+      case "$cur" in
+        /tmp|/var|/etc) ;;
+        *)
+          echo "idf-docker: refusing symlinked $label path component: $cur" >&2
+          exit 2 ;;
+      esac
+    fi
+    cur="$(dirname -- "$cur")"
+  done
+  if [ -e "$dir" ] && [ ! -d "$dir" ]; then
+    echo "idf-docker: $label exists and is not a directory: $dir" >&2
+    exit 2
+  fi
+  (umask 077 && mkdir -p -- "$dir")
+  if [ ! -d "$dir" ] || [ -L "$dir" ] || [ ! -O "$dir" ] || [ ! -w "$dir" ]; then
+    echo "idf-docker: $label must be an owned writable directory: $dir" >&2
+    exit 2
+  fi
+}
+
+resolved_cache_dir=""
+resolve_cache_dir() {
+  local explicit="$1" suffix="$2" label="$3" base=""
+  resolved_cache_dir=""
+  if [ -n "$explicit" ]; then
+    prepare_private_cache_dir "$explicit" "$label"
+    resolved_cache_dir="$explicit"
+    return 0
+  fi
+  if [ -n "${XDG_CACHE_HOME:-}" ]; then
+    base="${XDG_CACHE_HOME%/}"
+  elif [ -n "${HOME:-}" ]; then
+    base="${HOME%/}/.cache"
+  else
+    return 1
+  fi
+  local target="${base}/daikin-altherma-esp32/${suffix}"
+  prepare_private_cache_dir "$target" "$label"
+  resolved_cache_dir="$target"
+  return 0
+}
+
+cache_flags=()
+if [ "$cache_enabled" = true ]; then
+  if resolve_cache_dir "${DAIKIN_CCACHE_DIR:-}" "ccache" "ccache directory"; then
+    ccache_host_dir="$resolved_cache_dir"
+    cache_flags+=(
+      -v "${ccache_host_dir}:/ccache"
+      -e IDF_CCACHE_ENABLE=1
+      -e CCACHE_DIR=/ccache
+      -e "CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-1.5G}"
+      -e CCACHE_COMPILERCHECK=content
+      -e CCACHE_BASEDIR=/project
+    )
+  fi
+  if resolve_cache_dir "${DAIKIN_IDF_COMPONENT_CACHE_DIR:-}" "idf-components" "component cache directory"; then
+    comp_host_dir="$resolved_cache_dir"
+    cache_flags+=(
+      -v "${comp_host_dir}:/idf-components"
+      -e IDF_COMPONENT_CACHE_PATH=/idf-components
+    )
+  fi
+else
+  cache_flags+=(
+    -e CCACHE_DISABLE=1
+    -e IDF_CCACHE_ENABLE=0
+  )
+fi
+
 exec docker run --rm ${tty_flags[@]+"${tty_flags[@]}"} \
   -v "$repo_root":/project -w /project \
   -u "$(id -u):$(id -g)" -e HOME=/tmp \
   -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+  ${cache_flags[@]+"${cache_flags[@]}"} \
   "$image" "$@"

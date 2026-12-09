@@ -144,6 +144,8 @@ check_rc "local pre-push isolates the browser phase and propagates failed checks
     python3 tools/release/test_push_checks.py
 check_rc "production OTA reuses only matching local host checks" 0 \
     python3 tools/release/test_local_checks.py
+check_rc "idf-docker wrapper wires private ccache safely and disables it for reproducibility" 0 \
+    python3 tools/release/test_idf_docker.py
 check_rc "release tag lookup refuses unknown remote identity" 0 \
     node test/test_release_tag_guard_contract.mjs
 check_rc "manifest provenance validator self-test passes" 0 \
