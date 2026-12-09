@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -578,6 +578,7 @@ I18N.fr = localeValues([
   /* board.draft_stale */ "Les réglages de la carte ont changé. Rouvrez l’éditeur avant d’enregistrer.",
   /* toast.busy_retry */ "Appareil occupé — réessayez dans un instant",
   /* toast.unreachable */ "Impossible de joindre l’appareil",
+  /* toast.mqtt_offline_refused */ "Impossible d’envoyer le statut hors ligne au courtier MQTT actuel. Paramètres conservés. Réessayez.",
   /* toast.rejected */ "Rejeté",
   /* toast.applying */ "La dernière modification est toujours en cours d’application…",
   /* toast.check_wifi */ "Vérifiez les paramètres WiFi",

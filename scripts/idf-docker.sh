@@ -96,6 +96,10 @@ prepare_private_cache_dir() {
     echo "idf-docker: $label must be private (no group or other access): $dir" >&2
     exit 2
   fi
+  if (( (8#$mode & 0700) != 0700 )); then
+    echo "idf-docker: $label requires owner read, write and search permissions: $dir" >&2
+    exit 2
+  fi
 }
 
 resolved_cache_dir=""

@@ -695,6 +695,7 @@ const I18N = {
     "toast.reboot": "Rebooting — reconnecting…", "toast.rebooted": "Rebooted — reconnect to the device",
     "board.draft_stale": "Board settings changed. Reopen the editor before saving.",
     "toast.busy_retry": "Device busy — retry in a moment", "toast.unreachable": "Couldn't reach the device",
+    "toast.mqtt_offline_refused": "Couldn't send offline status to the current MQTT broker. Settings kept. Try again.",
     "toast.rejected": "Rejected", "toast.applying": "Still applying the last change…",
     "toast.check_wifi": "Check WiFi settings", "toast.check_broker": "Check the broker address",
     "toast.check_syslog_port": "Check the Syslog port",

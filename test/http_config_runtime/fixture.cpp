@@ -1519,6 +1519,7 @@ void audit_regressions() {
     const auto refused =
         invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid","user":"u","pass":"p"})");
     check(refused.status == "503 Service Unavailable" &&
+              refused.response.find("\"code\":\"mqtt_offline_refused\"") != std::string::npos &&
               refused.response.find("Old MQTT availability publish refused") != std::string::npos,
           "local refusal of the old broker's offline marker must reach the HTTP client");
     check(current.mqtt_uri == old_uri && saves == 0 && reboots == 0 && mqtt_inits == 0 &&

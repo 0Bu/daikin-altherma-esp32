@@ -3611,8 +3611,12 @@ async function assertHistoryReadouts(page, context) {
           const i=scrubIndex(plot,plot.getBoundingClientRect().left + plot.clientWidth * ${fraction});
           const valuesAligned = (el, expected) => {
             const values = [...el.querySelectorAll(".vhist-tip-rows > span:nth-child(even)")];
-            return values.length === expected && values.every(value =>
-              Math.abs(rect(value).left-rect(values[0]).left)<1 && getComputedStyle(value).textAlign === "left");
+            return values.length === expected && values.every(value => {
+              const range = document.createRange();
+              range.selectNodeContents(value);
+              return range.getClientRects().length === 1 && range.getBoundingClientRect().right <= rect(el).right &&
+                Math.abs(rect(value).left-rect(values[0]).left)<1 && getComputedStyle(value).textAlign === "left";
+            });
           };
           return {visible:!live.hidden && !liveTime.hidden && a.height > 0 && b.height > 0,
             valuesAligned:valuesAligned(pin,3) && valuesAligned(live,i === 7 ? 2 : 3),
@@ -3645,7 +3649,7 @@ async function assertHistoryReadouts(page, context) {
         assert.equal(state.axisTime,state.expectedTime,`${label}: the axis follows the selected sample`);
         assert.equal(state.selectedTimeInBubble,false,`${label}: measurement tooltips contain values, with time on the axis`);
         if(id === "env3_combined")
-          assert.equal(state.valuesAligned,true,`${label}: measured values share a left-aligned column`);
+          assert.equal(state.valuesAligned,true,`${label}: each measured value and unit fit on one line in the aligned column`);
         assert.equal(state.pin,baseline.tip,`${label}: movement must preserve the pinned reading`);
         assert.equal(state.pinTime,baseline.time,`${label}: movement must preserve its pinned instant`);
         assert.equal(state.cross,true,`${label}: the pinned crosshair remains visible`);

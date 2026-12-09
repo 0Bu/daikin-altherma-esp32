@@ -299,6 +299,10 @@ async function searchHomehub() {
   if (S.pendingSave?.modal === "homehubModal") return false;
   const generation = ++homehubSearchGeneration;
   const button = $("hhSearch"), error = $("hhError"), host = $("hhHost");
+  let edited = false;
+  const markEdited = () => { edited = true; };
+  const current = () => generation === homehubSearchGeneration && !$("homehubModal").hidden && !edited;
+  host.addEventListener("input", markEdited);
   host.classList.remove("invalid");
   error.hidden = true;
   button.disabled = true;
@@ -306,10 +310,8 @@ async function searchHomehub() {
   try {
     const response = await post("/discover_homehub", {});
     const body = await response.json().catch(() => ({}));
-    // The request itself is bounded but cannot be cancelled once ESP-IDF is browsing mDNS. If this
-    // dialog was closed/reopened meanwhile, the old result belongs to the abandoned form and must
-    // not overwrite the freshly loaded saved address or the state of a newer search.
-    if (generation !== homehubSearchGeneration || $("homehubModal").hidden) return false;
+    // The board may still be browsing while the operator edits, saves or reopens the form.
+    if (!current()) return false;
     if (!response.ok || !body?.host) {
       const errorKey = {
         homehub_unresolved: "err.homehub_unresolved",
@@ -330,13 +332,14 @@ async function searchHomehub() {
     host.focus();
     return true;
   } catch {
-    if (generation !== homehubSearchGeneration || $("homehubModal").hidden) return false;
+    if (!current()) return false;
     const message = t("toast.unreachable");
     error.textContent = message;
     error.hidden = false;
     toast(message, "err");
     return false;
   } finally {
+    host.removeEventListener("input", markEdited);
     if (generation === homehubSearchGeneration) {
       button.disabled = false;
       button.textContent = t("hh.search");
@@ -1473,7 +1476,7 @@ const REBOOT_POLL_WAIT_MS     = 21000;
 
 // One flow for all three modal saves. The endpoints share a contract: {"ok":true,"reboot":true} →
 // persisted, device restarts; {"ok":true,"reboot":false} → nothing changed, no restart; a 4xx →
-// {"ok":false,"error":…} and NOTHING was written; a 503 → the shared heap guard refused the request.
+// {"ok":false,"error":…} and NOTHING was written; a 503 → the operation can be retried.
 //
 // Only a 2xx may enter the reboot-poll. fetch rejects on transport errors ONLY, never on status, so
 // an answered 4xx/5xx is a verdict that arrives as a perfectly resolved promise — and firing the poll
@@ -1499,9 +1502,13 @@ async function saveReboot(url, body, { btn, showError, close, then, busyMsg, bus
     reject(t("toast.unreachable"));
     return;
   }
-  // 503 is the device out of contiguous heap, not a bad field: nothing was written and the same save
-  // is worth retrying verbatim, so it gets a toast and no inline field error blaming the input.
-  if (r.status === 503) { idle(); toast(t("toast.busy_retry"), "err"); return; }
+  // Both busy services and a refused MQTT offline marker can be retried with the same input.
+  if (r.status === 503) {
+    const { code } = await errorInfo(r);
+    idle();
+    toast(t(code === "mqtt_offline_refused" ? "toast.mqtt_offline_refused" : "toast.busy_retry"), "err");
+    return;
+  }
   if (!r.ok) {
     const error = await errorInfo(r, t("toast.rejected"));
     reject(mapError ? mapError(error.code, error.message) : error.message);

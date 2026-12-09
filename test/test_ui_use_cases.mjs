@@ -796,6 +796,30 @@ assert.equal(document.getElementById("mqError").hidden, false,
 assert.equal(document.getElementById("mqBaseError").hidden, true,
   "an ordinary MQTT rejection must not blame the base-topic field");
 
+// A retryable refusal to publish offline belongs to the old connection. Keep the entered
+// settings editable and distinguish it from an ordinary busy response in the active locale.
+for (const [payload, expected] of [
+  [{ code: "mqtt_offline_refused", error: "English firmware fallback" },
+    "Offline-Status konnte nicht an den bisherigen MQTT-Broker gesendet werden. Einstellungen beibehalten. Bitte erneut versuchen."],
+  [null, "Gerät ausgelastet — gleich erneut versuchen"],
+]) {
+  fetchState.mode = "delayed";
+  ui.S.busy = false;
+  open(mqttCase);
+  const broker = document.getElementById("mqBroker");
+  broker.value = "new-broker.example";
+  const save = document.getElementById("mqttForm").fire("submit");
+  await settle();
+  fetchState.respond(response(false, payload, 503));
+  await save;
+  await settle();
+  assert.equal(ui.notices.at(-1).message, expected);
+  assert.equal(document.getElementById("mqttModal").hidden, false);
+  assert.equal(document.getElementById("mqError").hidden, true);
+  assert.equal(broker.value, "new-broker.example");
+  assert.equal(document.getElementById("mqBtn").disabled, false);
+}
+
 // B03: temporary credentials must preserve existing anonymous mqtts:// and wss:// URIs (including
 // WebSocket paths), revert ONLY schemes auto-upgraded by handleCredsInput, and match firmware
 // parse_mqtt_uri syntax (bare hostnames, ports 1..9, port bounds, bare paths, whitespace).
@@ -967,6 +991,34 @@ for (const dismiss of ["cancel", "backdrop", "escape", "back"]) {
     assert.equal(document.getElementById("hhError").textContent, message);
     assert.equal(ui.notices.at(-1).message, message);
   }
+  document.getElementById("hhCancel").onclick();
+}
+// Manual edits during a slow browse take precedence, including clearing the address to opt out.
+{
+  const item = cases.find((entry) => entry.modal === "homehubModal");
+  fetchState.mode = "delayed";
+  ui.S.busy = false; open(item);
+  const host = document.getElementById("hhHost"), button = document.getElementById("hhSearch");
+  for (const outcome of ["found", "http-error", "offline"]) {
+    host.value = "";
+    const search = button.onclick();
+    await settle();
+    host.value = "manual.local"; await host.fire("input");
+    if (outcome === "found") { host.value = ""; await host.fire("input"); }
+    const draft = host.value, notices = ui.notices.length;
+    if (outcome === "offline") fetchState.fail(new Error("offline"));
+    else fetchState.respond(outcome === "found" ? response(true, { host: "192.0.2.5" }) : response(false, {}, 404));
+    assert.equal(await search, false, "editing the address retires the outstanding result");
+    assert.equal(host.value, draft);
+    assert.equal(ui.notices.length, notices);
+    assert.equal(document.getElementById("hhError").hidden, true);
+    assert.equal(button.disabled, false);
+  }
+  const retry = button.onclick();
+  await settle();
+  fetchState.respond(response(true, { host: "192.0.2.6" }));
+  assert.equal(await retry, true);
+  assert.equal(host.value, "192.0.2.6");
   document.getElementById("hhCancel").onclick();
 }
 // A discovery already in flight must lose its draft ownership as soon as Save takes the form.

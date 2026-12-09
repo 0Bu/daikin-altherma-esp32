@@ -1105,7 +1105,8 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-env3 .vhist-tip { min-width: 0;
   padding: 5px 8px; line-height: 1.35; border-radius: 8px;
   box-shadow: 0 4px 14px rgba(16,20,28,.12); }
-.vhist-env3 .vhist-tip-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr);
+/* Keep each measurement with its unit. Long sensor names wrap in the space left on a phone. */
+.vhist-env3 .vhist-tip-rows { grid-template-columns: minmax(0, 1fr) max-content;
   gap: 0 1ch; text-align: left; }
 .vhist-tip-rows .env-temperature { color: var(--flow-hot); }
 .vhist-tip-rows .env-humidity { color: var(--flow-cold); }

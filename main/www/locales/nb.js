@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -578,6 +578,7 @@ I18N.nb = localeValues([
   /* board.draft_stale */ "Kortinnstillingene er endret. Åpne redigeringsvinduet på nytt før du lagrer.",
   /* toast.busy_retry */ "Enheten er opptatt — prøv straks igjen",
   /* toast.unreachable */ "Enheten svarer ikke",
+  /* toast.mqtt_offline_refused */ "Kunne ikke sende frakoblet status til gjeldende MQTT-megler. Innstillingene ble beholdt. Prøv igjen.",
   /* toast.rejected */ "Avvist",
   /* toast.applying */ "Forrige endring blir fortsatt tatt i bruk…",
   /* toast.check_wifi */ "Kontroller Wi-Fi-innstillingene",

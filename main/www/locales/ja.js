@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -578,6 +578,7 @@ I18N.ja = localeValues([
   /* board.draft_stale */ "ボード設定が変更されました。保存する前に設定画面を開き直してください。",
   /* toast.busy_retry */ "機器がビジー — 少し待って再試行してください",
   /* toast.unreachable */ "機器に接続できません",
+  /* toast.mqtt_offline_refused */ "現在の MQTT ブローカーにオフライン状態を送信できませんでした。設定は変更されていません。もう一度お試しください。",
   /* toast.rejected */ "拒否されました",
   /* toast.applying */ "前回の変更を適用中…",
   /* toast.check_wifi */ "WiFi設定を確認してください",

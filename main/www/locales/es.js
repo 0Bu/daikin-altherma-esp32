@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -578,6 +578,7 @@ I18N.es = localeValues([
   /* board.draft_stale */ "La configuración de la placa ha cambiado. Vuelve a abrir el editor antes de guardar.",
   /* toast.busy_retry */ "Dispositivo ocupado — vuelve a intentarlo en un momento",
   /* toast.unreachable */ "No se pudo acceder al dispositivo",
+  /* toast.mqtt_offline_refused */ "No se pudo enviar el estado sin conexión al bróker MQTT actual. Se conservaron los ajustes. Vuelve a intentarlo.",
   /* toast.rejected */ "Rechazado",
   /* toast.applying */ "Aún se está aplicando el último cambio…",
   /* toast.check_wifi */ "Comprueba los ajustes de WiFi",

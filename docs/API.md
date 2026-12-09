@@ -667,7 +667,9 @@ restart paths are refused.
 
 Empty MQTT username+password keeps stored credentials; `clear_creds:true` explicitly clears them,
 and non-empty credentials win over that flag. Credentials require verified `mqtts://` or `wss://`; insufficient
-preflight heap is retryable 503 without a save. Omitted base keeps it; empty resets to the default.
+preflight heap is retryable 503 without a save. If the bridge cannot send retained `offline` to
+the current broker before the pause deadline, HTTP 503 carries the code `mqtt_offline_refused`.
+Omitting the base keeps it. An empty base restores the default.
 Base validation has stable machine errors and runs before network work. Renaming creates a new HA
 identity/metrics lineage; the old base's retained topics are not automatically erased because
 another device may share them. See [MQTT.md](MQTT.md).

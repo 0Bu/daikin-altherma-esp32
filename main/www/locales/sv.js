@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -578,6 +578,7 @@ I18N.sv = localeValues([
   /* board.draft_stale */ "Kortets inställningar har ändrats. Öppna redigeraren igen innan du sparar.",
   /* toast.busy_retry */ "Enheten är upptagen — försök direkt igen",
   /* toast.unreachable */ "Enheten svarar inte",
+  /* toast.mqtt_offline_refused */ "Kunde inte skicka offlinestatus till den nuvarande MQTT-mäklaren. Inställningarna behölls. Försök igen.",
   /* toast.rejected */ "Avvisad",
   /* toast.applying */ "Föregående ändring tillämpas fortfarande…",
   /* toast.check_wifi */ "Kontrollera Wi-Fi-inställningarna",

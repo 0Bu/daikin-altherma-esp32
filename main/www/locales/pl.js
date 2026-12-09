@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -583,6 +583,7 @@ I18N.pl = localeValues([
   /* board.draft_stale */ "Ustawienia płytki się zmieniły. Otwórz edytor ponownie przed zapisaniem.",
   /* toast.busy_retry */ "Urządzenie zajęte — spróbuj ponownie za chwilę",
   /* toast.unreachable */ "Nie można połączyć się z urządzeniem",
+  /* toast.mqtt_offline_refused */ "Nie udało się wysłać statusu offline do obecnego brokera MQTT. Zachowano ustawienia. Spróbuj ponownie.",
   /* toast.rejected */ "Odrzucono",
   /* toast.applying */ "Nadal stosowana jest ostatnia zmiana…",
   /* toast.check_wifi */ "Sprawdź ustawienia WiFi",

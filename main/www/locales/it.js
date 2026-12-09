@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -578,6 +578,7 @@ I18N.it = localeValues([
   /* board.draft_stale */ "Le impostazioni della scheda sono cambiate. Riapri l’editor prima di salvare.",
   /* toast.busy_retry */ "Dispositivo occupato — riprovare tra poco",
   /* toast.unreachable */ "Impossibile raggiungere il dispositivo",
+  /* toast.mqtt_offline_refused */ "Impossibile inviare lo stato offline al broker MQTT attuale. Le impostazioni sono state mantenute. Riprova.",
   /* toast.rejected */ "Rifiutato",
   /* toast.applying */ "Applicazione dell'ultima modifica ancora in corso…",
   /* toast.check_wifi */ "Controllare le impostazioni WiFi",

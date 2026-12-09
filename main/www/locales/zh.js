@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -578,6 +578,7 @@ I18N.zh = localeValues([
   /* board.draft_stale */ "板卡设置已更改。请重新打开编辑窗口后再保存。",
   /* toast.busy_retry */ "设备忙 — 请稍后重试",
   /* toast.unreachable */ "无法访问设备",
+  /* toast.mqtt_offline_refused */ "无法向当前 MQTT 代理发送离线状态。已保留原设置，请重试。",
   /* toast.rejected */ "已拒绝",
   /* toast.applying */ "仍在应用上一次更改…",
   /* toast.check_wifi */ "请检查 WiFi 设置",
