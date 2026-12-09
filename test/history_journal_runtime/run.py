@@ -156,7 +156,7 @@ def oracle_failed(result, case, oracle):
 baseline = build(SOURCE, "baseline")
 phases = ["prepare_read", "prepare_erase", "body", "commit", "readback",
           "commit_accepted_error", "success"]
-cases = ["commit_rejected", "core_ahead", "nor_contract", "restore_before_pending_bucket",
+cases = ["legacy_checkup_journal", "commit_rejected", "core_ahead", "nor_contract", "restore_before_pending_bucket",
          "poll_during_shutdown_claim", "cycling_reset_before_last_page",
          "cycling_reset_before_trend_restore", "cycling_reset_after_trace_restore",
          "cycling_reset_before_time_sync",

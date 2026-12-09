@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: c2263e4a42339fc6d22339a862e4289490c16e23da1e63023c7fa9f4754f9364 -->
+<!-- user-docs-contract: 7fd8d8cc85e08a21766cebb515cdda8a0a0ae0636e88c2c5e5f8bee790922330 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -320,7 +320,9 @@ previously unwired CT clamps report all configured phases readable with positive
 continuously for `30 s` (including during hot-water runs in `Cooling + DHW` mode), whole-unit CT
 metering resumes automatically and retires earlier inverter-only buckets; restored CT and
 inverter-only hours are never blended into one scope, and calculation-method updates retire older
-energy hours rather than carrying them forward.
+energy hours. On upgrades from working-figure method 2 to method 3, X10A and Modbus retain
+compatible hourly Checkup counters. Only hours with the current electrical measurement method
+and source contribute to the restored energy totals and their displayed span.
 When using inverter primary current (`x10a_inv`), standstill intervals with the compressor off do
 not fabricate `0 W` electrical energy or count toward observed coverage; they are tracked separately
 as unmeasured standstill time so standstill draw remains honestly unknown (`null`). Whole-unit CT

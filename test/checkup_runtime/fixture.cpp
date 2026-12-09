@@ -1766,7 +1766,7 @@ void working_figure_ct_unwired_restore() {
             "wf_cold_unknown_excludes_restored_inv_energy_and_span");
     const int64_t carried_before_switch = s_x10a.energy_carried_span_us;
 
-    for (int t = 3610; t <= 3650; t += 10) sample(t, running, cov, true, true);
+    for (int t = 3610; t <= 3660; t += 10) sample(t, running, cov, true, true);
     require(s_x10a.energy_acc.ct_state == CtWireState::Unwired &&
                 s_x10a.energy_carried_span_us == carried_before_switch &&
                 !s_x10a.energy_restart_armed,
@@ -1964,6 +1964,26 @@ void working_figure_ct_unwired_restore() {
                 wf_mixed_unknown_switched.span_s >= 7200 &&
                 wf_mixed_unknown_switched.span_s < 14400,
             "wf_mixed_unknown_to_unwired_narrows_span_to_surviving_inv");
+
+    // A migrated or deliberately withheld energy hour still supplies its core checks. Its
+    // presence must neither erase nor extend the span of the independently valid CT hour.
+    sdk::now_us = 0;
+    adapter::unix_origin += 10000;
+    boot();
+    const int64_t      wall = adapter::unix_origin + 10;
+    CheckupFlashRecord pair[2]{ct_rec, ct_rec};
+    pair[0].payload.end_unix_s    = wall - 21600;
+    pair[0].bucket                = checkup_journal_bucket(pair[0].payload.end_unix_s);
+    pair[0].payload.energy        = EnergyBucket{};
+    pair[0].payload.pel_source_fp = 0;
+    pair[1].payload.end_unix_s    = wall - 7200;
+    pair[1].bucket                = checkup_journal_bucket(pair[1].payload.end_unix_s);
+    require(checkup_flash_restore(pair, 2, wall) == CheckupFlashRestoreResult::Restored,
+            "mixed_method_hours_restore");
+    const auto mixed_method = checkup_working_figure_status(adapter::cfg);
+    require(mixed_method.observed_s == 3600 && mixed_method.span_s == 10800 &&
+                mixed_method.elec_kwh > 0.83 && mixed_method.elec_kwh < 0.84,
+            "mixed_method_restores_span_only_from_current_energy");
 }
 
 void fault_and_modbus_cycling_restore_guards() {

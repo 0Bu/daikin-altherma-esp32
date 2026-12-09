@@ -310,9 +310,15 @@ async function searchHomehub() {
     // dialog was closed/reopened meanwhile, the old result belongs to the abandoned form and must
     // not overwrite the freshly loaded saved address or the state of a newer search.
     if (generation !== homehubSearchGeneration || $("homehubModal").hidden) return false;
-    if (!response.ok || !body.host) {
+    if (!response.ok || !body?.host) {
+      const errorKey = {
+        homehub_unresolved: "err.homehub_unresolved",
+        homehub_discovery_unavailable: "err.homehub_discovery_unavailable",
+        homehub_search_incomplete: "err.homehub_search_incomplete",
+      }[body?.code];
       const message = response.status === 404 ? t("hh.not_found")
-                    : body.error || t("toast.rejected");
+                    : response.status === 503 && typeof errorKey === "string" ? t(errorKey)
+                    : body?.error || t("toast.rejected");
       error.textContent = message;
       error.hidden = false;
       toast(message, "err");

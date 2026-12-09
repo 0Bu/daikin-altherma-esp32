@@ -1,4 +1,4 @@
-// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
+// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -714,6 +714,9 @@ I18N.ja = localeValues([
   /* hh.searching */ "検索中…",
   /* hh.found */ (host) => `HomeHubを検出：${host}`,
   /* hh.not_found */ "HomeHubが見つかりません。アドレスを手動入力してください。",
+  /* err.homehub_unresolved */ "HomeHub が見つかりましたが、IPv4 アドレスを取得できませんでした。",
+  /* err.homehub_discovery_unavailable */ "mDNS 検索を利用できません。",
+  /* err.homehub_search_incomplete */ "検索結果が多すぎます。再検索するか、アドレスを手動で入力してください。",
   /* hh.saved */ "Modbus設定を保存しました",
   /* hh.err_port */ "ポートは1～65535にしてください",
   /* hh.err_unit */ "ユニットIDは1～247にしてください",

@@ -104,7 +104,7 @@ inline FakeQueue     queue;
 inline FakeMqtt      client;
 inline int           message_id = 0, publish_calls = 0, subscribe_calls = 0;
 inline int                  start_calls = 0, start_failures = 0, destroy_calls = 0;
-inline int                    init_calls = 0, stop_calls = 0;
+inline int                    init_calls = 0, stop_calls = 0, stop_failures = 0;
 inline esp_err_t              mac_result = ESP_OK;
 inline std::array<uint8_t, 6> mac{2, 1, 1, 1, 1, 1};
 inline char                   client_id[160]{}, will_topic[256]{}, will_payload[32]{};
@@ -300,6 +300,10 @@ inline esp_err_t esp_mqtt_client_start(FakeMqtt* c) {
 }
 inline esp_err_t esp_mqtt_client_stop(FakeMqtt*) {
     ++sdk::stop_calls;
+    if (sdk::stop_failures > 0) {
+        --sdk::stop_failures;
+        return ESP_FAIL;
+    }
     return ESP_OK;
 }
 inline int       esp_mqtt_client_subscribe(FakeMqtt*, const char* topic, int) {

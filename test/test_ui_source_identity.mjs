@@ -497,23 +497,35 @@ for (const failOld of [false, true]) {
   ui.S.inspHistSig = "";
   ui.renderInspectHist({ trend: "quiet_state", sample: "Silent Mode" }, { label: "Silent Mode", unit: "" });
   assert.match(rendered.at(-1), /data-hist="quiet_state"/, "live X10A quiet row still renders X10A quiet_state history");
-  context.mbForInspect = (key) => key === "quiet"
-    ? { off: 9, space: "holding", label: "Quiet mode operation", value: "1", binary: true, concept: "quiet_state" }
-    : null;
-  await status({
-    ...mbOnly,
-    hp: { ...mbOnly.hp, connected: false },
-    history: {
-      ...mbOnly.history,
-      rows: [{ id: "quiet_state", label: "Silent Mode" }],
-      modbus_rows: [{ id: "quiet_state", label: "Quiet mode operation" }],
-    },
-  });
-  ui.S.hist.set("modbus:quiet_state", { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [], v: [0, 10, 0] });
-  ui.S.insp = "quiet";
-  ui.S.inspHistSig = "";
-  ui.renderInspectHist({ trend: "quiet_state", sample: "Silent Mode" }, null);
-  assert.match(rendered.at(-1), /data-hist="quiet_state"/, "EKRHH holding 9 quiet inspector keeps rendering Modbus quiet_state history when X10A is down");
+  const quietMbRow = { off: 9, space: "holding", label: "Quiet mode operation", value: 1,
+    binary: true, concept: "quiet_state", history: "quiet_state" };
+  context.mbForInspect = (key) => key === "quiet" ? quietMbRow : null;
+  const quietInspector = { trend: "quiet_state", sample: "Silent Mode" };
+  const quietX10aRow = { label: "Silent Mode", value: 0, unit: "", binary: true, concept: "quiet_state" };
+  for (const connected of [false, true]) {
+    await status({
+      ...mbOnly,
+      hp: { ...mbOnly.hp, connected },
+      modbus: { ...mbOnly.modbus, enabled: true, connected: true },
+      history: { ...mbOnly.history, rows: [{ id: "quiet_state", label: quietX10aRow.label }],
+        modbus_rows: [{ id: "quiet_state", label: quietMbRow.label }] },
+    });
+    ui.S._values = [{ ...quietX10aRow, value: null }];
+    ui.S._modbus = [quietMbRow];
+    const ring = { at: Date.now(), gen: 1, dt: 300, unit: "", b0: 1, held: [] };
+    ui.S.hist.set("quiet_state", { ...ring, v: [0, 0, 0] });
+    ui.S.hist.set(ui.histCacheKey("quiet_state", "modbus"), { ...ring, v: [10, 10, 10] });
+    ui.S.insp = "quiet";
+    ui.S.inspHistSig = "";
+    ui.renderInspectHist(quietInspector, null);
+    assert.match(rendered.at(-1), /class="vhist-state-track modbus"/,
+      "an EKRHH quiet headline must display the holding-9 track even if only one X10A row is missing");
+    assert.doesNotMatch(rendered.at(-1), /class="vhist-state-track x10a"/);
+  }
+  ui.S._values = [quietX10aRow];
+  ui.renderInspectHist(quietInspector, quietX10aRow);
+  assert.match(rendered.at(-1), /class="vhist-state-track x10a"/, "a new X10A reading restores its own track");
+  assert.doesNotMatch(rendered.at(-1), /class="vhist-state-track modbus"/);
   context.mbForInspect = undefined;
   ui.S.insp = null;
 }

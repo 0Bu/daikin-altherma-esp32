@@ -356,6 +356,9 @@ void detect_rejected_replies() {
     check(!r.bus_ok && !local(r), "rejected_not_local_failure");
     check(!r.saw_crc_err && !r.saw_timeout, "rejected_neither_crc_nor_timeout");
     check(queries.size() == 4, "rejected_sweep_all_probes");
+    check(diagnostics.find("X10A replied without a usable identity page") != std::string::npos &&
+              diagnostics.find("check wiring/GND") == std::string::npos,
+          "rejected_reports_reply_without_wiring_advice");
 }
 void driver_error_then_winner() {
     replies(44, 43, Protocol::I, 0x00, {error(HpReplyKind::DriverError)});

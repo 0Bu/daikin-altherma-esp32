@@ -477,7 +477,8 @@ static std::atomic<bool> s_x10a_publish_required{false};
 static std::atomic<bool> s_x10a_publish_proven{false};
 static std::atomic<bool> s_publish_network_quiesced{true};
 static std::atomic<bool>     s_transport_connecting{false};
-inline constexpr uint32_t    TRANSPORT_PAUSE_OWNER_MASK      = 0x3fffffffu;
+inline constexpr uint32_t    TRANSPORT_PAUSE_OWNER_MASK      = 0x1fffffffu;
+inline constexpr uint32_t    TRANSPORT_PAUSE_OFFLINE_REFUSED = 0x20000000u;
 inline constexpr uint32_t    TRANSPORT_PAUSE_WITHDRAW_STAGED = 0x40000000u;
 inline constexpr uint32_t    TRANSPORT_PAUSE_WITHDRAW_ARMED  = 0x80000000u;
 // Single atomic word packing owner count + staged/armed OTA availability withdrawal intent so
@@ -610,28 +611,24 @@ static __attribute__((noinline)) void release_paused_state_caches() {
     release_string_capacity(s_announced_profile);
 }
 
-// The clean stop below discards the installation LWT, and an OTA install can restart the board
-// before this client reconnects (logic/mqtt_publish_gate.hpp). Publish the retained `offline` on
-// the same ordered stream first: esp-mqtt writes a connected publish synchronously, so the broker
-// stores it before it reads the DISCONNECT. No std::string is built; esp-mqtt makes two small
-// outbox allocations (freed by the stop) plus the TLS record any write needs. A failed write aborts
-// the session without DISCONNECT, so the broker fires the LWT instead; a refused publish only
-// leaves the previous, unwithdrawn behaviour.
-static __attribute__((noinline)) void mqtt_ota_withdraw_online() {
-    constexpr uint32_t withdraw_bits =
-        TRANSPORT_PAUSE_WITHDRAW_ARMED | TRANSPORT_PAUSE_WITHDRAW_STAGED;
-    const bool ota_pause =
-        (s_transport_pause_state.fetch_and(~withdraw_bits, std::memory_order_acq_rel) &
-         withdraw_bits) != 0;
-    if (!mqtt_pause_withdraws_online(ota_pause, s_client != nullptr,
+// A clean DISCONNECT cancels the LWT. esp-mqtt writes a connected QoS-1 publish on the same
+// ordered stream before returning; a local outbox/allocation refusal can leave that stream
+// connected with its previous retained marker. Keep it open and retry on the next held cycle.
+// The last owner releases the intent. Overlapping owners cannot lose it on a failed attempt.
+static __attribute__((noinline)) bool mqtt_withdraw_online_before_stop() {
+    uint32_t   state = s_transport_pause_state.load(std::memory_order_acquire);
+    const bool withdraw =
+        (state & (TRANSPORT_PAUSE_WITHDRAW_ARMED | TRANSPORT_PAUSE_WITHDRAW_STAGED)) != 0;
+    if (!mqtt_pause_withdraws_online(withdraw, s_client != nullptr,
                                      s_connected.load(std::memory_order_acquire)))
-        return;
-    // esp-mqtt also accepts a QoS-1 publish that a racing disconnect left queued; the stop then
-    // deletes it, but that dropped session already fired the LWT.
-    if (mqtt_publish(s_avail, "offline", 0, 1, 1))
-        diag_printf("mqtt: availability offline accepted before the OTA transport stop\n");
-    else
-        diag_printf("mqtt: availability offline refused before the OTA transport stop\n");
+        return true;
+    const bool accepted = mqtt_publish(s_avail, "offline", 0, 1, 1);
+    // Record the result only against the observed lease; a timeout can release it mid-write.
+    const uint32_t next = accepted ? state & ~TRANSPORT_PAUSE_OFFLINE_REFUSED
+                                   : state | TRANSPORT_PAUSE_OFFLINE_REFUSED;
+    s_transport_pause_state.compare_exchange_strong(state, next, std::memory_order_acq_rel);
+    if (!accepted) diag_printf("mqtt: availability offline refused; keeping transport open\n");
+    return accepted;
 }
 
 // Stop the complete esp-mqtt transport before acknowledging a competing OTA TLS owner.
@@ -644,7 +641,7 @@ static __attribute__((noinline)) void mqtt_transport_pause_if_requested() {
         return;
 
     s_publish_network_quiesced.store(false, std::memory_order_release);
-    mqtt_ota_withdraw_online();
+    if (!mqtt_withdraw_online_before_stop() || !transport_pause_requested()) return;
     const esp_err_t stop_rc = esp_mqtt_client_stop(s_client);
     if (stop_rc == ESP_OK) {
         source_cleanup_outbox_cleared_after_transport_stop();
@@ -671,7 +668,11 @@ static __attribute__((noinline)) bool mqtt_cleanup_evidence_recovery_step(int de
     }
 
     s_publish_network_quiesced.store(false, std::memory_order_release);
-    const esp_err_t stop_rc = esp_mqtt_client_stop(s_client);
+    // A settings request may arrive before this stopped client reconnects. Withdraw on the
+    // old stream here as well. A retained QoS-0 write needs no slot in the outbox we must clear.
+    const bool may_stop =
+        !s_connected.load(std::memory_order_acquire) || mqtt_publish(s_avail, "offline", 0, 0, 1);
+    const esp_err_t stop_rc = may_stop ? esp_mqtt_client_stop(s_client) : ESP_FAIL;
     if (stop_rc == ESP_OK) {
         source_cleanup_outbox_cleared_after_transport_stop();
         s_client_running.store(false, std::memory_order_release);
@@ -682,7 +683,7 @@ static __attribute__((noinline)) bool mqtt_cleanup_evidence_recovery_step(int de
         release_paused_state_caches();
         diag_printf("mqtt: cleanup evidence lost — transport stopped for bounded retry\n");
     } else {
-        diag_printf("mqtt: cleanup evidence recovery stop failed (%s)\n", esp_err_to_name(stop_rc));
+        diag_printf("mqtt: cleanup evidence recovery deferred (%s)\n", esp_err_to_name(stop_rc));
     }
     s_publish_network_quiesced.store(true, std::memory_order_release);
     vTaskDelay(pdMS_TO_TICKS(delay_s * 1000));
@@ -2061,14 +2062,17 @@ static void mqtt_task(void*) {
         // The watchdog is fed ABOVE this, so a long download cannot false-trip it. The esp-mqtt
         // transport is cleanly stopped below as well: that removes MQTTS record churn and yields a
         // short deliberate broker gap without publishing the LWT, then the same client is resumed.
-        // Only an OTA pause first retains `offline`, because an install restarts the board inside
-        // that gap (mqtt_ota_withdraw_online()).
+        // OTA and broker verification withdraw availability because either may reboot in that gap.
         // Bounded by logic/ota_quiesce.hpp — an operation that never finishes must not silence the
         // bridge for the rest of the boot.
         const bool ota_busy = ota_download_active() || transport_pause_requested();
-        if (mqtt_network_hold_step(network_quiesce, ota_busy, network_quiesce_logged, delay_s))
+        if (mqtt_network_hold_step(network_quiesce, ota_busy, network_quiesce_logged, delay_s) ||
+            mqtt_cleanup_evidence_recovery_step(delay_s)) {
+            // A failed stop may leave offline on a surviving connection. Reassert online when
+            // normal work resumes, even if a timeout ended the pause before a reconnect.
+            transport_online_accepted = false;
             continue;
-        if (mqtt_cleanup_evidence_recovery_step(delay_s)) continue;
+        }
         {
         MqttPublishActivity publish_activity;
         // The network owner has released its flag and pause request. Recreate esp-mqtt's transport
@@ -2574,7 +2578,8 @@ void mqtt_transport_resume_after_network_heap() {
     while ((cur & TRANSPORT_PAUSE_OWNER_MASK) > 0) {
         const uint32_t owners = cur & TRANSPORT_PAUSE_OWNER_MASK;
         uint32_t       next   = (cur & ~TRANSPORT_PAUSE_OWNER_MASK) | (owners - 1);
-        if (owners == 1) next &= ~TRANSPORT_PAUSE_WITHDRAW_ARMED;
+        if (owners == 1)
+            next &= ~(TRANSPORT_PAUSE_WITHDRAW_ARMED | TRANSPORT_PAUSE_OFFLINE_REFUSED);
         if (s_transport_pause_state.compare_exchange_weak(cur, next, std::memory_order_acq_rel,
                                                           std::memory_order_acquire))
             return;
@@ -2583,6 +2588,11 @@ void mqtt_transport_resume_after_network_heap() {
 
 void mqtt_transport_withdraw_online_on_pause() {
     s_transport_pause_state.fetch_or(TRANSPORT_PAUSE_WITHDRAW_STAGED, std::memory_order_acq_rel);
+}
+
+bool mqtt_transport_offline_refused() {
+    return (s_transport_pause_state.load(std::memory_order_acquire) &
+            TRANSPORT_PAUSE_OFFLINE_REFUSED) != 0;
 }
 
 bool mqtt_transport_network_quiesced() {

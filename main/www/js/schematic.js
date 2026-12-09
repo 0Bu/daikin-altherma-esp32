@@ -1707,7 +1707,9 @@ function renderInspectHist(e, row, mode = "") {
   const mbFallbackId = S.insp === "pel" ? (!explicitId && S.live?.pelSrc === "MB" ? "modbus_power" : "")
     : (!explicitId || down ? (nativeMbDefrost ? "" : (MB_INSPECT_TREND[S.insp] || "")) : "");
   const useMbFallback = !!mbFallbackId && hasModbusHist(mbFallbackId);
-  if (useMbFallback) trendSource = "modbus";
+  // EKRHH holding 9 can supply Quiet while X10A is online but its current row is missing.
+  // Bind the history request and track to the gateway that supplied the headline.
+  if (useMbFallback || (mbQuietRow && !nativeMbQuiet)) trendSource = "modbus";
   const id = (nativeMbDefrost || nativeMbQuiet) ? ""
     : (useMbFallback ? mbFallbackId : explicitId)
       || (row ? histIdFor(row.label) : pairedId || (e?.sample ? histIdFor(e.sample) : ""));

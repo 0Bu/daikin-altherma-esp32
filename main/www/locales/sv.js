@@ -1,4 +1,4 @@
-// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
+// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -714,6 +714,9 @@ I18N.sv = localeValues([
   /* hh.searching */ "Söker…",
   /* hh.found */ (host) => `Hittade HomeHub: ${host}`,
   /* hh.not_found */ "Hittade ingen HomeHub — ange adressen manuellt.",
+  /* err.homehub_unresolved */ "HomeHub hittades, men IPv4-adressen kunde inte fastställas.",
+  /* err.homehub_discovery_unavailable */ "mDNS-sökning är inte tillgänglig.",
+  /* err.homehub_search_incomplete */ "För många sökresultat. Sök igen eller ange adressen manuellt.",
   /* hh.saved */ "Modbus-inställningar sparade",
   /* hh.err_port */ "Porten måste vara från 1 till 65535",
   /* hh.err_unit */ "Enhetens-ID måste vara från 1 till 247",

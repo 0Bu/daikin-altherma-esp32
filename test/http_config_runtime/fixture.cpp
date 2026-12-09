@@ -68,6 +68,7 @@ int                      mqtt_token = 1, semaphore_token = 1;
 esp_mqtt_client_config_t mqtt_config;
 std::string              mqtt_client_id;
 unsigned mqtt_pauses = 0, mqtt_resumes = 0, mqtt_withdraws = 0, mqtt_quiesce_waits = 0;
+bool                     mqtt_offline_refused        = false;
 int                      mqtt_pause_depth            = 0;
 int                      mqtt_pause_depth_at_reboot  = 0;
 bool                     mqtt_withdraw_before_pause  = false;
@@ -185,7 +186,7 @@ void reset() {
     mqtt_pauses = mqtt_resumes = mqtt_withdraws = mqtt_quiesce_waits = 0;
     mqtt_pause_depth = mqtt_pause_depth_at_reboot = mqtt_quiesce_after =
         mqtt_publish_quiesce_after                = 0;
-    mqtt_withdraw_before_pause                    = false;
+    mqtt_offline_refused = mqtt_withdraw_before_pause = false;
     mqtt_never_quiesces = mqtt_publish_never_quiesces = mqtt_paused_on_init = false;
     mb_discover_result = daik::MbDiscoveryResult::Found;
     mqtt_register_ok = mqtt_start_ok = mqtt_wait_ok = true;
@@ -474,6 +475,7 @@ bool mqtt_publish_network_quiesced() {
     if (fixture::mqtt_publish_never_quiesces) return false;
     return fixture::mqtt_publish_quiesce_after <= 0;
 }
+bool mqtt_transport_offline_refused() { return fixture::mqtt_offline_refused; }
 bool mqtt_transport_network_quiesced() {
     if (fixture::mqtt_never_quiesces) return false;
     return fixture::mqtt_quiesce_after <= 0;
@@ -1512,6 +1514,17 @@ void audit_regressions() {
               mqtt_pause_depth == 0 && mqtt_quiesce_waits == 60,
           "unquiesced live MQTT must not initialize probe client and must release pause lease");
     reset();
+    mqtt_offline_refused = mqtt_never_quiesces = true;
+    const auto old_uri                         = current.mqtt_uri;
+    const auto refused =
+        invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid","user":"u","pass":"p"})");
+    check(refused.status == "503 Service Unavailable" &&
+              refused.response.find("Old MQTT availability publish refused") != std::string::npos,
+          "local refusal of the old broker's offline marker must reach the HTTP client");
+    check(current.mqtt_uri == old_uri && saves == 0 && reboots == 0 && mqtt_inits == 0 &&
+              mqtt_quiesce_waits == 60 && mqtt_resumes == 1 && mqtt_pause_depth == 0,
+          "refused offline must leave the saved broker intact and release its bounded pause");
+    reset();
     mqtt_mac_ok = false;
     check(invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid","user":"u","pass":"p"})")
                   .status == "500 Internal Server Error",
@@ -1547,13 +1560,17 @@ void audit_regressions() {
     check(invoke(daik::discover_homehub_now, "{}").status == "404 Not Found",
           "manual HomeHub search returns 404 on clean NotFound");
     reset();
-    mb_discover_result = daik::MbDiscoveryResult::Unresolved;
-    check(invoke(daik::discover_homehub_now, "{}").status == "503 Service Unavailable",
-          "manual HomeHub search returns 503 when homehub-* IPv4 resolution fails");
-    reset();
-    mb_discover_result = daik::MbDiscoveryResult::ServiceError;
-    check(invoke(daik::discover_homehub_now, "{}").status == "503 Service Unavailable",
-          "manual HomeHub search returns 503 when mDNS service fails");
+    for (const auto& [result, code] :
+         {std::pair{daik::MbDiscoveryResult::Unresolved, "homehub_unresolved"},
+          std::pair{daik::MbDiscoveryResult::ServiceError, "homehub_discovery_unavailable"},
+          std::pair{daik::MbDiscoveryResult::Truncated, "homehub_search_incomplete"}}) {
+        mb_discover_result = result;
+        const auto reply   = invoke(daik::discover_homehub_now, "{}");
+        check(reply.status == "503 Service Unavailable" &&
+                  reply.response.find(std::string("\"code\":\"") + code + "\"") !=
+                      std::string::npos,
+              "manual HomeHub search must identify each incomplete search with its stable code");
+    }
 }
 } // namespace test
 

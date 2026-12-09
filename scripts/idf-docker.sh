@@ -84,9 +84,16 @@ prepare_private_cache_dir() {
     echo "idf-docker: $label exists and is not a directory: $dir" >&2
     exit 2
   fi
-  (umask 077 && mkdir -p -- "$dir")
+  (umask 077 && mkdir -p -- "$dir") || exit 2
   if [ ! -d "$dir" ] || [ -L "$dir" ] || [ ! -O "$dir" ] || [ ! -w "$dir" ]; then
     echo "idf-docker: $label must be an owned writable directory: $dir" >&2
+    exit 2
+  fi
+  # GNU and BSD stat use different flags. Check existing paths without changing their mode.
+  local mode
+  mode="$(stat -c '%a' "$dir" 2>/dev/null || stat -f '%Lp' "$dir")" || exit 2
+  if (( (8#$mode & 077) != 0 )); then
+    echo "idf-docker: $label must be private (no group or other access): $dir" >&2
     exit 2
   fi
 }
@@ -100,7 +107,7 @@ resolve_cache_dir() {
     resolved_cache_dir="$explicit"
     return 0
   fi
-  if [ -n "${XDG_CACHE_HOME:-}" ]; then
+  if [[ "${XDG_CACHE_HOME:-}" == /* ]]; then
     base="${XDG_CACHE_HOME%/}"
   elif [ -n "${HOME:-}" ]; then
     base="${HOME%/}/.cache"

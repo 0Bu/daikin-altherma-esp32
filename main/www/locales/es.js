@@ -1,4 +1,4 @@
-// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
+// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -714,6 +714,9 @@ I18N.es = localeValues([
   /* hh.searching */ "Buscando…",
   /* hh.found */ (host) => `HomeHub encontrado: ${host}`,
   /* hh.not_found */ "No se encontró ningún HomeHub — introduce la dirección manualmente.",
+  /* err.homehub_unresolved */ "Se encontró HomeHub, pero no se pudo resolver su dirección IPv4.",
+  /* err.homehub_discovery_unavailable */ "La búsqueda mDNS no está disponible.",
+  /* err.homehub_search_incomplete */ "Demasiados resultados. Repite la búsqueda o introduce la dirección manualmente.",
   /* hh.saved */ "Ajustes de Modbus guardados",
   /* hh.err_port */ "El puerto debe estar entre 1 y 65535",
   /* hh.err_unit */ "El ID de unidad debe estar entre 1 y 247",

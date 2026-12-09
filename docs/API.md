@@ -593,7 +593,7 @@ Catalog ids and source eligibility are in `main/logic/history.hpp` and
 | `POST /coredump/clear` | Erases only the dump; keeps the reset/crash record. |
 | `POST /crash/dismiss` | Erases dump and dismisses this boot's cached crash report; MQTT summary clears on the next heartbeat. A current-dump erase failure is 500 and does not dismiss. |
 | `POST /detect` | Invalidates RAM fingerprint/profile, re-runs detection on the next poll cycle, and restarts the current X10A diagnosis window (`checkup_reset()`), state durations (`dwell_reset()`), and X10A trend lineage (`history_reset()`); no reboot. |
-| `POST /discover_homehub` | Bounded `_http._tcp` browse; `{ok:true,host}` on hit, 404 on a clean miss, or 503 if mDNS querying fails or a `homehub-*` responder's IPv4 could not be resolved. No persistence/task reconfiguration until a separate Save. |
+| `POST /discover_homehub` | Bounded `_http._tcp` browse; `{ok:true,host}` on hit, 404 on a clean miss, or 503 if mDNS querying fails, a matching IPv4 cannot be resolved, or the result limit leaves the search incomplete. No persistence/task reconfiguration until a separate Save. |
 
 For `/hp/query`, `reg` is required in 0–255; `offset` is 0–31 (default 0), `size` is 1 or 2
 (default 1), and `conv` is 0–999 or -1 for a sweep (also the default when absent). Present fields

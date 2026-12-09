@@ -98,13 +98,14 @@ enum class MbDiscoveryResult : uint8_t {
     NotFound,
     Unresolved,
     ServiceError,
+    Truncated,
 };
 
 // Run the bounded mDNS search used by the HomeHub dialog's explicit Search button. This does not
 // modify configuration or the running Modbus link: Found returns a numeric IPv4 for the form,
 // and only a later POST /set_hp save makes it persistent. NotFound indicates a clean browse with
 // no homehub-* responder; Unresolved indicates a matching responder whose IPv4 lookup failed;
-// ServiceError indicates mDNS itself failed.
+// ServiceError indicates mDNS itself failed; Truncated means a full result list may omit the hub.
 MbDiscoveryResult mb_discover_homehub(std::string& found);
 
 // Thread-safe snapshot of the link state.

@@ -514,6 +514,9 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
             return send_bad_req(req, "Broker port unreachable");
 
         if (!mqtt_pause.pause_and_wait()) {
+            if (mqtt_transport_offline_refused())
+                return send_err(req, "503 Service Unavailable",
+                                "Old MQTT availability publish refused; retry MQTT verification");
             diag_printf("mqtt: broker connect probe deferred: live MQTT transport still active\n");
             return send_err(req, "503 Service Unavailable", "Device busy; retry MQTT verification");
         }
@@ -906,9 +909,14 @@ static esp_err_t discover_homehub_now(httpd_req_t* req) {
     if (res == MbDiscoveryResult::NotFound)
         return send_err(req, "404 Not Found", "No HomeHub found");
     if (res == MbDiscoveryResult::Unresolved)
-        return send_err(req, "503 Service Unavailable", "HomeHub found but IPv4 resolution failed");
+        return send_err_code(req, "503 Service Unavailable", "homehub_unresolved",
+                             "HomeHub found but IPv4 resolution failed");
+    if (res == MbDiscoveryResult::Truncated)
+        return send_err_code(req, "503 Service Unavailable", "homehub_search_incomplete",
+                             "HomeHub search result limit reached");
     if (res != MbDiscoveryResult::Found)
-        return send_err(req, "503 Service Unavailable", "mDNS discovery unavailable");
+        return send_err_code(req, "503 Service Unavailable", "homehub_discovery_unavailable",
+                             "mDNS discovery unavailable");
     // mb_discover_homehub returns a numeric IPv4 assembled by firmware, never caller text.
     char body[64];
     std::snprintf(body, sizeof(body), "{\"ok\":true,\"host\":\"%s\"}", found.c_str());
@@ -938,8 +946,8 @@ static esp_err_t set_syslog(httpd_req_t* req) {
     // Unchanged settings short-circuit — no NVS write, no reboot — exactly like /set_mqtt and
     // /set_ntp. A re-save of the same host/port would otherwise persist identical values and
     // reboot, dropping the poll cycle and MQTT availability for nothing. The UI already handles
-    // {"reboot":false} (www/js/settings.js "No changes"). /set_wifi is deliberately NOT
-    // short-circuited: a re-save there re-arms the credential-rollback trial.
+    // {"reboot":false} (www/js/settings.js "No changes"). /set_wifi reboots even with unchanged
+    // credentials so the setup portal can retry STA association with the saved pair.
     if (host == c.syslog_host && port == c.syslog_port)
         return http_send_json(req, "{\"ok\":true,\"reboot\":false}");
     c.syslog_host = std::move(host);

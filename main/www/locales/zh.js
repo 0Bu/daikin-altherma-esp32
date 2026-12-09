@@ -1,4 +1,4 @@
-// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
+// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -714,6 +714,9 @@ I18N.zh = localeValues([
   /* hh.searching */ "正在搜索…",
   /* hh.found */ (host) => `找到 HomeHub：${host}`,
   /* hh.not_found */ "未找到 HomeHub — 请手动输入地址。",
+  /* err.homehub_unresolved */ "已找到 HomeHub，但无法解析其 IPv4 地址。",
+  /* err.homehub_discovery_unavailable */ "mDNS 搜索不可用。",
+  /* err.homehub_search_incomplete */ "搜索结果过多。请重新搜索或手动输入地址。",
   /* hh.saved */ "Modbus 设置已保存",
   /* hh.err_port */ "端口必须为 1 到 65535",
   /* hh.err_unit */ "单元 ID 必须为 1 到 247",

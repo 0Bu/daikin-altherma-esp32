@@ -332,10 +332,10 @@ assert.match(cFlash, /logic::checkup_journal_choose\(/);
 assert.doesNotMatch(checkup, /s_restore_live/,
   "this boot's completed hours compete in place, never through a static copy");
 assert.match(cFlash,
-  /logic::checkup_journal_rebuild\( ?P\(\)\.ring, slot\.slot_times, live, records, count, earliest_bucket, latest_bucket, now_unix_s, now_us, slot\.source_confirmed, slot\.model_fp, slot\.source_fp, s_diagnostics_generation, reset_requested, P\(\)\.energy, slot\.pel_source_fp, energy_reset_pending, energy_retired\)/,
+  /logic::checkup_journal_rebuild\( ?P\(\)\.ring, slot\.slot_times, live, records, count, earliest_bucket, latest_bucket, now_unix_s, now_us, slot\.source_confirmed, slot\.model_fp, slot\.source_fp, s_diagnostics_generation, reset_requested, P\(\)\.energy, slot\.pel_source_fp, energy_reset_pending, retired_energy_slots\)/,
   "checkup rebuild keeps dated checks and energy restoration separated cleanly");
 assert.match(cFlash,
-  /if \(energy_retired \|\| earliest_energy_stored_end == INT64_MAX\) \{ if \(energy_retired\) slot\.energy_scope_us = now_us;/,
+  /if \(earliest_energy_stored_end == INT64_MAX\) \{ if \(retired_energy_slots\) slot\.energy_scope_us = now_us;/,
   "a mismatched electrical identity must retire energy alone while admitting dated checkup hours");
 assert.doesNotMatch(cFlash, /\.reset\(\);/, "the rebuild must not clear the live hours it keeps");
 const noMaterialized = cFlash.indexOf("if (!materialized)");
@@ -359,7 +359,7 @@ assert.match(persistRebuild,
   /const bool keep_energy = !energy_reset_requested && checkup_journal_pel_identity_matches\( ?c\.stored->payload, pel_source_fp\);/,
   "a stored hour keeps energy evidence only under the current electrical-source identity");
 assert.match(persistRebuild,
-  /ring\.buf\[p\] = c\.stored->payload\.checkup; energy\.buf\[p\] = keep_energy \? c\.stored->payload\.energy : EnergyBucket\{\}; energy_retired = energy_retired \|\| !keep_energy;/,
+  /ring\.buf\[p\] = c\.stored->payload\.checkup; energy\.buf\[p\] = keep_energy \? c\.stored->payload\.energy : EnergyBucket\{\}; if \(!keep_energy\) retired_energy_slots \|= 1u << j;/,
   "a pel_source_fp mismatch must retire only energy while retaining ring checkup hours");
 assert.match(persistRebuild,
   /std::rotate\(ring\.buf, ring\.buf \+ start, ring\.buf \+ kSlots\); std::rotate\(energy\.buf, energy\.buf \+ start, energy\.buf \+ kSlots\); std::rotate\(expiry_us, expiry_us \+ start, expiry_us \+ kSlots\); std::rotate\(restored_end_unix_s, restored_end_unix_s \+ start, restored_end_unix_s \+ kSlots\); ring\.count = energy\.count = static_cast<uint8_t>\(n\); ring\.head = energy\.head = static_cast<uint8_t>\(n % kSlots\);/,
@@ -514,7 +514,7 @@ assert.match(body(checkup, "bool sealed_flash_next_locked("),
   /logic::checkup_journal_energy_withheld\( slot\.energy_restart_armed, slot\.energy_restart_bucket, slot\.state\.bucket \+ 1, 0\)\) \{ payload\.pel_source_fp = 0; payload\.energy = kEmptyEnergyBucket; \}/,
   "sealed open hour withholds old electrical identity after an energy-only reset");
 assert.match(persistRebuild,
-  /if \(energy_reset_requested \|\| !pel_source_fp\) \{ energy\.buf\[p\] = EnergyBucket\{\}; energy_retired = true; \}/,
+  /if \(energy_reset_requested \|\| !pel_source_fp\) \{ energy\.buf\[p\] = EnergyBucket\{\}; retired_energy_slots \|= 1u << j; \}/,
   "a kept live hour loses only its energy bucket when the electrical identity is gone");
 const appendAt2 = body(history, "esp_err_t flash_append_record_at(");
 assert.match(appendAt2,

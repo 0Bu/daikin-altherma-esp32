@@ -112,7 +112,8 @@ scenarios = ['discovery_guard_clean', 'discovery_guard_default', 'discovery_guar
              'outgoing_heater_context', 'outgoing_heater_populations', 'outgoing_heater_seams',
              'outgoing_heater_maximum', 'outgoing_heater_failures',
              'outgoing_heater_task_recovery', 'outgoing_working_figure', 'scalar_snapshot_helpers',
-             'discovery_topic_roundtrip', 'transport_pause_ownership']
+             'discovery_topic_roundtrip', 'transport_pause_ownership', 'broker_pause_refusal',
+             'broker_pause_during_cleanup_recovery']
 if args.scenario:
     assert set(args.scenario) <= set(scenarios), 'unknown requested scenario'
     scenarios = [scenario for scenario in scenarios if scenario in args.scenario]
@@ -362,6 +363,14 @@ mutations = [
     ('initial-start-no-backoff', 'startup_failure_recovery',
      'transport_resume.wait_s = transport_resume.backoff_s;',
      '', 'INITIAL_START_FAILURE_DELAYS_FIRST_RETRY', 1),
+    ('evidence-recovery-stops-after-offline-refusal', 'broker_pause_during_cleanup_recovery',
+     'may_stop ? esp_mqtt_client_stop(s_client) : ESP_FAIL;',
+     '(void(may_stop), esp_mqtt_client_stop(s_client));',
+     'REFUSED_RECOVERY_OFFLINE_PRESERVES_LIVE_TRANSPORT', 1),
+    ('broker-change-stops-after-offline-refusal', 'broker_pause_refusal',
+     'if (!mqtt_withdraw_online_before_stop() || !transport_pause_requested()) return;',
+     '(void)mqtt_withdraw_online_before_stop();',
+     'REFUSED_OFFLINE_PRESERVES_LIVE_TRANSPORT', 1),
     ('startup-clobbers-pause-state', 'startup_preserves_concurrent_pause',
      '    s_x10a_publish_required.store(!c.mqtt_uri.empty(), std::memory_order_release);',
      '    s_transport_pause_state.store(0, std::memory_order_release);\n    s_x10a_publish_required.store(!c.mqtt_uri.empty(), std::memory_order_release);',

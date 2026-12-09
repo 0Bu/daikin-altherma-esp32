@@ -2277,7 +2277,9 @@ bool flash_defrost_start_owned(const logic::HistoryJournalHeader& h) {
 bool flash_modbus_checkup_owned(const logic::HistoryJournalHeader& h) {
     return h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup) &&
            logic::history_journal_header_matches(
-               h, logic::checkup_modbus_journal_fingerprint(),
+               h,
+               logic::checkup_journal_read_fingerprint(
+                   h.catalog_fp, logic::checkup_modbus_journal_fingerprint(), true),
                static_cast<uint16_t>(logic::CHECKUP_JOURNAL_WORDS), logic::CHECKUP_DT_S);
 }
 
@@ -2296,7 +2298,9 @@ bool flash_record_valid(const FlashJournalRecord& r) {
         return false;
     if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup))
         return logic::history_journal_header_matches(
-            h, logic::checkup_journal_fingerprint(),
+            h,
+            logic::checkup_journal_read_fingerprint(h.catalog_fp,
+                                                    logic::checkup_journal_fingerprint(), false),
             static_cast<uint16_t>(logic::CHECKUP_JOURNAL_WORDS), logic::CHECKUP_DT_S);
     if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredRoom)) return false;
     if (!flash_trend_scope_matches(h)) return false;
@@ -3663,6 +3667,10 @@ static void history_restore_checkup_flash() {
             CheckupFlashRecord& out = records[count++];
             out.bucket              = r.header.bucket;
             std::memcpy(&out.payload, r.payload, sizeof(out.payload));
+            if (r.header.catalog_fp == logic::checkup_v2_journal_fingerprint(is_modbus)) {
+                out.payload.pel_source_fp = 0;
+                out.payload.energy        = logic::EnergyBucket{};
+            }
         }
         if (read_ok) {
             int64_t unix_s = -1;

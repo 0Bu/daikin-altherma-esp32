@@ -946,6 +946,29 @@ for (const dismiss of ["cancel", "backdrop", "escape", "back"]) {
     }
   }
 }
+// A failed browse leaves the manual draft intact; distinguish DNS resolution, service and result limits.
+{
+  const item = cases.find((entry) => entry.modal === "homehubModal");
+  fetchState.mode = "delayed";
+  ui.S.busy = false;
+  open(item);
+  document.getElementById("hhHost").value = "entered.local";
+  for (const [code, message] of [
+    ["homehub_unresolved", "HomeHub gefunden, aber die IPv4-Adresse ließ sich nicht ermitteln."],
+    ["homehub_discovery_unavailable", "Die mDNS-Suche ist nicht verfügbar."],
+    ["homehub_search_incomplete", "Zu viele Suchergebnisse. Erneut suchen oder die Adresse manuell eingeben."],
+    ["homehub_future_error", "Device fallback"],
+  ]) {
+    const search = document.getElementById("hhSearch").onclick();
+    await settle();
+    fetchState.respond(response(false, { code, error: "Device fallback" }, 503));
+    await search;
+    assert.equal(document.getElementById("hhHost").value, "entered.local");
+    assert.equal(document.getElementById("hhError").textContent, message);
+    assert.equal(ui.notices.at(-1).message, message);
+  }
+  document.getElementById("hhCancel").onclick();
+}
 // A discovery already in flight must lose its draft ownership as soon as Save takes the form.
 // Test both completion orders: neither a late discovery nor its finally may rewrite/unlock a
 // pending save, and a rejected save must restore a usable Search button without reopening.

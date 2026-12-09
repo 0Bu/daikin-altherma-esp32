@@ -1,4 +1,4 @@
-// translation-source: e71c1ad4cc5acc1b2cf063f66668edebdb80e8089141325e9fe804751352dec7
+// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -714,6 +714,9 @@ I18N.fi = localeValues([
   /* hh.searching */ "Haetaan…",
   /* hh.found */ (host) => `HomeHub löytyi: ${host}`,
   /* hh.not_found */ "HomeHubia ei löytynyt. Anna osoite käsin.",
+  /* err.homehub_unresolved */ "HomeHub löytyi, mutta sen IPv4-osoitetta ei saatu selville.",
+  /* err.homehub_discovery_unavailable */ "mDNS-haku ei ole käytettävissä.",
+  /* err.homehub_search_incomplete */ "Liikaa hakutuloksia. Hae uudelleen tai anna osoite käsin.",
   /* hh.saved */ "Modbus-asetukset tallennettu",
   /* hh.err_port */ "Portin on oltava 1–65535",
   /* hh.err_unit */ "Yksikkötunnuksen on oltava 1–247",

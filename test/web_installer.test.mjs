@@ -2276,6 +2276,15 @@ test("swapping boards on a persistent USB-UART adapter before Flash is refused b
     assert.equal(dom.element("flash-button").disabled, true, "Flash must lock after MAC mismatch");
     assert.equal(dom.element("retry-read-button").hidden, false, "Retry read must be offered");
     assert.match(logLines(dom, "error").at(-1), /different ESP32 is now connected/);
+    assert.equal(dom.element("clean-flash-button").disabled, true);
+    for (const erase of [false, true]) await controller.install({ eraseFirst: erase });
+    assert.equal(adapter.writes, 0);
+    assert.equal(adapter.erases || 0, 0);
+    await controller.retryRead();
+    assert.equal(dom.element("flash-button").disabled, true, "replacement board has a different NVS layout");
+    assert.equal(dom.element("clean-flash-button").disabled, false);
+    await controller.install({ eraseFirst: true });
+    assert.deepEqual([adapter.erases, adapter.writes], [1, 1]);
   }
 
   // Case 2: Board swap where readMac is unavailable — pre-write partition-table re-check catches NVS at 0x20000.

@@ -57,8 +57,11 @@ bool mqtt_transport_network_quiesced();
 // Immediately before a pause that may reboot without reconnecting (OTA install or /set_mqtt
 // broker switch): a connected publisher retains `offline` ahead of the clean stop so the old
 // broker is not left stuck `online` when the clean DISCONNECT discards the LWT
-// (logic/mqtt_publish_gate.hpp). Resume discards an intent that no stop consumed.
+// (logic/mqtt_publish_gate.hpp). Local refusal keeps the transport running until a retry or
+// timeout.
 void mqtt_transport_withdraw_online_on_pause();
+// The current pause could not publish retained offline on its connected client.
+bool mqtt_transport_offline_refused();
 
 // Explicit source/consent changes own these retained-topic tombstones independently of X10A.
 // Requests stay pending across broker outages and are

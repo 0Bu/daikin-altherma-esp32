@@ -373,17 +373,16 @@ static MbDiscoveryResult discover_homehub(std::string& found) {
     // noise.
     if (ok && matches > 1)
         diag_printf("modbus: %d HomeHubs discovered via mDNS — using %s\n", matches, found.c_str());
-    if (!ok && responders >= MB_DISCOVERY_MAX_RESULTS)
-        diag_printf("modbus: mDNS browse hit %d-result limit without HomeHub\n",
-                    MB_DISCOVERY_MAX_RESULTS);
     if (ok) return MbDiscoveryResult::Found;
     if (matches > 0) return MbDiscoveryResult::Unresolved;
+    if (responders >= MB_DISCOVERY_MAX_RESULTS) return MbDiscoveryResult::Truncated;
     return MbDiscoveryResult::NotFound;
 }
 
 static MbDiscoveryResult discover_homehub_bounded(std::string& found, const char* origin) {
     bool any_clean_miss = false;
     bool saw_unresolved = false;
+    bool saw_truncated  = false;
     for (int attempt = 1; attempt <= MB_DISCOVERY_ATTEMPTS; attempt++) {
         found.clear();
         const MbDiscoveryResult res = discover_homehub(found);
@@ -394,6 +393,7 @@ static MbDiscoveryResult discover_homehub_bounded(std::string& found, const char
         }
         if (res == MbDiscoveryResult::Unresolved) saw_unresolved = true;
         if (res == MbDiscoveryResult::NotFound) any_clean_miss = true;
+        if (res == MbDiscoveryResult::Truncated) saw_truncated = true;
         if (attempt < MB_DISCOVERY_ATTEMPTS) {
             if (res == MbDiscoveryResult::ServiceError) {
                 diag_printf("modbus: %s mDNS %d/%d service error; retrying\n", origin, attempt,
@@ -401,6 +401,9 @@ static MbDiscoveryResult discover_homehub_bounded(std::string& found, const char
             } else if (res == MbDiscoveryResult::Unresolved) {
                 diag_printf("modbus: %s mDNS %d/%d HomeHub IPv4 unresolved; retrying\n", origin,
                             attempt, MB_DISCOVERY_ATTEMPTS);
+            } else if (res == MbDiscoveryResult::Truncated) {
+                diag_printf("modbus: %s mDNS %d/%d hit %d-result limit; retrying\n", origin,
+                            attempt, MB_DISCOVERY_ATTEMPTS, MB_DISCOVERY_MAX_RESULTS);
             } else {
                 diag_printf("modbus: %s mDNS %d/%d found no HomeHub; retrying\n", origin, attempt,
                             MB_DISCOVERY_ATTEMPTS);
@@ -412,6 +415,11 @@ static MbDiscoveryResult discover_homehub_bounded(std::string& found, const char
         diag_printf("modbus: %s mDNS saw HomeHub but IPv4 resolution failed after %d attempts\n",
                     origin, MB_DISCOVERY_ATTEMPTS);
         return MbDiscoveryResult::Unresolved;
+    }
+    if (saw_truncated) {
+        diag_printf("modbus: %s mDNS reached the %d-result limit without finding a HomeHub\n",
+                    origin, MB_DISCOVERY_MAX_RESULTS);
+        return MbDiscoveryResult::Truncated;
     }
     if (!any_clean_miss) {
         diag_printf("modbus: %s mDNS search failed after %d attempts\n", origin,
@@ -447,9 +455,8 @@ void mb_autodiscover_initial() {
 
     std::string             found;
     const MbDiscoveryResult res = discover_homehub_bounded(found, "initial");
-    if (res == MbDiscoveryResult::ServiceError || res == MbDiscoveryResult::Unresolved) {
-        diag_printf("modbus: initial mDNS search %s; deferred to next boot\n",
-                    res == MbDiscoveryResult::Unresolved ? "saw unresolved HomeHub" : "failed");
+    if (res != MbDiscoveryResult::Found && res != MbDiscoveryResult::NotFound) {
+        diag_printf("modbus: initial mDNS search inconclusive; deferred to next boot\n");
         return;
     }
     const bool ok = (res == MbDiscoveryResult::Found);

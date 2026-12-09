@@ -259,7 +259,9 @@ reports Off/Automatic/Manual quiet selection (not activity), whereas native Alth
 input `12` (`Quiet mode active`) supplies live quiet activity for the Quiet pill/inspector when X10A
 has no live reading (still without a native `quiet_state` timeline), and FC02 discrete input `17`
 (`Defrost`) supplies unambiguous live defrost status for the Defrost pill/inspector and halts outdoor
-fan animation during defrost when X10A is down. The permanent `BOOST` pill displays only
+fan animation during defrost when X10A is down. When EKRHH holding register `9` supplies the live
+Quiet value, the inspector shows its Modbus history even if X10A still answers other readings.
+The permanent `BOOST` pill displays only
 `BOOST`: `Recommended on` uses teal (`--src-mb`), and other/unknown states stay grey. Its four-state timeline retains
 Free running, Forced off, Recommended on and Forced on. Only Recommended on contributes to Boost
 time. HomeHub's live network request outranks physical X10A SG contacts for this subject; the
@@ -649,7 +651,9 @@ the partition table was read (`nvsMatches === true`) and its `nvs` partition has
 offset and size (which includes the former 4 MB layout), either with this project's app or with an
 unreadable app header while NVS matches. When the partition table cannot be read (`unknown`), Flash
 is hidden and refused, **Retry read** uses the primary button style to re-probe without writing,
-and Clean flash remains available as the destructive fallback. Once read with NVS elsewhere or an
+and Clean flash remains available as the destructive fallback. A changed chip MAC on the same
+serial port locks both flash actions until an explicit Retry read or new connection probes the board.
+Once read with NVS elsewhere or an
 unrelated installed app, Clean flash uses the primary button style and Flash is hidden and refused.
 Progress fills the pressed button.
 

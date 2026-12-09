@@ -55356,15 +55356,15 @@ CALLBACK_REFERENCES = {'daik::(anonymous namespace)::flash_read_heater_context(u
  'daik::heater_context_set_enabled(bool)': {'daik::checkup_set_diagnostics(bool, unsigned long)': 1},
  'daik::heater_context_start(bool, unsigned long)': {'daik::checkup_start(bool, unsigned long)': 1}}
 
-SOURCE_DIGESTS = {'main/checkup.cpp': '13d7bcff2bdcc345b15f121e3f9502c2ca096191553a5363a80baaa3a058ac19',
+SOURCE_DIGESTS = {'main/checkup.cpp': '877a0bb9b651315a685648b0eb0602ff7c46b1e27cc0ffbc6784c101d90d5d47',
  'main/checkup.hpp': 'f18caa998a8110924ea2c5a4892c12a217efe08e299943be300832793b33efd1',
  'main/heater_context_store.cpp': '59b90d0608b51e5f505ac50bf83e7408265d7c1b17ff66fd413f6bd96f1c1449',
  'main/heater_context_store.hpp': '7dec3f17fadc3aca2964bff60d201fc9e14412e0b5be34e92f7c67da3b9d62fb',
- 'main/history.cpp': '8ef94224e5dec80d6ce6e25e006b643d53e308d6a6a6b83e05060f2b7e8a3742',
+ 'main/history.cpp': '6f9e9e56f20fb12bda4b130f8ea4c1bef0ab74a86faad4e0c49c96499b0df7d3',
  'main/history.hpp': '7d1a0b302dffe47a92350448debfedd7f64e70af143bfc3ff8faad8e680805f9',
  'main/hp_poll.cpp': '54854b05b0535c35436fd5a32d6ecea9a6e7ddae8143e2874f17fba30c67b9a3',
  'main/http_chunks.hpp': 'a9f2edd8067bf3764eabf6a92558fcdf8114f1d57de79d53b239f88d0eaf3b35',
- 'main/http_config.cpp': 'd4feb6332646858dfb36ff60b71f6ebb79978291afaaf9e07182034603db8c87',
+ 'main/http_config.cpp': 'd2f0dfa261992c12e9b0f6ca2e908f382f28d3b06d1349f288b3db62416d4d2f',
  'main/http_status.cpp': '8964404fe2cd507b5037221ad0cf3bd495964dc5c38bc3b53123f26395477464',
  'main/logic/chunk_sink.hpp': 'd6a9ad61d443ddd95c948177c7a0fd7522f463dd09876e0bc28b4d960e90568f',
  'main/logic/heartbeat.hpp': '4f06587cc95283594501b0ba838517a039346ac9224e9be9a14daeb01a3ecb39',
@@ -55378,7 +55378,7 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '13d7bcff2bdcc345b15f121e3f9502c2ca0961915
  'main/logic/json_integer.hpp': '3d4a90cc5be1c04650f8aa1202a58e3cc41903c779a371bccdc8a55c7acd218a',
  'main/logic/json_output.hpp': '731118084215007efa34a97490df6dededb21817b93234276165a0a01589cf84',
  'main/logic/working_figure_payload.hpp': 'e210f6af09f5f70b9734640239ad44f8bfbe73fa3223f4e19b7be78153827262',
- 'main/mqtt_ha.cpp': '5009cadf71e373f76cf065b5ca922037a5dc65fd0e2e782691dd37c4ab8b398e',
+ 'main/mqtt_ha.cpp': '27cab9476004f3594a2b17923c4d3f0bd8f74cc09692f2c63e329694bf90eb14',
  'main/net.cpp': 'a3cb230275b10952a32c44c911541400f95e60c364f8521eed7927180a20bbf8',
  'main/rtos_guard.hpp': '53a064d451e42c43f2b883e113db9cc7877b1f1f4814a4431af8b102ee63d5d7'}
 
