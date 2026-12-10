@@ -323,10 +323,13 @@ inverter-only hours are never blended into one scope, and calculation-method upd
 energy hours. On upgrades from working-figure method 2 to method 3, X10A and Modbus retain
 compatible hourly Checkup counters. Only hours with the current electrical measurement method
 and source contribute to the restored energy totals and their displayed span. On X10A profiles
-with a dedicated defrost bit, an unreadable bit leaves paired heat and electricity in the total.
-That interval contributes no heating, DHW, standstill or Carnot evidence. Older layout-9 method-3
-hours on these profiles retain their overall energy and confirmed defrost. Their other route and
-Carnot values cannot be verified after an upgrade.
+with a dedicated defrost bit, the firmware can still record time, heat and electricity while that
+bit is unreadable. The totals include those measurements even though the operating route is
+unknown. After an upgrade, older layout-9 method-3 hours on these profiles also retain their
+overall measurements. Only confirmed defrost can be assigned to a route in those hours.
+A stopped compressor with an unreadable defrost bit can add to the separate unknown standby
+time. The standstill route counts confirmed standby.
+
 When using inverter primary current (`x10a_inv`), standstill intervals with the compressor off do
 not fabricate `0 W` electrical energy or count toward observed coverage; they are tracked separately
 as unmeasured standstill time so standstill draw remains honestly unknown (`null`). Whole-unit CT
@@ -334,15 +337,20 @@ clamps and HomeHub Modbus include standstill draw in the `idle` breakdown while 
 pump-only residual heat out of heat-pump thermal production; missing compressor status on
 compressor-witnessed profiles stays unpairable instead of counting as standstill.
 
-The expanded panel also splits 24-hour totals into **Space heating**, **Hot water (DHW)**,
-**Defrost** (on X10A profiles with a dedicated defrost bit, including signed heat withdrawal from
-the water circuit), and **Standstill**, and —
-when the active model provides a fresh, unambiguous outdoor-air or geothermal brine temperature and
-at least 2 hours (`7200 s`) and `1.0 kWh` of positive heating/DHW production are observed — shows
-mean **temperature lift** ($\Delta T_{\text{lift}} = T_{\text{LWT}} - T_{\text{src}}$) beside two
-energy-weighted **Carnot comparison indices**: ideal (`0 K / 0 K`) and heat-exchanger adjusted
-(`+2 K` sink, `−5 K` air or `−3 K` brine source proxy). Carnot indices are physical lift
-references, not universal good/poor ratings.
+The expanded panel shows the time and energy assigned to **Space heating**, **Hot water (DHW)**,
+**Defrost** and **Standstill**. Defrost can withdraw heat from the water circuit on X10A profiles
+with a dedicated defrost bit. The four routes can account for fewer hours than the overall
+observation, and their energy figures can differ from the totals.
+
+When the active model provides a fresh, unambiguous outdoor-air or geothermal brine temperature,
+at least 2 hours (`7200 s`) and `1.0 kWh` of confirmed positive heating/DHW production are needed
+to show mean **temperature lift** ($\Delta T_{\text{lift}} = T_{\text{LWT}} - T_{\text{src}}$)
+and two energy-weighted **Carnot COP** reference values. The ideal COP uses `0 K / 0 K` offsets. The
+heat-exchanger-adjusted COP uses `+2 K` on the sink and `−5 K` on the air or `−3 K` on the
+brine source. The percentage beside each COP compares the overall working figure for the period
+with that reference. Electricity consumed while the operating route was unknown can change the
+percentage even when the reference COP stays the same. The firmware applies no pass or fail
+threshold to these percentages.
 
 On **HomeHub (`EKRHH`) Modbus**, the firmware pairs plate-heat-exchanger leaving/return
 temperatures (`LWT PHE 40 − RWT 42`) and water flow (`49` `/100`) with Input `51` electrical power

@@ -522,17 +522,15 @@ function wireRestOfApp() {
     const broker = $("mqBroker").value.trim();
     if (!validMqtt(broker)) {
       $("mqBroker").classList.add("invalid");
-      $("mqError").textContent = t("mq.err_format");
-      $("mqError").hidden = false;
+      showSettingError($("mqError"), "", "mq.err_format");
       toast(t("toast.check_broker"), "err");
       return;
     }
     // The base topic is deliberately NOT re-validated here. Its rules live in logic/mqtt_base.hpp,
     // where CI gates them against the very slug function that decides the Home Assistant device id;
     // a looser copy in JS would re-open exactly the collision the setting exists to close (the
-    // lwt_select lesson). The device refuses with a machine code, which mapError turns into the
+    // lwt_select lesson). The device refuses with a machine code, which the dialog turns into the
     // localized sentence below — one definition of the rule, translated rather than duplicated.
-    let baseRejected = false;
     saveReboot("/set_mqtt", {
       broker,
       // user is an opaque credential like pass — NOT trimmed. Spaces can be significant in a broker
@@ -544,21 +542,13 @@ function wireRestOfApp() {
         : { base: $("mqBase").value.trim() }),
     }, {
       btn: "mqBtn",
-      mapError: (code, message) => {
-        baseRejected = typeof code === "string" && code.indexOf("mqtt_base_") === 0;
-        // An unknown mqtt_base_* code still lands on the right field with the device's own English
-        // text: t() returns the KEY when there is no string for it, so a firmware that grows a rule
-        // ahead of these translations degrades to untranslated rather than to blaming the broker
-        // field or printing a bare "err.mqtt_base_…" at the user.
-        if (!baseRejected) return message;
-        const key = "err." + code;
-        const localized = t(key);
-        return localized === key ? message : localized;
-      },
-      showError: (msg) => {
+      showError: (message, key, code) => {
+        const baseRejected = code?.startsWith("mqtt_base_");
         const field = baseRejected ? "mqBase" : "mqBroker";
-        const box   = baseRejected ? "mqBaseError" : "mqError";
-        $(field).classList.add("invalid"); $(box).textContent = msg; $(box).hidden = false;
+        const box = baseRejected ? "mqBaseError" : "mqError";
+        const baseKey = "err." + code;
+        $(field).classList.add("invalid");
+        return showSettingError($(box), message, baseRejected && t(baseKey) !== baseKey ? baseKey : key);
       },
       close: closeMqtt,
       then: renderApp,
@@ -623,28 +613,25 @@ function wireRestOfApp() {
   });
   const gasComparisonInput = () => {
     const input = gasComparisonFormPayload();
-    const bad = (id, msg) => {
+    const bad = (id, key) => {
       $(id).classList.add("invalid");
-      $("gcError").textContent = msg;
-      $("gcError").hidden = false;
-      toast(msg, "err");
+      toast(showSettingError($("gcError"), "", key), "err");
       return null;
     };
     if (!Number.isFinite(input.elec_price) || input.elec_price < 0.0001 || input.elec_price > 99.9999)
-      return bad("gcElecPrice", t("wf.gas.err_price"));
+      return bad("gcElecPrice", "wf.gas.err_price");
     if (!Number.isFinite(input.gas_price) || input.gas_price < 0.0001 || input.gas_price > 99.9999)
-      return bad("gcGasPrice", t("wf.gas.err_price"));
+      return bad("gcGasPrice", "wf.gas.err_price");
     if (!WF_CURRENCIES.includes(input.currency))
-      return bad("gcCurrency", t("wf.gas.err_currency"));
+      return bad("gcCurrency", "wf.gas.err_currency");
     return input;
   };
-  const showGasComparisonRequestError = (msg) => {
-    const field = /currency/i.test(msg) ? "gcCurrency" :
-      /gas/i.test(msg) ? "gcGasPrice" : /elec|tariff|price/i.test(msg) ? "gcElecPrice" : null;
+  const showGasComparisonRequestError = (msg, key) => {
+    const text = msg || "";
+    const field = /currency/i.test(text) ? "gcCurrency" :
+      /gas/i.test(text) ? "gcGasPrice" : /elec|tariff|price/i.test(text) ? "gcElecPrice" : null;
     if (field) $(field).classList.add("invalid");
-    $("gcError").textContent = msg;
-    $("gcError").hidden = false;
-    toast(msg, "err");
+    toast(showSettingError($("gcError"), text, key), "err");
   };
   const setGasComparisonActionBusy = (button, on, label) => {
     setBusy(button, on, label);
@@ -666,10 +653,10 @@ function wireRestOfApp() {
     const idle = () => { S.busy = false; setGasComparisonActionBusy("gcBtn", false); };
     let r;
     try { r = await post("/set_gas_comparison", input); }
-    catch { idle(); showGasComparisonRequestError(t("toast.unreachable")); return; }
+    catch { idle(); showGasComparisonRequestError("", "toast.unreachable"); return; }
     if (!r.ok) {
-      const msg = await errorOf(r, t("toast.rejected"));
-      idle(); showGasComparisonRequestError(msg); return;
+      const msg = await errorOf(r);
+      idle(); showGasComparisonRequestError(msg, msg ? null : "toast.rejected"); return;
     }
     const res = await r.json().catch(() => ({}));
     idle(); closeGasComparison();
@@ -685,10 +672,10 @@ function wireRestOfApp() {
     const idle = () => { S.busy = false; setGasComparisonActionBusy("gcDeleteBtn", false); };
     let r;
     try { r = await post("/set_gas_comparison", { clear: true }); }
-    catch { idle(); showGasComparisonRequestError(t("toast.unreachable")); return; }
+    catch { idle(); showGasComparisonRequestError("", "toast.unreachable"); return; }
     if (!r.ok) {
-      const msg = await errorOf(r, t("toast.rejected"));
-      idle(); showGasComparisonRequestError(msg); return;
+      const msg = await errorOf(r);
+      idle(); showGasComparisonRequestError(msg, msg ? null : "toast.rejected"); return;
     }
     if (S.status === status && !S.imageReloading) {
       status.gas_comparison = {
@@ -722,8 +709,7 @@ function wireRestOfApp() {
         const portStr = raw.substring(idx + 1);
         if (!/^\d+$/.test(portStr) || +portStr < 1 || +portStr > 65535) {
           $("slHost").classList.add("invalid");
-          $("slError").textContent = t("sl.err_port");
-          $("slError").hidden = false;
+          showSettingError($("slError"), "", "sl.err_port");
           toast(t("toast.check_syslog_port"), "err");
           return;
         }
@@ -734,7 +720,7 @@ function wireRestOfApp() {
     }
     saveReboot("/set_syslog", { host, port }, {
       btn: "slBtn",
-      showError: (msg) => { $("slHost").classList.add("invalid"); $("slError").textContent = msg; $("slError").hidden = false; },
+      showError: (msg, key) => { $("slHost").classList.add("invalid"); return showSettingError($("slError"), msg, key); },
       close: closeSyslog,
       then: renderApp,
       busyMsg: t("toast.saving_syslog"),
@@ -751,7 +737,7 @@ function wireRestOfApp() {
     const server = $("ntpServer").value.trim();
     saveReboot("/set_ntp", { server }, {
       btn: "ntpBtn",
-      showError: (msg) => { $("ntpServer").classList.add("invalid"); $("ntpError").textContent = msg; $("ntpError").hidden = false; },
+      showError: (msg, key) => { $("ntpServer").classList.add("invalid"); return showSettingError($("ntpError"), msg, key); },
       close: closeNtp,
       then: renderApp,
       busyMsg: t("toast.saving_ntp"),
@@ -771,18 +757,16 @@ function wireRestOfApp() {
   $("homehubForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (awaitingPopupStatus("homehubModal")) return;
-    const bad = (id, msg) => {
+    const bad = (id, key) => {
       $(id).classList.add("invalid");
-      $("hhError").textContent = msg;
-      $("hhError").hidden = false;
-      toast(msg, "err");
+      toast(showSettingError($("hhError"), "", key), "err");
     };
     const host = $("hhHost").value.trim();
     const port = +($("hhPort").value.trim() || 502);
     const unit = +($("hhUnit").value.trim() || 1);
-    if (new TextEncoder().encode(host).length > 512) return bad("hhHost", t("hh.err_host"));
-    if (!Number.isInteger(port) || port < 1 || port > 65535) return bad("hhPort", t("hh.err_port"));
-    if (!Number.isInteger(unit) || unit < 1 || unit > 247)   return bad("hhUnit", t("hh.err_unit"));
+    if (new TextEncoder().encode(host).length > 512) return bad("hhHost", "hh.err_host");
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return bad("hhPort", "hh.err_port");
+    if (!Number.isInteger(unit) || unit < 1 || unit > 247)   return bad("hhUnit", "hh.err_unit");
     if (S.busy) { toast(t("toast.applying"), "info"); return; }
     S.busy = true;
     setBusy("hhBtn", true);
@@ -836,8 +820,7 @@ function wireRestOfApp() {
     const pinOf = (id) => { const v = parseInt($(id).value, 10); return Number.isFinite(v) ? v : -1; };
     const env = env3FormPayload();
     if (env.enabled && (!Number.isInteger(env.sda) || !Number.isInteger(env.scl) || env.sda === env.scl)) {
-      $("bdError").textContent = t("env.err_pins"); $("bdError").hidden = false;
-      toast(t("env.err_pins"), "err"); return;
+      toast(showSettingError($("bdError"), "", "env.err_pins"), "err"); return;
     }
     const draftIdentity = boardDraftIdentity;
     saveReboot("/set_board", {
@@ -856,7 +839,7 @@ function wireRestOfApp() {
       env3_scl: env.enabled ? env.scl : +(S.status?.env3?.scl ?? 1),
     }, {
       btn: "bdBtn",
-      showError: (msg) => { $("bdError").textContent = msg; $("bdError").hidden = false; },
+      showError: (msg, key, code) => showSettingError($("bdError"), msg, env3SaveErrorKey(code) || key),
       close: closeBoard,
       then: renderApp,
       busyMsg: t(env.enabled ? "env.checking" : "toast.saving_board"),

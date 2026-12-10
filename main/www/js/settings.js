@@ -318,11 +318,11 @@ async function searchHomehub() {
         homehub_discovery_unavailable: "err.homehub_discovery_unavailable",
         homehub_search_incomplete: "err.homehub_search_incomplete",
       }[body?.code];
-      const message = response.status === 404 ? t("hh.not_found")
-                    : response.status === 503 && typeof errorKey === "string" ? t(errorKey)
-                    : body?.error || t("toast.rejected");
-      error.textContent = message;
-      error.hidden = false;
+      const errText = typeof body?.error === "string" ? body.error : "";
+      const key = response.status === 404 ? "hh.not_found"
+                : response.status === 503 && typeof errorKey === "string" ? errorKey
+                : errText ? null : "toast.rejected";
+      const message = showSettingError(error, errText, key);
       toast(message, "err");
       host.focus();
       return false;
@@ -333,9 +333,7 @@ async function searchHomehub() {
     return true;
   } catch {
     if (!current()) return false;
-    const message = t("toast.unreachable");
-    error.textContent = message;
-    error.hidden = false;
+    const message = showSettingError(error, "", "toast.unreachable");
     toast(message, "err");
     return false;
   } finally {
@@ -511,14 +509,17 @@ function env3FormPayload() {
   if (!enabled) return { enabled: false };
   return { enabled: true, sda: +$("envSda").value, scl: +$("envScl").value };
 }
-function env3SaveError(code, fallback) {
-  const key = {
+function env3SaveErrorKey(code) {
+  return {
     board_draft_stale: "board.draft_stale",
     env3_not_reachable: "env.err_not_reachable",
     env3_sht30_not_found: "env.err_sht30",
     env3_qmp6988_not_found: "env.err_qmp6988",
     env3_disable_first: "env.err_disable_first",
-  }[code];
+  }[code] || null;
+}
+function env3SaveError(code, fallback) {
+  const key = env3SaveErrorKey(code);
   return key ? t(key) : fallback;
 }
 function fillEnv3() {
@@ -1390,6 +1391,15 @@ function otaWaitReboot() {
   probe();
 }
 
+// A field can alternate between localised validation and verbatim device errors.
+function showSettingError(el, message, key) {
+  if (key) el.dataset.i18n = key;
+  else delete el.dataset.i18n;
+  el.textContent = key ? t(key) : message;
+  el.hidden = false;
+  return el.textContent;
+}
+
 // ── Reboot-and-reconnect writes (WiFi / MQTT / Syslog) ────────────────────
 // Mark a save button in-flight: disabled + spinner (DESIGN.md §8). The /set_mqtt broker pre-flight
 // blocks up to ~8 s, long enough that an un-styled disabled button reads as an ignored click.
@@ -1489,14 +1499,18 @@ async function saveReboot(url, body, { btn, showError, close, then, busyMsg, bus
   setBusy(btn, true, busyLabel);
   if (busyMsg) toast(busyMsg, "info");
   const idle = () => { S.busy = false; setBusy(btn, false); };
-  const reject = (msg) => { idle(); showError(msg); toast(msg, "err"); };
+  const reject = (msg, key, code) => {
+    idle();
+    const text = key ? t(key) : msg;
+    toast(showError(text, key, code) || text, "err");
+  };
   let r;
   try {
     r = await post(url, body);
   } catch {
     // The endpoints answer BEFORE rebooting (reboot_soon fires ~400 ms after the response), so a
     // throw here means the request never landed — nothing was written and the modal must stay open.
-    reject(t("toast.unreachable"));
+    reject("", "toast.unreachable");
     return;
   }
   // Both busy services and a refused MQTT offline marker can be retried with the same input.
@@ -1507,8 +1521,9 @@ async function saveReboot(url, body, { btn, showError, close, then, busyMsg, bus
     return;
   }
   if (!r.ok) {
-    const error = await errorInfo(r, t("toast.rejected"));
-    reject(mapError ? mapError(error.code, error.message) : error.message);
+    const error = await errorInfo(r);
+    const message = mapError ? mapError(error.code, error.message) : error.message;
+    reject(message, message ? null : "toast.rejected", error.code);
     onError?.(error.code);
     return;
   }
