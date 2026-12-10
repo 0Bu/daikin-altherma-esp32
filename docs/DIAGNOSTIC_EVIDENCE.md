@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 5c7e7cd8d47d707416e6079aac58ce9a748d1e363522e4814b6b5a4d87e200d0 -->
+<!-- diagnostic-evidence-contract: 756fca2e4d71763d01ad0d7e6c55e49a0f416b05bba4dc226e91619a51b3085d -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -281,17 +281,22 @@ RPS-capable X10A profiles, whole-unit X10A `buh_on`, or `pel_w >= 150 W` when an
 an `rps` witness so pump-only standby draw ~10–80 W cannot integrate residual pipe temperature
 differences). On HomeHub Modbus and RPS-capable X10A profiles, an unreadable compressor witness
 (`!rps_known`) books `unpairable_s` instead of standstill. Signed `ΔT` stays signed during active
-operation to capture defrost heat withdrawal and 3-way valve transients. Admitted intervals are
-routed cleanly into **Space Heating** (`space`), **DHW** (`dhw` when `valve_dhw` is active and
+operation to capture defrost heat withdrawal and 3-way valve transients. Intervals with a confirmed route are
+assigned to **Space Heating** (`space`), **DHW** (`dhw` when `valve_dhw` is active and
 defrost is inactive), **Defrost** (`defrost`, explicit signed `heat_ws` and `elec_ws` branch
 whenever `cov.has_defrost && defrost_known && defrost_on` — leaving HomeHub Modbus
 `has_defrost = false` because EKRHH Input `35` combines `Defrost / Restart`), and **Standstill**
 (`idle` when `!defrost_active && !compressor_running && !buh_active && !heat_active`). Missing
 required flow/temperature inputs book `unpairable_s`; fresh running-compressor outdoor air
 populates `outdoor_mean_c` and `outdoor_min_c` without changing energy rules. If a dedicated
-defrost bit is unreadable, paired heat and electricity still enter the overall performance factor.
-That interval supplies no route or Carnot evidence. Confirmed intervals in the same hour keep their
-own route and energy.
+defrost bit is unreadable, an otherwise paired interval adds to observed time, signed heat and
+electricity in the overall balance. Its time and energy are excluded from the four route totals
+and its temperatures and positive heat are excluded from the lift and Carnot COP calculations.
+When standstill is otherwise indicated, this increments `idle_unknown_s`. Only confirmed
+standstill increments `idle_s`. Independently witnessed outdoor temperature and auxiliary heater
+runtime remain available. Confirmed intervals in the same hour retain their assigned time and energy. The route figures
+can therefore cover only part of the overall balance, including after a layout-9 method-3
+restore on a profile with a dedicated defrost bit.
 
 On Stage B lift & Carnot evaluation, source temperature resolves strictly by model family (`energy_lift_source()`):
 air-source profiles (and HomeHub Modbus Input `44`) resolve `LiftSourceKind::Air` from outdoor air
@@ -303,7 +308,10 @@ fields. On admitted heating/DHW intervals with `dQ = heat_ws > 0` and fresh vali
 (`T_lwt_K > 200`, `T_src_K > 200`, `T_lwt_K > T_src_K`, `T_lwt_K + sink_off > T_src_K + src_off`), the
 exact same interval integrates time-weighted `lift_tenths_s = (LWT - T_src) * dt` and energy-weighted
 `dW_raw` and `dW_hx` so `carnot_cop_raw` and `carnot_cop_hx` are exact energy-weighted quotients over
-admitted production rather than biased unweighted temperature means.
+admitted production. The firmware calculates the comparison percentages as
+`100 * az / carnot_cop_raw` and `100 * az / carnot_cop_hx`. The numerator uses the working
+figure for all paired energy in the reporting period. Unclassified heat or electricity can
+therefore change the percentage even when the confirmed production and reference COP stay the same.
 
 Electrical sources select strictly from the active diagnostic bus (`diagnostics.effective_source`):
 1. **HomeHub (`EKRHH`) Modbus (`modbus`):** uses Input `51` (`kw * 1000.0` W). Non-finite,

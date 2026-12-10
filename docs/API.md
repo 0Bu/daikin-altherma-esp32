@@ -498,23 +498,38 @@ Tariff fields (`elec_price`, `gas_price`, `break_even_az`) are `null` unless `ta
 `tariffs_configured`. `outdoor_mean_c` and `outdoor_min_c` are `null` when no running-compressor
 outdoor sample was recorded.
 
-`routes` splits admitted intervals into `space` (`s`, `heat_kwh`, `elec_kwh`, `az`), `dhw` (`s`,
-`heat_kwh`, `elec_kwh`, `az`), `defrost` (`s`, signed `heat_kwh`, `elec_kwh`), and `idle` (`s`,
-`unknown_s`, `elec_kwh`). When `pel_source` is `x10a_inv`, off-compressor intervals cannot measure
+`routes` reports the intervals assigned to `space` (`s`, `heat_kwh`, `elec_kwh`, `az`),
+`dhw` (`s`, `heat_kwh`, `elec_kwh`, `az`), `defrost` (`s`, signed `heat_kwh`, `elec_kwh`),
+and `idle` (`s`, `unknown_s`, `elec_kwh`). On X10A profiles with a dedicated defrost bit, an
+otherwise paired interval still contributes to the top-level `observed_s`, `heat_kwh` and
+`elec_kwh` while that bit is unreadable. Restored layout-9 method-3 hours on these profiles
+retain their overall measurements, with only confirmed defrost attributed to a route. The four
+route durations (`routes.*.s`) can therefore sum to less than `observed_s`, and the route
+energies can differ from the top-level totals. `routes.idle.s` counts confirmed standstill.
+`routes.idle.unknown_s` is a separate counter that can include an already observed interval
+when the compressor is stopped and the defrost bit is unreadable. Summing it with the four
+durations cannot reconstruct `observed_s`.
+
+When `pel_source` is `x10a_inv`, off-compressor intervals cannot measure
 standby/pump/heater electricity: they increment `idle_unknown_s` / `routes.idle.unknown_s` instead
 of `observed_s` or `elec_kwh`, and `routes.idle.elec_kwh` stays `null`. Whole-unit `x10a_ct` and
-`modbus` admit standstill draw into `routes.idle.s` and `routes.idle.elec_kwh` (with zero thermal
+`modbus` admit confirmed standstill draw into `routes.idle.s` and `routes.idle.elec_kwh` (with zero thermal
 production).
 
 `lift_source` is `"none"`, `"air"`, or `"brine"` (`"none"` when the profile's source sensor is
 missing, held, `held_unknown`, or conflicting). When `lift_source` is `"air"` or `"brine"` and
 coverage meets the minimum threshold (`lift_observed_s >= 7200`, `carnot_heat >= 1.0 kWh`, and `az`
 non-null), `lift_mean_k` reports the time-weighted mean temperature lift (`LWT - T_src`),
-`carnot_cop_raw` / `carnot_ratio_raw_pct` report ideal `0 K / 0 K` Carnot indices, and
-`carnot_cop_hx` / `carnot_ratio_hx_pct` report HX-adjusted Carnot indices with `sink_hx_offset_k`
-(`+2.0 K`) and `source_hx_offset_k` (`-5.0 K` air or `-3.0 K` brine); otherwise `lift_mean_k` and
-Carnot values are `null`. See [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md#working-figure-observation)
-for thresholds, source selection and exclusions.
+`carnot_cop_raw` gives the energy-weighted ideal Carnot COP (`0 K / 0 K`), and `carnot_cop_hx`
+gives the heat-exchanger-adjusted COP with `sink_hx_offset_k` at `+2.0 K` and
+`source_hx_offset_k` at `-5.0 K` for air or `-3.0 K` for brine. Both use confirmed positive
+heating/DHW production with valid lift temperatures.
+The API uses the overall working figure for the period in both percentages,
+`carnot_ratio_raw_pct = 100 * az / carnot_cop_raw` and
+`carnot_ratio_hx_pct = 100 * az / carnot_cop_hx`. Energy from an interval with an unknown route
+can therefore change either percentage while both Carnot COPs stay the same.
+Below the threshold, `lift_mean_k`, both Carnot COPs and both percentages are `null`.
+[Working figure evidence](DIAGNOSTIC_EVIDENCE.md#working-figure-observation)
 
 ## GET /values
 

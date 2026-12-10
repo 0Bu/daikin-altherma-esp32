@@ -1189,7 +1189,33 @@ open(syslogCase);
 document.getElementById("slHost").value = "[::1]:bad";
 await document.getElementById("syslogForm").fire("submit"); await settle();
 assert.equal(fetchState.calls.length, 0, "syslog [::1]:bad must reject invalid port");
-fetchState.mode = "ok";
+// Repaint an already visible field error after the request finishes. Text from the device
+// stays verbatim. UI-owned validation messages follow the selected language on every switch.
+for (const [modal, field, value, mode, errorId, key] of [
+  ["mqttModal", "mqBroker", "mqtt://broker.local", "reject", "mqError", null],
+  ["mqttModal", "mqBroker", "mqtt://broker.local:bad", "ok", "mqError", "mq.err_format"],
+  ["mqttModal", "mqBase", "_", "mqtt_base_reject", "mqBaseError", "err.mqtt_base_not_sluggable"],
+  ["syslogModal", "slHost", "logs.local:bad", "ok", "slError", "sl.err_port"],
+  ["syslogModal", "slHost", "logs.local", "reject", "slError", null],
+  ["ntpModal", "ntpServer", "clock.local", "throw", "ntpError", "toast.unreachable"],
+  ["ntpModal", "ntpServer", "clock.local", "reject", "ntpError", null],
+  ["homehubModal", "hhUnit", "250", "ok", "hhError", "hh.err_unit"],
+]) {
+  const item = cases.find(entry => entry.modal === modal);
+  fetchState.mode = mode;
+  open(item);
+  document.getElementById(field).value = value;
+  await document.getElementById(item.form).fire("submit");
+  await settle();
+  const box = document.getElementById(errorId);
+  for (const lang of ["de", "en", "de"]) {
+    vm.runInContext(`LANG = "${lang}"; applyStaticI18n()`, context);
+    assert.equal(box.hidden, false);
+    const expected = key ? vm.runInContext(`t(${JSON.stringify(key)})`, context) : "rejected by test";
+    assert.equal(box.textContent, expected, `${modal}: ${mode} field error after switching to ${lang}`);
+  }
+  await document.getElementById(item.cancel).onclick();
+}
 
 fetchState.mode = "ok";
 console.log(`UI use cases: ${cases.length} routed modals + ${ui.TRANSIENT_MODALS.length} transient decision, navigation, Cancel/backdrop/Escape, accepted/rejected/invalid Save paths, UTF-8 credential boundaries, and pending-save lifetime`);
