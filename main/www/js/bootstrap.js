@@ -613,28 +613,25 @@ function wireRestOfApp() {
   });
   const gasComparisonInput = () => {
     const input = gasComparisonFormPayload();
-    const bad = (id, msg) => {
+    const bad = (id, key) => {
       $(id).classList.add("invalid");
-      $("gcError").textContent = msg;
-      $("gcError").hidden = false;
-      toast(msg, "err");
+      toast(showSettingError($("gcError"), "", key), "err");
       return null;
     };
     if (!Number.isFinite(input.elec_price) || input.elec_price < 0.0001 || input.elec_price > 99.9999)
-      return bad("gcElecPrice", t("wf.gas.err_price"));
+      return bad("gcElecPrice", "wf.gas.err_price");
     if (!Number.isFinite(input.gas_price) || input.gas_price < 0.0001 || input.gas_price > 99.9999)
-      return bad("gcGasPrice", t("wf.gas.err_price"));
+      return bad("gcGasPrice", "wf.gas.err_price");
     if (!WF_CURRENCIES.includes(input.currency))
-      return bad("gcCurrency", t("wf.gas.err_currency"));
+      return bad("gcCurrency", "wf.gas.err_currency");
     return input;
   };
-  const showGasComparisonRequestError = (msg) => {
-    const field = /currency/i.test(msg) ? "gcCurrency" :
-      /gas/i.test(msg) ? "gcGasPrice" : /elec|tariff|price/i.test(msg) ? "gcElecPrice" : null;
+  const showGasComparisonRequestError = (msg, key) => {
+    const text = msg || "";
+    const field = /currency/i.test(text) ? "gcCurrency" :
+      /gas/i.test(text) ? "gcGasPrice" : /elec|tariff|price/i.test(text) ? "gcElecPrice" : null;
     if (field) $(field).classList.add("invalid");
-    $("gcError").textContent = msg;
-    $("gcError").hidden = false;
-    toast(msg, "err");
+    toast(showSettingError($("gcError"), text, key), "err");
   };
   const setGasComparisonActionBusy = (button, on, label) => {
     setBusy(button, on, label);
@@ -656,10 +653,10 @@ function wireRestOfApp() {
     const idle = () => { S.busy = false; setGasComparisonActionBusy("gcBtn", false); };
     let r;
     try { r = await post("/set_gas_comparison", input); }
-    catch { idle(); showGasComparisonRequestError(t("toast.unreachable")); return; }
+    catch { idle(); showGasComparisonRequestError("", "toast.unreachable"); return; }
     if (!r.ok) {
-      const msg = await errorOf(r, t("toast.rejected"));
-      idle(); showGasComparisonRequestError(msg); return;
+      const msg = await errorOf(r);
+      idle(); showGasComparisonRequestError(msg, msg ? null : "toast.rejected"); return;
     }
     const res = await r.json().catch(() => ({}));
     idle(); closeGasComparison();
@@ -675,10 +672,10 @@ function wireRestOfApp() {
     const idle = () => { S.busy = false; setGasComparisonActionBusy("gcDeleteBtn", false); };
     let r;
     try { r = await post("/set_gas_comparison", { clear: true }); }
-    catch { idle(); showGasComparisonRequestError(t("toast.unreachable")); return; }
+    catch { idle(); showGasComparisonRequestError("", "toast.unreachable"); return; }
     if (!r.ok) {
-      const msg = await errorOf(r, t("toast.rejected"));
-      idle(); showGasComparisonRequestError(msg); return;
+      const msg = await errorOf(r);
+      idle(); showGasComparisonRequestError(msg, msg ? null : "toast.rejected"); return;
     }
     if (S.status === status && !S.imageReloading) {
       status.gas_comparison = {
@@ -823,8 +820,7 @@ function wireRestOfApp() {
     const pinOf = (id) => { const v = parseInt($(id).value, 10); return Number.isFinite(v) ? v : -1; };
     const env = env3FormPayload();
     if (env.enabled && (!Number.isInteger(env.sda) || !Number.isInteger(env.scl) || env.sda === env.scl)) {
-      $("bdError").textContent = t("env.err_pins"); $("bdError").hidden = false;
-      toast(t("env.err_pins"), "err"); return;
+      toast(showSettingError($("bdError"), "", "env.err_pins"), "err"); return;
     }
     const draftIdentity = boardDraftIdentity;
     saveReboot("/set_board", {
@@ -843,7 +839,7 @@ function wireRestOfApp() {
       env3_scl: env.enabled ? env.scl : +(S.status?.env3?.scl ?? 1),
     }, {
       btn: "bdBtn",
-      showError: (msg) => { $("bdError").textContent = msg; $("bdError").hidden = false; },
+      showError: (msg, key, code) => showSettingError($("bdError"), msg, env3SaveErrorKey(code) || key),
       close: closeBoard,
       then: renderApp,
       busyMsg: t(env.enabled ? "env.checking" : "toast.saving_board"),

@@ -318,10 +318,11 @@ async function searchHomehub() {
         homehub_discovery_unavailable: "err.homehub_discovery_unavailable",
         homehub_search_incomplete: "err.homehub_search_incomplete",
       }[body?.code];
+      const errText = typeof body?.error === "string" ? body.error : "";
       const key = response.status === 404 ? "hh.not_found"
                 : response.status === 503 && typeof errorKey === "string" ? errorKey
-                : body?.error ? null : "toast.rejected";
-      const message = showSettingError(error, body?.error, key);
+                : errText ? null : "toast.rejected";
+      const message = showSettingError(error, errText, key);
       toast(message, "err");
       host.focus();
       return false;
@@ -508,14 +509,17 @@ function env3FormPayload() {
   if (!enabled) return { enabled: false };
   return { enabled: true, sda: +$("envSda").value, scl: +$("envScl").value };
 }
-function env3SaveError(code, fallback) {
-  const key = {
+function env3SaveErrorKey(code) {
+  return {
     board_draft_stale: "board.draft_stale",
     env3_not_reachable: "env.err_not_reachable",
     env3_sht30_not_found: "env.err_sht30",
     env3_qmp6988_not_found: "env.err_qmp6988",
     env3_disable_first: "env.err_disable_first",
-  }[code];
+  }[code] || null;
+}
+function env3SaveError(code, fallback) {
+  const key = env3SaveErrorKey(code);
   return key ? t(key) : fallback;
 }
 function fillEnv3() {

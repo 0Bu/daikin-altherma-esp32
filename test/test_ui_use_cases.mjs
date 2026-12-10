@@ -1200,6 +1200,7 @@ for (const [modal, field, value, mode, errorId, key] of [
   ["ntpModal", "ntpServer", "clock.local", "throw", "ntpError", "toast.unreachable"],
   ["ntpModal", "ntpServer", "clock.local", "reject", "ntpError", null],
   ["homehubModal", "hhUnit", "250", "ok", "hhError", "hh.err_unit"],
+  ["gasComparisonModal", "gcElecPrice", "0", "ok", "gcError", "wf.gas.err_price"],
 ]) {
   const item = cases.find(entry => entry.modal === modal);
   fetchState.mode = mode;
@@ -1216,6 +1217,68 @@ for (const [modal, field, value, mode, errorId, key] of [
   }
   await document.getElementById(item.cancel).onclick();
 }
+for (const [mode, key] of [
+  ["throw", "toast.unreachable"],
+  ["reject", null],
+]) {
+  const gcItem = cases.find(entry => entry.modal === "gasComparisonModal");
+  ui.S.busy = false;
+  fetchState.mode = mode;
+  open(gcItem);
+  document.getElementById("gcElecPrice").value = "0.3200";
+  document.getElementById("gcGasPrice").value = "0.1050";
+  document.getElementById("gcCurrency").value = "EUR";
+  await document.getElementById(gcItem.form).fire("submit");
+  await settle();
+  const gcBox = document.getElementById("gcError");
+  for (const lang of ["de", "en", "de"]) {
+    vm.runInContext(`LANG = "${lang}"; applyStaticI18n()`, context);
+    assert.equal(gcBox.hidden, false);
+    const expected = key ? vm.runInContext(`t(${JSON.stringify(key)})`, context) : "rejected by test";
+    assert.equal(gcBox.textContent, expected, `gasComparisonModal: ${mode} error after switching to ${lang}`);
+  }
+  await document.getElementById(gcItem.cancel).onclick();
+}
+for (const [mode, key] of [
+  ["env3_missing", "env.err_sht30"],
+  ["throw", "toast.unreachable"],
+  ["reject", null],
+]) {
+  const bdItem = cases.find(entry => entry.modal === "boardModal");
+  ui.S.busy = false;
+  ui.S.status.board.preset_id = "m5stack_atoms3_lite";
+  ui.S.status.board.preset_name = "M5Stack AtomS3 Lite";
+  ui.S.status.env3.enabled = true;
+  fetchState.mode = mode;
+  open(bdItem);
+  document.getElementById("envSda").value = "2";
+  document.getElementById("envScl").value = "1";
+  await document.getElementById(bdItem.form).fire("submit");
+  await settle();
+  const bdBox = document.getElementById("bdError");
+  for (const lang of ["de", "en", "de"]) {
+    vm.runInContext(`LANG = "${lang}"; applyStaticI18n()`, context);
+    assert.equal(bdBox.hidden, false);
+    const expected = key ? vm.runInContext(`t(${JSON.stringify(key)})`, context) : "rejected by test";
+    assert.equal(bdBox.textContent, expected, `boardModal: ${mode} error after switching to ${lang}`);
+  }
+  await document.getElementById(bdItem.cancel).onclick();
+}
+{
+  const bugItem = cases.find(entry => entry.modal === "bugModal");
+  open(bugItem);
+  document.getElementById("bugWhat").value = "";
+  await document.getElementById("bugGo").onclick();
+  const bugBox = document.getElementById("bugError");
+  for (const lang of ["de", "en", "de"]) {
+    vm.runInContext(`LANG = "${lang}"; applyStaticI18n()`, context);
+    assert.equal(bugBox.hidden, false);
+    assert.equal(bugBox.textContent, vm.runInContext('t("bug.need_text")', context),
+      `bugModal: validation error after switching to ${lang}`);
+  }
+  await document.getElementById(bugItem.cancel).onclick();
+}
+vm.runInContext('LANG = "de"; applyStaticI18n()', context);
 
 fetchState.mode = "ok";
 console.log(`UI use cases: ${cases.length} routed modals + ${ui.TRANSIENT_MODALS.length} transient decision, navigation, Cancel/backdrop/Escape, accepted/rejected/invalid Save paths, UTF-8 credential boundaries, and pending-save lifetime`);

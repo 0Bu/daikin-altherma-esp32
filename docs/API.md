@@ -514,7 +514,7 @@ When `pel_source` is `x10a_inv`, off-compressor intervals cannot measure
 standby/pump/heater electricity: they increment `idle_unknown_s` / `routes.idle.unknown_s` instead
 of `observed_s` or `elec_kwh`, and `routes.idle.elec_kwh` stays `null`. Whole-unit `x10a_ct` and
 `modbus` admit confirmed standstill draw into `routes.idle.s` and `routes.idle.elec_kwh` (with zero thermal
-production).
+production; `routes.idle.elec_kwh` is `null` whenever `routes.idle.unknown_s > 0`).
 
 `lift_source` is `"none"`, `"air"`, or `"brine"` (`"none"` when the profile's source sensor is
 missing, held, `held_unknown`, or conflicting). When `lift_source` is `"air"` or `"brine"` and
