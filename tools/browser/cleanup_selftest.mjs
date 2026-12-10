@@ -134,9 +134,17 @@ try {
     });
   `], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
   let outputHandle;
-  deferred.once("message", (name, handle) => {
-    if (name === "stdout") outputHandle = handle;
+  const handleReceived = new Promise((resolve, reject) => {
+    deferred.on("message", (name, handle) => {
+      if (name === "stdout") {
+        outputHandle = handle;
+        resolve(handle);
+      }
+    });
+    deferred.once("disconnect", () => resolve(outputHandle));
+    deferred.once("error", reject);
   });
+  handleReceived.catch(() => {});
   let deferredOutput = "", deferredError = "", deferredDone = false;
   deferred.stdout.on("data", chunk => { deferredOutput += chunk; });
   deferred.stderr.on("data", chunk => { deferredError += chunk; });
@@ -147,7 +155,7 @@ try {
   const fullyClosed = stopped(deferred).then(value => { deferredDone = true; return { value }; },
     error => { deferredDone = true; return { error }; });
   try {
-    await mainExited;
+    await Promise.all([mainExited, handleReceived]);
     await new Promise(resolve => setImmediate(resolve));
     assert.ok(outputHandle?.writable, "worker must transfer its writable stdout before exit");
     assert.equal(deferredDone, false, "worker exit must not complete the fixture before inherited output closes");

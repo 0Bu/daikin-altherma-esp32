@@ -2375,3 +2375,41 @@ test("swapping boards on a persistent USB-UART adapter before Flash is refused b
     assert.equal(fake.calls.includes("write"), false, "standalone keep-data flash must refuse mismatched NVS");
   }
 });
+
+test("a failed identity read during retryRead locks Clean flash until a valid probe succeeds", async (t) => {
+  const adapter = lifecyclePort("UART-retry-identity");
+  let currentMac = "aa:bb:cc:dd:ee:01";
+  let allowFlashRead = false;
+  adapter.flash = (offset, length) => {
+    if (!allowFlashRead) throw new Error("read failed");
+    return INSTALLED_FLASH(offset, length);
+  };
+  const { controller, dom, fake } = await attachedLifecycle(t, [adapter], { followLog: false });
+  const origMain = fake.Loader.prototype.main;
+  fake.Loader.prototype.main = async function main() {
+    await origMain.call(this);
+    this.chip.readMac = async () => currentMac;
+  };
+  await controller.connect();
+  assert.equal(dom.element("flash-button").hidden, true);
+  assert.equal(dom.element("retry-read-button").hidden, false);
+  assert.equal(dom.element("retry-read-button").disabled, false);
+  assert.equal(dom.element("clean-flash-button").disabled, false);
+
+  currentMac = "";
+  await controller.retryRead();
+  assert.equal(dom.element("flash-button").disabled, true);
+  assert.equal(dom.element("clean-flash-button").disabled, true,
+    "unreadable chip identity during retryRead must lock Clean flash");
+  assert.equal(dom.element("retry-read-button").hidden, false);
+  assert.equal(dom.element("retry-read-button").disabled, false);
+  await controller.install({ eraseFirst: true });
+  assert.equal(adapter.erases || 0, 0);
+  assert.equal(adapter.writes, 0);
+
+  currentMac = "aa:bb:cc:dd:ee:01";
+  allowFlashRead = true;
+  await controller.retryRead();
+  assert.equal(dom.element("flash-button").disabled, false);
+  assert.equal(dom.element("clean-flash-button").disabled, false);
+});

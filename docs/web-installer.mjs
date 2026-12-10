@@ -1375,6 +1375,11 @@ export function attachWebInstaller({
       applyProbeResult(session, result);
     } catch (error) {
       if (!isCurrent(session) || foreground !== token) return;
+      if (error?.name === "DeviceIdentityError") {
+        session.device = {
+          ...session.device, identityChanged: true, firmware: null, updatable: false
+        };
+      }
       appendStatusLine(`Retry read failed: ${errorMessage(error)}`, "error");
       return;
     } finally {
