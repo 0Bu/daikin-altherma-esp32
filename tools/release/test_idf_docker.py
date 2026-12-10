@@ -112,6 +112,19 @@ class IdfDockerWrapperTests(unittest.TestCase):
                     self.assertFalse(self.log.exists())
                     self.assertEqual(stat.S_IMODE(cache.stat().st_mode), mode)
 
+    def test_incomplete_owner_cache_permissions_are_refused(self):
+        cache = self.root / "private"
+        cache.mkdir()
+        self.addCleanup(cache.chmod, 0o700)
+        for setting in ("DAIKIN_CCACHE_DIR", "DAIKIN_IDF_COMPONENT_CACHE_DIR"):
+            for mode in (0o300, 0o500, 0o600):
+                with self.subTest(setting=setting, mode=oct(mode)):
+                    cache.chmod(mode)
+                    res = self.run_wrapper("idf.py", "build", extra_env={setting: str(cache)})
+                    self.assertEqual(res.returncode, 2, res.stderr)
+                    self.assertFalse(self.log.exists())
+                    self.assertEqual(stat.S_IMODE(cache.stat().st_mode), mode)
+
     def test_relative_xdg_cache_home_uses_home_default(self):
         res = self.run_wrapper("idf.py", "build", extra_env={"XDG_CACHE_HOME": "relative"})
         self.assertEqual(res.returncode, 0, res.stderr)

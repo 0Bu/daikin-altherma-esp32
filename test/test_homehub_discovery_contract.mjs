@@ -82,7 +82,7 @@ assert.match(html, /id="hhSearch"/, "the HomeHub dialog must expose the only dis
 // running on the device after the browser closes the modal; its late response must not cross the
 // Cancel boundary and overwrite the saved address loaded by a newly opened dialog.
 const settings = fs.readFileSync(new URL("../main/www/js/settings.js", import.meta.url), "utf8");
-const element = (value = "") => ({
+const element = (value = "") => Object.assign(new EventTarget(), {
   value, hidden: false, disabled: false, innerHTML: "", textContent: "",
   classList: { add() {}, remove() {} }, focus() {},
 });

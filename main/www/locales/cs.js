@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -578,6 +578,7 @@ I18N.cs = localeValues([
   /* board.draft_stale */ "Nastavení desky se změnilo. Před uložením znovu otevřete editor.",
   /* toast.busy_retry */ "Zařízení je zaneprázdněné — zkuste to za chvíli",
   /* toast.unreachable */ "Zařízení se nepodařilo kontaktovat",
+  /* toast.mqtt_offline_refused */ "Stav offline se nepodařilo odeslat stávajícímu MQTT brokeru. Nastavení zůstalo zachováno. Zkuste to znovu.",
   /* toast.rejected */ "Odmítnuto",
   /* toast.applying */ "Poslední změna se stále provádí…",
   /* toast.check_wifi */ "Zkontrolujte nastavení WiFi",

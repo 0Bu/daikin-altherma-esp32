@@ -86,7 +86,8 @@ for the next normal networked boot. Manual `POST /discover_homehub` returns HTTP
 the captive portal without a LAN lease, or in safe mode, the decision likewise remains pending.
 
 The HomeHub edit dialog retains a manual **Search** button with the same bounded browse. Its result
-fills the ordinary editable address field and is not saved behind the dialog's Cancel/Save boundary.
+fills the address field if it is still untouched when the search finishes. Editing or clearing the
+address during discovery keeps the manual entry. **Save** persists the address shown in the field.
 The larger cap matters on real home LANs: a 20-result cap can exclude the HomeHub solely because mDNS
 result order is unspecified.
 

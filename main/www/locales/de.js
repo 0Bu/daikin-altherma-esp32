@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -578,6 +578,7 @@ I18N.de = localeValues([
   /* board.draft_stale */ "Die Board-Einstellungen haben sich geändert. Öffne den Dialog vor dem Speichern erneut.",
   /* toast.busy_retry */ "Gerät ausgelastet — gleich erneut versuchen",
   /* toast.unreachable */ "Gerät nicht erreichbar",
+  /* toast.mqtt_offline_refused */ "Offline-Status konnte nicht an den bisherigen MQTT-Broker gesendet werden. Einstellungen beibehalten. Bitte erneut versuchen.",
   /* toast.rejected */ "Abgelehnt",
   /* toast.applying */ "Letzte Änderung wird noch angewendet…",
   /* toast.check_wifi */ "WLAN-Einstellungen prüfen",

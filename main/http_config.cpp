@@ -515,8 +515,9 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
 
         if (!mqtt_pause.pause_and_wait()) {
             if (mqtt_transport_offline_refused())
-                return send_err(req, "503 Service Unavailable",
-                                "Old MQTT availability publish refused; retry MQTT verification");
+                return send_err_code(
+                    req, "503 Service Unavailable", "mqtt_offline_refused",
+                    "Old MQTT availability publish refused; retry MQTT verification");
             diag_printf("mqtt: broker connect probe deferred: live MQTT transport still active\n");
             return send_err(req, "503 Service Unavailable", "Device busy; retry MQTT verification");
         }

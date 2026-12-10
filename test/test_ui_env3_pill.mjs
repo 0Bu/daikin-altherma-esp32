@@ -187,8 +187,8 @@ assert.match(style, /\.vhist-graph\s*\{[^}]*grid-template-rows:\s*auto auto;/,
 assert.doesNotMatch(style, /\.vhist-env3 \.vhist-graph\s*\{/,
   "climate tooltip height must not alter graph layout");
 assert.match(style,
-  /\.vhist-env3 \.vhist-tip-rows\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*max-content minmax\(0, 1fr\);[^}]*text-align:\s*left/,
-  "climate tooltip rows must share a left-aligned value column at every viewport");
+  /\.vhist-env3 \.vhist-tip-rows\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) max-content;[^}]*text-align:\s*left/,
+  "climate tooltip rows must reserve space for the values and allow their labels to wrap");
 const measuredClock = new Date(currentUnix * 1000)
   .toLocaleTimeString("de", { hour: "2-digit", minute: "2-digit" });
 assert.equal(sandbox.__api.tooltip(2),

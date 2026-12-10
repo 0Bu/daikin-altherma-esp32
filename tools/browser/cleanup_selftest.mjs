@@ -124,31 +124,27 @@ try {
     }
   }
 
-  // Deliberately hold an inherited output pipe after the worker exits. Releasing it only after
-  // exit makes an exit-based waiter fail deterministically, without a short scheduling window.
-  const outputMarker = path.join(work, "late-output.json"), release = outputMarker + ".release";
+  // Hold a duplicate of the worker's stdout until after its exit. Passing the handle to this
+  // process keeps the real pipe open without orphaning a writer that only PID 1 could reap.
   const payload = "DEFERRED_REPORT:" + "x".repeat(65536) + "\n";
-  const writerSource = `
-    const fs = require('node:fs');
-    fs.writeFileSync(${JSON.stringify(outputMarker + ".ready")}, 'ready');
-    const wait = () => {
-      if (fs.existsSync(${JSON.stringify(release)}))
-        process.stdout.write(${JSON.stringify(payload)}, () => process.exit(0));
-      else setTimeout(wait, 10);
-    };
-    wait();
-  `;
   const deferred = spawn(process.execPath, ["-e", `
-    const fs = require('node:fs'), { spawn } = require('node:child_process');
-    const writer = spawn(process.execPath, ['-e', ${JSON.stringify(writerSource)}],
-      { stdio: ['ignore', 1, 2] });
-    fs.writeFileSync(${JSON.stringify(outputMarker)}, JSON.stringify({ writer: writer.pid, parentPid: process.pid }));
-    const wait = () => {
-      if (fs.existsSync(${JSON.stringify(outputMarker + ".ready")})) process.exit(0);
-      else setTimeout(wait, 10);
-    };
-    wait();
-  `], { stdio: ["ignore", "pipe", "pipe"] });
+    process.send("stdout", process.stdout, { keepOpen: true }, error => {
+      if (error) throw error;
+      process.disconnect();
+    });
+  `], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  let outputHandle;
+  const handleReceived = new Promise((resolve, reject) => {
+    deferred.on("message", (name, handle) => {
+      if (name === "stdout") {
+        outputHandle = handle;
+        resolve(handle);
+      }
+    });
+    deferred.once("disconnect", () => resolve(outputHandle));
+    deferred.once("error", reject);
+  });
+  handleReceived.catch(() => {});
   let deferredOutput = "", deferredError = "", deferredDone = false;
   deferred.stdout.on("data", chunk => { deferredOutput += chunk; });
   deferred.stderr.on("data", chunk => { deferredError += chunk; });
@@ -159,12 +155,12 @@ try {
   const fullyClosed = stopped(deferred).then(value => { deferredDone = true; return { value }; },
     error => { deferredDone = true; return { error }; });
   try {
-    await mainExited;
+    await Promise.all([mainExited, handleReceived]);
     await new Promise(resolve => setImmediate(resolve));
-    assert.ok(fs.existsSync(outputMarker + ".ready"), "deferred writer must be ready before worker exit");
+    assert.ok(outputHandle?.writable, "worker must transfer its writable stdout before exit");
     assert.equal(deferredDone, false, "worker exit must not complete the fixture before inherited output closes");
     assert.equal(deferredOutput, "", "deferred report must arrive strictly after worker exit");
-    fs.writeFileSync(release, "release");
+    outputHandle.end(payload);
     const completion = await fullyClosed;
     assert.ok(!completion.error, completion.error?.message);
     assert.deepEqual(completion.value, { code: 0, signal: null });
@@ -172,18 +168,10 @@ try {
     assert.equal(deferredError, "");
     console.log("browser cleanup selftest: complete inherited output follows worker exit");
   } finally {
-    fs.writeFileSync(release, "release");
-    const recorded = fs.existsSync(outputMarker) ? JSON.parse(fs.readFileSync(outputMarker, "utf8")) : {};
-    if (recorded.writer) assert.equal(recorded.parentPid, deferred.pid, "deferred writer must retain original ownership");
-    for (const pid of [deferred.pid, recorded.writer].filter(Number.isInteger)) {
-      const observed = inspectProcess(pid);
-      if (observed.present) {
-        assert.ok(observed.parent === (pid === deferred.pid ? process.pid : deferred.pid) ||
-          (pid === recorded.writer && observed.parent === 1), "deferred repair must only kill its owned process tree");
-        try { process.kill(pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
-      }
-      await until(() => !inspectProcess(pid).present, "owned deferred-output fixture must be reaped");
-    }
+    outputHandle?.destroy();
+    if (deferred.exitCode === null && deferred.signalCode === null) deferred.kill("SIGKILL");
+    await fullyClosed;
+    await until(() => !inspectProcess(deferred.pid).present, "owned deferred-output fixture must be reaped");
   }
 
   const library = path.join(root, "tools/browser/cdp_browser.mjs");

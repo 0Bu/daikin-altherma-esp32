@@ -22,7 +22,7 @@ Keep source/build SHA explicit when interpreting artifacts; a local version stri
 provenance. Stack and image-size gates run against the exact ELF/image. For ordinary local builds
 and local release checks, `scripts/idf-docker.sh` mounts private per-user `ccache` and ESP-IDF
 component-manager caches under `$XDG_CACHE_HOME/daikin-altherma-esp32/` when the XDG path is absolute,
-or `~/.cache/daikin-altherma-esp32/` otherwise. Existing cache directories must grant access only to their owner.
+or `~/.cache/daikin-altherma-esp32/` otherwise. Existing cache directories must give their owner read, write and search permissions and deny group and other access.
 The wrapper sets `CCACHE_COMPILERCHECK=content`. Configure paths and size with `DAIKIN_CCACHE_DIR`,
 `DAIKIN_IDF_COMPONENT_CACHE_DIR`, and `CCACHE_MAXSIZE`, or disable caching with `CCACHE_DISABLE=1`.
 Reproducibility verification (`--verify-reproducible`) unmounts those caches and enforces

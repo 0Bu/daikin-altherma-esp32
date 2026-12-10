@@ -1,4 +1,4 @@
-// translation-source: d1e652f5516d2587cace29147a807dbaa7ae51a2f7274d99a3780864113bed02
+// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -578,6 +578,7 @@ I18N.fi = localeValues([
   /* board.draft_stale */ "Piirilevyn asetukset ovat muuttuneet. Avaa muokkausikkuna uudelleen ennen tallennusta.",
   /* toast.busy_retry */ "Laite varattu — yritä hetken kuluttua",
   /* toast.unreachable */ "Laitetta ei tavoiteta",
+  /* toast.mqtt_offline_refused */ "Offline-tilan lähetys nykyiselle MQTT-välittäjälle epäonnistui. Asetukset säilytettiin. Yritä uudelleen.",
   /* toast.rejected */ "Hylätty",
   /* toast.applying */ "Edellistä muutosta toteutetaan yhä…",
   /* toast.check_wifi */ "Tarkista WiFi-asetukset",

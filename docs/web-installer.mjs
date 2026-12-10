@@ -621,6 +621,28 @@ const APP_HEAD_BYTES = 0x70; // image and first segment headers (0x20), esp_app_
 const APP_DESC_MAGIC = 0xabcd5432;
 const MAC_PATTERN = /^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$/i;
 
+async function readDeviceMac(loader, expectedMac = "") {
+  let value;
+  try {
+    value = await loader.chip.readMac?.(loader);
+  } catch (error) {
+    throw errorWithName("DeviceIdentityError", `Reading the ESP32 MAC failed: ${errorMessage(error)}. Check the connection and try again.`);
+  }
+  if (typeof value !== "string" || !MAC_PATTERN.test(value) || value === "00:00:00:00:00:00" ||
+      (Number.parseInt(value.slice(0, 2), 16) & 1)) {
+    throw errorWithName("DeviceIdentityError", "Could not identify the ESP32 by its MAC address. Check the connection and try again.");
+  }
+  const mac = value.toLowerCase();
+  if (expectedMac && mac !== expectedMac.toLowerCase()) {
+    throw errorWithName("DeviceChangedError", "A different ESP32 is now connected. Retry read before flashing.");
+  }
+  return mac;
+}
+
+function canKeepData(installed, project) {
+  return installed?.nvsMatches === true && Boolean(installed.error || installed.firmware?.project === project);
+}
+
 function cString(bytes) {
   const end = bytes.indexOf(0);
   const text = String.fromCharCode(...bytes.subarray(0, end < 0 ? bytes.length : end));
@@ -786,7 +808,7 @@ export async function probeDevice({
     if (!build) throw errorWithName("UnsupportedChipError", `${chipFamily} is not supported by this firmware.`);
     const flashSize = await requireOfficialFlashCapacity(loader);
     operation.guard();
-    const mac = typeof loader.chip.readMac === "function" ? String(await loader.chip.readMac(loader)) : "";
+    const mac = await readDeviceMac(loader);
     operation.guard();
     // Without the offer's partition table there is nothing to compare; only the chip is checked. A
     // failed read leaves the installed firmware unknown instead of failing the connection.
@@ -801,7 +823,7 @@ export async function probeDevice({
       }
     }
     probed = true;
-    return { chipFamily, flashSize, build, mac: MAC_PATTERN.test(mac) ? mac.toLowerCase() : "", installed };
+    return { chipFamily, flashSize, build, mac, installed };
   }, (operation) => settleTransport(port, transport, loader,
     probed && keepOpen && !operation.cancelled ? { keepOpen: true } : { reset: "hard_reset" }), onOwnership);
   return awaitPortOperation(state, timeoutMs, errorWithName(
@@ -813,7 +835,7 @@ export async function probeDevice({
 // With `keepOpen`, a successful install leaves the port open for the live log, which starts the new
 // firmware; otherwise the install resets the chip itself and closes the port.
 export async function flashDevice({
-  port, offer, eraseFirst, expectedMac = "", expectedPartitionTable = null,
+  port, offer, eraseFirst, expectedMac = "",
   TransportCtor, ESPLoaderCtor, fetchImpl = fetch, trace = false, keepOpen = false,
   onState = () => {}, onLog = () => {}, onOwnership
 }) {
@@ -842,51 +864,41 @@ export async function flashDevice({
       chipFamily ? `${chipFamily} is not supported by this firmware.` : "The ESP chip could not be identified.");
     const flashSize = await requireOfficialFlashCapacity(loader);
     operation.guard();
-    const rawMac = typeof loader.chip.readMac === "function" ? String(await loader.chip.readMac(loader)) : "";
+    const initialMac = await readDeviceMac(loader, expectedMac);
     operation.guard();
-    const mac = MAC_PATTERN.test(rawMac) ? rawMac.toLowerCase() : "";
-    if (expectedMac && mac !== expectedMac.toLowerCase()) {
-      throw errorWithName("DeviceChangedError",
-        "A different ESP32 is now connected. Retry read before flashing.");
-    }
-    const verifyKeepDataLayout = async (table) => {
-      let installed;
-      try {
-        installed = await inspectInstalledFirmware(loader, table, flashSize, () => operation.guard());
-      } catch (error) {
-        if (error?.name === "SerialOperationCancelledError") throw error;
-        const readError = errorWithName("NvsVerifyError",
-          `Pre-flash NVS layout check failed: ${errorMessage(error)}`);
-        readError.recheck = { chipFamily, flashSize, mac, installed: { error: errorMessage(error) } };
-        throw readError;
-      }
-      const nvsConfirmed = installed?.nvsMatches === true;
-      const updatable = Boolean(nvsConfirmed && (installed.error || installed.firmware?.project === manifest.name));
-      if (!updatable) {
-        const mismatch = errorWithName("NvsLayoutMismatchError",
-          nvsConfirmed
-            ? "The connected ESP32 is not running this firmware. Clean flash required."
-            : "The connected ESP32 has a different NVS partition layout. Clean flash required.");
-        mismatch.recheck = { chipFamily, flashSize, mac, installed };
-        throw mismatch;
-      }
-    };
-    if (!eraseFirst && expectedPartitionTable) {
-      await verifyKeepDataLayout(expectedPartitionTable);
-      operation.guard();
-    }
     report({ stage: "preparing", percentage: 0, message: "Loading firmware" });
     const fileArray = await fetchFirmwareParts(build, offer, fetchImpl);
     operation.guard();
-    if (!eraseFirst && !expectedPartitionTable) {
-      const tablePart = fileArray.find((part) => part.address === PARTITION_TABLE_OFFSET);
-      if (!tablePart) throw integrityError("The firmware offer is missing its partition table.");
-      await verifyKeepDataLayout(tablePart.data);
+    let installed;
+    if (!eraseFirst) {
+      const table = fileArray.find((part) => part.address === PARTITION_TABLE_OFFSET);
+      if (!table) throw integrityError("The firmware offer is missing its partition table.");
+      try {
+        installed = await inspectInstalledFirmware(loader, table.data, flashSize, () => operation.guard());
+      } catch (error) {
+        if (error?.name === "SerialOperationCancelledError") throw error;
+        installed = { error: errorMessage(error) };
+      }
       operation.guard();
+    }
+    // Both downloading and inspecting flash can take seconds on a persistent USB-UART adapter.
+    // Bind the layout result and the first write or erase to the board that is still connected.
+    const mac = await readDeviceMac(loader, initialMac);
+    operation.guard();
+    if (!eraseFirst && !canKeepData(installed, manifest.name)) {
+      const mismatch = installed.nvsMatches === undefined
+        ? errorWithName("NvsVerifyError", `Pre-flash NVS layout check failed: ${installed.error}`)
+        : errorWithName("NvsLayoutMismatchError", installed.nvsMatches
+          ? "The connected ESP32 is not running this firmware. Clean flash required."
+          : "The connected ESP32 has a different NVS partition layout. Clean flash required.");
+      mismatch.recheck = { chipFamily, flashSize, mac, installed };
+      throw mismatch;
     }
     if (eraseFirst) {
       report({ stage: "erasing", percentage: 0, message: "Erasing flash" });
       await loader.eraseFlash();
+      operation.guard();
+      await readDeviceMac(loader, mac);
       operation.guard();
     }
     report({ stage: "writing", percentage: 0, message: "Writing firmware" });
@@ -1276,7 +1288,7 @@ export function attachWebInstaller({
     session.device = {
       chipFamily: result.chipFamily, flashSize: result.flashSize, mac: result.mac,
       firmware: installed?.firmware || null, unknown, nvsReadFailed,
-      updatable: Boolean(nvsConfirmed && (installed.error || installed.firmware?.project === manifest.name))
+      updatable: canKeepData(installed, manifest.name)
     };
     root.dataset.connected = "true";
     if (installed?.error) {
@@ -1363,6 +1375,11 @@ export function attachWebInstaller({
       applyProbeResult(session, result);
     } catch (error) {
       if (!isCurrent(session) || foreground !== token) return;
+      if (error?.name === "DeviceIdentityError") {
+        session.device = {
+          ...session.device, identityChanged: true, firmware: null, updatable: false
+        };
+      }
       appendStatusLine(`Retry read failed: ${errorMessage(error)}`, "error");
       return;
     } finally {
@@ -1430,7 +1447,7 @@ export function attachWebInstaller({
       appendStatusLine(eraseFirst ? `Clean flash ${version}: erase all` : `Flash ${version}: NVS kept`);
       const flashed = await flashDevice({
         port: session.port, offer: selectedOffer, eraseFirst,
-        expectedMac: session.device?.mac || "", expectedPartitionTable: expectedTable,
+        expectedMac: session.device?.mac || "",
         TransportCtor: LoggedTransport, ESPLoaderCtor, fetchImpl, trace,
         keepOpen: followLog,
         onOwnership: (operation) => { token.operation = operation; captureOwnership(session)(operation); },
@@ -1456,7 +1473,7 @@ export function attachWebInstaller({
       setProgress(null);
       if (error?.recheck) {
         applyProbeResult(session, error.recheck);
-      } else if (error?.name === "DeviceChangedError") {
+      } else if (error?.name === "DeviceChangedError" || error?.name === "DeviceIdentityError") {
         session.device = {
           ...session.device, identityChanged: true, firmware: null, updatable: false
         };

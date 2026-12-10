@@ -544,7 +544,7 @@ function fakeEsptool(chipFamily = "ESP32-S3", flashSize = "8MB") {
   class Loader {
     constructor(options) {
       this.options = options;
-      this.chip = { CHIP_NAME: chipFamily };
+      this.chip = { CHIP_NAME: chipFamily, readMac: async () => "aa:bb:cc:dd:ee:01" };
       calls.push("loader");
       loaderOptions.push(options);
     }
@@ -777,7 +777,7 @@ test("a stuck transport cleanup cannot leave the compatibility page busy forever
     }
   }
   class Loader {
-    async main() { this.chip = { CHIP_NAME: "ESP32-S3" }; }
+    async main() { this.chip = { CHIP_NAME: "ESP32-S3", readMac: async () => "aa:bb:cc:dd:ee:01" }; }
     async detectFlashSize() { return "8MB"; }
   }
 
@@ -1148,7 +1148,7 @@ function lifecycleEsptool() {
       }
       this.port.mainEntered?.resolve();
       if (this.port.mainWait) await this.port.mainWait.promise;
-      this.chip = { CHIP_NAME: "ESP32-S3" };
+      this.chip = { CHIP_NAME: "ESP32-S3", readMac: async () => "aa:bb:cc:dd:ee:01" };
       this.options.terminal.writeLine(`native ${this.port.name}`);
     }
     async flashId() { this.port.flashIds++; }
@@ -2071,7 +2071,7 @@ test("the probe compares the installed layout only with the verified offer's par
     expectedPartitionTable: PARTITION_TABLE, TransportCtor: fake.Transport, ESPLoaderCtor: fake.Loader });
   assert.deepEqual(result.installed,
     { layoutMatches: true, nvsMatches: true, firmware: { version: "1.2.3", project: "daikin-altherma-esp32" }, slot: "ota_0" });
-  assert.equal(result.mac, "");
+  assert.equal(result.mac, "aa:bb:cc:dd:ee:01");
   assert.equal(fake.calls.at(-2), "reset:hard_reset", "the probe still leaves the stub with a hard reset");
 });
 
@@ -2244,6 +2244,61 @@ test("the shared transport fits the vendored esptool-js Transport, not only the 
   assert.equal(unlocked.reader, undefined, "release leaves no reader behind");
 });
 
+test("an unidentified ESP32 cannot be probed or flashed", async (t) => {
+  const syntheticMac = (first, rest) => [first, ...Array(5).fill(rest)].join(":");
+  for (const [name, readMac] of [
+    ["missing reader", undefined], ["read failure", async () => { throw new Error("read failed"); }],
+    ["malformed", async () => ""], ["unprogrammed", async () => syntheticMac("00", "00")],
+    ["broadcast", async () => syntheticMac("ff", "ff")], ["multicast", async () => syntheticMac("03", "00")]
+  ]) {
+    await t.test(name, async () => {
+      const fixture = firmwareFixture(), offer = await fixture.load(), fake = fakeEsptool();
+      fake.Loader.prototype.main = async function () { this.chip.readMac = readMac; };
+      const device = { port: { getInfo() { return {}; } }, TransportCtor: fake.Transport, ESPLoaderCtor: fake.Loader };
+      await assert.rejects(probeDevice({ ...device, manifest: offer.manifest }), { name: "DeviceIdentityError" });
+      for (const eraseFirst of [true, false]) {
+        await assert.rejects(flashDevice({ ...device, offer, eraseFirst, fetchImpl: fixture.fetch }), { name: "DeviceIdentityError" });
+      }
+      assert.equal(fake.calls.includes("erase"), false);
+      assert.equal(fake.calls.includes("write"), false);
+    });
+  }
+});
+
+test("flash checks the probed board after downloads, layout reads and a clean erase", async (t) => {
+  for (const [eraseFirst, swapDuring] of [[true, "download"], [false, "download"], [false, "layout read"], [true, "erase"]]) {
+    await t.test(`${eraseFirst ? "clean" : "keep"} flash, swap during ${swapDuring}`, async () => {
+      const fixture = firmwareFixture(), offer = await fixture.load(), fake = fakeEsptool();
+      let mac = "aa:bb:cc:dd:ee:01";
+      const main = fake.Loader.prototype.main;
+      fake.Loader.prototype.main = async function () {
+        await main.call(this);
+        this.chip.readMac = async () => mac;
+      };
+      fake.Loader.prototype.readFlash = async (offset, length) => {
+        if (swapDuring === "layout read") mac = "aa:bb:cc:dd:ee:02";
+        return INSTALLED_FLASH(offset, length);
+      };
+      const erase = fake.Loader.prototype.eraseFlash;
+      fake.Loader.prototype.eraseFlash = async function () {
+        await erase.call(this);
+        if (swapDuring === "erase") mac = "aa:bb:cc:dd:ee:02";
+      };
+      const install = flashDevice({
+        port: { getInfo() { return {}; } }, offer, eraseFirst,
+        TransportCtor: fake.Transport, ESPLoaderCtor: fake.Loader,
+        fetchImpl: (...args) => {
+          if (swapDuring === "download") mac = "aa:bb:cc:dd:ee:02";
+          return fixture.fetch(...args);
+        }
+      });
+      await assert.rejects(install, { name: "DeviceChangedError" });
+      assert.equal(fake.calls.includes("erase"), swapDuring === "erase", "only the originally bound board may be erased");
+      assert.equal(fake.calls.includes("write"), false);
+    });
+  }
+});
+
 test("swapping boards on a persistent USB-UART adapter before Flash is refused before erasing or writing", async (t) => {
   const nvsAtAppTable = partitionTableBytes([
     ["nvs", "data", "nvs", "0x20000", "0x6000"],
@@ -2280,6 +2335,12 @@ test("swapping boards on a persistent USB-UART adapter before Flash is refused b
     for (const erase of [false, true]) await controller.install({ eraseFirst: erase });
     assert.equal(adapter.writes, 0);
     assert.equal(adapter.erases || 0, 0);
+    currentMac = "";
+    await controller.retryRead();
+    assert.equal(dom.element("clean-flash-button").disabled, true, "an unreadable identity cannot clear the lock");
+    await controller.install({ eraseFirst: true });
+    assert.equal(adapter.erases || 0, 0);
+    currentMac = "aa:bb:cc:dd:ee:02";
     await controller.retryRead();
     assert.equal(dom.element("flash-button").disabled, true, "replacement board has a different NVS layout");
     assert.equal(dom.element("clean-flash-button").disabled, false);
@@ -2287,9 +2348,9 @@ test("swapping boards on a persistent USB-UART adapter before Flash is refused b
     assert.deepEqual([adapter.erases, adapter.writes], [1, 1]);
   }
 
-  // Case 2: Board swap where readMac is unavailable — pre-write partition-table re-check catches NVS at 0x20000.
+  // Case 2: A changed layout on the same board is still caught by the pre-write NVS check.
   {
-    const adapter = lifecyclePort("UART-no-mac");
+    const adapter = lifecyclePort("UART-layout-change");
     const { controller, dom } = await attachedLifecycle(t, [adapter], { followLog: false });
     await controller.connect();
     assert.equal(dom.element("flash-button").disabled, false);
@@ -2313,4 +2374,42 @@ test("swapping boards on a persistent USB-UART adapter before Flash is refused b
     }), /different NVS partition layout/);
     assert.equal(fake.calls.includes("write"), false, "standalone keep-data flash must refuse mismatched NVS");
   }
+});
+
+test("a failed identity read during retryRead locks Clean flash until a valid probe succeeds", async (t) => {
+  const adapter = lifecyclePort("UART-retry-identity");
+  let currentMac = "aa:bb:cc:dd:ee:01";
+  let allowFlashRead = false;
+  adapter.flash = (offset, length) => {
+    if (!allowFlashRead) throw new Error("read failed");
+    return INSTALLED_FLASH(offset, length);
+  };
+  const { controller, dom, fake } = await attachedLifecycle(t, [adapter], { followLog: false });
+  const origMain = fake.Loader.prototype.main;
+  fake.Loader.prototype.main = async function main() {
+    await origMain.call(this);
+    this.chip.readMac = async () => currentMac;
+  };
+  await controller.connect();
+  assert.equal(dom.element("flash-button").hidden, true);
+  assert.equal(dom.element("retry-read-button").hidden, false);
+  assert.equal(dom.element("retry-read-button").disabled, false);
+  assert.equal(dom.element("clean-flash-button").disabled, false);
+
+  currentMac = "";
+  await controller.retryRead();
+  assert.equal(dom.element("flash-button").disabled, true);
+  assert.equal(dom.element("clean-flash-button").disabled, true,
+    "unreadable chip identity during retryRead must lock Clean flash");
+  assert.equal(dom.element("retry-read-button").hidden, false);
+  assert.equal(dom.element("retry-read-button").disabled, false);
+  await controller.install({ eraseFirst: true });
+  assert.equal(adapter.erases || 0, 0);
+  assert.equal(adapter.writes, 0);
+
+  currentMac = "aa:bb:cc:dd:ee:01";
+  allowFlashRead = true;
+  await controller.retryRead();
+  assert.equal(dom.element("flash-button").disabled, false);
+  assert.equal(dom.element("clean-flash-button").disabled, false);
 });

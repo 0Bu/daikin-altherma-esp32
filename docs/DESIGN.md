@@ -651,8 +651,10 @@ the partition table was read (`nvsMatches === true`) and its `nvs` partition has
 offset and size (which includes the former 4 MB layout), either with this project's app or with an
 unreadable app header while NVS matches. When the partition table cannot be read (`unknown`), Flash
 is hidden and refused, **Retry read** uses the primary button style to re-probe without writing,
-and Clean flash remains available as the destructive fallback. A changed chip MAC on the same
-serial port locks both flash actions until an explicit Retry read or new connection probes the board.
+and Clean flash remains available as the destructive fallback for an identified board. Both flash
+actions require a readable unicast chip MAC. The installer checks it again after downloads and
+layout inspection, and again between a clean erase and the firmware write. A changed or unreadable MAC on the same
+serial port locks both actions until an explicit Retry read or new connection identifies the board.
 Once read with NVS elsewhere or an
 unrelated installed app, Clean flash uses the primary button style and Flash is hidden and refused.
 Progress fills the pressed button.
