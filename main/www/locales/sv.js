@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -957,6 +957,8 @@ I18N.sv = localeValues([
   /* wf.route.idle */ "Stillestånd",
   /* wf.route.idle_unknown */ (d) => `${d} · omätt (inv.)`,
   /* wf.route.idle_note */ "Invertersensorn mäter inte standby-, pump- eller värmareffekt när kompressorn är av.",
+  /* wf.route.unconfirmed */ "Obekräftat stillestånd",
+  /* wf.route.in_total */ (d) => `${d} · elförbrukningen ingår i totalen`,
   /* wf.lift.title */ "Temperaturlyft & Carnot",
   /* wf.lift.air */ "Luft",
   /* wf.lift.brine */ "Köldbärare",

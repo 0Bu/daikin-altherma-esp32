@@ -1294,8 +1294,10 @@ export function attachWebInstaller({
   const requireNewProbe = (session) => {
     session.device = { ...session.device, firmware: null, updatable: false, probeRequired: true };
   };
+  // An operation deadline can expire while the final MAC read is still pending.
   const failedDeviceCheck = (error) =>
-    ["DeviceIdentityError", "DeviceChangedError", "FlashReadTimeoutError"].includes(error?.name);
+    ["DeviceIdentityError", "DeviceChangedError", "FlashReadTimeoutError",
+      "DeviceProbeTimeoutError", "DeviceFlashTimeoutError"].includes(error?.name);
   const applyProbeResult = (session, result) => {
     const { installed } = result;
     // Keep-data Flash requires a confirmed match on NVS offset and size. An unreadable partition

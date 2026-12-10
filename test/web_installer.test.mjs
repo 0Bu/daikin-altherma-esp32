@@ -2496,6 +2496,66 @@ test("probe and Retry read discard firmware evidence when the chip changes durin
   assert.equal(dom.element("flash-button").disabled, false);
 });
 
+test("an overall timeout during the final MAC read requires a fresh probe after cleanup", async (t) => {
+  for (const action of ["Retry read", "Flash"]) {
+    await t.test(action, async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const port = lifecyclePort("UART");
+      const { controller, dom, fake } = await attachedLifecycle(t, [port]);
+      const retry = action === "Retry read";
+      if (retry) port.flash = () => { throw new Error("unreadable table"); };
+      await controller.connect();
+      assert.equal(dom.element("clean-flash-button").disabled, false);
+      assert.equal(dom.element(retry ? "retry-read-button" : "flash-button").disabled, false);
+
+      port.flash = INSTALLED_FLASH;
+      const entered = pendingNative(), lateMac = pendingNative();
+      const main = fake.Loader.prototype.main;
+      let delayFinalRead = true, mac = "aa:bb:cc:dd:ee:01";
+      fake.Loader.prototype.main = async function () {
+        await main.call(this);
+        let reads = 0;
+        this.chip.readMac = async () => {
+          if (++reads === 2 && delayFinalRead) {
+            entered.resolve();
+            return lateMac.promise;
+          }
+          return mac;
+        };
+      };
+      const pending = retry ? controller.retryRead() : controller.install();
+      await entered.promise;
+      const lease = serialPortLease(port), closes = port.closes, resets = port.resets;
+      t.mock.timers.tick(retry ? 20000 : 180000);
+      await pending;
+      assert.match(logLines(dom, "error").at(-1), retry ? /device did not answer/i : /installation timed out/i);
+      assert.equal(serialPortLease(port), lease);
+      assert.deepEqual([port.closes, port.resets], [closes, resets]);
+
+      delayFinalRead = false;
+      mac = "aa:bb:cc:dd:ee:02";
+      if (retry) lateMac.resolve(mac);
+      else lateMac.reject(new Error("MAC read interrupted"));
+      await until(() => !serialPortLease(port));
+      assert.deepEqual([port.closes, port.resets], [closes + 1, resets + 1]);
+      assert.equal(dom.element("flash-button").disabled, true);
+      assert.equal(dom.element("clean-flash-button").disabled, true);
+      assert.equal(dom.element("retry-read-button").hidden, false);
+      assert.equal(dom.element("retry-read-button").disabled, false);
+      const opens = port.opens;
+      await controller.install();
+      await controller.install({ eraseFirst: true });
+      assert.deepEqual([port.opens, port.erases || 0, port.writes], [opens, 0, 0]);
+
+      await controller.retryRead();
+      assert.equal(dom.element("flash-button").disabled, false);
+      assert.equal(dom.element("clean-flash-button").disabled, false);
+      await controller.install();
+      assert.equal(port.writes, 1);
+    });
+  }
+});
+
 test("an erase or write failure requires a fresh probe before either flash action", async (t) => {
   for (const stage of ["erase", "write after erase", "keep-data write"]) {
     await t.test(stage, async (t) => {

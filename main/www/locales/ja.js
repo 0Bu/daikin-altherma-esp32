@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -957,6 +957,8 @@ I18N.ja = localeValues([
   /* wf.route.idle */ "待機",
   /* wf.route.idle_unknown */ (d) => `${d} · 未計測 (インバータ)`,
   /* wf.route.idle_note */ "圧縮機停止中は、インバータ電流では待機・ポンプ・ヒーター電力を計測できません。",
+  /* wf.route.unconfirmed */ "待機状態未確認",
+  /* wf.route.in_total */ (d) => `${d} · 電力量は総消費量に含まれます`,
   /* wf.lift.title */ "温度差とカルノー",
   /* wf.lift.air */ "外気",
   /* wf.lift.brine */ "ブライン",

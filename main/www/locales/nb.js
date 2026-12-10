@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -957,6 +957,8 @@ I18N.nb = localeValues([
   /* wf.route.idle */ "Stillstand",
   /* wf.route.idle_unknown */ (d) => `${d} · ikke målt (inv.)`,
   /* wf.route.idle_note */ "Invertersensoren måler ikke hvile-, pumpe- eller varmeelementeffekt når kompressoren står.",
+  /* wf.route.unconfirmed */ "Ubekreftet stillstand",
+  /* wf.route.in_total */ (d) => `${d} · strømforbruk inkludert i totalen`,
   /* wf.lift.title */ "Temperaturløft & Carnot",
   /* wf.lift.air */ "Luft",
   /* wf.lift.brine */ "Brine",

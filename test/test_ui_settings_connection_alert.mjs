@@ -48,6 +48,17 @@ function render(next) {
   return { hidden: elements.settingsDot.hidden, label: elements.btnSettings.ariaLabel };
 }
 
+for (const unavailable of [null, "status"]) {
+  context.S.transportUnavailable = unavailable;
+  assert.deepEqual(render(null), { hidden: true, label: "Einstellungen" },
+    "without a first status response the badge cannot claim a failed connection");
+}
+assert.deepEqual(render(status({ hp: { connected: false }, env3: { enabled: true, fresh: false } })),
+  { hidden: true, label: "Einstellungen" }, "status loss must not count last-known failures as live alerts");
+context.S.transportUnavailable = null;
+assert.deepEqual(render(status({ wifi: undefined })), { hidden: true, label: "Einstellungen" },
+  "missing Wi-Fi in a partial status must not raise a false alert");
+
 assert.deepEqual(render(status()), { hidden: true, label: "Einstellungen" },
   "all healthy or disabled links keep the marker hidden");
 

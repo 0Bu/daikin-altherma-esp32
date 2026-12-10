@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -957,6 +957,8 @@ I18N.zh = localeValues([
   /* wf.route.idle */ "待机",
   /* wf.route.idle_unknown */ (d) => `${d} · 未计量（变频）`,
   /* wf.route.idle_note */ "压缩机停机时，变频传感器无法测量待机、水泵或电加热功耗。",
+  /* wf.route.unconfirmed */ "待机状态未确认",
+  /* wf.route.in_total */ (d) => `${d} · 用电量已计入总耗电量`,
   /* wf.lift.title */ "温升与卡诺",
   /* wf.lift.air */ "空气",
   /* wf.lift.brine */ "地源盐水",

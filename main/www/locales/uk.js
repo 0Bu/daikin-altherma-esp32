@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -961,6 +961,8 @@ I18N.uk = localeValues([
   /* wf.route.idle */ "Простій",
   /* wf.route.idle_unknown */ (d) => `${d} · не виміряно (інв.)`,
   /* wf.route.idle_note */ "Датчик інвертора не вимірює очікування, насос або ТЕН, коли компресор зупинений.",
+  /* wf.route.unconfirmed */ "Непідтверджений простій",
+  /* wf.route.in_total */ (d) => `${d} · електроенергію враховано в загальному споживанні`,
   /* wf.lift.title */ "Температурний підйом і Карно",
   /* wf.lift.air */ "Повітря",
   /* wf.lift.brine */ "Розсіл",

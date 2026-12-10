@@ -3043,9 +3043,9 @@ function workingFigureRowHtml() {
     facts.push(fact(t("wf.ctx.cooling"), t("wf.ctx.excluded", checkupDuration(wf.cooling_excluded_s)), true));
   if (facts.length) body += `<div class="wf-facts">${facts.join("")}</div>`;
 
-  const routes = wf.supported === true && wf.routes && typeof wf.routes === "object" ? wf.routes : null;
   let hasInvIdleNote = false;
-  if (routes) {
+  if (wf.supported === true) {
+    const routes = wf.routes || {};
     const rRows = [];
     const fmtRoute = (rt) => {
       const s = wfNum(rt?.s) ? Math.max(0, rt.s) : 0;
@@ -3058,18 +3058,26 @@ function workingFigureRowHtml() {
     const dhwS = wfNum(routes.dhw?.s) ? routes.dhw.s : 0;
     const defS = wfNum(routes.defrost?.s) ? routes.defrost.s : 0;
     const idlS = wfNum(routes.idle?.s) ? routes.idle.s : 0;
-    const idlUnkS = wfNum(routes.idle?.unknown_s) ? routes.idle.unknown_s : 0;
+    const idlUnkS = wfNum(routes.idle?.unknown_s) ? routes.idle.unknown_s : wf.idle_unknown_s;
+    const inverter = wf.pel_source === "x10a_inv" || (!wf.pel_source && wf.is_compressor_only === true);
+    const wholeUnit = wf.pel_source === "x10a_ct" || wf.pel_source === "modbus";
     if (spS > 0 || dhwS > 0 || defS > 0 || idlS > 0 || idlUnkS > 0) {
-      if (spS > 0 || haveMetrics) rRows.push(fact(t("wf.route.space"), fmtRoute(routes.space), true));
+      if (spS > 0 || (routes.space && haveMetrics)) rRows.push(fact(t("wf.route.space"), fmtRoute(routes.space), true));
       if (dhwS > 0) rRows.push(fact(t("wf.route.dhw"), fmtRoute(routes.dhw), true));
       if (defS > 0) rRows.push(fact(t("wf.route.defrost"), fmtRoute(routes.defrost), true));
-      if (wf.is_compressor_only === true || wf.pel_source === "x10a_inv" || idlUnkS > 0 || routes.idle?.elec_kwh == null) {
-        if (idlUnkS > 0 || wf.is_compressor_only === true || wf.pel_source === "x10a_inv") {
-          rRows.push(fact(t("wf.route.idle"), t("wf.route.idle_unknown", checkupDuration(idlUnkS)), true));
+      if (idlS > 0) {
+        const idleEnergy = !inverter && !(idlUnkS > 0) && wfNum(routes.idle.elec_kwh)
+          ? prefix + wfFmt(routes.idle.elec_kwh, 2) : "—";
+        rRows.push(fact(t("wf.route.idle"), `${checkupDuration(idlS)} · ${idleEnergy} kWh`, true));
+      }
+      if (idlUnkS > 0) {
+        const duration = checkupDuration(idlUnkS);
+        if (inverter) {
+          rRows.push(fact(t("wf.route.idle"), t("wf.route.idle_unknown", duration), true));
           hasInvIdleNote = true;
+        } else {
+          rRows.push(fact(t("wf.route.unconfirmed"), wholeUnit ? t("wf.route.in_total", duration) : duration, true));
         }
-      } else if (idlS > 0 && wfNum(routes.idle?.elec_kwh)) {
-        rRows.push(fact(t("wf.route.idle"), `${checkupDuration(idlS)} · ${prefix}${wfFmt(routes.idle.elec_kwh, 2)} kWh`, true));
       }
       if (rRows.length) {
         body += `<div class="wf-facts"><div class="wf-subhead">${esc(t("wf.routes.title"))}</div>${rRows.join("")}</div>`;
@@ -3151,8 +3159,13 @@ function mqttErrorText(mqtt) {
 }
 
 function connLinks() {
-  const w = S.status?.wifi || {}, m = S.status?.mqtt || {}, sy = S.status?.syslog || {}, nt = S.status?.ntp || {};
+  const { wifi: w, mqtt: m, syslog: sy, ntp: nt } = S.status || {};
   const links = [];
+  // Keep the editor entry while its status section is pending or unavailable.
+  const unknown = (edit, label) => {
+    const state = t("sys.nodata");
+    return { edit, label, cls: "dim", value: state, state };
+  };
 
   // THE WIRE, when there is one. A board on Ethernet has no radio started at all (main.cpp), so its
   // WiFi row below is truthfully "offline" — and that reads as a fault unless this row says what is
@@ -3177,7 +3190,9 @@ function connLinks() {
   // ok/err row — signal bars keep their own strength-based tone regardless. On a wired board it is
   // deliberately still shown as offline rather than hidden: the radio really is off, and the row
   // above says why.
-  if (w.connected && (w.rssi != null || w.ssid)) {
+  if (typeof w?.connected !== "boolean") {
+    links.push(unknown("wifi", "Wi-Fi"));
+  } else if (w.connected && (w.rssi != null || w.ssid)) {
     links.push({ edit: "wifi", label: w.std || "Wi-Fi", cls: "ok",
       value: (w.rssi != null ? signalBars(w.rssi) : "") +
         (w.rssi != null ? ` <span class="conn-dbm">${w.rssi} dBm</span>` : "") +
@@ -3188,7 +3203,9 @@ function connLinks() {
       value: t("conn.offline"), state: t("conn.offline") });
   }
 
-  if (!m.configured) {
+  if (typeof m?.configured !== "boolean") {
+    links.push(unknown("mqtt", "MQTT"));
+  } else if (!m.configured) {
     links.push({ edit: "mqtt", label: "MQTT", cls: "", value: t("conn.disabled"), state: t("conn.disabled") });
   } else {
     const detail = !m.connected ? mqttErrorText(m) : "";
@@ -3201,7 +3218,9 @@ function connLinks() {
       state: m.connected ? t("conn.connected") : detail ? t("conn.error", detail) : t("conn.connecting") });
   }
 
-  if (!sy.configured) {
+  if (typeof sy?.configured !== "boolean") {
+    links.push(unknown("syslog", "Syslog"));
+  } else if (!sy.configured) {
     links.push({ edit: "syslog", label: "Syslog", cls: "", value: t("conn.disabled"), state: t("conn.disabled") });
   } else {
     // Delivery is gated on DNS only (resolved); reachability is an advisory ping hint — green once
@@ -3215,8 +3234,12 @@ function connLinks() {
 
   // NTP has no "disabled" or error state (unlike MQTT/Syslog) — it always has a server, so it is a
   // two-state ok/warn row keyed on whether the first sync of this boot has landed.
-  links.push({ edit: "ntp", label: "NTP", cls: nt.synced ? "ok" : "warn",
-    value: esc(nt.server || "—"), state: nt.synced ? t("conn.synced") : t("conn.syncing") });
+  if (typeof nt?.synced !== "boolean") {
+    links.push(unknown("ntp", "NTP"));
+  } else {
+    links.push({ edit: "ntp", label: "NTP", cls: nt.synced ? "ok" : "warn",
+      value: esc(nt.server || "—"), state: nt.synced ? t("conn.synced") : t("conn.syncing") });
+  }
 
   // The HomeHub, as its OWN row — never folded into a combined link state with X10A. The two stacks
   // fail for unrelated reasons and either can be down alone, so one merged "connected" would hide
@@ -3229,7 +3252,9 @@ function connLinks() {
   // no reachable entry point at all. A configuration row is not a status readout; it has to exist
   // before the thing it configures does.
   const mbs = S.status?.modbus;
-  if (mbs) {
+  if (mbs && typeof mbs.host !== "string") {
+    links.push(unknown("homehub", t("conn.homehub")));
+  } else if (mbs) {
     const off = !mbs.host;
     const detail = !off && mbs.enabled ? modbusErrorText(mbs) : "";
     // This row reports LINK HEALTH, so it uses the shared status palette. Petrol remains reserved
@@ -3246,7 +3271,7 @@ function connLinks() {
 
   return S.transportUnavailable === "status"
     ? links.map(l => ({ ...l, cls: "dim", state: t("sys.nodata"), detail: "",
-      value: l.edit === "wifi" ? esc(w.ssid || "—") : l.value })) : links;
+      value: l.edit === "wifi" && typeof w?.connected === "boolean" ? esc(w.ssid || "—") : l.value })) : links;
 }
 // The row conveys state by colour alone (the value IS the address/name, just tinted) — DESIGN.md
 // §9's "status never conveyed by colour alone" would otherwise be broken for colourblind users and
@@ -3281,6 +3306,7 @@ function env3ConnectionTone(env) {
 // same transient warning used by its schematic pill. Once configured, an unavailable or stale whole
 // sample is a real failure and therefore joins the red network/service rows from connDown().
 function settingsConnectionsDown() {
+  if (!S.status || S.transportUnavailable === "status") return [];
   const down = connDown();
   const hp = S.status?.hp;
   if (hp?.connected === false) down.push({ label: "X10A", cls: "err" });

@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -957,6 +957,8 @@ I18N.es = localeValues([
   /* wf.route.idle */ "Reposo",
   /* wf.route.idle_unknown */ (d) => `${d} · sin medir (inv.)`,
   /* wf.route.idle_note */ "El sensor del inversor no mide consumo en reposo, bomba ni resistencias con el compresor parado.",
+  /* wf.route.unconfirmed */ "Reposo sin confirmar",
+  /* wf.route.in_total */ (d) => `${d} · electricidad incluida en el consumo total`,
   /* wf.lift.title */ "Salto térmico y Carnot",
   /* wf.lift.air */ "Aire",
   /* wf.lift.brine */ "Salmuera",

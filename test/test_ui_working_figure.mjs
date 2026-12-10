@@ -824,6 +824,44 @@ function baseStatus() {
   assert.match(htmlAir, /Carnot index is a physical temperature-lift reference, not a universal good\/poor rating\./,
     "Carnot proxy disclaimer footer must render");
 
+  // The CT meter includes electricity in the overall total even when the dedicated defrost
+  // indication is unreadable. Confirmed standby and the unresolved route have separate clocks.
+  const mixed = baseStatus();
+  const idle = { s: 120, unknown_s: 60, elec_kwh: null };
+  mixed.working_figure = { ...s.working_figure, routes: { idle }, idle_unknown_s: 60 };
+  ui.S.status = mixed;
+  const render = () => ui.workingFigureRowHtml();
+  const standby = />Standstill<\/span><span class="wf-fact-v num">2 min · — kWh</;
+  const unresolved = />Unconfirmed standstill<\/span><span class="wf-fact-v num">1 min · electricity included in total</;
+  assert.match(render(), standby, "preserve confirmed standby while route electricity is unknown");
+  assert.match(render(), unresolved, "whole-unit electricity remains in the total");
+  assert.doesNotMatch(render(), /unmeasured \(inv\.\)|Inverter sensor cannot measure|~0\.00 kWh/);
+
+  mixed.working_figure.routes.idle.elec_kwh = 0;
+  assert.match(render(), standby, "unknown route energy stays unavailable even if a legacy payload uses zero");
+  mixed.working_figure.routes.idle.elec_kwh = null;
+
+  // A restored layout-9 hour can have only the unresolved counter. Older JSON can omit the
+  // nested counter. A current, explicitly zero nested value supersedes a stale top-level value.
+  mixed.working_figure.routes = { idle: { s: 0, elec_kwh: null } };
+  assert.match(render(), unresolved);
+  assert.doesNotMatch(render(), />Standstill</);
+  mixed.working_figure.routes.idle.unknown_s = 0;
+  assert.doesNotMatch(render(), />Unconfirmed standstill</);
+  delete mixed.working_figure.routes;
+  assert.match(render(), unresolved);
+  assert.doesNotMatch(render(), />Space heating</);
+  delete mixed.working_figure.pel_source;
+  delete mixed.working_figure.is_compressor_only;
+  assert.match(render(), />Unconfirmed standstill<\/span><span class="wf-fact-v num">1 min</, "unknown source cannot establish total energy");
+  assert.doesNotMatch(render(), /electricity included in total|unmeasured \(inv\.\)|Inverter sensor/);
+  mixed.working_figure.is_compressor_only = true;
+  assert.match(render(), /1 min · unmeasured \(inv\.\)/, "legacy compressor-only source");
+  mixed.working_figure.pel_source = "x10a_ct";
+  assert.match(render(), unresolved, "explicit CT source takes precedence over legacy scope");
+  mixed.working_figure.pel_source = "modbus";
+  assert.match(render(), unresolved, "whole-unit scope uses the source, not a sensor-specific guess");
+
   // (b) X10aInv standstill honesty: unknown_s > 0 & elec_kwh: null renders unmeasured note + never 0.00
   const inv = baseStatus();
   inv.working_figure = {

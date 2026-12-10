@@ -73,7 +73,8 @@ Hash routes create no additional firmware resource. Opening Settings or a dialog
 history; Back/Forward and visible close actions traverse the same hierarchy. A shared/reloaded
 Settings URL fills its dialog through the normal lifecycle. MQTT, Syslog, NTP and HomeHub editors
 open after a live status response supplies their saved settings. The route stays pending on Settings
-while waiting. Later polls preserve edits in the open form.
+while waiting. Until Wi-Fi, MQTT, Syslog or NTP reports its state, its row shows “No data” and
+the Settings button omits that connection from its fault count. Later polls preserve edits in the open form.
 
 The browser polls values every 2 seconds and status every 8 seconds on one recursive timeout chain.
 It never stacks requests behind a slow response. Each fetch is bounded at 6 seconds; failures back
@@ -659,7 +660,8 @@ and Clean flash remains available as the destructive fallback for an identified 
 actions require a readable unicast chip MAC. The installer checks it again after downloads and
 layout inspection, and again between a clean erase and the firmware write. A changed or unreadable MAC on the same
 serial port locks both actions until an explicit Retry read or new connection identifies the board.
-A failed erase or write also locks both actions because the installed layout or firmware may have
+A timeout during a retry or flash also requires a fresh probe, even after the port becomes available again.
+A failed erase or write locks both actions because the installed layout or firmware may have
 changed. The next probe reads what is now on the board.
 Once read with NVS elsewhere or an
 unrelated installed app, Clean flash uses the primary button style and Flash is hidden and refused.

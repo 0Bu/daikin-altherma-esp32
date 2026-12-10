@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -957,6 +957,8 @@ I18N.fi = localeValues([
   /* wf.route.idle */ "Lepo",
   /* wf.route.idle_unknown */ (d) => `${d} · ei mitattu (inv.)`,
   /* wf.route.idle_note */ "Invertterin virta-anturi ei mittaa lepo-, pumppu- tai vastustehoa kompressorin ollessa pois päältä.",
+  /* wf.route.unconfirmed */ "Vahvistamaton lepotila",
+  /* wf.route.in_total */ (d) => `${d} · sähkö sisältyy kokonaiskulutukseen`,
   /* wf.lift.title */ "Lämpötilanosto & Carnot",
   /* wf.lift.air */ "Ilma",
   /* wf.lift.brine */ "Keruuliuos",
