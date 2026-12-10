@@ -72,8 +72,8 @@ The header is sticky with the brand rule.
 Hash routes create no additional firmware resource. Opening Settings or a dialog adds browser
 history; Back/Forward and visible close actions traverse the same hierarchy. A shared/reloaded
 Settings URL fills its dialog through the normal lifecycle. MQTT, Syslog, NTP and HomeHub editors
-open after a live status response supplies their saved settings. The route stays pending while the
-dashboard waits. Later polls preserve edits in the open form.
+open after a live status response supplies their saved settings. The route stays pending on Settings
+while waiting. Later polls preserve edits in the open form.
 
 The browser polls values every 2 seconds and status every 8 seconds on one recursive timeout chain.
 It never stacks requests behind a slow response. Each fetch is bounded at 6 seconds; failures back

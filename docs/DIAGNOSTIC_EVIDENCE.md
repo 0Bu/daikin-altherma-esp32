@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 23b4d274daa5dde9de781525a06bd67c4950f371bb14fbefb1e0ca1f2a91625b -->
+<!-- diagnostic-evidence-contract: 5c7e7cd8d47d707416e6079aac58ce9a748d1e363522e4814b6b5a4d87e200d0 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -246,7 +246,7 @@ buckets whose `pel_source_fp` differs from the active electrical source identity
 buckets whose `pel_kind` matches the active electrical source (or `None` exclusion-only buckets
 without a stale unwired-CT marker), so restored inverter hours can never mix into or display as
 `x10a_ct`.
-Method-2 and method-3 Checkup journals use the same layout-9 hourly core. Both buses can
+Method-2 and earlier method-3 Checkup journals shared the layout-9 hourly core (preserved as the 168-byte prefix in current layout-10 journals). Both buses can
 restore matching model, source and consent-generation Checkup counters from method 2 while
 discarding that record's electrical identity and energy totals. Layout-9 method-3 records retain
 their measured energy and confirmed defrost. When the X10A profile has a dedicated defrost bit,
