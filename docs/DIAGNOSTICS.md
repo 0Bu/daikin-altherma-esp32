@@ -327,8 +327,11 @@ with a dedicated defrost bit, the firmware can still record time, heat and elect
 bit is unreadable. The totals include those measurements even though the operating route is
 unknown. After an upgrade, older layout-9 method-3 hours on these profiles also retain their
 overall measurements. Only confirmed defrost can be assigned to a route in those hours.
-A stopped compressor with an unreadable defrost bit can add to the separate unknown standby
-time. The standstill route counts confirmed standby.
+With whole-unit CT metering, the breakdown shows confirmed **Standstill** time separately from
+**Unconfirmed standstill** time. When the compressor is stopped and the defrost bit is unreadable,
+electricity for that interval is included in the total. The standstill row shows a dash for
+its energy while any standby time is unresolved. Unclassified intervals with the compressor
+running contribute to the overall totals and leave the unconfirmed standstill counter unchanged.
 
 When using inverter primary current (`x10a_inv`), standstill intervals with the compressor off do
 not fabricate `0 W` electrical energy or count toward observed coverage; they are tracked separately

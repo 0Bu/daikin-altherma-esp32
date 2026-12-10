@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -957,6 +957,8 @@ I18N.de = localeValues([
   /* wf.route.idle */ "Stillstand",
   /* wf.route.idle_unknown */ (d) => `${d} · ungemessen (Inv.)`,
   /* wf.route.idle_note */ "Der Inverter-Sensor misst Standby-, Pumpen- und Heizstableistung bei stehendem Verdichter nicht.",
+  /* wf.route.unconfirmed */ "Stillstand unbestätigt",
+  /* wf.route.in_total */ (d) => `${d} · Strom im Gesamtverbrauch enthalten`,
   /* wf.lift.title */ "Temperaturhub & Carnot",
   /* wf.lift.air */ "Luft",
   /* wf.lift.brine */ "Sole",

@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -957,6 +957,8 @@ I18N.fr = localeValues([
   /* wf.route.idle */ "Arrêt",
   /* wf.route.idle_unknown */ (d) => `${d} · non mesuré (inv.)`,
   /* wf.route.idle_note */ "Le capteur onduleur ne mesure ni la veille, ni la pompe ni les appoints lorsque le compresseur est arrêté.",
+  /* wf.route.unconfirmed */ "Arrêt non confirmé",
+  /* wf.route.in_total */ (d) => `${d} · électricité incluse dans la consommation totale`,
   /* wf.lift.title */ "Écart T° & Carnot",
   /* wf.lift.air */ "Air",
   /* wf.lift.brine */ "Saumure",

@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -957,6 +957,8 @@ I18N.cs = localeValues([
   /* wf.route.idle */ "Klidový stav",
   /* wf.route.idle_unknown */ (d) => `${d} · neměřeno (inv.)`,
   /* wf.route.idle_note */ "Snímač měniče neměří klidový odběr, čerpadlo ani elektrokotel při vypnutém kompresoru.",
+  /* wf.route.unconfirmed */ "Nepotvrzený klidový stav",
+  /* wf.route.in_total */ (d) => `${d} · elektřina zahrnuta v celkové spotřebě`,
   /* wf.lift.title */ "Teplotní zdvih a Carnot",
   /* wf.lift.air */ "Vzduch",
   /* wf.lift.brine */ "Solanka",

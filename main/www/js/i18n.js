@@ -966,6 +966,8 @@ const I18N = {
     "wf.route.idle": "Standstill",
     "wf.route.idle_unknown": (d) => `${d} · unmeasured (inv.)`,
     "wf.route.idle_note": "Inverter sensor cannot measure standby, pump, or heater power while the compressor is off.",
+    "wf.route.unconfirmed": "Unconfirmed standstill",
+    "wf.route.in_total": (d) => `${d} · electricity included in total`,
     "wf.lift.title": "Lift & Carnot",
     "wf.lift.air": "Air",
     "wf.lift.brine": "Brine",

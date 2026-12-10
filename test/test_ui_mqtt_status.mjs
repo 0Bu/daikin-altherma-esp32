@@ -93,4 +93,49 @@ function mqttRow(patch, lang = "de") {
   assert.equal(row.state, "Verbunden");
 }
 
+// A missing /status section is different from the firmware reporting a disabled or failed service.
+sandbox.__setLang("en");
+const known = {
+  wifi: { connected: false }, mqtt: { configured: false }, syslog: { configured: false },
+  ntp: { synced: true, server: "time.example" }, modbus: { host: "", enabled: false },
+};
+for (const unavailable of [null, "status"]) {
+  context.S.status = null;
+  context.S.transportUnavailable = unavailable;
+  const rows = sandbox.__connLinks();
+  for (const edit of ["wifi", "mqtt", "syslog", "ntp"]) {
+    const row = rows.find(item => item.edit === edit);
+    assert.equal(row.value, "No data", edit + " must not invent a configuration on cold start");
+    assert.equal(row.state, "No data");
+    assert.equal(row.cls, "dim");
+    assert.match(sandbox.__connRow(row), /aria-label="[^"]+: No data\. Tap to edit\."/);
+  }
+}
+context.S.transportUnavailable = null;
+context.S.status = known;
+const confirmed = sandbox.__connLinks();
+for (const edit of ["wifi", "mqtt", "syslog", "ntp"]) {
+  for (const missing of [undefined, {}]) {
+    context.S.status = { ...known, [edit]: missing };
+    const rows = sandbox.__connLinks();
+    assert.equal(rows.find(row => row.edit === edit).state, "No data", edit + " missing from a live frame");
+    assert.deepEqual(rows.filter(row => row.edit !== edit), confirmed.filter(row => row.edit !== edit),
+      "available sections retain their confirmed state when another is missing");
+  }
+}
+assert.equal(confirmed.find(row => row.edit === "mqtt").state, "Disabled");
+assert.equal(confirmed.find(row => row.edit === "syslog").state, "Disabled");
+assert.equal(confirmed.find(row => row.edit === "wifi").cls, "err");
+assert.equal(confirmed.find(row => row.edit === "ntp").cls, "ok");
+context.S.status = { ...known, wifi: { connected: true, ssid: "ExampleNet", rssi: null } };
+const wifi = sandbox.__connLinks().find(row => row.edit === "wifi");
+assert.equal(wifi.cls, "ok", "a failed AP detail read does not invalidate a confirmed Wi-Fi lease");
+assert.match(wifi.value, /ExampleNet/);
+assert.doesNotMatch(wifi.value, /dBm/);
+context.S.status = { ...known, modbus: {} };
+assert.equal(sandbox.__connLinks().find(row => row.edit === "homehub").state, "No data");
+context.S.status = { ...known, modbus: undefined };
+assert.ok(!sandbox.__connLinks().some(row => row.edit === "homehub"),
+  "an unreported optional Modbus section retains its existing navigation behavior");
+
 console.log("MQTT connection status: broker + localised inline runtime error contract passed");

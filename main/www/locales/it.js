@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -957,6 +957,8 @@ I18N.it = localeValues([
   /* wf.route.idle */ "Fermo",
   /* wf.route.idle_unknown */ (d) => `${d} · non misurato (inv.)`,
   /* wf.route.idle_note */ "Il sensore inverter non misura standby, pompa o resistenze a compressore fermo.",
+  /* wf.route.unconfirmed */ "Fermo non confermato",
+  /* wf.route.in_total */ (d) => `${d} · elettricità inclusa nel consumo totale`,
   /* wf.lift.title */ "Salto termico & Carnot",
   /* wf.lift.air */ "Aria",
   /* wf.lift.brine */ "Salamoia",

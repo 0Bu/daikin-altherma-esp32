@@ -1,4 +1,4 @@
-// translation-source: 5449caae28ef1a445b90b580e38105510699c41a8476db1faff3661041278cd2
+// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -962,6 +962,8 @@ I18N.pl = localeValues([
   /* wf.route.idle */ "Postój",
   /* wf.route.idle_unknown */ (d) => `${d} · niezmierzone (inw.)`,
   /* wf.route.idle_note */ "Czujnik falownika nie mierzy poboru w spoczynku, pompy ani grzałki przy wyłączonej sprężarce.",
+  /* wf.route.unconfirmed */ "Niepotwierdzony postój",
+  /* wf.route.in_total */ (d) => `${d} · energia elektryczna ujęta w łącznym zużyciu`,
   /* wf.lift.title */ "Różnica temp. i Carnot",
   /* wf.lift.air */ "Powietrze",
   /* wf.lift.brine */ "Solanka",
