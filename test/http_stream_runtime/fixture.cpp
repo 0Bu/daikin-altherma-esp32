@@ -752,6 +752,8 @@ int main(int argc, char** argv) {
         }
     });
     run("config_unreadable_status", [] {
+        // HTTP serves recovery settings even on a boot where the MQTT bridge never started.
+        current.mqtt_uri = "mqtts://recovery-broker.invalid:8883";
         for (const bool unreadable : {false, true}) {
             config_unreadable = unreadable;
             for (const bool redact : {false, true}) {

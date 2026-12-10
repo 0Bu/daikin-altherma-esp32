@@ -1683,59 +1683,110 @@ test("the former 4 MB layout keeps NVS in place, so Flash updates it without era
   assert.deepEqual([a.erases, a.writes], [undefined, 1], "Flash writes the new table around NVS without erasing");
 });
 
-test("a stuck partition-table read refuses keep-data Flash, offers Retry read and releases the port", async (t) => {
+test("a stuck partition read ends the foreground probe but holds the port until the native read settles", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const a = lifecyclePort("A");
-  const reads = [];
-  a.flash = (offset) => { reads.push(offset); return new Promise(() => {}); };
+  const a = lifecyclePort("A"), read = pendingNative();
+  const offsets = [];
+  a.flash = (offset) => { offsets.push(offset); return read.promise; };
   const { controller, dom } = await attachedLifecycle(t, [a]);
   const connecting = controller.connect();
-  await until(() => reads.length === 1);
+  await until(() => offsets.length === 1);
+  const lease = serialPortLease(a);
   t.mock.timers.tick(2499);
   await drainNativeTasks();
-  assert.equal(dom.root.dataset.connected, "false", "each read gets 2.5 s");
+  assert.equal(dom.root.dataset.connected, "false");
   t.mock.timers.tick(1);
   await connecting;
-  assert.deepEqual(reads, [0x8000], "no further reads after a timeout");
-  assert.equal(dom.root.dataset.connected, "true");
-  assert.equal(serialPortLease(a), undefined, "the probe closed the port normally");
-  assert.match(logLines(dom, "warning").join("\n"),
-    /\] Installed firmware unknown: Reading flash at 0x8000 timed out\.; NVS layout unknown\n.*\] Retry read to verify NVS layout, or use Clean flash$/);
-  assert.deepEqual(["retry-read-button", "flash-button", "clean-flash-button"].map((id) => [dom.element(id).hidden, dom.element(id).disabled]),
-    [[false, false], [true, true], [false, false]],
-    "without a verified NVS layout, Flash stays hidden while Retry read and Clean flash are offered");
-  await controller.install();
-  assert.equal(a.writes, 0, "keep-data Flash is refused until NVS layout is verified");
-  assert.match(logLines(dom, "error").at(-1), /\] Flash refused: NVS layout unverified; retry read or Clean flash$/);
+  assert.match(logLines(dom, "error").at(-1), /Reading flash at 0x8000 timed out.*port stays reserved/i);
+  assert.deepEqual(offsets, [0x8000]);
+  assert.equal(dom.root.dataset.connected, "false");
+  assert.equal(dom.element("flash-button").disabled, true);
+  assert.equal(dom.element("clean-flash-button").disabled, true);
+  t.mock.timers.tick(180000);
+  await controller.connect();
+  assert.equal(serialPortLease(a), lease, "a caller or later deadline cannot take over an outstanding read");
+  assert.deepEqual([a.opens, a.closes, a.resets, a.writes], [1, 0, 0, 0]);
 
-  // Retrying once flash reads answer verifies NVS and restores keep-data Flash.
+  read.resolve(new Uint8Array(256));
+  await until(() => !serialPortLease(a));
+  assert.deepEqual([a.closes, a.resets], [1, 1]);
   a.flash = INSTALLED_FLASH;
-  await dom.element("retry-read-button").listeners.get("click")();
-  assert.deepEqual(["retry-read-button", "flash-button", "clean-flash-button"].map((id) => [dom.element(id).hidden, dom.element(id).disabled]),
-    [[true, true], [false, false], [false, false]],
-    "after a clean retry read, Retry read hides and keep-data Flash becomes available");
-  await controller.install();
-  assert.deepEqual([a.erases, a.writes], [undefined, 1], "a keep-data update succeeds only after NVS match is confirmed");
+  await controller.connect();
+  assert.equal(dom.element("flash-button").disabled, false);
+});
+
+test("a permanently pending read leaves another board usable", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const a = lifecyclePort("A"), b = lifecyclePort("B");
+  const entered = pendingNative();
+  a.flash = () => { entered.resolve(); return new Promise(() => {}); };
+  const { controller, serial, dom } = await attachedLifecycle(t, [a, b]);
+  const first = controller.connect();
+  await entered.promise;
+  t.mock.timers.tick(2500);
+  await first;
+  serial.choice = b;
+  await controller.connect();
+  assert.equal(controller.getSelectedPort(), b);
+  assert.equal(dom.element("flash-button").disabled, false);
+  assert.ok(serialPortLease(a));
+  assert.deepEqual([a.resets, a.closes], [0, 0]);
+});
+
+test("a keep-data timeout never overlaps a native app-header read with another command", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const port = lifecyclePort("A"), read = pendingNative();
+  const { controller, dom, fake } = await attachedLifecycle(t, [port]);
+  await controller.connect();
+  let macReads = 0;
+  const main = fake.Loader.prototype.main;
+  fake.Loader.prototype.main = async function () {
+    await main.call(this);
+    this.chip.readMac = async () => { macReads++; return "aa:bb:cc:dd:ee:01"; };
+  };
+  let headerPending = false;
+  port.flash = (offset, length) => {
+    if (offset !== 0x20000) return INSTALLED_FLASH(offset, length);
+    headerPending = true;
+    return read.promise;
+  };
+  const installing = controller.install();
+  await until(() => headerPending);
+  const lease = serialPortLease(port), resets = port.resets, closes = port.closes;
+  t.mock.timers.tick(2500);
+  await installing;
+  assert.match(logLines(dom, "error").at(-1), /Reading flash at 0x20000 timed out/);
+  await controller.install({ eraseFirst: true });
+  assert.equal(serialPortLease(port), lease);
+  assert.deepEqual([macReads, port.resets, port.closes, port.writes], [1, resets, closes, 0]);
+  read.reject(new Error("late serial read failure"));
+  await until(() => !serialPortLease(port));
+  assert.deepEqual([macReads, port.resets, port.closes, port.writes], [1, resets + 1, closes + 1, 0]);
+  assert.equal(dom.element("clean-flash-button").disabled, true);
+  assert.equal(dom.element("retry-read-button").disabled, false);
+  port.flash = INSTALLED_FLASH;
+  await controller.retryRead();
+  assert.equal(dom.element("flash-button").disabled, false);
 });
 
 test("a failed app read after the table keeps the table's NVS verdict", async (t) => {
   const movedNvs = partitionTableBytes(partitionRows().map((row) => row[0] === "nvs" ? [...row.slice(0, 3), "0xa000", "0x5000"] : row));
   for (const [name, table, offered, warning] of [
-    ["NVS elsewhere", movedNvs, false, /\] Installed firmware unknown: Reading flash at 0x20000 timed out\.; NVS elsewhere$/],
-    ["NVS in place", PARTITION_TABLE, true, /\] Installed firmware unknown: Reading flash at 0x20000 timed out\.; NVS layout matches$/]
+    ["NVS elsewhere", movedNvs, false, /\] Installed firmware unknown: header read failed; NVS elsewhere$/],
+    ["NVS in place", PARTITION_TABLE, true, /\] Installed firmware unknown: header read failed; NVS layout matches$/]
   ]) {
     await t.test(name, async (st) => {
-      st.mock.timers.enable({ apis: ["setTimeout"] });
       const a = lifecyclePort("A");
       const reads = [];
       const image = flashImage({ 0x8000: table, 0x20000: appHead() });
-      a.flash = (offset, length) => { reads.push(offset); return offset === 0x20000 ? new Promise(() => {}) : image(offset, length); };
+      a.flash = (offset, length) => {
+        reads.push(offset);
+        if (offset === 0x20000) throw new Error("header read failed");
+        return image(offset, length);
+      };
       const { controller, dom } = await attachedLifecycle(st, [a]);
-      const connecting = controller.connect();
-      await until(() => reads.includes(0x20000));
-      st.mock.timers.tick(2500);
-      await connecting;
-      assert.deepEqual(reads, [0x8000, 0xf000, 0x10000, 0x20000], "the table and otadata were read before the app timed out");
+      await controller.connect();
+      assert.deepEqual(reads, [0x8000, 0xf000, 0x10000, 0x20000], "the table and otadata were read before the header read failed");
       assert.match(logLines(dom, "warning")[0], warning);
       assert.deepEqual([dom.element("flash-button").hidden, dom.element("flash-button").disabled], [!offered, !offered]);
       assert.equal(logLines(dom, "warning").some((line) => /Clean flash required$/.test(line)), !offered);
@@ -2412,4 +2463,63 @@ test("a failed identity read during retryRead locks Clean flash until a valid pr
   await controller.retryRead();
   assert.equal(dom.element("flash-button").disabled, false);
   assert.equal(dom.element("clean-flash-button").disabled, false);
+});
+
+test("probe and Retry read discard firmware evidence when the chip changes during inspection", async (t) => {
+  const port = lifecyclePort("A");
+  const { controller, dom, fake } = await attachedLifecycle(t, [port]);
+  let mac = "aa:bb:cc:dd:ee:01";
+  const main = fake.Loader.prototype.main;
+  fake.Loader.prototype.main = async function () {
+    await main.call(this);
+    this.chip.readMac = async () => mac;
+  };
+  port.flash = (offset, length) => {
+    mac = "aa:bb:cc:dd:ee:02";
+    return INSTALLED_FLASH(offset, length);
+  };
+  assert.equal(await controller.connect(), undefined);
+  assert.match(logLines(dom, "error").at(-1), /different ESP32/);
+  assert.equal(controller.isConnected(), false);
+  assert.doesNotMatch(dom.element("serial-monitor-output").textContent, /Installed: /);
+
+  await controller.connect();
+  assert.equal(dom.element("flash-button").disabled, false);
+  port.flash = () => { mac = "aa:bb:cc:dd:ee:03"; throw new Error("unreadable table"); };
+  await controller.retryRead();
+  assert.match(logLines(dom, "error").at(-1), /different ESP32/);
+  assert.equal(dom.element("clean-flash-button").disabled, true);
+  await controller.install({ eraseFirst: true });
+  assert.deepEqual([port.erases || 0, port.writes], [0, 0]);
+  port.flash = INSTALLED_FLASH;
+  await controller.retryRead();
+  assert.equal(dom.element("flash-button").disabled, false);
+});
+
+test("an erase or write failure requires a fresh probe before either flash action", async (t) => {
+  for (const stage of ["erase", "write after erase", "keep-data write"]) {
+    await t.test(stage, async (t) => {
+      const port = lifecyclePort("A");
+      const { controller, dom, fake } = await attachedLifecycle(t, [port]);
+      await controller.connect();
+      fake.Loader.prototype.eraseFlash = async () => {
+        port.erases = (port.erases || 0) + 1;
+        port.flash = () => new Uint8Array(256).fill(0xff);
+        if (stage === "erase") throw new Error("erase interrupted");
+      };
+      port.writeError = new Error("write interrupted");
+      await controller.install({ eraseFirst: stage !== "keep-data write" });
+      assert.match(logLines(dom, "error").at(-1), /interrupted/);
+      assert.equal(dom.element("flash-button").disabled, true);
+      assert.equal(dom.element("clean-flash-button").disabled, true);
+      assert.equal(dom.element("retry-read-button").disabled, false);
+      const operations = [port.erases, port.writes];
+      await controller.install();
+      await controller.install({ eraseFirst: true });
+      assert.deepEqual([port.erases, port.writes], operations);
+      await controller.retryRead();
+      assert.equal(dom.element("clean-flash-button").disabled, false);
+      assert.equal(dom.element("flash-button").disabled, stage !== "keep-data write");
+    });
+  }
 });

@@ -71,8 +71,9 @@ The header is sticky with the brand rule.
 
 Hash routes create no additional firmware resource. Opening Settings or a dialog adds browser
 history; Back/Forward and visible close actions traverse the same hierarchy. A shared/reloaded
-Settings URL fills its dialog through the normal lifecycle. A first status response can hydrate
-that form but cannot overwrite a draft the user has started.
+Settings URL fills its dialog through the normal lifecycle. MQTT, Syslog, NTP and HomeHub editors
+open after a live status response supplies their saved settings. The route stays pending on Settings
+while waiting. Later polls preserve edits in the open form.
 
 The browser polls values every 2 seconds and status every 8 seconds on one recursive timeout chain.
 It never stacks requests behind a slow response. Each fetch is bounded at 6 seconds; failures back
@@ -642,6 +643,9 @@ out without a connection so none is hidden); a closed drawer is inert.
 
 Connect invokes the native port chooser, then probes the chip, requires at least 8 MB of flash and
 reads, without writing, the installed partition table, both `otadata` sectors and the boot app header.
+The probe compares the chip MAC before and after inspection. A flash read that exceeds 2.5 seconds
+ends the foreground operation. That port stays reserved until the native read and its cleanup finish.
+Another board can be selected in the meantime.
 Disconnect takes Connect's place and, where the browser can, also forgets the port's permission;
 unplugging only disconnects.
 With exactly one port already granted, the page connects to it on load and on replug.
@@ -655,6 +659,8 @@ and Clean flash remains available as the destructive fallback for an identified 
 actions require a readable unicast chip MAC. The installer checks it again after downloads and
 layout inspection, and again between a clean erase and the firmware write. A changed or unreadable MAC on the same
 serial port locks both actions until an explicit Retry read or new connection identifies the board.
+A failed erase or write also locks both actions because the installed layout or firmware may have
+changed. The next probe reads what is now on the board.
 Once read with NVS elsewhere or an
 unrelated installed app, Clean flash uses the primary button style and Flash is hidden and refused.
 Progress fills the pressed button.

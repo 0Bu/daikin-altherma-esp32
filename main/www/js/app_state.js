@@ -201,6 +201,15 @@ const MODALS = Object.freeze([...ROUTED_MODALS, ...TRANSIENT_MODALS]);
 const ROUTE_STATE = "daikinUiRoute";
 let _applyingRoute = false;
 let _routePopupNeedsHydration = null;
+const POPUP_STATUS_SECTION = Object.freeze({
+  mqttModal: "mqtt", syslogModal: "syslog", ntpModal: "ntp", homehubModal: "modbus",
+});
+
+function awaitingPopupStatus(id) {
+  const section = POPUP_STATUS_SECTION[id];
+  // An OTA cache can paint the dashboard before this page receives a live configuration.
+  return !!section && (!S.status?.[section] || (S.otaCached && !S.statusAcceptedRequest));
+}
 
 function parseRoute(hash = location.hash) {
   if (!hash || hash === "#") return { valid: true, stage: "dashboard", popup: null, hash: "" };
@@ -314,7 +323,11 @@ function closeOverlay(id) {
 }
 
 function openPopup(id) {
-  if (openOverlay(id) === false) return;
+  if (awaitingPopupStatus(id)) {
+    if (S.pendingSave?.modal) return;
+    if (_routePopupNeedsHydration !== id) toast(t("values.waiting"), "info");
+    _routePopupNeedsHydration = id;
+  } else if (openOverlay(id) === false) return;
   if (_applyingRoute) return;
 
   if (S.stage !== "settings") showStage("settings");
@@ -400,7 +413,7 @@ function applyRouteFromLocation() {
       if (!$(id).hidden) closeOverlayForReplacement(id);
     if (route.popup && $(route.popup).hidden) openPopupForRoute(route.popup);
     // Reload may restore a route before /status. The first response can hydrate or open its editor.
-    if (route.popup && !S.status) _routePopupNeedsHydration = route.popup;
+    if (route.popup && (!S.status || awaitingPopupStatus(route.popup))) _routePopupNeedsHydration = route.popup;
     else if (route.popup && $(route.popup).hidden) unavailablePopup = true;
   } finally {
     _applyingRoute = false;
@@ -413,6 +426,7 @@ function applyRouteFromLocation() {
 
 function hydrateRoutedPopup() {
   const id = _routePopupNeedsHydration;
+  if (id && awaitingPopupStatus(id)) return;
   _routePopupNeedsHydration = null;
   if (!id || parseRoute(location.hash).popup !== id) return;
   _applyingRoute = true;

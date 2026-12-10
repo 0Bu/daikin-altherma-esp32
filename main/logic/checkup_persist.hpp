@@ -34,8 +34,9 @@ inline constexpr uint32_t CHECKUP_MODBUS_PERSIST_MAGIC = 0x4d4b4843u; // "CHKM" 
 // v4 binds the full X10A source; integrity permits only the separate scoped handoff.
 // v5 adds the 24 h working-figure energy buckets and electrical source identity to the journal.
 // v6 extends EnergyBucket to 64 bytes with route split, standstill honesty, and lift/Carnot fields.
+// v7 appends unclassified interval totals to EnergyBucket.
 // Completed hours are reconstructed exclusively from absolute-age flash records.
-inline constexpr uint16_t CHECKUP_PERSIST_VERSION = 6;
+inline constexpr uint16_t CHECKUP_PERSIST_VERSION = 7;
 
 // ── The verdict ─────────────────────────────────────────────────────────────────────────────────
 // Internal integrity/refusal and public restoration vocabulary. Startup routes internal Accept
@@ -377,8 +378,8 @@ struct CheckupJournalPayload {
     CheckupBucket checkup;
     EnergyBucket  energy;
 };
-static_assert(sizeof(CheckupJournalPayload) == 168,
-              "CheckupJournalPayload must remain 168 bytes with zero padding");
+static_assert(sizeof(CheckupJournalPayload) == 184,
+              "CheckupJournalPayload must remain 184 bytes with zero padding");
 static_assert(offsetof(CheckupJournalPayload, pel_source_fp) == 12,
               "pel_source_fp must pack directly after diagnostics_generation");
 static_assert(offsetof(CheckupJournalPayload, end_unix_s) == 16,
@@ -397,7 +398,10 @@ inline constexpr size_t CHECKUP_JOURNAL_WORDS =
     (sizeof(CheckupJournalPayload) + CHECKUP_JOURNAL_WORD_BYTES - 1) / CHECKUP_JOURNAL_WORD_BYTES;
 inline constexpr size_t CHECKUP_JOURNAL_PAYLOAD_BYTES =
     CHECKUP_JOURNAL_WORDS * CHECKUP_JOURNAL_WORD_BYTES;
-static_assert(CHECKUP_JOURNAL_WORDS == 84, "CheckupJournalPayload must occupy 84 uint16 words");
+inline constexpr size_t CHECKUP_LAYOUT9_BYTES =
+    offsetof(CheckupJournalPayload, energy) + offsetof(EnergyBucket, unclassified_heat_ws);
+static_assert(CHECKUP_LAYOUT9_BYTES == 168, "layout-9 journal prefix must stay byte-compatible");
+static_assert(CHECKUP_JOURNAL_WORDS == 92, "CheckupJournalPayload must occupy 92 uint16 words");
 
 // The common journal version cannot name a change inside this source: its first three source ids
 // must remain compatible with already-written trend records.  Fold the diagnostic wire shape into
@@ -410,7 +414,9 @@ static_assert(CHECKUP_JOURNAL_WORDS == 84, "CheckupJournalPayload must occupy 84
 // Layout 7 extends EnergyBucket to 64 B (WORKING_FIGURE_METHOD_VERSION = 2).
 // Layout 8 retires dhw_source_fp and DhwLossBucket from CheckupJournalPayload (168 B).
 // Layout 9 removes CheckupCheck::Flow and its CheckupBucket flow fields.
-inline constexpr uint32_t CHECKUP_JOURNAL_LAYOUT_VERSION = 9;
+// Layout 10 appends total-only intervals with an unresolved dedicated defrost signal. The
+// electrical source identity is unchanged, so layout-9 method-3 measured totals remain usable.
+inline constexpr uint32_t CHECKUP_JOURNAL_LAYOUT_VERSION = 10;
 
 inline uint32_t checkup_journal_fingerprint() {
     uint32_t crc = CONFIG_CRC32_INIT;
@@ -445,6 +451,10 @@ inline uint32_t checkup_journal_fingerprint() {
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, carnot_raw_work_kj)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, carnot_hx_work_kj)));
     crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, lift_source_kind)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, unclassified_heat_ws)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, unclassified_elec_ws)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, unclassified_s)));
+    crc = checkup_fp_u32(crc, static_cast<uint32_t>(offsetof(EnergyBucket, legacy_x10a_routes)));
     return config_crc32_final(crc);
 }
 
@@ -463,12 +473,20 @@ inline uint32_t checkup_modbus_journal_fingerprint() {
     return modbus ? 0x50412703u : 0x290e2d14u;
 }
 
-[[gnu::always_inline]] inline constexpr uint32_t
-checkup_journal_read_fingerprint(uint32_t stored, uint32_t current, bool modbus) {
-    if (stored == checkup_v2_journal_fingerprint(modbus) &&
-        current == (modbus ? 0x1cdc6d2cu : 0xdcbb189fu))
-        return stored;
-    return current;
+[[gnu::always_inline]] inline constexpr uint32_t checkup_v3_journal_fingerprint(bool modbus) {
+    return modbus ? 0x1cdc6d2cu : 0xdcbb189fu;
+}
+
+[[gnu::always_inline]] inline bool checkup_journal_header_matches(const HistoryJournalHeader& h,
+                                                                  uint32_t current, bool modbus) {
+    // Limit prefix decoding to this exact schema pair. Later layout/evidence changes must
+    // explicitly establish compatibility before they can accept either released layout.
+    const bool legacy = current == (modbus ? 0x802d211au : 0xcae5c5f2u) &&
+                        (h.catalog_fp == checkup_v2_journal_fingerprint(modbus) ||
+                         h.catalog_fp == checkup_v3_journal_fingerprint(modbus));
+    const auto words = legacy ? CHECKUP_LAYOUT9_BYTES / sizeof(uint16_t) : CHECKUP_JOURNAL_WORDS;
+    return history_journal_header_matches(h, legacy ? h.catalog_fp : current,
+                                          static_cast<uint16_t>(words), CHECKUP_DT_S);
 }
 
 inline constexpr int64_t checkup_journal_bucket(int64_t end_unix_s) {

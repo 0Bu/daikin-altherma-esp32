@@ -82,8 +82,10 @@ accepting up to 64 responders per browse, and atomically persists both the resul
 `searched` latch on a hit or a clean miss: boot never becomes a continuous multicast scan loop. If
 all attempts fail with mDNS service errors, a matching responder has no resolvable IPv4 address,
 or a browse reaches the result limit and no attempt finds a usable HomeHub, the latch stays pending
-for the next normal networked boot. Manual `POST /discover_homehub` returns HTTP 503 in these cases. If the device is in
-the captive portal without a LAN lease, or in safe mode, the decision likewise remains pending.
+for the next normal networked boot. Manual `POST /discover_homehub` returns HTTP 503 for those
+inconclusive mDNS results. The boot decision also stays pending if the LAN lease changes during the
+search, even when mDNS returns an empty list. The captive portal without a LAN lease and safe mode
+both defer the initial search.
 
 The HomeHub edit dialog retains a manual **Search** button with the same bounded browse. Its result
 fills the address field if it is still untouched when the search finishes. Editing or clearing the

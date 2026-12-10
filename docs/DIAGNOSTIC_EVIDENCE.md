@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: c77b723989f0f1da797e0e95b26306f8afa3d97edea8762bff83460c183c58ca -->
+<!-- diagnostic-evidence-contract: 5c7e7cd8d47d707416e6079aac58ce9a748d1e363522e4814b6b5a4d87e200d0 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -235,9 +235,9 @@ neutral comparison band (`neutral_band_pct = 20`).
 integrates continuous second-level intervals (`dt <= CHECKUP_MAX_GAP_S = 15 s`) across monotonic
 sweeps; longer gaps, non-monotonic timestamps, missing source sweeps, or source/consent transitions
 break continuity without bridging. X10A (`s_x10a`) and Modbus (`s_modbus`) maintain separate
-accumulators, 23-slot `EnergyRing` buffers (`EnergyBucket`, `64 bytes`, zero padding), open live-hour
-counters, and v9 `CheckupJournalPayload` flash journals (`CHECKUP_PERSIST_VERSION = 6`,
-`CHECKUP_JOURNAL_LAYOUT_VERSION = 9`, `168 bytes` inside a `192-byte` history journal slot, `pel_source_fp` CRC-derived from domain tag
+accumulators, 23-slot `EnergyRing` buffers (`EnergyBucket`, `80 bytes`, zero padding), open live-hour
+counters, and v10 `CheckupJournalPayload` flash journals (`CHECKUP_PERSIST_VERSION = 7`,
+`CHECKUP_JOURNAL_LAYOUT_VERSION = 10`, `184 bytes` inside a `192-byte` history journal slot, `pel_source_fp` CRC-derived from domain tag
 `"x10a-pel-v1"` on X10A and `"modbus-pel-v1"` on Modbus plus `WORKING_FIGURE_METHOD_VERSION`). On flash restore,
 `checkup_journal_rebuild()` retains hourly Checkup counters independently while retiring only energy
 buckets whose `pel_source_fp` differs from the active electrical source identity
@@ -246,10 +246,15 @@ buckets whose `pel_source_fp` differs from the active electrical source identity
 buckets whose `pel_kind` matches the active electrical source (or `None` exclusion-only buckets
 without a stale unwired-CT marker), so restored inverter hours can never mix into or display as
 `x10a_ct`.
-Method-2 and method-3 Checkup journals use the same layout-9 hourly core. Both buses can
+Method-2 and earlier method-3 Checkup journals shared the layout-9 hourly core (preserved as the 168-byte prefix in current layout-10 journals). Both buses can
 restore matching model, source and consent-generation Checkup counters from method 2 while
-discarding that record's electrical identity and energy totals. In mixed journals, the oldest
-surviving hour compatible with the selected electrical scope sets the restored energy span.
+discarding that record's electrical identity and energy totals. Layout-9 method-3 records retain
+their measured energy and confirmed defrost. When the X10A profile has a dedicated defrost bit,
+these old records cannot distinguish unreadable from cleared bits, so their heating, DHW,
+standby and lift breakdowns are withheld. Other profiles retain their breakdowns. In mixed journals, the oldest
+surviving hour compatible with the selected electrical scope sets the restored energy span. The
+older warm-RAM image, including its one-shot fault handoff, is incompatible with the new ring size.
+Dated flash records supply the restored hours.
 
 Mode and boundary pairing exclude `Cooling` (`cooling_excluded_s`), admit `Cooling + DHW` only when
 `valve_dhw == 1` (excluding `!valve_dhw` as `cooling_excluded_s` and unknown valve as `unpairable_s`),
@@ -283,7 +288,10 @@ whenever `cov.has_defrost && defrost_known && defrost_on` — leaving HomeHub Mo
 `has_defrost = false` because EKRHH Input `35` combines `Defrost / Restart`), and **Standstill**
 (`idle` when `!defrost_active && !compressor_running && !buh_active && !heat_active`). Missing
 required flow/temperature inputs book `unpairable_s`; fresh running-compressor outdoor air
-populates `outdoor_mean_c` and `outdoor_min_c` without changing energy rules.
+populates `outdoor_mean_c` and `outdoor_min_c` without changing energy rules. If a dedicated
+defrost bit is unreadable, paired heat and electricity still enter the overall performance factor.
+That interval supplies no route or Carnot evidence. Confirmed intervals in the same hour keep their
+own route and energy.
 
 On Stage B lift & Carnot evaluation, source temperature resolves strictly by model family (`energy_lift_source()`):
 air-source profiles (and HomeHub Modbus Input `44`) resolve `LiftSourceKind::Air` from outdoor air

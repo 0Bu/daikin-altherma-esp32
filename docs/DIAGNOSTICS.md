@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: ce5dd4a526c5829ae19fc8dde0c97afd489c5b7ac0cfece5f244d4d72d09916d -->
+<!-- user-docs-contract: 0d5318d38f2af79a36dd5a3bf7fb64d3d11c5bd306261dbce5fad87dcba626cd -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -322,7 +322,11 @@ metering resumes automatically and retires earlier inverter-only buckets; restor
 inverter-only hours are never blended into one scope, and calculation-method updates retire older
 energy hours. On upgrades from working-figure method 2 to method 3, X10A and Modbus retain
 compatible hourly Checkup counters. Only hours with the current electrical measurement method
-and source contribute to the restored energy totals and their displayed span.
+and source contribute to the restored energy totals and their displayed span. On X10A profiles
+with a dedicated defrost bit, an unreadable bit leaves paired heat and electricity in the total.
+That interval contributes no heating, DHW, standstill or Carnot evidence. Older layout-9 method-3
+hours on these profiles retain their overall energy and confirmed defrost. Their other route and
+Carnot values cannot be verified after an upgrade.
 When using inverter primary current (`x10a_inv`), standstill intervals with the compressor off do
 not fabricate `0 W` electrical energy or count toward observed coverage; they are tracked separately
 as unmeasured standstill time so standstill draw remains honestly unknown (`null`). Whole-unit CT

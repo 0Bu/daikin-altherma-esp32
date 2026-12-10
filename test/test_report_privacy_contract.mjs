@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 for (const [file, expressions] of Object.entries({
   "main/wifi.cpp": ["DiagLogIdentifier(rollback_cfg.wifi_ssid).c_str()", "DiagLogIdentifier(stale_backup).c_str()"],
   "main/sntp_time.cpp": ["DiagLogIdentifier(s_server).c_str()", "ESP_NETIF_SNTP_DEFAULT_CONFIG(s_server.c_str())"],
-  "main/http_status.cpp": ["jstr_r(c.wifi_ssid, redact)", "jstr_r(m.broker, redact)",
+  "main/http_status.cpp": ["jstr_r(c.wifi_ssid, redact)", "jstr_r(c.mqtt_uri, redact)",
     "jstr_r(sy.host, redact)", "jstr_r(ts.server, redact)", "jstr_r(config_modbus_host(c), redact)"],
   "main/ota_update.cpp": ["DiagLogIdentifier(url).c_str()"],
   "main/diag_log.cpp": ["diag_finish_record(line, pre + n, sizeof(line) - 1, truncated)", "diag_dump_tail(s_buf, RING, s_len, s_wrapped, out, max)"],

@@ -217,6 +217,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
+# Set the mask in this isolated child so the journal permission test also detects
+# a request for group or other access when the parent runs with umask 077.
+os.umask(0o022)
 gate = runpy.run_path(sys.argv[1], run_name="cold_receipt_probe")
 ns = gate["main"].__globals__
 def check(condition, label):

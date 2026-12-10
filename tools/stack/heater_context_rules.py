@@ -55379,12 +55379,12 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '877a0bb9b651315a685648b0eb0602ff7c46b1e27
  'main/checkup.hpp': 'f18caa998a8110924ea2c5a4892c12a217efe08e299943be300832793b33efd1',
  'main/heater_context_store.cpp': '59b90d0608b51e5f505ac50bf83e7408265d7c1b17ff66fd413f6bd96f1c1449',
  'main/heater_context_store.hpp': '7dec3f17fadc3aca2964bff60d201fc9e14412e0b5be34e92f7c67da3b9d62fb',
- 'main/history.cpp': '6f9e9e56f20fb12bda4b130f8ea4c1bef0ab74a86faad4e0c49c96499b0df7d3',
+ 'main/history.cpp': 'e700bd15409256a2ae1b9bb2c771ab15ff635ea2a0f8da41110eb8be0e874fb6',
  'main/history.hpp': '7d1a0b302dffe47a92350448debfedd7f64e70af143bfc3ff8faad8e680805f9',
  'main/hp_poll.cpp': '54854b05b0535c35436fd5a32d6ecea9a6e7ddae8143e2874f17fba30c67b9a3',
  'main/http_chunks.hpp': 'a9f2edd8067bf3764eabf6a92558fcdf8114f1d57de79d53b239f88d0eaf3b35',
  'main/http_config.cpp': 'aad8fd19ebd808e6958f4bd90cea011f44f20e4e25c43fa8cc44c574bcc0bc26',
- 'main/http_status.cpp': '8964404fe2cd507b5037221ad0cf3bd495964dc5c38bc3b53123f26395477464',
+ 'main/http_status.cpp': '8216fc59905099911ba41f175fa0c6e207e59e99f39c75a5d8e39bcfe25c95f5',
  'main/logic/chunk_sink.hpp': 'd6a9ad61d443ddd95c948177c7a0fd7522f463dd09876e0bc28b4d960e90568f',
  'main/logic/heartbeat.hpp': '4f06587cc95283594501b0ba838517a039346ac9224e9be9a14daeb01a3ecb39',
  'main/logic/heater_context.hpp': '7291eb5ac0cbb2235260b497a0c4574938691da1e17e24c7067d24387b6e1646',
@@ -55398,7 +55398,7 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '877a0bb9b651315a685648b0eb0602ff7c46b1e27
  'main/logic/json_output.hpp': '731118084215007efa34a97490df6dededb21817b93234276165a0a01589cf84',
  'main/logic/working_figure_payload.hpp': 'e210f6af09f5f70b9734640239ad44f8bfbe73fa3223f4e19b7be78153827262',
  'main/mqtt_ha.cpp': 'dfaf784f574787d416d41d713fddcf5a9686f908ddb886046c1d701f3df86d83',
- 'main/net.cpp': 'a3cb230275b10952a32c44c911541400f95e60c364f8521eed7927180a20bbf8',
+ 'main/net.cpp': '960d14becad54114bc85c0fdbc06917ad31cebc5135add0b3ddf9ae66988770f',
  'main/rtos_guard.hpp': '53a064d451e42c43f2b883e113db9cc7877b1f1f4814a4431af8b102ee63d5d7'}
 
 BODIES = {'main/checkup.cpp': {'bind_heater_locked': '55105a0ce8bb6072b46dc024357f7e9989e082e20254debe5eb1b6d8f7bfa170',
@@ -55449,7 +55449,7 @@ BODIES = {'main/checkup.cpp': {'bind_heater_locked': '55105a0ce8bb6072b46dc02435
                       'flash_read_heater_context': 'd29421bcb9801c2af557f20c8c7750698cdc6d1d8d9df757a0dcb607cc1b2350',
                       'history_flash_save': '9d875a548cc355fd0d1a3972c556a5a549327aa28966b2491b08b0fb0b0e304b'},
  'main/http_status.cpp': {'append_heater_context_status': 'e49ff0c153f32005a0cb245969acd1eb87d443da69cb7ef3f2df6e2485c7bbde',
-                          'append_status_json': '1356f3bfd3db910351ecd0eef1a77bb2e2af43486cdb9c0610f95b80907dbe61'},
+                          'append_status_json': 'aefe4926c95d7f43cee86cdf03080c7d53e141e51ff495a9a1a1b3c1273c9e5c'},
  'main/logic/heater_context_payload.hpp': {'append_heater_context_json': '41e8e8401f4333a219a777e4bd704e6cc63b04c144179f7e55089693094f848a'},
  'main/logic/json_output.hpp': {'json_output': '5790dc7aa7b68e0992a6689638a0d4b2288fedd0f3e9c9c421dfd5c5f2529f42'},
  'main/mqtt_ha.cpp': {'publish_heater_context': 'a726d5faae9ead0554fb2e99933cd7b332fc414f11d712cec436f09a2d38cef2'}}

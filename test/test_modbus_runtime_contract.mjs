@@ -57,7 +57,7 @@ try {
   const binary = compile(sourcePath, "production");
   const baseline = execute(binary, [], 20000);
   assert.equal(baseline.status, 0, `production runtime cases\n${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=43\b/);
+  assert.match(baseline.stdout, /PASS total=44\b/);
   console.log(baseline.stdout.trim());
 
   const injected = mutateOnce(
@@ -89,6 +89,11 @@ try {
   // A successfully compiled mutation must fail its particular behavioral oracle. A crash,
   // compilation failure or another test failure cannot count as evidence that the oracle works.
   const mutations = [
+    {
+      name: "ignore-discovery-lease-change", scenario: "initial_discovery_interrupted_lease",
+      before: "!net_is_up() || net_lease_generation() != lease_generation",
+      after: "!net_is_up() || (void(lease_generation), false)",
+    },
     ...semanticMutations,
     {
       name: "receive-deadline", scenario: "deadline",
@@ -238,7 +243,7 @@ try {
       `${mutation.name}: only its specific assertion failure counts`);
     console.log(`negative control ${mutation.name}: rejected by ${mutation.scenario}`);
   }
-  console.log(`production Modbus runtime: 43 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
+  console.log(`production Modbus runtime: 44 cases, ${mutations.length + 1} negative controls; source sha256=${sourceHash}`);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

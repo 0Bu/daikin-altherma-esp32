@@ -87,7 +87,7 @@ enum EnergyFlags : uint8_t {
     ENERGY_F_CT_UNWIRED   = 1u << 2, // CT clamps read 0 A while compressor ran > 10 rps for >= 30 s
 };
 
-// One hour of energy evidence, packed to exactly 64 bytes with zero implicit padding so flash
+// One hour of energy evidence, packed to exactly 80 bytes with zero implicit padding so flash
 // journal CRCs over raw bytes never observe uninitialized padding bits.
 struct EnergyBucket {
     int32_t  heat_ws            = 0;
@@ -118,8 +118,15 @@ struct EnergyBucket {
     uint8_t  flags              = 0;
     uint8_t  lift_source_kind   = 0;
     uint8_t  reserved           = 0;
+    // Keep the original 64-byte prefix decodable. Unclassified intervals contribute to total
+    // energy, but must be subtracted before computing the space-heating residual.
+    int32_t  unclassified_heat_ws = 0;
+    uint32_t unclassified_elec_ws = 0;
+    uint16_t unclassified_s       = 0;
+    uint8_t  legacy_x10a_routes   = 0;
+    uint8_t  reserved_tail[5]{};
 };
-static_assert(sizeof(EnergyBucket) == 64, "EnergyBucket must remain 64 bytes");
+static_assert(sizeof(EnergyBucket) == 80, "EnergyBucket must remain 80 bytes");
 static_assert(alignof(EnergyBucket) == 4, "EnergyBucket must remain 4-byte aligned");
 static_assert(std::has_unique_object_representations_v<EnergyBucket>,
               "EnergyBucket must have zero padding bytes");
@@ -706,10 +713,12 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
                           : ((cov.has_rps ? compressor_running
                                           : (in.rps_known ? in.rps_running : (pel_w >= 150.0))) ||
                              buh_active);
-        const bool defrost_active = cov.has_defrost && in.defrost_known && in.defrost_on;
+        const bool route_unknown  = cov.has_defrost && !in.defrost_known;
+        const bool defrost_active = cov.has_defrost && in.defrost_on && !route_unknown;
         const bool is_standstill =
             !defrost_active && !compressor_running && !buh_active && !heat_active;
-        if (!defrost_active && !is_standstill && cov.has_valve_dhw && !in.valve_dhw_known)
+        if (!route_unknown && !defrost_active && !is_standstill && cov.has_valve_dhw &&
+            !in.valve_dhw_known)
             goto unpairable;
 
         // 6. Accumulate energy, routes, auxiliary runtime, outdoor context & Stage B lift/Carnot.
@@ -752,7 +761,15 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
             }
         }
 
-        if (defrost_active) {
+        if (route_unknown) {
+            if (is_standstill)
+                acc.pending.idle_unknown_s = checkup_add_u16(acc.pending.idle_unknown_s, dt);
+            acc.pending.unclassified_s = checkup_add_u16(acc.pending.unclassified_s, dt);
+            acc.pending.unclassified_heat_ws =
+                wf_clamp_i32_add(acc.pending.unclassified_heat_ws, delta_ws);
+            acc.pending.unclassified_elec_ws =
+                wf_clamp_u32_add(acc.pending.unclassified_elec_ws, elec_delta_u64);
+        } else if (defrost_active) {
             acc.pending.defrost_s = checkup_add_u16(acc.pending.defrost_s, dt);
             acc.open_defrost_heat_ws += delta_ws;
             acc.open_defrost_elec_ws += elec_delta_u64;
@@ -785,8 +802,8 @@ inline void working_figure_step(EnergyAccumulator& acc, const EnergyCoverage& co
         // running intervals with positive thermal production (dQ > 0) and fresh model-family
         // source.
         const LiftSourceKind lift_kind = energy_lift_source(cov);
-        if (lift_kind != LiftSourceKind::None && heat_active && !defrost_active && delta_ws > 0 &&
-            dt > 0) {
+        if (lift_kind != LiftSourceKind::None && heat_active && !route_unknown && !defrost_active &&
+            delta_ws > 0 && dt > 0) {
             const bool    use_air    = (lift_kind == LiftSourceKind::Air);
             const bool    use_r6t    = !use_air && cov.has_brine_leaving_r6t;
             const bool    use_inlet  = !use_air && !use_r6t && cov.has_brine_inlet_21_6;
@@ -1066,19 +1083,11 @@ working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
         r.observed_s += b.observed_s;
         r.unpairable_s += b.unpairable_s;
         r.defrost_s += b.defrost_s;
-        r.dhw_s += b.dhw_s;
-        r.idle_s += b.idle_s;
         r.idle_unknown_s += b.idle_unknown_s;
         r.buh_s += b.buh_s;
         r.bsh_excluded_s += b.bsh_excluded_s;
         r.cooling_excluded_s += b.cooling_excluded_s;
         r.flags = static_cast<uint8_t>(r.flags | b.flags);
-
-        const uint32_t b_other_s = static_cast<uint32_t>(b.dhw_s) +
-                                   static_cast<uint32_t>(b.defrost_s) +
-                                   static_cast<uint32_t>(b.idle_s);
-        const uint32_t b_space_s = b.observed_s > b_other_s ? (b.observed_s - b_other_s) : 0u;
-        r.space_s += b_space_s;
 
         const int64_t  b_defrost_heat_ws = (is_open && acc.open_has_subhour)
                                                ? acc.open_defrost_heat_ws
@@ -1090,27 +1099,44 @@ working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
                                                ? acc.open_idle_elec_ws
                                                : static_cast<uint64_t>(b.idle_elec_kj) * 1000ULL;
 
-        dhw_heat_ws_sum += static_cast<int64_t>(b.dhw_heat_ws);
-        dhw_elec_ws_sum += static_cast<uint64_t>(b.dhw_elec_ws);
-        defrost_heat_ws_sum += b_defrost_heat_ws;
-        defrost_elec_ws_sum += b_defrost_elec_ws;
-        idle_elec_ws_sum += b_idle_elec_ws;
-
-        if (b_space_s > 0) {
-            const int64_t b_space_heat_ws = static_cast<int64_t>(b.heat_ws) -
-                                            static_cast<int64_t>(b.dhw_heat_ws) - b_defrost_heat_ws;
-            space_heat_ws_sum += b_space_heat_ws;
-            const uint64_t non_space_elec_ws =
-                static_cast<uint64_t>(b.dhw_elec_ws) + b_defrost_elec_ws + b_idle_elec_ws;
-            if (static_cast<uint64_t>(b.elec_ws) > non_space_elec_ws)
-                space_elec_ws_sum += static_cast<uint64_t>(b.elec_ws) - non_space_elec_ws;
-        }
-
         if (b.outdoor_samples > 0) {
             outdoor_sum += static_cast<int64_t>(b.outdoor_sum_tenths);
             outdoor_samples += b.outdoor_samples;
             if (outdoor_min == INT16_MAX || b.outdoor_min_tenths < outdoor_min)
                 outdoor_min = b.outdoor_min_tenths;
+        }
+
+        defrost_heat_ws_sum += b_defrost_heat_ws;
+        defrost_elec_ws_sum += b_defrost_elec_ws;
+        // A layout-9 X10A record cannot prove that the profile's dedicated defrost bit was
+        // actually readable for heating, DHW, standby or lift. Explicit defrost remains valid.
+        if (b.legacy_x10a_routes && cov.has_defrost) {
+            r.idle_unknown_s += b.idle_s;
+            return;
+        }
+
+        r.dhw_s += b.dhw_s;
+        r.idle_s += b.idle_s;
+        const uint32_t b_other_s = static_cast<uint32_t>(b.dhw_s) +
+                                   static_cast<uint32_t>(b.defrost_s) +
+                                   static_cast<uint32_t>(b.idle_s) + b.unclassified_s;
+        const uint32_t b_space_s = b.observed_s > b_other_s ? (b.observed_s - b_other_s) : 0u;
+        r.space_s += b_space_s;
+
+        dhw_heat_ws_sum += static_cast<int64_t>(b.dhw_heat_ws);
+        dhw_elec_ws_sum += static_cast<uint64_t>(b.dhw_elec_ws);
+        idle_elec_ws_sum += b_idle_elec_ws;
+
+        if (b_space_s > 0) {
+            const int64_t b_space_heat_ws = static_cast<int64_t>(b.heat_ws) -
+                                            static_cast<int64_t>(b.dhw_heat_ws) -
+                                            b_defrost_heat_ws - b.unclassified_heat_ws;
+            space_heat_ws_sum += b_space_heat_ws;
+            const uint64_t non_space_elec_ws = static_cast<uint64_t>(b.dhw_elec_ws) +
+                                               b_defrost_elec_ws + b_idle_elec_ws +
+                                               b.unclassified_elec_ws;
+            if (static_cast<uint64_t>(b.elec_ws) > non_space_elec_ws)
+                space_elec_ws_sum += static_cast<uint64_t>(b.elec_ws) - non_space_elec_ws;
         }
 
         if (expected_lift_kind != LiftSourceKind::None &&

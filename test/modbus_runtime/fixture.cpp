@@ -64,6 +64,7 @@ namespace adapter {
 daik::Config cfg;
 std::mutex   config_mutex;
 bool         config_throws = false, net_up = true, ota_active = false;
+uint32_t     lease_generation = 0;
 int      config_reads = 0, config_saves = 0, history_calls = 0, history_gaps = 0, stack_samples = 0;
 int      checkup_calls = 0, checkup_live_calls = 0, checkup_confirm_calls = 0, checkup_resets = 0;
 uint32_t history_generation = 1, checkup_consent_epoch_val = 1;
@@ -108,6 +109,7 @@ void diag_printf(const char* fmt, ...) {
     adapter::logs.emplace_back(buf);
 }
 bool     net_is_up() { return adapter::net_up; }
+uint32_t net_lease_generation() { return adapter::lease_generation; }
 bool ota_download_active() { return adapter::ota_hook ? adapter::ota_hook() : adapter::ota_active; }
 void stack_watch_sample(StackWatch) noexcept { ++adapter::stack_samples; }
 uint32_t checkup_consent_epoch() { return adapter::checkup_consent_epoch_val; }
@@ -217,6 +219,7 @@ void reset() {
     adapter::config_throws                  = false;
     adapter::ota_active                     = false;
     adapter::net_up                         = true;
+    adapter::lease_generation               = 0;
     adapter::config_reads                   = 0;
     adapter::config_saves                   = 0;
     adapter::history_calls                  = 0;
@@ -1921,6 +1924,28 @@ void retry_retains_error_episode() {
     REQUIRE(!mb_ensure_connected("missing-homehub.local", 502, 1, gen));
     REQUIRE(count_resolve_logs() == 3);
 }
+void initial_discovery_interrupted_lease() {
+    for (const bool reacquired : {false, true}) {
+        reset();
+        adapter::cfg.mb_host.clear();
+        adapter::cfg.mb_discovery_done = false;
+        sdk::on_delay                  = [reacquired] {
+            adapter::net_up = reacquired;
+            if (reacquired) ++adapter::lease_generation;
+        };
+        mb_autodiscover_initial();
+        REQUIRE(adapter::config_saves == 0);
+        REQUIRE(!adapter::cfg.mb_discovery_done);
+
+        sdk::on_delay    = {};
+        adapter::net_up  = true;
+        const int before = sdk::mdns_ptr_calls;
+        mb_autodiscover_initial();
+        REQUIRE(sdk::mdns_ptr_calls > before);
+        REQUIRE(adapter::config_saves == 1);
+        REQUIRE(adapter::cfg.mb_discovery_done);
+    }
+}
 void initial_discovery_service_error_defers() {
     reset();
     adapter::cfg.mb_host.clear();
@@ -2053,6 +2078,7 @@ int main(int argc, char** argv) {
         {"link_broken_clears_cache", test::link_broken_clears_cache},
         {"ota_holdoff_cap_resumes", test::ota_holdoff_cap_resumes},
         {"retry_retains_error_episode", test::retry_retains_error_episode},
+        {"initial_discovery_interrupted_lease", test::initial_discovery_interrupted_lease},
         {"initial_discovery_service_error_defers", test::initial_discovery_service_error_defers},
         {"target_switch_connect_oom_cleanup", test::target_switch_connect_oom_cleanup}};
     std::cout.setf(std::ios::unitbuf);

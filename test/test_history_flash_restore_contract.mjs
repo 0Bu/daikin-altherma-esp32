@@ -104,7 +104,8 @@ std::atomic<bool> s_reset_requested{false},s_mb_reset_requested{false};
 bool s_persist_dirty=false;
 struct ExistingStore {int unused=0;} existing_store;
 ExistingStore& P(){return existing_store;}
-alignas(8) unsigned char s_flash_sector[HISTORY_FLASH_ERASE_BYTES];
+using CheckupRestoreRecords = CheckupFlashRecord[logic::CHECKUP_COMPLETED_BUCKETS];
+alignas(8) unsigned char s_flash_sector[std::max<size_t>(HISTORY_FLASH_ERASE_BYTES, sizeof(CheckupRestoreRecords))];
 struct FlashTrendRestoreScratch {
  HistorySample blocks[kRestoreRingsPerTick][HISTORY_SAMPLES];
  HistorySample splice_live[HISTORY_SAMPLES];

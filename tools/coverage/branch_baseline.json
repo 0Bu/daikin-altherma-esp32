@@ -2,6 +2,22 @@
   "measurement_records": [
     {
       "compilers": {
+        "clang-17-darwin": "Candidate measured with Clang 19.1.7 and libc++ 19 on Linux x86-64, which reproduced the prior Darwin counts for both headers.",
+        "gcc-13-linux-ubuntu24-aarch64": "Candidate measured with Debian GCC 13.3.0 on Linux x86-64, which reproduced both prior header counts.",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2.0-16ubuntu1 from the release Coverage.Dockerfile on x86-64.",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate uses the measured GCC 15 Ubuntu x86-64 counts."
+      },
+      "runner": "Full test/test_logic.cpp CHECK suite on the working tree against 6c76b99b, compiled with -std=c++17 --coverage and reported with gcov -n -b -c or llvm-cov gcov -n -b -c.",
+      "scope": "Dedicated X10A defrost validity, classified energy residuals and layout-9 Checkup restore. GCC 13 and 15 both measured 409/409 to 433/433 for checkup_persist.hpp and 797/877 to 814/893 for working_figure.hpp. Clang with libc++ measured 349/349 to 355/355 and 760/849 to 778/869.",
+      "sources": {
+        "main/logic/checkup_persist.hpp": "8ec70aa3e9189df4da8ec622d7ce75ed4cbc028d1dbf072e2c255aecae2ff528",
+        "main/logic/working_figure.hpp": "cac2297cf410968900e4e3744d689699f01547920c4ad4f91a62994835aad65b"
+      },
+      "test_source_sha256": "9a7713d7ec4d2552527aef71d4dd28ec65509e0669e5c685cc72d0725554acd9",
+      "validation_boundary": "Measurements ran on Linux x86-64. Only the two changed logic headers were updated. The existing native Darwin and GCC arm64 profiles supplied their parent counts; their head counts require native confirmation."
+    },
+    {
+      "compilers": {
         "clang-17-darwin": "Apple clang version 17.0.0, arm64 (confirmed natively; matches Debian Clang 19.1.7 + libc++ 19 candidate)",
         "gcc-13-linux-ubuntu24-aarch64": "Candidate from Debian GCC 13.3.0 on Linux x86-64, which reproduced both parent counts.",
         "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2.0-16ubuntu1 from tools/release/Coverage.Dockerfile on x86-64.",
@@ -3006,8 +3022,8 @@
         "taken": 939
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 349,
-        "taken": 349
+        "outcomes": 355,
+        "taken": 355
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 272,
@@ -3458,8 +3474,8 @@
         "taken": 10
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 849,
-        "taken": 760
+        "outcomes": 869,
+        "taken": 778
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 32,
@@ -3508,8 +3524,8 @@
         "taken": 1054
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 409,
-        "taken": 409
+        "outcomes": 433,
+        "taken": 433
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -3960,8 +3976,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 877,
-        "taken": 797
+        "outcomes": 893,
+        "taken": 814
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -4010,8 +4026,8 @@
         "taken": 1054
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 409,
-        "taken": 409
+        "outcomes": 433,
+        "taken": 433
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -4462,8 +4478,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 877,
-        "taken": 797
+        "outcomes": 893,
+        "taken": 814
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -4512,8 +4528,8 @@
         "taken": 1054
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 409,
-        "taken": 409
+        "outcomes": 433,
+        "taken": 433
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -4964,8 +4980,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 877,
-        "taken": 797
+        "outcomes": 893,
+        "taken": 814
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
