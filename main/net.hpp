@@ -65,6 +65,9 @@ NetLink net_kind();
 // indicator, the absence copy in the UI).
 bool net_is_up();
 
+// Compare across a LAN operation to detect loss and reacquisition even on the same address.
+uint32_t net_lease_generation();
+
 // Live wired-link facts for /status.net.eth. `link` is the PHY's own answer (is a cable
 // negotiated) and is deliberately separate from `lease`: "cable in, DHCP still thinking" and "no
 // cable" are different states and only one of them is worth waiting for. speed_mbps/full_duplex

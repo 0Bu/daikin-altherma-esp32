@@ -115,6 +115,7 @@ EthInfo      net_eth_info()          { return EthInfo{}; }
 void         net_eth_fallback_start(){ }
 NetLink      net_kind()              { return net_link_active(false, wifi_link_up()); }
 bool         net_is_up()             { return wifi_link_up(); }
+uint32_t     net_lease_generation() { return wifi_reconnect_count(); }
 
 #else   // CONFIG_DAIKIN_ETH_ENABLED
 
@@ -127,6 +128,7 @@ bool         net_is_up()             { return wifi_link_up(); }
 static std::atomic<bool> s_present{false};   // a controller answered the identity probe
 static std::atomic<bool> s_link{false};      // the PHY reports a negotiated cable
 static std::atomic<bool> s_lease{false};     // DHCP gave us an address
+static std::atomic<uint32_t> s_eth_lease_generation{0};
 // Boot provenance, deliberately not cleared with s_lease: the fallback watcher must still be
 // created if the lease disappears after net_eth_start() selected the wire but before main.cpp gets
 // to net_eth_fallback_start().
@@ -142,6 +144,7 @@ bool net_eth_present() { return s_present.load(); }
 
 NetLink net_kind()  { return net_link_active(s_lease.load(), wifi_link_up()); }
 bool    net_is_up() { return net_kind() != NetLink::None; }
+uint32_t net_lease_generation() { return s_eth_lease_generation.load() + wifi_reconnect_count(); }
 
 ReservedPins net_eth_reserved_pins() {
     // Only once a controller has actually been FOUND. The empty answer is the load-bearing one:
@@ -256,7 +259,7 @@ static constexpr int kLinkPollMs  = 250;
 static constexpr int kLeaseTries  = 3;      // × CONFIG_DAIKIN_ETH_WAIT_S once the cable IS there
 
 static void clear_eth_lease() {
-    s_lease.store(false);
+    if (s_lease.exchange(false)) s_eth_lease_generation.fetch_add(1);
     // The bit wakes the boot task; it must describe the CURRENT lease rather than remember that a
     // lease existed once. IP_EVENT_ETH_LOST_IP covers DHCP/address loss while the PHY stays up,
     // and ETHERNET_EVENT_DISCONNECTED covers a pulled cable even if LOST_IP is not emitted first.
@@ -274,6 +277,7 @@ static void on_eth(void*, esp_event_base_t base, int32_t id, void* data) {
     } else if (base == IP_EVENT && id == IP_EVENT_ETH_GOT_IP) {
         auto* e = static_cast<ip_event_got_ip_t*>(data);
         ESP_LOGI(TAG, "eth ip=" IPSTR, IP2STR(&e->ip_info.ip));
+        s_eth_lease_generation.fetch_add(1);
         s_lease.store(true);
         if (s_events) xEventGroupSetBits(s_events, GOT_IP_BIT);
     } else if (base == IP_EVENT && id == IP_EVENT_ETH_LOST_IP) {

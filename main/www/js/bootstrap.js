@@ -6,9 +6,11 @@ function wire() {
   // pushState traversal across hash routes fires popstate; a user editing the hash in the address
   // bar fires hashchange. Applying the same idempotent route handles both entry paths.
   window.addEventListener("hashchange", applyRouteFromLocation);
-  // A route restored before the first status response opens immediately with conservative empty
-  // fields. That response may fill an untouched form, but the first real user interaction owns it.
-  const keepRouteDraft = () => { _routePopupNeedsHydration = null; };
+  // Preserve drafts in visible forms. Keep a route waiting for its saved settings pending
+  // through pointer and keyboard activity on the underlying screen.
+  const keepRouteDraft = () => {
+    if (_routePopupNeedsHydration && !$(_routePopupNeedsHydration).hidden) _routePopupNeedsHydration = null;
+  };
   document.addEventListener("input", keepRouteDraft);
   document.addEventListener("pointerdown", keepRouteDraft);
   document.addEventListener("keydown", keepRouteDraft);
@@ -516,6 +518,7 @@ function wireRestOfApp() {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("mqttModal").hidden) closeMqtt(); });
   $("mqttForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    if (awaitingPopupStatus("mqttModal")) return;
     const broker = $("mqBroker").value.trim();
     if (!validMqtt(broker)) {
       $("mqBroker").classList.add("invalid");
@@ -706,6 +709,7 @@ function wireRestOfApp() {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("syslogModal").hidden) closeSyslog(); });
   $("syslogForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    if (awaitingPopupStatus("syslogModal")) return;
     const raw = $("slHost").value.trim();   // host:port is an address, not a credential — OK to trim
     let host = "";
     let port = 514;
@@ -743,6 +747,7 @@ function wireRestOfApp() {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("ntpModal").hidden) closeNtp(); });
   $("ntpForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    if (awaitingPopupStatus("ntpModal")) return;
     const server = $("ntpServer").value.trim();
     saveReboot("/set_ntp", { server }, {
       btn: "ntpBtn",
@@ -765,6 +770,7 @@ function wireRestOfApp() {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("homehubModal").hidden) closeHomehub(); });
   $("homehubForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (awaitingPopupStatus("homehubModal")) return;
     const bad = (id, msg) => {
       $(id).classList.add("invalid");
       $("hhError").textContent = msg;

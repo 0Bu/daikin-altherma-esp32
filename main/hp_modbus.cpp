@@ -448,6 +448,7 @@ void mb_autodiscover_initial() {
     }
     // Do not consume the one-shot decision in the captive portal or before a LAN lease exists. The
     // next networked boot is still the device's first meaningful opportunity to see the HomeHub.
+    const uint32_t lease_generation = net_lease_generation();
     if (!net_is_up()) {
         diag_printf("modbus: initial mDNS search deferred — no LAN lease\n");
         return;
@@ -455,6 +456,11 @@ void mb_autodiscover_initial() {
 
     std::string             found;
     const MbDiscoveryResult res = discover_homehub_bounded(found, "initial");
+    // An interrupted mDNS browse can complete successfully with an empty result.
+    if (!net_is_up() || net_lease_generation() != lease_generation) {
+        diag_printf("modbus: LAN changed during initial mDNS search; deferred to next boot\n");
+        return;
+    }
     if (res != MbDiscoveryResult::Found && res != MbDiscoveryResult::NotFound) {
         diag_printf("modbus: initial mDNS search inconclusive; deferred to next boot\n");
         return;

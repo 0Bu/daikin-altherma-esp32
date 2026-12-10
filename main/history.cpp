@@ -39,7 +39,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <memory>
+
 #include <new>
 #include <string>
 #include <type_traits>
@@ -1150,9 +1150,12 @@ bool s_flash_restore_ahead_logged[kJournalServiceSources] = {};
 
 // Static scratch avoids adding a 4 KiB scan buffer or four 576-byte restore blocks to the poll
 // task's measured 8 KiB stack. All access is serialised on the poll task or s_flash_mtx.
-// Trend/splice scratch shares the 4 KiB sector buffer because flash scans, checkup/cycling
-// restores, and history_service_flash_restore() run sequentially without overlapping sector uses.
-alignas(FlashJournalRecord) uint8_t s_flash_sector[logic::HISTORY_FLASH_ERASE_BYTES];
+// Sector scans and restores are mutually exclusive. Reserve enough space for every dated
+// Checkup record even under heap pressure. Physical NOR I/O still uses exactly one sector.
+using CheckupRestoreRecords = CheckupFlashRecord[logic::CHECKUP_COMPLETED_BUCKETS];
+constexpr size_t kFlashScratchBytes =
+    std::max<size_t>(logic::HISTORY_FLASH_ERASE_BYTES, sizeof(CheckupRestoreRecords));
+alignas(FlashJournalRecord) alignas(CheckupFlashRecord) uint8_t s_flash_sector[kFlashScratchBytes];
 struct FlashTrendRestoreScratch {
     HistorySample blocks[kRestoreRingsPerTick][HISTORY_SAMPLES];
     HistorySample splice_live[HISTORY_SAMPLES];
@@ -2276,11 +2279,8 @@ bool flash_defrost_start_owned(const logic::HistoryJournalHeader& h) {
 
 bool flash_modbus_checkup_owned(const logic::HistoryJournalHeader& h) {
     return h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup) &&
-           logic::history_journal_header_matches(
-               h,
-               logic::checkup_journal_read_fingerprint(
-                   h.catalog_fp, logic::checkup_modbus_journal_fingerprint(), true),
-               static_cast<uint16_t>(logic::CHECKUP_JOURNAL_WORDS), logic::CHECKUP_DT_S);
+           logic::checkup_journal_header_matches(h, logic::checkup_modbus_journal_fingerprint(),
+                                                 true);
 }
 
 bool flash_record_valid(const FlashJournalRecord& r) {
@@ -2297,11 +2297,8 @@ bool flash_record_valid(const FlashJournalRecord& r) {
         flash_modbus_checkup_owned(h))
         return false;
     if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup))
-        return logic::history_journal_header_matches(
-            h,
-            logic::checkup_journal_read_fingerprint(h.catalog_fp,
-                                                    logic::checkup_journal_fingerprint(), false),
-            static_cast<uint16_t>(logic::CHECKUP_JOURNAL_WORDS), logic::CHECKUP_DT_S);
+        return logic::checkup_journal_header_matches(h, logic::checkup_journal_fingerprint(),
+                                                     false);
     if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredRoom)) return false;
     if (!flash_trend_scope_matches(h)) return false;
     return flash_current_layout_matches(h) ||
@@ -2543,8 +2540,8 @@ bool flash_journal_scan() {
 
     for (size_t sector = 0; sector < logic::HISTORY_FLASH_PARTITION_BYTES;
          sector += logic::HISTORY_FLASH_ERASE_BYTES) {
-        const esp_err_t e =
-            esp_partition_read(s_flash_part, sector, s_flash_sector, sizeof(s_flash_sector));
+        const esp_err_t e = esp_partition_read(s_flash_part, sector, s_flash_sector,
+                                               logic::HISTORY_FLASH_ERASE_BYTES);
         if (e != ESP_OK) {
             diag_printf("history: journal scan failed at 0x%x (%s)\n",
                         static_cast<unsigned>(sector), esp_err_to_name(e));
@@ -2681,7 +2678,7 @@ bool flash_journal_scan() {
 }
 
 [[gnu::noinline]] esp_err_t flash_region_erased(size_t offset, size_t bytes, bool& erased) {
-    if (bytes > sizeof(s_flash_sector)) return ESP_ERR_INVALID_SIZE;
+    if (bytes > logic::HISTORY_FLASH_ERASE_BYTES) return ESP_ERR_INVALID_SIZE;
     const esp_err_t e = esp_partition_read(s_flash_part, offset, s_flash_sector, bytes);
     if (e != ESP_OK) return e;
     erased = true;
@@ -3620,29 +3617,15 @@ static void flash_restore_advance_to(size_t ring) {
 
 // Caller owns s_flash_mtx; the checkup and trend phases share one bounded restore transaction.
 static void history_restore_checkup_flash() {
-    const size_t     src        = static_cast<size_t>(logic::HistoryJournalSource::Checkup);
-    constexpr size_t kSectorCap = sizeof(s_flash_sector) / sizeof(CheckupFlashRecord);
-    static_assert(kSectorCap >= 16,
-                  "cold diagnostic restore reuses the 4 KiB journal scan scratch");
+    const size_t src = static_cast<size_t>(logic::HistoryJournalSource::Checkup);
     for (bool is_modbus : {false, true}) {
         bool& restore_done =
             is_modbus ? s_flash_mb_checkup.restore_done : s_flash_checkup_restore_done;
         if (restore_done) continue;
+        auto*          records = new (s_flash_sector) CheckupRestoreRecords;
         const uint16_t slot_count =
             is_modbus ? s_flash_mb_checkup.restore_slot_count : s_flash_restore_slot_count[src];
-        std::unique_ptr<CheckupFlashRecord[]> heap_records(
-            slot_count > kSectorCap ? new (std::nothrow)
-                                          CheckupFlashRecord[logic::CHECKUP_COMPLETED_BUCKETS]
-                                    : nullptr);
-        if (slot_count > kSectorCap && !heap_records) {
-            diag_printf("checkup%s: restore scratch fallback (%u/%u)\n", is_modbus ? "_mb" : "",
-                        static_cast<unsigned>(kSectorCap), static_cast<unsigned>(slot_count));
-        }
-        CheckupFlashRecord* records = heap_records
-                                          ? heap_records.get()
-                                          : reinterpret_cast<CheckupFlashRecord*>(s_flash_sector);
-        const size_t        cap     = heap_records ? logic::CHECKUP_COMPLETED_BUCKETS : kSectorCap;
-        const size_t        n_slots = slot_count < cap ? slot_count : cap;
+        const size_t n_slots = std::min<size_t>(slot_count, logic::CHECKUP_COMPLETED_BUCKETS);
         const uint16_t*     slots =
             is_modbus ? s_flash_mb_checkup.restore_slots : s_flash_checkup_restore_slots;
         size_t count   = 0;
@@ -3663,13 +3646,18 @@ static void history_restore_checkup_flash() {
                 is_modbus ? (flash_record_physically_valid(r) && !flash_is_manifest(r.header) &&
                              flash_modbus_checkup_owned(r.header))
                           : (flash_record_valid(r) && r.header.source == src);
-            if (!match || count >= cap) continue;
+            if (!match) continue;
             CheckupFlashRecord& out = records[count++];
             out.bucket              = r.header.bucket;
-            std::memcpy(&out.payload, r.payload, sizeof(out.payload));
+            // The header check binds the word count to the physical schema. Start with a
+            // zero tail before copying a historical 168-byte prefix from the flash slot.
+            out.payload = {};
+            std::memcpy(&out.payload, r.payload, r.header.value_count * sizeof(uint16_t));
             if (r.header.catalog_fp == logic::checkup_v2_journal_fingerprint(is_modbus)) {
                 out.payload.pel_source_fp = 0;
                 out.payload.energy        = logic::EnergyBucket{};
+            } else if (r.header.catalog_fp == logic::checkup_v3_journal_fingerprint(false)) {
+                out.payload.energy.legacy_x10a_routes = 1;
             }
         }
         if (read_ok) {

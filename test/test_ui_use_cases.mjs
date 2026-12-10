@@ -240,6 +240,54 @@ assert.equal(location.hash, "#settings", "closing a directly loaded popup must c
 // Startup restores the overlay before the first status request has returned. Its normal form fill
 // runs once that response arrives, but an impatient user's draft wins over the late response.
 const loadedStatus = ui.S.status;
+const storedEndpoints = {
+  ...loadedStatus,
+  syslog: { host: "logs.example", port: 1514 },
+  modbus: { host: "gateway.example", port: 1502, unit_id: 7 },
+};
+for (const [section, modal, field, expected] of [
+  ["mqtt", "mqttModal", "mqBroker", storedEndpoints.mqtt.broker],
+  ["syslog", "syslogModal", "slHost", "logs.example:1514"],
+  ["ntp", "ntpModal", "ntpServer", storedEndpoints.ntp.server],
+  ["modbus", "homehubModal", "hhHost", "gateway.example"],
+]) {
+  const item = cases.find(entry => entry.modal === modal);
+  const input = document.getElementById(field), dialog = document.getElementById(modal);
+  for (const entry of ["bookmark", "settings"]) {
+    ui.S.status = null;
+    fetchState.calls.length = 0;
+    loadRoute("#settings");
+    if (entry === "bookmark") loadRoute("#settings/" + ui.POPUP_ROUTES[modal]);
+    else ui[item.open]();
+    assert.equal(dialog.hidden, true, entry + " must wait for the stored " + section + " settings");
+    await document.fire("pointerdown", { target: document.body });
+    await document.fire("keydown", { key: "Tab", target: document.body });
+    await document.getElementById(item.form).fire("submit");
+    assert.equal(fetchState.calls.length, 0, "an early submit must never send blank configuration");
+    ui.S.status = { ...storedEndpoints, [section]: undefined };
+    ui.hydrateRoutedPopup();
+    assert.equal(dialog.hidden, true, "an incomplete status cannot hydrate this editor");
+    ui.S.status = storedEndpoints;
+    ui.S.otaCached = true;
+    ui.hydrateRoutedPopup();
+    assert.equal(dialog.hidden, true, "a cached OTA dashboard cannot supply writable settings");
+    ui.S.otaCached = false;
+    ui.hydrateRoutedPopup();
+    assert.equal(dialog.hidden, false);
+    assert.equal(input.value, expected);
+    input.value = "draft.example";
+    ui.hydrateRoutedPopup();
+    assert.equal(input.value, "draft.example", "a later poll must leave the edited draft alone");
+    await document.getElementById(item.cancel).onclick();
+  }
+}
+ui.S.status = null;
+loadRoute("#settings/homehub");
+loadRoute("#settings");
+ui.S.status = storedEndpoints;
+ui.hydrateRoutedPopup();
+assert.equal(document.getElementById("homehubModal").hidden, true, "leaving a pending route cancels its editor");
+
 ui.S.status = null;
 loadRoute("#settings/wifi");
 assert.equal(document.getElementById("wfSSID").value, "", "pre-status reload must not invent saved values");
@@ -1104,6 +1152,23 @@ for (const [broker, expectOk] of [
   await document.getElementById("mqttForm").fire("submit"); await settle();
   assert.equal(fetchState.calls.some((call) => call.url === "/set_mqtt"), expectOk,
     `validMqtt edge case ${broker} expected accept=${expectOk}`);
+}
+// A language change repaints the in-flight Save label and restores the current idle translation.
+{
+  const item = cases.find(entry => entry.modal === "homehubModal");
+  open(item);
+  fetchState.mode = "delayed";
+  const save = document.getElementById(item.form).fire("submit");
+  await settle();
+  const button = document.getElementById("hhBtn");
+  vm.runInContext('LANG = "en"; applyStaticI18n()', context);
+  assert.match(button.innerHTML, /class="spin"/);
+  assert.ok(button.innerHTML.includes(vm.runInContext('t("btn.saving")', context)));
+  fetchState.respond(response(false, { error: "busy" }, 503));
+  await save;
+  assert.equal(button.textContent, "Save", "completion must use the active language");
+  await document.getElementById(item.cancel).onclick();
+  vm.runInContext('LANG = "de"; applyStaticI18n()', context);
 }
 const syslogCase = cases.find((item) => item.modal === "syslogModal");
 for (const [rawHost, expectHost, expectPort] of [

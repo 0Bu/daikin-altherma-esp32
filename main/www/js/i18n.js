@@ -1036,9 +1036,13 @@ function schematicOperationMode() {
 // dictionary. Runs once at boot (the static DOM is never rebuilt). SVG <text>/<tspan> nodes work the
 // same as HTML here (textContent). Value units (°C, kW, bar, rps, l/min, K) carry no data-i18n — they
 // are language-neutral and left verbatim.
+function applyTextLabel(el) {
+  if (el.dataset.busyLabel) el.innerHTML = `<span class="spin"></span>${esc(t(el.dataset.busyLabel))}`;
+  else el.textContent = t(el.dataset.i18n);
+}
 function applyStaticI18n() {
   document.documentElement.lang = LANG;
-  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n]").forEach(applyTextLabel);
   document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
     el.setAttribute("aria-label", t(el.dataset.i18nAria));
   });

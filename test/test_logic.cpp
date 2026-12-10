@@ -15796,8 +15796,8 @@ static void test_history() {
 static void test_checkup_population() {
     using namespace logic;
     CHECK(sizeof(CheckupBucket) == 80 && CHECKUP_BYTES == 1920);
-    CHECK(sizeof(CheckupJournalPayload) == 168);
-    CHECK(sizeof(CheckupJournalRecord) * CHECKUP_COMPLETED_BUCKETS == 4048);
+    CHECK(sizeof(CheckupJournalPayload) == 184);
+    CHECK(sizeof(CheckupJournalRecord) * CHECKUP_COMPLETED_BUCKETS == 4416);
     CHECK(checkup_add_hour_s(3599, 2) == 3600);
     CHECK(checkup_add_hour_s(4095, UINT32_MAX) == 3600);
     CheckupBucket clamped;
@@ -16834,10 +16834,9 @@ static void test_checkup() {
     CHECK(sizeof(CheckupOutdoorStats) == 12);
     CHECK(sizeof(CheckupBucket) == 80);
     CHECK(CHECKUP_BYTES == 1920);
-    // history_restore_checkup_flash() reads up to 23 stored records into the 4 KiB sector scratch
-    // and static_asserts that they fit (main/history.cpp).
-    CHECK(sizeof(CheckupJournalRecord) == 176);
-    CHECK(CHECKUP_COMPLETED_BUCKETS * sizeof(CheckupJournalRecord) == 4048);
+    // The full 23-record restore window shares static scratch with 4 KiB physical sector reads.
+    CHECK(sizeof(CheckupJournalRecord) == 192);
+    CHECK(CHECKUP_COMPLETED_BUCKETS * sizeof(CheckupJournalRecord) == 4416);
 
     // --- 24h cycling timeline buckets + JSON streaming ------------------------------------------
     {
@@ -22856,7 +22855,7 @@ static void test_checkup_persist() {
     // refused the adoption following a boot that completed no hour. Retain the integrity-predicate
     // controls below; current startup retires every completed RAM hour and restores only dated
     // flash.
-    CHECK(CHECKUP_PERSIST_VERSION == 6); // v2 images carry no counter and are refused as a whole
+    CHECK(CHECKUP_PERSIST_VERSION == 7); // v2 images carry no counter and are refused as a whole
     CHECK(checkup_restore_verdict(static_cast<uint32_t>(CrashReason::SW), CHECKUP_PERSIST_MAGIC, 2,
                                   fp, fp, crc, crc) == CheckupRestore::WrongVersion);
     auto cverdict = [&](uint32_t crc_actual, uint32_t stored_gen, uint32_t boots, bool safe = false,
@@ -22922,7 +22921,8 @@ static void test_checkup_persist() {
     // something else by them. The fingerprint has to be STABLE across calls and SENSITIVE to that.
     CHECK(checkup_layout_fingerprint() == fp);
     CHECK(fp != 0);
-    CHECK(fp == 0x5d679f8eu); // Moved with WORKING_FIGURE_METHOD_VERSION = 3 (from 0xc6c2d3e1u).
+    CHECK(fp == 0xa43e6c6cu); // 80-byte EnergyBucket and corresponding EnergyRing.
+    CHECK(fp != 0x5d679f8eu);
     CHECK(fp != 0xc6c2d3e1u);
 
     // The model identity is separate and is compared at detection. Different profile, different
@@ -31198,7 +31198,7 @@ static void test_working_figure() {
     static constexpr int64_t kSec = 1'000'000LL;
 
     // 1. Enum names, packed bucket size, ring wrap & skip semantics
-    CHECK(sizeof(EnergyBucket) == 64 && alignof(EnergyBucket) == 4 &&
+    CHECK(sizeof(EnergyBucket) == 80 && alignof(EnergyBucket) == 4 &&
           std::has_unique_object_representations_v<EnergyBucket>);
     {
         const daik::logic::WorkingFigureReport def{};
@@ -34227,13 +34227,13 @@ static void test_working_figure_stage_ab() {
     static constexpr int64_t kSec = 1'000'000LL;
 
     // 1. Storage & layout invariants
-    static_assert(sizeof(EnergyBucket) == 64 && alignof(EnergyBucket) == 4);
+    static_assert(sizeof(EnergyBucket) == 80 && alignof(EnergyBucket) == 4);
     static_assert(std::has_unique_object_representations_v<EnergyBucket>);
-    static_assert(sizeof(CheckupJournalPayload) == 168);
-    static_assert(CHECKUP_JOURNAL_WORDS == 84);
+    static_assert(sizeof(CheckupJournalPayload) == 184);
+    static_assert(CHECKUP_JOURNAL_WORDS == 92);
     CHECK(WORKING_FIGURE_METHOD_VERSION == 3);
-    CHECK(CHECKUP_PERSIST_VERSION == 6);
-    CHECK(CHECKUP_JOURNAL_LAYOUT_VERSION == 9);
+    CHECK(CHECKUP_PERSIST_VERSION == 7);
+    CHECK(CHECKUP_JOURNAL_LAYOUT_VERSION == 10);
     // Old v2 pel_source_fp values (without WORKING_FIGURE_METHOD_VERSION = 3) must be rejected.
     {
         uint32_t legacy_x10a = checkup_profile_name_crc("x10a-pel-v1");
@@ -34255,7 +34255,7 @@ static void test_working_figure_stage_ab() {
     }
 
     // Layout v7 (192-byte payload / 96 words, before retiring DhwLossBucket) and mismatching
-    // catalog fingerprints must be rejected under Layout v9.
+    // catalog fingerprints must be rejected under the current layout.
     {
         CheckupJournalPayload jp{};
         jp.pel_source_fp = 0x12345678u;
@@ -34282,6 +34282,32 @@ static void test_working_figure_stage_ab() {
                                               CHECKUP_JOURNAL_WORDS, CHECKUP_DT_S));
         CHECK(
             !history_journal_header_matches(hdr, checkup_journal_fingerprint(), 96, CHECKUP_DT_S));
+        constexpr uint32_t v2_wire_fp[]   = {0x290e2d14u, 0x50412703u};
+        constexpr uint32_t v3_wire_fp[]   = {0xdcbb189fu, 0x1cdc6d2cu};
+        auto               header_matches = [](const HistoryJournalHeader& stored, uint32_t current,
+                                 bool modbus) {
+            return checkup_journal_header_matches(stored, current, modbus);
+        };
+        for (bool modbus : {false, true}) {
+            CHECK(checkup_v2_journal_fingerprint(modbus) == v2_wire_fp[modbus]);
+            CHECK(checkup_v3_journal_fingerprint(modbus) == v3_wire_fp[modbus]);
+            const uint32_t current =
+                modbus ? checkup_modbus_journal_fingerprint() : checkup_journal_fingerprint();
+            auto stored       = hdr;
+            stored.catalog_fp = current;
+            CHECK(header_matches(stored, current, modbus));
+            CHECK(!header_matches(stored, current ^ 1u, modbus));
+            for (auto legacy :
+                 {checkup_v2_journal_fingerprint(modbus), checkup_v3_journal_fingerprint(modbus)}) {
+                stored.catalog_fp  = legacy;
+                stored.value_count = CHECKUP_LAYOUT9_BYTES / sizeof(uint16_t);
+                CHECK(header_matches(stored, current, modbus));
+                CHECK(!header_matches(stored, current, !modbus));
+                CHECK(!header_matches(stored, current ^ 1u, modbus));
+                stored.value_count = CHECKUP_JOURNAL_WORDS;
+                CHECK(!header_matches(stored, current, modbus));
+            }
+        }
         uint32_t v7_crc = CONFIG_CRC32_INIT;
         v7_crc          = checkup_fp_u32(v7_crc, checkup_layout_fingerprint());
         v7_crc          = checkup_fp_u32(v7_crc, 7u);
@@ -34351,6 +34377,87 @@ static void test_working_figure_stage_ab() {
         in.lift_air_tenths = 50;
         return in;
     };
+
+    // A missing dedicated defrost bit leaves measured energy in the overall balance.
+    // Exercise both the open calculation and the quantized, completed-hour residual.
+    {
+        auto              cov = make_cov(true, false);
+        EnergyAccumulator acc{};
+        working_figure_step(acc, cov, make_in(100));
+        working_figure_step(acc, cov, make_in(110)); // confirmed space
+        const auto known_heat = acc.pending.heat_ws;
+        const auto known_elec = acc.pending.elec_ws;
+        auto       sample     = make_in(120);
+        sample.defrost_known  = false;
+        sample.defrost_on     = true; // stale payload must never count as a known state
+        working_figure_step(acc, cov, sample);
+        sample.now_us += 10 * kSec;
+        sample.valve_dhw_on = true;
+        working_figure_step(acc, cov, sample);
+        sample.now_us += 10 * kSec;
+        sample.valve_dhw_known = false;
+        sample.post_buh_tenths = 236; // negative heat remains in the total-only balance
+        working_figure_step(acc, cov, sample);
+        sample              = make_in(150);
+        sample.valve_dhw_on = true;
+        working_figure_step(acc, cov, sample); // confirmed DHW
+        sample               = make_in(160, false);
+        sample.defrost_known = false;
+        working_figure_step(acc, cov, sample); // idle or defrost while stopped
+        CHECK(acc.pending.unclassified_s == 40 && acc.pending.observed_s == 60);
+        CHECK(acc.pending.unclassified_heat_ws == known_heat);
+        CHECK(acc.pending.unclassified_elec_ws == known_elec * 3 + 460);
+        EnergyRing ring{};
+        ring.push(acc.pending);
+        for (const bool completed : {false, true}) {
+            EnergyAccumulator empty{};
+            if (completed) empty.ct_state = acc.ct_state;
+            const auto report = working_figure_evaluate(completed ? &ring : nullptr,
+                                                        completed ? empty : acc, cov, {}, true, 60);
+            CHECK(report.observed_s == 60 && report.space_s == 10 && report.dhw_s == 10);
+            CHECK(report.defrost_s == 0 && report.idle_s == 0 && !report.idle_elec_known);
+            CHECK(report.unpairable_s == 0 && report.lift_observed_s == 20 &&
+                  report.lift_coverage_pct == 100);
+            CHECK(std::abs(report.heat_kwh * 3600000 - known_heat * 3) < 0.001);
+            CHECK(std::abs(report.elec_kwh * 3600000 - (known_elec * 5 + 460)) < 0.001);
+            CHECK(std::abs(report.space_heat_kwh * 3600000 - known_heat) < 0.001);
+            CHECK(std::abs(report.dhw_heat_kwh * 3600000 - known_heat) < 0.001);
+            CHECK(std::abs(report.space_elec_kwh * 3600000 - known_elec) < 0.001);
+            CHECK(std::abs(report.dhw_elec_kwh * 3600000 - known_elec) < 0.001);
+        }
+
+        // Old X10A buckets contain the correct total and explicit defrost, but lack per-sample
+        // evidence for all other splits. Profiles without the dedicated bit retain their split.
+        auto old               = acc.pending;
+        old.legacy_x10a_routes = 1;
+        old.defrost_s          = 5;
+        old.defrost_heat_kj    = -2;
+        old.defrost_elec_kj    = 3;
+        old.idle_s             = 5;
+        ring.clear();
+        ring.push(old);
+        EnergyAccumulator empty{};
+        empty.ct_state = acc.ct_state;
+        auto restored  = working_figure_evaluate(ring, empty, cov, {}, true, 60);
+        CHECK(restored.observed_s == 60 && restored.has_outdoor && restored.defrost_s == 5);
+        CHECK(restored.space_s == 0 && restored.dhw_s == 0 && restored.idle_s == 0 &&
+              restored.lift_observed_s == 0);
+        CHECK(restored.idle_unknown_s == 15 && !restored.idle_elec_known);
+        CHECK(std::abs(restored.defrost_heat_kwh * 3600000 + 2000) < 0.001);
+        CHECK(std::abs(restored.defrost_elec_kwh * 3600000 - 3000) < 0.001);
+        CHECK(std::abs(restored.heat_kwh * 3600000 - old.heat_ws) < 0.001);
+        cov.has_defrost = false;
+        restored        = working_figure_evaluate(ring, empty, cov, {}, true, 60);
+        CHECK(restored.dhw_s == 10 && restored.idle_s == 5 && restored.lift_observed_s == 20);
+        empty.reset();
+        working_figure_step(empty, cov, make_in(100));
+        sample               = make_in(110);
+        sample.defrost_known = false;
+        sample.defrost_on    = true;
+        working_figure_step(empty, cov, sample);
+        restored = working_figure_evaluate(nullptr, empty, cov, {}, true, 10);
+        CHECK(restored.space_s == 10 && restored.lift_observed_s == 10 && restored.defrost_s == 0);
+    }
 
     // 2. Stage A: Route split (Space, DHW, signed Defrost, whole-unit Idle) & residual pump gate
     {

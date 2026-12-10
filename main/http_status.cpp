@@ -1362,11 +1362,12 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
     append_status_wifi_and_net(j, c, redact);
     {
         const MqttStatus m = mqtt_status();
-        bfield("}}},\"mqtt\":{\"configured\":", m.configured);
+        // HTTP starts before MQTT and remains available when safe mode skips the bridge.
+        bfield("}}},\"mqtt\":{\"configured\":", !c.mqtt_uri.empty());
         append_status_k_bool(j, "connected", m.connected);
         append_status_k_bool(j, "tls", m.tls);
         append_status_k_bool(j, "has_creds", !c.mqtt_user.empty() || !c.mqtt_pass.empty());
-        append_status_k_redacted(j, "broker", jstr_r(m.broker, redact));
+        append_status_k_redacted(j, "broker", jstr_r(c.mqtt_uri, redact));
         if (!m.error.empty()) append_status_k_qsv(j, "error", m.error);
         append_status_k_redacted(
             j, "base",

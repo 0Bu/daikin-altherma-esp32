@@ -1412,12 +1412,9 @@ function setBusy(id, on, busyLabel = "btn.saving") {
     S.pendingSave = null;
   }
   b.disabled = on;
-  if (on) {
-    if (b.dataset.label == null) b.dataset.label = b.textContent;   // remember the idle label once
-    b.innerHTML = `<span class="spin"></span>${esc(t(busyLabel))}`;
-  } else {
-    b.textContent = b.dataset.label || t("btn.save");
-  }
+  if (on) b.dataset.busyLabel = busyLabel;
+  else delete b.dataset.busyLabel;
+  applyTextLabel(b);
 }
 
 // Read the {"ok":false,"error":…} body every write endpoint answers a rejection with. Take the value

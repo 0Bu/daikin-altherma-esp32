@@ -504,6 +504,10 @@ try {
     }
     if(configCases.has(name)) {
       const expected=configCases.get(name);
+      assert.equal(doc.mqtt.configured,!expected.absent,name);
+      assert.equal(doc.mqtt.broker,expected.absent?"":expected.redact?"<redacted>":"mqtts://recovery-broker.invalid:8883",name);
+      assert.equal(doc.mqtt.connected,false,name);
+      assert.equal(doc.mqtt.tls,false,name);
       assert.equal(Object.hasOwn(doc.sys,"config_unreadable"),expected.unreadable,name);
       if(expected.unreadable) assert.equal(doc.sys.config_unreadable,true,name);
       assert.equal(doc.wifi.ssid,expected.absent?"":expected.redact?"<redacted>":'Café "quoted"\\line\n',name);

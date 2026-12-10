@@ -191,7 +191,7 @@ assert.ok(/id\s*==\s*IP_EVENT_ETH_LOST_IP\)\s*\{\s*clear_eth_lease\(\)/.test(net
   "Ethernet LOST_IP must be handled and registered, not just GOT_IP");
 assert.ok(/id\s*==\s*ETHERNET_EVENT_DISCONNECTED\)\s*\{[\s\S]*?clear_eth_lease\(\)/.test(net),
   "a physical Ethernet disconnect must revoke the lease even if LOST_IP is not delivered first");
-assert.ok(/clear_eth_lease\(\)[\s\S]*?s_lease\.store\(false\)[\s\S]*?xEventGroupClearBits/.test(net),
+assert.ok(/clear_eth_lease\(\)\s*\{\s*if \(s_lease\.exchange\(false\)\) s_eth_lease_generation\.fetch_add\(1\);\s*if \(s_events\) xEventGroupClearBits\(s_events, GOT_IP_BIT\)/.test(net),
   "losing the Ethernet address must clear both the lease flag and the GOT_IP wake bit");
 assert.ok(/net_eth_boot_ready\(\s*\(bits\s*&\s*GOT_IP_BIT\)\s*!=\s*0\s*,\s*s_lease\.load\(\)\s*\)/.test(net),
   "the Ethernet boot verdict must combine the wake event with the current lease");

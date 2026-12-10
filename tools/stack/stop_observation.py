@@ -20,7 +20,8 @@ INLINED_INDEX_HELPERS = (
     'observation_identity_word', 'observation_index_note_loss', 'observation_index_incomplete',
     'flash_index_stop_observation_record', 'flash_journal_scan',
     'observation_append_owned',
-    'checkup_journal_read_fingerprint', 'checkup_v2_journal_fingerprint',
+    'checkup_journal_header_matches', 'checkup_v2_journal_fingerprint',
+    'checkup_v3_journal_fingerprint',
     'history_journal_reserve_sequence',
 )
 INLINED_SUPPRESSION_HELPERS = ('stop_context_unavailable_report',)
@@ -278,7 +279,10 @@ def validate_sources(budgets, sources, error):
     store = sources['main/stop_observation_store.cpp']
     validate_suppression(sources, error)
     if (not re.search(r'(?m)^ObservationHourlyPayload\s+s_flash_payload;', masked(store))
-            or 'alignas(FlashJournalRecord)uint8_ts_flash_sector[logic::HISTORY_FLASH_ERASE_BYTES];'
+            or ('usingCheckupRestoreRecords=CheckupFlashRecord[logic::CHECKUP_COMPLETED_BUCKETS];'
+                'constexprsize_tkFlashScratchBytes=std::max<size_t>(logic::HISTORY_FLASH_ERASE_BYTES,'
+                'sizeof(CheckupRestoreRecords));alignas(FlashJournalRecord)alignas(CheckupFlashRecord)'
+                'uint8_ts_flash_sector[kFlashScratchBytes];')
             not in normalized(history)):
         raise error('stop observation scratch: single flash-owner payload/aligned sector changed')
     record = normalized(body(store, 'stop_observation_record', error))

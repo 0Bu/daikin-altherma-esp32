@@ -688,6 +688,7 @@ void stack_watch_sample(StackWatch) noexcept {}
 bool wifi_configured() { return false; }
 bool wifi_running() { return false; }
 bool wifi_link_up() { return false; }
+uint32_t wifi_reconnect_count() { return 0; }
 OtaStatus ota_status(OtaFeedUrls*) { return OtaStatus{}; }
 void diag_printf(const char* fmt, ...) {
     char buf[256];
@@ -762,6 +763,7 @@ static int test_late_eth_dhcp_promotes_to_trusted_lan() {
     // 3. Watcher task starts because W5500 is present alongside open Setup AP.
     daik::net_eth_fallback_start();
     CHECK_ETH(eth_sim::task_fn != nullptr);
+    const auto initial_lease = daik::net_lease_generation();
     // 4. Late DHCP arrives -> task tears down HTTP & open AP, then promotes to TrustedLan.
     eth_sim::trace.clear();
     eth_sim::on_wait = [] {
@@ -782,6 +784,10 @@ static int test_late_eth_dhcp_promotes_to_trusted_lan() {
         "mdns_init", "http_start:TrustedLan",
     };
     CHECK_ETH(eth_sim::trace == expected);
+    const auto got_lease = daik::net_lease_generation();
+    CHECK_ETH(got_lease != initial_lease);
+    eth_sim::emit(IP_EVENT, IP_EVENT_ETH_LOST_IP, nullptr);
+    CHECK_ETH(!daik::net_is_up() && daik::net_lease_generation() != got_lease);
     return 0;
 }
 

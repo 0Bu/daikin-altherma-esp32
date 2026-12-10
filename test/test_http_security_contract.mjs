@@ -76,7 +76,7 @@ assert.match(status, /models_active_requested\(req\)[\s\S]*h_active_model_values
 // count/list drift and never-wrapped new Config strings; this pins the high-risk set by expression.
 for (const expr of [
   "jstr_r(c.wifi_ssid, redact)",
-  "jstr_r(m.broker, redact)",
+  "jstr_r(c.mqtt_uri, redact)",
   "jstr_r(sy.host, redact)",
   "jstr_r(ts.server, redact)",
   "jstr_r(config_modbus_host(c), redact)",
