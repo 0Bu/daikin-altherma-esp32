@@ -2131,7 +2131,10 @@ static void mqtt_task(void*) {
         if (s_connected && !s_x10a_publish_proven.load(std::memory_order_acquire) &&
             source_availability_accepted != 0 && mqtt_publish(s_x10a_avail, "offline", 0, 1, 1))
             source_availability_accepted = 0;
-        if (s_connected && !transport_online_accepted && mqtt_publish(s_avail, "online", 0, 0, 1))
+        // Do not expose a retained source-online marker from the previous session if the
+        // SDK refused our withdrawal. A fresh accepted source marker also resolves the ambiguity.
+        if (s_connected && source_availability_accepted != -1 && !transport_online_accepted &&
+            mqtt_publish(s_avail, "online", 0, 0, 1))
             transport_online_accepted = true;
 
         // Static literals only: a low-heap failure report must not allocate another string.
@@ -2236,9 +2239,11 @@ static void mqtt_task(void*) {
                     if (prof != "auto" && prof != s_announced_profile) {
                         if (publish_x10a_discovery()) s_announced_profile = prof;
                         if (x10a_connected && !s_last_x10a_digest_valid) {
-                            seed_attempted = true;
+                            // A new sample can arrive while the SDK is sending this seed.
+                            const uint32_t seed_gen = hp_cache_generation();
+                            seed_attempted          = true;
                             if (publish_x10a_state(cycle_config, true))
-                                s_last_x10a_cache_gen = hp_cache_generation();
+                                s_last_x10a_cache_gen = seed_gen;
                         }
                     }
                     if (x10a_connected && prof != "auto" && !seed_attempted) {

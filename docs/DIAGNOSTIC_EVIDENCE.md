@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 0f08906ae5b3124817dc2fbba24b98f1c91e757f5cb4de74a039b47d9a95bfa5 -->
+<!-- diagnostic-evidence-contract: 0a5b05d7f898679c46ab5f37937e35e951897b2f9bfb3bbc19e4c6303af668dd -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -20,6 +20,10 @@ polls begun before a consent transition cannot supply diagnosis evidence for the
 Plant diagnostics observes ordinary operation; it never commands service mode, full load, or a
 stationary refrigerant test, and a 24-hour window establishes neither a manufacturer settling
 duration nor a commissioning pass.
+
+The HomeHub decoder accepts only raw 0 and 1 for catalog entries classified as binary.
+This matches the compressor tracker (`mb_comp_state_from_raw`, Input 31). A different word
+provides no on/off evidence. Named multi-state registers keep their own interpretation.
 
 X10A evidence is scoped to its configured target generation, and HomeHub/Altherma 4 Modbus evidence
 to its configured target endpoint and detected Modbus profile. Changed wiring, profile, endpoint, or

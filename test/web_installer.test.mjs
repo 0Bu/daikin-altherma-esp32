@@ -2115,6 +2115,14 @@ test("installed firmware inspection follows the ESP-IDF partition, otadata and a
   });
   assert.deepEqual(reads, [[0x8000, 0x100], [0xf000, 32], [0x10000, 32], [0x210000, 0x70]],
     "the table is read in small steps up to its end, then otadata and the app head");
+  for (const shortOffset of [0xf000, 0x10000, 0x210000]) {
+    const short = { async readFlash(offset, length) {
+      return flash(offset, offset === shortOffset ? length - 1 : length);
+    } };
+    const result = await inspectInstalledFirmware(short, PARTITION_TABLE, "8MB");
+    assert.match(result.error, /Incomplete flash read/);
+    assert.deepEqual([result.layoutMatches, result.nvsMatches, result.firmware, result.slot], [true, true, null, ""]);
+  }
   const longer = partitionTableBytes([...partitionRows(), ...Array.from({ length: 3 }, (_, index) =>
     [`spare${index}`, "data", "undefined", `0x${(0x800000 + index * 0x1000).toString(16)}`, "0x1000"])]);
   const longReads = [];

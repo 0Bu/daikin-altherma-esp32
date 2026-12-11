@@ -2,6 +2,23 @@
   "measurement_records": [
     {
       "compilers": {
+        "clang-17-darwin": "Candidate from Clang 19.1.7 with libc++ on Linux x86-64.",
+        "gcc-13-linux-ubuntu24-aarch64": "Candidate from Debian GCC 13.3.0 on Linux x86-64.",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2.0-16ubuntu1 from tools/release/Coverage.Dockerfile on x86-64.",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate from the same Ubuntu GCC 15 x86-64 run."
+      },
+      "runner": "Full test/test_logic.cpp with -std=c++17 --coverage and gcov -n -b -c or llvm-cov gcov -n -b -c against 55490ea0.",
+      "scope": "Protocol I false NAK recovery, bounded Modbus reads and exact decimal OTA version ordering.",
+      "sources": {
+        "main/logic/crc.hpp": "422074526ba768c066589171ff0e41b30aad325c8ded41aed5bce9b4a7c0b2cd",
+        "main/logic/modbus.hpp": "89ae2031aa26c77701c1ea06715a0f04dd9062bcbe07439d0f1356afaba40611",
+        "main/logic/version_cmp.hpp": "431d63e1be359875e09dbedd57a9d8280a56fddeee24598452560b76580611e2"
+      },
+      "test_source_sha256": "e452581cd4d0dddfc4973510740ca8f3402f114532e4d96d6de6e61d865ac4df",
+      "validation_boundary": "Linux x86-64 only. Native arm64, Darwin and hosted CI confirmation remain pending."
+    },
+    {
+      "compilers": {
         "clang-17-darwin": "Candidate measured with Clang 19.1.7 and libc++ 19 on Linux x86-64, which reproduced the prior Darwin counts for both headers.",
         "gcc-13-linux-ubuntu24-aarch64": "Candidate measured with Debian GCC 13.3.0 on Linux x86-64, which reproduced both prior header counts.",
         "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2.0-16ubuntu1 from the release Coverage.Dockerfile on x86-64.",
@@ -3058,8 +3075,8 @@
         "taken": 156
       },
       "main/logic/crc.hpp": {
-        "outcomes": 106,
-        "taken": 103
+        "outcomes": 114,
+        "taken": 111
       },
       "main/logic/cycling_persist.hpp": {
         "outcomes": 88,
@@ -3274,8 +3291,8 @@
         "taken": 462
       },
       "main/logic/modbus.hpp": {
-        "outcomes": 137,
-        "taken": 101
+        "outcomes": 141,
+        "taken": 108
       },
       "main/logic/modbus_catalog.hpp": {
         "outcomes": 26,
@@ -3466,7 +3483,7 @@
         "taken": 14
       },
       "main/logic/version_cmp.hpp": {
-        "outcomes": 146,
+        "outcomes": 136,
         "taken": 130
       },
       "main/logic/wifi_rollback.hpp": {
@@ -3560,8 +3577,8 @@
         "taken": 178
       },
       "main/logic/crc.hpp": {
-        "outcomes": 126,
-        "taken": 121
+        "outcomes": 134,
+        "taken": 129
       },
       "main/logic/cycling_persist.hpp": {
         "outcomes": 104,
@@ -3776,8 +3793,8 @@
         "taken": 497
       },
       "main/logic/modbus.hpp": {
-        "outcomes": 155,
-        "taken": 115
+        "outcomes": 161,
+        "taken": 123
       },
       "main/logic/modbus_catalog.hpp": {
         "outcomes": 50,
@@ -3968,8 +3985,8 @@
         "taken": 14
       },
       "main/logic/version_cmp.hpp": {
-        "outcomes": 174,
-        "taken": 150
+        "outcomes": 162,
+        "taken": 153
       },
       "main/logic/wifi_rollback.hpp": {
         "outcomes": 16,
@@ -4062,8 +4079,8 @@
         "taken": 178
       },
       "main/logic/crc.hpp": {
-        "outcomes": 124,
-        "taken": 119
+        "outcomes": 132,
+        "taken": 127
       },
       "main/logic/cycling_persist.hpp": {
         "outcomes": 104,
@@ -4278,8 +4295,8 @@
         "taken": 497
       },
       "main/logic/modbus.hpp": {
-        "outcomes": 155,
-        "taken": 115
+        "outcomes": 161,
+        "taken": 123
       },
       "main/logic/modbus_catalog.hpp": {
         "outcomes": 50,
@@ -4470,8 +4487,8 @@
         "taken": 14
       },
       "main/logic/version_cmp.hpp": {
-        "outcomes": 174,
-        "taken": 150
+        "outcomes": 162,
+        "taken": 153
       },
       "main/logic/wifi_rollback.hpp": {
         "outcomes": 16,
@@ -4564,8 +4581,8 @@
         "taken": 178
       },
       "main/logic/crc.hpp": {
-        "outcomes": 124,
-        "taken": 119
+        "outcomes": 132,
+        "taken": 127
       },
       "main/logic/cycling_persist.hpp": {
         "outcomes": 104,
@@ -4780,8 +4797,8 @@
         "taken": 497
       },
       "main/logic/modbus.hpp": {
-        "outcomes": 155,
-        "taken": 115
+        "outcomes": 161,
+        "taken": 123
       },
       "main/logic/modbus_catalog.hpp": {
         "outcomes": 50,
@@ -4972,8 +4989,8 @@
         "taken": 14
       },
       "main/logic/version_cmp.hpp": {
-        "outcomes": 174,
-        "taken": 150
+        "outcomes": 162,
+        "taken": 153
       },
       "main/logic/wifi_rollback.hpp": {
         "outcomes": 16,

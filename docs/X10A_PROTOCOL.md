@@ -136,7 +136,9 @@ noise or framing slips can also inject leading bytes.
 1. **TX-echo suppression**: On both `I` and `S`, incoming bytes matching the transmitted request
    prefix are dropped byte-by-byte rather than treated as an invalid reply.
 2. **Preamble resynchronization (Protocol `I` only)**: While the buffer is empty (`len == 0`), bytes
-   other than `0x40` or `0x15` are dropped. Once 3 bytes are buffered, an out-of-range dynamic
+   other than `0x40` or `0x15` are dropped. If `0x15` is followed by anything except `0xEA`, the
+   receiver discards the false NAK prefix and keeps the next byte if it starts a frame.
+   Once 3 bytes are buffered, an out-of-range dynamic
    length (`< 4` or `> buflen`) matching `40 <req_reg> <!= 0x40>` sets `invalid_length`; other bad
    3-byte prefixes call `hp_resync_buffer` to advance to the next `0x40`/`0x15` preamble. Protocol
    `S` uses fixed-length frames without preamble resynchronization.
