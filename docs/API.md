@@ -86,7 +86,7 @@ changes and [MQTT migrations](MQTT.md#migrations) for topic and discovery cleanu
 | `board` | `led_gpio`, `led_type`, `led_inverted`, `btn_gpio`, `btn_active_low`, `user_set`, `preset_id`, `preset_name`, `vendor`, `pins_local`, `presets` | Persisted hardware identity and local-I/O candidates, excluding current X10A claims. A preset fills fields; submission saves them. |
 | `board.config_revision` | Unsigned 32-bit integer | RAM-only configuration revision for draft validation. Pair with `boot_id`. |
 | `board.presets[]` | `id`, `name`, `vendor`, `led_gpio`, `led_type`, `led_inverted`, `btn_gpio`, `btn_active_low`, `i2c_pins` | Supported hardware presets. A selected identity stays listed even if its factory pins are unavailable; other presets whose pins are claimed (including Ethernet) are withheld. |
-| `wifi` | `ssid`, `ip`, `rssi`, `connected`, `bssid`, `mac`, `std`, `rolled_back` | BSSID/PHY standard are null offline. `rolled_back` is sticky until the next WiFi save. |
+| `wifi` | `ssid`, `ip`, `rssi`, `connected`, `running`, `bssid`, `mac`, `std`, `rolled_back` | `running` means the Wi-Fi station has started, including while it retries a connection. `connected` requires a link with an IPv4 address. A saved SSID can remain visible while the station is stopped. BSSID/PHY standard are null offline. `rolled_back` is sticky until the next WiFi save. |
 | `net` | `kind`, `ip`, `eth` | Active transport (`none`, `wifi`, `eth`) and address, independent of X10A/HomeHub. |
 | `net.eth` | `supported`, `present`, `link`, `lease`, `ip`, `mac`, `speed_mbps`, `full_duplex`, `pins{ sclk,cs,miso,mosi }` | Build support, detected controller, cable and DHCP are distinct; speed/duplex are null without link. |
 | `mqtt` | `configured`, `connected`, `tls`, `has_creds`, `broker`, `base`, `base_custom`, `error`, `retirement_evidence` | Effective base vs explicit custom choice. `has_creds` reports stored presence without credentials. Retirement mask is defined below. |
@@ -516,11 +516,14 @@ of `observed_s` or `elec_kwh`, and `routes.idle.elec_kwh` stays `null`. Whole-un
 `modbus` admit confirmed standstill draw into `routes.idle.s` and `routes.idle.elec_kwh` (with zero thermal
 production; `routes.idle.elec_kwh` is `null` whenever `routes.idle.unknown_s > 0`).
 
-`lift_source` is `"none"`, `"air"`, or `"brine"` (`"none"` when the profile's source sensor is
-missing, held, `held_unknown`, or conflicting). When `lift_source` is `"air"` or `"brine"` and
-coverage meets the minimum threshold (`lift_observed_s >= 7200`, `carnot_heat >= 1.0 kWh`, and `az`
+`lift_source` describes the rolling 24-hour window. It is `"none"` when the window contains
+zero valid lift seconds for the active measurement source, and `"air"` or `"brine"` once it
+contains a valid interval for the corresponding sensor. A missing, held or conflicting
+temperature excludes that interval from the lift calculation. Earlier valid intervals still
+count until they leave the window. The source can therefore be known while the mean and COP fields are still `null`.
+When coverage meets the minimum threshold (`lift_observed_s >= 7200`, `carnot_heat >= 1.0 kWh`, and `az`
 non-null), `lift_mean_k` reports the time-weighted mean temperature lift (`LWT - T_src`),
-`carnot_cop_raw` gives the energy-weighted ideal Carnot COP (`0 K / 0 K`), and `carnot_cop_hx`
+`carnot_cop_raw` gives the energy-weighted ideal Carnot COP with zero offsets for both source and sink, and `carnot_cop_hx`
 gives the heat-exchanger-adjusted COP with `sink_hx_offset_k` at `+2.0 K` and
 `source_hx_offset_k` at `-5.0 K` for air or `-3.0 K` for brine. Both use confirmed positive
 heating/DHW production with valid lift temperatures.

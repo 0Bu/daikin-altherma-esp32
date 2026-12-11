@@ -138,4 +138,34 @@ context.S.status = { ...known, modbus: undefined };
 assert.ok(!sandbox.__connLinks().some(row => row.edit === "homehub"),
   "an unreported optional Modbus section retains its existing navigation behavior");
 
+context.S.status = { ...known, sys: { safe_mode: true },
+  mqtt: { configured: true, connected: false, broker: "broker.example" },
+  modbus: { enabled: false, connected: false, host: "gateway.example", port: 1502 } };
+for (const [edit, endpoint] of [["mqtt", "broker.example"], ["homehub", "gateway.example:1502"]]) {
+  const row = sandbox.__connLinks().find(r => r.edit === edit);
+  assert.equal(row.state, "Recovery mode", edit + " is paused rather than connecting in recovery");
+  assert.equal(row.cls, "dim");
+  assert.ok(sandbox.__connRow(row).includes(endpoint), edit + " keeps its configured endpoint");
+  assert.match(sandbox.__connRow(row), />[^<]*Recovery mode[^<]*</, "the reason must be visible");
+}
+context.S.status.sys.safe_mode = false;
+assert.equal(sandbox.__connLinks().find(r => r.edit === "mqtt").state, "Connecting…");
+assert.equal(sandbox.__connLinks().find(r => r.edit === "homehub").state, "Offline");
+context.S.status = { ...known, sys: { safe_mode: true } };
+assert.equal(sandbox.__connLinks().find(r => r.edit === "mqtt").state, "Disabled");
+assert.equal(sandbox.__connLinks().find(r => r.edit === "homehub").state, "Disabled");
+
+for (const [radio, ssid, state, tone] of [
+  [false, "ExampleNet", "Off", ""], [false, "", "Off", ""],
+  [true, "ExampleNet", "Offline", "err"],
+  [undefined, "", "Off", ""], [undefined, "ExampleNet", "Offline", ""],
+]) {
+  context.S.status = { ...known, net: { kind: "eth", eth: { present: true, link: true, lease: true } },
+    wifi: { connected: false, running: radio, ssid } };
+  const row = sandbox.__connLinks().find(r => r.edit === "wifi");
+  assert.equal(row.value, state);
+  assert.equal(row.state, state);
+  assert.equal(row.cls, tone);
+}
+
 console.log("MQTT connection status: broker + localised inline runtime error contract passed");

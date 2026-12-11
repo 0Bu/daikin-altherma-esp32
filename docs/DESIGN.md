@@ -660,7 +660,9 @@ and Clean flash remains available as the destructive fallback for an identified 
 actions require a readable unicast chip MAC. The installer checks it again after downloads and
 layout inspection, and again between a clean erase and the firmware write. A changed or unreadable MAC on the same
 serial port locks both actions until an explicit Retry read or new connection identifies the board.
-A timeout during a retry or flash also requires a fresh probe, even after the port becomes available again.
+A failed chip or capacity check invalidates the previous board's flash permissions. A timeout
+during a retry, flash or serial-port handoff also requires a fresh probe, even after the port
+becomes available again.
 A failed erase or write locks both actions because the installed layout or firmware may have
 changed. The next probe reads what is now on the board.
 Once read with NVS elsewhere or an
@@ -694,6 +696,12 @@ configured MQTT broker or HomeHub keeps its endpoint during failure with a local
 (unknown future causes render as escaped API text). MQTT may receive inputs while X10A is offline
 without proving ordinary publication; Syslog ping is advisory, NTP marks synced only after a real
 reply, and HomeHub tracks its own state.
+
+When Ethernet holds the lease, the Wi-Fi station can be switched off even with a saved SSID.
+Settings uses `wifi.running` to distinguish that state from a station that is running and has
+lost its connection. In recovery mode, configured MQTT and HomeHub rows retain their endpoints
+and show why the services are paused. The X10A protocol row also shows recovery mode. The
+Settings fault count excludes the X10A and ENV III tasks that the firmware skipped on this boot.
 
 The Hardware modal records board identity independently of pins. Choosing a preset fills recommended
 peripherals; disabling LED/reset does not change the preset. ENV III is editable only for a pending

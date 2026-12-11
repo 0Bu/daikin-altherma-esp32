@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 756fca2e4d71763d01ad0d7e6c55e49a0f416b05bba4dc226e91619a51b3085d -->
+<!-- diagnostic-evidence-contract: 0f08906ae5b3124817dc2fbba24b98f1c91e757f5cb4de74a039b47d9a95bfa5 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -302,9 +302,13 @@ On Stage B lift & Carnot evaluation, source temperature resolves strictly by mod
 air-source profiles (and HomeHub Modbus Input `44`) resolve `LiftSourceKind::Air` from outdoor air
 (`0x20/0/105`); geothermal/brine profiles resolve `LiftSourceKind::Brine` solely from an exact brine
 sensor (`0x20/10` `"Leaving brine temp.(R6T)"` or `0x21/6` `"Brine inlet temp."` on confirmed non-air
-profiles) and never substitute outdoor air or `R3T` liquid pipe temperature. Missing, held,
-held_unknown, or duplicate-conflicting source readings produce `lift_source = "none"` and `null` lift
-fields. On admitted heating/DHW intervals with `dQ = heat_ws > 0` and fresh valid `LWT` / `T_src`
+profiles) and never substitute outdoor air or `R3T` liquid pipe temperature. A missing, held,
+`held_unknown` or duplicate-conflicting source reading contributes zero lift seconds for that
+interval. The report sums valid lift intervals in the rolling 24-hour window for the active
+electrical source. At zero valid seconds it publishes `lift_source = "none"`. With valid
+seconds it identifies the source as air or brine, even below the threshold for reporting the
+mean lift and Carnot COPs. A later sensor gap leaves earlier qualifying intervals in the window.
+On admitted heating/DHW intervals with `dQ = heat_ws > 0` and fresh valid `LWT` / `T_src`
 (`T_lwt_K > 200`, `T_src_K > 200`, `T_lwt_K > T_src_K`, `T_lwt_K + sink_off > T_src_K + src_off`), the
 exact same interval integrates time-weighted `lift_tenths_s = (LWT - T_src) * dt` and energy-weighted
 `dW_raw` and `dW_hx` so `carnot_cop_raw` and `carnot_cop_hx` are exact energy-weighted quotients over

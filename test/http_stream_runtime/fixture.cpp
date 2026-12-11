@@ -79,6 +79,7 @@ inline uint32_t                              epoch                = 42;
 inline int                                   failure = 0, stage_race = 0;
 inline unsigned                              stack_samples = 0;
 inline unsigned                              wifi_calls    = 0;
+inline bool wifi_station_running = true, wifi_station_connected = true;
 inline daik::WifiScanEntry                   scan_rows[20]{};
 inline int                                   scan_count = 0, scan_failure = 0;
 inline unsigned                              scan_calls             = 0;
@@ -144,6 +145,7 @@ void reset() {
     epoch                                                                      = 42;
     failure = stage_race = 0;
     stack_samples = wifi_calls = 0;
+    wifi_station_running = wifi_station_connected = true;
     scan_count = scan_failure = 0;
     scan_calls                = 0;
     scan_first_allocations    = 0;
@@ -457,12 +459,14 @@ WifiInfo wifi_info() {
     if (fixture::failure == 2 || (fixture::failure == 1 && fixture::wifi_calls >= 2))
         throw std::runtime_error("injected status snapshot failure");
     WifiInfo info{};
+    if (!fixture::wifi_station_connected) return info;
     std::strcpy(info.ip, "192.0.2.10");
     info.connected = true;
     info.ap_valid  = true;
     info.rssi      = -42;
     return info;
 }
+bool wifi_running() { return fixture::wifi_station_running; }
 int wifi_scan(WifiScanEntry* out, int max) {
     ++fixture::scan_calls;
     if (fixture::scan_failure == 1) throw std::bad_alloc();
@@ -749,6 +753,17 @@ int main(int argc, char** argv) {
                           std::string::npos,
                       "ordinary history label lost its JSON escaping");
             emit(req, uri);
+        }
+    });
+    run("wifi_station_status", [] {
+        current.wifi_ssid      = "ExampleNet";
+        wifi_station_connected = false;
+        for (const bool running : {false, true}) {
+            wifi_station_running = running;
+            auto req             = request();
+            check(invoke(req, "/status", daik::h_status) == ESP_OK, "Wi-Fi status failed");
+            successful(req);
+            emit(req, running ? "wifi-station-starting" : "wifi-station-stopped");
         }
     });
     run("config_unreadable_status", [] {

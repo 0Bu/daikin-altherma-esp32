@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 0d5318d38f2af79a36dd5a3bf7fb64d3d11c5bd306261dbce5fad87dcba626cd -->
+<!-- user-docs-contract: 23bfaaa1ecd782531d0d3c832c5111b95c43b2f53c6976266d857309a01ac525 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -345,9 +345,11 @@ The expanded panel shows the time and energy assigned to **Space heating**, **Ho
 with a dedicated defrost bit. The four routes can account for fewer hours than the overall
 observation, and their energy figures can differ from the totals.
 
-When the active model provides a fresh, unambiguous outdoor-air or geothermal brine temperature,
-at least 2 hours (`7200 s`) and `1.0 kWh` of confirmed positive heating/DHW production are needed
-to show mean **temperature lift** ($\Delta T_{\text{lift}} = T_{\text{LWT}} - T_{\text{src}}$)
+The panel uses heating and hot-water intervals with a fresh outdoor-air or geothermal brine
+temperature. A missing or conflicting temperature reading creates a gap. Earlier intervals
+still count while they remain in the 24-hour window. At least 2 hours (`7200 s`) and `1.0 kWh`
+of confirmed positive heating/DHW production with valid temperatures are needed to show mean
+**temperature lift** ($\Delta T_{\text{lift}} = T_{\text{LWT}} - T_{\text{src}}$)
 and two energy-weighted **Carnot COP** reference values. The ideal COP uses `0 K / 0 K` offsets. The
 heat-exchanger-adjusted COP uses `+2 K` on the sink and `−5 K` on the air or `−3 K` on the
 brine source. The percentage beside each COP compares the overall working figure for the period

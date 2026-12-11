@@ -1095,6 +1095,7 @@ template <typename JsonOut>
     append_status_k_redacted(j, "ip", jstr_r(wi.ip, redact));
     append_status_opt_int(j, ",\"rssi\":", ap_ok, wi.rssi);
     append_status_k_bool(j, "connected", wi.connected);
+    append_status_k_bool(j, "running", wifi_running());
     append_status_k_redacted(j, "bssid", jstr_r(bssid_str, redact), ap_ok);
     append_status_k_redacted(j, "mac", jstr_r(mac_str, redact));
     append_status_opt_quoted(j, ",\"std\":", ap_ok, wi.std);

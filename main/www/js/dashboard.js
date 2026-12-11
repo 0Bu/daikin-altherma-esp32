@@ -755,9 +755,13 @@ function esp32CardHtml() {
     uptimeRow(s.uptime_s) +
     memoryRows(s.sys || {});
   // Protokoll — the X10A link: connection state, framing, and the RX/TX pins it is wired on.
+  const linkKnown = typeof hp.connected === "boolean" && S.transportUnavailable !== "status";
+  const recovery = s.sys?.safe_mode === true;
+  const linkState = !linkKnown ? "sys.nodata" : recovery ? "recovery.title"
+    : hp.connected ? "card.online" : "card.offline";
   const protoRows =
     settingsValueInfoRow("protocol", "link", t("card.hplink"),
-      hp.connected ? t("card.online") : t("card.offline"), hp.connected ? "ok" : "err", t("card.hplink_help")) +
+      t(linkState), !linkKnown || recovery ? "dim" : hp.connected ? "ok" : "err", t("card.hplink_help")) +
     settingsValueInfoRow("protocol", "framing", t("card.protocol"), hp.connected ? proto : "—", "",
       t("card.protocol_help")) +
     pinRow(t("card.rxpin"), "e32Rx", pinsLocked ? hp.rx : picker.rx,
@@ -3166,6 +3170,11 @@ function connLinks() {
     const state = t("sys.nodata");
     return { edit, label, cls: "dim", value: state, state };
   };
+  const recovery = S.status?.sys?.safe_mode === true && S.transportUnavailable !== "status";
+  const paused = (edit, label, endpoint) => {
+    const state = t("recovery.title");
+    return { edit, label, cls: "dim", value: esc(endpoint) + " · " + esc(state), state };
+  };
 
   // THE WIRE, when there is one. A board on Ethernet has no radio started at all (main.cpp), so its
   // WiFi row below is truthfully "offline" — and that reads as a fault unless this row says what is
@@ -3186,10 +3195,8 @@ function connLinks() {
       state });
   }
 
-  // WiFi has no "connecting" state in /status (just connected: true/false), so it is a two-state
-  // ok/err row — signal bars keep their own strength-based tone regardless. On a wired board it is
-  // deliberately still shown as offline rather than hidden: the radio really is off, and the row
-  // above says why.
+  // Ethernet-first boots may never start the WLAN station, even with saved credentials.
+  // Older status frames cannot distinguish that from loss of a running station on a wired board.
   if (typeof w?.connected !== "boolean") {
     links.push(unknown("wifi", "Wi-Fi"));
   } else if (w.connected && (w.rssi != null || w.ssid)) {
@@ -3199,14 +3206,19 @@ function connLinks() {
         (w.ssid ? ` <span class="conn-name">${esc(w.ssid)}</span>` : ""),
       state: w.ssid ? t("conn.connected_to", w.ssid) : t("conn.connected") });
   } else {
-    links.push({ edit: "wifi", label: w.std || "Wi-Fi", cls: "err",
-      value: t("conn.offline"), state: t("conn.offline") });
+    const wired = S.status?.net?.kind === "eth" && eth.lease === true;
+    const expectedOff = wired && (w.running === false || (w.running == null && w.ssid === ""));
+    const state = t(expectedOff ? "hist.state_off" : "conn.offline");
+    links.push({ edit: "wifi", label: w.std || "Wi-Fi", cls: wired && w.running !== true ? "" : "err",
+      value: state, state });
   }
 
   if (typeof m?.configured !== "boolean") {
     links.push(unknown("mqtt", "MQTT"));
   } else if (!m.configured) {
     links.push({ edit: "mqtt", label: "MQTT", cls: "", value: t("conn.disabled"), state: t("conn.disabled") });
+  } else if (recovery) {
+    links.push(paused("mqtt", "MQTT", m.broker || "—"));
   } else {
     const detail = !m.connected ? mqttErrorText(m) : "";
     links.push({ edit: "mqtt", label: "MQTT",
@@ -3254,6 +3266,8 @@ function connLinks() {
   const mbs = S.status?.modbus;
   if (mbs && typeof mbs.host !== "string") {
     links.push(unknown("homehub", t("conn.homehub")));
+  } else if (recovery && mbs?.host) {
+    links.push(paused("homehub", t("conn.homehub"), `${mbs.host}:${mbs.port || 502}`));
   } else if (mbs) {
     const off = !mbs.host;
     const detail = !off && mbs.enabled ? modbusErrorText(mbs) : "";
@@ -3308,6 +3322,8 @@ function env3ConnectionTone(env) {
 function settingsConnectionsDown() {
   if (!S.status || S.transportUnavailable === "status") return [];
   const down = connDown();
+  // Recovery skips X10A and ENV III, while network services above still run.
+  if (S.status.sys?.safe_mode === true) return down;
   const hp = S.status?.hp;
   if (hp?.connected === false) down.push({ label: "X10A", cls: "err" });
 

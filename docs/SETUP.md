@@ -30,9 +30,10 @@ and plug-in.
 - **Flash** updates a configured board while preserving NVS settings. It is offered only after the
   partition table is read and confirmed to place `nvs` at the matching offset and size (with this
   firmware or an unreadable app header while NVS matches).
-- **Retry read** re-probes the chip without writing when the partition table could not be read
-  (`unknown`), while keeping **Clean flash** available as the destructive fallback. A detected
-  board change blocks both flash actions until **Retry read** identifies the replacement.
+- **Retry read** checks the connected chip again without writing. If the installer confirms a
+  supported chip and its capacity but cannot read its partition table, **Clean flash** remains
+  available. If it loses contact, detects an unsupported chip or cannot finish the device check,
+  both flash actions stay locked. Reconnect a supported board and use **Retry read**.
 - **Clean flash** factory-resets the chip and erases settings (required for other firmware, an empty
   chip, or a differing NVS layout).
 

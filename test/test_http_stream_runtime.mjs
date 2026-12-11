@@ -224,9 +224,10 @@ try {
   const compiler=execute(cxx,["--version"]).stdout.trim();
   const baseline=execute(compile("production"),[]);
   const caseCount=Number(baseline.stdout.match(/^PASS total=(\d+)$/m)?.[1]);
-  assert.equal(caseCount,41);
+  assert.equal(caseCount,42);
   assert.equal(caseCount,[...baseline.stdout.matchAll(/^PASS (?!total=)\S+$/gm)].length);
   const wires=[]; const decoder=new TextDecoder("utf-8",{fatal:true});
+  const wifiCases=new Map([["wifi-station-stopped",false],["wifi-station-starting",true]]);
   const configCases=new Map([
     ["config-readable-plain",{unreadable:false,redact:false,absent:false}],
     ["config-readable-redacted",{unreadable:false,redact:true,absent:false}],
@@ -293,10 +294,18 @@ try {
     const doc=type==="json"?JSON.parse(text):null;
     if(name==="/status") {
       assert.equal(doc.version,"fixture-version"); assert.equal(doc.platform,"esp32s3");
+      assert.equal(doc.wifi.running,true); assert.equal(doc.wifi.connected,true);
       assert.equal(doc.wifi.ssid,'Café "quoted"\\line\n'); assert.equal(doc.wifi.rssi,-42);
       assert.equal(doc.sys.stack_min_free_bytes.httpd,null);
       assert.equal(Object.hasOwn(doc.sys,"config_unreadable"),false);
       assert.equal(Object.hasOwn(doc,"refrigerant_service"),false);
+    }
+    if(wifiCases.has(name)) {
+      assert.equal(doc.wifi.running,wifiCases.get(name),name);
+      assert.equal(doc.wifi.connected,false);
+      assert.equal(doc.wifi.ssid,"ExampleNet");
+      assert.equal(doc.wifi.rssi,null);
+      wifiCases.delete(name);
     }
     if(refrigerantWires.has(name)) {
       assert.equal(doc.health.checks.length,6,`${name}: service remains outside the six checks`);
@@ -613,6 +622,7 @@ try {
     wires.push({name,type,hex});
   }
   assert.equal(configCases.size,0,"all plain/redacted stored and absent configuration cases must run");
+  assert.equal(wifiCases.size,0,"stopped and started stations without a connection must both run");
   assert.equal(retirementWires.size,0,"all retirement and retained-source wire oracles must run");
   assert.equal(stopWires.size,0,"all unknown, covered-zero and populated stop-context wire oracles must run");
   assert.equal(heaterWires.size,0,"all independent heater population/seam/lifecycle wire oracles must run");

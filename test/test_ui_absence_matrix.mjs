@@ -137,6 +137,15 @@ const REMOVE = {
     s.history.modbus_rows = [];
     return s;
   },
+  homehubTaskStopped(s) {
+    // A configured HomeHub whose task did not start on a normal boot (e.g. OOM mutex/task
+    // allocation in hp_modbus.cpp or before mb_task spins up): host is saved while enabled is false.
+    s.modbus = { ...s.modbus, enabled: false, connected: false, rx: 0, fails: 0, values: 0,
+      task_stack_min_free_bytes: null, plant_gate_known: false, plant_gate_active: false,
+      heating_mode_known: false, heating_mode_active: false };
+    s.history.modbus_rows = [];
+    return s;
+  },
   env3(s) {
     s.env3 = { ...s.env3, supported: false, enabled: false, connected: false, fresh: false,
       age_s: null, temperature_c: null, humidity_pct: null, pressure_hpa: null,
@@ -198,6 +207,7 @@ const SCENARIOS = [
   { name: "no MQTT broker", remove: ["mqtt"] },
 
   { name: "no HomeHub", remove: ["homehub"] },
+  { name: "configured HomeHub with task stopped", remove: ["homehubTaskStopped"] },
   { name: "no ENV III", remove: ["env3"] },
   { name: "X10A bus silent", remove: ["x10a"] },
 
@@ -340,6 +350,12 @@ for (const scenario of SCENARIOS) {
       `${scenario.name}: a saved HomeHub address must not read as disabled while its task is stopped`);
     assert.ok(row.value.includes(status.modbus.host),
       `${scenario.name}: the HomeHub row must keep showing the configured address`);
+    if (status.sys.safe_mode) {
+      assert.equal(row.state, ui.t("recovery.title"),
+        `${scenario.name}: safe mode must explain that the configured HomeHub is paused in recovery`);
+      assert.equal(row.cls, "dim",
+        `${scenario.name}: a paused HomeHub row in recovery must use the dim tone`);
+    }
     checks++;
   }
 
