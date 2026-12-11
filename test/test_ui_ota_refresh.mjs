@@ -207,6 +207,122 @@ function elementsFor(...ids) {
   assert.equal(editor.disabled, false, "an up-to-date result releases the lock before the next render");
 }
 
+// Cancelling an offered update from Settings must release the lock synchronously before returning
+// focus so real browsers accept focus on the trigger or fallback control, while confirming Install
+// keeps Settings locked and moves focus onto an enabled control outside the locked cards.
+{
+  function makeFocusHarness({ statusAvailable = true } = {}) {
+    const doc = {
+      activeElement: null,
+      createElement: () => new Element(),
+    };
+    const makeControl = (id, { connected = true } = {}) => {
+      const el = new Element(id);
+      el.isConnected = connected;
+      el.focus = () => {
+        if (!el.disabled && !el.hidden) doc.activeElement = el;
+      };
+      return el;
+    };
+    const map = elementsFor(
+      "connTile", "settingsCards", "otaModal", "otaModalTitle", "otaVersionLine",
+      "otaChannel", "otaHelp", "otaInstall", "otaChanges", "otaNoChanges",
+    );
+    const trigger = makeControl("fwTrigger");
+    const e32Chan = makeControl("e32Chan");
+    const btnBack = makeControl("btnBack");
+    map.e32Chan = e32Chan;
+    map.btnBack = btnBack;
+    map.settingsCards.controls = [trigger, e32Chan];
+    map.otaModal.hidden = true;
+    const S = {
+      status: {},
+      stage: "settings",
+      transportUnavailable: statusAvailable ? null : "status",
+      busy: false, otaBusy: false, otaInstalling: false, otaCached: false,
+    };
+    let postCall = null;
+    const context = vm.createContext({
+      S,
+      ROUTED_MODALS: [],
+      document: doc,
+      $: id => map[id] || null,
+      t: key => key,
+      renderHeaderMeta() {},
+      openOverlay: id => { map[id].hidden = false; },
+      closeOverlay: id => { map[id].hidden = true; },
+      fetch: async () => ({ ok: true, json: async () => ({ ok: true, generation: 1 }) }),
+      post: async () => { postCall = true; throw new Error("stop install"); },
+      setTimeout: () => 1,
+      clearTimeout() {},
+      URLSearchParams,
+    });
+    vm.runInContext(readAppFragments(["settings.js"]) + `
+      otaInline = otaInlineClear = otaAlert = paintOtaAlert = renderApp = otaCacheClear = () => {};
+      otaPoll = async () => ({
+        current: "v1", available: "v2", available_sha256: "hash", available_channel: "release",
+        update_available: true,
+      });
+      loadOtaChangelog = async () => ({ replaced: false, text: "Fix" });
+    `, context);
+    return { context, S, doc, trigger, e32Chan, btnBack, map, getPostCalled: () => !!postCall };
+  }
+
+  // 1. Live initiator in Settings receives focus on cancel.
+  {
+    const { context, S, doc, trigger, e32Chan, map } = makeFocusHarness();
+    const check = context.checkFirmwareUpdate(trigger, "settings");
+    for (let i = 0; i < 10 && map.otaModal.hidden; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(map.otaModal.hidden, false);
+    assert.equal(trigger.disabled, true);
+    assert.equal(e32Chan.disabled, true);
+    context.settleOtaDecision(false);
+    assert.equal(trigger.disabled, false, "cancel must unlock Settings before focusing return target");
+    assert.equal(e32Chan.disabled, false);
+    assert.equal(doc.activeElement, trigger, "real browser focus rules must land on the live initiator");
+    await check;
+    assert.deepEqual([S.busy, S.otaBusy], [false, false]);
+  }
+
+  // 2. Replaced initiator falls back to enabled #e32Chan.
+  {
+    const { context, doc, trigger, e32Chan, map } = makeFocusHarness();
+    const check = context.checkFirmwareUpdate(trigger, "settings");
+    for (let i = 0; i < 10 && map.otaModal.hidden; i++) await new Promise(resolve => setImmediate(resolve));
+    trigger.isConnected = false;
+    context.settleOtaDecision(false);
+    assert.equal(e32Chan.disabled, false);
+    assert.equal(doc.activeElement, e32Chan, "a replaced initiator must fall back to enabled #e32Chan");
+    await check;
+  }
+
+  // 3. When status is unavailable, Settings stay locked on cancel and focus lands on #btnBack.
+  {
+    const { context, S, doc, trigger, e32Chan, btnBack, map } = makeFocusHarness();
+    const check = context.checkFirmwareUpdate(trigger, "settings");
+    for (let i = 0; i < 10 && map.otaModal.hidden; i++) await new Promise(resolve => setImmediate(resolve));
+    S.transportUnavailable = "status";
+    context.settleOtaDecision(false);
+    assert.equal(trigger.disabled, true);
+    assert.equal(e32Chan.disabled, true);
+    assert.equal(doc.activeElement, btnBack, "locked Settings must fall back to enabled #btnBack");
+    await check;
+  }
+
+  // 4. Confirming install keeps Settings locked and moves focus to #btnBack instead of a disabled control.
+  {
+    const { context, doc, trigger, e32Chan, btnBack, map, getPostCalled } = makeFocusHarness();
+    const check = context.checkFirmwareUpdate(trigger, "settings");
+    for (let i = 0; i < 10 && map.otaModal.hidden; i++) await new Promise(resolve => setImmediate(resolve));
+    context.settleOtaDecision(true);
+    assert.equal(trigger.disabled, true, "confirming install must keep Settings controls locked");
+    assert.equal(e32Chan.disabled, true);
+    assert.equal(doc.activeElement, btnBack, "confirming install from Settings must move focus to #btnBack");
+    await check;
+    assert.equal(getPostCalled(), true);
+  }
+}
+
 // A refresh first learns only the compact OTA status. The production resumeOta() must render a
 // truthful shell immediately, keep the progress as state, and leave its watch pending rather than
 // requiring /status to succeed before anything appears.

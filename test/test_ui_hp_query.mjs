@@ -84,7 +84,8 @@ vm.runInContext(`${source}
   this.__pick = onHpProbeRegisterPick;
   this.__input = onHpProbeDraftInput;
   this.__load = loadHpProbeCatalog;
-  this.__run = runHpProbe;`, sandbox, { filename: "main/www/app.sources" });
+  this.__run = runHpProbe;
+  this.__syncOtaLock = syncOtaSettingsLock;`, sandbox, { filename: "main/www/app.sources" });
 
 let html = sandbox.__toggle();
 assert.match(html, />Protokolldiagnose</);
@@ -339,6 +340,43 @@ assert.doesNotMatch(html, />Interpretation<\/div>/);
   assert.equal(elements.hpProbeSubmit.disabled, false);
   assert.equal(S.hpProbeError, "Nicht erreichbar");
   assert.equal(timers.size, 0);
+}
+
+// Completing runHpProbe() while an OTA check/install owns Settings must hand lock ownership of
+// #hpProbeSubmit to OTA instead of unlocking the button mid-OTA.
+{
+  const submit = { disabled: false, dataset: {}, textContent: "" };
+  elements.hpProbeSubmit = submit;
+  elements.settingsCards = { querySelectorAll: () => [submit] };
+  let finishProbe;
+  nextPost = () => new Promise((resolve) => { finishProbe = resolve; });
+  S.hpProbeDraft = { selected: "", reg: "0x00", offset: "12", size: "1", mode: "specific", conv: "105" };
+
+  const probing = sandbox.__run();
+  assert.equal(S.hpProbeBusy, true);
+  assert.equal(submit.disabled, true);
+  assert.equal(submit.dataset.otaLocked, undefined);
+
+  S.otaBusy = true;
+  sandbox.__syncOtaLock();
+  assert.equal(submit.disabled, true);
+  assert.equal(submit.dataset.otaLocked, undefined,
+    "OTA must not claim ownership of a control already disabled by the running probe");
+
+  // Keep the same button instance across renderSettings() (matching focused-input preservation).
+  finishProbe({ ok: true, json: async () => ({ ok: true, status: "ok", decodes: [] }) });
+  await probing;
+  assert.equal(S.hpProbeBusy, false);
+  assert.equal(submit.disabled, true, "probe completion must not unlock #hpProbeSubmit during active OTA");
+  assert.equal(submit.dataset.otaLocked, "1",
+    "OTA lock ownership must be recorded so releasing OTA later unlocks #hpProbeSubmit");
+
+  S.otaBusy = false;
+  sandbox.__syncOtaLock();
+  assert.equal(submit.disabled, false);
+  assert.equal(submit.dataset.otaLocked, undefined);
+
+  delete elements.settingsCards;
 }
 
 console.log("X10A protocol-diagnosis UI contract verified");
