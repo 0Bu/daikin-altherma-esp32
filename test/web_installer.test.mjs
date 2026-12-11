@@ -1235,9 +1235,14 @@ async function attachedLifecycle(t, ports, { followLog = false, forget = false, 
   return { controller, serial, dom, fixture, fake };
 }
 
+// WebCrypto and serial callbacks use real time while the device's reset delays are mocked.
+const nativeSetTimeout = globalThis.setTimeout;
 async function until(predicate) {
-  for (let turn = 0; turn < 500 && !predicate(); turn++) await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(predicate(), "the awaited native step was not reached");
+  const deadline = performance.now() + 5000;
+  while (!predicate()) {
+    assert.ok(performance.now() < deadline, "the awaited native step was not reached");
+    await new Promise((resolve) => nativeSetTimeout(resolve, 1));
+  }
 }
 
 // Drives resetToUserFirmware's two mocked delays once the live log has really reached them, also
