@@ -2556,6 +2556,166 @@ test("an overall timeout during the final MAC read requires a fresh probe after 
   }
 });
 
+async function assertFlashNeedsProbe(controller, dom, port) {
+  assert.equal(dom.element("flash-button").disabled, true);
+  assert.equal(dom.element("clean-flash-button").disabled, true);
+  assert.equal(dom.element("retry-read-button").hidden, false);
+  assert.equal(dom.element("retry-read-button").disabled, false);
+  const checks = port.flashIds;
+  await controller.install();
+  await controller.install({ eraseFirst: true });
+  assert.deepEqual([port.flashIds, port.erases || 0, port.writes], [checks, 0, 0]);
+}
+
+test("a timed-out transport handoff after Retry read discards the previous board's permissions", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const port = lifecyclePort("UART"), cancelling = pendingNative(), release = pendingNative();
+  port.flash = () => { throw new Error("unreadable table"); };
+  const { controller, dom, fake } = await attachedLifecycle(t, [port], { followLog: true });
+  await completeLogStart(t, port, () => controller.connect());
+  assert.equal(dom.element("clean-flash-button").disabled, false);
+  port.flash = INSTALLED_FLASH;
+  const main = fake.Loader.prototype.main;
+  let macReads = 0;
+  fake.Loader.prototype.main = async function () {
+    await main.call(this);
+    this.chip.readMac = async () => {
+      if (++macReads === 2) {
+        // The second board was fully inspected. Its reader is still draining at handoff.
+        port.stream = new ReadableStream({ cancel() { cancelling.resolve(); return release.promise; } });
+        const reader = port.stream.getReader();
+        this.options.transport.reader = { async cancel() {
+          try { await reader.cancel(); } finally { reader.releaseLock(); port.stream = null; }
+        } };
+      }
+      return "aa:bb:cc:dd:ee:02";
+    };
+  };
+  const retrying = controller.retryRead();
+  await cancelling.promise;
+  await drainNativeTasks();
+  t.mock.timers.tick(2000);
+  await retrying;
+  assert.match(logLines(dom, "error").at(-1), /cleanup timed out/i);
+  assert.equal(serialPortLease(port).phase, "cleanup");
+  assert.equal(dom.element("clean-flash-button").disabled, true);
+  release.resolve();
+  await until(() => !serialPortLease(port));
+  await assertFlashNeedsProbe(controller, dom, port);
+  await completeLogStart(t, port, () => controller.retryRead());
+  assert.equal(dom.element("flash-button").disabled, false);
+  await completeLogStart(t, port, () => controller.install());
+  assert.equal(port.writes, 1);
+});
+
+test("rejected hardware on the same adapter requires a successful probe", async (t) => {
+  for (const [action, failure] of [
+    ["Retry read", "4MB"], ["Flash", "4MB"], ["Clean flash", "chip"], ["Retry read", "driver"], ["Flash", "driver"],
+    ["Flash", "no rejection reason"]
+  ]) {
+    await t.test(`${action} / ${failure}`, async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const port = lifecyclePort("UART");
+      const retry = action === "Retry read";
+      if (retry) port.flash = () => { throw new Error("unreadable table"); };
+      const { controller, dom, fake } = await attachedLifecycle(t, [port], { followLog: true });
+      await completeLogStart(t, port, () => controller.connect());
+      const main = fake.Loader.prototype.main;
+      let rejected = true;
+      fake.Loader.prototype.main = async function () {
+        await main.call(this);
+        if (rejected && failure === "chip") this.chip.CHIP_NAME = "ESP32-C3";
+        this.chip.readMac = async () => "aa:bb:cc:dd:ee:02";
+      };
+      fake.Loader.prototype.detectFlashSize = async () => {
+        if (rejected && failure === "driver") throw new Error("flash ID read failed");
+        if (rejected && failure === "no rejection reason") return Promise.reject();
+        return rejected && failure === "4MB" ? "4MB" : "8MB";
+      };
+      if (retry) await controller.retryRead();
+      else await controller.install({ eraseFirst: action === "Clean flash" });
+      assert.match(logLines(dom, "error").at(-1), /8 MB|not supported|flash ID read failed|without an error message/);
+      await assertFlashNeedsProbe(controller, dom, port);
+      rejected = false;
+      await completeLogStart(t, port, () => controller.retryRead());
+      assert.equal(dom.element("clean-flash-button").disabled, false);
+      assert.equal(dom.element("flash-button").disabled, retry, "an unreadable table still allows only Clean flash");
+      await completeLogStart(t, port, () => controller.install({ eraseFirst: retry }));
+      assert.equal(port.writes, 1);
+    });
+  }
+});
+
+test("a monitor reader that rejects cancellation without a reason cannot hand off to a flash", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const port = lifecyclePort("UART");
+  port.readerSource = new ReadableStream({ cancel() { return Promise.reject(); } });
+  const { controller, dom } = await attachedLifecycle(t, [port], { followLog: true });
+  await completeLogStart(t, port, () => controller.connect());
+  const flashIds = port.flashIds;
+  const installing = controller.install();
+  await until(() => logLines(dom, "error").length || port.writes);
+  assert.deepEqual([port.flashIds, port.writes], [flashIds, 0]);
+  await installing;
+  assert.match(logLines(dom, "error").at(-1), /without an error message/);
+  await assertFlashNeedsProbe(controller, dom, port);
+  port.readerSource = null;
+  port.stream = null;
+  await completeLogStart(t, port, () => controller.retryRead());
+  assert.equal(dom.element("flash-button").disabled, false);
+});
+
+test("a failed firmware download preserves permissions only after successful serial cleanup", async (t) => {
+  for (const cleanup of ["clean release", "reset failed", "reset rejected without a reason", "late reset",
+    "disconnect rejected after closing"]) {
+    await t.test(cleanup, async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const port = lifecyclePort("UART");
+      const { controller, dom, fixture, fake } = await attachedLifecycle(t, [port], { followLog: true });
+      await completeLogStart(t, port, () => controller.connect());
+      const app = fixture.payloads.get(APP_NAME);
+      fixture.payloads.set(APP_NAME, new Uint8Array(app.length));
+      const after = fake.Loader.prototype.after;
+      const disconnect = fake.Transport.prototype.disconnect;
+      const entered = pendingNative(), release = pendingNative();
+      if (cleanup === "reset failed") fake.Loader.prototype.after = async () => { throw new Error("reset interrupted"); };
+      if (cleanup === "reset rejected without a reason") fake.Loader.prototype.after = () => Promise.reject();
+      if (cleanup === "late reset") fake.Loader.prototype.after = async () => { entered.resolve(); await release.promise; };
+      if (cleanup === "disconnect rejected after closing") fake.Transport.prototype.disconnect = async function () {
+        await disconnect.call(this);
+        throw new Error("USB disconnect failed");
+      };
+      const installing = controller.install();
+      if (cleanup === "late reset") {
+        await entered.promise;
+        await drainNativeTasks();
+        t.mock.timers.tick(2000);
+      }
+      await installing;
+      assert.match(logLines(dom, "error").at(-1), /no longer matches/);
+      assert.deepEqual([port.erases || 0, port.writes], [0, 0]);
+      fixture.payloads.set(APP_NAME, app);
+      if (cleanup !== "clean release") {
+        assert.match(logLines(dom, "error").at(-1), /reset interrupted|without an error message|cleanup is still pending|USB disconnect failed/);
+        if (cleanup === "late reset") {
+          assert.equal(serialPortLease(port).phase, "cleanup");
+          release.resolve();
+          await until(() => !serialPortLease(port));
+        }
+        await assertFlashNeedsProbe(controller, dom, port);
+        fake.Loader.prototype.after = after;
+        fake.Transport.prototype.disconnect = disconnect;
+        await completeLogStart(t, port, () => controller.retryRead());
+      }
+      assert.equal(dom.element("flash-button").disabled, false);
+      assert.equal(dom.element("clean-flash-button").disabled, false);
+      assert.equal(dom.element("retry-read-button").hidden, true);
+      await completeLogStart(t, port, () => controller.install());
+      assert.equal(port.writes, 1);
+    });
+  }
+});
+
 test("an erase or write failure requires a fresh probe before either flash action", async (t) => {
   for (const stage of ["erase", "write after erase", "keep-data write"]) {
     await t.test(stage, async (t) => {

@@ -34665,8 +34665,9 @@ static void test_working_figure_stage_ab() {
         CHECK(rep.has_lift_mean && rep.has_carnot);
         CHECK(std::fabs(rep.lift_mean_k - 33.0) < 0.05);
 
-        // Conflicting / held-unknown source stops integrating lift
-        const uint32_t before_lift_s = rep.lift_observed_s;
+        // A conflicting reading skips new lift evidence. The 24-hour report keeps the
+        // earlier qualifying production and its reference COPs.
+        const auto before_conflict = rep;
         for (int i = 0; i < 10; ++i) {
             t += 10;
             in                         = make_in(t, true);
@@ -34675,7 +34676,12 @@ static void test_working_figure_stage_ab() {
             working_figure_step(acc, brine_cov, in, &ring);
         }
         rep = working_figure_evaluate(ring, acc, brine_cov, {}, true, static_cast<uint32_t>(t));
-        CHECK(rep.lift_observed_s == before_lift_s);
+        CHECK(rep.observed_s > before_conflict.observed_s);
+        CHECK(rep.lift_observed_s == before_conflict.lift_observed_s);
+        CHECK(rep.lift_source == LiftSourceKind::Brine && rep.has_lift_mean && rep.has_carnot);
+        CHECK(rep.lift_mean_k == before_conflict.lift_mean_k);
+        CHECK(rep.carnot_cop_raw == before_conflict.carnot_cop_raw &&
+              rep.carnot_cop_hx == before_conflict.carnot_cop_hx);
     }
 
     // 6. Stage B negative control: Energy-weighted Carnot vs unweighted hourly mean

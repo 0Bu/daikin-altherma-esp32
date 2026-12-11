@@ -19,6 +19,8 @@ const context = {
   navigator: { language: "de-DE" },
   localStorage: { getItem: () => null, setItem: () => {} },
   document: { getElementById: (id) => elements[id] },
+  MODEL_DESCRIPTIONS: {},
+  hasHist: () => false,
   S: { status: {} },
 };
 const sandbox = vm.createContext(context);
@@ -87,5 +89,44 @@ assert.deepEqual(render(status({
   modbus: { enabled: true, connected: false, host: "homehub.local", port: 502 },
 })), { hidden: false, label: "Einstellungen — 3 Verbindungen gestört" },
   "HomeHub, X10A and ENV III failures contribute independently to the accessible count");
+
+const healthyGear = { hidden: true, label: "Einstellungen" };
+const oneAlert = { hidden: false, label: "Einstellungen — 1 Verbindung gestört" };
+const wired = { kind: "eth", eth: { present: true, link: true, lease: true } };
+for (const ssid of ["", "ExampleNet"]) {
+  assert.deepEqual(render(status({ net: wired, wifi: { connected: false, running: false, ssid } })),
+    healthyGear, "a wired boot can leave the WLAN station off irrespective of stored credentials");
+}
+assert.deepEqual(render(status({ net: wired, wifi: { connected: false, running: true, ssid: "ExampleNet" } })),
+  oneAlert, "a running WLAN station that lost its connection remains a fault even on Ethernet");
+assert.deepEqual(render(status({ net: wired, wifi: { connected: false, ssid: "ExampleNet" } })),
+  healthyGear, "an older wired snapshot cannot distinguish a failed WLAN station from an idle station");
+assert.deepEqual(render(status({ net: { kind: "wifi" }, wifi: { connected: false, ssid: "ExampleNet" } })),
+  oneAlert, "loss of the primary WLAN link still raises the alert");
+
+const paused = status({ sys: { safe_mode: true }, hp: { connected: false },
+  modbus: { host: "gateway.example", enabled: false, connected: false },
+  mqtt: { configured: true, connected: false, broker: "broker.example" },
+  env3: { enabled: true, connected: false, fresh: false, error: "disabled" } });
+assert.deepEqual(render(paused), healthyGear, "recovery skips these tasks without diagnosing four failed links");
+assert.deepEqual(render({ ...paused, syslog: { configured: true, error: "DNS failed" } }), oneAlert,
+  "a live Syslog failure still contributes to the badge during recovery");
+assert.deepEqual(render({ ...paused, sys: { safe_mode: false } }),
+  { hidden: false, label: "Einstellungen — 3 Verbindungen gestört" },
+  "after recovery ends the HomeHub, X10A and ENV III faults are reported again");
+
+for (const [frame, key, tone] of [
+  [null, "sys.nodata", "dim"],
+  [paused, "recovery.title", "dim"],
+  [{ ...paused, sys: { safe_mode: false } }, "card.offline", "err"],
+  [status(), "card.online", "ok"],
+]) {
+  context.S.status = frame;
+  const link = vm.runInContext("esp32CardHtml()", sandbox)
+    .match(/aria-controls="protocol-link-detail"[\s\S]*?<\/button>/)[0];
+  const text = vm.runInContext(`t(${JSON.stringify(key)})`, sandbox);
+  assert.ok(link.includes(`settings-wrap ${tone}">${text}</span>`),
+    "the visible X10A protocol row must agree with the alert count");
+}
 
 console.log("Settings connection alert: Connections rows + X10A + configured ENV III passed");

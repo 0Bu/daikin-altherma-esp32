@@ -68,6 +68,10 @@ function errorMessage(error) {
   return error && typeof error.message === "string" ? error.message : String(error);
 }
 
+function serialFailure(reason) {
+  return reason || errorWithName("SerialOperationError", "The serial operation failed without an error message.");
+}
+
 const isOpenFailure = (error) => error?.name === "NetworkError" && /open/i.test(errorMessage(error));
 const PORT_BUSY = Symbol("port busy");
 
@@ -153,26 +157,28 @@ async function settleTransport(port, transport, loader, { reset, keepOpen = fals
   if (reset && loader && loader.chip && typeof loader.after === "function") {
     try {
       await loader.after(reset);
-    } catch (failure) { error = failure; }
+    } catch (failure) { error = serialFailure(failure); }
   }
   if (keepOpen && serialPortIsOpen(port) && typeof transport?.release === "function") {
     try {
       await transport.release();
       return { released: true };
-    } catch (failure) { error = failure; }
+    } catch (failure) { error = serialFailure(failure); }
   }
   let closed = !transport && !serialPortIsOpen(port);
   if (transport && typeof transport.disconnect === "function") {
+    const wasOpen = serialPortIsOpen(port);
     try {
       await transport.disconnect();
     } catch (failure) {
-      // A port that never opened, or is already closed, leaves nothing to close.
-      if (serialPortIsOpen(port)) error ||= failure;
+      // Ignore an already-closed port. A rejected close on an open port remains a cleanup error
+      // even when the streams disappeared before the rejection arrived.
+      if (wasOpen || serialPortIsOpen(port)) error ||= serialFailure(failure);
     }
     closed = !serialPortIsOpen(port);
   }
   if (!closed && serialPortIsOpen(port) && typeof port.close === "function") {
-    try { await port.close(); closed = !serialPortIsOpen(port); } catch (failure) { error ||= failure; }
+    try { await port.close(); closed = !serialPortIsOpen(port); } catch (failure) { error ||= serialFailure(failure); }
   }
   if (!closed) error ||= new Error("Native serial-port closure could not be confirmed.");
   return { released: closed, error };
@@ -218,7 +224,7 @@ function ownPortOperation(port, kind, body, cleanup, onOwnership = () => {}) {
   state.cancellation.catch(() => {});
   state.bodyOutcome = Promise.resolve().then(async () => {
     try { return { value: await body(state) }; }
-    catch (error) { return { error }; }
+    catch (error) { return { error: serialFailure(error) }; }
     finally { state.bodyFinished = true; }
   });
   state.bodyOutcome.then(async (outcome) => {
@@ -229,6 +235,7 @@ function ownPortOperation(port, kind, body, cleanup, onOwnership = () => {}) {
     if (!result.released) result.error ||= new Error("Native serial-port closure could not be confirmed.");
     if (result.released) releaseSerialPortLease(lease);
     else updateSerialPortLease(lease, "quarantined");
+    state.cleanupSucceeded = result.released && !result.error;
     resolveSettled({ ...outcome, cleanupError: result.error });
   }).catch((error) => {
     updateSerialPortLease(lease, "quarantined");
@@ -882,7 +889,10 @@ export async function flashDevice({
     const initialMac = await readDeviceMac(loader, expectedMac);
     operation.guard();
     report({ stage: "preparing", percentage: 0, message: "Loading firmware" });
-    const fileArray = await fetchFirmwareParts(build, offer, fetchImpl);
+    const fileArray = await fetchFirmwareParts(build, offer, fetchImpl).catch((error) => {
+      operation.downloadFailed = true;
+      throw error || integrityError("Firmware download failed without an error message.");
+    });
     operation.guard();
     let installed;
     if (!eraseFirst) {
@@ -1228,9 +1238,9 @@ export function attachWebInstaller({
               appendMonitor(decoder.decode(value, { stream: true }));
             }
             if (!owned.cancelled && isCurrent(session)) appendMonitor(decoder.decode(), { flush: true });
-          } catch (error) { loopError = error; }
+          } catch (error) { loopError = serialFailure(error); }
           finally {
-            try { reader.releaseLock(); readerAttached = false; } catch (error) { loopError ||= error; }
+            try { reader.releaseLock(); readerAttached = false; } catch (error) { loopError ||= serialFailure(error); }
             stop.resolve();
           }
         })();
@@ -1244,11 +1254,11 @@ export function attachWebInstaller({
       }, async (owned) => {
         let error;
         cancelCapturedReader();
-        if (cancelReader) { try { await cancelReader; } catch (failure) { error = failure; } }
-        if (loop) { try { await loop; } catch (failure) { error ||= failure; } }
+        if (cancelReader) { try { await cancelReader; } catch (failure) { error = serialFailure(failure); } }
+        if (loop) { try { await loop; } catch (failure) { error ||= serialFailure(failure); } }
         if (owned.keepOpen) return { released: !port.readable?.locked, error };
         if (serialPortIsOpen(port)) {
-          try { await port.close(); } catch (failure) { return { released: false, error: error || failure }; }
+          try { await port.close(); } catch (failure) { return { released: false, error: error || serialFailure(failure) }; }
         }
         return { released: !serialPortIsOpen(port), error };
       }, captureOwnership(session));
@@ -1294,10 +1304,6 @@ export function attachWebInstaller({
   const requireNewProbe = (session) => {
     session.device = { ...session.device, firmware: null, updatable: false, probeRequired: true };
   };
-  // An operation deadline can expire while the final MAC read is still pending.
-  const failedDeviceCheck = (error) =>
-    ["DeviceIdentityError", "DeviceChangedError", "FlashReadTimeoutError",
-      "DeviceProbeTimeoutError", "DeviceFlashTimeoutError"].includes(error?.name);
   const applyProbeResult = (session, result) => {
     const { installed } = result;
     // Keep-data Flash requires a confirmed match on NVS offset and size. An unreadable partition
@@ -1398,7 +1404,7 @@ export function attachWebInstaller({
       applyProbeResult(session, result);
     } catch (error) {
       if (!isCurrent(session) || foreground !== token) return;
-      if (failedDeviceCheck(error)) requireNewProbe(session);
+      requireNewProbe(session);
       appendStatusLine(`Retry read failed: ${errorMessage(error)}`, "error");
       return;
     } finally {
@@ -1454,7 +1460,6 @@ export function attachWebInstaller({
     foreground = token;
     syncControls();
     let installed = false;
-    let flashStarted = false;
     try {
       await stopMonitor({ session, keepOpen: true });
       if (!isCurrent(session) || foreground !== token) return;
@@ -1473,7 +1478,6 @@ export function attachWebInstaller({
         onOwnership: (operation) => { token.operation = operation; captureOwnership(session)(operation); },
         onLog: (text) => { if (isCurrent(session)) appendMonitor(text); },
         onState: (state) => {
-          if (state.stage === "erasing" || state.stage === "writing") flashStarted = true;
           if (isCurrent(session)) setProgress(progressButton, state.percentage);
         }
       });
@@ -1494,9 +1498,12 @@ export function attachWebInstaller({
       root.dataset.flashing = "false";
       root.dataset.finished = "false";
       setProgress(null);
+      // Only the download can fail without invalidating the board check, and only after clean release.
+      const operation = token.operation;
+      const downloadOnly = operation?.downloadFailed && operation.cleanupSucceeded && !operation.cancelled;
       if (error?.recheck) {
         applyProbeResult(session, error.recheck);
-      } else if (flashStarted || failedDeviceCheck(error)) {
+      } else if (!downloadOnly) {
         requireNewProbe(session);
       }
       appendStatusLine(`Flash failed: ${errorMessage(error)}`, "error");
