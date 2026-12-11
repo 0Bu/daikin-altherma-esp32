@@ -644,7 +644,8 @@ out without a connection so none is hidden); a closed drawer is inert.
 
 Connect invokes the native port chooser, then probes the chip, requires at least 8 MB of flash and
 reads, without writing, the installed partition table, both `otadata` sectors and the boot app header.
-The probe compares the chip MAC before and after inspection. A flash read that exceeds 2.5 seconds
+The probe reads the chip MAC before measuring flash capacity and verifies it again before reporting
+the result, including when no partition table was requested. A flash read that exceeds 2.5 seconds
 ends the foreground operation. That port stays reserved until the native read and its cleanup finish.
 Another board can be selected in the meantime.
 Disconnect takes Connect's place and, where the browser can, also forgets the port's permission;
@@ -684,7 +685,7 @@ enabled, Plant diagnostics.
 
 | Card | Rows and behavior |
 |---|---|
-| Connections | WiFi, MQTT, Syslog, NTP and HomeHub; endpoint/name is the primary value, pencil opens editor |
+| Connections | Ethernet status on wired boards, plus WiFi, MQTT, Syslog, NTP and HomeHub. Editable rows show a pencil. |
 | ESP32 | Hardware editor, Uptime, Free memory and Largest free block; the two memory rows have recorded trends |
 | Protocol | X10A link, detected protocol, RX/TX and connection-gated Protocol diagnostics |
 | Firmware | Version/update check, channel, Language and default-off Plant diagnostics selector |

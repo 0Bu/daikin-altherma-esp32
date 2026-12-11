@@ -1013,7 +1013,16 @@ function syncOtaSettingsLock() {
     const controls = $(id)?.querySelectorAll?.("button, select, input") || [];
     for (const control of controls) {
       const explanationToggle = typeof control.dataset?.desc === "string";
-      control.disabled = locked && !explanationToggle;
+      if (locked && !explanationToggle) {
+        if (!control.disabled) {
+          control.dataset.otaLocked = "1";
+          control.disabled = true;
+        }
+      } else if (control.dataset?.otaLocked) {
+        // Release only our lock. Ethernet is read-only and a running probe owns its own controls.
+        delete control.dataset.otaLocked;
+        control.disabled = false;
+      }
     }
   }
 }
@@ -1143,6 +1152,7 @@ async function checkFirmwareUpdate(returnFocus = document.activeElement, returnS
   if (S.otaBusy) return;                                       // a check/download is already running
   if (S.busy) { otaInline(t("ota.busy")); otaInlineClear(); return; }
   S.busy = true; S.otaBusy = true;
+  syncOtaSettingsLock();
   // rebootPoll() clears S.busy itself, asynchronously, once the device answers again — so the exit
   // path must hand ownership over rather than clear the flag on the way out. Clearing it here after
   // starting the poll would re-enable the UI while the device is still rebooting.
@@ -1228,8 +1238,10 @@ async function checkFirmwareUpdate(returnFocus = document.activeElement, returnS
     otaWaitReboot();
     handedOff = true;
   } finally {
-    if (!handedOff) S.busy = false;
-    if (!handedOff && S.otaBusy) S.otaBusy = false;
+    if (!handedOff) {
+      S.busy = false; S.otaBusy = false;
+      syncOtaSettingsLock();
+    }
   }
 }
 

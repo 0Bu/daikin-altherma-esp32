@@ -47,10 +47,12 @@ class Element {
   );
   const connAction = new Element("conn-action");
   const settingsAction = new Element("settings-action");
+  const busyControl = new Element("hpProbeRegister");
+  busyControl.disabled = true;
   const explanationToggle = new Element("hardware-info");
   explanationToggle.dataset.desc = "board:hardware";
   elements.connTile.controls = [connAction];
-  elements.settingsCards.controls = [settingsAction, explanationToggle];
+  elements.settingsCards.controls = [settingsAction, busyControl, explanationToggle];
 
   const cachedStatus = {
     version: "1.4.72-dev.333",
@@ -155,6 +157,19 @@ class Element {
   assert.equal(S.otaView.text, "78%", "progress resumes over the restored content");
   assert.equal(dashboardStatusPaints, 1, "the dashboard explicitly labels the restored OTA state");
 
+  // A poll can rebuild the Settings controls while OTA owns the screen. A previously editable
+  // control may now be disabled by its own renderer (for example during a register catalog read).
+  const rebuilt = new Element("settings-action");
+  rebuilt.disabled = true;
+  elements.settingsCards.controls = [rebuilt, busyControl, explanationToggle];
+  sandbox.syncOtaSettingsLock();
+  S.otaInstalling = S.otaBusy = S.otaCached = false;
+  sandbox.syncOtaSettingsLock();
+  assert.equal(connAction.disabled, false, "release restores the editable connection action");
+  assert.equal(busyControl.disabled, true, "release preserves an existing feature lock");
+  assert.equal(rebuilt.disabled, true, "release respects the state of a replacement control");
+  assert.equal(explanationToggle.disabled, false);
+
   const freshStatus = { version: "fresh-live-frame" };
   S.status = freshStatus;
   assert.equal(await sandbox.__api.otaCacheRestore({ current: "1.4.72-dev.333" }), false,
@@ -168,6 +183,28 @@ class Element {
 
 function elementsFor(...ids) {
   return Object.fromEntries(ids.map((id) => [id, new Element(id)]));
+}
+
+// A local manifest check owns the controls from the click until its up-to-date result, even if a
+// dashboard poll has not rendered Settings between those events.
+{
+  const tile = new Element("connTile"), editor = new Element("wifi");
+  tile.controls = [editor];
+  let accept;
+  const context = vm.createContext({
+    S: { status: {}, stage: "settings" }, document: { activeElement: null },
+    $: id => id === "connTile" ? tile : null, t: key => key, renderHeaderMeta() {},
+    fetch: () => new Promise(resolve => { accept = resolve; }),
+  });
+  vm.runInContext(readAppFragments(["settings.js"]) + `
+    otaInline = otaInlineClear = () => {};
+    otaPoll = async () => ({ available: "v1", available_sha256: "hash", available_channel: "release" });
+  `, context);
+  const check = context.checkFirmwareUpdate();
+  assert.equal(editor.disabled, true, "the check must lock immediately, before the manifest reply");
+  accept({ ok: true, json: async () => ({ ok: true, generation: 1 }) });
+  await check;
+  assert.equal(editor.disabled, false, "an up-to-date result releases the lock before the next render");
 }
 
 // A refresh first learns only the compact OTA status. The production resumeOta() must render a
