@@ -818,15 +818,15 @@ export async function probeDevice({
     });
     await loader.main();
     operation.guard();
-    if (typeof loader.flashId === "function") await loader.flashId();
-    operation.guard();
     const chipFamily = loader.chip && loader.chip.CHIP_NAME;
     if (!chipFamily) throw errorWithName("ChipDetectionError", "The connected ESP chip could not be identified.");
     const build = selectManifestBuild(manifest, chipFamily, port.getInfo());
     if (!build) throw errorWithName("UnsupportedChipError", `${chipFamily} is not supported by this firmware.`);
-    const flashSize = await requireOfficialFlashCapacity(loader);
-    operation.guard();
     const mac = await readDeviceMac(loader);
+    operation.guard();
+    if (typeof loader.flashId === "function") await loader.flashId();
+    operation.guard();
+    const flashSize = await requireOfficialFlashCapacity(loader);
     operation.guard();
     // Without the offer's partition table there is nothing to compare; only the chip is checked. A
     // failed read leaves the installed firmware unknown instead of failing the connection.
@@ -841,9 +841,10 @@ export async function probeDevice({
         installed = { error: errorMessage(error) };
       }
       operation.guard();
-      await readDeviceMac(loader, mac);
-      operation.guard();
     }
+    // The capacity also belongs to this MAC when no partition table was requested.
+    await readDeviceMac(loader, mac);
+    operation.guard();
     probed = true;
     return { chipFamily, flashSize, build, mac, installed };
   }, (operation) => settleTransport(port, transport, loader,
@@ -878,18 +879,22 @@ export async function flashDevice({
     report({ stage: "connecting", percentage: 0, message: "Checking device" });
     await loader.main();
     operation.guard();
-    if (typeof loader.flashId === "function") await loader.flashId();
-    operation.guard();
     const chipFamily = loader.chip && loader.chip.CHIP_NAME;
     const build = selectManifestBuild(manifest, chipFamily, port.getInfo());
     if (!build) throw errorWithName("UnsupportedChipError",
       chipFamily ? `${chipFamily} is not supported by this firmware.` : "The ESP chip could not be identified.");
-    const flashSize = await requireOfficialFlashCapacity(loader);
-    operation.guard();
     const initialMac = await readDeviceMac(loader, expectedMac);
     operation.guard();
+    if (typeof loader.flashId === "function") await loader.flashId();
+    operation.guard();
+    const flashSize = await requireOfficialFlashCapacity(loader);
+    operation.guard();
     report({ stage: "preparing", percentage: 0, message: "Loading firmware" });
-    const fileArray = await fetchFirmwareParts(build, offer, fetchImpl).catch((error) => {
+    const fileArray = await fetchFirmwareParts(build, offer, fetchImpl).catch(async (error) => {
+      // The write-path check below will not run. Only the same board may retry this download.
+      operation.guard();
+      await readDeviceMac(loader, initialMac);
+      operation.guard();
       operation.downloadFailed = true;
       throw error || integrityError("Firmware download failed without an error message.");
     });

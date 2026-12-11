@@ -591,6 +591,40 @@ test("device probing validates the manifest and always resets and closes the por
   assert.deepEqual(fake.calls, ["transport", "loader", "main", "flashId", "detectFlashSize", "reset:hard_reset", "disconnect"]);
 });
 
+test("the reported flash capacity and selected board must come from the same ESP32", async (t) => {
+  for (const action of ["probe", "probe with table", "keep-data flash", "clean flash"]) {
+    await t.test(action, async () => {
+      const fixture = firmwareFixture(), offer = await fixture.load(), fake = fakeEsptool();
+      const original = { mac: "aa:bb:cc:dd:ee:01", size: "8MB" };
+      const replacement = { mac: "aa:bb:cc:dd:ee:02", size: "4MB" };
+      let board = original, swap = true;
+      fake.Loader.prototype.main = async function () {
+        this.chip.readMac = async () => board.mac;
+      };
+      fake.Loader.prototype.detectFlashSize = async () => {
+        const capacity = board.size;
+        if (swap) { board = replacement; swap = false; }
+        return capacity;
+      };
+      const device = { port: { getInfo() { return {}; } }, TransportCtor: fake.Transport, ESPLoaderCtor: fake.Loader };
+      const run = () => action.startsWith("probe")
+        ? probeDevice({ ...device, manifest: offer.manifest,
+          expectedPartitionTable: action === "probe with table" ? PARTITION_TABLE : undefined })
+        : flashDevice({ ...device, offer, eraseFirst: action === "clean flash", fetchImpl: fixture.fetch });
+
+      await assert.rejects(run(), { name: "DeviceChangedError" });
+      await assert.rejects(run(), { name: "UnsupportedFlashSizeError" }, "the replacement really has only 4 MB");
+      assert.equal(fake.calls.includes("erase"), false);
+      assert.equal(fake.calls.includes("write"), false);
+      board = original;
+      const stable = await run();
+      assert.deepEqual([stable.mac, stable.flashSize], [original.mac, original.size]);
+      assert.equal(fake.calls.includes("erase"), action === "clean flash");
+      assert.equal(fake.calls.includes("write"), !action.startsWith("probe"));
+    });
+  }
+});
+
 test("probe and install require known flash capacity of at least 8 MB before downloading or writing", async (t) => {
   for (const capacity of ["4MB", undefined, "unknown", "12MB", "missing method", "8MB", "16MB"]) {
     await t.test(String(capacity), async () => {
@@ -1201,9 +1235,14 @@ async function attachedLifecycle(t, ports, { followLog = false, forget = false, 
   return { controller, serial, dom, fixture, fake };
 }
 
+// WebCrypto and serial callbacks use real time while the device's reset delays are mocked.
+const nativeSetTimeout = globalThis.setTimeout;
 async function until(predicate) {
-  for (let turn = 0; turn < 500 && !predicate(); turn++) await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(predicate(), "the awaited native step was not reached");
+  const deadline = performance.now() + 5000;
+  while (!predicate()) {
+    assert.ok(performance.now() < deadline, "the awaited native step was not reached");
+    await new Promise((resolve) => nativeSetTimeout(resolve, 1));
+  }
 }
 
 // Drives resetToUserFirmware's two mocked delays once the live log has really reached them, also
@@ -2496,6 +2535,36 @@ test("probe and Retry read discard firmware evidence when the chip changes durin
   assert.equal(dom.element("flash-button").disabled, false);
 });
 
+test("Retry read cannot authorize a replacement using the previous board's capacity", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const port = lifecyclePort("UART");
+  port.flash = () => { throw new Error("unreadable table"); };
+  const { controller, dom, fake } = await attachedLifecycle(t, [port], { followLog: true });
+  await completeLogStart(t, port, () => controller.connect());
+  assert.equal(dom.element("retry-read-button").disabled, false);
+  assert.equal(dom.element("clean-flash-button").disabled, false);
+
+  port.flash = INSTALLED_FLASH;
+  const main = fake.Loader.prototype.main;
+  let mac = "aa:bb:cc:dd:ee:01";
+  fake.Loader.prototype.main = async function () {
+    await main.call(this);
+    this.chip.readMac = async () => mac;
+  };
+  fake.Loader.prototype.detectFlashSize = async () => { mac = "aa:bb:cc:dd:ee:02"; return "8MB"; };
+  const signals = port.signals.length;
+  const checking = controller.retryRead();
+  // Only an accepted result would restart the live log.
+  await until(() => logLines(dom, "error").length || port.signals.length > signals);
+  assert.match(logLines(dom, "error").at(-1) || "", /different ESP32/);
+  await checking;
+  await assertFlashNeedsProbe(controller, dom, port);
+  fake.Loader.prototype.detectFlashSize = async () => "4MB";
+  await controller.retryRead();
+  assert.match(logLines(dom, "error").at(-1), /at least 8 MB/);
+  await assertFlashNeedsProbe(controller, dom, port);
+});
+
 test("an overall timeout during the final MAC read requires a fresh probe after cleanup", async (t) => {
   for (const action of ["Retry read", "Flash"]) {
     await t.test(action, async (t) => {
@@ -2625,7 +2694,8 @@ test("rejected hardware on the same adapter requires a successful probe", async 
       fake.Loader.prototype.main = async function () {
         await main.call(this);
         if (rejected && failure === "chip") this.chip.CHIP_NAME = "ESP32-C3";
-        this.chip.readMac = async () => "aa:bb:cc:dd:ee:02";
+        // Keep the bound MAC on a flash attempt so it reaches the injected capacity/driver failure.
+        this.chip.readMac = async () => rejected && !retry ? "aa:bb:cc:dd:ee:01" : "aa:bb:cc:dd:ee:02";
       };
       fake.Loader.prototype.detectFlashSize = async () => {
         if (rejected && failure === "driver") throw new Error("flash ID read failed");
@@ -2714,6 +2784,24 @@ test("a failed firmware download preserves permissions only after successful ser
       assert.equal(port.writes, 1);
     });
   }
+});
+
+test("a failed download cannot retain flash permissions after the board changes during the capacity check", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const port = lifecyclePort("UART");
+  const { controller, dom, fixture, fake } = await attachedLifecycle(t, [port], { followLog: true });
+  await completeLogStart(t, port, () => controller.connect());
+  const main = fake.Loader.prototype.main;
+  let mac = "aa:bb:cc:dd:ee:01";
+  fake.Loader.prototype.main = async function () {
+    await main.call(this);
+    this.chip.readMac = async () => mac;
+  };
+  fake.Loader.prototype.detectFlashSize = async () => { mac = "aa:bb:cc:dd:ee:02"; return "8MB"; };
+  fixture.payloads.delete(APP_NAME);
+  await controller.install();
+  assert.match(logLines(dom, "error").at(-1), /different ESP32/);
+  await assertFlashNeedsProbe(controller, dom, port);
 });
 
 test("an erase or write failure requires a fresh probe before either flash action", async (t) => {

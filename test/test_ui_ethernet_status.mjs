@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { readAppFragments, readUiLocale } from "../tools/ui/read_app_source.mjs";
 import { createStrictDocument } from "../tools/ui/strict_dom.mjs";
 
-const source = readAppFragments(["i18n.js"]) + readUiLocale("de") + readAppFragments(["app_state.js", "dashboard.js"]);
+const source = readAppFragments(["i18n.js"]) + readUiLocale("de") + readAppFragments(["app_state.js", "dashboard.js", "settings.js"]);
 const style = fs.readFileSync(new URL("../main/www/style.css", import.meta.url), "utf8");
 const strictDoc = createStrictDocument("main/www/index.html");
 
@@ -136,6 +136,21 @@ function ethRow(patch, lang = "de") {
   sandbox.__renderHeaderMeta();
   assert.equal(strictDoc.getElementById("hdrIp").textContent, "daikin-fallback.local",
     "location.hostname must remain fallback when neither net.ip nor wifi.ip is set");
+}
+
+// renderSettings applies the OTA lock after inserting these rows. Inspect the resulting controls.
+{
+  ethRow({ link: true, lease: true });
+  const tile = strictDoc.getElementById("connTile");
+  tile.innerHTML = sandbox.__connLinks().map(sandbox.__connRow).join("");
+  const ethernet = tile.querySelector(".conn-row");
+  const wifi = tile.querySelector('[data-edit="wifi"]');
+  for (const locked of [false, true, true, false, false]) {
+    sandbox.__S.otaInstalling = locked;
+    sandbox.syncOtaSettingsLock();
+    assert.equal(ethernet.disabled, true, "the status-only Ethernet button never enters the tab order");
+    assert.equal(wifi.disabled, locked, "the Wi-Fi editor follows the current lock");
+  }
 }
 
 // 6. CSS contract: 15px fixed column for perfect vertical right-alignment across rows

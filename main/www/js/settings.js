@@ -761,7 +761,17 @@ function syncHpProbeSubmitBusy() {
   // with Enter can therefore keep that input focused and skip the rebuild; update the live button
   // as well so the visible lock always matches the handler's one-shot guard.
   const button = $("hpProbeSubmit");
-  if (button) button.disabled = S.hpProbeBusy;
+  if (!button) return;
+  if (S.hpProbeBusy) {
+    if (button.dataset) delete button.dataset.otaLocked;
+    button.disabled = true;
+  } else if (otaSettingsLocked()) {
+    if (button.dataset) button.dataset.otaLocked = "1";
+    button.disabled = true;
+  } else {
+    if (button.dataset) delete button.dataset.otaLocked;
+    button.disabled = false;
+  }
 }
 
 // Client-side deadline for POST /hp/query. Firmware bounds hp_probe_run() to 3 s, so 8 s leaves
@@ -921,7 +931,8 @@ function otaAlert(text) {
 function dismissOtaAlert() {
   S.otaAlert = "";
   paintOtaAlert();
-  const fallback = S.stage === "settings" ? $("e32Chan") || $("btnBack") : $("verLink");
+  const chan = $("e32Chan");
+  const fallback = S.stage === "settings" ? (chan && !chan.disabled ? chan : $("btnBack")) : $("verLink");
   fallback?.focus?.({ preventScroll: true });
 }
 // Clear the readout after a terminal message has had time to be read — but ONLY if nothing has been
@@ -1006,14 +1017,27 @@ async function otaCacheRestore(otaStatus) {
 // remain enabled: disabling every button here also disabled the Hardware/Firmware/snapshot tongues
 // at the exact time their context is most useful. Guard the optional DOM methods so the browser-free
 // UI tests and the pre-status recovery shell share this exact production path.
-function syncOtaSettingsLock() {
-  const locked = !!(!S.status || S.transportUnavailable === "status" ||
+function otaSettingsLocked() {
+  return !!(!S.status || S.transportUnavailable === "status" ||
     S.otaBusy || S.otaInstalling || S.otaCached);
+}
+
+function syncOtaSettingsLock() {
+  const locked = otaSettingsLocked();
   for (const id of ["connTile", "settingsCards"]) {
     const controls = $(id)?.querySelectorAll?.("button, select, input") || [];
     for (const control of controls) {
       const explanationToggle = typeof control.dataset?.desc === "string";
-      control.disabled = locked && !explanationToggle;
+      if (locked && !explanationToggle) {
+        if (!control.disabled) {
+          if (control.dataset) control.dataset.otaLocked = "1";
+          control.disabled = true;
+        }
+      } else if (control.dataset?.otaLocked) {
+        // Release only our lock. Ethernet is read-only and a running probe owns its own controls.
+        delete control.dataset.otaLocked;
+        control.disabled = false;
+      }
     }
   }
 }
@@ -1081,13 +1105,21 @@ function settleOtaDecision(install) {
   otaDecisionReturnFocus = null;
   otaDecisionReturnStage = "dashboard";
   if (!$('otaModal').hidden) closeOverlay("otaModal");
+  if (install !== true && S.otaBusy && !S.otaInstalling) {
+    // Release the check lock before returning focus so Settings controls accept focus in real browsers.
+    S.otaBusy = false;
+    syncOtaSettingsLock();
+  }
   // Settings cards are rebuilt from live status. If the initiating version/channel control was
-  // replaced while the modal was open, focus the current stable channel control instead; the
-  // dashboard header link is the equivalent fallback outside Settings.
+  // replaced or stays disabled (install starting or status unavailable), fall back to an enabled
+  // visible control on the active screen instead of letting focus drop to document.body.
   const currentStage = S.stage;
-  const fallback = currentStage === "settings" ? $("e32Chan") : $("verLink");
-  const focusTarget = returnStage === currentStage && returnFocus &&
-    returnFocus.isConnected !== false ? returnFocus : fallback;
+  const canFocus = (el, requireConnected = false) =>
+    !!el && (!requireConnected || el.isConnected !== false) && !el.disabled && !el.hidden;
+  const candidates = currentStage === "settings"
+    ? [[returnStage === currentStage ? returnFocus : null, true], [$("e32Chan"), false], [$("btnBack"), false]]
+    : [[returnStage === currentStage ? returnFocus : null, true], [$("verLink"), false]];
+  const focusTarget = candidates.find(([el, req]) => canFocus(el, req))?.[0];
   focusTarget?.focus?.({ preventScroll: true });
   if (resolve) resolve(install === true);
 }
@@ -1143,6 +1175,7 @@ async function checkFirmwareUpdate(returnFocus = document.activeElement, returnS
   if (S.otaBusy) return;                                       // a check/download is already running
   if (S.busy) { otaInline(t("ota.busy")); otaInlineClear(); return; }
   S.busy = true; S.otaBusy = true;
+  syncOtaSettingsLock();
   // rebootPoll() clears S.busy itself, asynchronously, once the device answers again — so the exit
   // path must hand ownership over rather than clear the flag on the way out. Clearing it here after
   // starting the poll would re-enable the UI while the device is still rebooting.
@@ -1228,8 +1261,10 @@ async function checkFirmwareUpdate(returnFocus = document.activeElement, returnS
     otaWaitReboot();
     handedOff = true;
   } finally {
-    if (!handedOff) S.busy = false;
-    if (!handedOff && S.otaBusy) S.otaBusy = false;
+    if (!handedOff) {
+      S.busy = false; S.otaBusy = false;
+      syncOtaSettingsLock();
+    }
   }
 }
 

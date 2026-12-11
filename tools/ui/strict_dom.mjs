@@ -452,8 +452,12 @@ export class StrictElement {
   get disabled() { return this._disabled; }
   set disabled(v) {
     this._disabled = !!v;
-    if (this._disabled) this._attrs.set("disabled", "");
-    else this._attrs.delete("disabled");
+    if (this._disabled) {
+      this._attrs.set("disabled", "");
+      if (this.doc.activeElement === this) this.doc.activeElement = null;
+    } else {
+      this._attrs.delete("disabled");
+    }
   }
 
   get checked() { return this._checked; }
@@ -552,7 +556,10 @@ export class StrictElement {
     if (key === "id") this.id = val;
     else if (key === "class") this.classList._load(val);
     else if (key === "hidden") this._hidden = true;
-    else if (key === "disabled") this._disabled = true;
+    else if (key === "disabled") {
+      this._disabled = true;
+      if (this.doc.activeElement === this) this.doc.activeElement = null;
+    }
     else if (key === "checked") this._checked = true;
     else if (key === "inert") this._inert = true;
     else if (key === "value") this._value = val;
@@ -719,7 +726,10 @@ export class StrictElement {
     return event;
   }
 
-  focus() { this.doc.activeElement = this; }
+  focus() {
+    if (this.disabled) return;
+    this.doc.activeElement = this;
+  }
   blur() { if (this.doc.activeElement === this) this.doc.activeElement = null; }
   select() { this.selectionStart = 0; this.selectionEnd = this.value.length; }
   setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
