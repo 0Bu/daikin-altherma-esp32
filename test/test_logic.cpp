@@ -565,6 +565,21 @@ static void test_crc() {
             CHECK(buf[0] == 0x40 && buf[1] == 0x60 && buf[2] == 0x04);
         }
 
+        // A stray NAK prefix must not consume the next reply or NAK.
+        {
+            const uint8_t   req[] = {0x03, 0x40, 0x10, 0xAD};
+            HpFrameReceiver rx(Protocol::I, req, 4, 64, 12);
+            uint8_t         buf[64]{};
+            int             len      = 0;
+            const uint8_t   stream[] = {0x15, 0x40, 0x10, 0x04, 0xAA, 0xBB, 0x46};
+            for (uint8_t b : stream) rx.feed_byte(b, buf, len);
+            CHECK(len == 6 && rx.reply_len() == 6 && crc_ok(buf, len));
+            len                 = 0;
+            const uint8_t nak[] = {0x15, 0x15, 0xEA};
+            for (uint8_t b : nak) rx.feed_byte(b, buf, len);
+            CHECK(len == 2 && buf[0] == 0x15 && buf[1] == 0xEA);
+        }
+
         // Test 14: Truncated TX echo (03 40 10 missing last byte) immediately followed by reply (40
         // 10 04 AA BB cksum). Header initially forms 40 10 40 (dyn len 66 > 64). Must resync to
         // second 40 rather than flagging invalid length.
@@ -8029,6 +8044,9 @@ static void test_modbus() {
     // Guards: qty 0 and an undersized buffer are rejected. A write function code is not part of
     // MbFunc at all, so a caller cannot even express a write request.
     CHECK(mb_build_read(buf, sizeof(buf), 1, 1, MbFunc::ReadHolding, 1, 0) == -1);
+    CHECK(mb_read_limit(static_cast<MbFunc>(1)) == 0);
+    CHECK(mb_build_read(buf, sizeof(buf), 1, 1, MbFunc::ReadInput, 65535, 1) == 12);
+    CHECK(mb_build_read(buf, sizeof(buf), 1, 1, MbFunc::ReadInput, 65535, 2) == -1);
     CHECK(mb_build_read(buf, 8, 1, 1, MbFunc::ReadHolding, 1, 1) == -1);
     // A read response states its size in ONE byte, so qty tops out at 125 (§6.3): 125 builds, 126
     // is refused rather than sent to earn an "illegal data value" exception.
@@ -8075,6 +8093,7 @@ static void test_modbus() {
     CHECK(mb_discrete_at(r, 1, bit) && !bit);
     CHECK(mb_discrete_at(r, 7, bit) && bit);
     CHECK(mb_discrete_at(r, 8, bit) && bit);
+    CHECK(!mb_discrete_at(r, 9, bit) && bit); // padding must leave the output untouched
     CHECK(!mb_discrete_at(r, -1, bit) && !mb_discrete_at(r, 16, bit));
     // 26 bits in 4 bytes (bytes 0..3)
     uint8_t fc02_26[] = {0x00, 0x0B, 0x00, 0x00, 0x00, 0x07, 0x01,
@@ -8112,10 +8131,17 @@ static void test_modbus() {
     // The receive buffer size is a property of the protocol, so it is stated with the parser: MBAP
     // header plus the 253-byte maximum PDU. A buffer shorter than this cannot hold a legal reply.
     CHECK(MB_ADU_MAX == 260);
+    uint8_t empty_read[] = {0, 7, 0, 0, 0, 3, 1, 3, 0};
+    CHECK(mb_parse_response(empty_read, sizeof(empty_read), 7, 1, MbFunc::ReadHolding, 0, r) ==
+          MbParse::QtyMismatch);
+    CHECK(mb_parse_response(resp, sizeof(resp), 7, 1, MbFunc::ReadHolding, 126, r) ==
+          MbParse::QtyMismatch);
+    CHECK(mb_parse_response(resp, sizeof(resp), 7, 1, static_cast<MbFunc>(1), 3, r) ==
+          MbParse::FcMismatch);
     // Asking for a different quantity than the reply carries is a desync (QtyMismatch), not Ok.
     CHECK(mb_parse_response(resp, sizeof(resp), 7, 1, MbFunc::ReadHolding, 2, r) ==
           MbParse::QtyMismatch);
-    CHECK(!r.ok);
+    CHECK(!r.ok && !r.payload && !mb_reg_count(r));
     CHECK(mb_parse_response(resp, sizeof(resp), 7, 1, MbFunc::ReadHolding, 4, r) ==
           MbParse::QtyMismatch);
 
@@ -8632,6 +8658,8 @@ static void test_homehub() {
         CHECK(homehub_enum_id(flag->kind) == nullptr);
         CHECK(homehub_format(*flag, 0, buf, sizeof(buf)) && std::string(buf) == "0");
         CHECK(homehub_format(*flag, 1, buf, sizeof(buf)) && std::string(buf) == "1");
+        CHECK(!homehub_decode(*flag, 2, v) && !v.ok && !v.special);
+        CHECK(!homehub_format(*flag, 0xffff, buf, sizeof(buf)) && std::string(buf) == "1");
         for (uint16_t special : {MB_WAIT, MB_UNAVAILABLE, MB_UNSUPPORTED}) {
             CHECK(!homehub_decode(*flag, special, v));
             CHECK(!homehub_format(*flag, special, buf, sizeof(buf)));
@@ -11448,14 +11476,25 @@ static void test_version_cmp() {
     CHECK(version_compare("1.0.0-rc.1+build.2", "1.0.0-rc.1+build.1") == 0);
     CHECK(!ota_is_upgrade("1.0.0+build.1", "1.0.0+build.2"));
 
-    // A hostile 400-digit version must not overflow a signed long long (UB). Saturation gives a
-    // defined, ordered result instead: it ranks ABOVE a real version (harmless — passing the
-    // downgrade gate is not permission to install; the RSA-3072 signature check still has to pass),
-    // and two saturated versions compare EQUAL, which the gate refuses.
+    // Numeric order is exact even beyond integer range and for equal leading prefixes.
+    CHECK(version_valid("V1.0-dev.1+build.2"));
+    CHECK(!version_valid("1.0-dev.+build"));
+    CHECK(!version_valid("1.0-dev..2"));
+    CHECK(!version_valid("1.0+build+extra"));
+    CHECK(version_compare("1-dev.1", "1-dev") > 0);
+    CHECK(version_compare("1-rc", "1-rca") < 0);
+    CHECK(version_compare("1-rca", "1-rc") > 0);
+    CHECK(version_compare("1-a0", "1-a1") < 0);
+    CHECK(ota_is_upgrade("999999999", "1000000000"));
+    CHECK(!ota_is_upgrade("1000000000", "999999999"));
+    CHECK(ota_is_upgrade("1.0.0-dev.1000000000", "1.0.0-dev.1000000001"));
+    CHECK(!ota_is_upgrade("1.0.0-dev.1000000000", "1.0.0-dev.999999999"));
+    CHECK(version_compare("01.000.1", "1.0.001") == 0);
+    CHECK(version_compare("1.0-dev.00", "1.0-dev.0") == 0);
     const std::string huge(400, '9');
     CHECK(ota_is_upgrade("1.0.0", huge));  // orders above a real version, no UB
     CHECK(!ota_is_upgrade(huge, "1.0.0")); // and a real version is not "newer" than it
-    CHECK(!ota_is_upgrade(huge, huge));    // saturated-equal -> refused, not "newer"
+    CHECK(!ota_is_upgrade(huge, huge));    // equal versions are refused
 
     // ── The dev channel's versions (CI stamps "<next release>-dev.<n>", scripts/next-version.sh)
     // ── A device on the dev feed compares one dev build against the next, so the pre-release

@@ -473,7 +473,7 @@ BODIES = {'main/checkup.cpp': {'apply_reset_locked': '52860ebe044454d5d1a3bf0896
  'main/main.cpp': {'boot_sequence': '140e426a099918f55d08753155a33de76c7eada65fa4e52ed7b6af8c3756d130'},
  'main/mcp_server.cpp': {'mcp_post': '2df701313b88aa7350549ac6d566d8da9b6a79f866d2206a99d0e41364fef7fd'},
  'main/mqtt_ha.cpp': {'build_heartbeat_payload': 'e7f8595541b076f35795fea984721a678f0098010249d5704494dbfb5e97fb00',
-                      'mqtt_task': '7db1f0288e566df43fef2db35bb4837c496acef2d227df778498c48926af6006',
+                      'mqtt_task': '65846ae9fb04116bd0ac69020b7ab77bda8464c284e51634c5b9bf63a63e83f8',
                       'publish_heartbeat': '55f317c8391f91bcc3f88b1e56e0b4261132465e7afc18905830fdbc081897ca'},
  'main/recovery_button.cpp': {'button_task': 'cbf986209f566a3f6eae80b8be629ef18911f8fa319084dd7959a4e76a7cf460',
                               'factory_reset': '2576aecad49c3d9a4515e6e0d8fef1697aebc5675c57a60b9ca4389936072d32'},

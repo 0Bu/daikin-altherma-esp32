@@ -737,7 +737,7 @@ export function sameNvsLayout(installed, offered) {
 export async function inspectInstalledFirmware(loader, expectedTable, flashSize, guard = () => {}, onReadTimeout) {
   const limit = Number.parseInt(flashSize, 10) * 0x100000;
   const read = async (offset, length) => {
-    if (!(offset + length <= limit)) return null;
+    if (!(offset + length <= limit)) throw errorWithName("FlashReadError", "Read outside detected flash.");
     const timeout = errorWithName("FlashReadTimeoutError", `Reading flash at 0x${offset.toString(16)} timed out.`);
     const native = loader.readFlash(offset, length);
     let bytes;
@@ -752,13 +752,15 @@ export async function inspectInstalledFirmware(loader, expectedTable, flashSize,
       throw error;
     }
     guard();
-    return bytes instanceof Uint8Array && bytes.length >= length ? bytes.subarray(0, length) : null;
+    if (!(bytes instanceof Uint8Array) || bytes.length < length) {
+      throw errorWithName("FlashReadError", `Incomplete flash read at 0x${offset.toString(16)}.`);
+    }
+    return bytes.subarray(0, length);
   };
   let table = new Uint8Array(0);
   while (partitionTableLength(table) === undefined && table.length < expectedTable.length) {
     const chunk = await read(PARTITION_TABLE_OFFSET + table.length,
       Math.min(FLASH_READ_CHUNK_BYTES, expectedTable.length - table.length));
-    if (!chunk) throw errorWithName("FlashReadError", "The installed partition table could not be read.");
     const joined = new Uint8Array(table.length + chunk.length);
     joined.set(table);
     joined.set(chunk, table.length);
