@@ -2,7 +2,7 @@
   "measurement_records": [
     {
       "compilers": {
-        "clang-17-darwin": "Candidate from Clang 19.1.7 with libc++ on Linux x86-64.",
+        "clang-17-darwin": "Confirmed natively on Apple clang 17.0.0 (arm64-apple-darwin) with llvm-cov gcov.",
         "gcc-13-linux-ubuntu24-aarch64": "Candidate from Debian GCC 13.3.0 on Linux x86-64.",
         "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2.0-16ubuntu1 from tools/release/Coverage.Dockerfile on x86-64.",
         "gcc-15-linux-ubuntu26-aarch64": "Candidate from the same Ubuntu GCC 15 x86-64 run."
@@ -15,7 +15,7 @@
         "main/logic/version_cmp.hpp": "431d63e1be359875e09dbedd57a9d8280a56fddeee24598452560b76580611e2"
       },
       "test_source_sha256": "e452581cd4d0dddfc4973510740ca8f3402f114532e4d96d6de6e61d865ac4df",
-      "validation_boundary": "Linux x86-64 only. Native arm64, Darwin and hosted CI confirmation remain pending."
+      "validation_boundary": "Confirmed natively on macOS arm64 (Apple clang 17.0.0) and Ubuntu 26.04 GCC 15 x86-64 via tools/release/Coverage.Dockerfile. Native Linux arm64 GCC confirmation remains pending."
     },
     {
       "compilers": {
