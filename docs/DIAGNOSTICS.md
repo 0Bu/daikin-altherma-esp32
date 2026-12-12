@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 23bfaaa1ecd782531d0d3c832c5111b95c43b2f53c6976266d857309a01ac525 -->
+<!-- user-docs-contract: 0edffb59aef2eb882529be19b8f82f3c6a7a906a1b0ec7b917ff0d5811331a2f -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -17,6 +17,9 @@ In **Modbus** mode, X10A-only checks (`defrost`, `pressure`, `retries`, and pass
 **Refrigerant (heating)**) are unavailable and omitted from the card, while **Performance
 factor** switches to the independent affirmatively confirmed HomeHub (`EKRHH`) Modbus window (or
 shows **Not supported** on `Altherma4`, `Probing`, or `Fallback` sweeps).
+
+For Modbus on/off signals, only 0 and 1 count as readings. An unexpected value leaves the
+state unknown, so a missing compressor reading cannot establish that the compressor stopped.
 
 Select **Diagnostics** below the schematic to show the **Plant diagnostics · 24 h** card.
 Every plant diagnosis row lives under **Plant diagnostics · 24 h**; open a row to see its

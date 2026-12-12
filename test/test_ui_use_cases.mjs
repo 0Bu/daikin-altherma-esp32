@@ -43,9 +43,9 @@ const fetch = async (url, options = {}) => {
     }, 400);
   if (fetchState.mode === "reject") return response(false, { error: "rejected by test" });
   if (fetchState.mode === "reboot" && url === "/set_ntp")
-    return response(true, { reboot: true, saved: true });
+    return response(true, { ok: true, reboot: true, saved: true });
   if (url === "/status") return response(true, fetchState.status || {});
-  return response(true, { reboot: false, saved: false });
+  return response(true, { ok: true, reboot: false, saved: false });
 };
 
 // Minimal same-document History API. push/replace do not emit events; Back/Forward emit popstate,
@@ -1006,7 +1006,7 @@ for (const dismiss of ["cancel", "backdrop", "escape", "back"]) {
     else await document.getElementById(item[dismiss]).onclick();
     assert.equal(document.getElementById(item.modal).hidden, false);
     assert.equal(location.hash, "#settings/mqtt");
-    fetchState.respond(response(accepted, accepted ? { reboot: false, saved: true } : { error: "refused" }));
+    fetchState.respond(response(accepted, accepted ? { ok: true, reboot: false, saved: true } : { error: "refused" }));
     await submitted; await settle();
     assert.equal(ui.S.pendingSave, null);
     assert.equal(ui.S.busy, false);
@@ -1017,6 +1017,24 @@ for (const dismiss of ["cancel", "backdrop", "escape", "back"]) {
       assert.equal(document.getElementById("mqError").textContent, "refused");
     }
   }
+}
+// A successful HTTP status alone cannot confirm a save or a reboot.
+for (const reply of [response(true, null), response(true, { ok: true }),
+  response(true, { ok: false, reboot: true }), { ok: true, async json() { throw new SyntaxError(); } }]) {
+  fetchState.mode = "delayed";
+  open(mqttCase);
+  const broker = document.getElementById("mqBroker");
+  broker.value = "draft.example";
+  const submitted = document.getElementById(mqttCase.form).fire("submit");
+  await settle();
+  fetchState.respond(reply);
+  await submitted; await settle();
+  assert.equal(ui.S.pendingSave, null);
+  assert.equal(ui.S.busy, false);
+  assert.equal(document.getElementById(mqttCase.modal).hidden, false);
+  assert.equal(broker.disabled, false);
+  assert.equal(broker.value, "draft.example");
+  await document.getElementById(mqttCase.cancel).onclick();
 }
 // A failed browse leaves the manual draft intact; distinguish DNS resolution, service and result limits.
 {

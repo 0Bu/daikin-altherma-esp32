@@ -166,7 +166,8 @@ The named enums retain their raw integer in `homehub_format()`, `/values`, MCP, 
 adds a structural `enum` id so the browser localises known states; undocumented numbers stay visible
 as `Unknown (N)`. Flat MQTT therefore publishes e.g. `"smart_grid_operation_mode":2`. The true
 binary flags (`12` on HomeHub/EKRHH; `31` on native Altherma 4: 8 FC04 inputs, 3 FC03 holding registers `4`/`13`/`15`, and 20 FC02 discrete inputs `1`–`7`/`9`–`10`/`12`–`15`/`17`/`20`–`24`/`26`, while holding `9` is 3-state `Altherma4QuietSelection`) retain numeric `0`/`1` plus `binary:true`,
-and only the UI prints `OFF`/`ON`.
+and only the UI prints `OFF`/`ON`. Other raw flag values are unavailable. For FC02 the decoder
+exposes only the requested inputs, excluding any padding in the last byte.
 
 > **Physical correctness requires a hardware comparison.** The host tests (`test_homehub()` in
 > `test/test_logic.cpp`) verify the *decode mechanics* — scaling, the special-value guard, `Text16`,

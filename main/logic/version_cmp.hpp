@@ -21,19 +21,20 @@ namespace daik {
 
 namespace detail {
 
-// Read the next dot-separated numeric segment from [p,end), advancing p past it and one following
-// '.'. An exhausted or non-numeric segment reads as 0, so "1.0" and "1.0.0" compare equal.
-// Digits accumulate against a ceiling: a hostile manifest carrying a 400-digit "version" must not
-// overflow a signed long long (undefined behaviour). Saturating instead means two absurd versions
-// compare EQUAL, which the gate then reads as "not newer" and refuses — the safe direction.
-inline long long version_segment(const char*& p, const char* end) {
-    long long v = 0;
-    while (p < end && *p >= '0' && *p <= '9') {
-        if (v < 100000000LL) v = v * 10 + (*p - '0');   // real versions are tiny; saturate the rest
-        ++p;
-    }
-    if (p < end && *p == '.') ++p;
-    return v;
+// Compare decimal identifiers without converting to a fixed-width integer. A prefix alone
+// cannot order long versions. Missing segments and all-zero segments both represent zero.
+inline int compare_digits(const char* a, const char* ae, const char* b, const char* be) {
+    while (a < ae && *a == '0') ++a;
+    while (b < be && *b == '0') ++b;
+    const auto alen = ae - a;
+    const auto blen = be - b;
+    if (alen != blen) return alen < blen ? -1 : 1;
+    return std::memcmp(a, b, static_cast<size_t>(alen));
+}
+
+inline const char* segment_end(const char* p, const char* end) {
+    while (p < end && *p != '.') ++p;
+    return p;
 }
 
 // Compare two dot-separated PRE-RELEASE identifier lists (semver §11.4), each still carrying its
@@ -42,7 +43,7 @@ inline long long version_segment(const char*& p, const char* end) {
 // function whether dev.12 is newer than dev.9 — and a plain strcmp answers NO (it compares '1' to
 // '9'), which would freeze a dev board at the ninth build of a series forever. Numeric identifiers
 // therefore compare NUMERICALLY; a numeric identifier ranks below an alphanumeric one; a prefix
-// ranks below the longer list ("dev" < "dev.1"). Saturates like version_segment for the same reason.
+// ranks below the longer list ("dev" < "dev.1").
 inline int prerelease_compare(const char* a, const char* aend, const char* b, const char* bend) {
     ++a; ++b;                                 // skip the '-' marker both sides share
     while (true) {
@@ -50,8 +51,8 @@ inline int prerelease_compare(const char* a, const char* aend, const char* b, co
             if (a == aend && b == bend) return 0;
             return a == aend ? -1 : 1;        // fewer identifiers -> lower precedence
         }
-        const char* ae = a; while (ae < aend && *ae != '.') ++ae;
-        const char* be = b; while (be < bend && *be != '.') ++be;
+        const char* ae         = segment_end(a, aend);
+        const char* be         = segment_end(b, bend);
         auto all_digits = [](const char* p, const char* e) {
             if (p == e) return false;
             for (; p < e; ++p) if (*p < '0' || *p > '9') return false;
@@ -59,10 +60,8 @@ inline int prerelease_compare(const char* a, const char* aend, const char* b, co
         };
         const bool an = all_digits(a, ae), bn = all_digits(b, be);
         if (an && bn) {
-            long long av = 0, bv = 0;
-            for (const char* p = a; p < ae; ++p) if (av < 100000000LL) av = av * 10 + (*p - '0');
-            for (const char* p = b; p < be; ++p) if (bv < 100000000LL) bv = bv * 10 + (*p - '0');
-            if (av != bv) return av < bv ? -1 : 1;
+            const int c = compare_digits(a, ae, b, be);
+            if (c != 0) return c;
         } else if (an != bn) {
             return an ? -1 : 1;               // numeric identifiers rank below alphanumeric ones
         } else {
@@ -157,9 +156,12 @@ inline int version_compare(const char* a, const char* b) {
     const char *bc, *be, *bs;  detail::version_split(b, bc, be, bs);
     const char *ap = ac, *bp = bc;
     for (int i = 0; i < 4; ++i) {   // MAJOR.MINOR.PATCH plus one spare; missing segments read 0
-        const long long av = detail::version_segment(ap, ae);
-        const long long bv = detail::version_segment(bp, be);
-        if (av != bv) return av < bv ? -1 : 1;
+        const char* ax = detail::segment_end(ap, ae);
+        const char* bx = detail::segment_end(bp, be);
+        const int   c  = detail::compare_digits(ap, ax, bp, bx);
+        if (c != 0) return c;
+        ap = ax < ae ? ax + 1 : ax;
+        bp = bx < be ? bx + 1 : bx;
     }
     // Build metadata ('+...') never changes SemVer precedence. Only a '-' pre-release participates,
     // and its comparison stops before an optional '+metadata' tail.

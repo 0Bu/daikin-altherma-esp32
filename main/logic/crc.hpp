@@ -234,6 +234,10 @@ private:
                 reply_len_ = default_reply_len_;
             }
         }
+        // Only 15 EA is a NAK. Keep a second preamble before a page byte can be
+        // mistaken for a length, including after resynchronizing a partial echo.
+        if (proto_ == Protocol::I && len == 2 && buf[0] == 0x15 && buf[1] != 0xea)
+            hp_resync_buffer(proto_, buf, len);
     }
 
     Protocol proto_;

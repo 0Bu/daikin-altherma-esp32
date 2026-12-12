@@ -82,15 +82,18 @@ inline bool mb_pdu_address(uint16_t data_model_offset, uint16_t& pdu_addr) {
 
 // ── Request builders (return the full ADU length, or -1 if the buffer is too small / args bad) ──
 
+inline constexpr uint16_t mb_read_limit(MbFunc fc) {
+    if (fc == MbFunc::ReadDiscrete) return MB_MAX_READ_DISCRETE;
+    if (fc == MbFunc::ReadHolding || fc == MbFunc::ReadInput) return MB_MAX_READ_REGS;
+    return 0;
+}
+
 // FC02 read-discrete / FC03 read-holding / FC04 read-input request: MBAP(7) + PDU(5) = 12 bytes.
 inline int mb_build_read(uint8_t* buf, size_t buflen, uint16_t txn, uint8_t unit, MbFunc fc,
                          uint16_t addr, uint16_t qty) {
     const size_t need = MBAP_LEN + 5;
     if (buf == nullptr || buflen < need) return -1;
-    if (fc != MbFunc::ReadDiscrete && fc != MbFunc::ReadHolding && fc != MbFunc::ReadInput)
-        return -1;
-    const uint16_t max_qty = (fc == MbFunc::ReadDiscrete) ? MB_MAX_READ_DISCRETE : MB_MAX_READ_REGS;
-    if (qty == 0 || qty > max_qty) return -1;
+    if (!qty || qty > mb_read_limit(fc) || static_cast<uint32_t>(addr) + qty > 65536u) return -1;
     mb_put_u16(buf + 0, txn); // transaction id (echoed by the reply)
     mb_put_u16(buf + 2, 0);   // protocol id = 0
     mb_put_u16(buf + 4, 6);   // length = unit(1) + PDU(5)
@@ -186,7 +189,8 @@ struct MbResponse {
     uint8_t        fc        = 0;       // function code (exception bit stripped)
     const uint8_t* payload   = nullptr; // read responses: first register byte (big-endian) —
                                         // INTO the caller's ADU buffer, see the note above
-    int payload_len = 0;                // read responses: byte count (2 * register count)
+    int      payload_len = 0;           // bytes, including any FC02 padding
+    uint16_t quantity    = 0;           // requested registers or discrete inputs
 };
 
 // Parse a full ADU and BIND it to the request that produced it. Validates the MBAP echo
@@ -213,6 +217,10 @@ inline MbParse mb_parse_response(const uint8_t* adu, int adu_len, uint16_t expec
     if (txn != expect_txn) return MbParse::TxnMismatch;
     if (unit != expect_unit) return MbParse::UnitMismatch;
 
+    const uint16_t limit = mb_read_limit(expect_fc);
+    if (!limit) return MbParse::FcMismatch;
+    if (!expect_qty || expect_qty > limit) return MbParse::QtyMismatch;
+
     const uint8_t* pdu     = adu + MBAP_LEN;
     const int      pdu_len = adu_len - MBAP_LEN;
     const uint8_t  raw_fc  = pdu[0];
@@ -235,21 +243,15 @@ inline MbParse mb_parse_response(const uint8_t* adu, int adu_len, uint16_t expec
     // Read response: [fc, bytecount, data(bytecount)].
     if (pdu_len < 2) return MbParse::Malformed;
     const int bytecount = pdu[1];
-    if (expect_fc == MbFunc::ReadDiscrete) {
-        if (bytecount < 1 || pdu_len != 2 + bytecount) return MbParse::Malformed;
-        out.payload            = pdu + 2;
-        out.payload_len        = bytecount;
-        const int expect_bytes = (static_cast<int>(expect_qty) + 7) / 8;
-        if (expect_qty == 0 || bytecount != expect_bytes) return MbParse::QtyMismatch;
-        out.ok = true;
-        return MbParse::Ok;
-    }
-    if (bytecount % 2 != 0) return MbParse::Malformed;
-    if (pdu_len != 2 + bytecount) return MbParse::Malformed;
+    const bool discrete  = expect_fc == MbFunc::ReadDiscrete;
+    if (pdu_len != 2 + bytecount || (discrete ? bytecount == 0 : bytecount % 2 != 0))
+        return MbParse::Malformed;
+    const int expected_bytes = discrete ? (expect_qty + 7) / 8 : 2 * expect_qty;
+    if (bytecount != expected_bytes) return MbParse::QtyMismatch;
     out.payload     = pdu + 2;
     out.payload_len = bytecount;
-    if (bytecount / 2 != static_cast<int>(expect_qty)) return MbParse::QtyMismatch;
-    out.ok = true;
+    out.quantity    = expect_qty;
+    out.ok          = true;
     return MbParse::Ok;
 }
 
@@ -270,7 +272,7 @@ inline bool mb_reg_at(const MbResponse& r, int index, uint16_t& out_val) {
 // Bounds-checked extraction of the bit_index-th discrete input (LSB-first) from an FC02 response.
 inline bool mb_discrete_at(const MbResponse& r, int bit_index, bool& out_val) {
     if (!r.ok || r.payload == nullptr || r.fc != static_cast<uint8_t>(MbFunc::ReadDiscrete) ||
-        bit_index < 0)
+        bit_index < 0 || bit_index >= r.quantity)
         return false;
     const int byte_idx = bit_index / 8;
     if (byte_idx >= r.payload_len) return false;

@@ -2280,11 +2280,14 @@ void availability_retry_oom() {
             require(daik::mqtt_skip_stats().skipped == 1 &&
                                    accepted_count(daik::s_x10a_avail, "offline") == 0,
                                "CONFIG_OOM_CANNOT_CONSUME_REJECTED_SOURCE_WITHDRAWAL");
+            require(accepted_count(daik::s_avail, "online") == 0,
+                    "TRANSPORT_WAITS_FOR_SOURCE_WITHDRAWAL");
             sdk::fail_next_new = true;
         } else if (sdk::delays == 2) {
             require(daik::mqtt_skip_stats().skipped == 2 &&
-                                   accepted_count(daik::s_x10a_avail, "offline") == 1,
-                               "SOURCE_WITHDRAWAL_RETRIES_BEFORE_CONFIG_COPY_OOM");
+                        accepted_count(daik::s_avail, "online") == 1 &&
+                        accepted_count(daik::s_x10a_avail, "offline") == 1,
+                    "SOURCE_WITHDRAWAL_RETRIES_BEFORE_CONFIG_COPY_OOM");
             daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_DISCONNECTED, nullptr);
             daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_CONNECTED, nullptr);
             std::strcpy(sdk::reject_publish_topic, daik::s_avail.c_str());
@@ -3329,6 +3332,12 @@ void journal_failure_live_metrics() {
     adapter::hp.last_ok_s      = 0;
     adapter::x10a_generation   = 7;
     adapter::x10a_payload      = R"({"hydronic":{"flow_rate":9}})";
+    sdk::on_publish            = [](const sdk::PublishTrace& row) {
+        if (row.topic.data() == daik::s_x10a && adapter::x10a_generation == 7) {
+            adapter::x10a_generation = 8;
+            adapter::x10a_payload    = R"({"hydronic":{"flow_rate":10}})";
+        }
+    };
     sdk::on_delay              = [](TickType_t delay) {
         check_cycle(delay);
         if (sdk::delays == 1) {
@@ -3337,8 +3346,7 @@ void journal_failure_live_metrics() {
                                      retirement_witness::save_calls == 0 &&
                                      (daik::mqtt_retirement_evidence() & 0x010),
                                  "JOURNAL_FAILURE_CANNOT_BLOCK_CURRENT_X10A_METRICS_OR_TRUTHFUL_AVAILABILITY");
-            adapter::x10a_generation = 8;
-            adapter::x10a_payload    = R"({"hydronic":{"flow_rate":10}})";
+            sdk::on_publish = nullptr;
         } else if (sdk::delays == 2) {
             require(accepted_count(daik::s_x10a) == 2 && daik::s_last_x10a_cache_gen == 8,
                                  "JOURNAL_FAILURE_STILL_PUBLISHES_CHANGED_CURRENT_METRICS");

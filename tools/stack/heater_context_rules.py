@@ -55397,7 +55397,7 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '877a0bb9b651315a685648b0eb0602ff7c46b1e27
  'main/logic/json_integer.hpp': '3d4a90cc5be1c04650f8aa1202a58e3cc41903c779a371bccdc8a55c7acd218a',
  'main/logic/json_output.hpp': '731118084215007efa34a97490df6dededb21817b93234276165a0a01589cf84',
  'main/logic/working_figure_payload.hpp': 'e210f6af09f5f70b9734640239ad44f8bfbe73fa3223f4e19b7be78153827262',
- 'main/mqtt_ha.cpp': 'dfaf784f574787d416d41d713fddcf5a9686f908ddb886046c1d701f3df86d83',
+ 'main/mqtt_ha.cpp': 'ded65e32c8336b65ba20a3e4cefea658db9c1a6b830d9641ff16bd2c0166907e',
  'main/net.cpp': '960d14becad54114bc85c0fdbc06917ad31cebc5135add0b3ddf9ae66988770f',
  'main/rtos_guard.hpp': '53a064d451e42c43f2b883e113db9cc7877b1f1f4814a4431af8b102ee63d5d7'}
 

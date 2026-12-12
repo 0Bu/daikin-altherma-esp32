@@ -1562,7 +1562,11 @@ async function saveReboot(url, body, { btn, showError, close, then, busyMsg, bus
     onError?.(error.code);
     return;
   }
-  const res = await r.json().catch(() => ({}));
+  const res = await r.json().catch(() => null);
+  if (res?.ok !== true || typeof res.reboot !== "boolean") {
+    reject("", "toast.unreachable");
+    return;
+  }
   setBusy(btn, false);
   close();
   // No reboot. Two different things wear that answer, and they must not share a message: nothing was

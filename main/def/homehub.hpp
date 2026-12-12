@@ -236,6 +236,10 @@ inline constexpr const char* homehub_enum_id(HomeHubValueKind kind) {
 inline bool homehub_decode(const HomeHubReg& r, uint16_t raw, MbValue& out) {
     out = mb_decode(r.type, raw);
     if (out.special || !out.ok) return false;
+    if (homehub_is_binary(r) && raw > 1) {
+        out.ok = false;
+        return false;
+    }
     if (r.type != MbType::Text16 && r.scale > 1) out.value /= static_cast<double>(r.scale);
     return true;
 }
