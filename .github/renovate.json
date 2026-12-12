@@ -4,6 +4,7 @@
   "automergeStrategy": "squash",
   "platformAutomerge": true,
   "semanticCommits": "enabled",
+  "dependencyDashboard": false,
   "customManagers": [
     {
       "customType": "regex",
