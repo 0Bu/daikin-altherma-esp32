@@ -1,8 +1,8 @@
 FROM mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
 
-# The real locale producer compiles the vendored Zopfli encoder in its private runtime cache.
+# The real asset/locale producers run on Python 3 and compile the vendored Zopfli encoder.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc-13 libc6-dev \
+    && apt-get install -y --no-install-recommends gcc-13 libc6-dev python3 \
     && rm -rf /var/lib/apt/lists/*
 ENV HOST_CC=/usr/bin/gcc-13
 
