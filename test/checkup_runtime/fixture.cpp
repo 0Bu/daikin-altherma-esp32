@@ -699,6 +699,48 @@ void late_restore(bool clock_behind) {
                 replay.checkup.dhw_runs == 1,
             "late_restore_replays_completion_in_live_start_hour");
 }
+void pressure_revision_open_run() {
+    boot();
+    const auto                     cov = coverage();
+    const std::vector<CachedValue> ok{row(CHECKUP_LOC_VALVE, "1"),
+                                      row(CHECKUP_LOC_PRESSURE, "1.5")};
+    const std::vector<CachedValue> low{row(CHECKUP_LOC_VALVE, "1"),
+                                       row(CHECKUP_LOC_PRESSURE, "0.8")};
+    sample(3580, ok, cov, true, false);
+    sample(3590, ok, cov, true, true);
+    for (int64_t t = 3600; t <= 7185; t += 15) sample(t, ok, cov, true, true);
+    int64_t               b0 = INT64_MIN;
+    CheckupJournalPayload p0;
+    require(checkup_flash_next(adapter::unix_origin + 7185, INT64_MIN, b0, p0) &&
+                p0.checkup.starts == 1 && p0.checkup.dhw_runs == 0,
+            "open_run_commits_hour_0");
+    checkup_flash_appended(b0);
+
+    sample(7190, low, cov, true, true);
+    sample(7200, low, cov, true, true);
+    int64_t               b1 = INT64_MIN;
+    CheckupJournalPayload p1;
+    require(checkup_flash_next(adapter::unix_origin + 7200, b0, b1, p1) && b1 == b0 + 1 &&
+                p1.checkup.min_bar == 15 && !(p1.checkup.flags & CHECKUP_F_LOW_BAR),
+            "open_run_commits_hour_1_before_pressure_confirmation");
+    checkup_flash_appended(b1);
+
+    for (int64_t t = 7210; t <= 7250; t += 10) sample(t, low, cov, true, true);
+    int64_t               revised = INT64_MIN;
+    CheckupJournalPayload replay;
+    require(checkup_flash_next(adapter::unix_origin + 7250, b1, revised, replay) && revised == b1 &&
+                replay.checkup.min_bar == 8 && (replay.checkup.flags & CHECKUP_F_LOW_BAR) != 0 &&
+                replay.checkup.pressure_method == CHECKUP_PRESSURE_METHOD,
+            "pressure_confirmation_revises_only_pressure_hour_while_run_stays_open");
+    checkup_flash_appended(revised);
+
+    sample(7260, low, cov, true, false);
+    int64_t               run_revised = INT64_MIN;
+    CheckupJournalPayload run_replay;
+    require(checkup_flash_next(adapter::unix_origin + 7260, b1, run_revised, run_replay) &&
+                run_revised == b0 && run_replay.checkup.dhw_runs == 1,
+            "closing_open_run_still_revises_start_hour");
+}
 CheckupReport consent_reenabled_report;
 uint32_t      consent_restore_generation = 25;
 void          consent_off_on() {
@@ -2217,6 +2259,8 @@ int main(int argc, char** argv) {
             restored_expiry();
         else if (name == "late_restore_prefix" || name == "late_restore_clock_behind")
             late_restore(name == "late_restore_clock_behind");
+        else if (name == "pressure_revision_open_run")
+            pressure_revision_open_run();
         else if (name == "modbus_dual_source")
             modbus_dual_source();
         else if (name == "modbus_flow_scale_gate")

@@ -675,7 +675,9 @@ void fold_checkup_locked(CheckupSlot& slot, const logic::CheckupSample& s, int64
             slot.is_modbus ? logic::OutdoorSource::HomeHub : logic::OutdoorSource::X10a,
             &pressure_revision))
         return;
-    logic::checkup_journal_revision_arm(slot.revision, run_open, run_start);
+    const bool run_revised =
+        run_open && (!slot.state.run_open || slot.state.run_start_bucket != run_start);
+    logic::checkup_journal_revision_arm(slot.revision, run_revised, run_start);
     logic::checkup_journal_revision_arm(slot.revision, pressure_revision != UINT32_MAX,
                                         pressure_revision);
     checkup_persist_seal(slot);

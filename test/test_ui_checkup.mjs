@@ -381,6 +381,8 @@ assert.deepEqual(Array.from(mixedRunsReport.readable, span => Array.from(span)),
     stop_kind: "request_withdrawal" };
   const joined = report([...a, ...b], [ctx]);
   assert.equal(joined.bursts.length, 1);
+  const splitIdle = report([...a, [80300, 1], ...b], [ctx]);
+  assert.equal(splitIdle.bursts.length, 1, "consecutive idle records preserve a continuous observed pause");
   const gap = report([...a, [80300, 0], [80400, 1], ...b], [ctx]);
   assert.equal(gap.bursts.length, 0);
   const html = ui.hourDetails(hourSlotFor(gap, 79200), gap);

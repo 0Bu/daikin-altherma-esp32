@@ -1030,7 +1030,11 @@ function extractCyclingRuns(trace, checkObj) {
   let run = null, gapRun = null, gapAt = -1, prior = -1, kind = 0, cursor = start;
   const cover = (from, until, state) => {
     if (until <= from || state === 0) return;
-    if (state === 1) idle.push([from, until]);
+    if (state === 1) {
+      const prevIdle = idle.at(-1);
+      if (prevIdle?.[1] === from) prevIdle[1] = until;
+      else idle.push([from, until]);
+    }
     const prev = readable.at(-1);
     if (prev?.[1] === from) prev[1] = until;
     else readable.push([from, until]);
