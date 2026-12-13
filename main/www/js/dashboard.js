@@ -1585,8 +1585,8 @@ function cyclingRunsTableHtml(runs, report, slot = null, windowEndS = 0, burstKe
     const rawMode = r.resolvedMode || "other";
     const dotMode = rawMode === "space" || rawMode === "dhw" ? rawMode : "other";
     const { ongoing, shortSpan: startHtml, elapsed: durHtml } = cyclingRunSpanInfo(r, report?.wall || null, windowEndS, slot, shortClock);
-    const stopTxt = ongoing && !ctx?.stop_kind
-      ? t("check.cycling.running_now")
+    const stopTxt = r.stop == null
+      ? (ongoing ? t("check.cycling.running_now") : null)
       : (ctx ? cyclingStopSummaryText(r, report.flowTypical) : null);
     const stopCellHtml = esc(stopTxt || t("check.cycling.cause_unavailable"));
     const rowKey = r.key ?? `s:${r.start}`;
@@ -2571,8 +2571,8 @@ function checkupMetricValue(c, report = S.status?.health) {
         return `${t("check.detail.pressure.warn")} · ${checkupFmt1(c.min_bar)} bar`;
       if (v === "info" && Number.isFinite(c.min_bar))
         return `${t("check.detail.pressure.info")} · ${checkupFmt1(c.min_bar)} bar`;
-      return v === "ok" && report?.source_fresh !== false && Number.isFinite(c.current_bar) &&
-        c.current_bar >= 0 ? `${checkupFmt1(c.current_bar)} bar` : "";
+      return v === "ok" && report?.source_fresh !== false && c.reason !== "source_stale" &&
+        Number.isFinite(c.current_bar) && c.current_bar >= 0 ? `${checkupFmt1(c.current_bar)} bar` : "";
     }
     case "heater": {
       const source = report?.source || S.status?.diagnostics?.effective_source || "x10a";
@@ -2609,12 +2609,14 @@ function checkupRetriesRow(c, report = S.status?.health) {
 }
 
 function checkupFaultRow(c) {
-  if (!c || c.verdict === "unavailable" || c.verdict === "collecting")
+  if (!c || c.verdict === "unavailable")
     return { text: "", aria: checkupStatusText(c) };
   if (faultSnapshotConflict(c)) {
     const code = c.latest.code ? `${c.latest.code} · ` : "";
     return { text: code + t("check.fault_unknown"), aria: "", tone: "warn" };
   }
+  if (c.verdict === "collecting")
+    return { text: "", aria: checkupStatusText(c) };
   if (c.verdict === "ok" && c.active === 0)
     return { text: "", aria: t("check.fault_none") };
   if (c.latest && c.latest.code) {

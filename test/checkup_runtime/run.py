@@ -28,6 +28,7 @@ CASES = [
     "restored_cycling_detail",
     "report_without_mutex",
     "late_restore_prefix", "late_restore_clock_behind", "pressure_revision_open_run",
+    "pressure_revision_expired_open_run",
     "consent_lock_new_generation", "consent_sampling_new_generation",
     "consent_lock_same_generation", "consent_sampling_same_generation",
     "consent_caller_new_generation", "consent_caller_same_generation",

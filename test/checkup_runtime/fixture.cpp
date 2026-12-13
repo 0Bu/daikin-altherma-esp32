@@ -741,6 +741,52 @@ void pressure_revision_open_run() {
                 run_revised == b0 && run_replay.checkup.dhw_runs == 1,
             "closing_open_run_still_revises_start_hour");
 }
+void pressure_revision_expired_open_run() {
+    boot();
+    const auto                     cov = coverage();
+    const std::vector<CachedValue> ok{row(CHECKUP_LOC_VALVE, "1"),
+                                      row(CHECKUP_LOC_PRESSURE, "1.5")};
+    const std::vector<CachedValue> low{row(CHECKUP_LOC_VALVE, "1"),
+                                       row(CHECKUP_LOC_PRESSURE, "0.8")};
+    // Open a compressor run in hour 0 and keep it running across 25 full hours so hour 0 leaves
+    // the 24-hour ring before the run closes in hour 25 alongside an hour-24 pressure confirmation.
+    sample(3580, ok, cov, true, false);
+    sample(3590, ok, cov, true, true);
+    int64_t cursor = INT64_MIN;
+    for (int hour = 1; hour <= 24; ++hour) {
+        const int64_t start_s = static_cast<int64_t>(hour) * 3600;
+        const int64_t end_s   = start_s + (hour == 24 ? 3585 : 3590);
+        for (int64_t t = start_s; t <= end_s; t += 15) sample(t, ok, cov, true, true);
+        int64_t               bucket = INT64_MIN;
+        CheckupJournalPayload payload;
+        require(checkup_flash_next(adapter::unix_origin + end_s, cursor, bucket, payload),
+                "expired_run_commits_completed_hour");
+        checkup_flash_appended(bucket);
+        cursor = bucket;
+    }
+    // Hour 24 dips to 0.8 bar just before hour 25 rolls over and commits hour 24 unconfirmed.
+    const int64_t h25 = 25LL * 3600;
+    sample(h25 - 10, low, cov, true, true);
+    sample(h25, low, cov, true, true);
+    int64_t               b24 = INT64_MIN;
+    CheckupJournalPayload p24;
+    require(checkup_flash_next(adapter::unix_origin + h25, cursor, b24, p24) && b24 == cursor + 1 &&
+                p24.checkup.min_bar == 15 && !(p24.checkup.flags & CHECKUP_F_LOW_BAR),
+            "expired_run_commits_hour_24_before_pressure_confirmation");
+    checkup_flash_appended(b24);
+
+    // At h25 + 50, pressure confirms hour 24 on the exact same poll the expired hour-0 run closes
+    // into pending hour 25. Only hour 24 may replay — never all 24 hours back to hour 1.
+    for (int64_t t = h25 + 10; t <= h25 + 40; t += 10) sample(t, low, cov, true, true);
+    sample(h25 + 50, low, cov, true, false);
+    int64_t               revised = INT64_MIN;
+    CheckupJournalPayload replay;
+    require(checkup_flash_next(adapter::unix_origin + h25 + 50, b24, revised, replay) &&
+                revised == b24 && replay.checkup.min_bar == 8 &&
+                (replay.checkup.flags & CHECKUP_F_LOW_BAR) != 0 &&
+                replay.checkup.pressure_method == CHECKUP_PRESSURE_METHOD,
+            "expired_open_run_close_revises_only_confirmed_pressure_hour");
+}
 CheckupReport consent_reenabled_report;
 uint32_t      consent_restore_generation = 25;
 void          consent_off_on() {
@@ -2261,6 +2307,8 @@ int main(int argc, char** argv) {
             late_restore(name == "late_restore_clock_behind");
         else if (name == "pressure_revision_open_run")
             pressure_revision_open_run();
+        else if (name == "pressure_revision_expired_open_run")
+            pressure_revision_expired_open_run();
         else if (name == "modbus_dual_source")
             modbus_dual_source();
         else if (name == "modbus_flow_scale_gate")

@@ -395,6 +395,14 @@ assert.deepEqual(Array.from(mixedRunsReport.readable, span => Array.from(span)),
   assert.equal(mixed.runs[1].resolvedMode, "other");
   const stale = report([...a, ...b.slice(0, 2)], [], {}, false);
   assert.doesNotMatch(ui.hourDetails(hourSlotFor(stale, 79200), stale), /Running/);
+  const skewedStop = report([...a, [86390, 5], [86390, 3]], [
+    { at: 86390, stop: 86405, mode: "space", stop_kind: "request_withdrawal" },
+  ], { live: true });
+  const skewedHtml = ui.hourDetails(hourSlotFor(skewedStop, 82800), skewedStop);
+  assert.match(skewedHtml, /<span class="checkup-stop-text">Running<\/span>/,
+    "a run whose stop lies past observed_end_s must stay Running in the table row");
+  assert.doesNotMatch(skewedHtml, /Compressor request withdrawn/,
+    "an out-of-window context stop_kind must not leak into an open run row");
   const missing = report([[81000, 3]]);
   const slot = hourSlotFor(missing, 79200);
   const header = () => ui.hourHeader(new Intl.DateTimeFormat("en"), slot, ui.hourSummary(slot, missing), missing);
@@ -831,6 +839,10 @@ assert.match(pressureText(), /Duration is still unknown/);
 const pendingToday = { ...unconfirmedPressure, verdict: "ok", min_bar: 1.3 };
 assert.equal(ui.rowDisplay(pendingToday).tone, "dim", "a pending critical reading cannot be green");
 assert.equal(ui.value({ ...pendingToday, current_bar: null }), "", "a retained minimum is not current");
+assert.equal(ui.value({ ...pendingToday, current_bar: 1.5, reason: "source_stale" }, {}), "",
+  "source_stale pressure must suppress current_bar even without an explicit report flag");
+assert.equal(ui.rowDisplay({ ...pendingToday, current_bar: 1.5, reason: "source_stale" }, {}).tone, "dim",
+  "source_stale pressure cannot render green");
 assert.match(ui.detail({ ...pressure, current_bar: 0.4 }), /Confirmed finding[\s\S]*Duration is still unknown/);
 assert.match(ui.detail({ ...pendingToday, current_bar: 0.9 }), /Low reading. Duration is still unknown/);
 assert.doesNotMatch(ui.detail(pendingToday), /No sustained low pressure confirmed/);
@@ -919,6 +931,11 @@ assert.equal(ui.value({ id: "fault", verdict: "info", active: 0, latest: { code:
   "U4 · unclear");
 assert.equal(ui.value({ id: "fault", verdict: "info", active: null, latest: { code: "U4", duration_s: 90 } }),
   "U4 · Unknown");
+assert.deepEqual(
+  { ...ui.rowDisplay({ id: "fault", verdict: "collecting", active: null,
+    latest: { code: "U4", ongoing: true, duration_s: 10, state: "fault" } }) },
+  { text: "U4 · Unknown", aria: "", tone: "warn" },
+  "a collecting summary conflicting with an ongoing latest episode must surface in the collapsed row");
 
 // The card renders no header summary badge; per-row verdicts carry the state, and unrelated
 // metadata cannot turn it into a health score. Pure observations never get a fake assessment denominator.
