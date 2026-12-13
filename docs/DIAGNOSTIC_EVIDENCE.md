@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 0a5b05d7f898679c46ab5f37937e35e951897b2f9bfb3bbc19e4c6303af668dd -->
+<!-- diagnostic-evidence-contract: 345d384e8444adfbfc01e0842bee1a55a55f37547bf68e700713cc7b296cf683 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -467,9 +467,10 @@ cause counts also block the assessment. A counted start survives a restart only 
 hour containing that count restores. The new boot can observe the tail of a still-running compressor
 as a censored `start` run without adding a start ([PLANT.md](PLANT.md#reboot-and-persistence)).
 The [rolling chart trace](API.md#history-and-24-hour-checks) combines compatible saved observations
-with current readings. The [run list](DIAGNOSTICS.md#compressor-cycling) pairs start and stop only in
+with current readings (coalescing `<= 15 s` same-state `Gap`/`Other` blips without an intervening
+edge so transient poll timeouts do not evict earlier runs). The [run list](DIAGNOSTICS.md#compressor-cycling) pairs start and stop only in
 a continuous segment. A restart breaks that segment. Completed-run classification and its own
-short-gap allowance are independent of the chart.
+short-gap allowance are independent of the chart, as are `observed_s` and `starts`.
 When a run completes into its retained start hour after that hour was journaled, the firmware
 requests a revised append ([persistence](ARCHITECTURE.md#history-and-diagnosis-persistence)).
 Its hourly count and duration survive only if the revision is saved and restored. An earlier saved

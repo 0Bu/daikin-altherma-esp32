@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -211,6 +211,8 @@ I18N.cs = localeValues([
   /* check.cycling.hour_idle */ "Kompresor vypnutý — v této hodině žádné starty.",
   /* check.cycling.hour_gap */ "V této hodině nebyla zaznamenána žádná měření.",
   /* check.cycling.hour_restored_only */ "Starty obnoveny z paměti před restartem; jednotlivé časy běhů už chybí.",
+  /* check.cycling.hour_summary_only */ "Pouze hodinový souhrn — jednotlivé časy běhů už v záznamu nejsou.",
+  /* check.cycling.hour_partial_gap */ "Neúplná měření v tomto období — některé starty mohou chybět.",
   /* check.cycling.hour_steady */ "Klidný provoz bez sérií krátkého cyklování.",
   /* check.cycling.hour_spanning */ "Souvislý běh přes hranici hodiny.",
   /* check.cycling.hour_dhw */ "Ohřev TUV bez sérií krátkého cyklování.",

@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -211,6 +211,8 @@ I18N.es = localeValues([
   /* check.cycling.hour_idle */ "Compresor apagado — sin arranques en esta hora.",
   /* check.cycling.hour_gap */ "Sin mediciones registradas en esta hora.",
   /* check.cycling.hour_restored_only */ "Arranques restaurados de memoria antes del reinicio; faltan los detalles de cada ciclo.",
+  /* check.cycling.hour_summary_only */ "Solo resumen horario — los tiempos de cada ciclo ya no están en el registro.",
+  /* check.cycling.hour_partial_gap */ "Mediciones incompletas en este período — pueden faltar arranques.",
   /* check.cycling.hour_steady */ "Funcionamiento estable sin ráfagas de ciclos cortos.",
   /* check.cycling.hour_spanning */ "Ciclo continuo que cruza el límite de la hora.",
   /* check.cycling.hour_dhw */ "Calentamiento de ACS sin ráfagas de ciclos cortos.",

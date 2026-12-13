@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -211,6 +211,8 @@ I18N.it = localeValues([
   /* check.cycling.hour_idle */ "Compressore spento — nessun avvio in questa ora.",
   /* check.cycling.hour_gap */ "Nessuna misurazione registrata in questa ora.",
   /* check.cycling.hour_restored_only */ "Avvii ripristinati dalla memoria prima del riavvio; tempi dei cicli non disponibili.",
+  /* check.cycling.hour_summary_only */ "Solo riepilogo orario — i tempi dei singoli cicli non sono più nello storico.",
+  /* check.cycling.hour_partial_gap */ "Misurazioni incomplete in questo periodo — potrebbero mancare alcuni avvii.",
   /* check.cycling.hour_steady */ "Funzionamento stabile senza raffiche di cicli brevi.",
   /* check.cycling.hour_spanning */ "Ciclo continuo oltre il confine orario.",
   /* check.cycling.hour_dhw */ "Produzione ACS senza raffiche di cicli brevi.",

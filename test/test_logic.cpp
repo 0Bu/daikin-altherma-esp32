@@ -16112,6 +16112,267 @@ static void test_checkup_population() {
         CHECK(Trace::kind(trace.at(4)) == Trace::Gap && Trace::second(trace.at(4)) == 3615);
     }
 
+    {
+        using Trace = CheckupCyclingTrace;
+        CheckupState  state;
+        CheckupBucket bucket;
+        CheckupSample sample;
+        Trace         trace;
+        sample.rps_known      = true;
+        sample.valve_known    = true;
+        sample.operating_mode = CheckupOperatingMode::Heating;
+        auto tick             = [&](int second) {
+            checkup_step(state, bucket, sample, int64_t{second} * 1000000, nullptr, &trace);
+        };
+
+        // Heat -> Gap (<=15s) -> Heat and Heat -> Other (<=15s) -> Heat coalesce without leaking
+        // slots.
+        sample.rps_running = false;
+        tick(100);
+        tick(101);
+        sample.rps_running = true;
+        tick(102);
+        tick(110);
+        const size_t base_count = trace.count;
+        CHECK(base_count == 3); // Off@100, Start@102, Heat@102
+
+        sample.rps_known = false;
+        tick(111); // Gap@110
+        CHECK(trace.count == base_count + 1);
+        sample.rps_known = true;
+        tick(114); // recovery sample (111->114): interval is Gap (prev_rps_known=false)
+        tick(115); // 114->115: both endpoints known -> Heat, 5s Gap coalesced
+        CHECK(trace.count == base_count && trace.state == Trace::Heat);
+
+        sample.valve_known = false;
+        tick(116); // Other@115 (115->116 has valve_known=false, prev_valve_known=true)
+        CHECK(trace.count == base_count + 1);
+        sample.valve_known = true;
+        tick(119); // recovery sample (116->119): prev_hour_class != hour_class -> Other
+        tick(120); // 119->120: both known -> Heat, 5s Other coalesced
+        CHECK(trace.count == base_count && trace.state == Trace::Heat);
+
+        // DHW -> Gap (<=15s) -> DHW and DHW -> Other (<=15s) -> DHW coalesce.
+        sample.valve_dhw = true;
+        tick(200);
+        tick(201); // Other@200, Dhw@200 (200 -> 201 is 1s)
+        const size_t dhw_count = trace.count;
+        CHECK(Trace::kind(trace.at(dhw_count - 1)) == Trace::Dhw);
+        sample.rps_known = false;
+        tick(202);
+        sample.rps_known = true;
+        tick(205); // recovery Gap
+        tick(206); // Dhw -> Gap coalesced
+        CHECK(trace.count == dhw_count && trace.state == Trace::Dhw);
+        sample.valve_known = false;
+        tick(207);
+        sample.valve_known = true;
+        tick(210); // recovery Other
+        tick(211); // Dhw -> Other coalesced
+        CHECK(trace.count == dhw_count && trace.state == Trace::Dhw);
+
+        // Real route change Heat -> Other (2s) -> DHW must NOT coalesce.
+        sample.valve_dhw = false;
+        tick(220);
+        tick(221);
+        CHECK(trace.state == Trace::Heat);
+        const size_t before_route = trace.count;
+        sample.valve_dhw          = true;
+        tick(222); // Other@221
+        tick(223); // Dhw@222 (preceding state is Heat != Dhw) -> kept
+        CHECK(trace.count == before_route + 2);
+        CHECK(Trace::kind(trace.at(before_route)) == Trace::Other);
+        CHECK(Trace::kind(trace.at(before_route + 1)) == Trace::Dhw);
+
+        // Off -> Gap (<=15s) -> Off coalesces.
+        sample.rps_running = false;
+        tick(240);
+        tick(241); // Off@240, Stop@241
+        const size_t off_count = trace.count;
+        sample.rps_known       = false;
+        tick(245); // Gap@241
+        sample.rps_known = true;
+        tick(249); // recovery Gap
+        tick(250); // 9s Gap -> Off coalesced
+        CHECK(trace.count == off_count && trace.state == Trace::Off);
+
+        // Off, Stop, Gap (<=15s) -> Off and 1-sample Off, Start, Stop, Gap (<=15s) -> Off coalesce.
+        sample.rps_running = true;
+        tick(260);
+        sample.rps_running = false;
+        tick(261); // Stop@261 while interval already Off@240
+        const size_t one_sample_count = trace.count;
+        CHECK(Trace::kind(trace.at(one_sample_count - 1)) == Trace::Stop);
+        sample.rps_known = false;
+        tick(265); // Gap@261
+        sample.rps_known = true;
+        tick(269); // recovery Gap
+        tick(270); // 9s Gap -> Off coalesced
+        CHECK(trace.count == one_sample_count && trace.state == Trace::Off);
+
+        // >15s Gap or Other must NOT coalesce.
+        sample.rps_known = false;
+        tick(300); // Gap@270
+        sample.rps_known = true;
+        tick(316); // recovery Gap
+        tick(317); // 46s > 15s -> stays
+        CHECK(Trace::kind(trace.at(trace.count - 2)) == Trace::Gap);
+        CHECK(Trace::kind(trace.at(trace.count - 1)) == Trace::Off);
+
+        sample.rps_running = true;
+        sample.valve_dhw   = false;
+        tick(330);
+        tick(331);
+        const size_t heat_count = trace.count;
+        sample.valve_known      = false;
+        tick(332); // Other@331
+        tick(347); // >15s continuous gap check? Keep <15s checkup gap but >15s total Other duration
+        sample.valve_known = true;
+        tick(348); // recovery Other
+        tick(349); // 17s > 15s -> stays
+        CHECK(trace.count == heat_count + 2);
+
+        // Off -> Gap (<=15s) -> Heat (inferred start) must NOT coalesce.
+        sample.rps_running = false;
+        tick(360);
+        tick(361); // Off@360, Stop@361
+        const size_t before_inferred = trace.count;
+        sample.rps_known             = false;
+        tick(362); // Gap@361
+        sample.rps_known = sample.rps_running = true;
+        tick(365); // recovery Gap (prev_rps_known=false -> Gap, no Start point)
+        tick(366); // Heat@365 (preceding state is Stop/Off != Heat) -> kept
+        CHECK(trace.count == before_inferred + 2);
+        CHECK(Trace::kind(trace.at(before_inferred)) == Trace::Gap);
+        CHECK(Trace::kind(trace.at(before_inferred + 1)) == Trace::Heat);
+
+        // Direct unit tests for all non-coalescing edge cases (100% branch coverage).
+        Trace unit;
+        CHECK(!unit.coalesce_transient_blip(Trace::Off)); // count < 2
+        unit.push(10, Trace::Heat);
+        unit.push(15, Trace::Other);
+        unit.state = Trace::Other;
+        unit.end_s = 18;
+        CHECK(!unit.coalesce_transient_blip(Trace::Off));   // state==Other && interval==Off
+        CHECK(!unit.coalesce_transient_blip(Trace::Other)); // target not Off/Heat/Dhw
+        unit.push(18, Trace::Gap);
+        unit.state = Trace::Gap;
+        unit.end_s = 17;
+        CHECK(!unit.coalesce_transient_blip(Trace::Heat)); // end_s < second(last)
+
+        // Synthetic Off, Gap, Stop has kind(last) != state.
+        unit.reset();
+        unit.push(10, Trace::Off);
+        unit.push(12, Trace::Gap);
+        unit.push(13, Trace::Stop);
+        unit.state = Trace::Gap;
+        unit.end_s = 15;
+        CHECK(!unit.coalesce_transient_blip(Trace::Off));
+
+        // Synthetic [Stop, Gap] (count == 2, loop terminates without finding Off).
+        unit.reset();
+        unit.push(10, Trace::Stop);
+        unit.push(12, Trace::Gap);
+        unit.state = Trace::Gap;
+        unit.end_s = 15;
+        CHECK(!unit.coalesce_transient_blip(Trace::Off));
+
+        // Off, Start, Gap (3s) -> Off must NOT cross unmatched Start.
+        unit.reset();
+        unit.push(10, Trace::Off);
+        unit.push(12, Trace::Start);
+        unit.push(13, Trace::Gap);
+        unit.state = Trace::Gap;
+        unit.end_s = 15;
+        CHECK(!unit.coalesce_transient_blip(Trace::Off));
+
+        // Heat, Stop, Gap (3s) -> Off stops at Heat (k < Start, != Off).
+        unit.reset();
+        unit.push(10, Trace::Heat);
+        unit.push(12, Trace::Stop);
+        unit.push(13, Trace::Gap);
+        unit.state = Trace::Gap;
+        unit.end_s = 15;
+        CHECK(!unit.coalesce_transient_blip(Trace::Off));
+
+        // Off, Stop, Stop, Gap -> Off hits the loop continue across nested Stop/Start points.
+        unit.reset();
+        unit.push(10, Trace::Off);
+        unit.push(11, Trace::Stop);
+        unit.push(12, Trace::Stop);
+        unit.push(13, Trace::Gap);
+        unit.state = Trace::Gap;
+        unit.end_s = 15;
+        CHECK(unit.coalesce_transient_blip(Trace::Off));
+
+        // Explicit start=true or stop=true on returning record() prevents coalescing.
+        unit.reset();
+        unit.record(int64_t{10} * 1000000, Trace::Off, false, false);
+        unit.record(int64_t{12} * 1000000, Trace::Gap, false, false);
+        size_t before_flag = unit.count;
+        unit.record(int64_t{14} * 1000000, Trace::Off, false, true);
+        CHECK(unit.count == before_flag + 2);
+        unit.reset();
+        unit.record(int64_t{10} * 1000000, Trace::Off, false, false);
+        unit.record(int64_t{12} * 1000000, Trace::Gap, false, false);
+        before_flag = unit.count;
+        unit.record(int64_t{14} * 1000000, Trace::Off, true, false);
+        CHECK(unit.count == before_flag + 2);
+
+        // 24h realistic regression: 17 starts + ~200 single-poll 4s timeouts fit cleanly in 192
+        // slots.
+        Trace         day_trace;
+        CheckupState  day_st;
+        CheckupBucket day_bk;
+        CheckupSample day_s;
+        day_s.rps_known = day_s.valve_known = true;
+        day_s.operating_mode                = CheckupOperatingMode::Heating;
+        int64_t t_s                         = 10;
+        auto    day_tick                    = [&](int dt_s) {
+            t_s += dt_s;
+            checkup_step(day_st, day_bk, day_s, t_s * 1000000, nullptr, &day_trace);
+        };
+        day_tick(1);
+        day_tick(1);
+        for (int run_idx = 0; run_idx < 17; ++run_idx) {
+            day_s.rps_running = true;
+            day_tick(1);
+            day_tick(1);
+            for (int blip = 0; blip < 6; ++blip) {
+                day_tick(10);
+                day_s.rps_known = false;
+                day_tick(2);
+                day_s.rps_known = true;
+                day_tick(2);
+                day_tick(2);
+                day_s.valve_known = false;
+                day_tick(2);
+                day_s.valve_known = true;
+                day_tick(2);
+                day_tick(2);
+            }
+            day_s.rps_running = false;
+            day_tick(1);
+            day_tick(1);
+            for (int blip = 0; blip < 3; ++blip) {
+                day_tick(10);
+                day_s.rps_known = false;
+                day_tick(2);
+                day_s.rps_known = true;
+                day_tick(2);
+                day_tick(2);
+            }
+            day_tick(10);
+        }
+        CHECK(day_bk.starts == 17);
+        CHECK(day_trace.count < Trace::capacity);
+        int start_points = 0;
+        for (size_t i = 0; i < day_trace.count; ++i) {
+            if (Trace::kind(day_trace.at(i)) == Trace::Start) ++start_points;
+        }
+        CHECK(start_points == 17);
+    }
+
     auto run = [](unsigned tail, unsigned missing_class, unsigned missing_rps,
                   bool changed_after_gap, bool return_to_dhw, bool stop_in_gap) {
         CheckupState  state;

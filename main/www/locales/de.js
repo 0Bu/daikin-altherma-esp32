@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -211,6 +211,8 @@ I18N.de = localeValues([
   /* check.cycling.hour_idle */ "Verdichter aus – keine Starts in dieser Stunde.",
   /* check.cycling.hour_gap */ "In dieser Stunde wurden keine Messwerte erfasst.",
   /* check.cycling.hour_restored_only */ "Starts aus dem Speicher vor dem Neustart übernommen; einzelne Laufzeiten liegen nicht mehr vor.",
+  /* check.cycling.hour_summary_only */ "Nur Stundenzähler verfügbar – einzelne Laufzeiten sind im Verlauf nicht mehr enthalten.",
+  /* check.cycling.hour_partial_gap */ "Unvollständige Messwerte in diesem Zeitraum – Starts können fehlen.",
   /* check.cycling.hour_steady */ "Ruhiger Lauf ohne kurze Takt-Salven.",
   /* check.cycling.hour_spanning */ "Durchgehender Lauf über die Stundengrenze hinweg.",
   /* check.cycling.hour_dhw */ "Warmwasserbereitung ohne kurze Takt-Salven.",

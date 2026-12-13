@@ -255,7 +255,10 @@ state unchanged. The compressor can change state between the two samples. Pair a
 only within continuous compressor observations. A restart leaves a gap. Readers that only count starts can skip kind 6; clients must handle firmware image reloads per
 [DESIGN.md](DESIGN.md#4-information-architecture-the-state-machine).
 Inferred starts across gaps have no trace point, and a full 192-record buffer evicts older records
-(hence `cycling.timeline` and `cycling.starts` counts can differ in either direction).
+(hence `cycling.timeline` and `cycling.starts` counts can differ in either direction). To keep
+single-poll timeouts from crowding out earlier runs, `CheckupCyclingTrace` coalesces brief (`<= 15 s`)
+`Gap` or `Other` blips that return to the same interval state (`Off`, `Heat`, `Dhw`) without an
+intervening `Start` or `Stop` edge; authoritative `observed_s` counters remain unchanged.
 
 When X10A diagnostics are active and the snapshot carries an unredacted `timeline`, `/status` may
 also include `cycling.run_contexts` (up to 48 live or restored runs on the `timeline` boot-aligned

@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 0edffb59aef2eb882529be19b8f82f3c6a7a906a1b0ec7b917ff0d5811331a2f -->
+<!-- user-docs-contract: 8eb278cf3c94d71efd90132b5b7bc209e143a5ecbf3f31911789ac6f8ebfa132 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -124,7 +124,10 @@ runs without cause details. Tap inside an active selection or press Escape to cl
 switch to another hour or burst, or drag again to pick a new range; arrow
 keys step across the chart blocks. Hourly run totals and completed-run traces can recover
 after a restart, while brief notices report when detected bursts fall outside the currently visible
-chart history or when current diagnostic inputs are stale.
+chart history or when current diagnostic inputs are stale. When the 192-record second-resolution
+trace no longer retains older selected hours or has incomplete coverage, the selection readout falls
+back to recorded hourly counts and reports missing run details or incomplete measurements rather than
+reporting the compressor off.
 
 **Important limit:** Because the chart plots five-minute samples while burst highlights come from
 second-resolution start/stop event records, brief off-periods inside a five-minute interval can form
