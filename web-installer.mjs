@@ -25,8 +25,8 @@ const DEVICE_FLASH_TIMEOUT_MS = 180000;
 // it cannot send in time: a 3-KiB flash read arrived as 830 bytes. A large buffer made such losses
 // rare but not impossible, so the installed-firmware check also reads in small steps.
 const ESPTOOL_SERIAL_OPTIONS = Object.freeze({ bufferSize: 0x10000 });
-// Each read of the installed-firmware check has its own bound, so a slow or stuck read can neither
-// eat the chip probe's budget nor hold the port; the check stops at the first read that fails.
+// Each installed-firmware read has a foreground deadline. Its native esptool transaction may still
+// send an acknowledgement later, so the owner keeps the port until that transaction has settled.
 const FLASH_READ_STEP_TIMEOUT_MS = 2500;
 const INSPECTION_TIMEOUT_MS = 4 * FLASH_READ_STEP_TIMEOUT_MS;
 // A cancelled probe keeps its port until esptool-js gives up connecting; unpairing waits that long.
@@ -66,6 +66,10 @@ function errorWithName(name, message) {
 
 function errorMessage(error) {
   return error && typeof error.message === "string" ? error.message : String(error);
+}
+
+function serialFailure(reason) {
+  return reason || errorWithName("SerialOperationError", "The serial operation failed without an error message.");
 }
 
 const isOpenFailure = (error) => error?.name === "NetworkError" && /open/i.test(errorMessage(error));
@@ -153,26 +157,28 @@ async function settleTransport(port, transport, loader, { reset, keepOpen = fals
   if (reset && loader && loader.chip && typeof loader.after === "function") {
     try {
       await loader.after(reset);
-    } catch (failure) { error = failure; }
+    } catch (failure) { error = serialFailure(failure); }
   }
   if (keepOpen && serialPortIsOpen(port) && typeof transport?.release === "function") {
     try {
       await transport.release();
       return { released: true };
-    } catch (failure) { error = failure; }
+    } catch (failure) { error = serialFailure(failure); }
   }
   let closed = !transport && !serialPortIsOpen(port);
   if (transport && typeof transport.disconnect === "function") {
+    const wasOpen = serialPortIsOpen(port);
     try {
       await transport.disconnect();
     } catch (failure) {
-      // A port that never opened, or is already closed, leaves nothing to close.
-      if (serialPortIsOpen(port)) error ||= failure;
+      // Ignore an already-closed port. A rejected close on an open port remains a cleanup error
+      // even when the streams disappeared before the rejection arrived.
+      if (wasOpen || serialPortIsOpen(port)) error ||= serialFailure(failure);
     }
     closed = !serialPortIsOpen(port);
   }
   if (!closed && serialPortIsOpen(port) && typeof port.close === "function") {
-    try { await port.close(); closed = !serialPortIsOpen(port); } catch (failure) { error ||= failure; }
+    try { await port.close(); closed = !serialPortIsOpen(port); } catch (failure) { error ||= serialFailure(failure); }
   }
   if (!closed) error ||= new Error("Native serial-port closure could not be confirmed.");
   return { released: closed, error };
@@ -218,7 +224,7 @@ function ownPortOperation(port, kind, body, cleanup, onOwnership = () => {}) {
   state.cancellation.catch(() => {});
   state.bodyOutcome = Promise.resolve().then(async () => {
     try { return { value: await body(state) }; }
-    catch (error) { return { error }; }
+    catch (error) { return { error: serialFailure(error) }; }
     finally { state.bodyFinished = true; }
   });
   state.bodyOutcome.then(async (outcome) => {
@@ -229,6 +235,7 @@ function ownPortOperation(port, kind, body, cleanup, onOwnership = () => {}) {
     if (!result.released) result.error ||= new Error("Native serial-port closure could not be confirmed.");
     if (result.released) releaseSerialPortLease(lease);
     else updateSerialPortLease(lease, "quarantined");
+    state.cleanupSucceeded = result.released && !result.error;
     resolveSettled({ ...outcome, cleanupError: result.error });
   }).catch((error) => {
     updateSerialPortLease(lease, "quarantined");
@@ -621,6 +628,28 @@ const APP_HEAD_BYTES = 0x70; // image and first segment headers (0x20), esp_app_
 const APP_DESC_MAGIC = 0xabcd5432;
 const MAC_PATTERN = /^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$/i;
 
+async function readDeviceMac(loader, expectedMac = "") {
+  let value;
+  try {
+    value = await loader.chip.readMac?.(loader);
+  } catch (error) {
+    throw errorWithName("DeviceIdentityError", `Reading the ESP32 MAC failed: ${errorMessage(error)}. Check the connection and try again.`);
+  }
+  if (typeof value !== "string" || !MAC_PATTERN.test(value) || value === "00:00:00:00:00:00" ||
+      (Number.parseInt(value.slice(0, 2), 16) & 1)) {
+    throw errorWithName("DeviceIdentityError", "Could not identify the ESP32 by its MAC address. Check the connection and try again.");
+  }
+  const mac = value.toLowerCase();
+  if (expectedMac && mac !== expectedMac.toLowerCase()) {
+    throw errorWithName("DeviceChangedError", "A different ESP32 is now connected. Retry read before flashing.");
+  }
+  return mac;
+}
+
+function canKeepData(installed, project) {
+  return installed?.nvsMatches === true && Boolean(installed.error || installed.firmware?.project === project);
+}
+
 function cString(bytes) {
   const end = bytes.indexOf(0);
   const text = String.fromCharCode(...bytes.subarray(0, end < 0 ? bytes.length : end));
@@ -705,20 +734,33 @@ export function sameNvsLayout(installed, offered) {
   return Boolean(have && want && have.offset === want.offset && have.size === want.size);
 }
 
-export async function inspectInstalledFirmware(loader, expectedTable, flashSize, guard = () => {}) {
+export async function inspectInstalledFirmware(loader, expectedTable, flashSize, guard = () => {}, onReadTimeout) {
   const limit = Number.parseInt(flashSize, 10) * 0x100000;
   const read = async (offset, length) => {
-    if (!(offset + length <= limit)) return null;
-    const bytes = await withTimeout(loader.readFlash(offset, length), FLASH_READ_STEP_TIMEOUT_MS,
-      errorWithName("FlashReadTimeoutError", `Reading flash at 0x${offset.toString(16)} timed out.`));
+    if (!(offset + length <= limit)) throw errorWithName("FlashReadError", "Read outside detected flash.");
+    const timeout = errorWithName("FlashReadTimeoutError", `Reading flash at 0x${offset.toString(16)} timed out.`);
+    const native = loader.readFlash(offset, length);
+    let bytes;
+    try {
+      bytes = await withTimeout(native, FLASH_READ_STEP_TIMEOUT_MS, timeout);
+    } catch (error) {
+      if (error === timeout && onReadTimeout) {
+        // End the foreground wait now. The operation body still owns every late byte and ACK.
+        onReadTimeout(error);
+        await Promise.resolve(native).catch(() => {});
+      }
+      throw error;
+    }
     guard();
-    return bytes instanceof Uint8Array && bytes.length >= length ? bytes.subarray(0, length) : null;
+    if (!(bytes instanceof Uint8Array) || bytes.length < length) {
+      throw errorWithName("FlashReadError", `Incomplete flash read at 0x${offset.toString(16)}.`);
+    }
+    return bytes.subarray(0, length);
   };
   let table = new Uint8Array(0);
   while (partitionTableLength(table) === undefined && table.length < expectedTable.length) {
     const chunk = await read(PARTITION_TABLE_OFFSET + table.length,
       Math.min(FLASH_READ_CHUNK_BYTES, expectedTable.length - table.length));
-    if (!chunk) throw errorWithName("FlashReadError", "The installed partition table could not be read.");
     const joined = new Uint8Array(table.length + chunk.length);
     joined.set(table);
     joined.set(chunk, table.length);
@@ -741,7 +783,7 @@ export async function inspectInstalledFirmware(loader, expectedTable, flashSize,
     const firmware = app ? parseAppDescription(await read(app.offset, APP_HEAD_BYTES)) : null;
     return { layoutMatches, nvsMatches, firmware, slot: app?.label || "" };
   } catch (error) {
-    if (error?.name === "SerialOperationCancelledError") throw error;
+    if (error?.name === "SerialOperationCancelledError" || error?.name === "FlashReadTimeoutError") throw error;
     return { layoutMatches, nvsMatches, firmware: null, slot: "", error: errorMessage(error) };
   }
 }
@@ -778,15 +820,15 @@ export async function probeDevice({
     });
     await loader.main();
     operation.guard();
-    if (typeof loader.flashId === "function") await loader.flashId();
-    operation.guard();
     const chipFamily = loader.chip && loader.chip.CHIP_NAME;
     if (!chipFamily) throw errorWithName("ChipDetectionError", "The connected ESP chip could not be identified.");
     const build = selectManifestBuild(manifest, chipFamily, port.getInfo());
     if (!build) throw errorWithName("UnsupportedChipError", `${chipFamily} is not supported by this firmware.`);
-    const flashSize = await requireOfficialFlashCapacity(loader);
+    const mac = await readDeviceMac(loader);
     operation.guard();
-    const mac = typeof loader.chip.readMac === "function" ? String(await loader.chip.readMac(loader)) : "";
+    if (typeof loader.flashId === "function") await loader.flashId();
+    operation.guard();
+    const flashSize = await requireOfficialFlashCapacity(loader);
     operation.guard();
     // Without the offer's partition table there is nothing to compare; only the chip is checked. A
     // failed read leaves the installed firmware unknown instead of failing the connection.
@@ -794,14 +836,19 @@ export async function probeDevice({
     if (expectedPartitionTable) {
       if (operation.foreground) onStep("Reading partition table and app header");
       try {
-        installed = await inspectInstalledFirmware(loader, expectedPartitionTable, flashSize, () => operation.guard());
+        installed = await inspectInstalledFirmware(loader, expectedPartitionTable, flashSize,
+          () => operation.guard(), error => operation.cancel(error));
       } catch (error) {
-        // A cancelled probe ends in awaitPortOperation regardless of this result.
+        operation.guard();
         installed = { error: errorMessage(error) };
       }
+      operation.guard();
     }
+    // The capacity also belongs to this MAC when no partition table was requested.
+    await readDeviceMac(loader, mac);
+    operation.guard();
     probed = true;
-    return { chipFamily, flashSize, build, mac: MAC_PATTERN.test(mac) ? mac.toLowerCase() : "", installed };
+    return { chipFamily, flashSize, build, mac, installed };
   }, (operation) => settleTransport(port, transport, loader,
     probed && keepOpen && !operation.cancelled ? { keepOpen: true } : { reset: "hard_reset" }), onOwnership);
   return awaitPortOperation(state, timeoutMs, errorWithName(
@@ -813,7 +860,8 @@ export async function probeDevice({
 // With `keepOpen`, a successful install leaves the port open for the live log, which starts the new
 // firmware; otherwise the install resets the chip itself and closes the port.
 export async function flashDevice({
-  port, offer, eraseFirst, TransportCtor, ESPLoaderCtor, fetchImpl = fetch, trace = false, keepOpen = false,
+  port, offer, eraseFirst, expectedMac = "",
+  TransportCtor, ESPLoaderCtor, fetchImpl = fetch, trace = false, keepOpen = false,
   onState = () => {}, onLog = () => {}, onOwnership
 }) {
   requireOffer(offer);
@@ -833,20 +881,57 @@ export async function flashDevice({
     report({ stage: "connecting", percentage: 0, message: "Checking device" });
     await loader.main();
     operation.guard();
-    if (typeof loader.flashId === "function") await loader.flashId();
-    operation.guard();
     const chipFamily = loader.chip && loader.chip.CHIP_NAME;
     const build = selectManifestBuild(manifest, chipFamily, port.getInfo());
     if (!build) throw errorWithName("UnsupportedChipError",
       chipFamily ? `${chipFamily} is not supported by this firmware.` : "The ESP chip could not be identified.");
-    await requireOfficialFlashCapacity(loader);
+    const initialMac = await readDeviceMac(loader, expectedMac);
+    operation.guard();
+    if (typeof loader.flashId === "function") await loader.flashId();
+    operation.guard();
+    const flashSize = await requireOfficialFlashCapacity(loader);
     operation.guard();
     report({ stage: "preparing", percentage: 0, message: "Loading firmware" });
-    const fileArray = await fetchFirmwareParts(build, offer, fetchImpl);
+    const fileArray = await fetchFirmwareParts(build, offer, fetchImpl).catch(async (error) => {
+      // The write-path check below will not run. Only the same board may retry this download.
+      operation.guard();
+      await readDeviceMac(loader, initialMac);
+      operation.guard();
+      operation.downloadFailed = true;
+      throw error || integrityError("Firmware download failed without an error message.");
+    });
     operation.guard();
+    let installed;
+    if (!eraseFirst) {
+      const table = fileArray.find((part) => part.address === PARTITION_TABLE_OFFSET);
+      if (!table) throw integrityError("The firmware offer is missing its partition table.");
+      try {
+        installed = await inspectInstalledFirmware(loader, table.data, flashSize,
+          () => operation.guard(), error => operation.cancel(error));
+      } catch (error) {
+        operation.guard();
+        installed = { error: errorMessage(error) };
+      }
+      operation.guard();
+    }
+    // Both downloading and inspecting flash can take seconds on a persistent USB-UART adapter.
+    // Bind the layout result and the first write or erase to the board that is still connected.
+    const mac = await readDeviceMac(loader, initialMac);
+    operation.guard();
+    if (!eraseFirst && !canKeepData(installed, manifest.name)) {
+      const mismatch = installed.nvsMatches === undefined
+        ? errorWithName("NvsVerifyError", `Pre-flash NVS layout check failed: ${installed.error}`)
+        : errorWithName("NvsLayoutMismatchError", installed.nvsMatches
+          ? "The connected ESP32 is not running this firmware. Clean flash required."
+          : "The connected ESP32 has a different NVS partition layout. Clean flash required.");
+      mismatch.recheck = { chipFamily, flashSize, mac, installed };
+      throw mismatch;
+    }
     if (eraseFirst) {
       report({ stage: "erasing", percentage: 0, message: "Erasing flash" });
       await loader.eraseFlash();
+      operation.guard();
+      await readDeviceMac(loader, mac);
       operation.guard();
     }
     report({ stage: "writing", percentage: 0, message: "Writing firmware" });
@@ -864,7 +949,7 @@ export async function flashDevice({
     if (!keepOpen) await loader.after("hard_reset");
     operation.guard();
     completed = true;
-    return { chipFamily, build };
+    return { chipFamily, flashSize, build, mac };
   }, (operation) => settleTransport(port, transport, loader,
     !completed || (keepOpen && operation.cancelled) ? { reset: "hard_reset" } : { keepOpen }), onOwnership);
   return awaitPortOperation(state, DEVICE_FLASH_TIMEOUT_MS,
@@ -1016,7 +1101,8 @@ export function attachWebInstaller({
     resetButton.disabled = !portReady;
     // Keep-data Flash requires confirmed NVS offset and size match. When the partition table could
     // not be read, offer Retry read beside Clean flash instead of risking an NVS-layout mismatch.
-    const retryReadNeeded = Boolean(connected && current.device?.nvsReadFailed);
+    const probeRequired = Boolean(connected && current.device?.probeRequired);
+    const retryReadNeeded = probeRequired || Boolean(connected && current.device?.nvsReadFailed);
     const eraseRequired = Boolean(connected && !current.device?.updatable);
     if (retryReadButton) {
       retryReadButton.hidden = !retryReadNeeded;
@@ -1025,7 +1111,7 @@ export function attachWebInstaller({
     flashButton.hidden = eraseRequired;
     flashButton.disabled = !portReady || eraseRequired;
     cleanFlashButton.hidden = false;
-    cleanFlashButton.disabled = !portReady;
+    cleanFlashButton.disabled = !portReady || probeRequired;
     root.dataset.busy = busy ? "true" : "false";
     root.dataset.ownership = lease?.phase || "idle";
     root.setAttribute?.("aria-busy", busy ? "true" : "false");
@@ -1159,9 +1245,9 @@ export function attachWebInstaller({
               appendMonitor(decoder.decode(value, { stream: true }));
             }
             if (!owned.cancelled && isCurrent(session)) appendMonitor(decoder.decode(), { flush: true });
-          } catch (error) { loopError = error; }
+          } catch (error) { loopError = serialFailure(error); }
           finally {
-            try { reader.releaseLock(); readerAttached = false; } catch (error) { loopError ||= error; }
+            try { reader.releaseLock(); readerAttached = false; } catch (error) { loopError ||= serialFailure(error); }
             stop.resolve();
           }
         })();
@@ -1175,11 +1261,11 @@ export function attachWebInstaller({
       }, async (owned) => {
         let error;
         cancelCapturedReader();
-        if (cancelReader) { try { await cancelReader; } catch (failure) { error = failure; } }
-        if (loop) { try { await loop; } catch (failure) { error ||= failure; } }
+        if (cancelReader) { try { await cancelReader; } catch (failure) { error = serialFailure(failure); } }
+        if (loop) { try { await loop; } catch (failure) { error ||= serialFailure(failure); } }
         if (owned.keepOpen) return { released: !port.readable?.locked, error };
         if (serialPortIsOpen(port)) {
-          try { await port.close(); } catch (failure) { return { released: false, error: error || failure }; }
+          try { await port.close(); } catch (failure) { return { released: false, error: error || serialFailure(failure) }; }
         }
         return { released: !serialPortIsOpen(port), error };
       }, captureOwnership(session));
@@ -1222,6 +1308,9 @@ export function attachWebInstaller({
       syncControls();
     }
   };
+  const requireNewProbe = (session) => {
+    session.device = { ...session.device, firmware: null, updatable: false, probeRequired: true };
+  };
   const applyProbeResult = (session, result) => {
     const { installed } = result;
     // Keep-data Flash requires a confirmed match on NVS offset and size. An unreadable partition
@@ -1235,7 +1324,7 @@ export function attachWebInstaller({
     session.device = {
       chipFamily: result.chipFamily, flashSize: result.flashSize, mac: result.mac,
       firmware: installed?.firmware || null, unknown, nvsReadFailed,
-      updatable: Boolean(nvsConfirmed && (installed.error || installed.firmware?.project === manifest.name))
+      updatable: canKeepData(installed, manifest.name)
     };
     root.dataset.connected = "true";
     if (installed?.error) {
@@ -1322,6 +1411,7 @@ export function attachWebInstaller({
       applyProbeResult(session, result);
     } catch (error) {
       if (!isCurrent(session) || foreground !== token) return;
+      requireNewProbe(session);
       appendStatusLine(`Retry read failed: ${errorMessage(error)}`, "error");
       return;
     } finally {
@@ -1358,6 +1448,11 @@ export function attachWebInstaller({
   const install = async ({ eraseFirst = false } = {}) => {
     const session = current;
     if (!session?.compatible || !offer || foreground) return;
+    if (session.device?.probeRequired) {
+      appendStatusLine("Flash refused: retry read to verify the connected ESP32 and its flash", "error");
+      syncControls();
+      return;
+    }
     if (!eraseFirst && !session.device?.updatable) {
       appendStatusLine(session.device?.nvsReadFailed
         ? "Flash refused: NVS layout unverified; retry read or Clean flash"
@@ -1382,17 +1477,26 @@ export function attachWebInstaller({
       monitorLive.dataset.state = "flashing";
       setProgress(progressButton, 0);
       appendStatusLine(eraseFirst ? `Clean flash ${version}: erase all` : `Flash ${version}: NVS kept`);
-      await flashDevice({
-        port: session.port, offer: selectedOffer, eraseFirst, TransportCtor: LoggedTransport, ESPLoaderCtor, fetchImpl, trace,
+      const flashed = await flashDevice({
+        port: session.port, offer: selectedOffer, eraseFirst,
+        expectedMac: session.device?.mac || "",
+        TransportCtor: LoggedTransport, ESPLoaderCtor, fetchImpl, trace,
         keepOpen: followLog,
         onOwnership: (operation) => { token.operation = operation; captureOwnership(session)(operation); },
         onLog: (text) => { if (isCurrent(session)) appendMonitor(text); },
-        onState: (state) => { if (isCurrent(session)) setProgress(progressButton, state.percentage); }
+        onState: (state) => {
+          if (isCurrent(session)) setProgress(progressButton, state.percentage);
+        }
       });
       if (!isCurrent(session) || foreground !== token) return;
       root.dataset.flashing = "false";
       root.dataset.finished = "true";
-      Object.assign(session.device, { firmware: { project: name, version }, unknown: false, nvsReadFailed: false, updatable: true });
+      Object.assign(session.device, {
+        chipFamily: flashed.chipFamily || session.device.chipFamily,
+        flashSize: flashed.flashSize || session.device.flashSize,
+        mac: flashed.mac || session.device.mac,
+        firmware: { project: name, version }, unknown: false, nvsReadFailed: false, updatable: true
+      });
       setProgress(null);
       appendStatusLine(`Installed ${version}`);
       installed = true;
@@ -1401,6 +1505,14 @@ export function attachWebInstaller({
       root.dataset.flashing = "false";
       root.dataset.finished = "false";
       setProgress(null);
+      // Only the download can fail without invalidating the board check, and only after clean release.
+      const operation = token.operation;
+      const downloadOnly = operation?.downloadFailed && operation.cleanupSucceeded && !operation.cancelled;
+      if (error?.recheck) {
+        applyProbeResult(session, error.recheck);
+      } else if (!downloadOnly) {
+        requireNewProbe(session);
+      }
       appendStatusLine(`Flash failed: ${errorMessage(error)}`, "error");
     } finally {
       if (isCurrent(session) && monitorLive.dataset.state === "flashing") {
