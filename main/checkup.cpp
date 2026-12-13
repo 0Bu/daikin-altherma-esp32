@@ -663,17 +663,21 @@ int64_t latched_newest_locked(CheckupSlot& slot, int64_t latest_end_unix_s) {
         slot.journal_label_offset, logic::checkup_journal_bucket(latest_end_unix_s), current - 1);
 }
 
-// Fold one sample into `slot`. A run that completes into its already sealed start hour
+// A run booked to a sealed start hour or a pressure minimum confirmed in the next hour
 // changes a record the journal may have appended while the run was open: mark that hour for
 // re-appending (the oldest such hour wins, because the replay covers every later one).
 void fold_checkup_locked(CheckupSlot& slot, const logic::CheckupSample& s, int64_t now) {
     const bool     run_open  = slot.state.run_open;
     const uint32_t run_start = slot.state.run_start_bucket;
+    uint32_t       pressure_revision = UINT32_MAX;
     if (!logic::checkup_step(
             slot.state, slot.P().ring.pending, s, now, &slot.P().ring, &slot.cycling_trace,
-            slot.is_modbus ? logic::OutdoorSource::HomeHub : logic::OutdoorSource::X10a))
+            slot.is_modbus ? logic::OutdoorSource::HomeHub : logic::OutdoorSource::X10a,
+            &pressure_revision))
         return;
     logic::checkup_journal_revision_arm(slot.revision, run_open, run_start);
+    logic::checkup_journal_revision_arm(slot.revision, pressure_revision != UINT32_MAX,
+                                        pressure_revision);
     checkup_persist_seal(slot);
 }
 
@@ -2222,7 +2226,17 @@ logic::CheckupReport checkup_report(logic::CheckupCyclingHours* hours,
     const uint32_t span_s = static_cast<uint32_t>(std::min<int64_t>(
         logic::CHECKUP_WINDOW_S, live_span_us / 1000000 + slot.P().ring.carried_span_us / 1000000));
     auto           window = logic::checkup_aggregate(slot.P().ring);
-    window.flags     = static_cast<uint8_t>(window.flags | fault_saved_flags_locked(slot, now_us));
+    window.flags |= fault_saved_flags_locked(slot, now_us);
+    // The oldest partial hour can leave the ring while a fault from that hour
+    // remains in the exact 24 h timeline. Read it in place, without a stack copy.
+    if (!slot.fault_forgotten.load(std::memory_order_acquire) && slot.source_confirmed &&
+        now_us >= 0 && now_us / 1000000 <= logic::CheckupFaultTrace::max_second &&
+        slot.fault_trace.end_s <= now_us / 1000000) {
+        const auto now_s = static_cast<uint32_t>(now_us / 1000000);
+        const auto cutoff =
+            now_s > logic::CHECKUP_FAULT_WINDOW_S ? now_s - logic::CHECKUP_FAULT_WINDOW_S : 0;
+        window.flags |= logic::checkup_fault_window_flags(slot.fault_trace, cutoff);
+    }
     window.full_span = span_s >= logic::CHECKUP_WINDOW_S;
     logic::CheckupReport report = logic::checkup_evaluate(
         window, slot.cov, source_fresh ? slot.fault_now : FaultClass::Unknown,

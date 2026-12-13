@@ -265,7 +265,7 @@ struct CheckupBucket {
         0; // complete runs are attributed to their start hour, not capped at 18 h
     uint32_t dhw_run_s      = 0;
     int16_t  min_bar        = CHECKUP_ABSENT; // tenths of bar, raw lowest valid sample seen
-    uint16_t pad_reserved   = 0;              // keeps explicit alignment before min_bar_unix_s
+    uint16_t pressure_method = 0; // previously reserved, zero for legacy pressure minima
     uint32_t min_bar_unix_s = 0; // exact observed time when clock is valid; 0 remains unknown
     uint8_t  starts         = 0; // compressor 0 -> >0 transitions (saturating)
     // COMPLETED runs, per class — the denominators of the two heating/DHW means above, so each
@@ -634,6 +634,11 @@ constexpr CheckupRunClass checkup_run_class(const CheckupSample& s) {
     return CheckupRunClass::Unknown;
 }
 
+struct CheckupPressureCandidate {
+    int16_t  min_bar        = CHECKUP_ABSENT;
+    uint32_t min_bar_unix_s = 0;
+};
+
 // What has to survive between cycles for an EDGE to be decidable at all.
 struct CheckupState {
     int64_t  last_us       = -1;      // when the previous sample was taken (monotonic)
@@ -641,7 +646,7 @@ struct CheckupState {
     bool            prev_dfr_known = false, prev_dfr_on = false;
     bool            prev_buh_known = false, prev_buh_on = false;
     bool            prev_bsh_known = false, prev_bsh_on = false;
-    bool            prev_bar_valid = false, prev_bar_low = false, prev_bar_crit = false;
+    bool            prev_bar_valid   = false;
     bool            prev_class_known = false;
     CheckupRunClass prev_hour_class  = CheckupRunClass::Unknown;
     bool            prev_any_known   = false;
@@ -651,12 +656,10 @@ struct CheckupState {
     // monotonic witness timestamps, independent of the hour-boundary dt discard.
     bool     last_rps_known = false, last_rps_running = false;
     uint8_t  run_blind_s           = 0;
-    uint16_t bar_low_run_s         = 0;       // consecutive valid samples <= 1.0 bar
-    uint16_t bar_crit_run_s        = 0;       // consecutive valid samples <= 0.5 bar
-    int16_t  bar_low_cand_min      = CHECKUP_ABSENT; // lowest 0.6..1.0 bar sample in open low run
-    uint32_t bar_low_cand_unix_s   = 0;
-    int16_t  bar_crit_cand_min     = CHECKUP_ABSENT; // lowest <= 0.5 bar sample in open crit run
-    uint32_t bar_crit_cand_unix_s  = 0;
+    int64_t                  bar_low_since_us      = -1; // continuous readable pressure <= 1.0 bar
+    int64_t                  bar_crit_since_us     = -1; // continuous readable pressure <= 0.5 bar
+    uint32_t                 bar_bucket            = 0;
+    CheckupPressureCandidate bar_low, bar_crit, bar_low_previous, bar_crit_previous;
     uint8_t  prev_retry_known_mask = 0;
     uint8_t  prev_retry_value[CHECKUP_RETRY_COUNT] = {};
     uint32_t bucket        = 0;
@@ -780,6 +783,7 @@ inline bool checkup_pause_state(CheckupState& st, CheckupBucket& b, CheckupRing*
 constexpr int      CHECKUP_BAR_WARN_TENTHS    = 10;
 constexpr int      CHECKUP_BAR_CRIT_TENTHS    = 5;
 constexpr uint32_t CHECKUP_PRESSURE_CONFIRM_S = 60;
+constexpr uint16_t CHECKUP_PRESSURE_METHOD    = 1;
 
 // Fold one poll cycle into `st.pending`. `now_us` is the monotonic clock. On a continuous hourly
 // boundary the caller commits first and sets last_us=now: the current edge/fault lands in the new
@@ -788,7 +792,8 @@ constexpr uint32_t CHECKUP_PRESSURE_CONFIRM_S = 60;
 // Away from a boundary the whole delta is booked into the open bucket.
 inline bool checkup_step(CheckupState& st, CheckupBucket& b, const CheckupSample& s, int64_t now_us,
                          CheckupRing* ring = nullptr, CheckupCyclingTrace* trace = nullptr,
-                         OutdoorSource expected_outdoor = OutdoorSource::X10a) {
+                         OutdoorSource expected_outdoor  = OutdoorSource::X10a,
+                         uint32_t*     pressure_revision = nullptr) {
     bool           reseal         = false;
     bool           timed_start    = false;
     const uint32_t current_bucket = checkup_bucket(now_us);
@@ -1085,67 +1090,67 @@ inline bool checkup_step(CheckupState& st, CheckupBucket& b, const CheckupSample
     // entering b.min_bar or latching CHECKUP_F_LOW_BAR / b.bar_crit, preventing single-poll bus
     // transients from poisoning the 24h diagnosis.
     {
-        auto fold_bar_min = [&b](int16_t tenths, uint32_t unix_s) {
-            if (b.min_bar == CHECKUP_ABSENT || tenths < b.min_bar ||
-                (tenths == b.min_bar && b.min_bar_unix_s == 0 && unix_s != 0)) {
-                b.min_bar        = tenths;
-                b.min_bar_unix_s = unix_s;
+        auto fold_bar_min = [](auto& dst, int16_t tenths, uint32_t unix_s) {
+            if (dst.min_bar == CHECKUP_ABSENT || tenths < dst.min_bar ||
+                (tenths == dst.min_bar && dst.min_bar_unix_s == 0 && unix_s != 0)) {
+                dst.min_bar        = tenths;
+                dst.min_bar_unix_s = unix_s;
             }
         };
-        auto reset_low = [&st]() {
-            st.bar_low_run_s       = 0;
-            st.bar_low_cand_min    = CHECKUP_ABSENT;
-            st.bar_low_cand_unix_s = 0;
-        };
-        auto reset_crit = [&st]() {
-            st.bar_crit_run_s       = 0;
-            st.bar_crit_cand_min    = CHECKUP_ABSENT;
-            st.bar_crit_cand_unix_s = 0;
-        };
-        if (!bar_valid) {
-            reset_low();
-            reset_crit();
-        } else if (s.bar_tenths > CHECKUP_BAR_WARN_TENTHS) {
-            fold_bar_min(static_cast<int16_t>(s.bar_tenths), s.unix_s);
-            reset_low();
-            reset_crit();
-        } else {
-            if (continuous && st.prev_bar_valid && st.prev_bar_low) {
-                st.bar_low_run_s = checkup_add_u16(st.bar_low_run_s, dt);
-            } else {
-                reset_low();
+        // At most one boundary can fall within the confirmation interval. Preserve
+        // the dwell clock but always attribute a minimum to its own measurement hour.
+        if (st.bar_bucket != current_bucket) {
+            st.bar_low_previous  = st.bar_low;
+            st.bar_crit_previous = st.bar_crit;
+            st.bar_low           = {};
+            st.bar_crit          = {};
+            st.bar_bucket        = current_bucket;
+        }
+        // A 59.1 s interval can cross 60 whole-second boundaries. Confirm on the
+        // monotonic clock, independently of the rounded hourly coverage counters.
+        constexpr int64_t dwell_us = CHECKUP_PRESSURE_CONFIRM_S * 1000000LL;
+        const bool        low      = bar_valid && s.bar_tenths <= CHECKUP_BAR_WARN_TENTHS;
+        const bool        crit     = bar_valid && s.bar_tenths <= CHECKUP_BAR_CRIT_TENTHS;
+        if (!continuous || !low) {
+            st.bar_low_since_us = -1;
+            st.bar_low = st.bar_low_previous = {};
+        }
+        if (!continuous || !crit) {
+            st.bar_crit_since_us = -1;
+            st.bar_crit = st.bar_crit_previous = {};
+        }
+        if (bar_valid && !low) fold_bar_min(b, static_cast<int16_t>(s.bar_tenths), s.unix_s);
+        if (low) {
+            if (st.bar_low_since_us < 0) st.bar_low_since_us = now_us;
+            if (crit && st.bar_crit_since_us < 0) st.bar_crit_since_us = now_us;
+            // A brief critical dip cannot supply the value of a low finding.
+            fold_bar_min(crit ? st.bar_crit : st.bar_low, static_cast<int16_t>(s.bar_tenths),
+                         s.unix_s);
+            auto confirm = [&](CheckupPressureCandidate& candidate, bool critical, bool previous) {
+                if (candidate.min_bar == CHECKUP_ABSENT) return;
+                auto* dst = &b;
+                if (previous)
+                    dst =
+                        ring ? ring->retained_bucket(current_bucket - 1, current_bucket) : nullptr;
+                if (dst) {
+                    dst->flags |= CHECKUP_F_LOW_BAR;
+                    dst->pressure_method = CHECKUP_PRESSURE_METHOD;
+                    if (critical) dst->bar_crit = 1;
+                    fold_bar_min(*dst, candidate.min_bar, candidate.min_bar_unix_s);
+                    if (dst != &b) {
+                        reseal = true;
+                        if (pressure_revision) *pressure_revision = current_bucket - 1;
+                    }
+                }
+                candidate = {};
+            };
+            if (now_us - st.bar_low_since_us >= dwell_us) {
+                confirm(st.bar_low_previous, false, true);
+                confirm(st.bar_low, false, false);
             }
-            if (s.bar_tenths <= CHECKUP_BAR_CRIT_TENTHS) {
-                if (continuous && st.prev_bar_valid && st.prev_bar_crit) {
-                    st.bar_crit_run_s = checkup_add_u16(st.bar_crit_run_s, dt);
-                } else {
-                    reset_crit();
-                }
-                if (st.bar_crit_cand_min == CHECKUP_ABSENT || s.bar_tenths < st.bar_crit_cand_min ||
-                    (s.bar_tenths == st.bar_crit_cand_min && st.bar_crit_cand_unix_s == 0 &&
-                     s.unix_s != 0)) {
-                    st.bar_crit_cand_min    = static_cast<int16_t>(s.bar_tenths);
-                    st.bar_crit_cand_unix_s = s.unix_s;
-                }
-            } else {
-                reset_crit();
-                if (st.bar_low_cand_min == CHECKUP_ABSENT || s.bar_tenths < st.bar_low_cand_min ||
-                    (s.bar_tenths == st.bar_low_cand_min && st.bar_low_cand_unix_s == 0 &&
-                     s.unix_s != 0)) {
-                    st.bar_low_cand_min    = static_cast<int16_t>(s.bar_tenths);
-                    st.bar_low_cand_unix_s = s.unix_s;
-                }
-            }
-            if (st.bar_low_run_s >= CHECKUP_PRESSURE_CONFIRM_S) {
-                b.flags |= CHECKUP_F_LOW_BAR;
-                if (st.bar_low_cand_min != CHECKUP_ABSENT) {
-                    fold_bar_min(st.bar_low_cand_min, st.bar_low_cand_unix_s);
-                }
-            }
-            if (st.bar_crit_run_s >= CHECKUP_PRESSURE_CONFIRM_S) {
-                b.bar_crit = 1;
-                b.flags |= CHECKUP_F_LOW_BAR;
-                fold_bar_min(st.bar_crit_cand_min, st.bar_crit_cand_unix_s);
+            if (crit && now_us - st.bar_crit_since_us >= dwell_us) {
+                confirm(st.bar_crit_previous, true, true);
+                confirm(st.bar_crit, true, false);
             }
         }
     }
@@ -1186,8 +1191,6 @@ inline bool checkup_step(CheckupState& st, CheckupBucket& b, const CheckupSample
     st.prev_bsh_known        = s.bsh_known;
     st.prev_bsh_on           = s.bsh_on;
     st.prev_bar_valid        = bar_valid;
-    st.prev_bar_low          = bar_valid && s.bar_tenths <= CHECKUP_BAR_WARN_TENTHS;
-    st.prev_bar_crit         = bar_valid && s.bar_tenths <= CHECKUP_BAR_CRIT_TENTHS;
     st.prev_class_known      = class_state_known;
     st.prev_hour_class       = hour_class;
     st.prev_any_known        = any_known;
@@ -1870,10 +1873,13 @@ checkup_evaluate(const CheckupWindow& w, const CheckupCoverage& cov, FaultClass 
             verdict = CheckupVerdict::Collecting;
         set(CheckupCheck::Defrost, verdict, population ? w.dfr_pair_observed_s : w.dfr_observed_s,
             population ? CHECKUP_REQUIRED_S : 0,
-            w.dfr_observed_s ? static_cast<int>(w.defrosts) : -1, cov.rps ? share : -1,
+            (w.dfr_observed_s || w.defrosts) ? static_cast<int>(w.defrosts) : -1,
+            cov.rps ? share : -1,
             cov.rps && w.dfr_pair_observed_s ? static_cast<int>(w.defrost_s) : -1,
             cov.rps && w.dfr_pair_observed_s ? static_cast<int>(w.dfr_run_s) : -1,
-            cov.rps && w.dfr_pair_observed_s ? static_cast<int>(w.paired_defrosts) : -1);
+            cov.rps && (w.dfr_pair_observed_s || w.paired_defrosts)
+                ? static_cast<int>(w.paired_defrosts)
+                : -1);
         auto& c            = r.checks[static_cast<size_t>(CheckupCheck::Defrost)];
         c.observation_only = !population;
         if (!population)
@@ -1948,7 +1954,7 @@ checkup_evaluate(const CheckupWindow& w, const CheckupCoverage& cov, FaultClass 
         set(CheckupCheck::Retries,
             seen ? CheckupVerdict::Info
                  : (w.retry_observed_s ? CheckupVerdict::Ok : CheckupVerdict::Collecting),
-            w.retry_observed_s, 0, w.retry_observed_s ? (seen ? 1 : 0) : -1);
+            w.retry_observed_s, 0, seen ? 1 : (w.retry_observed_s ? 0 : -1));
     }
 
     for (size_t i = 0; i < CHECKUP_CHECK_COUNT; ++i) {

@@ -262,7 +262,11 @@ which store `/status.health` renders.
   cannot borrow the generic fallback's identity. Bump `CHECKUP_EVIDENCE_METHOD_VERSION` for shared
   conversion/plausibility/counting changes, or `CHECKUP_JOURNAL_LAYOUT_VERSION` for hourly record
   layout changes (earlier core layouts cannot supply independent mode totals, including the two byte
-  layouts that shared one fingerprint).
+  layouts that shared one fingerprint). The formerly reserved pressure word holds
+  `CHECKUP_PRESSURE_METHOD` for newly confirmed lows. Restore clears only the pressure evidence
+  of older low-flagged hours, which could contain a minimum copied from a previous hour. Confirmation
+  across an hour boundary revises the original hour through the same journal replay as completed
+  compressor runs. The hourly record size stays unchanged.
 - **Consent & CT recovery**: First opt-in draws a durable non-zero generation; pausing
   (`enabled: false`) keeps stores, closes open runs as censored and continues 24 h expiry. Each poll
   binds independent X10A and Modbus consent epochs before collecting and rechecks under the
@@ -289,7 +293,9 @@ which store `/status.health` renders.
   stop the search). Completed X10A run details use versioned pages in the same journal (up to five
   runs/page, 240 s spacing, up to two extra shutdown pages if the reset fence is clear), fixing the
   calendar mapping at first checkpoint until `>= 24 h` drift and requiring matching observed edges
-  (`<= 15 s` intra-boot gap bridged).
+  (`<= 15 s` intra-boot gap bridged). The `RCX2` run-detail reader skips `RCX1` pages because
+  they can carry temperatures from earlier runs and infer defrost from an unrelated mode.
+  The change to these optional details preserves the independent trace and hourly count formats.
 - **Fault trace**: [`fault_trace.hpp`](../main/logic/fault_trace.hpp) and
   [`fault_persist.hpp`](../main/logic/fault_persist.hpp) record X10A and Modbus fault, warning,
   caution, normal and gap transitions independently at 1 s resolution across 24 h buffers. Warm

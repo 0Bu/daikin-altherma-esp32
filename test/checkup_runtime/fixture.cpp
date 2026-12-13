@@ -441,9 +441,17 @@ void pending_expiry() {
             "pending_finding_retained_before_exact_deadline");
     sdk::now_us = CHECKUP_WINDOW_US;
     auto after  = checkup_report();
-    require(after.covered_s == 0 && after[CheckupCheck::Pressure].a == -1 &&
-                after[CheckupCheck::Fault].verdict != CheckupVerdict::Info,
+    require(after.covered_s == 0 && after[CheckupCheck::Pressure].a == -1,
             "pending_expires_without_producer");
+    // The hour starts at zero, but fault observations at 100..160 s still lie in the trace.
+    const auto latest = checkup_fault_latest_status().latest;
+    require(after[CheckupCheck::Fault].verdict == CheckupVerdict::Info &&
+                after[CheckupCheck::Fault].a == -1 && latest.present && !latest.ongoing,
+            "retained_trace_outlives_hour_without_claiming_an_active_fault");
+    sdk::now_us += 161'000'000;
+    require(checkup_report()[CheckupCheck::Fault].verdict != CheckupVerdict::Info &&
+                !checkup_fault_latest_status().latest.present,
+            "fault_trace_expires_without_producer");
 }
 void report_without_mutex() {
     // Start with a valid retained header and a journal awaiting confirmation.
@@ -573,6 +581,7 @@ void restored_expiry() {
     p.checkup.covered_s      = 1200;
     p.checkup.bar_observed_s = 1200;
     p.checkup.min_bar        = 9;
+    p.checkup.pressure_method = CHECKUP_PRESSURE_METHOD;
     p.checkup.flags          = CHECKUP_F_FAULT | CHECKUP_F_LOW_BAR;
     p.checkup.rps_observed_s = 1200;
     p.checkup.starts         = 1;

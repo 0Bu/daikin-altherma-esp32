@@ -16474,7 +16474,7 @@ static void test_checkup_evidence_overhaul() {
     checkup_step(paired_state, paired, recovered, 15'000'000);
     CHECK(paired.bsh_s == 0 && paired.bsh_observed_s == 0);
     CHECK(paired.dfr_run_s == 0 && paired.defrost_s == 0 && paired.dfr_pair_observed_s == 0);
-    CHECK(paired.bar_observed_s == 0 && paired_state.bar_low_run_s == 0);
+    CHECK(paired.bar_observed_s == 0 && paired_state.bar_low_since_us == 15'000'000);
     checkup_step(paired_state, paired, recovered, 16'000'000);
     CHECK(paired.bsh_s == 1 && paired.bsh_observed_s == 1);
     CHECK(paired.dfr_run_s == 1 && paired.defrost_s == 1 && paired.dfr_pair_observed_s == 1);
@@ -17810,6 +17810,105 @@ static void test_checkup() {
         CHECK(cb2.min_bar_unix_s == 1'800'002'002u);
     }
     {
+        // A confirmed run that outlives the ring must not renew an old minimum every hour.
+        for (const int first : {2, 6}) {
+            CheckupState  st;
+            CheckupRing   ring;
+            CheckupSample s;
+            s.bar_ok = true;
+            for (unsigned sec = 0; sec <= CHECKUP_WINDOW_S; sec += 10) {
+                if (sec && sec % CHECKUP_DT_S == 0) ring.commit(0);
+                s.bar_tenths = sec ? first + 2 : first;
+                s.unix_s     = 1'800'000'000u + sec;
+                checkup_step(st, ring.pending, s, sec * 1'000'000LL);
+            }
+            const auto w = checkup_aggregate(ring);
+            CHECK(w.min_bar == first + 2);
+            CHECK(w.min_bar_unix_s == 1'800'000'000u + CHECKUP_DT_S);
+            CHECK(w.bar_crit == (first == 2));
+            CHECK((w.flags & CHECKUP_F_LOW_BAR) != 0);
+        }
+    }
+    {
+        // Confirmation may cross an hour, but the older minimum expires with its own hour.
+        for (const int first : {2, 6}) {
+            CheckupState  st;
+            CheckupRing   ring;
+            CheckupSample s;
+            s.bar_ok     = true;
+            s.bar_tenths = first;
+            s.unix_s     = 1'800'003'590u;
+            checkup_step(st, ring.pending, s, 3590'000'000LL, &ring);
+            ring.commit(0);
+            st.last_us        = 3600'000'000LL;
+            uint32_t revision = UINT32_MAX;
+            s.bar_tenths      = first + 2;
+            for (int sec = 3600; sec <= 3650; sec += 10) {
+                s.unix_s = 1'800'000'000u + sec;
+                CHECK(checkup_step(st, ring.pending, s, sec * 1'000'000LL, &ring, nullptr,
+                                   OutdoorSource::X10a, &revision) == (sec == 3650));
+            }
+            CHECK(revision == 0 && ring.buf[0].min_bar == first);
+            CHECK(ring.buf[0].bar_crit == (first == 2));
+            CHECK(checkup_aggregate(ring).min_bar_unix_s == 1'800'003'590u);
+            for (unsigned i = 0; i < CHECKUP_COMPLETED_BUCKETS; ++i) ring.commit(0);
+            CHECK(checkup_aggregate(ring).min_bar == first + 2);
+            CHECK(checkup_aggregate(ring).min_bar_unix_s == 1'800'003'600u);
+        }
+    }
+    {
+        // There may be no retained previous hour. A brief critical dip in the
+        // new hour must neither promote nor borrow the old low-band value.
+        for (int mode = 0; mode < 3; ++mode) {
+            CheckupState  st;
+            CheckupRing   ring;
+            CheckupSample s;
+            s.bar_ok     = true;
+            s.bar_tenths = 7;
+            for (int sec = 3540; sec < 3600; sec += 10)
+                checkup_step(st, ring.pending, s, sec * 1'000'000LL);
+            if (mode == 2) ring.commit(0);
+            s.bar_tenths = 3;
+            CHECK(checkup_step(st, ring.pending, s, 3600'000'000LL, mode ? &ring : nullptr) ==
+                  (mode == 2));
+            CHECK(!ring.pending.bar_crit && ring.pending.min_bar == CHECKUP_ABSENT);
+            if (mode == 2) CHECK(!ring.buf[0].bar_crit && ring.buf[0].min_bar == 7);
+            s.bar_tenths = 9;
+            checkup_step(st, ring.pending, s, 3610'000'000LL);
+            CHECK(!ring.pending.bar_crit && ring.pending.min_bar == 9);
+        }
+    }
+    {
+        // A fractional first second and a discarded cross-hour interval must not
+        // advance or delay the confirmation boundary.
+        CheckupState  st;
+        CheckupBucket b;
+        CheckupSample s;
+        s.bar_ok     = true;
+        s.bar_tenths = 5;
+        for (int i = 0; i < 6; ++i) checkup_step(st, b, s, 900'000 + i * 10'000'000);
+        checkup_step(st, b, s, 60'000'000);
+        CHECK(!b.bar_crit && b.min_bar == CHECKUP_ABSENT);
+        st.last_us = 60'900'000; // commit_and_fold_locked retains continuity but discards dt
+        checkup_step(st, b, s, 60'900'000);
+        CHECK(b.bar_crit && b.min_bar == 5 && b.pressure_method == CHECKUP_PRESSURE_METHOD);
+    }
+    {
+        // A backward timestamp breaks pressure confirmation. An isolated heater
+        // ON endpoint cannot fill the preceding stopped interval on either channel.
+        CheckupState  st;
+        CheckupBucket b;
+        CheckupSample s;
+        s.bar_ok = s.buh_known = s.bsh_known = true;
+        s.bar_tenths                         = 4;
+        checkup_step(st, b, s, 10'000'000);
+        s.buh_on = s.bsh_on = true;
+        checkup_step(st, b, s, 20'000'000);
+        CHECK(b.buh_observed_s == 10 && b.bsh_observed_s == 10 && !b.buh_s && !b.bsh_s);
+        checkup_step(st, b, s, 15'000'000);
+        CHECK(st.bar_crit_since_us == 15'000'000 && !b.buh_s && !b.bsh_s);
+    }
+    {
         // conv 105 is signed, but these hydronic sensors are not bidirectional. A corrupt negative
         // pressure is missing evidence, not a warning whose numeric JSON field later becomes null.
         CheckupState  st;
@@ -18258,6 +18357,17 @@ static void test_checkup() {
             CHECK(r[CheckupCheck::Cycling].a == -1);
             CHECK(r[CheckupCheck::Defrost].a == -1 && r[CheckupCheck::Defrost].e == -1);
             CHECK(r[CheckupCheck::Heater].a == -1 && r[CheckupCheck::Heater].b == -1);
+        }
+
+        // A witnessed edge at an hour boundary is evidence even when its interval was discarded.
+        {
+            CheckupWindow edge;
+            edge.defrosts = edge.paired_defrosts = 1;
+            edge.retry_mask                      = 2;
+            const auto r                         = checkup_evaluate(edge, full, FaultClass::Normal);
+            CHECK(r[CheckupCheck::Defrost].a == 1 && r[CheckupCheck::Defrost].e == 1);
+            CHECK(r[CheckupCheck::Defrost].verdict == CheckupVerdict::Collecting);
+            CHECK(r[CheckupCheck::Retries].a == 1 && r.retry_increased_mask == 2);
         }
 
         // Once one interval was observed as known-off, zero becomes a real partial observation.
@@ -23768,6 +23878,31 @@ static void test_checkup_journal_rebuild_in_place() {
     const int64_t live_gone = 499 * hour + 40 + CHECKUP_RECORD_MAX_AGE_S;
     CHECK(choose(499, live_gone).live == SIZE_MAX && choose(499, live_gone).stored == &dup);
     CHECK(choose(497, now).live == SIZE_MAX && !choose(497, now).stored);
+
+    // A legacy low minimum could have been copied from an expired hour. Only its
+    // pressure evidence is retired. Current-method records retain their findings.
+    {
+        CheckupRestoreCase c;
+        c.model      = model;
+        c.source     = source;
+        c.generation = generation;
+        c.now_unix_s = now;
+        c.earliest = c.latest = dup.bucket;
+        c.stored.push_back(dup);
+        auto& b          = c.stored.back().payload.checkup;
+        b.flags          = CHECKUP_F_LOW_BAR | CHECKUP_F_FAULT;
+        b.bar_crit       = 1;
+        b.min_bar        = 4;
+        b.min_bar_unix_s = 1;
+        b.bar_observed_s = 100;
+        const auto old   = checkup_restore_in_place(c).ring.buf[0];
+        CHECK(old.flags == CHECKUP_F_FAULT && !old.bar_crit && old.min_bar == CHECKUP_ABSENT);
+        CHECK(!old.min_bar_unix_s && !old.bar_observed_s);
+        b.pressure_method = CHECKUP_PRESSURE_METHOD;
+        b.min_bar_unix_s  = static_cast<uint32_t>(dup.payload.end_unix_s - 10);
+        const auto kept   = checkup_restore_in_place(c).ring.buf[0];
+        CHECK(kept.bar_crit && kept.min_bar == 4 && kept.min_bar_unix_s == b.min_bar_unix_s);
+    }
 
     // A window wider than the ring, or reversed, rebuilds nothing and clears every slot.
     for (const auto& bounds : {std::pair<int64_t, int64_t>{0, int64_t{kSlots}}, {5, 4}}) {
@@ -30778,6 +30913,22 @@ static void test_fault_trace() {
     CHECK(roll.at(1).kind == FaultTraceKind::Warning && roll.at(1).code == u4 &&
           roll.at(1).sec == 90'000);
 
+    // A cleared error from the oldest partial hour outlives its hourly flags. Its
+    // leading segment remains in the ring at the cutoff but ends exactly there.
+    CheckupFaultTrace partial_hour;
+    partial_hour.push(2700, s_7h);
+    partial_hour.push(2710, s_normal);
+    partial_hour.end_s = 86400;
+    CHECK(checkup_fault_window_flags(partial_hour, 2709) == CHECKUP_FAULT_FLAG_ERR);
+    CHECK(checkup_fault_window_flags(partial_hour, 2710) == 0);
+    CHECK(checkup_fault_window_flags(partial_hour, 86401) == 0);
+    CheckupWindow   partial_window;
+    CheckupCoverage fault_cov;
+    fault_cov.fault      = true;
+    partial_window.flags = checkup_fault_window_flags(partial_hour, 0);
+    CHECK(checkup_evaluate(partial_window, fault_cov, FaultClass::Normal)[CheckupCheck::Fault]
+              .verdict == CheckupVerdict::Info);
+
     // 4. Snapshot + latest extraction (wall clock, unsynced warm .noinit seam, stop_unknown,
     // ongoing)
     const uint32_t    wall = 1'795'000'000u;
@@ -32176,6 +32327,27 @@ static void test_working_figure() {
         CHECK(more_exp.state == WorkingFigureState::MoreExpensive && more_exp.cost_delta > 0.0 &&
               more_exp.cost_delta_pct > 0.0);
 
+        // Both endpoints are inside the neutral band, even when binary floating-point
+        // multiplication would round the upper edge down or the lower edge up.
+        const auto band_state = [&](uint32_t price, int32_t hourly_heat_ws, int32_t offset_ws) {
+            EnergyAccumulator edge;
+            EnergyRing        hours;
+            edge.pending.observed_s = 3600;
+            edge.pending.heat_ws    = hourly_heat_ws;
+            edge.pending.elec_ws    = 1'000'000;
+            for (unsigned i = 0; i < CHECKUP_COMPLETED_BUCKETS; ++i) hours.push(edge.pending);
+            edge.pending.heat_ws += offset_ws;
+            return working_figure_evaluate(hours, edge, mb_cov, {price, 1000, "EUR"}, true,
+                                           CHECKUP_WINDOW_S)
+                .state;
+        };
+        CHECK(band_state(2500, 2'640'000, 0) == WorkingFigureState::Similar);
+        CHECK(band_state(2500, 2'640'000, 1) == WorkingFigureState::Cheaper);
+        CHECK(band_state(2500, 2'640'000, -1) == WorkingFigureState::Similar);
+        CHECK(band_state(3500, 2'464'000, 0) == WorkingFigureState::Similar);
+        CHECK(band_state(3500, 2'464'000, -1) == WorkingFigureState::MoreExpensive);
+        CHECK(band_state(3500, 2'464'000, 1) == WorkingFigureState::Similar);
+
         // slot_expiry_us skips expired/negative slots while folding non-expired ones
         int64_t expiry[CHECKUP_COMPLETED_BUCKETS]{};
         expiry[0]          = -1;   // invalid slot skipped
@@ -32409,6 +32581,34 @@ void test_cycling_run_context() {
     auto step = [&](int64_t sec, const CyclingRunSample& s, uint32_t g = 7) {
         cycling_run_context_step(st, tr, s, sec * 1000000LL, g);
     };
+    // A previous Other-mode stop alone cannot identify defrost. Missing temperatures
+    // must not carry over to another run or manufacture a target step on recovery.
+    {
+        const auto other =
+            mk(true, false, 0, StopContextMode::Other, StopContextRoute::Space, 320, 300, 330, 0);
+        auto active             = other;
+        active.base.rps_running = true;
+        auto blind       = mk(true, true, 250, StopContextMode::Heating, StopContextRoute::Space,
+                              CHECKUP_ABSENT, CHECKUP_ABSENT, CHECKUP_ABSENT, 120);
+        blind.outdoor_ok = false;
+        auto recovered = mk(true, true, 250, StopContextMode::Heating, StopContextRoute::Space, 335,
+                            305, 290, 120);
+        recovered.outdoor_ok = false;
+        step(0, other, 6);
+        step(5, active, 6);
+        step(10, other, 6);
+        step(15, blind, 6);
+        step(25, recovered, 6);
+        blind.base.rps_running = false;
+        step(30, blind, 6);
+        CHECK(tr.count == 2);
+        const auto& run = tr.at(1);
+        CHECK(run.start_kind == static_cast<uint8_t>(CyclingStartKind::Unknown));
+        CHECK(run.stop_kind == static_cast<uint8_t>(CyclingStopKind::Normal));
+        CHECK(run.start_lwt_tenths == CHECKUP_ABSENT && run.start_tgt_tenths == CHECKUP_ABSENT);
+        CHECK(run.stop_lwt_tenths == CHECKUP_ABSENT && run.stop_tgt_tenths == CHECKUP_ABSENT);
+        CHECK(run.stop_rwt_tenths == CHECKUP_ABSENT && run.outdoor_tenths == CHECKUP_ABSENT);
+    }
     step(10,
          mk(true, false, 0, StopContextMode::Heating, StopContextRoute::Space, 290, 270, 320, 0));
     step(15,
@@ -33129,6 +33329,10 @@ void test_cycling_run_journal() {
     h.dt_s        = CHECKUP_DT_S;
     h.rings[0] = h.rings[1] = h.rings[2] = 1;
     CHECK(cycling_run_journal_header_matches(h));
+    auto legacy_run_header       = h;
+    legacy_run_header.catalog_fp = 0x31584352u; // RCX1
+    CHECK(!cycling_run_journal_header_matches(legacy_run_header));
+    CHECK(history_journal_checkup_header_structural_matches(legacy_run_header, CHECKUP_DT_S));
     CHECK(cycling_run_journal_page_valid(h, page));
     CHECK(cycling_run_journal_count(page) == 2);
 

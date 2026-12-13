@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 0edffb59aef2eb882529be19b8f82f3c6a7a906a1b0ec7b917ff0d5811331a2f -->
+<!-- user-docs-contract: 6de6da27eef51dc9b68d7263e8e7fe29e8b6736bfb82c698967b78c8c6c6f5e3 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -27,6 +27,10 @@ measurement, embedded 24-hour chart where applicable, and what the result means.
 show only live readings and normal 24-hour sensor curves. Observation windows can include gaps.
 Each row reports its own status directly; there is no aggregate card-header badge or health score
 for the installation.
+
+When the browser loses `/status` or holds a cached page during an update, the card withdraws the
+old assessment. A fresh status response can still show recorded history while live readings are
+missing. A gap in a chart means that the board cannot account for that interval.
 
 ## What the statuses mean
 
@@ -85,7 +89,10 @@ tap a chip or nearby bar segment.
 
 **Meaning:** A current fault produces **WARNING**. Active warnings/cautions and earlier retained
 episodes produce **NOTE**. If current fault rows are unreadable, the board cannot establish that an
-earlier fault has cleared.
+earlier fault has cleared. A gap longer than 15 seconds breaks the continuous observation.
+An episode can remain in the rolling fault trace after its hourly summary has expired.
+If the summary and latest episode disagree about whether a fault is active, the card shows
+**Unknown** and keeps the recorded timeline available.
 
 **Important limit:** Showing error and warning codes covers only what the heat pump exposes; short
 descriptions are general Daikin hints, and a cleared code does not prove the underlying cause was
@@ -96,42 +103,36 @@ fixed. No generic normal target is shown for faults.
 <!-- user-docs: health_cycling -->
 ### Compressor cycling
 
-**In plain language:** Open **Compressor starts** in **Plant diagnostics · 24 h** for the current
-headline (`≥N starts in the last 24 hours.` for positive counts, or `0 starts in the last 24 hours.`
-when none occurred) and brief state assessment (including a restored-history
-note when starts come from saved flash history before the last restart), followed by the 24-hour
-compressor curve (compressor speed `comp_rps` on X10A, or the compressor on/off `compressor_state`
-timeline on Modbus when available; hidden when **N/A**) with the selectable hourly table below, and
-the **Normal** context (at most two sentences). There is no fixed normal number of starts; with
-enough data, the check considers completed heating runs averaging at least 10 minutes long enough
-(heating runs only, a project heuristic), and can show starts while waiting for more readings.
+**In plain language:** Open **Compressor starts** to see how many starts the board recorded in
+the last 24 hours. A positive count is a lower bound (`≥`). Zero means no starts were recorded
+during readable periods. A blank count means there is no usable count. The card identifies starts
+restored after a restart. There is no fixed normal number of starts. With enough evidence the
+project considers an average of at least ten minutes across completed space-heating runs long enough.
 
-**Meaning:** A translucent light-gray cumulative step line plots recorded starts over the 24-hour compressor
-history (leaving unobserved gaps open, with a secondary start scale on the right). Amber segments along
-that step line highlight detected **cycling bursts** — a project grouping of two or more consecutive completed
-space-heating runs shorter than 10 minutes separated by pauses of at most 30 minutes without an
-intervening longer or non-heating run. Nothing is pre-selected when you open the panel. Tap any
-highlighted burst or one-hour column in the chart — contiguous hours touched by the same cycling burst
-are grouped automatically into one amber selection block — or press and drag horizontally across
-multiple hours to select any contiguous hour range (snapped to the 1-hour grid; the selection box updates live while dragging and the table updates on release). Any selected window shows the full time range, finding sentence,
-and chronological run table with burst runs emphasized alongside any neighboring runs (cross-boundary
-runs show their full start-to-stop span and true total duration). Run tables show **Start**, **Duration**, and **Why it stopped** in plain
-language on X10A when available — where expanding a row aligns an open vertical timeline rail
-directly to those same three columns beneath the run dot through optional **Pause** (up to 2 hours,
-with its exact start time and duration) → **Start** → **Stop** (or **Running** when still active)
-with recorded temperatures and flow — or **Start**, **Stop**, and **Duration** on Modbus or older
-runs without cause details. Tap inside an active selection or press Escape to clear it, tap outside to
-switch to another hour or burst, or drag again to pick a new range; arrow
-keys step across the chart blocks. Hourly run totals and completed-run traces can recover
-after a restart, while brief notices report when detected bursts fall outside the currently visible
-chart history or when current diagnostic inputs are stale.
+**Meaning:** The chart shows compressor speed on X10A or the compressor on/off state on Modbus.
+A light-gray step line uses the right-hand scale to count starts with recorded times. Gaps,
+inferred starts and limited history can make the chart and daily count differ. Amber segments
+mark **cycling bursts**. The project groups two or more consecutive completed space-heating runs
+shorter than ten minutes with observed pauses of at most thirty minutes. A gap during the pause
+or a restart breaks the group.
 
-**Important limit:** Because the chart plots five-minute samples while burst highlights come from
-second-resolution start/stop event records, brief off-periods inside a five-minute interval can form
-a marked burst even when the five-minute curve stays non-zero. Gaps longer than 15 seconds or a
-restart interrupt continuous run tracking, and Modbus reports only compressor on/off states without
-stop causes. Short-run counts and stop clues do not isolate a specific hydraulic or control fault
-by themselves.
+Tap an hour or an amber group, drag across whole hours, or use the arrow keys to select a period.
+The summary and table cover runs overlapping that selection. A run crossing an hour boundary
+keeps its full recorded duration. Tap the selection again or press Escape to clear it.
+An empty table alone cannot show whether the compressor was off. A run may already have been
+in progress when recording began.
+
+On X10A, expand a row under **Start**, **Duration** and **Stop context** to see the preceding
+observed pause (up to two hours), the start, the stop or running state, and available temperatures
+and flow. A withdrawn compressor request comes from the indoor unit and says nothing certain
+about a room thermostat. A below-typical flow compares a run with other recorded flows.
+On Modbus or without detailed context, the table shows **Start**, **Stop** and **Duration**.
+
+**Important limit:** Short pauses can fall between five-minute chart samples. The burst markers use
+second-resolution event records. Gaps longer than 15 seconds or a restart interrupt run tracking.
+The card flags stale inputs and bursts outside the chart history. Signals around a stop can
+coincide with it without explaining why the compressor stopped. They cannot establish a hydraulic
+fault, a lack of heating demand, or that hot water reached its target.
 
 **Evidence and limits:** [Compressor cycling](DIAGNOSTIC_EVIDENCE.md#diagnosis-cycling)
 
@@ -151,7 +152,9 @@ transition across the pause, and a factory reset hides it for the rest of that b
 erasure fails.
 
 **Meaning:** The displayed count includes all observed starts. A start qualifies for the assessment
-when the compressor state is readable immediately before and at the start. The project rule
+when the compressor state is readable immediately before and at the start. If this count differs
+or is unknown, the expanded row shows it separately. A start can fall exactly on an hour boundary
+and be counted before any duration is known. The project rule
 produces **NOTE** at **three or more qualifying starts** and more than **15%** defrost share.
 With a readable defrost-state interval, fewer qualifying starts or no eligible runtime gives
 **MEASURED**. Supported profiles start in **CHECKING** while a readable interval is missing.
@@ -177,11 +180,16 @@ observation time when known, and the assessment rules. A marker highlights the m
 when it can be identified in the chart, and selecting a position in the chart shows the assessment
 criteria below it.
 
-**Meaning:** Readings above **1.0 bar** are shown as normal. At least **60 continuously observed
-seconds** at or below **1.0 bar** (`0.6–1.0 bar`) produce **NOTE** (*Low*), and at least
-**60 continuously observed seconds** at or below **0.5 bar** produce **WARNING** (*Critical*).
-Single unconfirmed dips do not trigger a diagnosis verdict, and all-zero uninitialized hydronic
-frames are withheld before caching, history, and diagnosis.
+**Meaning:** The current reading and the lowest confirmed pressure answer different questions.
+The row uses only a fresh measurement for the current value. A reading at or below **1.0 bar**
+can appear while the duration is still unknown. An earlier finding can remain visible alongside it.
+
+A continuous minute at or below **1.0 bar** produces **NOTE** (*Low*). A continuous minute at or
+below **0.5 bar** produces **WARNING** (*Critical*). A brief dip into the critical band cannot set
+the minimum of a Low finding. Missing readings interrupt confirmation. The board ignores all-zero
+uninitialized hydronic frames. During an upgrade it drops pressure data from saved hours with a
+legacy low finding because earlier firmware could repeat an expired minimum. Other observations
+from those hours remain available.
 
 **Important limit:** The **1.0 bar** and **0.5 bar** bands and 60-second confirmation are project
 diagnostic rules, not universal filling specifications; permitted pressure depends on the exact
@@ -203,7 +211,9 @@ are never merged.
 
 **Meaning:** Each section shows that heater's reported 24-hour ON time (**MEASURED** immediately
 once readable runtime exists, without waiting 24 h); zero covers only observed intervals, and
-missing signals remain absent rather than off. On **X10A**, each section lists up to three
+missing signals remain absent rather than off. When X10A reports an isolated ON sample without
+a timed ON interval, the detail shows the observation and the row withholds a zero runtime.
+On **X10A**, each section lists up to three
 accompanying contexts (e.g. emergency flag, error status, Silent Mode + mild heating,
 defrost/recovery, hot-water route, outdoor band, or compressor stopped) and notes Silent Mode + mild
 heating at `>= 900 s` (15 min) accumulated qualified time; unknown inputs stay unknown and incomplete
@@ -223,9 +233,27 @@ and device reports.
 <!-- user-docs: health_retries -->
 ### Protection-limit counter changes
 
-**In plain language:** The board compares five internal Daikin protection counters (discharge temperature, compressor inverter current, high pressure, low pressure, and inverter heatsink; each with values 0–7) across consecutive readable endpoints with a known compressor state, including while stopped or at compressor-state boundaries. Only a comparable increase counts as an observed event. The collapsed row stays quiet unless a counter increased or confirmed X10A space heating recorded a settled target deficit (`≤ −2.0 K`). Expanding the row shows a compact three-line summary: **Protection counters (5 areas)** (highlighting any counter that increased in the 24-hour window, or noting when an older snapshot does not identify which counter changed), **Limiters (9 channels)** (listing only active protection or mode limiters and their duration, or noting when none were active), and **Flow target (≥15 min)** (showing whether settled pre-BUH space heating met the main leaving-water target or accumulated a `≤ −2.0 K` deficit with its lowest deviation and 30-minute threshold notices), plus only genuine archive-loss or clock-uncertainty caveats and the experimental boundary without a generic normal target. Full per-channel durations, sample counts, and storage states remain in `/status`, MQTT, and device reports.
+**In plain language:** The collapsed row highlights increases in protection counters or a
+sustained heating phase with a measured shortfall of at least 2 K. Expand the row for three
+independent X10A observations. Available signals depend on the heat-pump profile.
 
-**Meaning:** A usable comparison without an increase shows *No increase*; a comparable increase shows *Increase* (naming the affected protection area). Both retain experimental evidence and appear without a full-day wait. A non-zero startup value is a baseline, and gaps or decreases (undocumented resets or wraps) are ignored. The limiter and target-deficit rows run independently of retry-counter availability over X10A: profiles without retry counters still show `retries.seen` as missing while recording any supported limiters and settled pre-BUH target deficit (`−2.0 K` threshold after `900 s` continuous confirmed space heating at constant main setpoint, `≤15 s` sample gaps; `1,800 s` provisional notices separately for continuous deficit and limiter-accompanied deficit). These experimental rolling indicators depend on declared profile flags and confirmed settled space heating; a notice highlights co-occurring conditions rather than proving a binding limit or plant fault. In Modbus mode, this row is hidden.
+- **Protection counters** compares up to five counters (discharge temperature, inverter current,
+  high and low pressure, inverter heatsink) across readable samples with a known compressor state.
+  A non-zero first value is a baseline. A gap or a decrease breaks the comparison. A witnessed
+  increase counts even when no whole second has accumulated in the new hour.
+- **Limiters** lists observed activity on up to nine channels. A single positive sample establishes
+  that a flag was set at that instant. A duration requires paired readings. The row can report
+  no observed activity only after each supported channel has usable observation time.
+- **Flow target (≥15 min)** compares the water temperature before the backup heater with the main
+  leaving-water setpoint after 15 minutes of confirmed space heating at a constant setpoint.
+  Gaps over 15 seconds interrupt this phase. A shortfall below 2 K can still mean the water was
+  cooler than the target. A missing qualifying phase leaves the comparison open.
+
+**Meaning:** The 30-minute notices distinguish one continuous deficit episode from the total time
+a deficit coincided with any limiter. The latter can span several episodes. Both are experimental
+project rules. The limiter and target observations can be available even when the profile lacks
+protection counters. The row is hidden in Modbus mode. Full channel data remains available through
+`/status`, MQTT and device reports.
 
 **Important limit:** Daikin does not publicly document the thresholds or reset rules of these counters. No observed increase does not prove that protection limiting never occurred, and an increase does not establish a fault, exact timestamp, increment count, or cause. Observed limit flags and settled target deficit likewise do not prove heat pump capacity, sizing, energy shortfall, or causation; unthrottled and limiter-active deficit durations are tracked separately (`1,799 s` unthrottled plus `1 s` limited deficit does not trigger a limiter-deficit notice). Missing or held signals remain unknown.
 
@@ -309,12 +337,16 @@ collected history.
 | Row status | Meaning |
 |---|---|
 | **Collecting** | Fewer than 2 hours (`7200 s`) of valid paired observations have been collected on the active bus. The collapsed row stays blank while the expanded panel shows elapsed progress toward 2 hours. |
-| **Standby** | At least 2 hours observed, but net heat is below `1.0 kWh` or electricity is below `0.2 kWh`. |
-| **Partial** | Energy thresholds met, while span is under 24 hours or usable coverage is below 90% (`77760 s`). |
+| **Low energy** (API `standby`) | At least 2 hours observed, but net heat is below `1.0 kWh` or electricity is below `0.2 kWh`. The compressor may have run. |
+| **Provisional** (API `partial`) | Energy thresholds met, while span is under 24 hours or usable coverage is below 90% (`77760 s`). |
 | **Limited** | Full 24-hour window reached, with tank booster (`BSH`) intervals excluded, mismatched backup-heater (`BUH`) electricity/heat boundaries on X10A, or a `> 1.5 K` post-BUH rise (`41 − 40`) during active flow on HomeHub Modbus. |
 | **Measured** | Full unlimited 24-hour window without configured tariffs; shows heat, electricity and ratio without a cost verdict. |
 | **Cheaper than gas** / **Like gas** / **Costlier than gas** | Full unlimited 24-hour window evaluated against break-even ratio with a uniform `±20%` neutral band across onboard X10A and HomeHub Modbus estimates. |
 | **Not supported** | Active X10A profile lacks required flow, water-temperature, valve/mode or electrical-power signals (or CT clamps were detected unwired with no inverter-current fallback), or Modbus runs native `Altherma4`, `Probing`, or `Fallback` sweeps (whose Input `49` flow scaling is unverified). |
+
+Cost figures can be available while the estimate is provisional, limited or stale. The card
+withholds the comparison scale and cost verdict in those cases. The neutral range includes both
+80% and 120% of the break-even performance factor. Display rounding does not decide the verdict.
 
 On **X10A**, electrical input comes either from X10A CT current sensors (`0x63/14–16`, `0.5 A` steps
 assuming `~230 V`, whole-unit scope) or, when unavailable or latched unwired, X10A inverter primary
@@ -354,7 +386,7 @@ still count while they remain in the 24-hour window. At least 2 hours (`7200 s`)
 of confirmed positive heating/DHW production with valid temperatures are needed to show mean
 **temperature lift** ($\Delta T_{\text{lift}} = T_{\text{LWT}} - T_{\text{src}}$)
 and two energy-weighted **Carnot COP** reference values. The ideal COP uses `0 K / 0 K` offsets. The
-heat-exchanger-adjusted COP uses `+2 K` on the sink and `−5 K` on the air or `−3 K` on the
+heat-exchanger-adjusted COP uses project assumptions of `+2 K` on the sink and `−5 K` on the air or `−3 K` on the
 brine source. The percentage beside each COP compares the overall working figure for the period
 with that reference. Electricity consumed while the operating route was unknown can change the
 percentage even when the reference COP stays the same. The firmware applies no pass or fail

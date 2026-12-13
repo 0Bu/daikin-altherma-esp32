@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <numeric>
 #include <type_traits>
 
 #include "checkup.hpp"
@@ -26,6 +27,7 @@ inline constexpr uint32_t WORKING_FIGURE_MIN_OBSERVED_S           = 7200; // 2 h
 inline constexpr uint32_t WORKING_FIGURE_MIN_HEAT_WH              = 1000; // 1.0 kWh
 inline constexpr uint32_t WORKING_FIGURE_MIN_ELEC_WH              = 200;  // 0.2 kWh
 inline constexpr uint8_t  WORKING_FIGURE_FULL_COVERAGE_PCT        = 90;
+inline constexpr uint8_t  WORKING_FIGURE_NEUTRAL_BAND_PCT         = 20;
 inline constexpr uint32_t WORKING_FIGURE_FULL_OBSERVED_S          = 77760; // 90% of 86400 s
 inline constexpr int32_t  WORKING_FIGURE_CT_UNWIRED_RPS_TENTHS    = 100;   // > 10.0 rps
 inline constexpr uint32_t WORKING_FIGURE_CT_UNWIRED_CONFIRM_S     = 30;
@@ -917,7 +919,7 @@ struct WorkingFigureReport {
     uint32_t           bsh_excluded_s        = 0;
     uint32_t           cooling_excluded_s    = 0;
     uint8_t            coverage_pct          = 0;
-    uint8_t            neutral_band_pct      = 20;
+    uint8_t            neutral_band_pct      = WORKING_FIGURE_NEUTRAL_BAND_PCT;
     uint8_t            gas_efficiency_pct    = GAS_EFFICIENCY_PCT;
     uint32_t           elec_price_tenth_mill = 0;
     uint32_t           gas_price_tenth_mill  = 0;
@@ -1047,7 +1049,6 @@ working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
     }
     r.is_estimate        = true;
     r.is_compressor_only = (r.pel_kind == EnergyPelKind::X10aInv);
-    r.neutral_band_pct   = 20;
 
     const LiftSourceKind expected_lift_kind = energy_lift_source(cov);
 
@@ -1243,10 +1244,18 @@ working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
     } else if (!r.tariffs_configured) {
         r.state = WorkingFigureState::Measured;
     } else {
-        const double band = 0.20;
-        if (r.az > r.break_even_az * (1.0 + band)) {
+        // Compare watt-seconds and tariff units directly so both exact boundaries stay
+        // neutral. Reduce 88% × (100% ± 20%) to 88/125 and 132/125 before multiplying.
+        constexpr unsigned low  = GAS_EFFICIENCY_PCT * (100 - WORKING_FIGURE_NEUTRAL_BAND_PCT);
+        constexpr unsigned high = GAS_EFFICIENCY_PCT * (100 + WORKING_FIGURE_NEUTRAL_BAND_PCT);
+        constexpr unsigned gcd  = std::gcd(10000u, std::gcd(low, high));
+        static_assert(UINT64_MAX / CHECKUP_BUCKETS / UINT32_MAX / TARIFF_PRICE_MAX_TENTH_MILL >=
+                      std::max(10000u, high) / gcd);
+        const uint64_t gas  = uint64_t(heat_ws_sum) * r.gas_price_tenth_mill * (10000u / gcd);
+        const uint64_t elec = elec_ws_sum * r.elec_price_tenth_mill;
+        if (gas > elec * (high / gcd)) {
             r.state = WorkingFigureState::Cheaper;
-        } else if (r.az < r.break_even_az * (1.0 - band)) {
+        } else if (gas < elec * (low / gcd)) {
             r.state = WorkingFigureState::MoreExpensive;
         } else {
             r.state = WorkingFigureState::Similar;

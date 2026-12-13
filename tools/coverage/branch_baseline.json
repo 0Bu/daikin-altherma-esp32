@@ -2,6 +2,26 @@
   "measurement_records": [
     {
       "compilers": {
+        "clang-17-darwin": "Candidate measured with Clang 19.1.7 and libc++ 19 on Linux x86-64. All 125 parent inventories matched.",
+        "gcc-13-linux-ubuntu24-aarch64": "Candidate from Ubuntu 24.04 GCC 13 on Linux x86-64.",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15 from tools/release/Coverage.Dockerfile on x86-64.",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate from the same Ubuntu GCC 15 x86-64 run."
+      },
+      "runner": "Full test/test_logic.cpp CHECK suite on the working tree against e8446a5b. Compiled with -std=c++17 --coverage and reported with gcov -n -b -c or llvm-cov gcov -n -b -c.",
+      "scope": "Pressure confirmation and hour ownership, selective journal restore, retained faults, compressor run context, defrost and retry edges, and exact gas comparison boundaries. The cycling run journal header retains its previous counts.",
+      "sources": {
+        "main/logic/checkup.hpp": "28577c0b7229ca57f7b7d25553ac8cb0db559e5b8542463b0605f1c01d4edb26",
+        "main/logic/checkup_persist.hpp": "63c8a49a0fb0ef7f5c8b08d38dbadb1972a7098cbabddbeada9b9c112c82169d",
+        "main/logic/cycling_run_context.hpp": "58acffc3e279f27c401813293dc58ab4f088f54ba67024ba5c846d783247850c",
+        "main/logic/cycling_run_persist.hpp": "fea23a00090767d4c06e44b6b0fddfa25b454f19f98131c64a6e0880a75f17e5",
+        "main/logic/fault_trace.hpp": "dc05e838b597c5383358015ccf21432296317ccec790e33ef66a979f3c152622",
+        "main/logic/working_figure.hpp": "1d39c9bcc207e5a375c4512edb9527ad138229898f58279f58699f2e2fdb835f"
+      },
+      "test_source_sha256": "5ce2f137127a0032d948e047c10e586d3f8eef4a0722d78a007408dcaf6f13f2",
+      "validation_boundary": "Measurements ran on Linux x86-64. Darwin and Linux arm64 profiles require native confirmation. All updated coverage ratios meet or exceed their parent values."
+    },
+    {
+      "compilers": {
         "clang-17-darwin": "Confirmed natively on Apple clang 17.0.0 (arm64-apple-darwin) with llvm-cov gcov.",
         "gcc-13-linux-ubuntu24-aarch64": "Candidate from Debian GCC 13.3.0 on Linux x86-64.",
         "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2.0-16ubuntu1 from tools/release/Coverage.Dockerfile on x86-64.",
@@ -3035,8 +3055,8 @@
         "taken": 6
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 978,
-        "taken": 939
+        "outcomes": 992,
+        "taken": 958
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 355,
@@ -3083,8 +3103,8 @@
         "taken": 60
       },
       "main/logic/cycling_run_context.hpp": {
-        "outcomes": 489,
-        "taken": 420
+        "outcomes": 483,
+        "taken": 425
       },
       "main/logic/cycling_run_persist.hpp": {
         "outcomes": 50,
@@ -3135,8 +3155,8 @@
         "taken": 18
       },
       "main/logic/fault_trace.hpp": {
-        "outcomes": 336,
-        "taken": 244
+        "outcomes": 344,
+        "taken": 251
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 34,
@@ -3492,7 +3512,7 @@
       },
       "main/logic/working_figure.hpp": {
         "outcomes": 869,
-        "taken": 778
+        "taken": 779
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 32,
@@ -3537,12 +3557,12 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1096,
-        "taken": 1054
+        "outcomes": 1110,
+        "taken": 1073
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 433,
-        "taken": 433
+        "outcomes": 437,
+        "taken": 437
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -3585,8 +3605,8 @@
         "taken": 72
       },
       "main/logic/cycling_run_context.hpp": {
-        "outcomes": 541,
-        "taken": 462
+        "outcomes": 531,
+        "taken": 463
       },
       "main/logic/cycling_run_persist.hpp": {
         "outcomes": 56,
@@ -3637,8 +3657,8 @@
         "taken": 20
       },
       "main/logic/fault_trace.hpp": {
-        "outcomes": 366,
-        "taken": 262
+        "outcomes": 376,
+        "taken": 271
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -3994,7 +4014,7 @@
       },
       "main/logic/working_figure.hpp": {
         "outcomes": 893,
-        "taken": 814
+        "taken": 815
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -4039,12 +4059,12 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1096,
-        "taken": 1054
+        "outcomes": 1110,
+        "taken": 1073
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 433,
-        "taken": 433
+        "outcomes": 437,
+        "taken": 437
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -4087,8 +4107,8 @@
         "taken": 72
       },
       "main/logic/cycling_run_context.hpp": {
-        "outcomes": 541,
-        "taken": 462
+        "outcomes": 531,
+        "taken": 463
       },
       "main/logic/cycling_run_persist.hpp": {
         "outcomes": 56,
@@ -4139,8 +4159,8 @@
         "taken": 20
       },
       "main/logic/fault_trace.hpp": {
-        "outcomes": 366,
-        "taken": 262
+        "outcomes": 376,
+        "taken": 271
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -4496,7 +4516,7 @@
       },
       "main/logic/working_figure.hpp": {
         "outcomes": 893,
-        "taken": 814
+        "taken": 815
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -4541,12 +4561,12 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1096,
-        "taken": 1054
+        "outcomes": 1110,
+        "taken": 1073
       },
       "main/logic/checkup_persist.hpp": {
-        "outcomes": 433,
-        "taken": 433
+        "outcomes": 437,
+        "taken": 437
       },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
@@ -4589,8 +4609,8 @@
         "taken": 72
       },
       "main/logic/cycling_run_context.hpp": {
-        "outcomes": 541,
-        "taken": 462
+        "outcomes": 531,
+        "taken": 463
       },
       "main/logic/cycling_run_persist.hpp": {
         "outcomes": 56,
@@ -4641,8 +4661,8 @@
         "taken": 20
       },
       "main/logic/fault_trace.hpp": {
-        "outcomes": 366,
-        "taken": 262
+        "outcomes": 376,
+        "taken": 271
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -4998,7 +5018,7 @@
       },
       "main/logic/working_figure.hpp": {
         "outcomes": 893,
-        "taken": 814
+        "taken": 815
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,

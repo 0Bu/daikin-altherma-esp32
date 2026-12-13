@@ -557,8 +557,9 @@ append_status_fault_check_json(JsonOut& j, DiagnosticsSource source, bool source
             if (sec_buf[0] != '\0') {
                 qf(compact ? ",\"sc\":" : ",\"secondary_code\":", sec_buf);
                 qf(compact ? ",\"sk\":" : ",\"secondary_state\":",
-                   sec_kind == logic::FaultTraceKind::Error ? (compact ? "err" : "fault")
-                                                            : (compact ? "warn" : "warning"));
+                   sec_kind == logic::FaultTraceKind::Error     ? (compact ? "err" : "fault")
+                   : sec_kind == logic::FaultTraceKind::Caution ? "caution"
+                                                                : (compact ? "warn" : "warning"));
             }
         }
     };

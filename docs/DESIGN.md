@@ -422,18 +422,19 @@ not establish identical readings. Translated Model rows have stable explanation 
 
 The optional 24-hour Plant diagnostics rows appear only after Firmware opt-in and while the active
 source (`X10A` or `Modbus`) is live or has retained/confirmed window state. Firmware supplies verdict, evidence class, coverage and limits; the browser adds no thresholds.
+A failed `/status` poll or cached OTA page withdraws stale card content even while a chart or
+control holds focus. A current response can still present recorded evidence during a live-data gap.
+
 Card rows cover all six `/status.health` checks (`fault`, `cycling`, `defrost`, `pressure`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves (plus standalone non-diagnostic counter readouts such as observed Modbus compressor starts on fallback `compressor_state`) without diagnosis summaries, alert triangles, or diagnostic overlays.
 
 Collapsed rows show a concrete measurement or notable event when available and otherwise stay visually blank while retaining an accessible `aria-label` (for collecting, unavailable, or quiet states).
 The collapsed `fault` row stays quiet when no active or retained fault exists, and otherwise shows `<code> · <duration>` or `<code> · Unknown` when stale.
-The collapsed `retries` row stays quiet when no counter increased and no settled target deficit occurred, and otherwise shows the increased counter(s) (`<label> ↑`) or the settled deficit duration and lowest deviation. Expanding `retries` renders a compact three-line summary (**Protection counters (5 areas)**, **Limiters (9 channels)** listing only active limiters, and **Flow target (≥15 min)**) plus genuine archive/clock caveats and the experimental boundary without a raw table in the UI; full per-channel durations, sample counts, and storage states remain in `/status`, MQTT, and device reports.
-Expanders usually show the reading and its time, an interpretation, and expected conditions or
-assessment limits without repeating uppercase status badges beside plain prose. The fault expander shows a summary header of the latest episode and, only when
-at least one fault, warning, or caution episode occurred in the recorded 24-hour window, a
-second-resolution 24-hour categorical pill bar (`min-width: 3px`, fault-free grey, unmeasured hatch,
-distinct colors per fault code), filter chips and bar tap (`±20 px`) revealing a newest-first
-episode table on demand, followed by one description paragraph below without a generic Normal
-target.
+The collapsed `retries` row highlights counter increases or settled deficits. Its three detail
+rows separate protection counters, limiter activity and the flow target after at least 15 minutes
+of settled heating. Only supported channels participate. Single readings remain distinct from
+durations. A shortfall under 2 K leaves exact target attainment open. The two 30-minute notices
+separate a continuous episode from accumulated time with a limiter. The panel retains archive
+and clock caveats and the experimental boundary.
 
 The `cycling` diagnosis row uses a chart-first disclosure structure
 while leaving the schematic compressor inspector (`INSPECT.comp`) unchanged. Keep the observed start
@@ -447,11 +448,12 @@ temporarily insufficient readings:
 - **Starts step line & cycling bursts**: Extract runs, observed intervals, and short completed
   space-heating runs (`< 600 s`) strictly from `cycling.timeline.records` (`run_edges: true`,
   bridging `<= 15 s` intra-boot poll blips while severing longer gaps and reboots) merged with
-  `run_contexts`. Plot cumulative starts as a translucent light-gray SVG step line (`.vhist-cycling-step`,
+  `run_contexts`. Context can qualify a stop but cannot promote a mixed-mode trace to pure
+  heating or replace a missing stop point for burst detection. Plot cumulative starts as a translucent light-gray SVG step line (`.vhist-cycling-step`,
   broken across unobserved intervals) with a quiet right-hand Y-axis (`.vhist-y2`) and a static
   **Starts** legend item over `comp_rps` or in a compact step lane (`.vhist-cycling-step-lane`)
   above `compressor_state`. Group consecutive short runs separated by pauses `<= 1800 s` into
-  bursts of `>= 2` runs when uninterrupted by non-short-heating runs and highlight those burst
+  bursts of `>= 2` runs only across observed pauses within a boot. Highlight those burst
   intervals directly along the step line (`.vhist-cycling-step.is-burst`, amber) alongside a static
   **Cycling bursts** step-line legend item whenever visible bursts are present, omitting separate
   full-height burst overlay bands and `.vhist-head` (`Last 24 hours` / min-max) when cycling mode
@@ -466,32 +468,33 @@ temporarily insufficient readings:
   the 1-hour grid (`.vhist-cycling-sel` / `.vhist-state-plot .vhist-cycling-sel`), or navigating blocks with
   keyboard arrow keys/`Home`/`End` highlights the selected blue or amber span (`.is-burst` when any
   burst overlaps the range), updates `S.cyclingSelection`, and opens `.vhist-cycling-readout` with
-  the full selected time window, start and short-run summary, a 1-line finding sentence, and for
-  active windows a chronological run table covering every run overlapping that window (displaying
-  cross-boundary runs with their real full `Start–Stop` span and true total duration) while subtly
-  emphasizing burst runs (`.is-burst-run`) alongside any neighboring context runs. During a pointer
+  the full selected time window, start and short-run summary and a brief finding. Only runs
+  overlapping the selection contribute to the finding and chronological table. Cross-boundary
+  runs retain their full recorded `Start–Stop` span and duration. Highlight burst runs
+  (`.is-burst-run`) alongside their neighbors. With no timed starts, incomplete coverage or
+  restored totals alone cannot establish zero starts or an idle compressor. During a pointer
   drag (`> 8 px` horizontal movement), only the chart highlight updates live while header/table
   rendering waits until release (`pointercancel` restores the prior selection). Run tables use `Start`,
-  `Duration`, `Why it stopped` (`.checkup-run-table.has-cause`) on X10A with plain-language stop
-  labels (or `Start`, `Stop`, `Duration` on Modbus or older runs without context). Expanding a
+  `Duration`, `Stop context` (`.checkup-run-table.has-cause`) on X10A with observed signals (or `Start`, `Stop`, `Duration` on Modbus or older runs without context). Expanding a
   `[data-run-row]` row (preserved across 2 s polls on X10A) renders an open, borderless vertical
   timeline rail (`.cycling-rail`) aligned directly to those same three columns (`26% / 22% / 52%`,
   switching to `30% / 23% / 47%` at `<= 480 px` so timestamps and durations remain single-line):
   Col 1 shows the dot/rail track aligned under `.mode-dot` and `HH:MM:SS`, Col 2 shows the
   duration (`Pause` / `Start`, blank on `Stop`), and Col 3 shows the phase label (optional
   `Pause` up to 2 hours, `Start`, `Stop` or `Running`) and recorded temperatures/flow without
-  repeating the stop summary except target-change deltas (`prev → tgt`) or unknown stop causes.
+  repeating the stop summary except target-change deltas (`prev → tgt`) or unknown stop details.
+  A stale source or cached trace alone cannot establish `Running`.
   Tapping inside an active selection (or pressing `Escape`) clears it, tapping outside switches to
   the tapped block, and starting a new drag replaces the range; 5-minute scrubbing is disabled inside
   cycling mode without affecting other schematic inspectors.
-- **Ordered cycling disclosure**: Render the card in order: headline `≥N starts in the last 24 hours.`
+- **Ordered cycling disclosure** starts with `≥N starts recorded in the last 24 hours.`
   (`.checkup-cycling-total`) + concise assessment and restored-history note when applicable
   (`.checkup-cycling-state`; omitting the completed-runs table and separate explanation
   block), the 24-hour chart & hourly table (`<!--desc-chart-->`), and **Normal** context
   (`.checkup-cycling-normal`, max. 2 sentences), separated calmly with whitespace.
 
-The `defrost` diagnosis row embeds the 24-hour `defrost_state` timeline above observed starts, runtime
-share, status interpretation, and **Normal** context. The outdoor unit's **Defrost** inspector keeps
+The `defrost` diagnosis row embeds the 24-hour `defrost_state` timeline above observed starts,
+the subset with readable compressor status when different or unknown, runtime share, status interpretation, and **Normal** context. The outdoor unit's **Defrost** inspector keeps
 the current X10A state when readable (or native Altherma 4 discrete input `17` when X10A is
 unavailable, without attaching retained X10A or EKRHH **Defrost / Restart** history), a description, **Normal**
 context, and the 24-hour trend (falling back to the combined **Defrost / Restart** Modbus trend only
@@ -499,13 +502,15 @@ when neither X10A history/state nor native Altherma 4 discrete input `17` is ava
 
 The `pressure` diagnosis row embeds the 24-hour X10A `water_pressure` chart with threshold bands, a
 confirmed finding marker when identified, and pinned assessment criteria (`checkupPressureExplanation`),
-followed by the confirmed finding summary and rules below the chart. The schematic **Water pressure**
+followed by the confirmed finding summary and rules below the chart. The current value requires
+fresh `current_bar`. A pending low sample can appear alongside a historical finding. The schematic **Water pressure**
 pill and inspector show only the live pressure reading, description, and normal 24-hour curve.
 
 The `heater` diagnosis row shows a compact summary of reported 24-hour BUH/BSH runtime on its collapsed
 row and expands (without an embedded chart; live charts remain in the **BUH** and **BSH** schematic
 inspectors) into two separate sections for **Backup heater (BUH)** and **Electric tank heater** (`BSH`).
 Each section shows that heater's separate 24-hour reported ON time (never merged between BUH and BSH),
+a separate sample count for isolated X10A activity without measurable ON time,
 an observation/coverage/co-occurrence summary—listing up to the top three active context categories
 prioritized by high-signal flags (`emergency`, `error`, `quiet_mild_heating`) then positive duration,
 an optional `≥ 15 min` Silent Mode + mild heating notice when triggered, and incomplete context archive
@@ -558,17 +563,18 @@ emitted (Plant diagnostics on, active display source either `X10A` with valid bo
 fingerprint or a configured `Modbus` target; omitted on older firmware). Like
 **Refrigerant (heating)**, it contributes no `/status.health` count or verdict. Collapsed rows
 leave the value blank while `Collecting` (retaining `Performance factor: Collecting` in `aria-label`
-for screen readers), show dimmed `Standby` or `Not supported` (including native Altherma 4 or
+for screen readers), show dimmed `Low energy` or `Not supported` (including native Altherma 4 or
 unconfirmed `Probing`/`Fallback` Modbus sweeps) without a figure, or show the computed working
 figure (`~` prefix for estimates, `ok`/`warn` tones, and a words-only
 `aria-label`). Expanded panels
 are grouped into three concise zones without repeating the active card bus or collecting time:
 1. Primary KPI tiles (`Performance factor`, `Heat pump`, `Gas · 88%`, `Delta`, the horizontal
    `±20%` Break-Even scale bar, and `0`/`2`-decimal currency formatting
-   when tariffs are configured; or deduplicated `Performance factor` + `24 h heat`
-   when unconfigured; or a single status line with a 2-hour progress bar during `Collecting`).
-2. Conditional warning banners (`stale` source, `limited`/`unpaired` BUH, excluded `BSH`, `CT 0 A`
-   unwired) followed by structured `.wf-facts` key/value pairs showing only applicable items (`Period`
+   when tariffs are configured. The scale and cost tones require a fresh gas verdict.
+   Provisional, limited and stale figures retain their qualifications. Without tariffs, use deduplicated `Performance factor` + `24 h heat`
+   tiles. Use a single status line with a 2-hour progress bar during `Collecting`).
+2. Conditional warning banners (`stale` source, `limited`/`unpaired` BUH, excluded `BSH` intervals,
+   unreliable CT readings) followed by structured `.wf-facts` key/value pairs showing only applicable items (`Period`
    when a metric is present, X10A `Power` sensor omitted on `Modbus` because the card title already
    names Modbus, `Outdoor` avg/min when available, and non-zero `Defrost`, `Backup heater`
    `included` when safe, and excluded `Cooling`).
