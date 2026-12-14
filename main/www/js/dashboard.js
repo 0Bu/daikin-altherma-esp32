@@ -1346,23 +1346,34 @@ function cyclingHourSummary(slot, report) {
       if (hMid < slot.unixFrom || hMid >= slot.unixTo) continue;
       const hObsS = Number.isFinite(h.observed_s) && h.observed_s > 0 ? h.observed_s : 0;
       const hRunS = Number.isFinite(h.run_s) && h.run_s > 0 ? h.run_s : 0;
-      bucketObsS += hObsS;
-      bucketRunS += hRunS;
       const hStarts = Number.isInteger(h.starts) && h.starts > 0 ? h.starts : 0;
-      let hTraceRuns = 0, hTraceObsS = 0;
+      let hTraceRuns = 0, hTraceObsS = 0, hTraceRunS = 0, hSlotCoveredByTrace = false;
       if (hasTraceWall) {
         const hSecTo = traceEnd - (traceUnix - hEnd);
         const hSecFrom = hSecTo - hDur;
         hTraceRuns = allRuns.filter(r => r.start >= hSecFrom && r.start < hSecTo).length;
         hTraceObsS = cyclingSpanOverlap(report?.readable, hSecFrom, hSecTo);
-      } else if (runs.length) {
+        hTraceRunS = cyclingSpanOverlap(report?.running, hSecFrom, hSecTo);
+        const inFrom = Math.max(hSecFrom, slot.secFrom);
+        const inTo = Math.min(hSecTo, slot.secTo);
+        if (inTo > inFrom) {
+          hSlotCoveredByTrace = cyclingSpanOverlap(report?.readable, inFrom, inTo) + 60 >= (inTo - inFrom);
+        }
+      } else {
         hTraceRuns = startsInHour;
         hTraceObsS = obsS;
+        hTraceRunS = runS;
       }
       const extraStarts = Math.max(0, hStarts - hTraceRuns);
       if (extraStarts > 0) {
         if (h.restored) restoredStarts += extraStarts;
         else bucketStarts += extraStarts;
+      }
+      const missingObsS = Math.max(0, hObsS - hTraceObsS);
+      const traceEvicted = !hSlotCoveredByTrace && missingObsS > (hTraceObsS > 0 ? 60 : 0);
+      if (traceEvicted) {
+        bucketObsS += missingObsS;
+        if (hRunS > hTraceRunS) bucketRunS += hRunS - hTraceRunS;
       }
       if (extraStarts > 0 || (hObsS > 0 && hTraceObsS + 60 < hObsS)) {
         traceIncomplete = true;
@@ -1385,14 +1396,17 @@ function cyclingHourHeaderText(time, slot, summary, report) {
     span = `${cyclingRelTime(slot.secFrom, endS)} – ${cyclingRelTime(slot.secTo, endS)}`;
   }
   // Restored buckets may have a clamped end or an unknown duration. Never assign
-  // their count to a chart selection header; live evicted buckets keep their exact count.
+  // their count to a chart selection header or report a partial live count when
+  // restored starts also fall in the selection; live evicted buckets keep their exact count.
   const exactStarts = summary.startsInHour + summary.bucketStarts;
-  const countTxt = exactStarts > 0
-    ? t("check.starts", exactStarts)
-    : summary.runs.length > 0
-      ? t("check.cycling.hour_active_runs", summary.runs.length)
-      : !summary.restoredStarts && summary.slotSpanS > 0 && summary.obsS >= summary.slotSpanS
-        ? t("check.starts", 0) : "—";
+  const countTxt = summary.restoredStarts > 0
+    ? "—"
+    : exactStarts > 0
+      ? t("check.starts", exactStarts)
+      : summary.runs.length > 0
+        ? t("check.cycling.hour_active_runs", summary.runs.length)
+        : summary.slotSpanS > 0 && summary.obsS >= summary.slotSpanS
+          ? t("check.starts", 0) : "—";
   const burstRuns = (summary.bursts || []).reduce((sum, b) => sum + (b.runs?.length || 0), 0);
   const burstTxt = burstRuns > 1 ? ` · ${t("check.cycling.short_burst_runs", burstRuns)}` : "";
   return `${span} · ${countTxt}${burstTxt}`;
@@ -1609,7 +1623,7 @@ function cyclingHourFindingHtml(slot, summary, report) {
     if (summary.bucketStarts > 0) return esc(t("check.cycling.hour_summary_only"));
     if (summary.restoredStarts > 0) return esc(t("check.cycling.hour_restored_only"));
     if (summary.runS > 0 || summary.bucketRunS > 0) return esc(t("check.cycling.hour_spanning"));
-    const effectiveObsS = Math.max(summary.obsS, summary.bucketObsS);
+    const effectiveObsS = summary.obsS + summary.bucketObsS;
     if (effectiveObsS <= 0) return esc(t("check.cycling.hour_gap"));
     if (summary.slotSpanS > 0 && effectiveObsS < summary.slotSpanS * 0.9) {
       return esc(t("check.cycling.hour_partial_gap"));
@@ -1681,10 +1695,14 @@ function cyclingHourDetailHtml(slot, report) {
   const summary = cyclingHourSummary(slot, report);
   const windowEndS = report?.trace?.window_end_s ?? slot.secTo ?? 0;
   const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingHourFindingHtml(slot, summary, report)}</p>`;
-  const noteKey = summary.runs.length > 0 && (summary.bucketStarts > 0 || summary.restoredStarts > 0)
-    ? (summary.bucketStarts > 0 ? "check.cycling.hour_summary_only" : "check.cycling.hour_restored_only")
-    : null;
-  const noteHtml = noteKey ? `<p class="vdesc-p checkup-cycling-note">${esc(t(noteKey))}</p>` : "";
+  const notes = [];
+  if (summary.runs.length > 0) {
+    if (summary.bucketStarts > 0) notes.push("check.cycling.hour_summary_only");
+    if (summary.restoredStarts > 0) notes.push("check.cycling.hour_restored_only");
+  } else if (summary.bucketStarts > 0 && summary.restoredStarts > 0) {
+    notes.push("check.cycling.hour_restored_only");
+  }
+  const noteHtml = notes.map(key => `<p class="vdesc-p checkup-cycling-note">${esc(t(key))}</p>`).join("");
   const burstKeys = new Set((summary.bursts || []).flatMap(b => (b.runs || []).map(r => r.key ?? `s:${r.start}`)));
   return findingHtml + noteHtml + cyclingRunsTableHtml(summary.runs, report, slot, windowEndS, burstKeys);
 }

@@ -224,10 +224,13 @@ def _resync_two_byte_zero_pad(decoded: str, address: int, code: bytes, objdump: 
         tail_lines: list[str] = []
         for line in tail_decoded.splitlines():
             if _SECTION.match(line):
+                if line != "Disassembly of section .data:":
+                    return decoded, ()
                 tail_sections += 1
             elif header := _FUNCTION.match(line):
-                if int(header.group(1), 16) == pad_addr + 2 and header.group(2) == ".data":
-                    tail_headers += 1
+                if int(header.group(1), 16) != pad_addr + 2 or header.group(2) != ".data":
+                    return decoded, ()
+                tail_headers += 1
             elif _INSTRUCTION.match(line):
                 tail_lines.append(line)
             elif re.match(r"^\s*[0-9a-fA-F]+:", line):
@@ -557,6 +560,13 @@ def self_test(error: type[Exception], raw_body: Callable[..., str]) -> int:
            ),
            tail_address=address + 10,
            tail_body=bytes.fromhex("1018001df0"))
+    reject("two-byte pad with unexpected tail function header", "unconditional jump",
+           symbol=_FAULT_UNIT_STATUS,
+           body=two_pad,
+           decoded=two_pad_raw,
+           tail_decoded=two_pad_tail + f"{address + 16:08x} <extra>:\n",
+           tail_address=address + 10,
+           tail_body=two_pad[10:])
     for label, expected, kwargs in (
         ("two-byte pad without allow_alignment", "unreviewed two-byte zero alignment",
          {"allow_alignment": False, "skipped_zero_pads": (address + 8,)}),

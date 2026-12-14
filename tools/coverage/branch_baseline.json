@@ -2,9 +2,9 @@
   "measurement_records": [
     {
       "compilers": {
-        "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all 128 inventories matched).",
-        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all 128 inventories matched).",
-        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2 via tools/release/Coverage.Dockerfile on linux/amd64 (all 128 inventories matched).",
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all 125 inventories matched).",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all 125 inventories matched).",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2 via tools/release/Coverage.Dockerfile on linux/amd64 (all 125 inventories matched).",
         "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 15 x86-64 / GCC 13 aarch64 inventory."
       },
       "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",

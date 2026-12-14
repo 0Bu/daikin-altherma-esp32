@@ -2291,6 +2291,85 @@ assert.equal(ui.ready({
   assert.equal(restoredSum.restoredStarts, 2);
   assert.doesNotMatch(ui.hourHeader(fmt, restoredHour, restoredSum, restoredOnlyReport), /2 starts/);
   assert.match(restoredDet, /Starts restored from flash before restart; detailed run times are unavailable\./);
+
+  // 8. Shifted monotonic bucket already covered by the trace must not fabricate a spanning run on a 100% idle slot.
+  const shiftedIdleReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 1,
+    hours: [{ bucket: 10, end_unix_s: hourUnix(38100), starts: 1, run_s: 600, observed_s: 3600 }],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [
+        [0, 1],
+        [34800, 5], [34800, 3], [35400, 1], [35400, 6],
+      ].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const idleSlot10 = { ageH: 13, secFrom: 36000, secTo: 39600, unixFrom: hourUnix(36000), unixTo: hourUnix(39600) };
+  const shiftedIdleDet = ui.hourDetails(idleSlot10, shiftedIdleReport);
+  assert.match(shiftedIdleDet, /No timed start recorded in this period\./);
+  assert.doesNotMatch(shiftedIdleDet, /Continuous run across the hour boundary\./);
+
+  // 9. Shifted non-truncated bucket must not mask a real 25-minute gap later in the selected slot.
+  const shiftedGapReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 0,
+    hours: [{ bucket: 10, end_unix_s: hourUnix(38100), starts: 0, run_s: 0, observed_s: 3600 }],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [[0, 1], [38100, 0], [39600, 1]].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const shiftedGapDet = ui.hourDetails(idleSlot10, shiftedGapReport);
+  assert.match(shiftedGapDet, /Incomplete measurements in this period — starts may be missing\./);
+  assert.doesNotMatch(shiftedGapDet, /No timed start recorded in this period\./);
+
+  // 10. Multi-hour idle drag across one evicted hour (bucket observed_s=3600) + one trace-covered hour (obsS=3600).
+  const mixedIdleReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 0,
+    hours: [{ bucket: 4, end_unix_s: hourUnix(14400), starts: 0, run_s: 0, observed_s: 3600 }],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [[14400, 1]].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const twoIdleHours = { ageH: 20, secFrom: 10800, secTo: 18000, unixFrom: hourUnix(10800), unixTo: hourUnix(18000) };
+  assert.match(ui.hourDetails(twoIdleHours, mixedIdleReport), /No timed start recorded in this period\./);
+
+  // 11. Mixed multi-hour range with restored starts + live trace runs suppresses partial header count and keeps restored note.
+  const mixedRestoredLiveReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 5,
+    hours: [{ bucket: 4, end_unix_s: hourUnix(14400), starts: 3, run_s: 900, observed_s: 3600, restored: true }],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, boot_s: 60000, live: true, run_edges: true,
+      records: [
+        [26400, 1],
+        [30000, 5], [30000, 3], [30900, 1], [30900, 6],
+        [32000, 5], [32000, 3], [32900, 1], [32900, 6],
+      ].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const restoredLiveSpan = { ageH: 20, secFrom: 10800, secTo: 36000, unixFrom: hourUnix(10800), unixTo: hourUnix(36000) };
+  const restoredLiveSum = ui.hourSummary(restoredLiveSpan, mixedRestoredLiveReport);
+  assert.doesNotMatch(ui.hourHeader(fmt, restoredLiveSpan, restoredLiveSum, mixedRestoredLiveReport), /\b[25] starts\b/);
+  assert.match(ui.hourDetails(restoredLiveSpan, mixedRestoredLiveReport),
+    /Starts restored from flash before restart; detailed run times are unavailable\./);
+
+  // 12. Mixed multi-hour range with restored starts + evicted live starts suppresses partial header count and emits both notices.
+  const mixedRestoredEvictedReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 4,
+    hours: [
+      { bucket: 4, end_unix_s: hourUnix(14400), starts: 3, run_s: 900, observed_s: 3600, restored: true },
+      { bucket: 5, end_unix_s: hourUnix(18000), starts: 1, run_s: 600, observed_s: 3600 },
+    ],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [[40000, 1]].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const restoredEvictedSum = ui.hourSummary(twoIdleHours, mixedRestoredEvictedReport);
+  assert.doesNotMatch(ui.hourHeader(fmt, twoIdleHours, restoredEvictedSum, mixedRestoredEvictedReport), /\b[14] starts?\b/);
+  const restoredEvictedDet = ui.hourDetails(twoIdleHours, mixedRestoredEvictedReport);
+  assert.match(restoredEvictedDet, /Hourly summary only — individual run times are no longer in the trace\./);
+  assert.match(restoredEvictedDet, /Starts restored from flash before restart; detailed run times are unavailable\./);
 }
 
 console.log("plant-diagnostics UI contract: evidence, lifecycle, localized claims and counterexamples verified");

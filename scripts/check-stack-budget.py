@@ -3810,6 +3810,8 @@ def self_test() -> None:
         'daik::logic::checkup_step(daik::logic::CheckupState&, daik::logic::CheckupBucket&, daik::logic::CheckupSample const&, long long, daik::logic::CheckupRing*, daik::logic::CheckupCyclingTrace*, daik::logic::OutdoorSource, unsigned long*)': 128,
         'daik::logic::checkup_step(daik::logic::CheckupState&, daik::logic::CheckupBucket&, daik::logic::CheckupSample const&, long long, daik::logic::CheckupRing*, daik::logic::CheckupCyclingTrace*, daik::logic::OutdoorSource, unsigned long*)::{lambda(daik::logic::CheckupPressureCandidate&, bool, bool)\x232}::operator()(daik::logic::CheckupPressureCandidate&, bool, bool) const': 32,
         'daik::logic::CheckupRing::retained_bucket(unsigned long, unsigned long)': 32,
+        'daik::logic::CheckupCyclingTrace::coalesce_transient_blip(daik::logic::CheckupCyclingTrace::Kind)': 48,
+        'daik::logic::CheckupCyclingTrace::at(unsigned int) const': 32,
      'daik::json_append_literal_string_member(std::string&, char const*, std::string const&, char const*)': 48,
      'daik::ha_discovery_identity(std::string&, std::string const&, char const*, char const*)': 32,
      'daik::build_client()': 64,

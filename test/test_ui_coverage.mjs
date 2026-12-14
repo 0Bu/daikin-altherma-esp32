@@ -506,6 +506,7 @@ try {
     const covTruncReport = ui.checkupCyclingReport(covTruncCheck, ui.S.status.health, false);
     ui.cyclingHourDetailHtml({ ageH: 20, secFrom: 10800, secTo: 14400, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 72000 }, covTruncReport);
     ui.cyclingHourDetailHtml({ ageH: 19, secFrom: 14400, secTo: 18000, unixFrom: 1794582660 - 72000, unixTo: 1794582660 - 68400 }, covTruncReport);
+    ui.cyclingHourDetailHtml({ ageH: 20, secFrom: 10800, secTo: 18000, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 68400 }, covTruncReport);
     ui.cyclingHourDetailHtml({ ageH: 19, secFrom: 10800, secTo: 82800, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 3600 }, covTruncReport);
     ui.cyclingHourDetailHtml({ ageH: 10, secFrom: 0, secTo: 3600, unixFrom: 1794582660 - 86400, unixTo: 1794582660 - 82800 }, covTruncReport);
     const covSlots = [
