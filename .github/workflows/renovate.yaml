@@ -57,7 +57,7 @@ jobs:
       # To get signing back, the token has to change: an App identity
       # (actions/create-github-app-token -> `x-access-token:`, after which the `auto` default signs
       # by itself) or a `gitPrivateKey`. Re-adding the ruleset rule alone just re-blocks every PR.
-      - uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d  # v48.0.2
+      - uses: renovatebot/github-action@cd01a7e29b5091242878d716318b19d554f7ee30  # v48.0.3
         with:
           token: ${{ secrets.RENOVATE_TOKEN }}
         env:
