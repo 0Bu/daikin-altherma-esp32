@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -211,6 +211,8 @@ I18N.ja = localeValues([
   /* check.cycling.hour_idle */ "圧縮機停止中 — この時間の起動はありません。",
   /* check.cycling.hour_gap */ "この時間の測定記録はありません。",
   /* check.cycling.hour_restored_only */ "再起動前の保存履歴から起動回数を復元しました；個別の時刻は不明です。",
+  /* check.cycling.hour_summary_only */ "時間別集計のみ — 個別の運転時刻は履歴に残っていません。",
+  /* check.cycling.hour_partial_gap */ "この期間の測定が不完全です — 起動回数が欠けている可能性があります。",
   /* check.cycling.hour_steady */ "短時間発停のない安定した運転です。",
   /* check.cycling.hour_spanning */ "時間帯をまたいで連続運転しました。",
   /* check.cycling.hour_dhw */ "短時間発停のない給湯運転です。",

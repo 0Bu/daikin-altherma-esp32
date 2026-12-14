@@ -488,6 +488,20 @@ try {
   if (cyclingReport?.runs?.length) {
     ui.cyclingHourDetailHtml({ ageH: 1, secFrom: 79200, secTo: 82800, unixFrom: null, unixTo: null }, cyclingReport);
     ui.cyclingHourDetailHtml({ ageH: 2, secFrom: 72000, secTo: 75600, unixFrom: null, unixTo: null }, cyclingReport);
+    // Cover truncated-trace hourly fallback, partial gap, and mixed summary+runs branches.
+    const covTruncCheck = {
+      ...cyclingCheck,
+      hours: [
+        { bucket: 1, end_unix_s: 1794582660 - 72000, starts: 2, run_s: 1200, observed_s: 3600 },
+        { bucket: 2, end_unix_s: 1794582660 - 68400, starts: 1, run_s: 900, observed_s: 3600, restored: true },
+        { bucket: 3, end_unix_s: null, elapsed_s: 300, starts: 0, run_s: 0, observed_s: 300 },
+      ],
+    };
+    const covTruncReport = ui.checkupCyclingReport(covTruncCheck, ui.S.status.health, false);
+    ui.cyclingHourDetailHtml({ ageH: 20, secFrom: 10800, secTo: 14400, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 72000 }, covTruncReport);
+    ui.cyclingHourDetailHtml({ ageH: 19, secFrom: 14400, secTo: 18000, unixFrom: 1794582660 - 72000, unixTo: 1794582660 - 68400 }, covTruncReport);
+    ui.cyclingHourDetailHtml({ ageH: 19, secFrom: 10800, secTo: 82800, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 3600 }, covTruncReport);
+    ui.cyclingHourDetailHtml({ ageH: 10, secFrom: 0, secTo: 3600, unixFrom: 1794582660 - 86400, unixTo: 1794582660 - 82800 }, covTruncReport);
     const covSlots = [
       { ageH: 2, secFrom: 75600, secTo: 79200, unixFrom: null, unixTo: null, x: 210, width: 10 },
       { ageH: 1, secFrom: 79200, secTo: 82800, unixFrom: null, unixTo: null, x: 220, width: 10 },

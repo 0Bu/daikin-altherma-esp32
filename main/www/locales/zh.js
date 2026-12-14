@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -211,6 +211,8 @@ I18N.zh = localeValues([
   /* check.cycling.hour_idle */ "压缩机关闭 — 此小时内无启动。",
   /* check.cycling.hour_gap */ "此小时内没有测量记录。",
   /* check.cycling.hour_restored_only */ "已从重启前的历史记录恢复启动次数；缺少单次起停时间。",
+  /* check.cycling.hour_summary_only */ "仅有小时统计 — 历史轨迹中已无单次起停时间。",
+  /* check.cycling.hour_partial_gap */ "此时间段测量不完整 — 可能遗漏部分启动。",
   /* check.cycling.hour_steady */ "稳定运行，无短周期群。",
   /* check.cycling.hour_spanning */ "跨越整点边界的连续运行。",
   /* check.cycling.hour_dhw */ "热水加热运行，无短周期群。",

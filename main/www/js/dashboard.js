@@ -1025,13 +1025,17 @@ function extractCyclingRuns(trace, checkObj) {
     return `s:${at}`;
   };
   const modes = ["", "", "other", "space", "dhw"];
-  const runs = [], readable = [];
+  const runs = [], readable = [], running = [];
   let run = null, gapRun = null, gapAt = -1, prior = -1, kind = 0, cursor = start;
+  const appendSpan = (list, from, until) => {
+    const prev = list.at(-1);
+    if (prev?.[1] === from) prev[1] = until;
+    else list.push([from, until]);
+  };
   const cover = (from, until, state) => {
     if (until <= from || state === 0) return;
-    const prev = readable.at(-1);
-    if (prev?.[1] === from) prev[1] = until;
-    else readable.push([from, until]);
+    appendSpan(readable, from, until);
+    if (state >= 2) appendSpan(running, from, until);
   };
   for (const record of records) {
     if (!Number.isSafeInteger(record) || record < 0 || record > 0xffffffff) return null;
@@ -1095,7 +1099,7 @@ function extractCyclingRuns(trace, checkObj) {
   }
   const prevRunByStart = new Map();
   for (let i = 1; i < runs.length; ++i) prevRunByStart.set(runs[i].start, runs[i - 1]);
-  return { runs, readable, prevRunByStart, bootStart, end, unix };
+  return { runs, readable, running, prevRunByStart, bootStart, end, unix };
 }
 
 function extractCyclingBursts(extracted) {
@@ -1208,6 +1212,7 @@ function checkupCyclingReport(checkOverride = null, reportOverride = null, allow
     extracted,
     runs,
     readable: extracted?.readable || [],
+    running: extracted?.running || [],
     bursts,
     shortRunCount,
     stale,
@@ -1285,27 +1290,71 @@ function cyclingRelTime(sec, endS) {
   return ageH < 0.05 ? t("hist.now") : t("hist.rel", histFmt1(ageH));
 }
 
+function cyclingSpanOverlap(spans, from, to) {
+  if (!Array.isArray(spans) || to <= from) return 0;
+  return spans.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
+}
+
 function cyclingHourSummary(slot, report) {
-  const runs = (report?.runs || []).filter((r) => {
+  const allRuns = report?.runs || [];
+  const runs = allRuns.filter((r) => {
     const end = r.stop ?? r.latest ?? r.start;
     return (end > slot.secFrom && r.start < slot.secTo) ||
       (r.start >= slot.secFrom && r.start < slot.secTo);
   });
   const startsInHour = runs.filter(r => r.start >= slot.secFrom && r.start < slot.secTo).length;
   const bursts = (report?.bursts || []).filter(b => b.stop > slot.secFrom && b.start < slot.secTo);
-  const obsS = (report?.readable || []).reduce((sum, [from, until]) =>
-    sum + Math.max(0, Math.min(until, slot.secTo) - Math.max(from, slot.secFrom)), 0);
-  let restoredStarts = 0;
-  if (!runs.length && slot.unixFrom != null && slot.unixTo != null && Array.isArray(report?.check?.hours)) {
+  const obsS = cyclingSpanOverlap(report?.readable, slot.secFrom, slot.secTo);
+  const runS = cyclingSpanOverlap(report?.running, slot.secFrom, slot.secTo);
+  const slotSpanS = Math.max(0, slot.secTo - slot.secFrom);
+  let restoredStarts = 0, bucketStarts = 0, bucketObsS = 0, bucketRunS = 0, traceIncomplete = false;
+  const traceUnix = report?.trace?.unix_s;
+  const traceEnd = report?.trace?.window_end_s;
+  const hasTraceWall = Number.isFinite(traceUnix) && Number.isFinite(traceEnd);
+  if (slot.unixFrom != null && slot.unixTo != null && Array.isArray(report?.check?.hours)) {
     for (const h of report.check.hours) {
-      if (!h?.restored || h.expired || !Number.isInteger(h.starts) || h.starts <= 0) continue;
-      if (Number.isFinite(h.end_unix_s) && h.end_unix_s > slot.unixFrom &&
-          (h.end_unix_s - 3600) < slot.unixTo) {
-        restoredStarts += h.starts;
+      if (!h || h.expired) continue;
+      let hEnd = null, hDur = 0;
+      if (Number.isFinite(h.end_unix_s)) {
+        hEnd = h.end_unix_s;
+        hDur = 3600;
+      } else if (h.end_unix_s == null && Number.isFinite(h.elapsed_s) && h.elapsed_s > 0 && hasTraceWall) {
+        hEnd = traceUnix;
+        hDur = h.elapsed_s;
+      }
+      if (hEnd == null || hDur <= 0) continue;
+      const hMid = hEnd - hDur / 2;
+      if (hMid < slot.unixFrom || hMid >= slot.unixTo) continue;
+      const hObsS = Number.isFinite(h.observed_s) && h.observed_s > 0 ? h.observed_s : 0;
+      const hRunS = Number.isFinite(h.run_s) && h.run_s > 0 ? h.run_s : 0;
+      bucketObsS += hObsS;
+      bucketRunS += hRunS;
+      const hStarts = Number.isInteger(h.starts) && h.starts > 0 ? h.starts : 0;
+      let hTraceRuns = 0, hTraceObsS = 0;
+      if (hasTraceWall) {
+        const hSecTo = traceEnd - (traceUnix - hEnd);
+        const hSecFrom = hSecTo - hDur;
+        hTraceRuns = allRuns.filter(r => r.start >= hSecFrom && r.start < hSecTo).length;
+        hTraceObsS = cyclingSpanOverlap(report?.readable, hSecFrom, hSecTo);
+      } else if (runs.length) {
+        hTraceRuns = startsInHour;
+        hTraceObsS = obsS;
+      }
+      const extraStarts = Math.max(0, hStarts - hTraceRuns);
+      if (extraStarts > 0) {
+        if (h.restored) restoredStarts += extraStarts;
+        else bucketStarts += extraStarts;
+      }
+      if (extraStarts > 0 || (hObsS > 0 && hTraceObsS + 60 < hObsS)) {
+        traceIncomplete = true;
       }
     }
   }
-  return { runs, startsInHour, bursts, obsS, restoredStarts };
+  const totalStarts = startsInHour + restoredStarts + bucketStarts;
+  return {
+    runs, startsInHour, bursts, obsS, runS, slotSpanS,
+    restoredStarts, bucketStarts, totalStarts, bucketObsS, bucketRunS, traceIncomplete,
+  };
 }
 
 function cyclingHourHeaderText(time, slot, summary, report) {
@@ -1316,13 +1365,11 @@ function cyclingHourHeaderText(time, slot, summary, report) {
     const endS = report?.trace?.window_end_s ?? slot.secTo;
     span = `${cyclingRelTime(slot.secFrom, endS)} – ${cyclingRelTime(slot.secTo, endS)}`;
   }
-  const countTxt = summary.startsInHour > 0
-    ? t("check.starts", summary.startsInHour)
+  const countTxt = summary.totalStarts > 0
+    ? t("check.starts", summary.totalStarts)
     : summary.runs.length > 0
       ? t("check.cycling.hour_active_runs", summary.runs.length)
-      : summary.restoredStarts > 0
-        ? t("check.starts", summary.restoredStarts)
-        : t("check.starts", 0);
+      : t("check.starts", 0);
   const burstRuns = (summary.bursts || []).reduce((sum, b) => sum + (b.runs?.length || 0), 0);
   const burstTxt = burstRuns > 0 ? ` · ${t("check.cycling.short_burst_runs", burstRuns)}` : "";
   return `${span} · ${countTxt}${burstTxt}`;
@@ -1553,8 +1600,15 @@ function cyclingRunFlowHtml(r, fromExact, toExact, pauseStartExact, priorPauseS,
 
 function cyclingHourFindingHtml(slot, summary, report) {
   if (!summary.runs.length) {
+    if (summary.bucketStarts > 0) return esc(t("check.cycling.hour_summary_only"));
     if (summary.restoredStarts > 0) return esc(t("check.cycling.hour_restored_only"));
-    return esc(t(summary.obsS <= 0 ? "check.cycling.hour_gap" : "check.cycling.hour_idle"));
+    if (summary.runS > 0 || summary.bucketRunS > 0) return esc(t("check.cycling.hour_spanning"));
+    const effectiveObsS = Math.max(summary.obsS, summary.bucketObsS);
+    if (effectiveObsS <= 0) return esc(t("check.cycling.hour_gap"));
+    if (summary.slotSpanS > 0 && effectiveObsS < summary.slotSpanS * 0.9) {
+      return esc(t("check.cycling.hour_partial_gap"));
+    }
+    return esc(t("check.cycling.hour_idle"));
   }
   if (summary.bursts.length) {
     const merged = summary.bursts.length === 1
@@ -1621,8 +1675,12 @@ function cyclingHourDetailHtml(slot, report) {
   const summary = cyclingHourSummary(slot, report);
   const windowEndS = report?.trace?.window_end_s ?? slot.secTo ?? 0;
   const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingHourFindingHtml(slot, summary, report)}</p>`;
+  const noteKey = summary.runs.length > 0 && (summary.bucketStarts > 0 || summary.restoredStarts > 0)
+    ? (summary.bucketStarts > 0 ? "check.cycling.hour_summary_only" : "check.cycling.hour_restored_only")
+    : null;
+  const noteHtml = noteKey ? `<p class="vdesc-p checkup-cycling-note">${esc(t(noteKey))}</p>` : "";
   const burstKeys = new Set((summary.bursts || []).flatMap(b => (b.runs || []).map(r => r.key ?? `s:${r.start}`)));
-  return findingHtml + cyclingRunsTableHtml(summary.runs, report, slot, windowEndS, burstKeys);
+  return findingHtml + noteHtml + cyclingRunsTableHtml(summary.runs, report, slot, windowEndS, burstKeys);
 }
 
 function checkupFaultDuration(s) {

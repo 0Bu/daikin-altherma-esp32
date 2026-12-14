@@ -63,7 +63,7 @@ const faultCodePackCodes = ["de", ...lazyDomainCodes];
 const annotatedDomainCodes = ["zh", "ja", "nb", "sv", "fi"];
 const englishKeys = Object.keys(catalog.en).sort();
 const englishKeyOrder = Object.keys(catalog.en);
-assert.equal(englishKeys.length, 984, "the test must track the complete current UI catalog");
+assert.equal(englishKeys.length, 986, "the test must track the complete current UI catalog");
 for (const [code, source] of localeSources) {
   const sections = [`INSPECT_I18N.${code}`, `MODEL_DESCRIPTION_I18N.${code}`]
     .map(marker => source.indexOf(marker)).filter(index => index >= 0);
@@ -119,7 +119,7 @@ for (const code of codes) {
     if (code !== "en") assert.ok(!Object.values(catalog.en).includes(value),
       `${code} assessment falls back to English`);
   }
-  const hourStates = ["hour_idle", "hour_gap", "hour_restored_only", "hour_steady", "hour_spanning", "hour_dhw"]
+  const hourStates = ["hour_idle", "hour_gap", "hour_restored_only", "hour_summary_only", "hour_partial_gap", "hour_steady", "hour_spanning", "hour_dhw"]
     .map(key => dict[`check.cycling.${key}`]);
   assert.equal(new Set(hourStates).size, hourStates.length, `${code} distinguishes hourly summary states`);
   for (const [key, segments] of [

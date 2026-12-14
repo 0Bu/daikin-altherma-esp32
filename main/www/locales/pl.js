@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -216,6 +216,8 @@ I18N.pl = localeValues([
   /* check.cycling.hour_idle */ "Sprężarka wyłączona — brak startów w tej godzinie.",
   /* check.cycling.hour_gap */ "Brak zapisanych pomiarów w tej godzinie.",
   /* check.cycling.hour_restored_only */ "Starty przywrócone z pamięci sprzed restartu; brak szczegółów pojedynczych cykli.",
+  /* check.cycling.hour_summary_only */ "Tylko podsumowanie godzinowe — szczegóły pojedynczych cykli nie są już w przebiegu.",
+  /* check.cycling.hour_partial_gap */ "Niepełne pomiary w tym okresie — część startów może brakować.",
   /* check.cycling.hour_steady */ "Stabilna praca bez krótkich serii taktowania.",
   /* check.cycling.hour_spanning */ "Ciągły cykl wykraczający poza granicę godziny.",
   /* check.cycling.hour_dhw */ "Podgrzewanie CWU bez krótkich serii taktowania.",

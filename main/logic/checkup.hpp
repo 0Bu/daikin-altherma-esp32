@@ -506,6 +506,8 @@ struct CheckupSample {
 
 enum class CheckupRunClass : uint8_t { Unknown, SpaceHeating, Dhw, Cooling };
 
+constexpr uint32_t CHECKUP_CYCLING_GAP_S = 15;
+
 // Compact evidence for the rolling chart. Changes describe the interval
 // starting at the timestamp. Start and Stop are points at the first readable sample
 // in the new compressor state, independent of the preceding interval boundary.
@@ -537,12 +539,45 @@ struct CheckupCyclingTrace {
         if (count < capacity) ++count;
     }
 
+    bool coalesce_transient_blip(Kind interval) {
+        if (count < 2 || (state != Gap && state != Other) ||
+            (interval != Off && interval != Heat && interval != Dhw) ||
+            (state == Other && interval == Off))
+            return false;
+        const uint32_t last = at(count - 1);
+        if (kind(last) != state || end_s < second(last) ||
+            end_s - second(last) > CHECKUP_CYCLING_GAP_S)
+            return false;
+        const Kind pk = kind(at(count - 2));
+        if (pk == interval) {
+            head = (head + capacity - 1) % capacity;
+            --count;
+            state = interval;
+            return true;
+        }
+        if (interval == Off && state == Gap && pk == Stop) {
+            for (size_t i = count - 2; i > 0; --i) {
+                const Kind k = kind(at(i - 1));
+                if (k == Off) {
+                    head = (head + capacity - 1) % capacity;
+                    --count;
+                    state = Off;
+                    return true;
+                }
+                if (k < Start) return false;
+            }
+        }
+        return false;
+    }
+
     void record(int64_t now_us, Kind interval, bool start, bool stop) {
         if (now_us < 0 || now_us / 1000000 > max_second) return;
         const auto now = static_cast<uint32_t>(now_us / 1000000);
         if (interval != state) {
-            push(end_s, interval);
-            state = interval;
+            if (start || stop || !coalesce_transient_blip(interval)) {
+                push(end_s, interval);
+                state = interval;
+            }
         }
         if (start) push(now, Start);
         if (stop) push(now, Stop);
@@ -619,7 +654,6 @@ inline void checkup_cycling_snapshot(CheckupCyclingTrace& out, const CheckupCycl
 }
 
 constexpr uint32_t CHECKUP_CYCLING_DHW_TAIL_S = 30;
-constexpr uint32_t CHECKUP_CYCLING_GAP_S      = 15;
 // One completion has one cause. Highest priority wins: expired start/journal, unwitnessed start,
 // unreadable evidence, ambiguous transition, positively witnessed handover.
 enum class CheckupCensorCause : uint8_t { None, Handover, Transition, Unreadable, Start, Restart };

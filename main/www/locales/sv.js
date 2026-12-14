@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -211,6 +211,8 @@ I18N.sv = localeValues([
   /* check.cycling.hour_idle */ "Kompressor av — inga starter under denna timme.",
   /* check.cycling.hour_gap */ "Inga mätvärden registrerades under denna timme.",
   /* check.cycling.hour_restored_only */ "Starter återställda från minne före omstart; körningstider saknas.",
+  /* check.cycling.hour_summary_only */ "Endast timsummering — enskilda körtider finns inte längre i förloppet.",
+  /* check.cycling.hour_partial_gap */ "Ofullständiga mätvärden under denna period — starter kan saknas.",
   /* check.cycling.hour_steady */ "Stabil drift utan korta cykelserier.",
   /* check.cycling.hour_spanning */ "Sammanhängande körning över timgränsen.",
   /* check.cycling.hour_dhw */ "Varmvattenproduktion utan korta cykelserier.",

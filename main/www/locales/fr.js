@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -211,6 +211,8 @@ I18N.fr = localeValues([
   /* check.cycling.hour_idle */ "Compresseur arrêté — aucun démarrage sur cette heure.",
   /* check.cycling.hour_gap */ "Aucune mesure enregistrée sur cette heure.",
   /* check.cycling.hour_restored_only */ "Démarrages restaurés de la mémoire avant le redémarrage ; détails indisponibles.",
+  /* check.cycling.hour_summary_only */ "Total horaire uniquement — le détail des cycles n’est plus dans l’historique.",
+  /* check.cycling.hour_partial_gap */ "Mesures incomplètes sur cette période — des démarrages peuvent manquer.",
   /* check.cycling.hour_steady */ "Fonctionnement stable sans salves de cycles courts.",
   /* check.cycling.hour_spanning */ "Cycle continu traversant la limite horaire.",
   /* check.cycling.hour_dhw */ "Production d’ECS sans salves de cycles courts.",

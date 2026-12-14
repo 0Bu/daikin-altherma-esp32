@@ -2997,6 +2997,24 @@
       },
       "test_source_sha256": "76559f884c38345bc2001bf37d287f8b13beca8602cb00b588273dc7f122acfe",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Coalesce <=15s transient Gap/Other poll blips in CheckupCyclingTrace::record() and CheckupCyclingTrace::coalesce_transient_blip() without altering observed_s or start counts, with full CHECK coverage in test_logic.cpp: checkup.hpp 939/978 -> 976/1016 (Clang 17 Darwin) and 1054/1096 -> 1099/1142 (GCC 13/15); all other logic headers unchanged.",
+      "sources": {
+        "main/logic/checkup.hpp": "41d4a450709d369687e58802ab4f9af8dd975564ceb1e36f4c94ac8655f31b1b"
+      },
+      "test_source_sha256": "29f1a093f5df1e682d856c8304aea13acb22c2e4d1d067f2934f9205e31c0fea",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -3035,8 +3053,8 @@
         "taken": 6
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 978,
-        "taken": 939
+        "outcomes": 1016,
+        "taken": 976
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 355,
@@ -3537,8 +3555,8 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1096,
-        "taken": 1054
+        "outcomes": 1142,
+        "taken": 1099
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 433,
@@ -4039,8 +4057,8 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1096,
-        "taken": 1054
+        "outcomes": 1142,
+        "taken": 1099
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 433,
@@ -4541,8 +4559,8 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1096,
-        "taken": 1054
+        "outcomes": 1142,
+        "taken": 1099
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 433,

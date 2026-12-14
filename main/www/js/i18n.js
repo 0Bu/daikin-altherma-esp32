@@ -364,6 +364,8 @@ const I18N = {
     "check.cycling.hour_idle": "Compressor off — no starts in this hour.",
     "check.cycling.hour_gap": "No measurements recorded during this hour.",
     "check.cycling.hour_restored_only": "Starts restored from flash before restart; detailed run times are unavailable.",
+    "check.cycling.hour_summary_only": "Hourly summary only — individual run times are no longer in the trace.",
+    "check.cycling.hour_partial_gap": "Incomplete measurements in this period — starts may be missing.",
     "check.cycling.hour_steady": "Steady operation without short-run cycling bursts.",
     "check.cycling.hour_spanning": "Continuous run across the hour boundary.",
     "check.cycling.hour_dhw": "Hot water heating without short-run cycling bursts.",

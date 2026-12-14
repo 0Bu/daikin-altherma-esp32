@@ -1,4 +1,4 @@
-// translation-source: 6fa64c256f1cfdf5355ef0a38ddfc04f38556874200664f357e8ad659e75544f
+// translation-source: 88741a6eed03f7d02df1978994de9c39e4eeafab21d8bac661520b3ffb2ecf59
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -211,6 +211,8 @@ I18N.nb = localeValues([
   /* check.cycling.hour_idle */ "Kompressor av — ingen starter i denne timen.",
   /* check.cycling.hour_gap */ "Ingen målinger registrert i denne timen.",
   /* check.cycling.hour_restored_only */ "Starter gjenopprettet fra minne før omstart; detaljer mangler.",
+  /* check.cycling.hour_summary_only */ "Bare timesammendrag — enkelttider for kjøringer finnes ikke lenger i forløpet.",
+  /* check.cycling.hour_partial_gap */ "Ufullstendige målinger i denne perioden — starter kan mangle.",
   /* check.cycling.hour_steady */ "Stabil drift uten korte syklusbyger.",
   /* check.cycling.hour_spanning */ "Sammenhengende kjøring over timegrensen.",
   /* check.cycling.hour_dhw */ "Varmtvannsproduksjon uten korte syklusbyger.",
