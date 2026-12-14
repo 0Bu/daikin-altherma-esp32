@@ -213,16 +213,16 @@ inline StopContextEvent stop_context_seal(StopContextState& st) noexcept {
     return stop_context_reset(st, st.source_generation, StopContextFinish::Shutdown);
 }
 
-// Read/report expiry is independent from producer updates. Time passing alone cannot establish a
-// negative observation. Without a poll bracketing +30 s, expiry yields partial post coverage.
+// Read/report expiry is independent from producer updates. Only clock faults or missed-sample
+// gaps (> STOP_CONTEXT_MAX_GAP_US) retire state while sweeps remain active; keeping st.pending
+// alive across +30 s lets stop_context_step() bracket the window end once an in-flight sweep
+// finishes (or censors via Gap if polling stalls beyond the gap limit).
 inline StopContextEvent stop_context_expire(StopContextState& st, int64_t now_us) noexcept {
     if (now_us < 0 || (st.last_sample_us >= 0 && now_us < st.last_sample_us))
         return stop_context_reset(st, st.source_generation, StopContextFinish::ClockInvalid);
     if ((st.last_sample_us >= 0 && now_us - st.last_sample_us > STOP_CONTEXT_MAX_GAP_US) ||
         (st.last_rps_us >= 0 && now_us - st.last_rps_us > STOP_CONTEXT_MAX_GAP_US))
         return stop_context_reset(st, st.source_generation, StopContextFinish::Gap);
-    if (st.pending.valid && now_us >= stop_context_deadline(st.pending))
-        return stop_context_finish(st, StopContextFinish::WindowEnd);
     return StopContextEvent{};
 }
 
@@ -348,7 +348,7 @@ inline StopContextEvent stop_context_step(StopContextState& st, const StopContex
                          s.mode == StopContextMode::Heating;
     if (heating) st.recent_heating_us = now_us;
     if (heating && (readable & temperature) && s.rps_tenths <= STOP_CONTEXT_LOW_RPS_TENTHS &&
-        st.target_stable_us >= 0 && now_us - st.target_stable_us >= STOP_CONTEXT_TARGET_STABLE_US &&
+        now_us - st.target_stable_us >= STOP_CONTEXT_TARGET_STABLE_US &&
         static_cast<int32_t>(s.lwt_tenths) - s.target_tenths >= STOP_CONTEXT_ABOVE_TARGET_TENTHS)
         positive |= temperature;
     if (in_window) {

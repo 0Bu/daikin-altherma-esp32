@@ -33,7 +33,7 @@ CASES = [
     "consent_lock_same_generation", "consent_sampling_same_generation",
     "consent_caller_new_generation", "consent_caller_same_generation",
     "stop_overlap", "stop_optional", "stop_route", "stop_idle_expiry", "stop_reset",
-    "stop_consent", "stop_shutdown", "stop_tick_wait",
+    "stop_consent", "stop_shutdown", "stop_tick_wait", "stop_expire_bracket",
     "stop_forget_pending", "stop_forget_before_start", "stop_forget_report_lock",
     "stop_forget_record_lock", "stop_forget_expiry", "stop_forget_shutdown",
     "stop_forget_during_report",

@@ -3036,6 +3036,24 @@
       },
       "test_source_sha256": "29f1a093f5df1e682d856c8304aea13acb22c2e4d1d067f2934f9205e31c0fea",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Allow stop_context_expire() to keep pending stop windows alive across +30 s while poll gap <= STOP_CONTEXT_MAX_GAP_US so stop_context_step() can bracket the window end across polling cadences >1.5 s and concurrent report ticks, drop the unreachable st.target_stable_us >= 0 guard under readable & temperature in stop_context_step(), and add runtime stop_context_recent/1.531 s cadence tests in test_logic.cpp: stop_context.hpp 220/234 -> 216/228 (Clang 17 Darwin) and 235/238 -> 228/230 (GCC 13/15); all other logic headers unchanged.",
+      "sources": {
+        "main/logic/stop_context.hpp": "c4e16779487e95050f308e905730b56f05b79aa8d3575dfe8515f7e150efa382"
+      },
+      "test_source_sha256": "d9239a97461dfa19d46b5b59e3f601d0692ce468334c6bed63c56285d6808e85",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -3486,8 +3504,8 @@
         "taken": 117
       },
       "main/logic/stop_context.hpp": {
-        "outcomes": 234,
-        "taken": 220
+        "outcomes": 228,
+        "taken": 216
       },
       "main/logic/stop_context_input.hpp": {
         "outcomes": 98,
@@ -3988,8 +4006,8 @@
         "taken": 128
       },
       "main/logic/stop_context.hpp": {
-        "outcomes": 238,
-        "taken": 235
+        "outcomes": 230,
+        "taken": 228
       },
       "main/logic/stop_context_input.hpp": {
         "outcomes": 130,
@@ -4490,8 +4508,8 @@
         "taken": 128
       },
       "main/logic/stop_context.hpp": {
-        "outcomes": 238,
-        "taken": 235
+        "outcomes": 230,
+        "taken": 228
       },
       "main/logic/stop_context_input.hpp": {
         "outcomes": 130,
@@ -4992,8 +5010,8 @@
         "taken": 128
       },
       "main/logic/stop_context.hpp": {
-        "outcomes": 238,
-        "taken": 235
+        "outcomes": 230,
+        "taken": 228
       },
       "main/logic/stop_context_input.hpp": {
         "outcomes": 130,
