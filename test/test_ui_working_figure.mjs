@@ -397,7 +397,7 @@ function baseStatus() {
 {
   const stateExpectations = [
     { state: "collecting", supported: true, est: true, az: 0, text: "", tone: "", aria: "Collecting", observed_s: 3600 },
-    { state: "standby", supported: true, est: true, az: 0, text: "Standby", tone: "dim", aria: "Standby", observed_s: 10800 },
+    { state: "standby", supported: true, est: true, az: 0, text: "Low energy", tone: "dim", aria: "Low energy", observed_s: 10800 },
     { state: "unsupported", supported: false, est: false, az: 0, text: "Not supported", tone: "dim", aria: "Not supported" },
     { state: "measured", supported: true, est: false, az: 3.45, tariffs: false, text: "3.45", tone: "", aria: "3.45 · measured" },
     { state: "measured", supported: true, est: true, az: 3.45, tariffs: false, text: "~3.45", tone: "", aria: "estimated 3.45 · measured" },
@@ -439,16 +439,21 @@ function baseStatus() {
     assert.ok(row.includes(expectedFoot),
       `${spec.state}: concise pure-water / Heating+DHW footer must be present`);
     if (spec.state === "collecting") {
-      assert.match(row, /First value after 2 h · 1 h so far/);
+      assert.match(row, /Minimum observation 2 h · 1 h so far/);
       assert.match(row, /class="wf-prog-fill" style="width:50%"/);
       assert.doesNotMatch(row, />Period<\/span>/, "collecting card must not repeat duration in a Period fact row");
     } else if (spec.state === "standby") {
-      assert.match(row, /Too little runtime for a value · 3 h observed/);
+      assert.match(row, /Too little net heat or electricity · 3 h observed/);
       assert.doesNotMatch(row, />Period<\/span>/, "standby card must not emit a redundant Period fact row");
     } else if (spec.state === "unsupported") {
-      assert.match(row, /Required flow, temperature, or electrical inputs unavailable\./);
+      assert.match(row, /Required measurements unavailable or unsupported\./);
       assert.doesNotMatch(row, /data-act="gas-comparison"/,
         "unsupported working_figure must not emit a tariff CTA inside the row body");
+    } else if (spec.state === "partial" || spec.state === "limited") {
+      assert.match(row, /class="wf-kpi-label">Performance factor · (provisional|limited)</);
+      assert.match(row, /~?3\.20 €/, "keep the observed cost estimate");
+      assert.doesNotMatch(row, /class="wf-scale"|wf-kpi-val num (ok|warn)/,
+        "partial or limited energy cannot supply a gas verdict");
     }
   }
 }
@@ -537,13 +542,13 @@ function baseStatus() {
   ui.S.status = s;
   body = ui.workingFigureRowHtml();
   assert.match(body, /<div class="wf-banner warn">Source signal stale — figure paused\.<\/div>/);
-  assert.match(body, /<div class="wf-banner warn">Backup heater active outside electrical scope — figure limited\.<\/div>/,
+  assert.match(body, /<div class="wf-banner warn">Heater contribution uncertain\. Estimate limited\.<\/div>/,
     "limited_buh must render buh_limited warning");
   assert.match(body, /Inverter · comp\. only/);
   assert.doesNotMatch(body, /<span class="wf-fact-k">Backup heater<\/span>/,
     "limited_buh must suppress Backup heater included fact row");
-  assert.match(body, /<div class="wf-banner warn">Tank booster 15 min excluded\.<\/div>/);
-  assert.match(body, /<div class="wf-banner warn">Mains clamp at 0 A — using compressor only\.<\/div>/);
+  assert.match(body, /<div class="wf-banner warn">Tank booster on or unknown\. 15 min excluded\.<\/div>/);
+  assert.match(body, /<div class="wf-banner warn">Mains clamp readings unreliable\.<\/div>/);
 
   // (d) unpaired_buh: true -> renders buh_unpaired warning
   s.working_figure = {
@@ -557,8 +562,41 @@ function baseStatus() {
   };
   ui.S.status = s;
   body = ui.workingFigureRowHtml();
-  assert.match(body, /<div class="wf-banner warn">Backup heater active without outlet sensor — excluded\.<\/div>/);
+  assert.match(body, /<div class="wf-banner warn">Backup heat and power cannot be matched\. Intervals excluded\.<\/div>/);
   assert.doesNotMatch(body, /<span class="wf-fact-k">Backup heater<\/span>/);
+
+  // The same flag covers a Modbus temperature rise and a tank-only heater on inverter metering.
+  for (const pel_source of ["modbus", "x10a_inv"]) {
+    s.working_figure = { ...baseStatus().working_figure, state: "limited", limited_buh: true, pel_source };
+    body = ui.workingFigureRowHtml();
+    assert.match(body, /Heater contribution uncertain/);
+    assert.doesNotMatch(body, /Backup heater active/);
+  }
+  s.working_figure = { ...baseStatus().working_figure, state: "unsupported", supported: false,
+    ct_unwired: true, pel_source: "none" };
+  body = ui.workingFigureRowHtml();
+  assert.match(body, /Mains clamp readings unreliable/);
+  assert.doesNotMatch(body, /compressor only|comp\. only/);
+
+  s.working_figure = { ...baseStatus().working_figure, source_fresh: false };
+  body = ui.workingFigureRowHtml();
+  assert.match(body, /checkup-val dim">~4\.10</);
+  assert.match(body, /aria-label="Performance factor: estimated 4\.10 · Source signal stale/);
+  assert.doesNotMatch(body, /cheaper than gas|class="wf-scale"|wf-kpi-val num ok/);
+
+  for (const state of ["collecting", "standby"]) {
+    s.working_figure = { ...baseStatus().working_figure, state, observed_s: null };
+    body = ui.workingFigureRowHtml();
+    assert.match(body, /class="wf-status-text">No data</);
+    assert.doesNotMatch(body, /0 min|0m observed|wf-prog-fill/);
+  }
+  s.working_figure = { ...baseStatus().working_figure, state: "collecting", observed_s: 7199 };
+  assert.match(ui.workingFigureRowHtml(), /width:99%/);
+  s.working_figure = { ...baseStatus().working_figure, state: "partial", full_window: false,
+    observed_s: 7200, coverage_pct: null, cost_delta_pct: -0.5 };
+  body = ui.workingFigureRowHtml();
+  assert.match(body, />2 h \/ 24 h</);
+  assert.match(body, />−1%</, "half-percent savings keep the sign after rounding");
 }
 
 // ── 5. Settings split card (diagnosticsSettingsCardHtml) ───────────────────────────────────────
@@ -718,6 +756,8 @@ function baseStatus() {
   assert.equal(ui.wfMoney(-0.51, "JPY"), "−1 ¥");
   assert.equal(ui.wfMoney(0.49, "JPY", true), "0 ¥");
   assert.equal(ui.wfMoney(-0.49, "JPY", true), "0 ¥");
+  assert.equal(ui.wfMoney(-0.5, "JPY", true), "−1 ¥");
+  assert.equal(ui.wfMoney(0.5, "JPY", true), "+1 ¥");
   assert.equal(ui.wfMoney(0.51, "JPY", true), "+1 ¥");
   assert.equal(ui.wfMoney(-0.51, "JPY", true), "−1 ¥");
 
@@ -725,6 +765,8 @@ function baseStatus() {
   assert.equal(ui.wfMoney(3.2, "EUR"), "3.20 €");
   assert.equal(ui.wfMoney(12.345, "UAH"), "12.35 ₴");
   assert.equal(ui.wfMoney(0.004, "CNY", true), "0.00 CN¥");
+  assert.equal(ui.wfMoney(-0.005, "EUR", true), "−0.01 €");
+  assert.equal(ui.wfMoney(0.005, "EUR", true), "+0.01 €");
   assert.equal(ui.wfMoney(0.01, "CNY", true), "+0.01 CN¥");
   assert.equal(ui.wfMoney(-0.01, "DKK", true), "−0.01 kr");
 
@@ -823,6 +865,16 @@ function baseStatus() {
     "HX-adjusted Carnot COP + ratio must render");
   assert.match(htmlAir, /Carnot index is a physical temperature-lift reference, not a universal good\/poor rating\./,
     "Carnot proxy disclaimer footer must render");
+
+  const incomplete = structuredClone(s);
+  incomplete.working_figure.carnot_ratio_raw_pct = null;
+  delete incomplete.working_figure.carnot_ratio_hx_pct;
+  incomplete.working_figure.routes.space = { s: 0, heat_kwh: 0, elec_kwh: 0 };
+  ui.S.status = incomplete;
+  const limited = ui.workingFigureRowHtml();
+  assert.doesNotMatch(limited, / · 0%|>Space heating</);
+  assert.match(limited, />9\.00</);
+  assert.match(limited, />Hot water</);
 
   // The CT meter includes electricity in the overall total even when the dedicated defrost
   // indication is unreadable. Confirmed standby and the unresolved route have separate clocks.

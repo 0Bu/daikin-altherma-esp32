@@ -441,11 +441,14 @@ inline uint8_t checkup_fault_record_flags(const CheckupFaultRecord& r) {
     return flags;
 }
 
-inline uint8_t checkup_fault_window_flags(const CheckupFaultTrace& snap) {
+// Unshifted boot traces may still hold the state immediately before the cutoff.
+inline uint8_t checkup_fault_window_flags(const CheckupFaultTrace& snap, uint32_t cutoff = 0) {
+    if (snap.end_s < cutoff) return 0;
     uint8_t flags = 0;
     for (size_t i = 0; i < snap.count; ++i) {
         const auto& r = snap.at(i);
         if (r.sec > snap.end_s) break;
+        if (r.sec < cutoff && i + 1 < snap.count && snap.at(i + 1).sec <= cutoff) continue;
         flags |= checkup_fault_record_flags(r);
     }
     return flags;

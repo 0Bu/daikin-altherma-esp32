@@ -926,7 +926,7 @@ def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, 
         "cycling_trace_clock": ["cycling_trace_snapshot", "cycling_run_wall_time", "room_time_now"],
         "defrost_start_fence": ["defrost_start_copy", "stop_stop_observation_suppressed"],
         "defrost_start_generation": ["defrost_start_copy", "defrost_poll_generation"],
-        "checkup_fault_flags": ["fault_saved_flags", "fault_saved_window_flags"],
+        "checkup_fault_flags": ["fault_saved_flags", "checkup_cycling_anchor"],
         "checkup_fault_flags_clock": ["fault_saved_flags", "room_time_now"],
     }
     report_paths = {
@@ -2902,13 +2902,23 @@ def raw_detect_code(data: bytes, nm_text: str, expected_address: int) -> tuple[i
 
 
 def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment: bool = False,
-                    allow_retw_alignment: bool = False) -> str:
+                    allow_retw_alignment: bool = False,
+                    skipped_zero_pads: tuple[int, ...] = ()) -> str:
     """Require byte-for-byte, gap-free decoding of the entire body, including movsp."""
+    if skipped_zero_pads:
+        if not allow_alignment or len(skipped_zero_pads) != 1:
+            raise BudgetError("raw body: unreviewed two-byte zero alignment")
+        pad_addr = skipped_zero_pads[0]
+        pad_off = pad_addr - address
+        if (pad_off <= 0 or pad_off + 2 >= len(code)
+                or code[pad_off:pad_off + 2] != b"\x00\x00"):
+            raise BudgetError("raw body: two-byte zero alignment disagrees with ELF")
     cursor = address
     headers = 0
     sections = 0
     instructions = []
     padding: int | None = None
+    consumed_pads: set[int] = set()
     decoded_instructions: dict[int, str] = {}
     for line in decoded.splitlines():
         if SECTION_RE.match(line):
@@ -2921,6 +2931,12 @@ def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment:
                     or header.group(2) != ".data"):
                 raise BudgetError("raw hp_detect_run: wrong or duplicate raw function entry")
         elif instruction := INSTRUCTION_RE.match(line):
+            if cursor in skipped_zero_pads and cursor not in consumed_pads:
+                if not decoded_instructions or not re.match(
+                        r"(?:j\s|retw(?:\.n)?$)", next(reversed(decoded_instructions.values()))):
+                    raise BudgetError("raw body: zero alignment must follow an unconditional jump")
+                consumed_pads.add(cursor)
+                cursor += 2
             raw, mnemonic = instruction.group(2), (instruction.group(3) or "").strip()
             alignment = (allow_alignment or allow_retw_alignment) and raw == "000000" and mnemonic == "ill"
             if (headers != 1 or int(instruction.group(1), 16) != cursor
@@ -2955,9 +2971,15 @@ def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment:
             raise BudgetError("raw hp_detect_run: truncated raw instruction line")
     if sections != 1 or headers != 1 or not instructions or cursor != address + len(code):
         raise BudgetError("raw hp_detect_run: decoder did not cover the complete function")
-    if padding is not None:
-        if padding + 3 not in decoded_instructions:
+    if consumed_pads != set(skipped_zero_pads):
+        raise BudgetError("raw body: unused two-byte zero alignment")
+    if padding is not None or skipped_zero_pads:
+        if padding is not None and padding + 3 not in decoded_instructions:
             raise BudgetError("raw body: zero alignment must be inside the function")
+        for pad_addr in skipped_zero_pads:
+            if pad_addr + 2 not in decoded_instructions:
+                raise BudgetError("raw body: zero alignment must be inside the function")
+        branch_targets: set[int] = set()
         for mnemonic in decoded_instructions.values():
             opcode = mnemonic.split()[0]
             if opcode == "jx" or opcode.startswith("loop"):
@@ -2970,6 +2992,11 @@ def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment:
                 destination = int(target.group(1), 16)
                 if (branch or address <= destination < cursor) and destination not in decoded_instructions:
                     raise BudgetError("raw body: control target lacks a decoded instruction")
+                if branch:
+                    branch_targets.add(destination)
+        for pad_addr in skipped_zero_pads:
+            if pad_addr + 2 not in branch_targets:
+                raise BudgetError("raw body: two-byte zero alignment must precede a branch target")
     first = INSTRUCTION_RE.match(instructions[0])
     entry = ENTRY_RE.fullmatch((first.group(3) or "").strip())
     frame = (int.from_bytes(code[:3], "little") >> 12) * 8
@@ -3724,8 +3751,7 @@ def self_test() -> None:
         'daik::checkup_fault_timeline_snapshot(daik::logic::CheckupFaultTrace&, daik::DiagnosticsSource)': 48,
         'daik::checkup_fault_latest_status(daik::DiagnosticsSource, bool)': 112,
         'daik::(anonymous namespace)::fault_snapshot_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupFaultTrace&, long long, bool)': 112,
-        'daik::(anonymous namespace)::fault_saved_flags_locked(daik::(anonymous namespace)::CheckupSlot&, long long)': 80,
-        'daik::logic::checkup_fault_saved_window_flags(daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long)': 96,
+        'daik::(anonymous namespace)::fault_saved_flags_locked(daik::(anonymous namespace)::CheckupSlot&, long long)': 128,
         'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)': 64,
         'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)::{lambda(daik::logic::CheckupFaultTrace const&, long long, long long)\x232}::operator()(daik::logic::CheckupFaultTrace const&, long long, long long) const': 80,
         'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)::{lambda(unsigned long, daik::logic::FaultSampleDetail const&)\x231}::operator()(unsigned long, daik::logic::FaultSampleDetail const&) const': 32,
@@ -3780,8 +3806,12 @@ def self_test() -> None:
         'daik::mb_poll_once()::{lambda(daik::logic::MbBatch const&, bool)\x231}::operator()(daik::logic::MbBatch const&, bool) const': 80,
         'daik::logic::checkup_modbus_coverage(daik::ModbusProfile, daik::ModbusProfileBasis)': 64,
         'daik::(anonymous namespace)::commit_and_fold_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupSample const&, long long, unsigned long)': 48,
-        'daik::(anonymous namespace)::fold_checkup_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupSample const&, long long)': 48,
-        'daik::logic::checkup_step(daik::logic::CheckupState&, daik::logic::CheckupBucket&, daik::logic::CheckupSample const&, long long, daik::logic::CheckupRing*, daik::logic::CheckupCyclingTrace*, daik::logic::OutdoorSource)': 112,
+        'daik::(anonymous namespace)::fold_checkup_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupSample const&, long long)': 80,
+        'daik::logic::checkup_step(daik::logic::CheckupState&, daik::logic::CheckupBucket&, daik::logic::CheckupSample const&, long long, daik::logic::CheckupRing*, daik::logic::CheckupCyclingTrace*, daik::logic::OutdoorSource, unsigned long*)': 128,
+        'daik::logic::checkup_step(daik::logic::CheckupState&, daik::logic::CheckupBucket&, daik::logic::CheckupSample const&, long long, daik::logic::CheckupRing*, daik::logic::CheckupCyclingTrace*, daik::logic::OutdoorSource, unsigned long*)::{lambda(daik::logic::CheckupPressureCandidate&, bool, bool)\x232}::operator()(daik::logic::CheckupPressureCandidate&, bool, bool) const': 32,
+        'daik::logic::CheckupRing::retained_bucket(unsigned long, unsigned long)': 32,
+        'daik::logic::CheckupCyclingTrace::coalesce_transient_blip(daik::logic::CheckupCyclingTrace::Kind)': 48,
+        'daik::logic::CheckupCyclingTrace::at(unsigned int) const': 32,
      'daik::json_append_literal_string_member(std::string&, char const*, std::string const&, char const*)': 48,
      'daik::ha_discovery_identity(std::string&, std::string const&, char const*, char const*)': 32,
      'daik::build_client()': 64,

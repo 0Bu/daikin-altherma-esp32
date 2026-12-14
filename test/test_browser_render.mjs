@@ -1874,7 +1874,9 @@ async function assertPlantDiagnosis(page, context) {
     assert.equal(buhInitial.count, 2, `${context}: heater disclosure shows BUH and BSH sections`);
     assert.equal(buhInitial.label, `${await page.evaluate("t('check.heater_insp.runtime')")} · X10A`);
     assert.equal(buhInitial.value, await page.evaluate("checkupDuration(43200)"));
-    assert.ok(buhInitial.text.includes("<1 s"), `${context}: BUH retains early flag sample`);
+    const sampleLabel = await page.evaluate("t('service.metric.samples', 1)");
+    assert.ok(buhInitial.text.includes(sampleLabel), `${context}: BUH retains early flag sample`);
+    assert.ok(!buhInitial.text.includes("<1 s"), `${context}: isolated reading cannot bound duration`);
     assert.ok(buhInitial.text.includes(await page.evaluate("t('check.heater_insp.limit')")));
     assertLayout(await page.evaluate(layoutAudit), `${context}/heater-buh`);
     await captureNativeEvidence(page, `${context}/heater`, heaterItem, "#valueGroups");
@@ -1897,13 +1899,13 @@ async function assertPlantDiagnosis(page, context) {
     const buhReactive = await heaterBriefState(0);
     assert.equal(buhReactive.exists, true);
     assert.equal(buhReactive.value, "", `${context}: reactive poll clears legacy runtime on BUH`);
-    assert.ok(buhReactive.text.includes("<1 s"), `${context}: reactive poll retains BUH flag sample`);
+    assert.ok(buhReactive.text.includes(sampleLabel), `${context}: reactive poll retains BUH flag sample`);
     assert.ok(buhReactive.text.includes(await page.evaluate("t('check.heater_insp.archive_incomplete')")),
       `${context}: reactive poll reveals incomplete archive on open heater disclosure`);
 
     const bshPartial = await heaterBriefState(1);
     assert.equal(bshPartial.exists, true, `${context}: BSH section shows 24 h heater diagnosis`);
-    assert.ok(bshPartial.text.includes(`≥${await page.evaluate("checkupDuration(3)")}`),
+    assert.ok(bshPartial.text.includes(await page.evaluate("t('val.since_min', t('hist.duration_sec', 3))")),
       `${context}: saturated BSH category retains lower bound in the real DOM`);
     assert.ok(bshPartial.text.includes(await page.evaluate("t('check.heater_context.notice')")));
     assert.ok(bshPartial.text.includes(await page.evaluate("t('check.heater_insp.archive_incomplete')")));
@@ -2031,7 +2033,9 @@ async function assertPlantDiagnosis(page, context) {
         assert.equal(await page.evaluate(`(() => {
           const row = document.querySelector(${JSON.stringify(serviceRow)});
           return S.status.refrigerant_service.state === "observing" &&
-            S.transportUnavailable === "status" && row.closest(".vitem").hidden &&
+            S.transportUnavailable === "status" && row.closest(".card").hidden &&
+            row.getClientRects().length === 0 &&
+            [...row.closest(".card").querySelectorAll(".vitem")].every(item => !item.getClientRects().length) &&
             document.activeElement?.dataset.card === "diagnosis";
         })()`), true, `${context}: a failed status retires the expanded and focused recording immediately`);
         await page.evaluate("S.clickHold = false; renderApp(); true");

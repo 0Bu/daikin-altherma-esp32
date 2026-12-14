@@ -1001,6 +1001,17 @@ checkup_journal_rebuild(CheckupRing& ring, CheckupJournalSlotTimes& times,
             ring.buf[p]   = c.stored->payload.checkup;
             energy.buf[p] = keep_energy ? c.stored->payload.energy : EnergyBucket{};
             if (!keep_energy) retired_energy_slots |= 1u << j;
+            // Legacy low readings could carry a minimum from an arbitrarily old hour.
+            // Retire only affected pressure evidence, preserving independent observations.
+            auto& hour = ring.buf[p];
+            if ((hour.flags & CHECKUP_F_LOW_BAR) &&
+                hour.pressure_method != CHECKUP_PRESSURE_METHOD) {
+                hour.flags &= ~CHECKUP_F_LOW_BAR;
+                hour.bar_crit       = 0;
+                hour.bar_observed_s = 0;
+                hour.min_bar        = CHECKUP_ABSENT;
+                hour.min_bar_unix_s = 0;
+            }
             expiry_us[p] =
                 checkup_restore_expiry_us(c.stored->payload.end_unix_s, now_unix_s, now_us);
             const int64_t end = c.stored->payload.end_unix_s;

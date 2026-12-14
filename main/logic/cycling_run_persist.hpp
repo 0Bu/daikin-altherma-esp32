@@ -7,7 +7,9 @@ namespace daik::logic {
 
 // Independent versioned X10A run details inside the existing Checkup journal envelope.
 // The journal protects the complete page with its CRC and final commit word.
-inline constexpr uint32_t CYCLING_RUN_JOURNAL_SCHEMA   = 0x31584352u; // RCX1
+// RCX1 could associate old temperatures or an unconfirmed defrost with a new run.
+// Only the optional details change. Trace points and hourly totals are independent.
+inline constexpr uint32_t CYCLING_RUN_JOURNAL_SCHEMA   = 0x32584352u; // RCX2
 inline constexpr size_t   CYCLING_RUN_JOURNAL_CAPACITY = 5;
 
 struct CyclingRunJournalPage {

@@ -139,7 +139,7 @@ function checkupSourceReadyFor(status = S.status) {
     ? status?.modbus?.connected === true
     : status?.hp?.connected === true) || hasRetainedHealth;
 }
-const refrigerantStatusUnavailable = () => S.otaCached || S.transportUnavailable === "status";
+const diagnosticStatusUnavailable = () => S.otaCached || S.transportUnavailable === "status";
 function wireRefDisclosure(host) {
   if (!host || typeof host.addEventListener !== "function" || host._refDisclosureWired) return;
   host._refDisclosureWired = true;
@@ -156,15 +156,16 @@ function wireRefDisclosure(host) {
 }
 function renderCards(hold = true) {
   wireRefDisclosure($("valueGroups"));
-  if (refrigerantStatusUnavailable()) {
-    // A click or scrub may defer rebuilding the card. Hide its retired status immediately.
-    const item = $("valueGroups")?.querySelector?.('[data-desc="service:refrigerant"]')?.closest(".vitem");
-    if (item && !item.hidden) {
-      const focused = item.contains(document.activeElement);
-      item.hidden = true;
+  if (diagnosticStatusUnavailable()) {
+    // A held click or scrub can defer replacement of the card. Retire every
+    // status-derived row together, including a cached working figure.
+    const group = $("valueGroups")?.querySelector?.('[data-dashboard-card="diagnosis"]');
+    const card = group?.querySelector(".card");
+    if (card && !card.hidden) {
+      const focused = card.contains(document.activeElement);
+      card.hidden = true;
       if (focused) $("cardNav")?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
       S.descOpen.delete("service:refrigerant");
-      // If removal is held and the next frame is byte-identical, rebuild to remove hidden.
       delete _html.valueGroups;
     }
   }
@@ -692,8 +693,8 @@ function wfMoney(v, currency, signed = false) {
   const unit = WF_CURRENCY_SYM[cur] || cur;
   const amount = `${absStr} ${unit}`;
   if (!signed) return (v <= -deadband ? "−" : "") + amount;
-  if (v < -deadband) return `−${amount}`;
-  if (v > deadband) return `+${amount}`;
+  if (v <= -deadband) return `−${amount}`;
+  if (v >= deadband) return `+${amount}`;
   return amount;
 }
 
@@ -1025,7 +1026,7 @@ function extractCyclingRuns(trace, checkObj) {
     return `s:${at}`;
   };
   const modes = ["", "", "other", "space", "dhw"];
-  const runs = [], readable = [], running = [];
+  const runs = [], readable = [], idle = [], running = [];
   let run = null, gapRun = null, gapAt = -1, prior = -1, kind = 0, cursor = start;
   const appendSpan = (list, from, until) => {
     const prev = list.at(-1);
@@ -1035,6 +1036,7 @@ function extractCyclingRuns(trace, checkObj) {
   const cover = (from, until, state) => {
     if (until <= from || state === 0) return;
     appendSpan(readable, from, until);
+    if (state === 1) appendSpan(idle, from, until);
     if (state >= 2) appendSpan(running, from, until);
   };
   for (const record of records) {
@@ -1091,14 +1093,22 @@ function extractCyclingRuns(trace, checkObj) {
     const ctx = cyclingRunContext(ctxByStart, r.start, r.stop, bootStart);
     if (ctx) {
       r.ctx = ctx;
-      if (Number.isSafeInteger(ctx.stop) && ctx.stop >= r.start && r.stop == null) {
+      if (Number.isSafeInteger(ctx.stop) && ctx.stop >= r.start && ctx.stop <= observedEnd && r.stop == null) {
+        // A brief blind stop can have context without a timed stop in the trace.
+        r.contextOnlyStop = true;
         r.stop = ctx.stop;
         delete r.latest;
       }
     }
   }
   const prevRunByStart = new Map();
-  for (let i = 1; i < runs.length; ++i) prevRunByStart.set(runs[i].start, runs[i - 1]);
+  // An absent start is not an observed pause. A gap or reboot can hide intervening runs.
+  for (let i = 1; i < runs.length; ++i) {
+    const prev = runs[i - 1], next = runs[i];
+    if (prev.stop == null || (bootStart != null && prev.start < bootStart && next.start >= bootStart)) continue;
+    if (idle.some(([from, until]) => from <= prev.stop && until >= next.start))
+      prevRunByStart.set(next.start, prev);
+  }
   return { runs, readable, running, prevRunByStart, bootStart, end, unix };
 }
 
@@ -1122,8 +1132,9 @@ function extractCyclingBursts(extracted) {
     current = null;
   };
   for (const r of extracted.runs) {
-    const mode = r.ctx?.mode || r.mode;
-    const isShortSpace = mode === "space" && r.stop != null && r.stop >= r.start &&
+    // Context may retain a heating label over a DHW handover. Require the trace itself.
+    const isShortSpace = r.mode === "space" && (!r.ctx || r.ctx.mode === "space") &&
+      !r.contextOnlyStop && r.stop != null && r.stop > r.start &&
       (r.stop - r.start) < CYCLING_SHORT_RUN_S;
     if (!isShortSpace) {
       flush();
@@ -1134,7 +1145,8 @@ function extractCyclingBursts(extracted) {
     } else {
       const prev = current[current.length - 1];
       const pause = r.start - prev.stop;
-      if (pause >= 0 && pause <= CYCLING_BURST_MAX_PAUSE_S) current.push(r);
+      if (extracted.prevRunByStart.get(r.start) === prev &&
+          pause >= 0 && pause <= CYCLING_BURST_MAX_PAUSE_S) current.push(r);
       else {
         flush();
         current = [r];
@@ -1197,12 +1209,14 @@ function checkupCyclingReport(checkOverride = null, reportOverride = null, allow
   const bursts = extractCyclingBursts(extracted);
   const shortRunCount = bursts.reduce((sum, b) => sum + b.runs.length, 0);
   const stale = health?.source_fresh === false || c.reason === "source_stale" ||
-    (trace ? trace.live === false : false);
+    trace?.live === false || (!!trace && !c.timeline);
   const wall = extracted && extracted.unix != null
     ? sec => (extracted.unix + sec - extracted.end) * 1000 : null;
   const runs = (extracted?.runs || []).map((r) => ({
     ...r,
-    resolvedMode: r.ctx?.mode || r.mode || "other",
+    latest: stale ? undefined : r.latest,
+    resolvedMode: r.mode === "other" && r.ctx?.mode !== "cooling"
+      ? "other" : r.ctx?.mode || r.mode || "other",
   }));
   return {
     check: c,
@@ -1220,7 +1234,6 @@ function checkupCyclingReport(checkOverride = null, reportOverride = null, allow
     bootStart: extracted?.bootStart ?? null,
     prevRunByStart: extracted?.prevRunByStart ?? new Map(),
     flowTypical: Number.isFinite(merged?.flow_typical_l_min) ? merged.flow_typical_l_min : null,
-    outdoorMean: Number.isFinite(c.outdoor_mean_c) ? c.outdoor_mean_c : null,
   };
 }
 
@@ -1242,6 +1255,9 @@ function checkupCyclingDetailHtml(c, report) {
   const saved = Array.isArray(c.hours) ? c.hours.reduce((sum, h) => sum +
     (h?.restored && !h.expired && count(h.starts) ? h.starts : 0), 0) : 0;
   const detail = [t(`check.cycling.${assessment}`)];
+  if ((assessment === "short" || assessment === "class_unavailable") &&
+      (report.source_fresh === false || c.reason === "source_stale"))
+    detail.push(t("check.cycling.stale"));
   if (starts && saved > 0 && saved <= c.starts)
     detail.push(t("check.cycling.saved_starts", t("check.starts", saved)));
 
@@ -1303,7 +1319,10 @@ function cyclingHourSummary(slot, report) {
       (r.start >= slot.secFrom && r.start < slot.secTo);
   });
   const startsInHour = runs.filter(r => r.start >= slot.secFrom && r.start < slot.secTo).length;
-  const bursts = (report?.bursts || []).filter(b => b.stop > slot.secFrom && b.start < slot.secTo);
+  // A dragged range can include just one side of a burst. Summarize only visible runs.
+  const bursts = (report?.bursts || []).map(b => ({
+    ...b, runs: b.runs.filter(r => r.stop > slot.secFrom && r.start < slot.secTo),
+  })).filter(b => b.runs.length);
   const obsS = cyclingSpanOverlap(report?.readable, slot.secFrom, slot.secTo);
   const runS = cyclingSpanOverlap(report?.running, slot.secFrom, slot.secTo);
   const slotSpanS = Math.max(0, slot.secTo - slot.secFrom);
@@ -1327,23 +1346,34 @@ function cyclingHourSummary(slot, report) {
       if (hMid < slot.unixFrom || hMid >= slot.unixTo) continue;
       const hObsS = Number.isFinite(h.observed_s) && h.observed_s > 0 ? h.observed_s : 0;
       const hRunS = Number.isFinite(h.run_s) && h.run_s > 0 ? h.run_s : 0;
-      bucketObsS += hObsS;
-      bucketRunS += hRunS;
       const hStarts = Number.isInteger(h.starts) && h.starts > 0 ? h.starts : 0;
-      let hTraceRuns = 0, hTraceObsS = 0;
+      let hTraceRuns = 0, hTraceObsS = 0, hTraceRunS = 0, hSlotCoveredByTrace = false;
       if (hasTraceWall) {
         const hSecTo = traceEnd - (traceUnix - hEnd);
         const hSecFrom = hSecTo - hDur;
         hTraceRuns = allRuns.filter(r => r.start >= hSecFrom && r.start < hSecTo).length;
         hTraceObsS = cyclingSpanOverlap(report?.readable, hSecFrom, hSecTo);
-      } else if (runs.length) {
+        hTraceRunS = cyclingSpanOverlap(report?.running, hSecFrom, hSecTo);
+        const inFrom = Math.max(hSecFrom, slot.secFrom);
+        const inTo = Math.min(hSecTo, slot.secTo);
+        if (inTo > inFrom) {
+          hSlotCoveredByTrace = cyclingSpanOverlap(report?.readable, inFrom, inTo) + 60 >= (inTo - inFrom);
+        }
+      } else {
         hTraceRuns = startsInHour;
         hTraceObsS = obsS;
+        hTraceRunS = runS;
       }
       const extraStarts = Math.max(0, hStarts - hTraceRuns);
       if (extraStarts > 0) {
         if (h.restored) restoredStarts += extraStarts;
         else bucketStarts += extraStarts;
+      }
+      const missingObsS = Math.max(0, hObsS - hTraceObsS);
+      const traceEvicted = !hSlotCoveredByTrace && missingObsS > (hTraceObsS > 0 ? 60 : 0);
+      if (traceEvicted) {
+        bucketObsS += missingObsS;
+        if (hRunS > hTraceRunS) bucketRunS += hRunS - hTraceRunS;
       }
       if (extraStarts > 0 || (hObsS > 0 && hTraceObsS + 60 < hObsS)) {
         traceIncomplete = true;
@@ -1365,13 +1395,20 @@ function cyclingHourHeaderText(time, slot, summary, report) {
     const endS = report?.trace?.window_end_s ?? slot.secTo;
     span = `${cyclingRelTime(slot.secFrom, endS)} – ${cyclingRelTime(slot.secTo, endS)}`;
   }
-  const countTxt = summary.totalStarts > 0
-    ? t("check.starts", summary.totalStarts)
-    : summary.runs.length > 0
-      ? t("check.cycling.hour_active_runs", summary.runs.length)
-      : t("check.starts", 0);
+  // Restored buckets may have a clamped end or an unknown duration. Never assign
+  // their count to a chart selection header or report a partial live count when
+  // restored starts also fall in the selection; live evicted buckets keep their exact count.
+  const exactStarts = summary.startsInHour + summary.bucketStarts;
+  const countTxt = summary.restoredStarts > 0
+    ? "—"
+    : exactStarts > 0
+      ? t("check.starts", exactStarts)
+      : summary.runs.length > 0
+        ? t("check.cycling.hour_active_runs", summary.runs.length)
+        : summary.slotSpanS > 0 && summary.obsS >= summary.slotSpanS
+          ? t("check.starts", 0) : "—";
   const burstRuns = (summary.bursts || []).reduce((sum, b) => sum + (b.runs?.length || 0), 0);
-  const burstTxt = burstRuns > 0 ? ` · ${t("check.cycling.short_burst_runs", burstRuns)}` : "";
+  const burstTxt = burstRuns > 1 ? ` · ${t("check.cycling.short_burst_runs", burstRuns)}` : "";
   return `${span} · ${countTxt}${burstTxt}`;
 }
 
@@ -1440,14 +1477,13 @@ const CYCLING_STOP_KEYS = {
 };
 function cyclingStopSummaryText(r, flowTypical) {
   const ctx = r.ctx;
-  const mode = ctx?.mode || r.mode || "space";
   if (!ctx) return null;
   if (!ctx.stop_kind) return null;
   if (ctx.stop_kind === "low_rps_above_target") {
     return t(cyclingIsLowFlow(ctx, flowTypical) ? "check.cycling.stop_low_flow" : "check.cycling.stop_low_rps");
   }
-  if (ctx.stop_kind === "defrost") return t(mode === "other" ? "check.cycling.stop_defrost_done" : "check.cycling.stop_defrost");
-  if (ctx.stop_kind === "normal") return t(mode === "dhw" ? "check.cycling.stop_normal_dhw" : "check.cycling.stop_normal");
+  if (ctx.stop_kind === "defrost") return t("check.cycling.stop_defrost");
+  if (ctx.stop_kind === "normal") return t("check.cycling.stop_normal");
   const k = CYCLING_STOP_KEYS[ctx.stop_kind];
   return t(k ? `check.cycling.${k}` : "check.cycling.run_stop_unknown");
 }
@@ -1462,55 +1498,38 @@ function cyclingBurstFindingHtml(burst, report) {
     return esc(t(preBoot ? "check.cycling.cause_older_unavailable" : "check.cycling.cause_unavailable"));
   }
 
-  let lowRps = 0, reqOff = 0, tgtDrop = 0, defrost = 0, dhwTrans = 0;
-  for (const r of runs) {
-    const sk = r.ctx?.stop_kind;
-    if (sk === "low_rps_above_target") ++lowRps;
-    else if (sk === "request_withdrawal") ++reqOff;
-    else if (sk === "target_changed") ++tgtDrop;
-    else if (sk === "defrost" || r.ctx?.start_kind === "defrost_start") ++defrost;
-    else if (sk === "dhw_transition") ++dhwTrans;
-  }
-
-  const outVals = runs.map(r => r.ctx?.outdoor_c).filter(Number.isFinite);
-  const outdoorMean = outVals.length
-    ? outVals.reduce((a, b) => a + b, 0) / outVals.length
-    : (Number.isFinite(report?.outdoorMean) ? report.outdoorMean : null);
-  const outCond = outdoorMean != null ? t("check.cycling.out_cond", `${histFmt1(outdoorMean)} °C`) : "";
-
-  const flowVals = runs.map(r => r.ctx?.flow_l_min).filter(v => Number.isFinite(v) && v > 0);
+  // Keep the measurements scoped to the runs with this stop observation.
+  const lowSpeedRuns = runs.filter(r => r.ctx?.stop_kind === "low_rps_above_target");
+  const flowVals = lowSpeedRuns.map(r => r.ctx.flow_l_min).filter(v => Number.isFinite(v) && v > 0);
   const meanFlow = flowVals.length ? flowVals.reduce((a, b) => a + b, 0) / flowVals.length : null;
   let lowestFlowStop = null;
-  for (const { ctx } of runs) {
-    if (ctx?.stop_kind === "low_rps_above_target" && cyclingIsLowFlow(ctx, report?.flowTypical) &&
+  for (const { ctx } of lowSpeedRuns) {
+    if (cyclingIsLowFlow(ctx, report?.flowTypical) &&
         (lowestFlowStop == null || ctx.flow_l_min < lowestFlowStop.flow_l_min)) {
       lowestFlowStop = ctx;
     }
   }
 
-  const fmtFind = (key, ...args) => {
-    const raw = String(t(key, ...args));
-    const colon = raw.search(/[:：]/);
-    if (colon > 0 && colon < 72) {
-      return `<span class="vdesc-n">${esc(raw.slice(0, colon + 1))}</span>${esc(raw.slice(colon + 1))}`;
-    }
-    return esc(raw);
-  };
-
-  if (lowRps >= 2 && lowestFlowStop) {
+  // Stop kinds describe nearby signals, never a proven cause. Use the same labels
+  // as the individual rows so that the selection cannot strengthen that claim.
+  const finding = (label, metric = "") =>
+    `<span class="vdesc-n">${esc(label)}</span>${metric ? " · " + esc(metric) : ""}`;
+  if (lowSpeedRuns.length >= 2 && lowestFlowStop) {
     const typ = cyclingFlowReference(lowestFlowStop, report?.flowTypical);
-    const typTag = typ != null ? t("check.cycling.typ_tag", `~${histFmt1(typ)} L/min`) : "";
-    return fmtFind("check.cycling.find_low_flow", `${histFmt1(lowestFlowStop.flow_l_min)} L/min`, typTag);
+    return finding(t("check.cycling.stop_low_flow"),
+      `${histFmt1(lowestFlowStop.flow_l_min)} L/min` + t("check.cycling.typ_tag", `~${histFmt1(typ)} L/min`));
   }
-  if (lowRps >= 2) {
-    const flowStr = meanFlow != null ? `${histFmt1(meanFlow)} L/min` : t("check.fault_unknown");
-    return fmtFind("check.cycling.find_low_rps", flowStr, outCond);
-  }
-  if (reqOff + tgtDrop >= 2) return fmtFind("check.cycling.find_control");
-  if (defrost > 0 && dhwTrans > 0) return fmtFind("check.cycling.find_defrost_dhw", outCond);
-  if (defrost > 0) return fmtFind("check.cycling.find_defrost", outCond);
-  if (dhwTrans > 0) return fmtFind("check.cycling.find_dhw");
-  return fmtFind("check.cycling.find_short_other", runs.length);
+  if (lowSpeedRuns.length >= 2) return finding(t("check.cycling.stop_low_rps"),
+    meanFlow != null ? `${histFmt1(meanFlow)} L/min` : "");
+  const signals = new Set(runs.map(r => r.ctx?.stop_kind));
+  const labels = [];
+  if (signals.has("request_withdrawal")) labels.push(t("check.cycling.stop_req_off"));
+  if (signals.has("target_changed")) labels.push(t("check.cycling.stop_tgt_drop"));
+  if (signals.has("defrost")) labels.push(t("check.cycling.stop_defrost"));
+  if (signals.has("dhw_transition")) labels.push(t("check.cycling.stop_dhw"));
+  if (labels.length) return finding(labels.join(" · "));
+  return finding(runs.length > 1 ? t("check.cycling.short_burst_runs", runs.length)
+    : t("check.cycling.bursts_legend"));
 }
 
 function cyclingRunFlowHtml(r, fromExact, toExact, pauseStartExact, priorPauseS, flowTypical, modeLabel) {
@@ -1538,12 +1557,12 @@ function cyclingRunFlowHtml(r, fromExact, toExact, pauseStartExact, priorPauseS,
     steps.push(railStep(pauseStartExact, t("check.cycling.phase_pause"), pauseDur, ""));
   }
 
-  const rawMode = ctx.mode || r.mode || "space";
+  const rawMode = r.resolvedMode || "other";
   const lwt = f1(ctx.lwt_c, "°C"), tgt = f1(ctx.target_c, "°C"), rwt = f1(ctx.rwt_c, "°C");
   const flow = f1(ctx.flow_l_min, "L/min");
   const typ = f1(cyclingFlowReference(ctx, flowTypical), "L/min");
   const startLwt = f1(ctx.start_lwt_c, "°C");
-  const startTgt = f1(ctx.start_target_c, "°C") || tgt || null;
+  const startTgt = f1(ctx.start_target_c, "°C");
   const startPrev = f1(ctx.start_target_prev_c, "°C");
   const startKey = {
     after_defrost: "check.cycling.start_after_defrost",
@@ -1570,8 +1589,9 @@ function cyclingRunFlowHtml(r, fromExact, toExact, pauseStartExact, priorPauseS,
     { solid: true },
   ));
 
-  if (ongoing && !ctx.stop_kind) {
-    steps.push(railStep("—", t("check.cycling.running_now"), "", "", { last: true }));
+  if (r.stop == null) {
+    steps.push(railStep("—", t(ongoing ? "check.cycling.running_now" : "check.fault_unknown"),
+      "", "", { last: true }));
   } else if (!ctx.stop_kind) {
     steps.push(railStep(toExact || "—", `${t("check.cycling.run_stop")} ${modeLabel(rawMode)}`, "",
       t("check.cycling.run_stop_unknown"), { last: true }));
@@ -1603,7 +1623,7 @@ function cyclingHourFindingHtml(slot, summary, report) {
     if (summary.bucketStarts > 0) return esc(t("check.cycling.hour_summary_only"));
     if (summary.restoredStarts > 0) return esc(t("check.cycling.hour_restored_only"));
     if (summary.runS > 0 || summary.bucketRunS > 0) return esc(t("check.cycling.hour_spanning"));
-    const effectiveObsS = Math.max(summary.obsS, summary.bucketObsS);
+    const effectiveObsS = summary.obsS + summary.bucketObsS;
     if (effectiveObsS <= 0) return esc(t("check.cycling.hour_gap"));
     if (summary.slotSpanS > 0 && effectiveObsS < summary.slotSpanS * 0.9) {
       return esc(t("check.cycling.hour_partial_gap"));
@@ -1620,7 +1640,7 @@ function cyclingHourFindingHtml(slot, summary, report) {
   const spanning = summary.runs.some(r => r.start < slot.secFrom ||
     (r.stop != null ? r.stop > slot.secTo : (r.latest != null && r.latest > slot.secTo)));
   if (spanning) return esc(t("check.cycling.hour_spanning"));
-  const allDhw = summary.runs.every(r => (r.ctx?.mode || r.mode) === "dhw");
+  const allDhw = summary.runs.every(r => r.resolvedMode === "dhw");
   return esc(t(allDhw ? "check.cycling.hour_dhw" : "check.cycling.hour_steady"));
 }
 
@@ -1637,11 +1657,11 @@ function cyclingRunsTableHtml(runs, report, slot = null, windowEndS = 0, burstKe
 
   const rowsHtml = runs.map((r) => {
     const ctx = r.ctx;
-    const rawMode = ctx?.mode || r.mode || "space";
+    const rawMode = r.resolvedMode || "other";
     const dotMode = rawMode === "space" || rawMode === "dhw" ? rawMode : "other";
     const { ongoing, shortSpan: startHtml, elapsed: durHtml } = cyclingRunSpanInfo(r, report?.wall || null, windowEndS, slot, shortClock);
-    const stopTxt = ongoing && !ctx?.stop_kind
-      ? t("check.cycling.running_now")
+    const stopTxt = r.stop == null
+      ? (ongoing ? t("check.cycling.running_now") : null)
       : (ctx ? cyclingStopSummaryText(r, report.flowTypical) : null);
     const stopCellHtml = esc(stopTxt || t("check.cycling.cause_unavailable"));
     const rowKey = r.key ?? `s:${r.start}`;
@@ -1675,10 +1695,14 @@ function cyclingHourDetailHtml(slot, report) {
   const summary = cyclingHourSummary(slot, report);
   const windowEndS = report?.trace?.window_end_s ?? slot.secTo ?? 0;
   const findingHtml = `<p class="vdesc-p checkup-period-finding">${cyclingHourFindingHtml(slot, summary, report)}</p>`;
-  const noteKey = summary.runs.length > 0 && (summary.bucketStarts > 0 || summary.restoredStarts > 0)
-    ? (summary.bucketStarts > 0 ? "check.cycling.hour_summary_only" : "check.cycling.hour_restored_only")
-    : null;
-  const noteHtml = noteKey ? `<p class="vdesc-p checkup-cycling-note">${esc(t(noteKey))}</p>` : "";
+  const notes = [];
+  if (summary.runs.length > 0) {
+    if (summary.bucketStarts > 0) notes.push("check.cycling.hour_summary_only");
+    if (summary.restoredStarts > 0) notes.push("check.cycling.hour_restored_only");
+  } else if (summary.bucketStarts > 0 && summary.restoredStarts > 0) {
+    notes.push("check.cycling.hour_restored_only");
+  }
+  const noteHtml = notes.map(key => `<p class="vdesc-p checkup-cycling-note">${esc(t(key))}</p>`).join("");
   const burstKeys = new Set((summary.bursts || []).flatMap(b => (b.runs || []).map(r => r.key ?? `s:${r.start}`)));
   return findingHtml + noteHtml + cyclingRunsTableHtml(summary.runs, report, slot, windowEndS, burstKeys);
 }
@@ -1777,7 +1801,7 @@ function extractFaultEpisodes(timeline, sourceFresh) {
   }
   for (const ep of episodes) {
     const atEnd = ep._lastIdx + 1 === segs.length;
-    const isLive = atEnd && sourceFresh !== false && timeline?.live === true && (winEnd - obsEnd <= 300);
+    const isLive = atEnd && sourceFresh !== false && timeline?.live === true && (winEnd - obsEnd <= 15);
     ep.ongoing = isLive;
     ep.startUnknown = ep._firstIdx === 0 || segs[ep._firstIdx - 1]?.k === "gap";
     ep.stopUnknown = !isLive && (atEnd || segs[ep._lastIdx + 1]?.k === "gap");
@@ -1797,17 +1821,23 @@ function faultStartUnk(c, p = null) {
   const ep = (p || (tl ? extractFaultEpisodes(tl) : null))?.episodes?.at(-1);
   return !!(ep && (!c?.latest?.code || ep.code === c.latest.code) && ep.startUnknown);
 }
-function faultSecNoteHtml(secCode, secState) {
+// The summary and trace are sampled separately. A transition in between leaves
+// the episode intact but cannot establish whether its code is still active.
+function faultSnapshotConflict(c) {
+  return typeof c.latest?.ongoing === "boolean" && c.latest.ongoing !== (c.active === 1);
+}
+function faultSecNoteHtml(secCode, secState, conflict) {
   if (!secCode) return "";
   const m = faultCodeMeaning(secCode);
   const label = `${secCode}${m ? ` (${m})` : ""}` + (secState ? ` · ${checkupFaultStateLabel(secState)}` : "");
-  return t("check.fault_secondary", label);
+  return conflict ? label : t("check.fault_secondary", label);
 }
 function checkupFaultDetailHtml(c, report = {}) {
+  const conflict = faultSnapshotConflict(c);
   const stale = report?.source_fresh === false || c.reason === "source_stale";
   const isModbus = report?.source === "modbus";
   const timeline = Array.isArray(c?.timeline?.segments) ? c.timeline : null;
-  const parsed = timeline ? extractFaultEpisodes(timeline, report?.source_fresh) : null;
+  const parsed = timeline ? extractFaultEpisodes(timeline, !conflict && !stale) : null;
   const unk = t("check.fault_stop_unknown");
   const toneFor = (code, kind) => {
     if (parsed && parsed.toneMap.has(code)) return parsed.toneMap.get(code);
@@ -1821,15 +1851,17 @@ function checkupFaultDetailHtml(c, report = {}) {
     const startUnknown = faultStartUnk(c, parsed);
     const startAge = lt.ongoing ? lt.age_s : Number(lt.age_s || 0) + Number(lt.duration_s || 0);
     const startTxt = startUnknown ? unk : checkupFaultClock(lt.start_unix_s, startAge);
-    const stopTxt = lt.ongoing ? t("check.fault_stop_ongoing")
-                  : lt.stop_unknown ? unk : checkupFaultClock(lt.end_unix_s, lt.age_s);
+    const stopUnknown = lt.stop_unknown || (conflict && lt.ongoing);
+    const stopTxt = stopUnknown ? unk : lt.ongoing ? t("check.fault_stop_ongoing")
+                  : checkupFaultClock(lt.end_unix_s, lt.age_s);
     const metaParts = [
       checkupFaultStateLabel(lt.state),
       checkupFaultUnitLabel(lt.unit),
-      faultSecNoteHtml(lt.secondary_code, lt.secondary_state),
+      faultSecNoteHtml(lt.secondary_code, lt.secondary_state, conflict),
+      conflict ? t("check.detail.collecting_unknown") : "",
     ].filter(Boolean);
     const timeLine = `${t("check.cycling.run_start")}: ${startTxt} · ${t("check.cycling.run_stop")}: ${stopTxt} · ` +
-      `${t("check.cycling.run_duration")}: ${faultDur(lt.duration_s, startUnknown || !!lt.stop_unknown, true)}`;
+      `${t("check.cycling.run_duration")}: ${faultDur(lt.duration_s, startUnknown || stopUnknown, true)}`;
     heroHtml = `<div class="checkup-fault-hero">` +
       `<div class="checkup-fault-hero-head">` +
       `<span class="fault-code-badge fault-tone-${tone}"><i class="fault-dot" aria-hidden="true"></i>${esc(lt.code)}</span>` +
@@ -1911,7 +1943,7 @@ function checkupFaultDetailHtml(c, report = {}) {
       const startStr = ep.startUnknown ? unk : checkupFaultClock(ep.startUnixS, ep.startAgeS);
       const stopStr = ep.ongoing ? t("check.fault_stop_ongoing")
                     : ep.stopUnknown ? unk : checkupFaultClock(ep.endUnixS, ep.stopAgeS);
-      const sub = ep.sc ? `<span class="checkup-fault-sub">${esc(faultSecNoteHtml(ep.sc, ep.sk))}</span>` : "";
+      const sub = ep.sc ? `<span class="checkup-fault-sub">${esc(faultSecNoteHtml(ep.sc, ep.sk, conflict))}</span>` : "";
       return `<tr data-fault-row-ep="${ep.idx}" data-fault-code="${esc(ep.code)}"` +
         `${snapped ? ' class="is-snapped"' : ""}${show ? "" : " hidden"}>` +
         `<td class="mono"><span class="fault-tone-${ep.tone}"><i class="fault-dot" aria-hidden="true"></i> ${esc(ep.code)}</span></td>` +
@@ -1994,7 +2026,7 @@ function checkupHeaterReport(which, checkOverride = null, reportOverride = null)
 
   const seconds = c[`${which}_s`];
   const legacyMinutes = c[`${which}_min`];
-  const runtimeText = checkupHeaterRuntime(seconds, legacyMinutes) || null;
+  const runtimeText = checkupHeaterRuntime(c, which, source) || null;
   const isZero = runtimeText !== null &&
     ((Number.isFinite(seconds) && seconds === 0) || (seconds == null && legacyMinutes === 0));
   const observedS = Number.isFinite(c[`${which}_observed_s`]) && c[`${which}_observed_s`] >= 0
@@ -2019,11 +2051,10 @@ function checkupHeaterReport(which, checkOverride = null, reportOverride = null)
       const v = ch.categories[id];
       if (!v || typeof v !== "object" || v.supported !== true) continue;
       const hasPosS = Number.isFinite(v.positive_s) && v.positive_s > 0;
-      const hasPosSamples = Number.isFinite(v.positive_samples) && v.positive_samples > 0;
+      const hasPosSamples = Number.isSafeInteger(v.positive_samples) && v.positive_samples > 0;
       if (!hasPosS && !hasPosSamples) continue;
       const positiveS = Number.isFinite(v.positive_s) && v.positive_s >= 0 ? v.positive_s : null;
-      const subSecond = !saturated && v.positive_s === 0 && hasPosSamples;
-      activeContexts.push({ id, index, positiveS, subSecond });
+      activeContexts.push({ id, index, positiveS, samples: v.positive_samples });
     }
     activeContexts.sort((a, b) => {
       const ha = HEATER_HIGH_SIGNAL_CONTEXTS.indexOf(a.id);
@@ -2076,10 +2107,8 @@ function checkupHeaterBriefHtml(heater) {
   const catLabels = t("check.heater_context.categories").split("|");
   const activeListText = heater.activeContexts.map(item => {
     const label = catLabels[item.index] || item.id;
-    const durText = item.subSecond ? "<1 s"
-      : Number.isFinite(item.positiveS) ? `${heater.saturated ? "≥" : ""}${checkupDuration(item.positiveS)}`
-      : t("sys.nodata");
-    return `${label} (${durText})`;
+    const reading = checkupEvidenceReading(item.positiveS, item.samples, heater.saturated);
+    return `${label} (${reading})`;
   }).join(", ");
   let primary;
   if (heater.isZero && heater.activeContexts.length === 0 && !heater.hasOnNoCategory) {
@@ -2117,10 +2146,14 @@ function formatKelvinDelta(n) {
   return `${n.toLocaleString(LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).replace(/^-/, "−")} K`;
 }
 
-function limitDeficitDuration(s, sat, subSecond) {
-  if (!sat && s === 0 && subSecond) return "<1 s";
-  if (!Number.isFinite(s) || s < 0) return "";
-  return `${sat ? "≥" : ""}${checkupDuration(s)}`;
+// A single positive sample need not have an adjacent matching endpoint.
+// Zero paired seconds therefore cannot place an upper bound on the event.
+function checkupEvidenceReading(seconds, samples, saturated) {
+  if (Number.isFinite(seconds) && seconds > 0)
+    return saturated ? t("val.since_min", dwellDuration(seconds, true)) : checkupDuration(seconds);
+  if (!Number.isSafeInteger(samples) || samples <= 0) return "";
+  const count = t("service.metric.samples", samples);
+  return saturated ? t("val.since_min", count) : count;
 }
 
 function checkupRetriesIncreasedLabels(c) {
@@ -2146,7 +2179,8 @@ function checkupLimitDeficitSummary(c) {
     "drop_other", "silent_mode", "low_noise", "power_limit"];
   const chans = s.channels && typeof s.channels === "object" && !Array.isArray(s.channels)
     ? s.channels : {};
-  const hasAnyLimiter = chIds.some(id => chans[id]?.supported === true);
+  const supported = chIds.map(id => chans[id]).filter(ch => ch?.supported === true);
+  const hasAnyLimiter = supported.length > 0;
   const hasDeficit = s.deficit_supported === true;
   if (!hasAnyLimiter && !hasDeficit) return null;
 
@@ -2158,27 +2192,22 @@ function checkupLimitDeficitSummary(c) {
   chIds.forEach((id, k) => {
     const ch = chans[id];
     if (ch?.supported !== true) return;
-    const hasPosS = Number.isFinite(ch.active_s) && ch.active_s > 0;
-    const hasPosSamples = Number.isFinite(ch.active_samples) && ch.active_samples > 0;
-    if (!hasPosS && !hasPosSamples) return;
-    const dur = limitDeficitDuration(Number.isFinite(ch.active_s) ? ch.active_s : 0, sat, hasPosSamples);
+    const dur = checkupEvidenceReading(ch.active_s, ch.active_samples, sat);
+    if (!dur) return;
     const label = id === "power_limit" && stepsMask ? `${chLabels[k]} (${stepsMask})` : chLabels[k];
     activeLimiters.push({ idx: k, activeS: Number.isFinite(ch.active_s) ? ch.active_s : 0, text: `${label} ${dur}` });
   });
   activeLimiters.sort((a, b) => (b.activeS - a.activeS) || (a.idx - b.idx));
 
-  const limObsDur = hasAnyLimiter && Number.isFinite(s.limiter_observed_s) && s.limiter_observed_s > 0
-    ? limitDeficitDuration(s.limiter_observed_s, sat, false) : "";
-  const hasSettled = hasDeficit &&
-    ((Number.isFinite(s.settled_s) && s.settled_s > 0) || (Number.isFinite(s.settled_samples) && s.settled_samples > 0));
-  const settledDur = hasSettled
-    ? limitDeficitDuration(Number.isFinite(s.settled_s) ? s.settled_s : 0, sat, Number.isFinite(s.settled_samples) && s.settled_samples > 0)
-    : "";
-  const hasDeficitObs = hasDeficit &&
-    ((Number.isFinite(s.deficit_s) && s.deficit_s > 0) || (Number.isFinite(s.deficit_samples) && s.deficit_samples > 0));
-  const deficitDur = hasDeficitObs
-    ? limitDeficitDuration(Number.isFinite(s.deficit_s) ? s.deficit_s : 0, sat, Number.isFinite(s.deficit_samples) && s.deficit_samples > 0)
-    : "";
+  // limiter_observed_s can cover just one of several supported channels.
+  const limObsDur = supported.every(ch => ch.active_s === 0 && ch.active_samples === 0)
+    ? checkupEvidenceReading(s.limiter_complete_s, null, sat) : "";
+  const settledDur = hasDeficit ? checkupEvidenceReading(s.settled_s, s.settled_samples, sat) : "";
+  const deficitDur = hasDeficit ? checkupEvidenceReading(s.deficit_s, s.deficit_samples, sat) : "";
+  const hasDeficitObs = !!deficitDur;
+  const noDeficit = s.deficit_s === 0 && s.deficit_samples === 0;
+  const settling = Number.isFinite(s.space_heating_s) && s.space_heating_s > 0 &&
+    s.settled_s === 0 && s.settled_samples === 0;
   const minDev = hasDeficitObs ? formatKelvinDelta(s.min_deviation_c) : "";
   const deficitNotice = s.deficit_notice === true;
   const limitedDeficitNotice = s.limited_deficit_notice === true;
@@ -2200,7 +2229,8 @@ function checkupLimitDeficitSummary(c) {
     hasDeficit,
     activeLimiters: activeLimiters.map(item => item.text),
     limObsDur,
-    hasSettled,
+    settling,
+    noDeficit,
     settledDur,
     hasDeficitObs,
     deficitDur,
@@ -2229,7 +2259,7 @@ function checkupLimitDeficitHtml(c, partsOnly = false) {
     limVal = sum.activeLimiters.join(" · ");
     limTone = "is-warn";
   } else {
-    limVal = sum.limObsDur ? `${sum.states[1]} (${sum.limObsDur})` : sum.states[1];
+    limVal = sum.limObsDur ? `${sum.states[1]} (${sum.limObsDur})` : sum.states[0];
     limTone = "is-dim";
   }
 
@@ -2237,11 +2267,13 @@ function checkupLimitDeficitHtml(c, partsOnly = false) {
   if (!sum.hasDeficit) {
     tgtVal = sum.meta[2];
     tgtTone = "is-dim";
-  } else if (!sum.hasSettled) {
-    tgtVal = sum.states[2];
-    tgtTone = "is-dim";
   } else if (!sum.hasDeficitObs) {
-    tgtVal = sum.settledDur ? `${sum.states[3]} (${sum.settledDur})` : sum.states[3];
+    if (sum.settledDur && sum.noDeficit) {
+      tgtVal = `${sum.states[3]} (${sum.settledDur})`;
+    } else {
+      tgtVal = sum.states[sum.settling ? 2 : 0];
+      tgtTone = "is-dim";
+    }
   } else {
     const parts = [`${sum.states[4]} ${sum.deficitDur}`];
     if (sum.minDev) parts.push(sum.minDev);
@@ -2287,8 +2319,11 @@ function pressureDiagnosis(d = S.live, checkOverride = null, reportOverride = nu
   if (!check || !["ok", "collecting", "info", "warn"].includes(check.verdict)) return null;
 
   const fresh = report?.source_fresh !== false && check.reason !== "source_stale";
-  const current = fresh && Number.isFinite(check.current_bar) && Number.isFinite(d?.wp) &&
-    !d.mbFields?.has("wp") && !histX10aDown() ? d.wp : null;
+  // Use the pressure that generated this assessment. The independent /values
+  // request may already belong to a different sweep or to the Modbus fallback.
+  const current = fresh && Number.isFinite(check.current_bar) && check.current_bar >= 0 &&
+    (checkOverride || (Number.isFinite(d?.wp) && !d.mbFields?.has("wp") && !histX10aDown()))
+    ? check.current_bar : null;
   const bar = check.min_bar;
   const critical = check.verdict === "warn" && check.confirmed_critical === true && bar <= PRESSURE_CRIT_BAR;
   const low = check.verdict === "info" && check.confirmed_low === true &&
@@ -2296,22 +2331,26 @@ function pressureDiagnosis(d = S.live, checkOverride = null, reportOverride = nu
   const at = check.min_unix_s;
   const time = Number.isSafeInteger(at) && at > 0 && at <= 0xffffffff ? at : null;
   const finding = Number.isFinite(bar) && bar >= 0 && (critical || low) ? { bar, at: time, critical } : null;
-  return { finding, current, pending: !finding?.critical && current !== null && current <= PRESSURE_CRIT_BAR,
-           assessed: fresh && check.verdict === "ok" };
+  const pending = current !== null && (current <= PRESSURE_CRIT_BAR
+    ? !finding?.critical : current <= PRESSURE_LOW_BAR && !finding);
+  return { finding, current, pending, assessed: fresh && check.verdict === "ok" };
 }
 
 function pressureFindingHtml(pressure) {
   const finding = pressure?.finding;
+  const pending = pressure?.pending
+    ? (pressure.current <= PRESSURE_CRIT_BAR ? "check.pressure.pending" : "check.pressure.pending_low") : "";
   if (!finding) {
-    const state = !pressure ? "check.pressure.unavailable" : pressure.pending ? "check.pressure.pending"
-      : pressure.assessed ? "check.pressure.clear" : "check.detail.collecting_unknown";
+    const state = !pressure ? "check.pressure.unavailable" : pending ||
+      (pressure.assessed ? "check.pressure.clear" : "check.detail.collecting_unknown");
     return `<p>${esc(t(state))}</p>`;
   }
   const band = t(finding.critical ? "check.detail.pressure.warn" : "check.detail.pressure.info");
   const time = finding.at === null ? "" :
     new Date(finding.at * 1000).toLocaleString(LANG, { dateStyle: "short", timeStyle: "short" });
   return checkupDiagnosisResultHtml(`${t("check.pressure.finding")} · X10A`, `${histFmt1(finding.bar)}\u00a0bar`) +
-    `<p>${esc([band, time].filter(Boolean).join(" · "))}</p>`;
+    `<p>${esc([band, time].filter(Boolean).join(" · "))}</p>` +
+    (pending ? `<p>${esc(t(pending))}</p>` : "");
 }
 
 function pressureExplanationHtml(pressure) {
@@ -2361,7 +2400,7 @@ function checkupRetriesDetailHtml(c, report = {}) {
   let row1Val, row1Tone = "is-dim";
   if (statusKey === "unavailable") {
     row1Val = meta ? meta[2] : t("check.detail.unavailable");
-  } else if (statusKey === "collecting") {
+  } else if (statusKey === "collecting" || (statusKey !== "info" && c.seen !== 0 && c.seen !== false)) {
     row1Val = states ? states[0] : t("check.detail.collecting_unknown");
   } else if (statusKey === "info") {
     row1Tone = "is-warn";
@@ -2444,8 +2483,11 @@ function checkupDefrostDetailHtml(c, fullSpan, report) {
     const count = Number.isInteger(c.count) && c.count >= 0 ? c.count.toLocaleString(LANG) : "";
     const share = checkupDefrostShare(c);
     if (count || share) {
-      rows = `<div class="checkup-diagnosis-brief">` +
-        [["check.defrost.starts_label", count], ["check.defrost.share", share]]
+      const paired = Number.isInteger(c.paired_count) && c.paired_count >= 0
+        ? c.paired_count.toLocaleString(LANG) : "";
+      const metrics = [["check.defrost.starts_label", count], ["check.defrost.share", share]];
+      if (count && paired !== count) metrics.push(["check.defrost.paired", paired]);
+      rows = `<div class="checkup-diagnosis-brief">` + metrics
           .map(([key, value]) => `<div class="checkup-defrost-row"><span>${esc(t(key))}</span><span>${esc(value || "—")}</span></div>`)
           .join("") + `</div>`;
     }
@@ -2467,13 +2509,11 @@ function checkupDefrostDetailHtml(c, fullSpan, report) {
     detail += ` ${t("check.detail.source_stale")}`;
   if (statusKey === "collecting" && Number(c.required_s) > Number(c.observed_s))
     detail += ` ${t("check.detail.coverage_missing", Math.ceil(c.required_s - c.observed_s).toLocaleString(LANG))}`;
-  const metric = checkupMetricValue(c, report);
   const period = Number.isFinite(report?.span_s)
-    ? descParaHtml(
-      (metric ? `<span class="vdesc-n">${esc(metric)}</span> · ` : "") +
-      `${esc(`${t("check.detail.period_label")} ${checkupDuration(report.span_s)}`)}`)
-    : "";
-  return rows + period + descParaHtml(esc(detail)) + descNoteHtml(t("normal.label"), t("check.defrost.normal"));
+    ? descParaHtml(esc(`${t("check.detail.period_label")} ${checkupDuration(report.span_s)}`)) : "";
+  const rule = modelDescriptionCopy("health_defrost")?.[1] || MODEL_DESCRIPTIONS.health_defrost.normal;
+  return rows + period + descParaHtml(esc(detail)) +
+    descNoteHtml(t("normal.label"), `${t("check.defrost.normal")} ${rule}`);
 }
 
 const checkupFmt1 = (n) => n.toLocaleString(LANG, { maximumFractionDigits: 1 });
@@ -2551,7 +2591,13 @@ function checkupDefrostCheck(status) {
   return Array.isArray(report?.checks) ? report.checks.find(check => check.id === "defrost") : null;
 }
 
-function checkupHeaterRuntime(seconds, minutes) {
+function checkupHeaterRuntime(c, which, source) {
+  const seconds = c[`${which}_s`], minutes = c[`${which}_min`];
+  // An isolated ON sample can coexist with zero paired ON time. Keep that
+  // observation in the context brief without implying the heater stayed off.
+  const channel = source === "x10a" && c.context?.confirmed === true && c.context[which];
+  if ((seconds ?? minutes) === 0 && channel?.supported === true &&
+      (channel.on_samples > 0 || channel.on_s > 0)) return "";
   if (seconds != null) {
     return Number.isFinite(seconds) && seconds >= 0 ? checkupDuration(seconds) : "";
   }
@@ -2565,10 +2611,10 @@ function checkupHeaterValue(c, source = S.status?.health?.source || S.status?.di
   if (!c || c.verdict === "unavailable") return "";
   const parts = [];
   if (source !== "modbus") {
-    const buh = checkupHeaterRuntime(c.buh_s, c.buh_min);
+    const buh = checkupHeaterRuntime(c, "buh", source);
     if (buh) parts.push(`BUH ${buh}`);
   }
-  const bsh = checkupHeaterRuntime(c.bsh_s, c.bsh_min);
+  const bsh = checkupHeaterRuntime(c, "bsh", source);
   if (bsh) parts.push(`BSH ${bsh}`);
   return parts.join(" · ");
 }
@@ -2585,6 +2631,7 @@ function checkupMetricValue(c, report = S.status?.health) {
   if (v === "unavailable") return "";
   switch (c.id) {
     case "fault":
+      if (faultSnapshotConflict(c)) return t("check.fault_unknown");
       if (v === "warn") return t("check.fault_err");
       if (v === "info") {
         if (c.active === 1) return t("check.fault_warn");
@@ -2597,7 +2644,7 @@ function checkupMetricValue(c, report = S.status?.health) {
       return Number.isInteger(c.starts) && c.starts >= 0
         ? checkupCyclingCountPrefix(c.starts) + t("check.starts", c.starts) : "";
     case "defrost": {
-      if (v === "collecting") return "";
+      if (v === "collecting" || report?.source_fresh === false || c.reason === "source_stale") return "";
       const share = checkupDefrostShare(c);
       if (share) return share;
       return Number.isInteger(c.count) && c.count >= 0 ? c.count.toLocaleString(LANG) : "";
@@ -2607,8 +2654,8 @@ function checkupMetricValue(c, report = S.status?.health) {
         return `${t("check.detail.pressure.warn")} · ${checkupFmt1(c.min_bar)} bar`;
       if (v === "info" && Number.isFinite(c.min_bar))
         return `${t("check.detail.pressure.info")} · ${checkupFmt1(c.min_bar)} bar`;
-      const shown = Number.isFinite(c.current_bar) ? c.current_bar : c.min_bar;
-      return v === "ok" && Number.isFinite(shown) ? `${checkupFmt1(shown)} bar` : "";
+      return v === "ok" && report?.source_fresh !== false && c.reason !== "source_stale" &&
+        Number.isFinite(c.current_bar) && c.current_bar >= 0 ? `${checkupFmt1(c.current_bar)} bar` : "";
     }
     case "heater": {
       const source = report?.source || S.status?.diagnostics?.effective_source || "x10a";
@@ -2645,7 +2692,13 @@ function checkupRetriesRow(c, report = S.status?.health) {
 }
 
 function checkupFaultRow(c) {
-  if (!c || c.verdict === "unavailable" || c.verdict === "collecting")
+  if (!c || c.verdict === "unavailable")
+    return { text: "", aria: checkupStatusText(c) };
+  if (faultSnapshotConflict(c)) {
+    const code = c.latest.code ? `${c.latest.code} · ` : "";
+    return { text: code + t("check.fault_unknown"), aria: "", tone: "warn" };
+  }
+  if (c.verdict === "collecting")
     return { text: "", aria: checkupStatusText(c) };
   if (c.verdict === "ok" && c.active === 0)
     return { text: "", aria: t("check.fault_none") };
@@ -2668,11 +2721,16 @@ function checkupFaultRow(c) {
 
 function checkupRowDisplay(c, report = S.status?.health) {
   if (!c) return { text: "", aria: checkupStatusText(c) };
+  if (c.id === "pressure" && c.verdict === "ok") {
+    const text = checkupMetricValue(c, report);
+    if (!text || c.current_bar <= PRESSURE_LOW_BAR)
+      return { text, tone: "dim", aria: text ? "" : t("sys.nodata") };
+  }
   if (c.id === "fault") return checkupFaultRow(c);
   if (c.id === "retries") return checkupRetriesRow(c, report);
   if (c.verdict === "unavailable") return { text: "", aria: checkupStatusText(c) };
   if (c.id === "cycling") {
-    return Number.isFinite(c.starts) && c.starts >= 0
+    return Number.isInteger(c.starts) && c.starts >= 0
       ? { text: checkupCyclingCountPrefix(c.starts) + c.starts.toLocaleString(LANG), aria: "" }
       : { text: "", aria: checkupStatusText(c) };
   }
@@ -2711,6 +2769,11 @@ function checkupCardHtml(includeHealth = true) {
   const cardTitle = isModbus ? `${t("card.checkup")} · Modbus`
                   : dualAvail ? `${t("card.checkup")} · X10A`
                   : t("card.checkup");
+  if (diagnosticStatusUnavailable()) {
+    return includeHealth && h
+      ? vcard(cardTitle, `<span class="empty">${esc(t("sys.nodata"))}</span>`, "diagnosis", t("nav.diagnosis"))
+      : "";
+  }
   let healthRows = "";
   const unreadable = includeHealth && h?.persist === "unknown";
   const visibleChecks = includeHealth && Array.isArray(h?.checks)
@@ -2763,7 +2826,7 @@ function checkupCardHtml(includeHealth = true) {
 // threshold decision.  It is rendered as the same expandable status/description row used by the
 // six diagnoses, inside their card. Older firmware omits the object and gets no placeholder row.
 function refrigerantServiceRowHtml() {
-  if (refrigerantStatusUnavailable()) return "";
+  if (diagnosticStatusUnavailable()) return "";
   const service = S.status?.refrigerant_service;
   if (!service || typeof service !== "object" || Array.isArray(service)) return "";
 
@@ -2962,12 +3025,14 @@ function workingFigureScaleHtml(wf, azStr, scaleTone) {
 }
 
 function workingFigureRowHtml() {
+  if (diagnosticStatusUnavailable()) return "";
   const wf = S.status?.working_figure;
   if (!wf || typeof wf !== "object" || Array.isArray(wf)) return "";
 
-  const haveMetrics = wf.supported === true &&
-    !["unsupported", "collecting", "standby"].includes(wf.state) &&
-    wfNum(wf.az) && wf.az > 0;
+  const gasVerdict = ["cheaper", "more_expensive", "similar"].includes(wf.state);
+  const haveMetrics = wf.supported === true && wfNum(wf.az) && wf.az > 0 &&
+    (gasVerdict || ["partial", "limited", "measured"].includes(wf.state));
+  const stale = wf.source_fresh === false;
   const prefix = wf.is_estimate === true ? "~" : "";
   const azNum = wfNum(wf.az) ? wfFmt(wf.az, 2) : "—";
   const azStr = prefix + azNum;
@@ -2979,7 +3044,8 @@ function workingFigureRowHtml() {
       tone = "";
       verdictWord = t("wf.state.collecting");
     } else {
-      rightText = wf.state === "standby" ? t("wf.state.standby") : t("wf.state.unsupported");
+      rightText = wf.state === "standby" ? t("wf.state.standby")
+                : wf.state === "unsupported" ? t("wf.state.unsupported") : t("sys.nodata");
       tone = "dim";
       verdictWord = rightText;
     }
@@ -3008,22 +3074,25 @@ function workingFigureRowHtml() {
     tone = "";
     verdictWord = t("wf.verdict.measured");
   }
+  if (stale) tone = "dim";
   const cls = `checkup-val${tone ? ` ${tone}` : ""}`;
   const ariaAz = (haveMetrics && wf.is_estimate === true) ? t("wf.aria.estimate", azNum) : azNum;
-  const ariaValue = haveMetrics ? `${ariaAz} · ${verdictWord}` : verdictWord;
+  const ariaValue = [haveMetrics && ariaAz, !(stale && gasVerdict) && verdictWord,
+                     stale && t("wf.banner.stale")].filter(Boolean).join(" · ");
 
   let body = `<div class="wf-wrap">`;
+  if (stale) body += `<div class="wf-banner warn">${esc(t("wf.banner.stale"))}</div>`;
+  // The energy estimate can be available before there is a reliable gas comparison.
+  const label = haveMetrics && (wf.state === "partial" || wf.state === "limited")
+    ? `${t("wf.label")} · ${verdictWord}` : t("wf.label");
   const cur = typeof wf.currency === "string" && wf.currency ? wf.currency : "EUR";
   if (haveMetrics && wf.tariffs_configured === true) {
-    const deltaCls = wf.state === "cheaper" ? "ok"
-                   : wf.state === "more_expensive" ? "warn"
-                   : (wf.state === "limited" && wfNum(wf.cost_delta) && wf.cost_delta > 0) ? "warn"
-                   : "";
+    const deltaCls = gasVerdict && !stale ? tone : "";
     const deltaPctStr = wfNum(wf.cost_delta_pct)
-      ? `${wf.cost_delta_pct > 0.5 ? "+" : wf.cost_delta_pct < -0.5 ? "−" : ""}${Math.round(Math.abs(wf.cost_delta_pct))}%`
+      ? `${wf.cost_delta_pct >= 0.5 ? "+" : wf.cost_delta_pct <= -0.5 ? "−" : ""}${Math.round(Math.abs(wf.cost_delta_pct))}%`
       : "—";
     body += `<div class="wf-kpis wf-kpis-4">` +
-      `<div class="wf-kpi"><div class="wf-kpi-label">${esc(t("wf.label"))}</div>` +
+      `<div class="wf-kpi"><div class="wf-kpi-label">${esc(label)}</div>` +
         `<div class="wf-kpi-val num">${esc(azStr)}</div>` +
         `<div class="wf-kpi-sub num">${esc(t("wf.kpi.breakeven", wfFmt(wf.break_even_az, 2)))}</div></div>` +
       `<div class="wf-kpi"><div class="wf-kpi-label">${esc(t("wf.kpi.hp_cost"))}</div>` +
@@ -3036,37 +3105,34 @@ function workingFigureRowHtml() {
         `<div class="wf-kpi-val num${deltaCls ? ` ${deltaCls}` : ""}">${esc(prefix + wfMoney(wf.cost_delta, cur, true))}</div>` +
         `<div class="wf-kpi-sub num">${esc(deltaPctStr)}</div></div>` +
       `</div>`;
-    const scaleTone = wf.state === "cheaper" ? "ok"
-                    : (wf.state === "more_expensive" || wf.state === "limited") ? "warn" : "";
-    body += workingFigureScaleHtml(wf, azStr, scaleTone);
+    if (gasVerdict && !stale) body += workingFigureScaleHtml(wf, azStr, tone);
   } else if (haveMetrics) {
     const scopeKey = wf.is_compressor_only === true ? "wf.scope.comp" : "wf.scope.est";
     body += `<div class="wf-kpis">` +
-      `<div class="wf-kpi"><div class="wf-kpi-label">${esc(t("wf.label"))}</div>` +
+      `<div class="wf-kpi"><div class="wf-kpi-label">${esc(label)}</div>` +
         `<div class="wf-kpi-val num">${esc(azStr)}</div>` +
         `<div class="wf-kpi-sub">${esc(t(scopeKey))}</div></div>` +
       `<div class="wf-kpi"><div class="wf-kpi-label">${esc(t("wf.kpi.energy"))}</div>` +
         `<div class="wf-kpi-val num">${esc(`${wfFmt(wf.heat_kwh, 1)} kWh`)}</div>` +
         `<div class="wf-kpi-sub num">${esc(t("wf.kpi.heat_elec", `${prefix}${wfFmt(wf.elec_kwh, 1)}`))}</div></div>` +
       `</div>`;
-  } else if (wf.state === "collecting") {
-    const obsS = wfNum(wf.observed_s) ? Math.max(0, wf.observed_s) : 0;
+  } else if (wf.state === "collecting" && wfNum(wf.observed_s) && wf.observed_s >= 0) {
+    const obsS = wf.observed_s;
     const obs = checkupDuration(obsS);
-    const pct = Math.max(0, Math.min(100, Math.round((obsS / 7200) * 100)));
+    const pct = Math.min(100, Math.floor((obsS / 7200) * 100));
     body += `<div class="wf-status">` +
       `<div class="wf-status-text">${esc(t("wf.desc.collecting", obs))}</div>` +
       `<div class="wf-prog" aria-hidden="true"><span class="wf-prog-fill" style="width:${pct}%"></span></div>` +
       `</div>`;
-  } else if (wf.state === "standby") {
-    const obs = wfNum(wf.observed_s) ? checkupDuration(wf.observed_s) : "0m";
+  } else if (wf.state === "standby" && wfNum(wf.observed_s) && wf.observed_s >= 0) {
+    const obs = checkupDuration(wf.observed_s);
     body += `<div class="wf-status"><div class="wf-status-text">${esc(t("wf.desc.standby", obs))}</div></div>`;
   } else {
-    body += `<div class="wf-status"><div class="wf-status-text">${esc(t("wf.desc.unsupported"))}</div></div>`;
+    const detail = wf.state === "unsupported" ? t("wf.desc.unsupported") : t("sys.nodata");
+    body += `<div class="wf-status"><div class="wf-status-text">${esc(detail)}</div></div>`;
   }
 
   const banners = [];
-  if (wf.source_fresh === false)
-    banners.push(`<div class="wf-banner warn">${esc(t("wf.banner.stale"))}</div>`);
   if (wf.unpaired_buh === true) {
     banners.push(`<div class="wf-banner warn">${esc(t("wf.banner.buh_unpaired"))}</div>`);
   } else if (wf.limited_buh === true) {
@@ -3082,12 +3148,12 @@ function workingFigureRowHtml() {
     `<div class="wf-fact"><span class="wf-fact-k">${esc(k)}</span>` +
     `<span class="wf-fact-v${num ? " num" : ""}">${esc(v)}</span></div>`;
   const facts = [];
-  if (haveMetrics && wfNum(wf.observed_s)) {
-    const cov = wfNum(wf.coverage_pct) ? Math.round(wf.coverage_pct) : 0;
+  if (haveMetrics && wfNum(wf.observed_s) && wf.observed_s >= 0) {
+    const cov = wfNum(wf.coverage_pct) ? Math.round(wf.coverage_pct) : null;
     const obs = checkupDuration(wf.observed_s);
-    const winVal = (wf.full_window === false || wf.state === "partial")
-      ? `${obs} / 24 h · ${cov}%`
-      : (cov < 100 ? `24 h · ${cov}%` : "24 h");
+    const full = wf.full_window === true && wf.state !== "partial";
+    const winVal = (full ? "24 h" : `${obs} / 24 h`) +
+      (cov === null || (full && cov === 100) ? "" : ` · ${cov}%`);
     facts.push(fact(t("wf.ctx.window"), winVal, true));
   }
   if (wf.pel_source === "x10a_ct" || wf.pel_source === "x10a_inv")
@@ -3124,7 +3190,7 @@ function workingFigureRowHtml() {
     const inverter = wf.pel_source === "x10a_inv" || (!wf.pel_source && wf.is_compressor_only === true);
     const wholeUnit = wf.pel_source === "x10a_ct" || wf.pel_source === "modbus";
     if (spS > 0 || dhwS > 0 || defS > 0 || idlS > 0 || idlUnkS > 0) {
-      if (spS > 0 || (routes.space && haveMetrics)) rRows.push(fact(t("wf.route.space"), fmtRoute(routes.space), true));
+      if (spS > 0) rRows.push(fact(t("wf.route.space"), fmtRoute(routes.space), true));
       if (dhwS > 0) rRows.push(fact(t("wf.route.dhw"), fmtRoute(routes.dhw), true));
       if (defS > 0) rRows.push(fact(t("wf.route.defrost"), fmtRoute(routes.defrost), true));
       if (idlS > 0) {
@@ -3158,10 +3224,12 @@ function workingFigureRowHtml() {
     const sinkOff = wfNum(wf.sink_hx_offset_k) ? wf.sink_hx_offset_k : 2;
     const srcOff = wfNum(wf.source_hx_offset_k) ? wf.source_hx_offset_k : (wf.lift_source === "brine" ? -3 : -5);
     const fmtOff = (k) => `${k >= 0 ? "+" : "−"}${wfFmt(Math.abs(k), 0)} K`;
+    const ratio = (cop, pct) => wfNum(pct)
+      ? t("wf.lift.ratio", wfFmt(cop, 2), Math.round(pct)) : wfFmt(cop, 2);
     const lRows = [
       fact(t("wf.lift.mean"), wfNum(wf.lift_mean_k) ? `${wfFmt(wf.lift_mean_k, 1)} K` : "—", true),
-      fact(t("wf.lift.carnot_raw"), t("wf.lift.ratio", wfFmt(wf.carnot_cop_raw, 2), Math.round(wf.carnot_ratio_raw_pct || 0)), true),
-      fact(t("wf.lift.carnot_hx", fmtOff(sinkOff), fmtOff(srcOff)), t("wf.lift.ratio", wfFmt(wf.carnot_cop_hx, 2), Math.round(wf.carnot_ratio_hx_pct || 0)), true),
+      fact(t("wf.lift.carnot_raw"), ratio(wf.carnot_cop_raw, wf.carnot_ratio_raw_pct), true),
+      fact(t("wf.lift.carnot_hx", fmtOff(sinkOff), fmtOff(srcOff)), ratio(wf.carnot_cop_hx, wf.carnot_ratio_hx_pct), true),
     ];
     body += `<div class="wf-facts"><div class="wf-subhead">${esc(`${t("wf.lift.title")} · ${srcLabel}${covSuffix}`)}</div>${lRows.join("")}</div>`;
   }

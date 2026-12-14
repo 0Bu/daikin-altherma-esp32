@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 345d384e8444adfbfc01e0842bee1a55a55f37547bf68e700713cc7b296cf683 -->
+<!-- diagnostic-evidence-contract: 59c1eaf16b5b30a63050b38bee33d0e8a5141df47c9bec5cacf388acb382c7d5 -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -10,12 +10,15 @@ answers four questions.
 3. Which threshold or filter belongs only to this project?
 4. What must not be concluded from the result?
 
-The feature is an explicit opt-in under Settings › Firmware (off by default). Enabling it starts a
-fresh evidence generation; turning it off pauses recording and hides the card while retaining
-collected 24-hour histories (which age out after 24 hours), and
-closes any open run as censored without bridging paused time on resume. Only factory reset or a
-source/mapping change clears stored history. None of the results below is a recommendation, and
-polls begun before a consent transition cannot supply diagnosis evidence for the replacement state.
+The feature is an explicit opt-in under Settings › Firmware (off by default). Turning it off pauses
+recording, hides the card and closes any open run as censored. Retained histories continue to age
+out. Re-enabling starts a new evidence generation without bridging the pause. Polls begun before
+a consent transition cannot supply new evidence across that transition. Factory reset and changes
+of source or mapping invalidate stored history. None of the results below is a recommendation.
+
+The browser withdraws the card when `/status` fails or it uses cached data during a firmware
+update. A successful response may still report a stale source. Retained observations then
+describe past activity and cannot establish the plant's current state.
 
 Plant diagnostics observes ordinary operation; it never commands service mode, full load, or a
 stationary refrigerant test, and a 24-hour window establishes neither a manufacturer settling
@@ -216,18 +219,20 @@ density (`1 kg/L`); it is not calibrated calorimetry and overestimates water–g
   `dQ > 0` between absolute source temperature `T_src_K` and absolute sink temperature `T_lwt_K`
   (`T_lwt_K > T_src_K`), minimum thermodynamic work is `dW_raw = dQ * (T_lwt_K - T_src_K) / T_lwt_K`,
   and period ideal raw (`0 K / 0 K`) Carnot COP is `sum(Q) / sum(W_raw)`.
-- **OpenEnergyMonitor heat-pump Carnot monitoring convention ([Heat Pump Monitoring][oem-monitor],
-  [Carnot Efficiency][oem-carnot]):** Applies documented effective heat-exchanger approach offsets
-  of `+2.0 K` on the sink (`LWT`) and `-5.0 K` on an air-source evaporator (or `-3.0 K` on a
-  brine/ground-source evaporator) to approximate refrigerant-side temperatures
-  (`dW_hx = dQ * ((T_lwt_K + sink_off) - (T_src_K + src_off)) / (T_lwt_K + sink_off)`),
-  yielding period `carnot_cop_hx = sum(Q) / sum(W_hx)`. Neither OpenEnergyMonitor nor Daikin specifies a
-  universal "good"/"poor" Carnot threshold or universal "% per K" degradation rule across all
-  Daikin models and emitter systems.
-- **Daikin operating-envelope context ([4P629085-1E §6.5.1–6.5.4][D5-pdf], [D5]):** Defines
-  model-specific ambient and leaving-water operation ranges for air-to-water systems; lift proxy
-  values near low ambient / high LWT reflect the thermodynamic effect of temperature lift rather
-  than proving a compressor or refrigerant fault on their own.
+- OpenEnergyMonitor's [Carnot COP equation][oem-monitor] and [% of ideal Carnot COP][oem-carnot]
+  compare practical COP with an ideal reference. Their example estimates refrigerant temperatures
+  using leaving water plus 2 K and outdoor air minus 6 K.
+- This project assumes `+2 K` at the sink (`LWT`) and `-5 K` for air or `-3 K` for brine
+  at the source. It calculates
+  `dW_hx = dQ * ((T_lwt_K + sink_off) - (T_src_K + src_off)) / (T_lwt_K + sink_off)`
+  and aggregates `carnot_cop_hx = sum(Q) / sum(W_hx)` over the period. These offsets and the
+  aggregation are project choices. The sources establish no universal Daikin efficiency threshold
+  or degradation rate per kelvin.
+- For the models in [D5], [§6.5.1, p.53][D5-pdf] describes calculating produced heat from entering
+  and leaving water temperatures, water flow and booster heater power if present. It gives no
+  accuracy guarantee. Sections 10.6.3 (pp.170–173) and 10.6.5 (p.183) describe leaving-water
+  setpoint ranges, target ΔT and space heating/cooling cutoffs based on averaged outdoor
+  temperature. A high lift alone cannot establish a compressor or refrigerant fault.
 
 No Daikin specification validates X10A current estimates or HomeHub Input `51` as a billing meter,
 or sets universal gas tariffs or boiler efficiency assumptions (the firmware applies a fixed `88%`
@@ -376,7 +381,11 @@ and `gas_price > 0` at `1e-4` currency/kWh precision using a currency from the 1
 `break_even_az = (elec_price * 0.88) / gas_price`, `gas_equiv_kwh = max(0, heat_kwh) / 0.88`,
 `cost_wp = elec_kwh * elec_price`, `cost_gas = gas_equiv_kwh * gas_price`, and
 `cost_delta = cost_wp - cost_gas` recalculate over existing buckets at read time without discarding
-energy history.
+energy history. The comparison uses the unrounded watt-second totals and integer tariff units.
+The neutral band includes both endpoints, `0.8 × break_even_az ≤ az ≤ 1.2 × break_even_az`.
+The 20% applies to the break-even performance factor. A percentage difference between costs
+would give different boundaries. The card can show estimated costs during partial coverage,
+limited measurement or a stale source, but withholds the comparison scale and cost verdict.
 
 **Project boundary:** Minimum `7200 s` observed time (`collecting`), `1.0 kWh` net heat and
 `0.2 kWh` electrical minimums (`standby`), `86400 s` span with `77760 s` (`90%`) coverage
@@ -388,6 +397,8 @@ unwired latch and `30 s` positive-CT rewired recovery, `50000 W` Modbus power ce
 project rules, not Daikin or statutory limits. State precedence is `unsupported`, `collecting`,
 `standby`, `partial`, `limited` (`bsh_excluded_s > 0`, `ENERGY_F_LIMITED_BUH`, or
 `ENERGY_F_UNPAIRED_BUH`), `measured`, then `cheaper` / `similar` / `more_expensive`.
+The card calls `standby` **Low energy**. Either energy total below its minimum is sufficient
+after two hours of observation, even if the compressor has run.
 
 **Not established:** This observation does not establish seasonal JAZ/SCOP, calibrated heat-meter
 accuracy, or billing-grade electrical consumption, or a universal Carnot efficiency pass/fail verdict.
@@ -395,7 +406,7 @@ Uncalibrated flow/temperature bias at low ΔT, water–glycol heat capacity diff
 quantization, assumed `230 V` and unity power factor on X10A current estimates, unspecified electrical
 scope of HomeHub Input `51`, unmonitored `BUH`/`BSH`/pump/standstill electricity in
 `compressor_only` (`x10a_inv`) scopes (`idle_unknown_s`), unmeasured refrigerant temperatures vs. the
-documented OpenEnergyMonitor HX approach-offset proxy, and excluded fixed utility fees (annual chimney
+project's assumed heat-exchanger offsets, and excluded fixed utility fees (annual chimney
 sweep, meter, standing base charges) remain outside what 24-hour telemetry proves.
 
 ## Evidence matrix for all six diagnoses
@@ -417,7 +428,12 @@ registers 21–23) in a second-resolution rolling 24-hour trace (`CheckupFaultTr
 compatible warm restarts via `.noinit` handoff (`PersistedFaultHandoff`) and persisted across
 power cycles via single-page flash checkpoints and reset fences (`FLT1`/`FLR1` for X10A,
 `FLM1`/`FMB1` for Modbus). An earlier retained episode remains a **NOTE** in the rolling 24-hour
-window. `observed_s` sums all non-`Gap` intervals in that rolling 24-hour trace, and
+window. The report combines hourly evidence with retained and live trace flags. An episode
+crossing the 24-hour cutoff still counts even after its hourly summary expires. An episode that
+ended at or before that cutoff contributes no trace flag. A simultaneous secondary caution keeps
+its own class. If the separately sampled current status and latest episode disagree on whether a
+fault is ongoing, the card withholds that claim for the episode.
+`observed_s` sums all non-`Gap` intervals in that rolling 24-hour trace, and
 `start_unknown` / `stop_unknown` mark episodes whose start or stop boundary was not witnessed
 across a `Gap`, window edge, or stale source so durations remain lower-bounded (`≥`). Normal
 requires every fault-class row supplied by the profile to be readable and normal. Missing current
@@ -508,14 +524,13 @@ completed-run timestamps. The
 slots establish elapsed duration. See the [core journal upgrade rules](PLANT.md#reboot-and-persistence)
 for restore compatibility.
 
-X10A and Modbus track separate 24 h cycling rings and traces without merging; switching the
-displayed card source preserves both, while `stop_context` and `run_contexts` remain X10A-only
-(`confirmed: false` in Modbus mode). In the dashboard disclosure, **cycling bursts** are grouped in
-the browser strictly from `cycling.timeline.records` (`run_edges: true`, never inferred from 5-minute
-`comp_rps` samples): two or more consecutive completed space-heating runs (`stop != null`, duration
-`< 600` seconds) separated by pauses `<= 1800` seconds with no intervening longer or non-heating run
-form one burst band overlaid on the active source's 24 h compressor trend (`comp_rps` on X10A,
-`compressor_state` state track on Modbus-only).
+X10A and Modbus track separate 24 h cycling rings and traces. Switching the card source preserves
+both. Only X10A supplies per-run stop context. The browser groups **cycling bursts** from
+`cycling.timeline.records` with `run_edges: true`. Two or more consecutive completed space-heating
+runs with a recorded duration above zero and below 600 seconds qualify if each intervening pause
+is observed within the same boot and lasts at most 1800 seconds. A gap during a pause, a mixed
+trace, a conflicting context mode or a stop supplied only by context breaks the group.
+The five-minute compressor trend cannot supply missing start, stop or mode evidence.
 
 **Project boundary:** Twelve heating runs, ten minutes, the 30-minute max burst-pause / minimum
 2-run UI burst grouping, and the 90% evidence requirements are project heuristics, not limits copied
@@ -546,14 +561,14 @@ reported pre-BUH R1T at least 2 K above the reported main leaving-water target. 
 telemetry-pair difference, not controlled-loop overshoot; the request bit is the indoor unit's
 compressor request (including DHW), not an external thermostat.
 
-Daikin's Altherma 3 R W E-series guide ([D5], §10.6.5: [German p.199][D5-de-pdf];
-[English p.188][D5-pdf]) permits a heating-only `[4.B]/[9-04]` overshoot allowance of **1–4 K**
-above desired leaving-water temperature, and its indoor diagram (§16.2, English p.266) distinguishes
+Daikin's Altherma 3 R W E-series guide ([D5], §10.6.5, [German p.196][D5-de-pdf] and
+[English p.189][D5-pdf]) permits a heating-only `[4.B]/[9-04]` overshoot allowance of **1–4 K**
+above desired leaving-water temperature. Its indoor diagram (§16.2, English p.264) distinguishes
 heat-exchanger outlet R1T from backup-heater outlet R2T. These model-family facts do not identify
-the controller's X10A operands, installed setting, or sensor calibration; the setting stays unknown
-unless independently read, and `+2 K` alone establishes no abnormality. The manuals and R1 Summary
-(PDF p.3) were reopened on 5 November 2026: none validates `22 rps`, `+2 K`, or the temporal windows
-as manufacturer thresholds, and no category proves minimum modulation, closed valves, oversizing,
+the controller's X10A operands, installed setting or sensor calibration. The setting stays unknown
+unless independently read, and `+2 K` alone establishes no abnormality. Neither [D5] nor the [R1]
+summary (PDF p.3) validates `22 rps`, `+2 K`, or the temporal windows as manufacturer thresholds.
+No category proves minimum modulation, closed valves, oversizing,
 an incorrect curve, or a stop cause. Recovery forgetting also withdraws accumulated and pending
 Stop context for the remainder of that boot; see
 [ARCHITECTURE.md](ARCHITECTURE.md#history-and-diagnosis-persistence) for restoration, forgetting, and
@@ -572,26 +587,28 @@ leaving-water-minus-target, and `30 s` of target stability. A `TargetChanged` or
 event requires a cumulative same-direction leaving-water target shift of at least `1.0 °C`
 (`CYCLING_RUN_TARGET_STEP_MIN_TENTHS = 10`) within the `30 s` window (`STOP_CONTEXT_WINDOW_US`);
 weather-curve micro-ticks smaller than `1.0 °C` accumulate without firing `TargetChanged` /
-`TargetRaised`, resetting `target_stable_us`, or suppressing `low_rps_above_target`. The tracker
-refines the cause for up to `30 s` after the stop or until the next start. An unreadable-RPS
+`TargetRaised`, resetting `target_stable_us`, or suppressing `low_rps_above_target`. A missing target
+breaks the comparison and resets stability. The tracker refines stop context for up to `30 s`
+after the stop or until the next start. An unreadable-RPS
 interruption of up to `15 s` can bridge a run without adding measurements for the gap. A longer
 gap resets the run tracker. A startup tail whose last observed `defrost == On` is within `30 s` of
 run start can reclassify at a heating or DHW sample with `defrost == Off`. This requires at least
 `15 s` since the first `Off` without another sampled `On`. This can promote `DefrostStart` to
-`DhwStart`, `AfterDefrost` after a defrost or Other-mode stop within `10 min`, or `Unknown`. Stop
+`DhwStart`, `AfterDefrost` after a stop with defrost evidence within `10 min`, or `Unknown`.
+An Other-mode stop alone supplies no defrost evidence. Stop
 precedence orders defrost > DHW transition > target lowered > low speed above target > request
-withdrawal > normal stop. A qualified target change during the run clears provisional above-target
+withdrawal > known mode without a specific signal (`normal`). A qualified target change during the run clears provisional above-target
 evidence. A qualified target drop after the stop clears `low_rps_above_target` if it takes over
 stop attribution.
 
 An individual run row shows low flow when `stop_kind` is `low_rps_above_target` and a positive flow
 is `<= 0.65 × flow_typical_l_min`. A zero stop sample cannot satisfy this comparison.
-The dashboard groups at least two consecutive completed space-heating runs shorter than ten
-minutes with pauses of at most thirty minutes into a burst, and displays runs overlapping any
-selected 1-hour window with their full start-to-stop span. Within a selected burst or hourly burst
-finding, the low-flow finding requires at least two `low_rps_above_target` stops and at least one
+Only burst runs overlapping the selected hours contribute to the displayed summary. The
+below-typical flow finding requires at least two `low_rps_above_target` stops and at least one
 run with that stop kind whose positive flow satisfies the same comparison.
-The summary uses the lowest qualifying flow and its own reference. A finalized run uses its saved
+The summary uses the lowest qualifying flow and its own reference. Without such a comparison,
+the low-speed summary averages only positive flow values from the qualifying low-speed runs.
+A finalized run uses its saved
 reference, which can be unavailable. Pausing resets the active tracker and ends pending refinement.
 These summaries cannot establish the physical root cause of a stop, minimum modulation,
 closed valves, an external thermostat or oversizing. See the
@@ -605,11 +622,16 @@ commissioning must maintain minimum water flow during defrost and backup-heater 
 sections 8.4.8, 8.4.9, and 9.3–9.4). Experimental research shows that icing and defrost behaviour
 depend strongly on outside-air temperature, relative humidity, and heat-exchanger state ([R2]).
 
-**Firmware rule:** Rising edges count defrost starts. Defrost share uses only intervals with
-readable compressor and defrost states at both endpoints. At least three paired events and more
-than 15% of paired compressor runtime produce **NOTE** immediately. A reassuring assessment
-additionally requires a complete 24-hour span and 90% paired coverage. Fewer events or no paired runtime remain observations with a reason; no readable defrost observation remains CHECKING.
-Missing readings remain missing, not zero. HomeHub EKRHH and native Altherma 4 expose only a
+**Firmware rule:** Rising edges count defrost starts. A start is paired if the compressor state
+is readable at both endpoints, even if it is OFF. An edge at an hour boundary can count before
+any whole second accumulates. The card distinguishes total starts from paired starts and leaves
+unobserved counts unknown. The share requires a positive duration with the compressor running
+and defrost readable at both endpoints. Only intervals with defrost ON at both ends contribute
+to the numerator. At least three paired starts and more than 15% of paired compressor runtime
+produce **NOTE** using the unrounded fraction. A reassuring assessment also requires a complete
+24-hour span and 90% paired coverage. Fewer events or no paired runtime remain observations with
+a reason. Without any observed defrost signal time the check remains **CHECKING**.
+HomeHub EKRHH and native Altherma 4 expose only a
 combined `Defrost / Restart` flag on input `35`, which cannot separate reverse-cycle defrost from
 restart preparation, so `checkup_modbus_coverage` leaves `defrost` unsupported (`unavailable`,
 hidden in Modbus UI mode). See CHECKUP_DEFROST_MIN_COUNT and CHECKUP_DEFROST_SHARE_PCT in [checkup.hpp](../main/logic/checkup.hpp).
@@ -670,14 +692,24 @@ register 79 with an ambiguous 10–600 bar range note ([D4], section 7.2).
 **Firmware rule:** All-zero uninitialized hydronic pages (`0x60`–`0x62`) are withheld at decode time
 before caching, trend history, and diagnostics ([availability.hpp](../main/logic/availability.hpp)).
 The 24-hour `water_pressure` trend folds 5-minute minimums (`TrendRing::fold_min` in
-[history.hpp](../main/logic/history.hpp)). In diagnostics (`checkup_step`), a reading enters
-`min_bar` only after pressure stays continuously readable and at or below **1.0 bar**
-(`CHECKUP_BAR_WARN_TENTHS` -> `confirmed_low` -> **NOTE**) or at or below **0.5 bar**
-(`CHECKUP_BAR_CRIT_TENTHS` -> `confirmed_critical` -> **WARNING**) for **60 continuously observed
-seconds** (`CHECKUP_PRESSURE_CONFIRM_S`); transient single-poll dips do not latch `min_bar` or raise
-a finding, while confirmed 0.0 bar readings are retained unchanged. The API publishes the
-observed-at timestamp only with synchronized wall time, current pressure only when the last fresh
-sample supplied it, and separate `confirmed_low` / `confirmed_critical` flags. A reassuring `Ok`
+[history.hpp](../main/logic/history.hpp)). In diagnostics (`checkup_step`), valid readings above
+**1.0 bar** enter `min_bar` immediately. Pressure at or below **1.0 bar** for **60 continuous
+seconds** confirms Low (`confirmed_low`, **NOTE**). The **0.5 bar** threshold has its own
+60-second clock for Critical (`confirmed_critical`, **WARNING**). Time at or below 0.5 bar
+also counts towards Low, but only confirmed critical readings can set a minimum at or below
+0.5 bar. This includes a confirmed 0.0 bar. Unreadable samples or gaps over 15 seconds break
+confirmation. Both clocks use elapsed monotonic time across hour boundaries, without rounding
+to whole seconds.
+
+Each confirmed minimum and its timestamp belong to the hour of measurement. A confirmation in
+the next hour revises the previous hour's journal record. Earlier firmware could carry an expired
+minimum forward. When restoring a saved hour with a low flag and an older `pressure_method`,
+the [journal reader](../main/logic/checkup_persist.hpp) drops that hour's pressure minimum,
+timestamp, flags and coverage while retaining independent observations.
+
+The API publishes a timestamp only with synchronized wall time and current pressure only when
+the last fresh sample supplied it. The card uses that same status reading. A new low or critical
+reading awaiting confirmation can appear alongside a retained finding. A reassuring `Ok`
 result requires a full day and 90% readable pressure time. HomeHub EKRHH exposes no water-pressure
 register, and native Altherma 4 input 79's centibar scaling remains physically unverified, so
 `checkup_modbus_coverage` withholds `pressure` from automated verdicts (`unavailable`, hidden in
@@ -735,7 +767,10 @@ Fresh live observations do not certify that archive. See the [wire contract](API
 
 **Project boundary:** The 15-second endpoint gap, 300-second recovery, cold ≤+2 °C / mild >+2 °C
 split and 900 seconds of accumulated Silent Mode/mild-heating heater time are provisional project
-heuristics. Positive samples may be shown before a full second accumulates. No new whole-day
+heuristics. An isolated ON sample can have no matching endpoint. The card withholds a zero
+runtime when confirmed X10A context shows activity. For a context with positive samples but no
+whole second of paired activity, it shows the accepted sample count. Saturated totals are lower
+bounds. A single sample gives no upper bound on the duration. No new whole-day
 absence assessment is issued. Sampled co-occurrence does not establish continuous intermediate
 states. The existing D1 heater sections were reopened on 6 November 2026; they do not validate
 these proprietary flag categories, recovery duration or numerical heuristics.
@@ -755,18 +790,19 @@ plus reported limiter flags (`drop_discharge`, `drop_inv_current`, `drop_hp`, `d
 `drop_other`, `silent_mode`, `low_noise`, `power_limit_1..4`) across pages `0x10`, `0x60`, and `0x62`
 ([register 0x10](REGISTERS.md#register-0x10), [register 0x60](REGISTERS.md#register-0x60), [register 0x62](REGISTERS.md#register-0x62)). Daikin documents related fault and protection classes,
 including high pressure, compressor overheating, and inverter overcurrent, in its error-code table
-([D1], section 12.4), and Daikin's Altherma 3 R W guide ([D5], **4P629085-1E**, 2024-04:
-[official English PDF][D5-pdf], sections 6.6 (p.56), "Quiet" (p.198), and 16.2) describes system
-power limitation and reduced Quiet capacity without establishing proprietary Drop-bit semantics or
-proving a binding limit, and distinguishes pre-BUH leaving-water R1T from
-post-BUH R2T.
+([D1], section 12.4). Daikin's Altherma 3 R W guide ([D5], [§6.6, p.56 and §10.6.7, p.198][D5-pdf])
+describes power limitation and reduced Quiet capacity. It neither defines the proprietary Drop
+bits nor proves that a limit was binding. Section 16.2 (p.264) distinguishes pre-BUH leaving-water
+R1T from post-BUH R2T.
 
-**Firmware rule:** Each counter must strictly increase between comparable readable endpoints.
-All profile-declared counters and the compressor state must be readable at both endpoints. A
-non-zero startup value is a baseline; a decrease invalidates the comparison for that interval. A
-usable comparison without an increase displays **TENTATIVE**; a comparable increase displays
-**NOTE**. Both retain experimental evidence and appear without a day-long wait. Each hour in
-`CheckupBucket` (journal layout version `6`) records a 5-bit per-counter increase mask (`retry_mask`)
+**Firmware rule:** A strict increase in any counter counts between comparable endpoints.
+All profile-declared counters and the compressor state must be readable at both endpoints,
+at most 15 seconds apart. A non-zero startup value is a baseline. A decrease in any counter
+invalidates the entire comparison for that interval.
+A comparable increase produces **NOTE** (`seen = 1`) even before the first whole second accrues
+in the hour. Without an increase the counter result needs positive comparable time to report
+**TENTATIVE** (`seen = 0`). Otherwise `seen` stays null. Each hour in
+`CheckupBucket` records a 5-bit per-counter increase mask (`retry_mask`)
 alongside `CHECKUP_F_RETRY`, and `/status.health` publishes the increased counters under `counters`
 using stable slugs (`discharge_temp`, `inv_current`, `high_pressure`, `low_pressure`, `fin_temp`)
 via `checkup_retry_counter_name()`. Neither HomeHub EKRHH nor native Altherma 4 Modbus exposes
@@ -787,6 +823,14 @@ and `LwSetpointMain` without R2T/`LwSetpointAdd` substitution). Project constant
 `max_consecutive_deficit_us` and `any_limiter_deficit_us` (`1,799 s` unthrottled + `1 s` limited
 sets `deficit_notice = true` and `limited_deficit_notice = false`). Modbus inputs never enter the
 store and serialize an unconfirmed placeholder (`confirmed: false`).
+
+The card reports no observed limiter activity only when all supported channels have zero
+active samples and zero active seconds, with some time readable together (`limiter_complete_s`).
+The target comparison requires a settled observation. A shortfall of less than 2 K does not
+trigger the deficit rule, even if R1T is below target. One 30-minute notice uses the longest
+continuous deficit. The other sums time with both a deficit and at least one active limiter
+across episodes. The card shows sample counts when positive observations lack a whole second
+of paired time and marks saturated totals as lower bounds.
 
 **Experimental boundary:** Public Daikin documentation does not establish complete semantics for
 the five X10A counters (reset/wrap behaviour, guaranteed event counting, and causal assignment are
@@ -841,11 +885,13 @@ remain unknown.
 <a id="source-d5"></a>
 
 - **[D5]** Daikin, *Daikin Altherma 3 R W – Installer reference guide*, models
-  ERGA04–08EVA/EV7/EVH/EVH7 + EHBH/X04–08E(6V/9W), document **4P629085-1E**, revision 2024-04:
-  [official English PDF][D5-pdf] and [official German PDF][D5-de-pdf]. Sections used: 6.5.1–6.5.4
-  leaving/return water ΔT and operating envelope; 6.6 (p.56) power limitation; "Quiet" (p.198)
-  capacity reduction; 10.6.3 space-heating control; 10.6.5 compressor-stop `[4.B]/[9-04]` overshoot
-  allowance; 16.2 indoor R1T/R2T/R4T piping diagram (checked 5 and 14 November 2026).
+  ERGA04–08EVA/EV7/EVH/EVH7 + EHBH/X04–08E(6V/9W), document **4P629085-1F**, revision 2026-09,
+  [official English PDF][D5-pdf] and [official German PDF][D5-de-pdf] (checked 13 December 2026).
+  Sections used include 6.5.1 (produced heat, English p.53), 6.6 (power limitation, p.56),
+  10.6.3 (leaving-water setpoint ranges and target ΔT, pp.170–173), 10.6.5 (averaged outdoor
+  cutoffs for space heating and cooling, p.183, and heating overshoot `[4.B]/[9-04]`, p.189,
+  German p.196), 10.6.7 (Quiet capacity reduction, English p.198) and 16.2 (indoor R1T/R2T/R4T
+  piping diagram, English p.264).
 
 ### Regulation and research
 
@@ -854,11 +900,10 @@ remain unknown.
   Underlying source: M. W. Chase Jr., *NIST-JANAF Thermochemical Tables*, fourth edition,
   1998. The equation gives approximately 4.18 kJ/(kg K) at 298.15–333.15 K; checked 25 October 2026.
 
-- **OpenEnergyMonitor**, *Heat Pump Monitoring* & *Carnot Efficiency* documentation:
-  [Heat Pump Monitoring][oem-monitor] and [Carnot Efficiency][oem-carnot]. Documents comparing
-  measured heat-pump COP against ideal Carnot (`T_sink / (T_sink - T_src)`) and the empirical
-  heat-exchanger approach offsets (`+2 K` sink, `-5 K` air-source, `-3 K` brine/ground-source);
-  does **not** establish a universal Daikin fault threshold or `% per K` efficiency rule.
+- **OpenEnergyMonitor**, [Carnot COP equation][oem-monitor] and [% of ideal Carnot COP][oem-carnot]
+  (checked 13 December 2026). The examples use `T_sink / (T_sink - T_src)` in kelvin with
+  offsets of `+2 K` for leaving water and `-6 K` for outdoor air. The source does not specify
+  the project's air and brine offsets or a universal Daikin fault threshold.
 
 <a id="source-r1"></a>
 
@@ -869,7 +914,7 @@ remain unknown.
 <a id="source-r2"></a>
 
 - **[R2]** Y.-G. Chen and X.-M. Guo, *Dynamic defrosting characteristics of air source heat pump and
-  effects of outdoor air parameters on defrost cycle performance*, Applied Thermal Engineering 29
+  effects of outdoor air parameters on defrost cycle performance*, Applied Thermal Engineering 29(13)
   (2009), 2701–2707, DOI 10.1016/j.applthermaleng.2009.01.003:
   [publisher page and abstract][R2-doi]. The study supports dependence on outdoor conditions, not
   this project's 15% heuristic.
@@ -910,12 +955,12 @@ prove that a source is technically applicable; that remains the human part of th
 [D2-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-high-temperature/epra14-18dw7/EPRA014-018D%28V.W%29.EPRA14-18D%28V.W%297.ETVH16UE6V%287%29_Installer%20reference%20guide_4PEN644738-1D_English.pdf
 [D3-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/accessories/ekrhh/EKRHH_Installer%20reference%20guide_4PEN744838-1E_English.pdf
 [D4-pdf]: https://www.daikin.gr/content/dam/document-library/configuration-reference-guide/heat/air-to-water-heat-pump-high-temperature/epbx10a9w/EPBX%28U%2907A.EPBX%28U%2910A4V.EPBX10A9W.EPBX14A4V.EPBX%28U%2914A9W.EPSX%28B%2907A.EPSX%28B%2910A.EPSX%28B%2914A.EPVX07%28U%29A.EPVX%2810.14%29%28U%29A4V.EPVX%2810.14%29A9W_Configuration%20reference%20guide_4PEN773396-1C_English.pdf
-[D5-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/erga-ev7/EHBH-E%286V.9W%29.EHBX-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PEN629085-1E_English.pdf
-[D5-de-pdf]: https://www.daikin.de/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/erga-ev7/EHBH-E%286V.9W%29.EHBX-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PDE629085-1E_German.pdf
+[D5-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/ehbh-e6v/EHB%28H.X%29-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PEN629085-1F_English.pdf
+[D5-de-pdf]: https://www.daikin.eu/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/ehbh-e6v/EHB%28H.X%29-E%286V.9W%29.ERGA04-08EVA.ERGA-EV%287.H.H7%29_Installer%20reference%20guide_4PDE629085-1F_German.pdf
 [monobloc-ca-pdf]: https://www.daikin.at/content/dam/document-library/Installer-reference-guide/heat/air-to-water-heat-pump-low-temperature/EBLQ05-07CV3-EDLQ04-07CV3_4PDE405544-1E_Installer%20Reference%20Guide_German.pdf
 [nist-water]: https://webbook.nist.gov/cgi/cbook.cgi?ID=C7732185&Units=SI&Mask=2#Thermo-Condensed
-[oem-monitor]: https://docs.openenergymonitor.org/heatpumps/index.html
-[oem-carnot]: https://learn.openenergymonitor.org/sustainable-energy/energy/carnot-efficiency
+[oem-monitor]: https://docs.openenergymonitor.org/heatpumps/basics.html#carnot-cop-equation
+[oem-carnot]: https://docs.openenergymonitor.org/heatpumpmonitor/prc_carnot.html#of-ideal-carnot-cop
 [R1-web]: https://www.gov.uk/government/publications/heat-pump-performance-effects-of-cycling
 [R1-pdf]: https://assets.publishing.service.gov.uk/media/5a78e0d9e5274a2acd18a7c6/7389-effects-cycling-heat-pump-performance.pdf
 [R2-doi]: https://doi.org/10.1016/j.applthermaleng.2009.01.003

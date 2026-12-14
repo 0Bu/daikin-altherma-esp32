@@ -500,7 +500,7 @@ export async function assertCyclingChart(page, server, context) {
     assert.equal(b1Open.hintHidden, true);
     assert.equal(b1Open.isBurst, true);
     assert.match(b1Open.header, /3 starts · 3 short heating runs/);
-    assert.match(b1Open.finding, /Short runs, low flow:/);
+    assert.match(b1Open.finding, /Above target · flow below typical/);
     assert.equal(b1Open.runRows, 3, `${context}: Burst 1 renders all 3 expandable run rows`);
     assert.equal(b1Open.burstRows, 3, `${context}: Burst 1 marks all 3 burst runs`);
     assert.equal(b1Open.subHidden, true, `${context}: run explanations start collapsed`);
@@ -558,7 +558,7 @@ export async function assertCyclingChart(page, server, context) {
     assert.match(rail2.pauseTime, /^\d{2}:\d{2}:\d{2}$/, `${context}: Pause rail step shows HH:MM:SS start time`);
     assert.equal(rail2.durs[2], "", `${context}: Stop step leaves Duration column empty`);
     assert.ok(rail2.col1Diff <= 2 && rail2.col2Diff <= 2 && rail2.col3Diff <= 2,
-      `${context}: 3-column timeline rail aligns with Start / Duration / Why stopped columns (${JSON.stringify(rail2)})`);
+      `${context}: 3-column timeline rail aligns with Start / Duration / Stop context columns (${JSON.stringify(rail2)})`);
 
     // Re-expand first run, toggle via keyboard Space and re-verify Enter.
     await tap(page, `${READOUT} tr[data-run-row="${b1Id}"]`);
@@ -594,7 +594,7 @@ export async function assertCyclingChart(page, server, context) {
     assert.deepEqual(await evaluate(page, ({ readoutSel }) => ({
       finding: document.querySelector(`${readoutSel} .checkup-period-finding`)?.textContent,
       tables: document.querySelectorAll(`${readoutSel} table`).length,
-    }), { readoutSel: READOUT }), { finding: "Compressor off — no starts in this hour.", tables: 0 },
+    }), { readoutSel: READOUT }), { finding: "No timed start recorded in this period.", tables: 0 },
     `${context}: idle hour displays empty-hour message without run table`);
 
     // 5. Re-tap selected hour toggles it off; keyboard arrows step across hours; Escape closes readout cleanly.
@@ -671,7 +671,7 @@ export async function assertCyclingChart(page, server, context) {
       nonBurstDhw: 1,
     });
     assert.match(b2Open.header, /3 starts · 2 short heating runs/, `${context}: merged 2-hour block totals all starts and burst runs`);
-    assert.match(b2Open.finding, /Control stop:/, `${context}: merged 2-hour block explains full Burst 2`);
+    assert.match(b2Open.finding, /Compressor request withdrawn · Flow target lowered/, `${context}: merged 2-hour block explains full Burst 2`);
 
     await evaluate(page, sel => document.querySelector(sel).focus(), PLOT);
     await key(page, "ArrowLeft", "ArrowLeft", 37);
@@ -755,7 +755,8 @@ export async function assertCyclingChart(page, server, context) {
       assert.equal(partialRange.range, "5,4");
       assert.equal(partialRange.readoutBurst, true);
       assert.equal(partialRange.colsSelected, 0);
-      assert.match(partialRange.finding, /Control stop:/);
+      assert.match(partialRange.finding, /Compressor request withdrawn/);
+      assert.doesNotMatch(partialRange.finding, /Flow target lowered/);
 
       await tap(page, `${HOURS}[data-cycling-hour="10"]`, { isPlotBand: true });
       await settle(page);
@@ -800,7 +801,7 @@ export async function assertCyclingChart(page, server, context) {
         expandRows: r.querySelectorAll("tr[data-run-row]").length,
       };
     }, { readoutSel: READOUT });
-    assert.match(mbReadout.finding, /Modbus reports compressor on\/off states only/);
+    assert.match(mbReadout.finding, /Modbus has no stop context for these runs/);
     assert.deepEqual(mbReadout.headers, ["Start", "Stop", "Duration"]);
     assert.equal(mbReadout.totalRows, 3, `${context}: Modbus-only merged block shows all 3 runs`);
     assert.equal(mbReadout.burstRows, 2, `${context}: Modbus-only merged block marks the 2 burst runs`);

@@ -2835,11 +2835,27 @@
     },
     "checkup_fold_locked": {
       "pattern": "^daik::\\(anonymous namespace\\)::fold_checkup_locked\\(daik::\\(anonymous namespace\\)::CheckupSlot\\&, daik::logic::CheckupSample const\\&, long long\\)$",
-      "max_bytes": 48
+      "max_bytes": 80
     },
     "checkup_step": {
-      "pattern": "^daik::logic::checkup_step\\(daik::logic::CheckupState\\&, daik::logic::CheckupBucket\\&, daik::logic::CheckupSample const\\&, long long, daik::logic::CheckupRing\\*, daik::logic::CheckupCyclingTrace\\*, daik::logic::OutdoorSource\\)$",
-      "max_bytes": 112
+      "pattern": "^daik::logic::checkup_step\\(daik::logic::CheckupState\\&, daik::logic::CheckupBucket\\&, daik::logic::CheckupSample const\\&, long long, daik::logic::CheckupRing\\*, daik::logic::CheckupCyclingTrace\\*, daik::logic::OutdoorSource, unsigned long\\*\\)$",
+      "max_bytes": 128
+    },
+    "checkup_step_confirm": {
+      "pattern": "^daik::logic::checkup_step\\(daik::logic::CheckupState\\&, daik::logic::CheckupBucket\\&, daik::logic::CheckupSample const\\&, long long, daik::logic::CheckupRing\\*, daik::logic::CheckupCyclingTrace\\*, daik::logic::OutdoorSource, unsigned long\\*\\)::\\{lambda\\(daik::logic::CheckupPressureCandidate\\&, bool, bool\\)\\x232\\}::operator\\(\\)\\(daik::logic::CheckupPressureCandidate\\&, bool, bool\\) const$",
+      "max_bytes": 32
+    },
+    "checkup_ring_retained_bucket": {
+      "pattern": "^daik::logic::CheckupRing::retained_bucket\\(unsigned long, unsigned long\\)$",
+      "max_bytes": 32
+    },
+    "checkup_cycling_coalesce": {
+      "pattern": "^daik::logic::CheckupCyclingTrace::coalesce_transient_blip\\(daik::logic::CheckupCyclingTrace::Kind\\)$",
+      "max_bytes": 48
+    },
+    "checkup_cycling_trace_at": {
+      "pattern": "^daik::logic::CheckupCyclingTrace::at\\(unsigned int\\) const$",
+      "max_bytes": 32
     },
     "sdk_dtoa": {
       "pattern": "^__dtoa_engine$",
@@ -3151,11 +3167,7 @@
     },
     "fault_saved_flags": {
       "pattern": "^daik::\\(anonymous namespace\\)::fault_saved_flags_locked\\(daik::\\(anonymous namespace\\)::CheckupSlot&, long long\\)$",
-      "max_bytes": 80
-    },
-    "fault_saved_window_flags": {
-      "pattern": "^daik::logic::checkup_fault_saved_window_flags\\(daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long\\)$",
-      "max_bytes": 96
+      "max_bytes": 128
     },
     "fault_walk_pair": {
       "pattern": "^daik::logic::checkup_fault_walk_pair\\(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void \\(\\*\\)\\(void\\*, unsigned long, daik::logic::FaultSampleDetail const&\\), void\\*, unsigned long&, bool&\\)$",
@@ -5246,7 +5258,25 @@
         "modbus_checkup_coverage",
         "checkup_commit_and_fold",
         "checkup_fold_locked",
-        "checkup_step"
+        "checkup_step",
+        "checkup_step_confirm",
+        "checkup_ring_retained_bucket"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "modbus_checkup_record_coalesce": {
+      "symbols": [
+        "modbus_task",
+        "modbus_poll",
+        "modbus_checkup_record",
+        "modbus_checkup_coverage",
+        "checkup_commit_and_fold",
+        "checkup_fold_locked",
+        "checkup_step",
+        "checkup_cycling_coalesce",
+        "checkup_cycling_trace_at"
       ],
       "multipliers": {},
       "base_bytes": 1536,
@@ -16367,7 +16397,7 @@
         "status_serializer",
         "checkup_report",
         "fault_saved_flags",
-        "fault_saved_window_flags"
+        "checkup_cycling_anchor"
       ],
       "multipliers": {},
       "base_bytes": 1536,
@@ -16487,7 +16517,7 @@
         "status_serializer",
         "checkup_report",
         "fault_saved_flags",
-        "fault_saved_window_flags"
+        "checkup_cycling_anchor"
       ],
       "multipliers": {},
       "base_bytes": 1536,
@@ -21636,6 +21666,7 @@
         "modbus_history",
         "modbus_checkup_confirm",
         "modbus_checkup_record",
+        "modbus_checkup_record_coalesce",
         "modbus_working_figure_step",
         "modbus_working_figure_seal",
         "modbus_poll_split"

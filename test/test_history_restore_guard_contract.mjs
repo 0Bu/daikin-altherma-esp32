@@ -471,8 +471,8 @@ assert.ok(fold.indexOf("const bool run_open = slot.state.run_open;") <
           fold.indexOf("logic::checkup_step("),
   "the open run and its start hour are captured before the fold closes them");
 assert.match(fold,
-  /if \(!logic::checkup_step\([^;]*\)\) return; logic::checkup_journal_revision_arm\(slot\.revision, run_open, run_start\);/,
-  "only a fold that booked something arms, through the pure oldest-start-hour rule");
+  /if \(!logic::checkup_step\([^;]*&pressure_revision\)\) return; const auto\* run_target = run_open && \(!slot\.state\.run_open \|\| slot\.state\.run_start_bucket != run_start\) \? slot\.P\(\)\.ring\.retained_bucket\(run_start, logic::checkup_bucket\(now\)\) : nullptr; const bool run_revised = run_target && run_target != &slot\.P\(\)\.ring\.pending; logic::checkup_journal_revision_arm\(slot\.revision, run_revised, run_start\); logic::checkup_journal_revision_arm\(slot\.revision, pressure_revision != UINT32_MAX, pressure_revision\);/,
+  "only a fold that revised a retained completed run hour or confirmed a prior-hour pressure minimum arms its exact revised hour");
 const flashNext = body(checkup, "bool checkup_flash_next(");
 const take = "logic::checkup_journal_revision_take( slot.revision, slot.revision_acked.load(), newest, current, live_count, after_bucket)";
 assert.ok(flashNext.includes(take),

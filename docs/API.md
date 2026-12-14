@@ -272,15 +272,19 @@ heating-to-hot-water handovers and eligible fallback flow readings. The median i
 `stop_kind` (`low_rps_above_target`, `request_withdrawal`, `target_changed`, `defrost`,
 `dhw_transition`, `normal`, `unknown`) once stopped, optional endpoint/pre-start temperatures in `°C`
 (`start_lwt_c`, `start_target_c`, `start_target_prev_c`, `lwt_c`, `rwt_c`, `target_c`, `target_prev_c`,
-`outdoor_c`), and run flow in `L/min` (`flow_l_min`, `>= 0`). Temperatures can use the last valid
-reading without an age limit. Missing start water and target temperatures can be filled during
-the first five seconds of a run. The flow average uses positive samples
+`outdoor_c`), and run flow in `L/min` (`flow_l_min`, `>= 0`). Water temperatures and target
+readings come from the corresponding start or stop sample. Missing start readings can be filled
+during the first five seconds of the same run. For `target_raised` and `target_changed`, the target
+pair describes the qualifying change, which can occur before the start or after the stop.
+An unreadable target breaks the comparison. Outdoor temperature is the last available reading
+within that run up to and including the stop. The flow average uses positive samples
 after a `30 s` warm-up and falls back to the average of positive samples over the whole run.
 When neither average is available, a valid stop sample can supply the value, including zero.
 The entry also includes settled minimum compressor speed in `rps`
 (`min_rps`, `> 0`, `>= 30 s` warm-up with full-run fallback), and `low_rps_above_target:true` for
 qualifying space-heating evidence in the 30 seconds before the stop. The flag can accompany
-another `stop_kind`. The [diagnostic evidence guide](DIAGNOSTIC_EVIDENCE.md#diagnosis-cycling)
+another `stop_kind`. The fallback `normal` means a known mode with no more specific observation.
+The stop kind cannot establish why the compressor stopped. The [diagnostic evidence guide](DIAGNOSTIC_EVIDENCE.md#diagnosis-cycling)
 defines when target changes clear this evidence and how the stop kind is selected.
 A completed run can carry `flow_reference_fixed:true` after post-stop
 refinement and a per-run `flow_typical_l_min` when a positive reference was available at that
@@ -356,8 +360,8 @@ active or retained episode exists: `code`, `base_code`, `state`, optional `subco
 `age_s`, `duration_s`, plus `start_unix_s` and non-ongoing `end_unix_s` when clock-synchronized) and
 `timeline` (`unix_s`, `window_end_s`, `observed_end_s`, `boot_s`, `live`, `segments[]` of `{t, k}`
 for `"gap"`, `"ok"`, `"err"`, `"warn"`, `"caution"` plus compact active fields `c`, optional `b`,
-optional `sub`, optional `u`, optional `sc`/`sk`, where `segments[].sk` uses `"err"`/`"warn"` while
-`latest.secondary_state` uses `"fault"`/`"warning"`). Redaction omits `fault.timeline` and
+optional `sub`, optional `u`, optional `sc`/`sk`, where `segments[].sk` uses `"err"`/`"warn"`/`"caution"` while
+`latest.secondary_state` uses `"fault"`/`"warning"`/`"caution"`). Redaction omits `fault.timeline` and
 wall-clock `start_unix_s`/`end_unix_s` while keeping relative `latest` timing (`age_s`, `duration_s`).
 `min_unix_s` is the pressure minimum's earliest dated occurrence in the retained window, null without
 a synchronized clock; equal minima keep the earliest known time, not an inferred pressure dip.
@@ -365,7 +369,12 @@ It retains no raw frame or validity context. `current_bar` is null when the
 latest sample lacks pressure or the source is stale. `confirmed_low` and `confirmed_critical`
 record whether at least 60 continuously observed seconds at or below the low (`1.0 bar`, `info`) or
 critical (`0.5 bar`, `warn`) project boundaries were witnessed in the window; unconfirmed transients
-below `1.0 bar` do not enter `min_bar`.
+at or below `1.0 bar` do not enter `min_bar`. The low and critical bands have separate confirmation
+clocks. Each confirmed minimum belongs to the hour of its observation.
+
+A positive defrost `count`, `paired_count` or retry `seen` can precede the first timed interval in a
+new hour. The defrost assessment uses only starts with readable compressor state at both endpoints
+(`paired_count`). An isolated positive heater sample in `context` can coexist with zero timed seconds.
 Positive defrost shares below 1% make the whole-percent `share_pct` null; positive heater runtimes
 below one minute make `buh_min`/`bsh_min` null. Use the seconds fields for these small values.
 `defrost.last_observed_start` is null until a readable X10A defrost OFF-to-ON transition is observed

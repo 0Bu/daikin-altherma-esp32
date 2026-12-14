@@ -258,6 +258,7 @@ try {
     { id: "pressure", verdict: "warn", min_bar: 0.5 },
     { id: "pressure", verdict: "info", min_bar: 0.8 },
     { id: "pressure", verdict: "ok", current_bar: 1.6, min_bar: 1.5 },
+    { id: "pressure", verdict: "ok", current_bar: 0.4, min_bar: 1.5 },
     { id: "pressure", verdict: "ok", current_bar: null, min_bar: 1.4 },
     { id: "pressure", verdict: "ok", current_bar: null, min_bar: NaN },
     { id: "heater", verdict: "unavailable" },
@@ -271,6 +272,7 @@ try {
     { id: "fault", verdict: "collecting", active: 1 },
     { id: "fault", verdict: "warn", active: 1 },
     { id: "fault", verdict: "warn", active: 1, latest: { code: "E5", duration_s: 60 } },
+    { id: "fault", verdict: "warn", active: 1, latest: { code: "E5", ongoing: false, age_s: 0 } },
     { id: "fault", verdict: "info", active: 1 },
     { id: "fault", verdict: "info", active: 0 },
     { id: "fault", verdict: "info", active: 0, latest: { code: "U4", age_s: 120 } },
@@ -419,9 +421,13 @@ try {
   ui.S.transportUnavailable = "status";
   ui.S.clickHold = true;
   ui.renderCards(true); // hides item + moves focus when focused inside item
-  ui.renderCards(true); // hits !item.hidden === false branch
+  assert.ok(refBtn.closest(".card").hidden, "a held click must not leave a cached diagnosis on screen");
+  ui.renderCards(true); // already hidden until the next accepted frame
   ui.S.clickHold = false;
   ui.S.transportUnavailable = null;
+  ui.renderCards(false);
+  assert.ok(!appDoc.getElementById("valueGroups").querySelector('[data-desc="model:health_fault"]').closest(".card").hidden,
+    "a byte-identical fresh frame restores the entire card");
   // Also cover unfocused refrigerant hide path (focused === false).
   appDoc.getElementById("cardBrowser").focus();
   ui.S.status.diagnostics = { enabled: true };
@@ -500,6 +506,7 @@ try {
     const covTruncReport = ui.checkupCyclingReport(covTruncCheck, ui.S.status.health, false);
     ui.cyclingHourDetailHtml({ ageH: 20, secFrom: 10800, secTo: 14400, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 72000 }, covTruncReport);
     ui.cyclingHourDetailHtml({ ageH: 19, secFrom: 14400, secTo: 18000, unixFrom: 1794582660 - 72000, unixTo: 1794582660 - 68400 }, covTruncReport);
+    ui.cyclingHourDetailHtml({ ageH: 20, secFrom: 10800, secTo: 18000, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 68400 }, covTruncReport);
     ui.cyclingHourDetailHtml({ ageH: 19, secFrom: 10800, secTo: 82800, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 3600 }, covTruncReport);
     ui.cyclingHourDetailHtml({ ageH: 10, secFrom: 0, secTo: 3600, unixFrom: 1794582660 - 86400, unixTo: 1794582660 - 82800 }, covTruncReport);
     const covSlots = [

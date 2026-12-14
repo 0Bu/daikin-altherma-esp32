@@ -234,15 +234,12 @@ struct CyclingRunContextTracker {
     uint16_t         all_flow_cnt              = 0;
     uint16_t         min_rps_settled           = 0;
     uint16_t         min_rps_any               = 0;
-    int16_t          last_lwt_tenths           = 0;
-    int16_t          last_rwt_tenths           = 0;
     int16_t          last_tgt_tenths           = 0;
     int16_t          raised_prev_t             = 0;
     int16_t          raised_to_t               = 0;
     int16_t          drop_prev_t               = 0;
     int16_t          drop_new_t                = 0;
     int16_t          tgt_step_base_t           = 0;
-    int16_t          last_outdoor_t            = 0;
     uint8_t          last_stop_mode            = 0;
     uint8_t          last_stop_kind            = 0;
     StopContextBit   last_request              = StopContextBit::Unknown;
@@ -289,15 +286,12 @@ inline void cycling_run_context_init_fields(CyclingRunContextTracker& st) noexce
     st.run_req_off_us     = -1;
     st.run_low_rps_us     = -1;
     st.tgt_step_us        = -1;
-    st.last_lwt_tenths    = CHECKUP_ABSENT;
-    st.last_rwt_tenths    = CHECKUP_ABSENT;
     st.last_tgt_tenths    = CHECKUP_ABSENT;
     st.raised_prev_t      = CHECKUP_ABSENT;
     st.raised_to_t        = CHECKUP_ABSENT;
     st.drop_prev_t        = CHECKUP_ABSENT;
     st.drop_new_t         = CHECKUP_ABSENT;
     st.tgt_step_base_t    = CHECKUP_ABSENT;
-    st.last_outdoor_t     = CHECKUP_ABSENT;
     st.initialized        = true;
 }
 
@@ -461,16 +455,20 @@ inline void cycling_run_context_step(CyclingRunContextTracker& st, CheckupRunCon
         }
         st.target_us       = now_us;
         st.last_tgt_tenths = b.target_tenths;
-    } else if (!b.target_known) {
+    } else {
+        // A later valid target re-establishes the baseline. Its change time is unknown.
+        st.target_us        = -1;
+        st.target_raised_us = -1;
+        st.last_tgt_tenths  = CHECKUP_ABSENT;
         st.target_stable_us = -1;
         st.tgt_step_us      = -1;
         st.tgt_step_base_t  = CHECKUP_ABSENT;
     }
 
-    if (b.lwt_known && cycling_run_tenths_valid(b.lwt_tenths)) st.last_lwt_tenths = b.lwt_tenths;
-    if (s.rwt_ok && cycling_run_tenths_valid(s.rwt_tenths)) st.last_rwt_tenths = s.rwt_tenths;
-    if (s.outdoor_ok && cycling_run_tenths_valid(s.outdoor_tenths))
-        st.last_outdoor_t = s.outdoor_tenths;
+    // Endpoint details must not borrow a temperature from a previous run.
+    const int16_t lwt =
+        b.lwt_known && cycling_run_tenths_valid(b.lwt_tenths) ? b.lwt_tenths : CHECKUP_ABSENT;
+    const bool outdoor_ok = s.outdoor_ok && cycling_run_tenths_valid(s.outdoor_tenths);
 
     const CyclingRunMode cur_mode = cycling_run_classify_mode(b);
 
@@ -482,17 +480,15 @@ inline void cycling_run_context_step(CyclingRunContextTracker& st, CheckupRunCon
 
         CyclingRunContext entry = cycling_run_context_empty();
         entry.start_s           = static_cast<uint32_t>(now_us / 1000000);
-        entry.start_lwt_tenths  = st.last_lwt_tenths;
+        entry.start_lwt_tenths  = lwt;
         entry.start_tgt_tenths  = st.last_tgt_tenths;
-        entry.outdoor_tenths    = st.last_outdoor_t;
         entry.mode              = static_cast<uint8_t>(cur_mode);
 
         CyclingStartKind sk = CyclingStartKind::Unknown;
         const bool       after_defrost =
             st.last_stop_us >= 0 &&
             stop_context_recent(st.last_stop_us, now_us, CYCLING_RUN_AFTER_DEFROST_US) &&
-            (st.last_stop_mode == static_cast<uint8_t>(CyclingRunMode::Other) ||
-             st.last_stop_kind == static_cast<uint8_t>(CyclingStopKind::Defrost));
+            st.last_stop_kind == static_cast<uint8_t>(CyclingStopKind::Defrost);
         st.run_started_after_defrost = after_defrost;
         const bool after_dhw =
             st.last_stop_us >= 0 &&
@@ -518,8 +514,7 @@ inline void cycling_run_context_step(CyclingRunContextTracker& st, CheckupRunCon
             sk                          = CyclingStartKind::TargetRaised;
             entry.start_tgt_prev_tenths = st.raised_prev_t;
             entry.start_tgt_tenths      = st.raised_to_t;
-        } else if (st.last_request == StopContextBit::On &&
-                   entry.start_lwt_tenths != CHECKUP_ABSENT &&
+        } else if (b.request == StopContextBit::On && entry.start_lwt_tenths != CHECKUP_ABSENT &&
                    entry.start_tgt_tenths != CHECKUP_ABSENT &&
                    entry.start_lwt_tenths < entry.start_tgt_tenths) {
             sk = CyclingStartKind::CooldownRestart;
@@ -562,13 +557,13 @@ inline void cycling_run_context_step(CyclingRunContextTracker& st, CheckupRunCon
 
         if (CyclingRunContext* cur = trace.latest_mut()) {
             const int64_t elapsed = now_us - st.run_start_us;
-            if (cur->start_lwt_tenths == CHECKUP_ABSENT && st.last_lwt_tenths != CHECKUP_ABSENT &&
+            if (cur->start_lwt_tenths == CHECKUP_ABSENT && lwt != CHECKUP_ABSENT &&
                 elapsed <= 5000000LL)
-                cur->start_lwt_tenths = st.last_lwt_tenths;
+                cur->start_lwt_tenths = lwt;
             if (cur->start_tgt_tenths == CHECKUP_ABSENT && st.last_tgt_tenths != CHECKUP_ABSENT &&
                 elapsed <= 5000000LL)
                 cur->start_tgt_tenths = st.last_tgt_tenths;
-            if (st.last_outdoor_t != CHECKUP_ABSENT) cur->outdoor_tenths = st.last_outdoor_t;
+            if (outdoor_ok) cur->outdoor_tenths = s.outdoor_tenths;
 
             if (st.run_defrost_seen) {
                 cur->mode = static_cast<uint8_t>(CyclingRunMode::Other);
@@ -627,11 +622,12 @@ inline void cycling_run_context_step(CyclingRunContextTracker& st, CheckupRunCon
         }
         if (CyclingRunContext* cur = trace.latest_mut()) {
             cur->stop_s          = static_cast<uint32_t>(now_us / 1000000);
-            cur->stop_lwt_tenths = st.last_lwt_tenths;
-            cur->stop_rwt_tenths = st.last_rwt_tenths;
+            cur->stop_lwt_tenths = lwt;
+            cur->stop_rwt_tenths =
+                s.rwt_ok && cycling_run_tenths_valid(s.rwt_tenths) ? s.rwt_tenths : CHECKUP_ABSENT;
             cur->stop_tgt_tenths = st.last_tgt_tenths;
             cur->min_rps_tenths  = st.min_rps_settled ? st.min_rps_settled : st.min_rps_any;
-            if (st.last_outdoor_t != CHECKUP_ABSENT) cur->outdoor_tenths = st.last_outdoor_t;
+            if (outdoor_ok) cur->outdoor_tenths = s.outdoor_tenths;
             if (st.run_flow_cnt > 0) {
                 cur->flow_tenths = static_cast<int16_t>((st.run_flow_sum + st.run_flow_cnt / 2u) /
                                                         st.run_flow_cnt);

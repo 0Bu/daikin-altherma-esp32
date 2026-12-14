@@ -55,6 +55,8 @@ for (const key of [
   assert.match(normalizedStatusSource, new RegExp(`"${key}"`),
                `missing /status.health key ${key}`);
 }
+assert.match(statusSource, /sec_kind == logic::FaultTraceKind::Caution\s*\? "caution"/,
+  "the serializer must preserve secondary cautions in both latest and compact episodes");
 assert.doesNotMatch(normalizedStatusSource, /"status":/,
                     "removed /status.health.status must not be serialized");
 assert.match(statusSource, /if\s*\(v\s*<\s*0\)\s*\{\s*j\s*\+=\s*"null";\s*return;\s*\}/,
@@ -259,11 +261,11 @@ const hourSlotFor = (rpt, secFrom, secTo = secFrom + 3600) => ({
 
 assert.equal(ui.metric(cycling), "≥18 starts");
 detail = ui.detail(cycling);
-assert.match(detail, /≥18 starts in the last 24 hours\./);
+assert.match(detail, /≥18 starts recorded in the last 24 hours\./);
 assert.doesNotMatch(detail, /checkup-cycling-grid|checkup-cycling-explain|checkup-cycling-bursts|0 runs|830|project hint|90%|&lt;10 min/i);
 assert.ok(detail.indexOf("checkup-cycling-state") < detail.indexOf("<!--desc-chart-->"));
 assert.ok(detail.indexOf("<!--desc-chart-->") < detail.indexOf("checkup-cycling-normal"));
-assert.ok(detail.indexOf("≥18 starts in the last 24 hours.") < detail.indexOf("checkup-cycling-assessment"));
+assert.ok(detail.indexOf("≥18 starts recorded in the last 24 hours.") < detail.indexOf("checkup-cycling-assessment"));
 assert.match(detail, /Heating runs are short on average\./);
 assert.match(detail, /checkup-cycling-normal"><span class="vdesc-n">Normal:<\/span> There is no fixed normal number of starts\./);
 
@@ -283,8 +285,8 @@ assert.equal(evictedReport.runs.length, 2);
 assert.ok(evictedReport.readable.length > 0);
 const evictedRunHtml = ui.hourDetails(hourSlotFor(evictedReport, 82800), evictedReport);
 assert.match(evictedRunHtml, /Reason not recorded/);
-assert.match(evictedRunHtml, /Stopped by control/);
-assert.doesNotMatch(evictedRunHtml.split("data-run-row")[0], /Stopped by control/);
+assert.match(evictedRunHtml, /No specific signal/);
+assert.doesNotMatch(evictedRunHtml.split("data-run-row")[0], /No specific signal/);
 
 const mixedRunsReport = ui.burstReport({
   id: "cycling", verdict: "ok",
@@ -332,14 +334,14 @@ assert.deepEqual(Array.from(mixedRunsReport.readable, span => Array.from(span)),
   const mbPreBootRpt = ui.burstReport({ id: "cycling", verdict: "ok", timeline: preBootTrace }, { source: "modbus" });
   const mbPreBootHtml = ui.hourDetails(hourSlotFor(mbPreBootRpt, 79200), mbPreBootRpt);
   assert.doesNotMatch(mbPreBootHtml, /saved start or stop details/);
-  assert.match(mbPreBootHtml, /Modbus reports compressor on\/off states only/);
+  assert.match(mbPreBootHtml, /Modbus has no stop context for these runs/);
   const postBootRpt = ui.burstReport({
     id: "cycling", verdict: "ok", timeline: preBootTrace,
     run_contexts: [{ at: 86000, stop: 86120, mode: "space", start_kind: "request_on", stop_kind: "normal" }],
   }, { source: "x10a" });
   assert.equal(postBootRpt.bursts.length, 2, "<=15s intra-boot gap bridges short run while >15s gap drops interrupted run");
   const withCtxPostBoot = ui.hourDetails(hourSlotFor(postBootRpt, 82800), postBootRpt);
-  assert.match(withCtxPostBoot, /2 min.*Stopped by control/);
+  assert.match(withCtxPostBoot, /2 min.*No specific signal/);
   assert.match(withCtxPostBoot, /Reason not recorded/);
   assert.match(withCtxPostBoot, /<td class="checkup-run-dur">—<\/td>/, "gap-severed run renders placeholder duration without fabricating elapsed time");
   assert.doesNotMatch(withCtxPostBoot, /Running|Stop unknown/, "gap-severed runs never display as Running");
@@ -361,8 +363,54 @@ assert.deepEqual(Array.from(mixedRunsReport.readable, span => Array.from(span)),
   const liveHourHtml = ui.hourDetails(hourSlotFor(severedRpt, 82800), severedRpt);
   assert.match(startHourHtml, /<td>—<\/td><td class="checkup-run-dur">—<\/td>/);
   assert.doesNotMatch(startHourHtml, /Running/);
-  assert.match(nextHourHtml, /Compressor off — no starts in this hour\./, "gap-severed run does not bleed into later hours");
+  assert.match(nextHourHtml, /No timed start recorded in this period\./, "gap-severed run does not bleed into later hours");
   assert.match(liveHourHtml, /Running/, "live run with r.latest displays Running");
+}
+
+// A chart with missing starts, missed pauses or mixed modes cannot support an
+// idle assertion, a complete burst or a causal stop explanation.
+{
+  const report = (points, contexts = [], extra = {}, fresh = true) => ui.burstReport({
+    id: "cycling", verdict: "ok", run_contexts: contexts,
+    timeline: { unix_s: 1794582660, window_end_s: 86400, observed_end_s: 86400,
+      run_edges: true, records: points.map(([at, k]) => at * 8 + k), ...extra },
+  }, { source: "x10a", source_fresh: fresh });
+  const a = [[79000, 1], [80000, 5], [80000, 3], [80190, 1], [80200, 6]];
+  const b = [[80500, 5], [80500, 3], [80690, 1], [80700, 6]];
+  const ctx = { at: 80500, stop: 80700, mode: "space", start_lwt_c: 25, target_c: 40,
+    stop_kind: "request_withdrawal" };
+  const joined = report([...a, ...b], [ctx]);
+  assert.equal(joined.bursts.length, 1);
+  const splitIdle = report([...a, [80300, 1], ...b], [ctx]);
+  assert.equal(splitIdle.bursts.length, 1, "consecutive idle records preserve a continuous observed pause");
+  const gap = report([...a, [80300, 0], [80400, 1], ...b], [ctx]);
+  assert.equal(gap.bursts.length, 0);
+  const html = ui.hourDetails(hourSlotFor(gap, 79200), gap);
+  assert.match(html, /Compressor request withdrawn/);
+  assert.doesNotMatch(html, /Pause|No heating demand|Why it stopped|flow 25\.0 °C, target 40/);
+  const reboot = report([...a, ...b], [ctx], { boot_s: 6000, live: true });
+  assert.equal(reboot.bursts.length, 0);
+  const mixed = report([...a, ...b.slice(0, 2), [80600, 4], ...b.slice(2)], [ctx]);
+  assert.equal(mixed.bursts.length, 0);
+  assert.equal(mixed.runs[1].resolvedMode, "other");
+  const stale = report([...a, ...b.slice(0, 2)], [], {}, false);
+  assert.doesNotMatch(ui.hourDetails(hourSlotFor(stale, 79200), stale), /Running/);
+  const skewedStop = report([...a, [86390, 5], [86390, 3]], [
+    { at: 86390, stop: 86405, mode: "space", stop_kind: "request_withdrawal" },
+  ], { live: true });
+  const skewedHtml = ui.hourDetails(hourSlotFor(skewedStop, 82800), skewedStop);
+  assert.match(skewedHtml, /<span class="checkup-stop-text">Running<\/span>/,
+    "a run whose stop lies past observed_end_s must stay Running in the table row");
+  assert.doesNotMatch(skewedHtml, /Compressor request withdrawn/,
+    "an out-of-window context stop_kind must not leak into an open run row");
+  const missing = report([[81000, 3]]);
+  const slot = hourSlotFor(missing, 79200);
+  const header = () => ui.hourHeader(new Intl.DateTimeFormat("en"), slot, ui.hourSummary(slot, missing), missing);
+  assert.doesNotMatch(header(), /0 starts/);
+  assert.doesNotMatch(ui.hourDetails(slot, missing), /Compressor off|Steady operation/);
+  missing.check.hours = [{ restored: true, starts: 3, end_unix_s: slot.unixTo - 60 }];
+  assert.doesNotMatch(header(), /3 starts/);
+  assert.match(ui.hourDetails(slot, missing), /Starts restored/);
 }
 
 // Restored explanations must match both edges and keep the comparison recorded for each run.
@@ -391,9 +439,9 @@ assert.deepEqual(Array.from(mixedRunsReport.readable, span => Array.from(span)),
     flow_typical_l_min: 30, run_contexts: [hasReference, lacksReference, mismatch, missingStop],
   }, { source: "x10a" });
   const html = ui.hourDetails(hourSlotFor(rpt, 79200), rpt);
-  assert.match(html, /Short runs, low flow:<\/span>.*10\.0 L\/min.*typ\. ~20\.0 L\/min/);
-  assert.match(html, /Flow too warm · low flow/);
-  assert.match(html, /Flow too warm · low output/);
+  assert.match(html, /Above target · flow below typical<\/span>.*10\.0 L\/min.*typ\. ~20\.0 L\/min/);
+  assert.match(html, /Above target · flow below typical/);
+  assert.match(html, /Above target · low speed/);
   assert.match(html, /Reason not recorded/);
   assert.equal([...html.matchAll(/data-run-row=/g)].length, 2, "only matching restored runs are expandable");
   assert.doesNotMatch(html, /30\.0 L\/min/);
@@ -402,15 +450,15 @@ assert.deepEqual(Array.from(mixedRunsReport.readable, span => Array.from(span)),
     run_contexts: [{ ...hasReference, flow_typical_l_min: undefined }, lacksReference],
   }, { source: "x10a" });
   const withoutFixedReference = ui.hourDetails(hourSlotFor(noFixedRpt, 79200), noFixedRpt);
-  assert.match(withoutFixedReference, /Short runs, low output/);
-  assert.doesNotMatch(withoutFixedReference, /Short runs, low flow|typ\. ~30\.0 L\/min/);
+  assert.match(withoutFixedReference, /Above target · low speed/);
+  assert.doesNotMatch(withoutFixedReference, /Above target · flow below typical|typ\. ~30\.0 L\/min/);
   const zeroStopRpt = ui.burstReport({
     id: "cycling", verdict: "ok", timeline, flow_typical_l_min: 30,
     run_contexts: [{ ...hasReference, flow_l_min: 0 }, lacksReference],
   }, { source: "x10a" });
   const zeroAtStop = ui.hourDetails(hourSlotFor(zeroStopRpt, 79200), zeroStopRpt);
-  assert.match(zeroAtStop, /Short runs, low output/);
-  assert.doesNotMatch(zeroAtStop, /Short runs, low flow|Flow too warm · low flow/);
+  assert.match(zeroAtStop, /Above target · low speed/);
+  assert.doesNotMatch(zeroAtStop, /Above target · flow below typical|typ\. ~20\.0/);
 }
 
 const makeRollingCheck = (shift) => ({
@@ -584,7 +632,7 @@ try {
   assert.match(deFlows[1].text, /^\d{2}:\d{2}:\d{2} 2:52 min Pause \d{2}:\d{2}:\d{2} 2:30 min Start Heizen Vorlauf-Soll erhöht · 39,5 °C → 40,0 °C · Vorlauf 38,6 °C \d{2}:\d{2}:\d{2} Stopp Heizen 40,0 °C → 39,5 °C · Vorlauf 43,7 °C, Rücklauf 41,0 °C, 15,4 L\/min$/);
   assert.match(deFlows[2].text, /Vorlauf 35,1 °C, Vorlauf-Soll 32,0 °C, Rücklauf 33,6 °C, 8,2 L\/min, sonst ~17,6 L\/min$/);
   assert.match(ui.hourHeader(new Intl.DateTimeFormat("de", { dateStyle: "short", timeStyle: "short" }),
-    hourSlotFor(deRpt, 79200), ui.hourSummary(hourSlotFor(deRpt, 79200), deRpt), deRpt), /7 kurze Heizläufe/);
+    hourSlotFor(deRpt, 79200), ui.hourSummary(hourSlotFor(deRpt, 79200), deRpt), deRpt), /7 Starts · 6 kurze Heizläufe/);
   assert.equal([...deHourHtml.matchAll(/data-run-row="/g)].length, 7, "hour detail renders all runs in the window");
 
   ui.setLang("en");
@@ -626,18 +674,19 @@ hasAssessment(ui.detail(measuredCycling), "en", "waiting");
 hasAssessment(ui.detail(partialModeCycling), "en", "waiting");
 const noModeDetail = ui.detail(noModeCycling);
 assert.equal(ui.value(noModeCycling), "≥18");
-assert.match(noModeDetail, /≥18 starts in the last 24 hours\./);
+assert.match(noModeDetail, /≥18 starts recorded in the last 24 hours\./);
 assert.match(noModeDetail, /This system provides too little information to assess heating runs\./);
 assert.doesNotMatch(noModeDetail, /checkup-cycling-grid/, "missing operating modes do not create run counts");
 assert.ok(!noModeDetail.includes(escapeText(ui.text("en", "check.cycling.waiting"))),
   "a system without mode data cannot promise a later assessment");
 const staleNoModeDetail = ui.detail(noModeCycling, true, staleReport);
 hasAssessment(staleNoModeDetail, "en", "class_unavailable");
-assert.match(staleNoModeDetail, /≥18 starts in the last 24 hours\./);
+assert.match(staleNoModeDetail, /≥18 starts recorded in the last 24 hours\./);
 hasAssessment(ui.detail(fewHeatingRuns), "en", "few");
 hasAssessment(ui.detail(collecting, false, partialReport), "en", "waiting");
 hasAssessment(ui.detail(normalCycling, true, staleReport), "en", "stale");
 hasAssessment(ui.detail(cycling, true, staleReport), "en", "short");
+hasAssessment(ui.detail(cycling, true, staleReport), "en", "stale");
 hasAssessment(ui.detail({ ...normalCycling, reason: "source_stale" }), "en", "stale");
 assert.match(ui.detail(normalCycling, true, staleReport), /≥18 starts/,
   "stale inputs leave previous observations visible");
@@ -787,6 +836,16 @@ context.S.status.health.checks = [unconfirmedPressure];
 context.S.live.wp = 0.4;
 assert.equal(pressureState().pending, true);
 assert.match(pressureText(), /Duration is still unknown/);
+const pendingToday = { ...unconfirmedPressure, verdict: "ok", min_bar: 1.3 };
+assert.equal(ui.rowDisplay(pendingToday).tone, "dim", "a pending critical reading cannot be green");
+assert.equal(ui.value({ ...pendingToday, current_bar: null }), "", "a retained minimum is not current");
+assert.equal(ui.value({ ...pendingToday, current_bar: 1.5, reason: "source_stale" }, {}), "",
+  "source_stale pressure must suppress current_bar even without an explicit report flag");
+assert.equal(ui.rowDisplay({ ...pendingToday, current_bar: 1.5, reason: "source_stale" }, {}).tone, "dim",
+  "source_stale pressure cannot render green");
+assert.match(ui.detail({ ...pressure, current_bar: 0.4 }), /Confirmed finding[\s\S]*Duration is still unknown/);
+assert.match(ui.detail({ ...pendingToday, current_bar: 0.9 }), /Low reading. Duration is still unknown/);
+assert.doesNotMatch(ui.detail(pendingToday), /No sustained low pressure confirmed/);
 context.S.live.mbFields = new Set(["wp"]);
 assert.equal(pressureState().current, null);
 assert.equal(pressureState().pending, false);
@@ -816,6 +875,15 @@ assert.match(detail, /current fault state is unreadable/);
 assert.match(detail, /No fresh X10A sample/);
 assert.doesNotMatch(detail, /right now.*error|No message is active now/);
 
+// Only the firmware's 15-second window can support an ongoing episode.
+for (const gap of [15, 16]) {
+  const trace = { live: true, window_end_s: 86400, observed_end_s: 86400 - gap,
+    segments: [{ t: 86300, k: "ok" }, { t: 86320, k: "err", c: "U4" }] };
+  const last = context.extractFaultEpisodes(trace, true).episodes.at(-1);
+  assert.equal(last.ongoing, gap === 15);
+  assert.equal(last.stopUnknown, gap > 15);
+}
+
 // The defrost diagnosis row shows observed starts and defrost share; missing input stays unknown and cannot produce zero.
 const defrost = { id: "defrost", verdict: "info", evidence: "heuristic", count: 3,
   paired_count: 3, defrost_s: 200, run_s: 1000 };
@@ -824,6 +892,12 @@ const defrostRow = (label, value) =>
 const defrostDetail = (c, health = {}) => ui.detail(c, true, { source: "x10a", source_fresh: true, ...health });
 assert.ok(defrostDetail(defrost).includes(
   defrostRow("Observed defrost starts", "3") + defrostRow("Defrost share", "20 %")));
+const unpaired = { ...defrost, count: 4, paired_count: 2, verdict: "ok", evidence: "observation" };
+assert.ok(defrostDetail(unpaired).includes(defrostRow("Starts with readable compressor state", "2")));
+assert.match(defrostDetail(unpaired), /above 15%.*three or more starts/);
+assert.doesNotMatch(defrostDetail(unpaired), /High defrost share/);
+assert.equal(ui.value(defrost, { source_fresh: false }), "");
+assert.doesNotMatch(defrostDetail(defrost, { source_fresh: false, span_s: 86400 }), /20 %/);
 assert.match(defrostDetail({ ...defrost, defrost_s: 1 }), /&lt;1 %/);
 assert.match(defrostDetail({ ...defrost, defrost_s: 3, run_s: 20 }), /15 %/);
 assert.match(defrostDetail({ ...defrost, defrost_s: 12959, run_s: 86393 }), /15\.00005 %/);
@@ -857,6 +931,11 @@ assert.equal(ui.value({ id: "fault", verdict: "info", active: 0, latest: { code:
   "U4 · unclear");
 assert.equal(ui.value({ id: "fault", verdict: "info", active: null, latest: { code: "U4", duration_s: 90 } }),
   "U4 · Unknown");
+assert.deepEqual(
+  { ...ui.rowDisplay({ id: "fault", verdict: "collecting", active: null,
+    latest: { code: "U4", ongoing: true, duration_s: 10, state: "fault" } }) },
+  { text: "U4 · Unknown", aria: "", tone: "warn" },
+  "a collecting summary conflicting with an ongoing latest episode must surface in the collapsed row");
 
 // The card renders no header summary badge; per-row verdicts carry the state, and unrelated
 // metadata cannot turn it into a health score. Pure observations never get a fake assessment denominator.
@@ -871,6 +950,19 @@ assert.match(card, /model:health_pressure/);
 assert.doesNotMatch(card, /2\/3 checks|checks assessed/);
 assert.match(card, /class="vrow-val checkup-val warn"/);
 assert.doesNotMatch(card, /All clear|healthy|7 values|health score/);
+context.S.status.working_figure = { supported: true, state: "cheaper", az: 3.45, source_fresh: true };
+for (const [failure, cached] of [["status", false], [null, true]]) {
+  context.S.transportUnavailable = failure;
+  context.S.otaCached = cached;
+  assert.match(ui.card(), /No data/);
+  assert.doesNotMatch(ui.card(), /model:health_|observation:working_figure|3\.45/);
+}
+context.S.otaCached = false;
+context.S.transportUnavailable = "values";
+assert.match(ui.card(), /model:health_pressure/);
+assert.match(ui.card(), /observation:working_figure/);
+context.S.transportUnavailable = null;
+delete context.S.status.working_figure;
 context.S.status.health = { persist: "unknown",
   checks: [{ id: "cycling", verdict: "unavailable" }] };
 for (const lang of locales) {
@@ -916,7 +1008,7 @@ for (const lang of locales) {
   }
 }
 ui.setLang("de");
-assert.match(ui.detail(cycling), /≥18 Starts in den letzten 24 Stunden\./);
+assert.match(ui.detail(cycling), /≥18 Starts in den letzten 24 Stunden erfasst\./);
 assert.match(ui.detail(cycling), /Die Heizläufe sind im Schnitt kurz\./);
 assert.match(ui.detail(normalCycling), /Die Heizläufe dauern im Schnitt lang genug\./);
 assert.doesNotMatch(ui.detail(cycling), /checkup-cycling-grid|Kontext beim Stopp|90 %|im Mittel unter 10 min/);
@@ -1226,6 +1318,40 @@ assert.equal(ui.ready({
   assert.match(detailPast, /checkup-fault-chart/);
   assert.match(detailPast, /checkup-fault-table-wrap/);
 
+  // The trace can cross a fault transition after the summary was sampled.
+  // Retain both episodes but do not infer a current state from conflicting data.
+  const justStopped = {
+    ...faultCheck,
+    latest: { ...faultCheck.latest, ongoing: false, end_unix_s: unixEnd },
+    timeline: { ...faultCheck.timeline, segments: [...faultCheck.timeline.segments, { t: 86400, k: "ok" }] },
+  };
+  const justStarted = {
+    ...faultCheck, active: 0, verdict: "info",
+    latest: { ...faultCheck.latest, age_s: 1, duration_s: 1, start_unix_s: unixEnd - 1 },
+    timeline: { ...faultCheck.timeline, segments: [
+      ...faultCheck.timeline.segments.slice(0, -1), { ...faultCheck.timeline.segments.at(-1), t: 86399 },
+    ] },
+  };
+  for (const check of [justStopped, justStarted, { ...justStarted, verdict: "ok" }]) {
+    context.S.status.health.checks = [check];
+    assert.equal(ui.metric(check), "Unknown");
+    assert.equal(ui.value(check), "7H-01 · Unknown");
+    const card = ui.card();
+    assert.match(card, /<span class="vrow-val checkup-val warn">7H-01 · Unknown<\/span>/);
+    assert.doesNotMatch(card, /None active|Fault active|Also active|Stop: active|>active<\/td>/);
+    const panel = renderedContext.rendered.detail(check, true, { source: "x10a", source_fresh: true });
+    assert.match(panel, /No current assessment\./);
+    assert.match(panel, /data-fault-row-ep="1" data-fault-code="7H-01"/);
+    assert.match(panel, /data-fault-row-ep="0" data-fault-code="U4"/);
+    if (check.latest.ongoing) {
+      assert.match(panel, /Stop: unclear · Duration: ≥ 1 s/);
+      assert.match(panel, /<td class="num">unclear<\/td><td class="num">≥ 1 s<\/td>/);
+    } else {
+      assert.match(panel, /Stop: [^·]+ · Duration: 2 min/);
+      assert.doesNotMatch(panel, /Stop: unclear|Stop: active/);
+    }
+  }
+
   // Healthy with 0 s observed omits hero completely instead of showing bare "None active" / "keine".
   const okZeroObserved = { id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 0 };
   const detailZero = renderedContext.rendered.detail(okZeroObserved, true, { source: "x10a", source_fresh: true });
@@ -1378,7 +1504,7 @@ assert.equal(ui.ready({
   const spaceReport = ui.burstReport(spaceBurstCheck, { source: "x10a" });
   const spaceDetails = ui.hourDetails(hourSlotFor(spaceReport, 79200), spaceReport);
   assert.match(spaceDetails, /mode-dot space"[^>]*title="Heating"/);
-  assert.match(spaceDetails, /Short heating burst:.*2 short heating runs/);
+  assert.match(spaceDetails, /2 short heating runs/);
   assert.match(spaceDetails, /checkup-run-table has-cause has-burst/);
   assert.equal((spaceDetails.match(/is-burst-run/g) || []).length, 2);
 
@@ -1657,6 +1783,9 @@ assert.equal(ui.ready({
     const okDetail = ui.detail({ id: "retries", verdict: "ok", evidence: "experimental", seen: 0, observed_s: 21600, counters: [] }, false, { source: "x10a", source_fresh: true });
     assert.match(okDetail, /data-retry-row="counters"[\s\S]*No increase \(6 h\)/);
     assert.doesNotMatch(okDetail, /retry-chip|<table/);
+    const unknown = ui.detail({ id: "retries", verdict: "ok", evidence: "experimental", seen: null });
+    assert.match(unknown, /Waiting for readings/);
+    assert.doesNotMatch(unknown, /No increase/);
 
     const seenDetail = ui.detail({ id: "retries", verdict: "info", evidence: "experimental", seen: 1, observed_s: 7200, counters: ["high_pressure", "discharge_temp", "unknown_future"] }, false, { source: "x10a", source_fresh: true });
     assert.match(seenDetail, /data-retry-row="counters"[\s\S]*is-warn[^>]*>Discharge temp\. ↑, High pressure ↑ \(2 h\)</);
@@ -1791,12 +1920,12 @@ assert.equal(ui.ready({
     assert.ok(zeroBrief.includes(ui.text("en", "check.heater_insp.stale")));
     assert.ok(zeroBrief.includes(ui.text("en", "check.heater_insp.limit")));
 
-    // Active runtime with overlapping categories: high-signal priority, positive_s desc, top-3 cap, <1 s, saturated, quiet_mild_notice.
+    // Active runtime with overlapping categories: high-signal priority, positive_s desc, top-3 cap, isolated samples, quiet_mild_notice.
     const ctxOverlapping = makeHeaterContext();
     ctxOverlapping.buh = heaterChannel({
       on_s: 600, quiet_mild_notice: true,
       categories: {
-        emergency: { supported: true, positive_s: 0, evaluable_on_s: 600, positive_samples: 1 }, // <1 s, high-signal first
+        emergency: { supported: true, positive_s: 0, evaluable_on_s: 600, positive_samples: 1 }, // isolated, high-signal first
         error: { supported: true, positive_s: 15, evaluable_on_s: 600, positive_samples: 2 }, // high-signal second
         quiet_mild_heating: { supported: true, positive_s: 90, evaluable_on_s: 600, positive_samples: 3 }, // high-signal third
         silent: { supported: true, positive_s: 500, evaluable_on_s: 600, positive_samples: 10 }, // larger duration, capped out by 3 high-signal
@@ -1807,10 +1936,10 @@ assert.equal(ui.ready({
     const overlapRep = ui.heaterReport("buh");
     assert.deepEqual(Array.from(overlapRep.activeContexts.map(c => c.id)),
       ["emergency", "error", "quiet_mild_heating"]);
-    assert.equal(overlapRep.activeContexts[0].subSecond, true);
+    assert.equal(overlapRep.activeContexts[0].samples, 1);
     const overlapBrief = ui.heaterBrief(overlapRep);
     assert.match(overlapBrief, /Reported ON time \(24 h\) · X10A<\/span><strong class="num">10 min<\/strong>/);
-    assert.ok(overlapBrief.includes("Co-occurred with: emergency flag (&lt;1 s), error status (&lt;1 min), Silent Mode + mild heating (1 min)."));
+    assert.ok(overlapBrief.includes("Co-occurred with: emergency flag (1 accepted reading), error status (&lt;1 min), Silent Mode + mild heating (1 min)."));
     assert.ok(overlapBrief.includes(escapeText(ui.text("en", "check.heater_context.notice"))));
     assert.ok(!overlapBrief.includes("Silent Mode flag"));
     assert.doesNotMatch(overlapBrief, /OK|WARNING|kWh/);
@@ -1824,7 +1953,7 @@ assert.equal(ui.ready({
         dhw_route: { supported: true, positive_s: 120, positive_samples: 4 }, // beats mild_outdoor on tie-break
         compressor_off: { supported: true, positive_s: 300, positive_samples: 6 },
         silent: { supported: true, positive_s: 200, positive_samples: 5 },
-        cold_outdoor: { supported: true, positive_s: 0, positive_samples: 1 }, // positive_s:0 with saturated=true is NOT subSecond
+        cold_outdoor: { supported: true, positive_s: 0, positive_samples: 1 },
       },
     });
     setHeaterStatus({ bsh_s: 900, context: ctxSaturated });
@@ -1832,7 +1961,19 @@ assert.equal(ui.ready({
     assert.deepEqual(Array.from(satRep.activeContexts.map(c => c.id)),
       ["compressor_off", "silent", "dhw_route"]);
     const satBrief = ui.heaterBrief(satRep);
-    assert.ok(satBrief.includes("Co-occurred with: compressor reported stopped (≥5 min), Silent Mode flag (≥3 min), hot-water route (≥2 min)."));
+    assert.ok(satBrief.includes("Co-occurred with: compressor reported stopped (≥ 5 min), Silent Mode flag (≥ 3 min), hot-water route (≥ 2 min)."));
+
+    // A valid isolated observation establishes neither a subsecond pulse nor zero activity.
+    const isolatedHeater = heaterChannel({ on_samples: 1, categories: {
+      emergency: { supported: true, positive_s: 0, positive_samples: 1 },
+    } });
+    setHeaterStatus({ buh_s: 0, context: makeHeaterContext({ buh: isolatedHeater }) });
+    assert.doesNotMatch(ui.card(true), /BUH 0 min/);
+    const isolatedBrief = ui.heaterBrief(ui.heaterReport("buh"));
+    assert.match(isolatedBrief, /emergency flag \(1 accepted reading\)/);
+    assert.doesNotMatch(isolatedBrief, /&lt;1 s|0 min|No ON time/);
+    isolatedHeater.saturated = true;
+    assert.match(ui.heaterBrief(ui.heaterReport("buh")), /≥ 1 accepted reading/);
 
     // Unclassified / unknown context (hasOnNoCategory: on_s > 0 or on_samples > 0 without active categories).
     setHeaterStatus({
@@ -1968,7 +2109,30 @@ assert.equal(ui.ready({
   assert.match(limHtml, /Power limit \(S1\+S3\) &lt;1 min/, "power limit steps S1+S3 rendered");
   assert.match(ui.limitDeficit({ ...retriesRow, limit_deficit: { ...limitDeficit,
     channels: { ...limitDeficit.channels, low_noise: limCh(true, 0, 1800, 1, 0, 0, 0) } } }),
-    /Low noise &lt;1 s/, "sub-second active limiter with 0 s and active_samples > 0 displays <1 s");
+    /Low noise 1 accepted reading/, "one active sample establishes no duration");
+  const quiet = { ...limitDeficit, channels: { low_noise: limCh(), silent_mode: limCh() },
+    limiter_observed_s: 120, limiter_complete_s: 60, min_deviation_c: -1.9,
+    deficit_s: 0, deficit_samples: 0, deficit_notice: false };
+  const summary = patch => ui.limitDeficit({ ...retriesRow, limit_deficit: { ...quiet, ...patch } });
+  assert.match(summary({}), /No activity observed \(1 min\)/, "use the interval with all channels readable");
+  assert.match(summary({}), /No shortfall of 2 K or more observed \(30 min\)/);
+  assert.doesNotMatch(summary({}), /\bMet\b|5 areas|9 channels/);
+  for (const patch of [
+    { limiter_complete_s: 0 }, { limiter_complete_s: null }, { limiter_complete_s: undefined },
+    { channels: { low_noise: limCh(true, null, null, null) } },
+  ]) {
+    assert.match(summary(patch), /Waiting for readings/);
+    assert.doesNotMatch(summary(patch), /No activity observed|None active/);
+  }
+  assert.match(summary({ settled_s: 0, settled_samples: 0 }), /No qualifying 15 min phase observed/);
+  assert.match(summary({ settled_s: 0, settled_samples: 0, space_heating_s: 0 }), /Waiting for readings/);
+  assert.match(summary({ deficit_s: null, deficit_samples: null }), /Waiting for readings/);
+  assert.match(summary({ settled_s: 0, settled_samples: 1 }), /observed \(1 accepted reading\)/);
+  const isolated = { deficit_samples: 2, min_deviation_c: -2 };
+  assert.match(summary(isolated), /Deficit 2 accepted readings · −2\.0 K/);
+  assert.equal(ui.value({ ...retriesRow, limit_deficit: { ...quiet, ...isolated } }),
+    "Deficit 2 accepted readings · −2.0 K");
+  assert.match(summary({ ...isolated, saturated: true, deficit_s: 5 }), /Deficit ≥ 5 s/);
   assert.match(limHtml, /Deficit 30 min · −3\.2 K/);
   assert.ok(limHtml.includes(ui.text("en", "check.limit_deficit.notices").split("|")[0]),
     "deficit notice shown when deficit_notice=true");
@@ -1994,6 +2158,11 @@ assert.equal(ui.ready({
       deficit_notice: true, limited_deficit_notice: true, archive_incomplete: true, dated: false, dropped: 2 } });
     const rows = ui.text(lang, "check.limit_deficit.rows").split("|");
     assert.ok(body.includes(escapeText(rows[1])) && body.includes(escapeText(rows[2])), `${lang}: limit rows`);
+    const states = ui.text(lang, "check.limit_deficit.states").split("|");
+    assert.ok(states[3].includes("2") && summary({}).includes(escapeText(states[3])),
+      `${lang}: absence of a 2 K shortfall is distinct from reaching target`);
+    assert.ok(summary(isolated).includes(escapeText(ui.text(lang, "service.metric.samples", 2))),
+      `${lang}: isolated deficits show readings instead of a duration`);
     assert.ok(body.includes(escapeText(ui.text(lang, "check.limit_deficit.states").split("|")[4])), `${lang}: deficit state`);
     for (const n of ui.text(lang, "check.limit_deficit.notices").split("|"))
       assert.ok(body.includes(escapeText(n)), `${lang}: notice:${n}`);
@@ -2049,7 +2218,7 @@ assert.equal(ui.ready({
   assert.match(head6h, /3 starts/, "header reports 3 starts for truncated range");
   const det6h = ui.hourDetails(range6h, truncatedReport);
   assert.match(det6h, /Hourly summary only — individual run times are no longer in the trace\./);
-  assert.doesNotMatch(det6h, /Compressor off — no starts in this hour\./);
+  assert.doesNotMatch(det6h, /No timed start recorded in this period\.|Compressor off/);
 
   // 2. Mixed range covering evicted hours[] (3 starts) + live timeline (2 starts) -> 5 starts,
   //    table + summary-only note without double-counting.
@@ -2077,13 +2246,13 @@ assert.equal(ui.ready({
   }, { source: "x10a" });
   const preWindowHour = { ageH: 23, secFrom: 0, secTo: 3600, unixFrom: hourUnix(0), unixTo: hourUnix(3600) };
   assert.match(ui.hourDetails(preWindowHour, preWindowReport), /Continuous run across the hour boundary\./);
-  assert.doesNotMatch(ui.hourDetails(preWindowHour, preWindowReport), /Compressor off/);
+  assert.doesNotMatch(ui.hourDetails(preWindowHour, preWindowReport), /No timed start recorded in this period\.|Compressor off/);
 
   // 4. Evicted hour with starts=0, run_s=3595 -> hour_spanning; starts=0, run_s=0, obs=3591 -> hour_idle.
   const evictedRunHour = { ageH: 22, secFrom: 3600, secTo: 7200, unixFrom: hourUnix(3600), unixTo: hourUnix(7200) };
   assert.match(ui.hourDetails(evictedRunHour, truncatedReport), /Continuous run across the hour boundary\./);
   const evictedIdleHour = { ageH: 3, secFrom: 72000, secTo: 75600, unixFrom: hourUnix(72000), unixTo: hourUnix(75600) };
-  assert.match(ui.hourDetails(evictedIdleHour, truncatedReport), /Compressor off — no starts in this hour\./);
+  assert.match(ui.hourDetails(evictedIdleHour, truncatedReport), /No timed start recorded in this period\./);
 
   // 5. Partial trace coverage (<90% of slot) with no starts or running time -> hour_partial_gap.
   const partialGapReport = ui.burstReport({
@@ -2095,7 +2264,7 @@ assert.equal(ui.ready({
   }, { source: "x10a" });
   const partialDet = ui.hourDetails(range6h, partialGapReport);
   assert.match(partialDet, /Incomplete measurements in this period — starts may be missing\./);
-  assert.doesNotMatch(partialDet, /Compressor off/);
+  assert.doesNotMatch(partialDet, /No timed start recorded in this period\.|Compressor off/);
 
   // 6. 1-second boundary alignment (bucket.end_unix_s == slot.unixFrom + 1) does not bleed into next slot.
   const nextSlot = { ageH: 19, secFrom: 14400, secTo: 18000, unixFrom: hourUnix(14399), unixTo: hourUnix(17999) };
@@ -2118,8 +2287,89 @@ assert.equal(ui.ready({
   }, { source: "x10a" });
   const restoredHour = { ageH: 20, secFrom: 10800, secTo: 14400, unixFrom: hourUnix(10800), unixTo: hourUnix(14400) };
   const restoredDet = ui.hourDetails(restoredHour, restoredOnlyReport);
-  assert.equal(ui.hourSummary(restoredHour, restoredOnlyReport).restoredStarts, 2);
+  const restoredSum = ui.hourSummary(restoredHour, restoredOnlyReport);
+  assert.equal(restoredSum.restoredStarts, 2);
+  assert.doesNotMatch(ui.hourHeader(fmt, restoredHour, restoredSum, restoredOnlyReport), /2 starts/);
   assert.match(restoredDet, /Starts restored from flash before restart; detailed run times are unavailable\./);
+
+  // 8. Shifted monotonic bucket already covered by the trace must not fabricate a spanning run on a 100% idle slot.
+  const shiftedIdleReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 1,
+    hours: [{ bucket: 10, end_unix_s: hourUnix(38100), starts: 1, run_s: 600, observed_s: 3600 }],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [
+        [0, 1],
+        [34800, 5], [34800, 3], [35400, 1], [35400, 6],
+      ].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const idleSlot10 = { ageH: 13, secFrom: 36000, secTo: 39600, unixFrom: hourUnix(36000), unixTo: hourUnix(39600) };
+  const shiftedIdleDet = ui.hourDetails(idleSlot10, shiftedIdleReport);
+  assert.match(shiftedIdleDet, /No timed start recorded in this period\./);
+  assert.doesNotMatch(shiftedIdleDet, /Continuous run across the hour boundary\./);
+
+  // 9. Shifted non-truncated bucket must not mask a real 25-minute gap later in the selected slot.
+  const shiftedGapReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 0,
+    hours: [{ bucket: 10, end_unix_s: hourUnix(38100), starts: 0, run_s: 0, observed_s: 3600 }],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [[0, 1], [38100, 0], [39600, 1]].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const shiftedGapDet = ui.hourDetails(idleSlot10, shiftedGapReport);
+  assert.match(shiftedGapDet, /Incomplete measurements in this period — starts may be missing\./);
+  assert.doesNotMatch(shiftedGapDet, /No timed start recorded in this period\./);
+
+  // 10. Multi-hour idle drag across one evicted hour (bucket observed_s=3600) + one trace-covered hour (obsS=3600).
+  const mixedIdleReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 0,
+    hours: [{ bucket: 4, end_unix_s: hourUnix(14400), starts: 0, run_s: 0, observed_s: 3600 }],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [[14400, 1]].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const twoIdleHours = { ageH: 20, secFrom: 10800, secTo: 18000, unixFrom: hourUnix(10800), unixTo: hourUnix(18000) };
+  assert.match(ui.hourDetails(twoIdleHours, mixedIdleReport), /No timed start recorded in this period\./);
+
+  // 11. Mixed multi-hour range with restored starts + live trace runs suppresses partial header count and keeps restored note.
+  const mixedRestoredLiveReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 5,
+    hours: [{ bucket: 4, end_unix_s: hourUnix(14400), starts: 3, run_s: 900, observed_s: 3600, restored: true }],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, boot_s: 60000, live: true, run_edges: true,
+      records: [
+        [26400, 1],
+        [30000, 5], [30000, 3], [30900, 1], [30900, 6],
+        [32000, 5], [32000, 3], [32900, 1], [32900, 6],
+      ].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const restoredLiveSpan = { ageH: 20, secFrom: 10800, secTo: 36000, unixFrom: hourUnix(10800), unixTo: hourUnix(36000) };
+  const restoredLiveSum = ui.hourSummary(restoredLiveSpan, mixedRestoredLiveReport);
+  assert.doesNotMatch(ui.hourHeader(fmt, restoredLiveSpan, restoredLiveSum, mixedRestoredLiveReport), /\b[25] starts\b/);
+  assert.match(ui.hourDetails(restoredLiveSpan, mixedRestoredLiveReport),
+    /Starts restored from flash before restart; detailed run times are unavailable\./);
+
+  // 12. Mixed multi-hour range with restored starts + evicted live starts suppresses partial header count and emits both notices.
+  const mixedRestoredEvictedReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 4,
+    hours: [
+      { bucket: 4, end_unix_s: hourUnix(14400), starts: 3, run_s: 900, observed_s: 3600, restored: true },
+      { bucket: 5, end_unix_s: hourUnix(18000), starts: 1, run_s: 600, observed_s: 3600 },
+    ],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [[40000, 1]].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const restoredEvictedSum = ui.hourSummary(twoIdleHours, mixedRestoredEvictedReport);
+  assert.doesNotMatch(ui.hourHeader(fmt, twoIdleHours, restoredEvictedSum, mixedRestoredEvictedReport), /\b[14] starts?\b/);
+  const restoredEvictedDet = ui.hourDetails(twoIdleHours, mixedRestoredEvictedReport);
+  assert.match(restoredEvictedDet, /Hourly summary only — individual run times are no longer in the trace\./);
+  assert.match(restoredEvictedDet, /Starts restored from flash before restart; detailed run times are unavailable\./);
 }
 
 console.log("plant-diagnostics UI contract: evidence, lifecycle, localized claims and counterexamples verified");
