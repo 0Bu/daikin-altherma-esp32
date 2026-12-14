@@ -962,10 +962,11 @@ void stop_context_case(const std::string& name) {
     require(name == "stop_overlap" || name == "stop_optional" || name == "stop_route" ||
                 name == "stop_idle_expiry" || name == "stop_reset" || name == "stop_consent" ||
                 name == "stop_shutdown" || name == "stop_tick_wait" ||
-                name == "stop_forget_before_start" || name == "stop_forget_pending" ||
-                name == "stop_forget_report_lock" || name == "stop_forget_record_lock" ||
-                name == "stop_forget_expiry" || name == "stop_forget_shutdown" ||
-                name == "stop_forget_during_report" || name == "stop_forget_report_lock_failure",
+                name == "stop_expire_bracket" || name == "stop_forget_before_start" ||
+                name == "stop_forget_pending" || name == "stop_forget_report_lock" ||
+                name == "stop_forget_record_lock" || name == "stop_forget_expiry" ||
+                name == "stop_forget_shutdown" || name == "stop_forget_during_report" ||
+                name == "stop_forget_report_lock_failure",
             "unknown_case");
     if (name == "stop_forget_before_start") stop_observation_forget();
     boot();
@@ -1092,6 +1093,17 @@ void stop_context_case(const std::string& name) {
     } else if (name == "stop_shutdown") {
         require(sdk::shutdown != nullptr, "stop_shutdown_hook_registered");
         sdk::shutdown();
+    } else if (name == "stop_expire_bracket") {
+        for (int t = 42; t <= 70; ++t) sample(t, stopped, cov, true, false);
+        sdk::now_us = 71100000;
+        checkup_stop_context_expire(sdk::now_us);
+        sdk::now_us    = 71350000;
+        const auto mid = checkup_stop_context_report();
+        require(mid.pending && mid.observation.counters.witnessed_stops_recent_heating == 0,
+                "stop_expire_preserves_in_flight_window_across_deadline");
+        sdk::now_us = 71680000;
+        checkup_record(stopped.data(), stopped.size(), true, false, cov, 7, checkup_consent_epoch(),
+                       true, true);
     } else {
         for (int t = 42; t <= 71; ++t) sample(t, stopped, cov, true, false);
     }

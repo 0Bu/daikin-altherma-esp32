@@ -30254,10 +30254,52 @@ static void test_restart_expire_reset() {
     u.stop();
     for (unsigned k = 0; k < 29; ++k) CHECK(!u.next().valid);
     CHECK(!stop_context_expire(u.st, 69 * S).valid);
-    e = stop_context_expire(u.st, 70 * S);
-    CHECK(e.valid && e.stop_us == 40 * S && e.post_complete == 0);
+    CHECK(!stop_context_expire(u.st, 70 * S).valid);
+    CHECK(u.st.pending.valid);
+    CHECK(!stop_context_expire(u.st, 84 * S).valid);
+    e = stop_context_expire(u.st, 84 * S + 1);
+    CHECK(e.valid && e.finish == StopContextFinish::Gap && e.stop_us == 40 * S);
+    CHECK(e.post_complete == 0 && e.complete == 0);
     CHECK(e.positive & mask(StopContextCategory::LowRpsAboveMainTarget));
     CHECK(!stop_context_expire(u.st, 100000 * S).valid);
+    // Regression: 1.531 s cadence (531 ms sweep + 1000 ms delay) puts history_record_board() /
+    // heartbeat expiry checks in (+30 s, poll_finish) while the bracketing sweep is still running.
+    StopContextState  cadence_st;
+    auto              cs       = sample(false);
+    constexpr int64_t sweep_us = 531000;
+    constexpr int64_t delay_us = 1000000;
+    constexpr int64_t period   = sweep_us + delay_us;
+    int64_t           now_us   = 10 * S;
+    int64_t           stop_at  = -1;
+    bool              finished = false;
+    for (int cycle = 0; cycle < 65 && !finished; ++cycle) {
+        if (cycle > 0) CHECK(!stop_context_expire(cadence_st, now_us - sweep_us).valid);
+        if (cycle == 1) cs = sample(true);
+        if (cycle == 22) {
+            cs.rps_running = false;
+            cs.rps_tenths  = 0;
+            stop_at        = now_us;
+        }
+        if (stop_at >= 0 && now_us > stop_at + 30 * S) {
+            // Simulate a concurrent /status or heartbeat check right before poll_once() returns,
+            // and inject a late post-window request drop on the bracketing poll to verify window
+            // bounds.
+            CHECK(!stop_context_expire(cadence_st, now_us - 200000).valid);
+            CHECK(cadence_st.pending.valid);
+            cs.request = StopContextBit::Off;
+        }
+        const auto ev = stop_context_step(cadence_st, cs, now_us, 7);
+        if (stop_at >= 0 && now_us >= stop_at + 30 * S) {
+            CHECK(ev.valid && ev.finish == StopContextFinish::WindowEnd && ev.stop_us == stop_at);
+            CHECK(ev.complete == STOP_CONTEXT_ALL && ev.post_complete == STOP_CONTEXT_ALL);
+            CHECK(ev.positive == mask(StopContextCategory::LowRpsAboveMainTarget));
+            finished = true;
+        } else {
+            CHECK(!ev.valid);
+        }
+        now_us += period;
+    }
+    CHECK(finished);
     Trace v;
     v.run();
     v.stop();
@@ -30390,7 +30432,9 @@ static void test_positive_aging_and_unknowns() {
     CHECK(e.evaluable & mask(StopContextCategory::RequestWithdrawal));
 }
 static void test_lifecycle_edges() {
-    CHECK(!stop_context_recent(5, 4));
+    int64_t recent_then = 5;
+    int64_t recent_now  = 4;
+    CHECK(!stop_context_recent(recent_then, recent_now));
     StopContextState empty;
     CHECK(!stop_context_expire(empty, -1).valid);
     Trace a;
