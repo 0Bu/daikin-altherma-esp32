@@ -2173,4 +2173,124 @@ assert.equal(ui.ready({
   ui.setLang("en");
 }
 
+// Regression tests for truncated 192-record traces falling back cleanly to hourly buckets,
+// continuous running spans without visible starts, partial coverage gaps, and boundary alignment.
+{
+  ui.setLang("en");
+  const baseUnix = 1797198114;
+  const winEnd = 86400;
+  const hourUnix = (sec) => baseUnix - (winEnd - sec);
+  const fmt = new Intl.DateTimeFormat("en", { dateStyle: "short", timeStyle: "short" });
+
+  // 1. Truncated live trace starts at sec=20553 with Heat 20556..28997 while hours[] retains
+  //    3 non-restored starts in 22:37..04:32 -> header shows 3 starts, finding shows hour_summary_only.
+  const truncatedCheck = {
+    id: "cycling", verdict: "ok", evidence: "observation", starts: 17,
+    hours: [
+      { bucket: 2, end_unix_s: hourUnix(7200), starts: 0, run_s: 3595, observed_s: 3595 },
+      { bucket: 3, end_unix_s: hourUnix(10800), starts: 0, run_s: 1475, observed_s: 3592 },
+      { bucket: 4, end_unix_s: hourUnix(14400), starts: 2, run_s: 2155, observed_s: 3588 },
+      { bucket: 5, end_unix_s: hourUnix(18000), starts: 1, run_s: 3171, observed_s: 3592 },
+      { bucket: 6, end_unix_s: hourUnix(21600), starts: 0, run_s: 3594, observed_s: 3594 },
+      { bucket: 10, end_unix_s: hourUnix(36000), starts: 2, run_s: 1323, observed_s: 3598 },
+      { bucket: 21, end_unix_s: hourUnix(75600), starts: 0, run_s: 0, observed_s: 3591 },
+    ],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86399, boot_s: 90593, live: true, run_edges: true,
+      records: [
+        [20553, 0], [20556, 3], [28997, 1], [28999, 6],
+        [33891, 5], [33891, 4], [34059, 1], [34059, 6],
+        [34249, 5], [34249, 3], [36297, 1], [36297, 6],
+      ].map(([at, kind]) => at * 8 + kind),
+    },
+  };
+  const truncatedReport = ui.burstReport(truncatedCheck, { source: "x10a" });
+  const range6h = {
+    ageH: 23, ages: [23, 22, 21, 20, 19, 18],
+    secFrom: 0, secTo: 21300,
+    unixFrom: hourUnix(0), unixTo: hourUnix(21300),
+  };
+  const sum6h = ui.hourSummary(range6h, truncatedReport);
+  assert.equal(sum6h.totalStarts, 3, "truncated range uses live hours[] starts instead of 0");
+  assert.equal(sum6h.bucketStarts, 3);
+  assert.equal(sum6h.restoredStarts, 0);
+  const head6h = ui.hourHeader(fmt, range6h, sum6h, truncatedReport);
+  assert.match(head6h, /3 starts/, "header reports 3 starts for truncated range");
+  const det6h = ui.hourDetails(range6h, truncatedReport);
+  assert.match(det6h, /Hourly summary only — individual run times are no longer in the trace\./);
+  assert.doesNotMatch(det6h, /No timed start recorded in this period\.|Compressor off/);
+
+  // 2. Mixed range covering evicted hours[] (3 starts) + live timeline (2 starts) -> 5 starts,
+  //    table + summary-only note without double-counting.
+  const mixedSpan = {
+    ageH: 23, ages: [23, 22, 21, 20, 19, 18, 17, 16, 15, 14],
+    secFrom: 0, secTo: 39600,
+    unixFrom: hourUnix(0), unixTo: hourUnix(39600),
+  };
+  const sumMixed = ui.hourSummary(mixedSpan, truncatedReport);
+  assert.equal(sumMixed.startsInHour, 2);
+  assert.equal(sumMixed.bucketStarts, 3);
+  assert.equal(sumMixed.totalStarts, 5, "mixed range adds evicted bucket starts to visible trace starts");
+  assert.match(ui.hourHeader(fmt, mixedSpan, sumMixed, truncatedReport), /5 starts/);
+  const detMixed = ui.hourDetails(mixedSpan, truncatedReport);
+  assert.match(detMixed, /Hourly summary only — individual run times are no longer in the trace\./);
+  assert.match(detMixed, /checkup-run-table/);
+
+  // 3. Continuous run starting before trace window (no Start point, runS > 0) -> hour_spanning, not hour_idle.
+  const preWindowReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 0,
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [[0, 3], [8400, 1], [8400, 6]].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const preWindowHour = { ageH: 23, secFrom: 0, secTo: 3600, unixFrom: hourUnix(0), unixTo: hourUnix(3600) };
+  assert.match(ui.hourDetails(preWindowHour, preWindowReport), /Continuous run across the hour boundary\./);
+  assert.doesNotMatch(ui.hourDetails(preWindowHour, preWindowReport), /No timed start recorded in this period\.|Compressor off/);
+
+  // 4. Evicted hour with starts=0, run_s=3595 -> hour_spanning; starts=0, run_s=0, obs=3591 -> hour_idle.
+  const evictedRunHour = { ageH: 22, secFrom: 3600, secTo: 7200, unixFrom: hourUnix(3600), unixTo: hourUnix(7200) };
+  assert.match(ui.hourDetails(evictedRunHour, truncatedReport), /Continuous run across the hour boundary\./);
+  const evictedIdleHour = { ageH: 3, secFrom: 72000, secTo: 75600, unixFrom: hourUnix(72000), unixTo: hourUnix(75600) };
+  assert.match(ui.hourDetails(evictedIdleHour, truncatedReport), /No timed start recorded in this period\./);
+
+  // 5. Partial trace coverage (<90% of slot) with no starts or running time -> hour_partial_gap.
+  const partialGapReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 0,
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [[20850, 1]].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const partialDet = ui.hourDetails(range6h, partialGapReport);
+  assert.match(partialDet, /Incomplete measurements in this period — starts may be missing\./);
+  assert.doesNotMatch(partialDet, /No timed start recorded in this period\.|Compressor off/);
+
+  // 6. 1-second boundary alignment (bucket.end_unix_s == slot.unixFrom + 1) does not bleed into next slot.
+  const nextSlot = { ageH: 19, secFrom: 14400, secTo: 18000, unixFrom: hourUnix(14399), unixTo: hourUnix(17999) };
+  const boundaryCheck = {
+    ...truncatedCheck,
+    hours: [{ bucket: 4, end_unix_s: hourUnix(14400), starts: 2, run_s: 2155, observed_s: 3588 }],
+  };
+  const boundaryRpt = ui.burstReport(boundaryCheck, { source: "x10a" });
+  const boundarySum = ui.hourSummary(nextSlot, boundaryRpt);
+  assert.equal(boundarySum.bucketStarts, 0, "1s overlap at left boundary must not pull previous hour starts into slot");
+
+  // 7. Restored pre-reboot bucket keeps restored starts & hour_restored_only message.
+  const restoredOnlyReport = ui.burstReport({
+    id: "cycling", verdict: "ok", starts: 2,
+    hours: [{ bucket: 4, end_unix_s: hourUnix(14400), starts: 2, run_s: 900, observed_s: 3600, restored: true }],
+    timeline: {
+      unix_s: baseUnix, window_end_s: winEnd, observed_end_s: 86400, live: true, run_edges: true,
+      records: [[40000, 1]].map(([at, kind]) => at * 8 + kind),
+    },
+  }, { source: "x10a" });
+  const restoredHour = { ageH: 20, secFrom: 10800, secTo: 14400, unixFrom: hourUnix(10800), unixTo: hourUnix(14400) };
+  const restoredDet = ui.hourDetails(restoredHour, restoredOnlyReport);
+  const restoredSum = ui.hourSummary(restoredHour, restoredOnlyReport);
+  assert.equal(restoredSum.restoredStarts, 2);
+  assert.doesNotMatch(ui.hourHeader(fmt, restoredHour, restoredSum, restoredOnlyReport), /2 starts/);
+  assert.match(restoredDet, /Starts restored from flash before restart; detailed run times are unavailable\./);
+}
+
 console.log("plant-diagnostics UI contract: evidence, lifecycle, localized claims and counterexamples verified");

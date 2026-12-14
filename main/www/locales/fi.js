@@ -1,4 +1,4 @@
-// translation-source: 43aa1df8eec04cefaf1861260c9e98a85aa6e890f6a9170634f41decc46112ca
+// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -211,6 +211,8 @@ I18N.fi = localeValues([
   /* check.cycling.hour_idle */ "Jaksolta ei ole aikaleimattuja käynnistyksiä.",
   /* check.cycling.hour_gap */ "Jaksolta ei ole tarkkaa historiatietoa.",
   /* check.cycling.hour_restored_only */ "Käynnistykset palautettu muistista ennen uudelleenkäynnistystä; yksittäiset ajat puuttuvat.",
+  /* check.cycling.hour_summary_only */ "Vain tuntikoonti — yksittäiset käyntiajat eivät enää näy seurannassa.",
+  /* check.cycling.hour_partial_gap */ "Puutteelliset mittaukset tällä ajanjaksolla — käynnistyksiä voi puuttua.",
   /* check.cycling.hour_steady */ "Lyhyiden lämmitysjaksojen sarjaa ei havaittu.",
   /* check.cycling.hour_spanning */ "Yhtäjaksoinen käynti yli tuntirajan.",
   /* check.cycling.hour_dhw */ "Käyttövesitila havaittu.",

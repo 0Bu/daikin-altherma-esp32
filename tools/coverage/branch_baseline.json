@@ -2,23 +2,24 @@
   "measurement_records": [
     {
       "compilers": {
-        "clang-17-darwin": "Confirmed natively on Apple clang 17.0.0 (arm64-apple-darwin) with llvm-cov gcov. All 125 inventories matched.",
-        "gcc-13-linux-ubuntu24-aarch64": "Candidate from Ubuntu 24.04 GCC 13 on Linux x86-64.",
-        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15 from tools/release/Coverage.Dockerfile on x86-64.",
-        "gcc-15-linux-ubuntu26-aarch64": "Candidate from the same Ubuntu GCC 15 x86-64 run."
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all 128 inventories matched).",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all 128 inventories matched).",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2 via tools/release/Coverage.Dockerfile on linux/amd64 (all 128 inventories matched).",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 15 x86-64 / GCC 13 aarch64 inventory."
       },
-      "runner": "Full test/test_logic.cpp CHECK suite on the working tree against e8446a5b. Compiled with -std=c++17 --coverage and reported with gcov -n -b -c or llvm-cov gcov -n -b -c.",
-      "scope": "Pressure confirmation and hour ownership, selective journal restore, retained faults, compressor run context, defrost and retry edges, and exact gas comparison boundaries. The cycling run journal header retains its previous counts.",
+      "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and tools/release/Coverage.Dockerfile (linux/amd64) against origin/main 479b172a.",
+      "scope": "Integrate 24-hour diagnostic evidence fixes with transient poll-blip coalescing in main/logic/checkup.hpp (976/1016 -> 995/1030 Clang 17 Darwin; 1099/1142 -> 1118/1156 GCC 13/15), plus pressure confirmation/hour ownership, selective journal restore, retained fault windowing, compressor run context, defrost/retry edges, and exact gas comparison boundaries. All updated branch ratios exceed origin/main 479b172a.",
       "sources": {
-        "main/logic/checkup.hpp": "28577c0b7229ca57f7b7d25553ac8cb0db559e5b8542463b0605f1c01d4edb26",
+        "main/logic/checkup.hpp": "85c03b4519db301196a4fba59857469b0b27ed994a4f612b9958213bd61435ef",
         "main/logic/checkup_persist.hpp": "63c8a49a0fb0ef7f5c8b08d38dbadb1972a7098cbabddbeada9b9c112c82169d",
         "main/logic/cycling_run_context.hpp": "58acffc3e279f27c401813293dc58ab4f088f54ba67024ba5c846d783247850c",
         "main/logic/cycling_run_persist.hpp": "fea23a00090767d4c06e44b6b0fddfa25b454f19f98131c64a6e0880a75f17e5",
         "main/logic/fault_trace.hpp": "dc05e838b597c5383358015ccf21432296317ccec790e33ef66a979f3c152622",
         "main/logic/working_figure.hpp": "1d39c9bcc207e5a375c4512edb9527ad138229898f58279f58699f2e2fdb835f"
       },
-      "test_source_sha256": "5ce2f137127a0032d948e047c10e586d3f8eef4a0722d78a007408dcaf6f13f2",
-      "validation_boundary": "clang-17-darwin confirmed natively on Apple clang 17.0.0 (arm64-apple-darwin) and gcc-15-github-linux-ubuntu26 confirmed in Coverage.Dockerfile (linux/amd64). Linux arm64 GCC profiles remain x86-64 candidates pending native Linux arm64 confirmation. All updated coverage ratios meet or exceed their parent values."
+      "test_source_sha256": "28b652958dbc39ece3d3151b5731e7dc6da224f57eb3aed8b40007d1c3f9acdb",
+      "validation_boundary": "Host Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker measured on the exact merged source and test revision; gcc-15-linux-ubuntu26-aarch64 remains pending a native arm64 Ubuntu 26.04 GCC 15 run."
     },
     {
       "compilers": {
@@ -3017,6 +3018,24 @@
       },
       "test_source_sha256": "76559f884c38345bc2001bf37d287f8b13beca8602cb00b588273dc7f122acfe",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Coalesce <=15s transient Gap/Other poll blips in CheckupCyclingTrace::record() and CheckupCyclingTrace::coalesce_transient_blip() without altering observed_s or start counts, with full CHECK coverage in test_logic.cpp: checkup.hpp 939/978 -> 976/1016 (Clang 17 Darwin) and 1054/1096 -> 1099/1142 (GCC 13/15); all other logic headers unchanged.",
+      "sources": {
+        "main/logic/checkup.hpp": "41d4a450709d369687e58802ab4f9af8dd975564ceb1e36f4c94ac8655f31b1b"
+      },
+      "test_source_sha256": "29f1a093f5df1e682d856c8304aea13acb22c2e4d1d067f2934f9205e31c0fea",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -3055,8 +3074,8 @@
         "taken": 6
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 992,
-        "taken": 958
+        "outcomes": 1030,
+        "taken": 995
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 355,
@@ -3557,8 +3576,8 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1110,
-        "taken": 1073
+        "outcomes": 1156,
+        "taken": 1118
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 437,
@@ -4059,8 +4078,8 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1110,
-        "taken": 1073
+        "outcomes": 1156,
+        "taken": 1118
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 437,
@@ -4561,8 +4580,8 @@
         "taken": 8
       },
       "main/logic/checkup.hpp": {
-        "outcomes": 1110,
-        "taken": 1073
+        "outcomes": 1156,
+        "taken": 1118
       },
       "main/logic/checkup_persist.hpp": {
         "outcomes": 437,

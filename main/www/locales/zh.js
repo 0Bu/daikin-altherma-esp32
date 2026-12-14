@@ -1,4 +1,4 @@
-// translation-source: 43aa1df8eec04cefaf1861260c9e98a85aa6e890f6a9170634f41decc46112ca
+// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -211,6 +211,8 @@ I18N.zh = localeValues([
   /* check.cycling.hour_idle */ "此时段内没有带时间的启动记录。",
   /* check.cycling.hour_gap */ "此时段没有可用的详细记录。",
   /* check.cycling.hour_restored_only */ "已从重启前的历史记录恢复启动次数；缺少单次起停时间。",
+  /* check.cycling.hour_summary_only */ "仅有小时统计 — 历史轨迹中已无单次起停时间。",
+  /* check.cycling.hour_partial_gap */ "此时间段测量不完整 — 可能遗漏部分启动。",
   /* check.cycling.hour_steady */ "未检测到连续短时供暖运行。",
   /* check.cycling.hour_spanning */ "跨越整点边界的连续运行。",
   /* check.cycling.hour_dhw */ "记录到生活热水模式。",

@@ -1,4 +1,4 @@
-// translation-source: 43aa1df8eec04cefaf1861260c9e98a85aa6e890f6a9170634f41decc46112ca
+// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -215,6 +215,8 @@ I18N.uk = localeValues([
   /* check.cycling.hour_idle */ "За цей період немає запусків із записаним часом.",
   /* check.cycling.hour_gap */ "Детальна історія за цей період недоступна.",
   /* check.cycling.hour_restored_only */ "Запуски відновлено з пам’яті до перезапуску; окремий час циклів недоступний.",
+  /* check.cycling.hour_summary_only */ "Лише погодинний підсумок — окремий час циклів уже відсутній у журналі.",
+  /* check.cycling.hour_partial_gap */ "Неповні вимірювання за цей період — частина запусків може бути відсутня.",
   /* check.cycling.hour_steady */ "Серії коротких циклів опалення не виявлено.",
   /* check.cycling.hour_spanning */ "Безперервний цикл через межу години.",
   /* check.cycling.hour_dhw */ "Зафіксовано режим ГВП.",

@@ -1,4 +1,4 @@
-// translation-source: 43aa1df8eec04cefaf1861260c9e98a85aa6e890f6a9170634f41decc46112ca
+// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -211,6 +211,8 @@ I18N.cs = localeValues([
   /* check.cycling.hour_idle */ "V tomto období není zaznamenán start s časem.",
   /* check.cycling.hour_gap */ "Podrobný průběh není pro toto období k dispozici.",
   /* check.cycling.hour_restored_only */ "Starty obnoveny z paměti před restartem; jednotlivé časy běhů už chybí.",
+  /* check.cycling.hour_summary_only */ "Pouze hodinový souhrn — jednotlivé časy běhů už v záznamu nejsou.",
+  /* check.cycling.hour_partial_gap */ "Neúplná měření v tomto období — některé starty mohou chybět.",
   /* check.cycling.hour_steady */ "Nebyla zjištěna série krátkých topných běhů.",
   /* check.cycling.hour_spanning */ "Souvislý běh přes hranici hodiny.",
   /* check.cycling.hour_dhw */ "Zaznamenán režim TUV.",

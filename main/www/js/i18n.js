@@ -364,6 +364,8 @@ const I18N = {
     "check.cycling.hour_idle": "No timed start recorded in this period.",
     "check.cycling.hour_gap": "No detailed timeline available for this period.",
     "check.cycling.hour_restored_only": "Starts restored from flash before restart; detailed run times are unavailable.",
+    "check.cycling.hour_summary_only": "Hourly summary only — individual run times are no longer in the trace.",
+    "check.cycling.hour_partial_gap": "Incomplete measurements in this period — starts may be missing.",
     "check.cycling.hour_steady": "No short heating burst identified.",
     "check.cycling.hour_spanning": "Continuous run across the hour boundary.",
     "check.cycling.hour_dhw": "Hot water mode recorded.",

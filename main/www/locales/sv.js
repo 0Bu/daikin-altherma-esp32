@@ -1,4 +1,4 @@
-// translation-source: 43aa1df8eec04cefaf1861260c9e98a85aa6e890f6a9170634f41decc46112ca
+// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -211,6 +211,8 @@ I18N.sv = localeValues([
   /* check.cycling.hour_idle */ "Ingen tidsatt start registrerad under perioden.",
   /* check.cycling.hour_gap */ "Detaljerad historik saknas för perioden.",
   /* check.cycling.hour_restored_only */ "Starter återställda från minne före omstart; körningstider saknas.",
+  /* check.cycling.hour_summary_only */ "Endast timsummering — enskilda körtider finns inte längre i förloppet.",
+  /* check.cycling.hour_partial_gap */ "Ofullständiga mätvärden under denna period — starter kan saknas.",
   /* check.cycling.hour_steady */ "Ingen serie med korta värmekörningar upptäcktes.",
   /* check.cycling.hour_spanning */ "Sammanhängande körning över timgränsen.",
   /* check.cycling.hour_dhw */ "Varmvattenläge registrerat.",

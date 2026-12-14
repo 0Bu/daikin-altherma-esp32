@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 6b04a5ca402af29a3831a7901f32589937488e1d1930944b4962dc4625259ea3 -->
+<!-- user-docs-contract: 29cad9607f7c4bfed102b870eb832ca5e0c31decd07ac4abb213e6ae8d9e69fd -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -119,6 +119,9 @@ or a restart breaks the group.
 Tap an hour or an amber group, drag across whole hours, or use the arrow keys to select a period.
 The summary and table cover runs overlapping that selection. A run crossing an hour boundary
 keeps its full recorded duration. Tap the selection again or press Escape to clear it.
+When the 192-record second-resolution trace no longer retains older selected hours or has
+incomplete coverage, the selection readout falls back to recorded hourly counts and reports
+missing run details or incomplete measurements rather than reporting the compressor off.
 An empty table alone cannot show whether the compressor was off. A run may already have been
 in progress when recording began.
 

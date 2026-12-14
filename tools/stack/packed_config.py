@@ -181,6 +181,63 @@ def _code(data: bytes, nm_text: str, raw_name: str, address: int,
     return code
 
 
+def _resync_two_byte_zero_pad(decoded: str, address: int, code: bytes, objdump: str,
+                              tool_output: Callable[[list[str]], str],
+                              tail_file: Path) -> tuple[str, tuple[int, ...]]:
+    """Resync raw binary objdump across one unreachable 2-byte zero alignment pad."""
+    lines = decoded.splitlines()
+    insts: list[tuple[int, int, str, str]] = []
+    targets: set[int] = set()
+    for line_idx, line in enumerate(lines):
+        match = _INSTRUCTION.match(line)
+        if not match:
+            continue
+        addr = int(match.group(1), 16)
+        raw = match.group(2)
+        mnemonic = (match.group(3) or "").strip()
+        insts.append((line_idx, addr, raw, mnemonic))
+        opcode = mnemonic.split()[0] if mnemonic else ""
+        if opcode == "j" or opcode.startswith("b"):
+            hit = re.search(r"(?:^|[\s,])0x([0-9a-f]+)$", mnemonic)
+            if hit:
+                targets.add(int(hit.group(1), 16))
+    for idx in range(1, len(insts)):
+        _, prev_addr, prev_raw, prev_mnem = insts[idx - 1]
+        pad_line, pad_addr, pad_raw, _ = insts[idx]
+        pad_off = pad_addr - address
+        if not (re.match(r"(?:j\s|retw(?:\.n)?$)", prev_mnem)
+                and len(prev_raw) % 2 == 0
+                and prev_addr + len(prev_raw) // 2 == pad_addr
+                and len(pad_raw) == 6
+                and pad_raw.lower().startswith("0000")
+                and 0 < pad_off and pad_off + 2 < len(code)
+                and code[pad_off:pad_off + 2] == b"\x00\x00"
+                and code[pad_off + 2] != 0
+                and pad_addr not in targets
+                and (pad_addr + 2) in targets):
+            continue
+        tail_file.write_bytes(code[pad_off + 2:])
+        tail_decoded = tool_output([objdump, "-D", "-b", "binary", "-m", "xtensa",
+                                    f"--adjust-vma=0x{pad_addr + 2:x}", str(tail_file)])
+        tail_sections = 0
+        tail_headers = 0
+        tail_lines: list[str] = []
+        for line in tail_decoded.splitlines():
+            if _SECTION.match(line):
+                tail_sections += 1
+            elif header := _FUNCTION.match(line):
+                if int(header.group(1), 16) == pad_addr + 2 and header.group(2) == ".data":
+                    tail_headers += 1
+            elif _INSTRUCTION.match(line):
+                tail_lines.append(line)
+            elif re.match(r"^\s*[0-9a-fA-F]+:", line):
+                return decoded, ()
+        if tail_sections != 1 or tail_headers != 1 or not tail_lines:
+            return decoded, ()
+        return "\n".join(lines[:pad_line] + tail_lines) + "\n", (pad_addr,)
+    return decoded, ()
+
+
 def restore_packed_config(disassembly: str, data: bytes, elf: Path, objdump: str,
                           tool_output: Callable[[list[str]], str],
                           raw_body: Callable[..., str],
@@ -245,8 +302,14 @@ def restore_packed_config(disassembly: str, data: bytes, elf: Path, objdump: str
                 raw_file.write_bytes(code)
                 decoded = tool_output([objdump, "-D", "-b", "binary", "-m", "xtensa",
                                        f"--adjust-vma=0x{address:x}", str(raw_file)])
+                skipped_zero_pads: tuple[int, ...] = ()
+                if name in _ALIGNMENT_PACKED_SYMBOLS:
+                    tail_file = Path(temporary) / f"config-{number}-tail.raw"
+                    decoded, skipped_zero_pads = _resync_two_byte_zero_pad(
+                        decoded, address, code, objdump, tool_output, tail_file)
                 replacement = raw_body(decoded, address, code,
-                                       allow_alignment=name in _ALIGNMENT_PACKED_SYMBOLS)
+                                       allow_alignment=name in _ALIGNMENT_PACKED_SYMBOLS,
+                                       skipped_zero_pads=skipped_zero_pads)
                 first_line, newline, body = replacement.partition("\n")
                 expected = f"{address:08x} <daik::hp_detect_run()>:"
                 if first_line != expected or not newline:
@@ -314,6 +377,8 @@ def self_test(error: type[Exception], raw_body: Callable[..., str]) -> int:
 
     def exercise(name: str, *, data: bytes | None = None, standard: str | None = None,
                  nm: str | None = None, decoded: str | None = None,
+                 tail_decoded: str | None = None, tail_address: int | None = None,
+                 tail_body: bytes | None = None,
                  body: bytes = code, fail_tool: str = "") -> tuple[str, list[str]]:
         raw_name = _RAW_NAMES[name]
         if data is None:
@@ -333,6 +398,12 @@ def self_test(error: type[Exception], raw_body: Callable[..., str]) -> int:
             if arguments == ["xtensa-esp32s3-elf-nm", "-n", "-S", "--defined-only", str(elf)]:
                 calls.append("nm")
                 output = nm
+            elif tail_decoded is not None and arguments[:-1] == [
+                    objdump, "-D", "-b", "binary", "-m", "xtensa",
+                    f"--adjust-vma=0x{tail_address:x}"]:
+                assert Path(arguments[-1]).read_bytes() == tail_body
+                calls.append("raw-tail")
+                output = tail_decoded
             else:
                 assert arguments[:-1] == [objdump, "-D", "-b", "binary", "-m", "xtensa",
                                           f"--adjust-vma=0x{address:x}"]
@@ -436,5 +507,94 @@ def self_test(error: type[Exception], raw_body: Callable[..., str]) -> int:
         ("unknown opcode", "invalid raw instruction", padded_raw.replace("ill", "unknown")),
     ):
         reject(label, expected, symbol=_FAULT_UNIT_STATUS, body=padded, decoded=changed)
+    # Two-byte zero alignment padding after retw.n before a branch target (resynced fail-closed).
+    two_pad = bytes.fromhex("366100163a021df000008600000000001df0")
+    two_pad_raw = (
+        f"Disassembly of section .data:\n{address:08x} <.data>:\n"
+        f"{address:x}: 366100 entry a1, 48\n"
+        f"{address + 3:x}: 163a02 beqz a10, 0x{address + 10:x}\n"
+        f"{address + 6:x}: 1df0 retw.n\n"
+        f"{address + 8:x}: 000086 mul16u a0, a0, a0\n"
+        f"{address + 11:x}: 0000 nop\n"
+        f"{address + 13:x}: 000000 ill\n"
+        f"{address + 16:x}: 1df0 retw.n\n"
+    )
+    two_pad_tail = (
+        f"Disassembly of section .data:\n{address + 10:08x} <.data>:\n"
+        f"{address + 10:x}: 860000 j 0x{address + 16:x}\n"
+        f"{address + 13:x}: 000000 ill\n"
+        f"{address + 16:x}: 1df0 retw.n\n"
+    )
+    for aligned in sorted(_ALIGNMENT_PACKED_SYMBOLS):
+        restored, calls = exercise(
+            aligned, body=two_pad, decoded=two_pad_raw,
+            tail_decoded=two_pad_tail, tail_address=address + 10, tail_body=two_pad[10:])
+        assert calls == ["nm", "raw", "raw-tail"]
+        assert "mul16u" not in restored and "ill" not in restored
+        assert f"{address + 10:x}: 860000 j 0x{address + 16:x}" in restored
+    reject("two-byte pad for another symbol", "invalid raw instruction",
+           body=two_pad, decoded=two_pad_raw)
+    reject("two-byte pad after non-terminator", "unconditional jump",
+           symbol=_FAULT_UNIT_STATUS,
+           body=bytes.fromhex("366100163a023df000008600000000001df0"),
+           decoded=two_pad_raw.replace("1df0 retw.n\n", "3df0 nop.n\n", 1))
+    reject("two-byte pad with hidden movsp in tail", "dynamic stack adjustment",
+           symbol=_FAULT_UNIT_STATUS,
+           body=bytes.fromhex("366100163a021df000001018001df0"),
+           decoded=(
+               f"Disassembly of section .data:\n{address:08x} <.data>:\n"
+               f"{address:x}: 366100 entry a1, 48\n"
+               f"{address + 3:x}: 163a02 beqz a10, 0x{address + 10:x}\n"
+               f"{address + 6:x}: 1df0 retw.n\n"
+               f"{address + 8:x}: 000010 mul16u a0, a0, a0\n"
+               f"{address + 11:x}: 1800 nop\n"
+               f"{address + 13:x}: 1df0 retw.n\n"
+           ),
+           tail_decoded=(
+               f"Disassembly of section .data:\n{address + 10:08x} <.data>:\n"
+               f"{address + 10:x}: 101800 movsp a1, a8\n"
+               f"{address + 13:x}: 1df0 retw.n\n"
+           ),
+           tail_address=address + 10,
+           tail_body=bytes.fromhex("1018001df0"))
+    for label, expected, kwargs in (
+        ("two-byte pad without allow_alignment", "unreviewed two-byte zero alignment",
+         {"allow_alignment": False, "skipped_zero_pads": (address + 8,)}),
+        ("two-byte pad on non-zero ELF bytes", "disagrees with ELF",
+         {"allow_alignment": True, "skipped_zero_pads": (address + 8,),
+          "code": bytes.fromhex("366100163a021df000018600000000001df0")}),
+        ("two-byte pad without branch target", "precede a branch target",
+         {"allow_alignment": True, "skipped_zero_pads": (address + 8,),
+          "decoded": (
+              f"Disassembly of section .data:\n{address:08x} <.data>:\n"
+              f"{address:x}: 366100 entry a1, 48\n"
+              f"{address + 3:x}: 163a02 beqz a10, 0x{address + 6:x}\n"
+              f"{address + 6:x}: 1df0 retw.n\n"
+              f"{address + 10:x}: 860000 j 0x{address + 16:x}\n"
+              f"{address + 13:x}: 000000 ill\n"
+              f"{address + 16:x}: 1df0 retw.n\n"
+          )}),
+    ):
+        try:
+            raw_body(
+                kwargs.get("decoded", (
+                    f"Disassembly of section .data:\n{address:08x} <.data>:\n"
+                    f"{address:x}: 366100 entry a1, 48\n"
+                    f"{address + 3:x}: 163a02 beqz a10, 0x{address + 10:x}\n"
+                    f"{address + 6:x}: 1df0 retw.n\n"
+                    f"{address + 10:x}: 860000 j 0x{address + 16:x}\n"
+                    f"{address + 13:x}: 000000 ill\n"
+                    f"{address + 16:x}: 1df0 retw.n\n"
+                )),
+                address,
+                kwargs.get("code", two_pad),
+                allow_alignment=kwargs["allow_alignment"],
+                skipped_zero_pads=kwargs["skipped_zero_pads"],
+            )
+        except error as exc:
+            assert expected in str(exc), (label, str(exc))
+            controls += 1
+        else:
+            raise AssertionError(f"raw_body accepted {label}")
     assert restore_packed_config("", b"", elf, objdump, lambda _: "", raw_body, error) == ""
     return controls

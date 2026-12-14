@@ -1,4 +1,4 @@
-// translation-source: 43aa1df8eec04cefaf1861260c9e98a85aa6e890f6a9170634f41decc46112ca
+// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -211,6 +211,8 @@ I18N.nb = localeValues([
   /* check.cycling.hour_idle */ "Ingen tidfestet start registrert i perioden.",
   /* check.cycling.hour_gap */ "Detaljert historikk er ikke tilgjengelig for perioden.",
   /* check.cycling.hour_restored_only */ "Starter gjenopprettet fra minne før omstart; detaljer mangler.",
+  /* check.cycling.hour_summary_only */ "Bare timesammendrag — enkelttider for kjøringer finnes ikke lenger i forløpet.",
+  /* check.cycling.hour_partial_gap */ "Ufullstendige målinger i denne perioden — starter kan mangle.",
   /* check.cycling.hour_steady */ "Ingen serie med korte varmekjøringer oppdaget.",
   /* check.cycling.hour_spanning */ "Sammenhengende kjøring over timegrensen.",
   /* check.cycling.hour_dhw */ "Varmtvannsmodus registrert.",

@@ -1,4 +1,4 @@
-// translation-source: 43aa1df8eec04cefaf1861260c9e98a85aa6e890f6a9170634f41decc46112ca
+// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -211,6 +211,8 @@ I18N.fr = localeValues([
   /* check.cycling.hour_idle */ "Aucun démarrage horodaté sur cette période.",
   /* check.cycling.hour_gap */ "Aucun historique détaillé disponible pour cette période.",
   /* check.cycling.hour_restored_only */ "Démarrages restaurés de la mémoire avant le redémarrage ; détails indisponibles.",
+  /* check.cycling.hour_summary_only */ "Total horaire uniquement — le détail des cycles n’est plus dans l’historique.",
+  /* check.cycling.hour_partial_gap */ "Mesures incomplètes sur cette période — des démarrages peuvent manquer.",
   /* check.cycling.hour_steady */ "Aucune salve de cycles courts de chauffage détectée.",
   /* check.cycling.hour_spanning */ "Cycle continu traversant la limite horaire.",
   /* check.cycling.hour_dhw */ "Mode ECS relevé.",

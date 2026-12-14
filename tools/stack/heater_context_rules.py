@@ -51628,7 +51628,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                                                                                                                                                                          'addi '
                                                                                                                                                                          'a10, '
                                                                                                                                                                          'a10, '
-                                                                                                                                                                         '25',
+                                                                                                                                                                         '57',
                                                                                                                                                                          'l32r '
                                                                                                                                                                          'a8, '
                                                                                                                                                                          '<memcpy>',
@@ -51659,7 +51659,7 @@ INDIRECT_SITES = {'_ZN4daik12_GLOBAL__N_1L13pending_fenceERKNS_5logic13heater_co
                             'l32r a8, <esp_timer_get_time>',
                             'callx8 a8'],
                            ['movi a12, 195', 'movi.n a11, 0', 'l32r a8, <memset>', 'callx8 a8'],
-                           ['movi.n a11, 0', 'addi a10, a10, 40', 'l32r a8, <memset>', 'callx8 a8']],
+                           ['movi.n a11, 0', 'addi a10, a10, 72', 'l32r a8, <memset>', 'callx8 a8']],
  'daik::checkup_set_diagnostics(bool, unsigned long)': [['s32i.n a3, a8, 0',
                                                          'mov.n a10, a1',
                                                          'l32r a8, <memcpy>',
@@ -55375,7 +55375,7 @@ CALLBACK_REFERENCES = {'daik::(anonymous namespace)::flash_read_heater_context(u
  'daik::heater_context_set_enabled(bool)': {'daik::checkup_set_diagnostics(bool, unsigned long)': 1},
  'daik::heater_context_start(bool, unsigned long)': {'daik::checkup_start(bool, unsigned long)': 1}}
 
-SOURCE_DIGESTS = {'main/checkup.cpp': '877a0bb9b651315a685648b0eb0602ff7c46b1e27cc0ffbc6784c101d90d5d47',
+SOURCE_DIGESTS = {'main/checkup.cpp': '6c597de67cef7b8b1ccda52a33703947997d2f68b35d2eb3c510a355927fd4a8',
  'main/checkup.hpp': 'f18caa998a8110924ea2c5a4892c12a217efe08e299943be300832793b33efd1',
  'main/heater_context_store.cpp': '59b90d0608b51e5f505ac50bf83e7408265d7c1b17ff66fd413f6bd96f1c1449',
  'main/heater_context_store.hpp': '7dec3f17fadc3aca2964bff60d201fc9e14412e0b5be34e92f7c67da3b9d62fb',
@@ -55384,7 +55384,7 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '877a0bb9b651315a685648b0eb0602ff7c46b1e27
  'main/hp_poll.cpp': '54854b05b0535c35436fd5a32d6ecea9a6e7ddae8143e2874f17fba30c67b9a3',
  'main/http_chunks.hpp': 'a9f2edd8067bf3764eabf6a92558fcdf8114f1d57de79d53b239f88d0eaf3b35',
  'main/http_config.cpp': 'aad8fd19ebd808e6958f4bd90cea011f44f20e4e25c43fa8cc44c574bcc0bc26',
- 'main/http_status.cpp': 'bd4eafec7e755cc7be2979aea0551e0793cc2403207872974a6461bb9359facc',
+ 'main/http_status.cpp': 'fa6c9a5c4a9cdea02853618c481a2f3ea3ea632a14204b41d9411272ee5113b0',
  'main/logic/chunk_sink.hpp': 'd6a9ad61d443ddd95c948177c7a0fd7522f463dd09876e0bc28b4d960e90568f',
  'main/logic/heartbeat.hpp': '4f06587cc95283594501b0ba838517a039346ac9224e9be9a14daeb01a3ecb39',
  'main/logic/heater_context.hpp': '7291eb5ac0cbb2235260b497a0c4574938691da1e17e24c7067d24387b6e1646',

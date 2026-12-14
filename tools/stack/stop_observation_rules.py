@@ -109,6 +109,8 @@ UPDATED_LIMITS = {
 PATHS = {
     'httpd_direct_cycling_hours_anchor': ['httpd', {'symbols': ['http_send_status_json', 'status_serializer', 'checkup_report', 'checkup_cycling_hours_locked', 'checkup_cycling_anchor'], 'multipliers': {}, 'base_bytes': 1536, 'max_bytes': 8192}],
     'httpd_mcp_cycling_hours_anchor': ['httpd', {'symbols': ['mcp_post', 'http_send_status_json', 'status_serializer', 'checkup_report', 'checkup_cycling_hours_locked', 'checkup_cycling_anchor'], 'multipliers': {}, 'base_bytes': 1536, 'max_bytes': 8192}],
+    'httpd_direct_checkup_fault_flags': ['httpd', {'symbols': ['http_send_status_json', 'status_serializer', 'checkup_report', 'fault_saved_flags', 'checkup_cycling_anchor'], 'multipliers': {}, 'base_bytes': 1536, 'max_bytes': 8192}],
+    'httpd_mcp_checkup_fault_flags': ['httpd', {'symbols': ['mcp_post', 'http_send_status_json', 'status_serializer', 'checkup_report', 'fault_saved_flags', 'checkup_cycling_anchor'], 'multipliers': {}, 'base_bytes': 1536, 'max_bytes': 8192}],
     'httpd_direct_defrost_start_fence': ['httpd', {'symbols': ['http_send_status_json', 'status_serializer', 'checkup_report', 'defrost_start_copy', 'stop_stop_observation_suppressed'], 'multipliers': {}, 'base_bytes': 1536, 'max_bytes': 8192}],
     'httpd_mcp_defrost_start_fence': ['httpd', {'symbols': ['mcp_post', 'http_send_status_json', 'status_serializer', 'checkup_report', 'defrost_start_copy', 'stop_stop_observation_suppressed'], 'multipliers': {}, 'base_bytes': 1536, 'max_bytes': 8192}],
     'httpd_direct_defrost_start_generation': ['httpd', {'symbols': ['http_send_status_json', 'status_serializer', 'checkup_report', 'defrost_start_copy', 'defrost_poll_generation'], 'multipliers': {}, 'base_bytes': 1536, 'max_bytes': 8192}],
@@ -396,7 +398,7 @@ BODIES = {'main/checkup.cpp': {'apply_reset_locked': '52860ebe044454d5d1a3bf0896
                       'checkup_modbus_reset': '742d6924609883bf6e3f093fca5e840854267e4eaf021127f841ce4f2759f1da',
                       'checkup_reboot_save': '71115220753580ef72a79b8229e377fc83b73e561cbd235e9a9f3ad442e93f26',
                       'checkup_record': 'd47c1ae54062d6caa83617aaf3fd475b2d73090e7b37cce93ad54a9647c962cf',
-                      'checkup_report': '56f9ded48d2d131a710101b3346a1958a78dee056ca8b8aa7f68671eb0fe7839',
+                      'checkup_report': 'f34f58bcd37bab375f1cf997d3283cc347b49cd518d77ffd1d610b91ed5901c1',
                       'checkup_reset': '63e0c02c66dd9c204a2fa67d2df29412f0016d20cb7af25dd4d6cec48d68fcd9',
                       'checkup_reset_on_detect': '9c065e5d674061389ea8dcd0c2211b1eab3aa4f88df6dc66e7c8cae59de811d9',
                       'checkup_set_diagnostics': '8de02037caa42f4d9ddcacddc0a0ed7a21bfea0cb120d4d60a668a8d240632fe',

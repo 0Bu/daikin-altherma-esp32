@@ -1,4 +1,4 @@
-// translation-source: 43aa1df8eec04cefaf1861260c9e98a85aa6e890f6a9170634f41decc46112ca
+// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -211,6 +211,8 @@ I18N.es = localeValues([
   /* check.cycling.hour_idle */ "Sin arranques con hora registrada en este periodo.",
   /* check.cycling.hour_gap */ "Sin historial detallado para este periodo.",
   /* check.cycling.hour_restored_only */ "Arranques restaurados de memoria antes del reinicio; faltan los detalles de cada ciclo.",
+  /* check.cycling.hour_summary_only */ "Solo resumen horario — los tiempos de cada ciclo ya no están en el registro.",
+  /* check.cycling.hour_partial_gap */ "Mediciones incompletas en este período — pueden faltar arranques.",
   /* check.cycling.hour_steady */ "No se detectó una ráfaga de ciclos cortos de calefacción.",
   /* check.cycling.hour_spanning */ "Ciclo continuo que cruza el límite de la hora.",
   /* check.cycling.hour_dhw */ "Se registró el modo ACS.",
