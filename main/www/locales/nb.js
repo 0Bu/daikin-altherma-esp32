@@ -1,4 +1,4 @@
-// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
+// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -215,6 +215,7 @@ I18N.nb = localeValues([
   /* check.cycling.hour_partial_gap */ "Ufullstendige målinger i denne perioden — starter kan mangle.",
   /* check.cycling.hour_steady */ "Ingen serie med korte varmekjøringer oppdaget.",
   /* check.cycling.hour_spanning */ "Sammenhengende kjøring over timegrensen.",
+  /* check.cycling.hour_ended_prior */ "En tidligere startet kjøring sluttet i denne perioden; ingen ny start registrert.",
   /* check.cycling.hour_dhw */ "Varmtvannsmodus registrert.",
   /* check.cycling.running_now */ "Kjører",
   /* check.cycling.locations_missing */ "Markeringer for korte syklusbyger ligger utenfor tilgjengelig kompressorhistorikk.",

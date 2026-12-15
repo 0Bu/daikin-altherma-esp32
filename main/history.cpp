@@ -3019,11 +3019,23 @@ bool flash_build_next_stop_observation(FlashJournalRecord& out) {
     if (cs.pending && s_flash_trace_owner != want_owner) cs.pending = false;
     if (!cs.pending) {
         const int64_t now_us = esp_timer_get_time();
-        const bool    due =
+        int64_t       wall_unix_s = -1;
+        int32_t       wall_ms     = 0;
+        time_now(wall_unix_s, wall_ms);
+        const int64_t checkup_last =
+            is_modbus
+                ? s_flash_mb_checkup.last_bucket
+                : s_flash_last_bucket[static_cast<size_t>(logic::HistoryJournalSource::Checkup)];
+        const bool checkup_ahead =
+            wall_unix_s >= 0 && logic::history_cursor_in_future(
+                                    checkup_last, logic::checkup_journal_bucket(wall_unix_s),
+                                    logic::HISTORY_CURSOR_FUTURE_SLACK_BUCKETS);
+        const bool due =
             !cs.has_offer ||
             now_us - cs.last_offer_us >=
                 static_cast<int64_t>(logic::HISTORY_FLASH_CYCLING_INTERVAL_S) * 1000000;
-        const bool allow_data       = restore_done && (shutdown ? !cs.shutdown_offered : due);
+        const bool allow_data =
+            restore_done && !checkup_ahead && (shutdown ? !cs.shutdown_offered : due);
         s_flash_cycling_reset_token = 0;
         auto& trace                 = flash_scratch_begin_cycling();
         if (!checkup_cycling_checkpoint(trace, cs.identity, s_flash_cycling_reset_token, wait_ticks,
@@ -3691,6 +3703,16 @@ void history_restore_cycling_flash(TickType_t wait_ticks) {
         CyclingFlashStream&          cs = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
         const FlashTraceScratchOwner want_owner = cycling_trace_owner_for(is_modbus);
         if (cs.restore_done || flash_trace_scratch_pending_other(want_owner)) continue;
+        const int64_t checkup_newest =
+            is_modbus
+                ? s_flash_mb_checkup.newest_bucket
+                : s_flash_newest_bucket[static_cast<size_t>(logic::HistoryJournalSource::Checkup)];
+        if (logic::history_cursor_in_future(checkup_newest,
+                                            logic::checkup_journal_bucket(unix_s))) {
+            cs.restore_done = true;
+            if (!is_modbus) s_flash_cycling_runs.restore_index = kCyclingRunPages;
+            continue;
+        }
         if (!cs.decoded || s_flash_trace_owner != want_owner) {
             cs.decoded = false;
             if (cs.restore_index < kCyclingFinalPages &&

@@ -3,6 +3,7 @@
 #include "config.hpp"
 #include "diag_log.hpp"
 #include "logic/redact.hpp"
+#include "logic/timestamp.hpp"
 #include "esp_err.h"
 #include "esp_netif_sntp.h"
 #include "sdkconfig.h"
@@ -25,10 +26,24 @@ static std::string s_server;
 // reverts: a later resolve failure doesn't undo the settimeofday() the first successful sync applied,
 // so the wall clock stays valid (if increasingly stale) rather than flapping back to "unsynced".
 static std::atomic<bool> s_synced{false};
+static std::atomic<bool> s_implausible_logged{false};
 
 static void on_sync(struct timeval*) {
-    if (!s_synced) diag_printf("sntp: time synced (%s)\n", DiagLogIdentifier(s_server).c_str());
-    s_synced = true;
+    struct timeval tv {};
+    gettimeofday(&tv, nullptr);
+    const int64_t sec = static_cast<int64_t>(tv.tv_sec);
+    if (!sntp_wall_time_plausible(sec)) {
+        s_synced.store(false, std::memory_order_release);
+        if (!s_implausible_logged.exchange(true, std::memory_order_acq_rel)) {
+            diag_printf("sntp: ignoring implausible clock (%s): %lld\n",
+                        DiagLogIdentifier(s_server).c_str(), static_cast<long long>(sec));
+        }
+        return;
+    }
+    s_implausible_logged.store(false, std::memory_order_relaxed);
+    if (!s_synced.exchange(true, std::memory_order_acq_rel)) {
+        diag_printf("sntp: time synced (%s)\n", DiagLogIdentifier(s_server).c_str());
+    }
 }
 
 void sntp_time_start() {
@@ -46,22 +61,32 @@ void sntp_time_start() {
 bool time_synced() { return s_synced; }
 
 void time_now(int64_t& unix_s, int32_t& ms) {
-    if (!s_synced) { unix_s = -1; ms = 0; return; }
+    if (!s_synced) {
+        unix_s = -1;
+        ms     = 0;
+        return;
+    }
     // Read straight from newlib's clock rather than tracking our own uptime-since-sync offset: the
     // sync callback already drove it via settimeofday(), and re-deriving it here would just be a
     // second, driftable copy of what gettimeofday() already gives for free.
-    struct timeval tv{};
+    struct timeval tv {};
     gettimeofday(&tv, nullptr);
-    unix_s = tv.tv_sec;
+    const int64_t sec = static_cast<int64_t>(tv.tv_sec);
+    if (!sntp_wall_time_plausible(sec)) {
+        unix_s = -1;
+        ms     = 0;
+        return;
+    }
+    unix_s = sec;
     ms     = static_cast<int32_t>(tv.tv_usec / 1000);
 }
 
 TimeStatus time_status() {
     TimeStatus s;
-    s.synced = s_synced;
     s.server = s_server;
     int32_t ms;
     time_now(s.unix_time, ms);
+    s.synced = s.unix_time >= 0;
     return s;
 }
 

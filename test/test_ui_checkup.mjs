@@ -172,6 +172,8 @@ vm.runInContext(
      stepHour: stepCyclingHour,
      clearSelection: clearCyclingSelection,
      chartChrome: cyclingChartChrome,
+     stepOverlay: cyclingStepOverlay,
+     hourSlots: cyclingHourSlots,
      scrubEnd,
      state: S,
      setRenderCards: (fn) => { renderCards = fn; renderInspect = () => {}; renderSettings = () => {}; },
@@ -2370,6 +2372,73 @@ assert.equal(ui.ready({
   const restoredEvictedDet = ui.hourDetails(twoIdleHours, mixedRestoredEvictedReport);
   assert.match(restoredEvictedDet, /Hourly summary only — individual run times are no longer in the trace\./);
   assert.match(restoredEvictedDet, /Starts restored from flash before restart; detailed run times are unavailable\./);
+
+  // 13. Pre-window starts only (events = []) omits flat zero-event step line; Y2 always labels maxN;
+  //     isState = true aligns completed buckets to [t0 - dt, t0 + (recordedN - 1)*dt] so live-boot
+  //     ended prior run reads "0 starts" + hour_ended_prior instead of "—" + hour_spanning.
+  {
+    const benchUnix = 1797324382;
+    const preOnlyRuns = Array.from({ length: 17 }, (_, i) => ({ start: 3000 + i * 3600, stop: 3900 + i * 3600, mode: "dhw" }));
+    const preOnlyReport = {
+      source: "modbus",
+      runs: preOnlyRuns,
+      readable: [[0, 86400]],
+      idle: [[0, 86400]],
+      running: [],
+      bursts: [],
+      trace: { unix_s: benchUnix, window_end_s: 86400, observed_end_s: 86400, live: true, run_edges: true },
+    };
+    const stateView4 = {
+      id: "compressor_state", dt: 300, t0: benchUnix - 3 * 300, recordedN: 4, liveIndex: 4,
+      v: [10, 10, 10, 0, 0], series: [{ source: "modbus", name: "Modbus", v: [10, 10, 10, 0, 0], raw: {} }],
+    };
+    assert.equal(ui.stepOverlay(stateView4, preOnlyReport, { isState: true }), null,
+      "flat step line omitted when zero starts fall inside the plotted chart window");
+
+    // When events fall inside the window (e.g. 14 prior starts + 3 visible = 17, or 14 total = 14), Y2 always labels peak maxN.
+    const y2Runs17 = [
+      ...Array.from({ length: 14 }, (_, i) => ({ start: 3000 + i * 3600, stop: 3900 + i * 3600, mode: "dhw" })),
+      { start: 85300, stop: 85400, mode: "dhw" },
+      { start: 85600, stop: 85700, mode: "dhw" },
+      { start: 85900, stop: 86000, mode: "dhw" },
+    ];
+    const step17 = ui.stepOverlay(stateView4, { ...preOnlyReport, runs: y2Runs17 }, { isState: true });
+    assert.ok(step17, "step overlay renders when starts occur in the visible window");
+    assert.ok(step17.y2Axis.includes(">17<"), `Y2 must label peak 17 on 52px lane, got: ${step17.y2Axis}`);
+
+    const y2Runs14 = [
+      ...Array.from({ length: 12 }, (_, i) => ({ start: 3000 + i * 3600, stop: 3900 + i * 3600, mode: "dhw" })),
+      { start: 85300, stop: 85600, mode: "dhw" },
+      { start: 85900, stop: 86100, mode: "dhw" },
+    ];
+    const step14 = ui.stepOverlay(stateView4, { ...preOnlyReport, runs: y2Runs14 }, { isState: true });
+    assert.ok(step14?.y2Axis.includes(">14<"), `Y2 must label peak 14 on 52px lane, got: ${step14?.y2Axis}`);
+
+    // Alignment on isState = true: t0 = benchUnix - 3*300 -> 4 completed buckets span [benchUnix - 1200, benchUnix].
+    const slots4 = ui.hourSlots(stateView4, preOnlyReport, { isState: true });
+    assert.equal(slots4.length, 1);
+    assert.equal(slots4[0].unixFrom, benchUnix - 1200);
+    assert.equal(slots4[0].unixTo, benchUnix);
+    assert.equal(slots4[0].secFrom, 85200);
+    assert.equal(slots4[0].secTo, 86400);
+
+    // Pre-boot censored run that stopped inside the 20-min window -> "0 starts" + hour_ended_prior (not hour_spanning).
+    const endedPriorReport = ui.burstReport({
+      id: "cycling", verdict: "ok", starts: 0,
+      timeline: {
+        unix_s: benchUnix, window_end_s: 86400, observed_end_s: 86400, boot_s: 1481, live: true, run_edges: true,
+        records: [[84920, 4], [85800, 1], [85800, 6]].map(([at, kind]) => at * 8 + kind),
+      },
+    }, { source: "modbus" });
+    const endedSum = ui.hourSummary(slots4[0], endedPriorReport);
+    assert.equal(endedSum.startsInHour, 0);
+    assert.ok(endedSum.obsS >= endedSum.slotSpanS);
+    assert.ok(endedSum.runS > 0 && endedSum.idleS > 0);
+    assert.match(ui.hourHeader(fmt, slots4[0], endedSum, endedPriorReport), /0 starts/);
+    const endedDet = ui.hourDetails(slots4[0], endedPriorReport);
+    assert.match(endedDet, /Earlier run ended in this period; no new start recorded\./);
+    assert.doesNotMatch(endedDet, /Continuous run across the hour boundary\./);
+  }
 }
 
 console.log("plant-diagnostics UI contract: evidence, lifecycle, localized claims and counterexamples verified");

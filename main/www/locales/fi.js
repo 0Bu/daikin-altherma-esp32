@@ -1,4 +1,4 @@
-// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
+// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -215,6 +215,7 @@ I18N.fi = localeValues([
   /* check.cycling.hour_partial_gap */ "Puutteelliset mittaukset tällä ajanjaksolla — käynnistyksiä voi puuttua.",
   /* check.cycling.hour_steady */ "Lyhyiden lämmitysjaksojen sarjaa ei havaittu.",
   /* check.cycling.hour_spanning */ "Yhtäjaksoinen käynti yli tuntirajan.",
+  /* check.cycling.hour_ended_prior */ "Aiemmin alkanut käynti päättyi tällä jaksolla; uutta käynnistystä ei kirjattu.",
   /* check.cycling.hour_dhw */ "Käyttövesitila havaittu.",
   /* check.cycling.running_now */ "Käynnissä",
   /* check.cycling.locations_missing */ "Lyhyiden lämmitysjaksojen merkinnät jäävät nyt saatavilla olevan kompressorihistorian ulkopuolelle.",

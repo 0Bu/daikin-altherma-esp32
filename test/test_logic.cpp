@@ -10324,6 +10324,18 @@ static void test_timestamp() {
     // Out-of-range ms clamps rather than corrupting the format string.
     CHECK(rfc3339_utc(0, -5) == "1970-01-01T00:00:00.000Z");
     CHECK(rfc3339_utc(0, 5000) == "1970-01-01T00:00:00.999Z");
+
+    // SNTP wall-clock plausibility bounds (reject 1970/epoch and out-of-range dates).
+    CHECK(!sntp_wall_time_plausible(-1));
+    CHECK(!sntp_wall_time_plausible(0));
+    CHECK(!sntp_wall_time_plausible(224360));
+    CHECK(!sntp_wall_time_plausible(1735689599LL));
+    CHECK(sntp_wall_time_plausible(1735689600LL));
+    CHECK(sntp_wall_time_plausible(1797324382LL));
+    CHECK(sntp_wall_time_plausible(4102444799LL));
+    CHECK(!sntp_wall_time_plausible(4102444800LL));
+    CHECK(!sntp_wall_time_plausible(INT64_MIN));
+    CHECK(!sntp_wall_time_plausible(INT64_MAX));
 }
 
 // ── raw page hex rendering (logic/hexdump.hpp) ───────────────────────────────────────────────
@@ -12197,6 +12209,8 @@ static void test_redact() {
     CHECK(redact_diag_line("sntp: time synced (pool.ntp.org)") == "sntp: time synced (<redacted>)");
     CHECK(redact_diag_line("sntp: init failed (pool.ntp.org): ESP_ERR_INVALID_STATE") ==
           "sntp: init failed (<redacted>): ESP_ERR_INVALID_STATE");
+    CHECK(redact_diag_line("sntp: ignoring implausible clock (pool.ntp.org): 237204") ==
+          "sntp: ignoring implausible clock (<redacted>): 237204");
     // The DISCOVERED HomeHub IPv4 identifies the reporter's LAN just like a manually entered
     // address, so /status withholds it as modbus.host and /diag must not put it back.
     CHECK(redact_diag_line("modbus: manual mDNS search found gateway 192.0.2.137") ==
@@ -12290,6 +12304,7 @@ static void test_redact() {
              "wifi: could not clear the rollback backup ('" + escaped + "') — a later failure\n",
              "sntp: time synced (" + escaped + ")\n",
              "sntp: init failed (" + escaped + "): ESP_ERR_INVALID_STATE\n",
+             "sntp: ignoring implausible clock (" + escaped + "): 237204\n",
              "syslog: target set to " + escaped + ":514\n",
              "syslog: forwarding to " + escaped + " (192.0.2.9), reachable=no-ping-reply\n",
              "syslog: DNS lookup failed for " + escaped + " (error 202)\n",

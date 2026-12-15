@@ -1,4 +1,4 @@
-// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
+// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -215,6 +215,7 @@ I18N.es = localeValues([
   /* check.cycling.hour_partial_gap */ "Mediciones incompletas en este período — pueden faltar arranques.",
   /* check.cycling.hour_steady */ "No se detectó una ráfaga de ciclos cortos de calefacción.",
   /* check.cycling.hour_spanning */ "Ciclo continuo que cruza el límite de la hora.",
+  /* check.cycling.hour_ended_prior */ "Un ciclo iniciado antes terminó en este período; no se registró ningún arranque nuevo.",
   /* check.cycling.hour_dhw */ "Se registró el modo ACS.",
   /* check.cycling.running_now */ "En marcha",
   /* check.cycling.locations_missing */ "Las marcas de ráfagas de ciclos cortos quedan fuera del historial del compresor disponible actualmente.",

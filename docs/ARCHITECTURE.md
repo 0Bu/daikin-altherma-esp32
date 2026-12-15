@@ -290,7 +290,9 @@ which store `/status.health` renders.
   checkpoints at most every 240 s plus a bounded shutdown flush, restoring newest-first past the last
   committed reset fence (matching-identity groups yield via `TryOlder` when future-dated, outside
   the rolling window, or for X10A overlapping the current boot; different-identity complete groups
-  stop the search). Completed X10A run details use versioned pages in the same journal (up to five
+  stop the search; data checkpoints and trace restores also yield to the paired checkup-hours
+  clock-ahead guard `history_cursor_in_future` so a stale trace never restores or appends while
+  checkup hours sit ahead of the clock). Completed X10A run details use versioned pages in the same journal (up to five
   runs/page, 240 s spacing, up to two extra shutdown pages if the reset fence is clear), fixing the
   calendar mapping at first checkpoint until `>= 24 h` drift and requiring matching observed edges
   (`<= 15 s` intra-boot gap bridged). The `RCX2` run-detail reader skips `RCX1` pages because
@@ -421,7 +423,9 @@ silence from a blind probe: two silent periods or ten blind periods cause re-ass
 
 SNTP starts after configuration load and provides wall time asynchronously with
 `cfg.smooth_sync = true` in `sntp_time.cpp` (`SNTP_SYNC_MODE_SMOOTH`: immediate step on large initial
-offsets, smooth `adjtime()` slew on small drift). The configured server
+offsets, smooth `adjtime()` slew on small drift); `time_synced()` and `time_now()` require a
+plausible UTC instant via `sntp_wall_time_plausible()` in `logic/timestamp.hpp`
+(`2025-01-01`..`2100-01-01`). The configured server
 string stays stable for lwIP's retained pointer; changing it reboots. Syslog is optional cleartext
 UDP, with boot/crash replay and bounded diagnostic lines. Recovery decisions precede syslog
 startup, so the boot record appends `cause`, `crash_boots`, `heap_restarts` and `nvs` to version,

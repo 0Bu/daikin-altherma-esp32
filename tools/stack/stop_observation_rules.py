@@ -479,7 +479,7 @@ BODIES = {'main/checkup.cpp': {'apply_reset_locked': '52860ebe044454d5d1a3bf0896
                       'publish_heartbeat': '55f317c8391f91bcc3f88b1e56e0b4261132465e7afc18905830fdbc081897ca'},
  'main/recovery_button.cpp': {'button_task': 'cbf986209f566a3f6eae80b8be629ef18911f8fa319084dd7959a4e76a7cf460',
                               'factory_reset': '2576aecad49c3d9a4515e6e0d8fef1697aebc5675c57a60b9ca4389936072d32'},
- 'main/sntp_time.cpp': {'time_now': '0c34e6931da52c91d8eae17fc00cf4a5dc18088445987b60f32a246a474ac847'},
+ 'main/sntp_time.cpp': {'time_now': '51820c752908c7799c32d6571e4cbb1536947c195cc7c12bdabba4ac603c0f35'},
  'main/stop_observation_store.cpp': {'add_report': '301e58c53f992b630ad7c1c876ba01f81b62d1921b04fbce41274c23b32d0086',
                                      'apply_receipt': '196c0343893cdfe53f26bcfc1b961971f0e13f18bc25cfd4505f7edeb1038594',
                                      'clear_live': '11491870313843750a50f1bf690e021b3350f3866a2e74e269900b59612edda5',
