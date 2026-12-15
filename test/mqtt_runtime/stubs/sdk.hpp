@@ -38,7 +38,11 @@ constexpr int MQTT_EVENT_ANY = -1, MQTT_EVENT_BEFORE_CONNECT = 1, MQTT_EVENT_CON
               MQTT_ERROR_TYPE_TCP_TRANSPORT = 1, MQTT_CONNECTION_ACCEPTED = 0,
               MQTT_ERROR_TYPE_SUBSCRIBE_FAILED = 2;
 struct esp_mqtt_error_codes_t {
-    int error_type = 0, connect_return_code = 0;
+    int       error_type = 0, connect_return_code = 0;
+    esp_err_t esp_tls_last_esp_err      = 0;
+    int       esp_tls_stack_err         = 0;
+    int       esp_tls_cert_verify_flags = 0;
+    int       esp_transport_sock_errno  = 0;
 };
 struct FakeMqtt;
 struct esp_mqtt_event_t {
@@ -108,6 +112,8 @@ inline int                    init_calls = 0, stop_calls = 0, stop_failures = 0;
 inline esp_err_t              mac_result = ESP_OK;
 inline std::array<uint8_t, 6> mac{2, 1, 1, 1, 1, 1};
 inline char                   client_id[160]{}, will_topic[256]{}, will_payload[32]{};
+inline char                   broker_uri[256]{};
+inline bool                   crt_bundle_attached = false;
 inline int                    will_qos = 0, will_retain = 0;
 inline esp_err_t            registration_result        = ESP_OK;
 inline bool          reject_new_after_subscribe = false;
@@ -267,6 +273,9 @@ inline const esp_app_desc_t* esp_app_get_description() {
 }
 inline esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t* cfg) {
     ++sdk::init_calls;
+    std::snprintf(sdk::broker_uri, sizeof(sdk::broker_uri), "%s",
+                  cfg->broker.address.uri ? cfg->broker.address.uri : "");
+    sdk::crt_bundle_attached = cfg->broker.verification.crt_bundle_attach == esp_crt_bundle_attach;
     std::snprintf(sdk::client_id, sizeof(sdk::client_id), "%s", cfg->credentials.client_id);
     std::snprintf(sdk::will_topic, sizeof(sdk::will_topic), "%s",
                   cfg->session.last_will.topic ? cfg->session.last_will.topic : "");

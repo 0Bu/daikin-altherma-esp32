@@ -44,7 +44,7 @@ function extract(anchor) {
 const context = `${extract("struct MqttValidateCtx")}\n;`;
 const callback = extract("static void on_mqtt_validate(");
 const handler = extract("static esp_err_t set_mqtt(");
-const phaseAnchor = "const size_t need = is_tls ?";
+const phaseAnchor = "const size_t      need_largest    = is_tls ?";
 const phaseStart = handler.indexOf(phaseAnchor);
 assert(phaseStart >= 0 && handler.indexOf(phaseAnchor, phaseStart + 1) < 0,
   "the heap-gated client phase must be uniquely identifiable inside set_mqtt");
@@ -83,7 +83,11 @@ enum esp_mqtt_event_id_t { MQTT_EVENT_ANY = -1, MQTT_EVENT_CONNECTED,
                           MQTT_EVENT_DISCONNECTED, MQTT_EVENT_ERROR };
 constexpr int MQTT_ERROR_TYPE_TCP_TRANSPORT = 1, MQTT_CONNECTION_ACCEPTED = 0,
               MQTT_CONNECTION_REFUSE_BAD_USERNAME = 4, MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED = 5;
-struct Error { int error_type = 0, connect_return_code = 0; };
+struct Error {
+    int error_type = 0, connect_return_code = 0;
+    esp_err_t esp_tls_last_esp_err = 0;
+    int esp_tls_stack_err = 0, esp_tls_cert_verify_flags = 0, esp_transport_sock_errno = 0;
+};
 struct Event { Error* error_handle = nullptr; };
 using esp_mqtt_event_handle_t = Event*;
 struct Sem { bool signaled = false; };
@@ -93,6 +97,7 @@ struct Client { Callback callback = nullptr; void* context = nullptr; };
 using esp_mqtt_client_handle_t = Client*;
 void esp_crt_bundle_attach() {}
 struct esp_mqtt_client_config_t {
+    struct { int stack_size = 0; } task;
     struct { struct { const char* uri = nullptr; } address;
              struct { void (*crt_bundle_attach)() = nullptr; } verification; } broker;
     struct { const char* client_id = nullptr; const char* username = nullptr;
@@ -104,11 +109,12 @@ struct Config {
     std::string mqtt_uri, mqtt_user, mqtt_pass, mqtt_base;
 };
 enum class Mode { Connected, MacFailed, InitRejected, RegistrationRejected, StartRejected,
-                  Timeout, AuthRejected, TcpRejected, Disconnected, SemaphoreRejected };
+                  Timeout, AuthRejected, TcpRejected, CertRejected, Disconnected, SemaphoreRejected };
 struct Recording {
     Mode mode = Mode::Connected;
     bool tls = false;
     size_t heap = 64 * 1024;
+    size_t free_heap = 64 * 1024;
     int creates = 0, deletes = 0, inits = 0, destroys = 0, registrations = 0,
         starts = 0, stops = 0, takes = 0, gives = 0, saves = 0, reboots = 0;
     Sem sem;
@@ -130,7 +136,8 @@ void xSemaphoreGive(SemaphoreHandle_t sem) {
     ++r.gives; sem->signaled = true;
 }
 size_t heap_largest_internal_block() { return r.heap; }
-void diag_printf(const char*) {}
+size_t heap_free_internal_bytes() { return r.free_heap; }
+void diag_printf(const char*, ...) {}
 esp_err_t httpd_resp_set_status(httpd_req_t* req, const char* status) {
     req->status = status; return ESP_OK;
 }
@@ -148,6 +155,7 @@ std::string mqtt_board_client_id() {
 }
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t* cfg) {
     ++r.inits; r.order.push_back("init");
+    check(cfg->task.stack_size == 6144, "the probe must match live sdk_mqtt stack");
     check(std::string(cfg->broker.address.uri) == (r.tls ? "mqtts://probe.example" : "mqtt://probe.example"),
           "the client must receive the staged URI");
     check(std::string(cfg->credentials.client_id) == "daikin_altherma_esp32__board_020000000001",
@@ -184,9 +192,11 @@ int xSemaphoreTake(SemaphoreHandle_t sem, int timeout) {
     const auto emit = [](int id, void* event = nullptr) {
         r.client.callback(r.client.context, "MQTT", id, event);
     };
-    if (r.mode == Mode::AuthRejected || r.mode == Mode::TcpRejected) {
+    if (r.mode == Mode::AuthRejected || r.mode == Mode::TcpRejected || r.mode == Mode::CertRejected) {
         Error error;
-        error.error_type = r.mode == Mode::TcpRejected ? MQTT_ERROR_TYPE_TCP_TRANSPORT : 0;
+        error.error_type =
+            (r.mode == Mode::TcpRejected || r.mode == Mode::CertRejected) ? MQTT_ERROR_TYPE_TCP_TRANSPORT : 0;
+        error.esp_tls_cert_verify_flags = r.mode == Mode::CertRejected ? 8 : 0;
         error.connect_return_code = MQTT_CONNECTION_REFUSE_BAD_USERNAME;
         Event event{&error};
         emit(MQTT_EVENT_ERROR, &event);
@@ -220,26 +230,30 @@ static esp_err_t exercise(httpd_req_t* req) {
 `;
 
 const cases = String.raw`
-struct Case { const char* name; Mode mode; bool tls; size_t heap; const char* error; };
+struct Case { const char* name; Mode mode; bool tls; size_t heap; size_t free_heap; const char* error; };
 const Case cases[] = {
-    {"connected", Mode::Connected, false, 64 * 1024, nullptr},
-    {"tls_connected", Mode::Connected, true, 64 * 1024, nullptr},
-    {"mac_failed", Mode::MacFailed, false, 64 * 1024, "Board MAC read failed"},
-    {"init_rejected", Mode::InitRejected, false, 64 * 1024, "MQTT init failed"},
-    {"registration_rejected", Mode::RegistrationRejected, false, 64 * 1024, "MQTT event registration failed"},
-    {"start_rejected", Mode::StartRejected, false, 64 * 1024, "MQTT client start failed"},
-    {"timeout", Mode::Timeout, false, 64 * 1024, "MQTT connection timeout"},
-    {"auth_rejected", Mode::AuthRejected, true, 64 * 1024, "Invalid username or password"},
-    {"tcp_rejected", Mode::TcpRejected, true, 64 * 1024, "TLS / TCP connection error"},
-    {"disconnected", Mode::Disconnected, false, 64 * 1024, "MQTT connection refused"},
-    {"semaphore_rejected", Mode::SemaphoreRejected, false, 64 * 1024, "Device busy; retry MQTT verification"},
-    {"plain_heap_low", Mode::Connected, false, 12 * 1024 - 1, "Device busy; retry MQTT verification"},
-    {"tls_heap_low", Mode::Connected, true, 48 * 1024 - 1, "Device busy; retry MQTT verification"},
-    {"plain_heap_floor", Mode::Connected, false, 12 * 1024, nullptr},
-    {"tls_heap_floor", Mode::Connected, true, 48 * 1024, nullptr},
+    {"connected", Mode::Connected, false, 64 * 1024, 64 * 1024, nullptr},
+    {"tls_connected", Mode::Connected, true, 64 * 1024, 64 * 1024, nullptr},
+    {"mac_failed", Mode::MacFailed, false, 64 * 1024, 64 * 1024, "Board MAC read failed"},
+    {"init_rejected", Mode::InitRejected, false, 64 * 1024, 64 * 1024, "MQTT init failed"},
+    {"registration_rejected", Mode::RegistrationRejected, false, 64 * 1024, 64 * 1024, "MQTT event registration failed"},
+    {"start_rejected", Mode::StartRejected, false, 64 * 1024, 64 * 1024, "MQTT client start failed"},
+    {"timeout", Mode::Timeout, false, 64 * 1024, 64 * 1024, "MQTT connection timeout"},
+    {"auth_rejected", Mode::AuthRejected, true, 64 * 1024, 64 * 1024, "Invalid username or password"},
+    {"tcp_rejected", Mode::TcpRejected, true, 64 * 1024, 64 * 1024, "TLS / TCP connection error"},
+    {"cert_rejected", Mode::CertRejected, true, 64 * 1024, 64 * 1024, "TLS certificate verification failed"},
+    {"disconnected", Mode::Disconnected, false, 64 * 1024, 64 * 1024, "MQTT connection refused"},
+    {"semaphore_rejected", Mode::SemaphoreRejected, false, 64 * 1024, 64 * 1024, "Device busy; retry MQTT verification"},
+    {"plain_heap_low", Mode::Connected, false, 12 * 1024 - 1, 64 * 1024, "Device busy; retry MQTT verification"},
+    {"plain_free_heap_low", Mode::Connected, false, 12 * 1024, 12 * 1024 - 1, "Device busy; retry MQTT verification"},
+    {"tls_heap_low", Mode::Connected, true, 24 * 1024 - 1, 64 * 1024, "Device busy; retry MQTT verification"},
+    {"tls_free_heap_low", Mode::Connected, true, 32 * 1024, 56 * 1024 - 1, "Device busy; retry MQTT verification"},
+    {"plain_heap_floor", Mode::Connected, false, 12 * 1024, 12 * 1024, nullptr},
+    {"tls_heap_floor", Mode::Connected, true, 24 * 1024, 56 * 1024, nullptr},
+    {"tls_live_board_headroom", Mode::Connected, true, 31744, 69968, nullptr},
 };
 void run(const Case& c) {
-    r = {}; r.mode = c.mode; r.tls = c.tls; r.heap = c.heap;
+    r = {}; r.mode = c.mode; r.tls = c.tls; r.heap = c.heap; r.free_heap = c.free_heap;
     httpd_req_t req;
     check(exercise(&req) == ESP_OK, "the HTTP helper must complete its response");
     if (c.mode == Mode::RegistrationRejected) {
@@ -251,7 +265,8 @@ void run(const Case& c) {
     }
     const bool macFailed = c.mode == Mode::MacFailed;
     const bool noClient = macFailed || c.mode == Mode::SemaphoreRejected ||
-                          r.heap < (r.tls ? 48u : 12u) * 1024u;
+                          r.heap < (r.tls ? 24u : 12u) * 1024u ||
+                          r.free_heap < (r.tls ? 56u : 12u) * 1024u;
     const bool initRejected = c.mode == Mode::InitRejected;
     const bool notStarted = noClient || initRejected || c.mode == Mode::RegistrationRejected ||
                             c.mode == Mode::StartRejected;
@@ -324,7 +339,7 @@ function compile(name, clientPhase) {
 try {
   const production = execute(compile("production", phase), []);
   assert.equal(production.status, 0, `production cases\n${production.stdout}${production.stderr}`);
-  assert.match(production.stdout, /^PASS total=15\n$/);
+  assert.match(production.stdout, /^PASS total=19\n$/);
   const mutated = phase.replace(registrationShortCircuit, "");
   assert.notEqual(mutated, phase, "negative control must remove only the registration/start short circuit");
   const control = execute(compile("registration-start-short-circuit", mutated), ["registration_rejected"]);
@@ -332,7 +347,7 @@ try {
   assert.equal(control.stderr,
     "FAIL registration_rejected: registration failure must not start transport\n",
     "only the named registration assertion counts; a compiler error, crash or other failure cannot pass");
-  console.log(`MQTT preflight: 15 production cases, registration-start-short-circuit negative control; source sha256=${sourceHash}; extraction sha256=${extractionHash}`);
+  console.log(`MQTT preflight: 19 production cases, registration-start-short-circuit negative control; source sha256=${sourceHash}; extraction sha256=${extractionHash}`);
 } finally {
   fs.rmSync(temporary, { recursive: true, force: true });
 }

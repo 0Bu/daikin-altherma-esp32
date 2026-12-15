@@ -1947,7 +1947,15 @@ static void on_mqtt(void*, esp_event_base_t, int32_t id, void* data) {
                 why = "broker refused (auth/creds?)";
         }
         set_status(false, why);
-        diag_printf("mqtt: %s\n", why);
+        if (e && e->error_handle && e->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
+            diag_printf("mqtt: tls/tcp error (esp=0x%x tls=0x%x cert=0x%x errno=%d)\n",
+                        static_cast<unsigned>(e->error_handle->esp_tls_last_esp_err),
+                        static_cast<unsigned>(e->error_handle->esp_tls_stack_err),
+                        static_cast<unsigned>(e->error_handle->esp_tls_cert_verify_flags),
+                        e->error_handle->esp_transport_sock_errno);
+        } else {
+            diag_printf("mqtt: %s\n", why);
+        }
         break;
     }
     case MQTT_EVENT_PUBLISHED: {
@@ -2381,9 +2389,9 @@ static bool build_client(const Config& c) {
         diag_printf("mqtt: refusing broker URI (%s)\n", err ? err : "invalid");
         return false;
     }
-    const bool has_scheme = s_uri.find("://") != std::string::npos;
-    const bool has_creds  = !s_user.empty() || !s_pass.empty();
-    if (!has_scheme) s_uri.insert(0, "mqtt://"); // bare host:port -> plaintext scheme
+    const bool  has_creds = !s_user.empty() || !s_pass.empty();
+    const char* prefix    = mqtt_uri_scheme_prefix(s_uri, is_tls);
+    if (*prefix) s_uri.insert(0, prefix);
 
     // Credentials must never travel in cleartext (docs/SECURITY.md) — require mqtts, no fallback.
     if (has_creds && !is_tls) {

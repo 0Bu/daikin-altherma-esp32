@@ -2391,6 +2391,27 @@ void full_mac_read_failure() {
     require(daik::mqtt_status().error == "board MAC read failed",
             "MAC_READ_FAILURE_REPORTS_EXPLICIT_STARTUP_ERROR");
 }
+void tls_bare_port_8883() {
+    adapter::cfg.mqtt_uri  = "broker.example:8883";
+    adapter::cfg.mqtt_user = "test-user";
+    adapter::cfg.mqtt_pass = "test-pass";
+    daik::mqtt_ha_start();
+    require(sdk::init_calls == 1 && sdk::task_fn != nullptr &&
+                std::strcmp(sdk::broker_uri, "mqtts://broker.example:8883") == 0 &&
+                sdk::crt_bundle_attached && daik::mqtt_status().tls,
+            "BARE_PORT_8883_INITIALIZES_VERIFIED_MQTTS_TRANSPORT");
+    esp_mqtt_error_codes_t err{};
+    err.error_type                = MQTT_ERROR_TYPE_TCP_TRANSPORT;
+    err.esp_tls_last_esp_err      = -0x8000;
+    err.esp_tls_stack_err         = -0x2700;
+    err.esp_tls_cert_verify_flags = 8;
+    err.esp_transport_sock_errno  = 104;
+    esp_mqtt_event_t ev{};
+    ev.error_handle = &err;
+    daik::on_mqtt(nullptr, "mqtt", MQTT_EVENT_ERROR, &ev);
+    require(daik::mqtt_status().error == "tls/tcp error",
+            "TLS_TRANSPORT_ERROR_KEEPS_LOCALIZED_STATUS_KEY");
+}
 
 void legacy_retirement_delivery() {
     cleanup_fixture();
@@ -3411,6 +3432,8 @@ int main(int argc, char** argv) {
             full_mac_identity();
         else if (std::strcmp(scenario, "full_mac_read_failure") == 0)
             full_mac_read_failure();
+        else if (std::strcmp(scenario, "tls_bare_port_8883") == 0)
+            tls_bare_port_8883();
         else if (std::strcmp(scenario, "legacy_retirement_delivery") == 0)
             legacy_retirement_delivery();
         else if (std::strcmp(scenario, "retirement_oom_recovery") == 0)

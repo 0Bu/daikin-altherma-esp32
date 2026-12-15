@@ -57,9 +57,10 @@ bool   deny_after_boot_id = false, deny_rejection_allocations = false;
 
 bool tracking = false, durable_started = false, network = true, dns_ok = true, tcp_ok = true;
 bool semaphore_ok = true, mqtt_mac_ok = true, mqtt_init_ok = true, mqtt_connected = true,
-     mqtt_error         = false;
+     mqtt_error = false, mqtt_cert_error = false;
 bool   mqtt_register_ok = true, mqtt_start_ok = true, mqtt_wait_ok = true, semaphore_given = false;
 size_t largest_block            = 65536;
+size_t free_internal            = 65536;
 daik::Env3ProbeResult env_probe = daik::Env3ProbeResult::Ok;
 daik::Env3Status      env_status;
 void (*mqtt_callback)(void*, esp_event_base_t, int32_t, void*) = nullptr;
@@ -67,6 +68,7 @@ void*                    mqtt_context                          = nullptr;
 int                      mqtt_token = 1, semaphore_token = 1;
 esp_mqtt_client_config_t mqtt_config;
 std::string              mqtt_client_id;
+std::string              mqtt_init_uri;
 unsigned mqtt_pauses = 0, mqtt_resumes = 0, mqtt_withdraws = 0, mqtt_quiesce_waits = 0;
 bool                     mqtt_offline_refused        = false;
 int                      mqtt_pause_depth            = 0;
@@ -183,6 +185,7 @@ void reset() {
     deny_after_boot_id = deny_rejection_allocations = false;
     network = dns_ok = tcp_ok = semaphore_ok = mqtt_mac_ok = mqtt_init_ok = mqtt_connected = true;
     mqtt_client_id.clear();
+    mqtt_init_uri.clear();
     mqtt_pauses = mqtt_resumes = mqtt_withdraws = mqtt_quiesce_waits = 0;
     mqtt_pause_depth = mqtt_pause_depth_at_reboot = mqtt_quiesce_after =
         mqtt_publish_quiesce_after                = 0;
@@ -190,10 +193,11 @@ void reset() {
     mqtt_never_quiesces = mqtt_publish_never_quiesces = mqtt_paused_on_init = false;
     mb_discover_result = daik::MbDiscoveryResult::Found;
     mqtt_register_ok = mqtt_start_ok = mqtt_wait_ok = true;
-    mqtt_error = semaphore_given = false;
-    largest_block                = 65536;
-    env_probe                    = daik::Env3ProbeResult::Ok;
-    env_status                   = {};
+    mqtt_error = mqtt_cert_error = semaphore_given = false;
+    largest_block                                  = 65536;
+    free_internal                                  = 65536;
+    env_probe                                      = daik::Env3ProbeResult::Ok;
+    env_status                                     = {};
     env_status.connected = env_status.fresh = true;
     mqtt_callback                           = nullptr;
     mqtt_context                            = nullptr;
@@ -422,6 +426,7 @@ bool         hw_octal_spi() { return false; }
 ReservedPins net_eth_reserved_pins() { return {}; }
 bool         net_is_up() { return fixture::network; }
 size_t       heap_largest_internal_block() { return fixture::largest_block; }
+size_t       heap_free_internal_bytes() { return fixture::free_internal; }
 void         diag_printf(const char*, ...) {}
 void         mqtt_request_modbus_cleanup() { ++fixture::runtime_changes; }
 void         checkup_set_diagnostics(bool, uint32_t g) { fixture::checkup_generation(g); }
@@ -548,6 +553,8 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t* co
     fixture::mqtt_paused_on_init = fixture::mqtt_pause_depth > 0;
     fixture::mqtt_client_id =
         config->credentials.client_id ? std::string(config->credentials.client_id) : std::string();
+    fixture::mqtt_init_uri =
+        config->broker.address.uri ? std::string(config->broker.address.uri) : std::string();
     return fixture::mqtt_init_ok ? &fixture::mqtt_token : nullptr;
 }
 esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t, int,
@@ -563,6 +570,10 @@ esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t) {
     if (fixture::mqtt_error) {
         esp_mqtt_error_codes_t error;
         error.connect_return_code = MQTT_CONNECTION_REFUSE_BAD_USERNAME;
+        if (fixture::mqtt_cert_error) {
+            error.error_type                = MQTT_ERROR_TYPE_TCP_TRANSPORT;
+            error.esp_tls_cert_verify_flags = 8;
+        }
         esp_mqtt_event_t event{&error};
         fixture::mqtt_callback(fixture::mqtt_context, "MQTT", MQTT_EVENT_ERROR, &event);
     } else
@@ -1549,6 +1560,65 @@ void audit_regressions() {
               mqtt_pause_depth == 0 && mqtt_quiesce_waits == 60,
           "unquiesced MQTT publish/connect cycle must not initialize probe client and must release "
           "lease");
+
+    // 4b. TLS preflight must match the dynamic-buffer 56 KiB free / 24 KiB largest internal
+    //     heap floor, canonicalize bare host:8883 to mqtts://, keep explicit mqtt://host:8883
+    //     plaintext, and surface TLS certificate verification failures explicitly.
+    reset();
+    largest_block = 31744;
+    free_internal = 69968;
+    check(invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid:8883","user":"u","pass":"p"})")
+                  .status == "200 OK",
+          "TLS preflight must succeed under realistic live-board internal heap headroom");
+    check(mqtt_config.task.stack_size == 6144 &&
+              mqtt_config.broker.verification.crt_bundle_attach == esp_crt_bundle_attach &&
+              mqtt_init_uri == "mqtts://new.invalid:8883",
+          "TLS preflight must pin sdk_mqtt stack size and attach the CA bundle");
+    reset();
+    largest_block = 31744;
+    free_internal = 56u * 1024u - 1u;
+    check(invoke(daik::set_mqtt, R"({"broker":"mqtts://new.invalid:8883","user":"u","pass":"p"})")
+                  .status == "503 Service Unavailable",
+          "TLS preflight must reject insufficient free internal heap without saving");
+    check(mqtt_inits == 0 && saves == 0 && reboots == 0,
+          "low free internal heap rejection must precede client init and persistence");
+    reset();
+    largest_block = 31744;
+    free_internal = 65536;
+    check(invoke(daik::set_mqtt, R"({"broker":"broker.invalid:8883","clear_creds":true})").status ==
+              "200 OK",
+          "bare host:8883 must default to TLS even without credentials");
+    check(mqtt_init_uri == "mqtts://broker.invalid:8883" &&
+              mqtt_config.broker.verification.crt_bundle_attach == esp_crt_bundle_attach &&
+              current.mqtt_uri == "mqtts://broker.invalid:8883",
+          "bare host:8883 must probe with CA bundle and persist canonical mqtts:// URI");
+    reset();
+    current.mqtt_uri = "mqtts://broker.invalid:8883";
+    const auto resaved =
+        invoke(daik::set_mqtt, R"({"broker":"broker.invalid:8883","base":"fixture-old-base"})");
+    check(resaved.status == "200 OK" && resaved.response == R"({"ok":true,"reboot":false})" &&
+              mqtt_inits == 0 && dns_calls == 0 && saves == 0,
+          "resaving bare host:8883 when canonical mqtts://host:8883 is active must be unchanged");
+    reset();
+    check(invoke(daik::set_mqtt, R"({"broker":"broker.invalid:8883","user":"u","pass":"p"})")
+                  .status == "200 OK",
+          "bare host:8883 with credentials must be accepted as TLS");
+    check(current.mqtt_uri == "mqtts://broker.invalid:8883" && current.mqtt_user == "u" &&
+              current.mqtt_pass == "p",
+          "bare host:8883 with credentials must persist canonical mqtts:// URI");
+    reset();
+    check(invoke(daik::set_mqtt, R"({"broker":"mqtt://broker.invalid:8883","user":"u","pass":"p"})")
+                  .status == "400 Bad Request",
+          "explicit mqtt://host:8883 must stay plaintext and refuse credentials");
+    reset();
+    mqtt_error      = true;
+    mqtt_cert_error = true;
+    const auto cert_fail =
+        invoke(daik::set_mqtt, R"({"broker":"mqtts://broker.invalid:8883","user":"u","pass":"p"})");
+    check(cert_fail.status == "400 Bad Request" &&
+              cert_fail.response.find("TLS certificate verification failed") != std::string::npos &&
+              saves == 0 && reboots == 0,
+          "TLS certificate verification error must be reported explicitly without saving");
 
     // 5. /discover_homehub must distinguish clean miss (404) from mDNS / IPv4 resolution errors
     // (503).

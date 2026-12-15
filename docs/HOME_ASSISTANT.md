@@ -11,9 +11,9 @@ command topics or writable heat-pump entities.
 2. Enable Home Assistant's MQTT integration and connect it to your broker.
 3. Open the device's **Settings → Connections → MQTT**.
 4. Enter the broker and, if required, its username/password. With credentials, use an explicit
-   **`mqtts://broker:8883`** or **`wss://`** URL and a certificate trusted by the firmware.
-   Anonymous `broker:1883` means plaintext MQTT. A rejected broker test leaves the saved
-   configuration unchanged.
+   **`mqtts://broker:8883`** or **`wss://`** URL (bare `broker:8883` also defaults to verified TLS)
+   and a certificate trusted by the firmware. Anonymous `broker:1883` or `broker` means plaintext
+   MQTT. A rejected broker test leaves the saved configuration unchanged.
 5. Set a distinct **Base topic** for this installation, then save. Accepted changes reboot the board.
 6. In Home Assistant, open the MQTT integration's device list and find **Daikin Altherma**. Check a
    readable water temperature and operating flag against the device dashboard.

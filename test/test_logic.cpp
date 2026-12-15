@@ -5215,6 +5215,19 @@ static void test_mqtt_uri() {
     // Bare host:port -> plaintext, explicit port.
     CHECK(parse_mqtt_uri("192.0.2.10:1883", host, port, tls) && host == "192.0.2.10" &&
           port == 1883 && !tls);
+    // Bare host:8883 -> TLS (IANA secure-mqtt), while explicit mqtt://host:8883 stays plaintext.
+    CHECK(parse_mqtt_uri("broker.example:8883", host, port, tls) && host == "broker.example" &&
+          port == 8883 && tls);
+    CHECK(parse_mqtt_uri("192.0.2.10:8883", host, port, tls) && host == "192.0.2.10" &&
+          port == 8883 && tls);
+    CHECK(parse_mqtt_uri("[::1]:8883", host, port, tls) && host == "[::1]" && port == 8883 && tls);
+    CHECK(parse_mqtt_uri("mqtt://h:8883", host, port, tls) && host == "h" && port == 8883 && !tls);
+    // Explicit mqtts:// keeps TLS even on a non-8883 port.
+    CHECK(parse_mqtt_uri("mqtts://h:1883", host, port, tls) && host == "h" && port == 1883 && tls);
+    CHECK(std::string_view(mqtt_uri_scheme_prefix("broker.example:1883", false)) == "mqtt://");
+    CHECK(std::string_view(mqtt_uri_scheme_prefix("broker.example:8883", true)) == "mqtts://");
+    CHECK(std::string_view(mqtt_uri_scheme_prefix("mqtt://broker.example:8883", false)).empty());
+    CHECK(std::string_view(mqtt_uri_scheme_prefix("mqtts://broker.example:8883", true)).empty());
     // Bare host, no port -> default plaintext 1883.
     CHECK(parse_mqtt_uri("broker.local", host, port, tls) && host == "broker.local" &&
           port == 1883 && !tls);

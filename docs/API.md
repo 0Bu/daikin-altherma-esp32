@@ -696,8 +696,11 @@ restart paths are refused.
 | `/set_lang` | `{lang:"auto"\|<locale-code>}` | Persist and apply through next UI poll; no reboot. Unknown choice rejected. |
 
 Empty MQTT username+password keeps stored credentials; `clear_creds:true` explicitly clears them,
-and non-empty credentials win over that flag. Credentials require verified `mqtts://` or `wss://`; insufficient
-preflight heap is retryable 503 without a save. If the bridge cannot send retained `offline` to
+and non-empty credentials win over that flag. Bare `host:8883` defaults to verified `mqtts://`
+(canonicalized to `mqtts://host:8883` on save; explicit `mqtt://host:8883` stays plaintext).
+Credentials require verified `mqtts://` or `wss://`; TLS preflight requires 56 KiB free internal
+heap and a 24 KiB largest internal block (plaintext: 12 KiB), and insufficient preflight heap is
+retryable 503 without a save. If the bridge cannot send retained `offline` to
 the current broker before the pause deadline, HTTP 503 carries the code `mqtt_offline_refused`.
 Omitting the base keeps it. An empty base restores the default.
 Base validation has stable machine errors and runs before network work. Renaming creates a new HA

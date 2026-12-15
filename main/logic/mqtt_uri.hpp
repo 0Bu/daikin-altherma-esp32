@@ -4,9 +4,11 @@
 // trailing colon, an IPv6 literal — are asserted on the host instead of only discovered on-device.
 //
 // Used by the /set_mqtt save-time broker pre-flight (http_config.cpp): the parsed host/port feed
-// the DNS lookup + TCP probe, and is_tls selects the CA-bundle path. The scheme/TLS policy mirrors
-// mqtt_ha.cpp build_client() (mqtts://|wss:// => TLS) so the pre-flight and the live bridge parse a
-// broker identically.
+// the DNS lookup + TCP probe, and is_tls selects the CA-bundle path. Bare `host:8883` defaults to
+// TLS (`mqtts://`, IANA secure-mqtt), while other bare `host[:port]` entries default to plaintext
+// (`mqtt://`, default port 1883); an explicit scheme (`mqtt://`, `mqtts://`, `ws://`, `wss://`)
+// always takes precedence so `mqtt://host:8883` stays plaintext. Mirrors mqtt_ha.cpp build_client()
+// so the pre-flight and the live bridge parse a broker identically.
 //
 // The scheme defaults MUST match what esp-mqtt itself assumes, because the pre-flight probes a port
 // the CLIENT will later connect to: a divergence means a save either passes on a port nothing
@@ -46,7 +48,8 @@ inline bool mqtt_host_valid(std::string_view host_sv) {
 // reason — if the explicit scheme is unsupported/non-lowercase, the URI contains whitespace/control
 // bytes, a bare host carries a URL path, the authority embeds userinfo (`user:pw@`), the host is
 // empty or syntactically invalid, the explicit port is not a plain number, or the port is outside
-// the TCP range. Accepts a bare `host[:port]` or a lowercase `mqtt(s)://` / `ws(s)://` URL. An
+// the TCP range. Accepts a bare `host[:port]` (port 8883 defaults to TLS `mqtts://`; other bare
+// hosts/ports default to plaintext `mqtt://`) or a lowercase `mqtt(s)://` / `ws(s)://` URL. An
 // IPv6 literal is parsed with its brackets intact (the caller's AF_INET resolve then rejects it) —
 // never mis-split. Mirrors browser validMqtt() in main/www/js/settings.js.
 inline bool parse_mqtt_uri(const std::string& uri, std::string& host, int& port, bool& is_tls,
@@ -117,9 +120,15 @@ inline bool parse_mqtt_uri(const std::string& uri, std::string& host, int& port,
     } else {
         port = is_ws ? (is_tls ? 443 : 80) : (is_tls ? 8883 : 1883);
     }
+    if (!has_scheme && port == 8883) is_tls = true;
     if (!mqtt_host_valid(host_sv)) return fail("Invalid broker URI");
     host.assign(host_sv.data(), host_sv.size());
     return true;
+}
+
+inline const char* mqtt_uri_scheme_prefix(std::string_view uri, bool is_tls) {
+    if (uri.find("://") != std::string_view::npos) return "";
+    return is_tls ? "mqtts://" : "mqtt://";
 }
 
 } // namespace daik

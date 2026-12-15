@@ -539,7 +539,8 @@ last good state and continue with the normal delay. Event/timer callbacks must n
 ## Memory constraints
 
 The binding heap budget is the largest contiguous **internal** block, not aggregate heap or PSRAM.
-`heap_largest_internal_block()` is the common sampler. Stream large HTTP/MCP/discovery bodies;
+`heap_largest_internal_block()` and `heap_free_internal_bytes()` are the shared internal-DRAM
+samplers. Stream large HTTP/MCP/discovery bodies;
 size-check bounded JSON and TLS claims. Every allocating handler keeps the common exception boundary.
 
 Never allocate while holding a raw semaphore. Stage outside the critical section and move/swap, or

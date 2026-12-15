@@ -113,7 +113,7 @@ scenarios = ['discovery_guard_clean', 'discovery_guard_default', 'discovery_guar
              'outgoing_heater_maximum', 'outgoing_heater_failures',
              'outgoing_heater_task_recovery', 'outgoing_working_figure', 'scalar_snapshot_helpers',
              'discovery_topic_roundtrip', 'transport_pause_ownership', 'broker_pause_refusal',
-             'broker_pause_during_cleanup_recovery']
+             'broker_pause_during_cleanup_recovery', 'tls_bare_port_8883']
 if args.scenario:
     assert set(args.scenario) <= set(scenarios), 'unknown requested scenario'
     scenarios = [scenario for scenario in scenarios if scenario in args.scenario]

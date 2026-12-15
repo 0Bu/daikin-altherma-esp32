@@ -18,6 +18,10 @@ namespace daik {
 // one shared function rather than five call sites each spelling out a capability mask.
 size_t heap_largest_internal_block();
 
+// Total free bytes of INTERNAL DRAM (MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL) for TLS admission
+// gates that weigh both total internal headroom and the largest contiguous block.
+size_t heap_free_internal_bytes();
+
 // Call ONCE early in app_main, AFTER safe_mode_begin() (whose classification of this boot it
 // applies) and before main.cpp's safe-mode gate. Applies the heap half of that one classification
 // (logic/boot_guard.hpp's boot_heap_ladder_step): a crash or heap-watchdog boot HONOURS the stored
