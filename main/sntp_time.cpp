@@ -29,13 +29,13 @@ static std::atomic<bool> s_synced{false};
 static std::atomic<bool> s_implausible_logged{false};
 
 static void on_sync(struct timeval*) {
-    struct timeval tv{};
+    struct timeval tv {};
     gettimeofday(&tv, nullptr);
     const int64_t sec = static_cast<int64_t>(tv.tv_sec);
     if (!sntp_wall_time_plausible(sec)) {
         if (!s_implausible_logged.exchange(true, std::memory_order_acq_rel)) {
-            diag_printf("sntp: ignoring implausible clock (%lld, %s)\n",
-                        static_cast<long long>(sec), DiagLogIdentifier(s_server).c_str());
+            diag_printf("sntp: ignoring implausible clock (%s): %lld\n",
+                        DiagLogIdentifier(s_server).c_str(), static_cast<long long>(sec));
         }
         return;
     }
@@ -65,14 +65,22 @@ bool time_synced() {
 }
 
 void time_now(int64_t& unix_s, int32_t& ms) {
-    if (!s_synced.load(std::memory_order_acquire)) { unix_s = -1; ms = 0; return; }
+    if (!s_synced.load(std::memory_order_acquire)) {
+        unix_s = -1;
+        ms     = 0;
+        return;
+    }
     // Read straight from newlib's clock rather than tracking our own uptime-since-sync offset: the
     // sync callback already drove it via settimeofday(), and re-deriving it here would just be a
     // second, driftable copy of what gettimeofday() already gives for free.
-    struct timeval tv{};
+    struct timeval tv {};
     gettimeofday(&tv, nullptr);
     const int64_t sec = static_cast<int64_t>(tv.tv_sec);
-    if (!sntp_wall_time_plausible(sec)) { unix_s = -1; ms = 0; return; }
+    if (!sntp_wall_time_plausible(sec)) {
+        unix_s = -1;
+        ms     = 0;
+        return;
+    }
     unix_s = sec;
     ms     = static_cast<int32_t>(tv.tv_usec / 1000);
 }

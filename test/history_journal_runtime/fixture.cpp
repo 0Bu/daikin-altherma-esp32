@@ -664,8 +664,7 @@ void cycling_checkup_ahead(bool is_mb) {
         mb_cycling_reset_token = 7;
     else
         cycling_reset_token = 7;
-    require(flash_build_for_service(cyc_src, record, 0) &&
-                flash_append_record(record) == ESP_OK,
+    require(flash_build_for_service(cyc_src, record, 0) && flash_append_record(record) == ESP_OK,
             "cycling_reset_barrier_still_commits_while_checkup_ahead");
 }
 void nor_contract() {

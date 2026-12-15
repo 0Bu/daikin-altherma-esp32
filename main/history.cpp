@@ -3027,11 +3027,10 @@ bool flash_build_next_stop_observation(FlashJournalRecord& out) {
                 ? s_flash_mb_checkup.last_bucket
                 : s_flash_last_bucket[static_cast<size_t>(logic::HistoryJournalSource::Checkup)];
         const bool checkup_ahead =
-            wall_unix_s >= 0 &&
-            logic::history_cursor_in_future(checkup_last,
-                                            logic::checkup_journal_bucket(wall_unix_s),
-                                            logic::HISTORY_CURSOR_FUTURE_SLACK_BUCKETS);
-        const bool    due =
+            wall_unix_s >= 0 && logic::history_cursor_in_future(
+                                    checkup_last, logic::checkup_journal_bucket(wall_unix_s),
+                                    logic::HISTORY_CURSOR_FUTURE_SLACK_BUCKETS);
+        const bool due =
             !cs.has_offer ||
             now_us - cs.last_offer_us >=
                 static_cast<int64_t>(logic::HISTORY_FLASH_CYCLING_INTERVAL_S) * 1000000;

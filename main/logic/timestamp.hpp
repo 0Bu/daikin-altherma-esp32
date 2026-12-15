@@ -49,7 +49,8 @@ inline constexpr int64_t SNTP_MIN_VALID_UNIX_S = 1735689600LL; // 2025-01-01T00:
 inline constexpr int64_t SNTP_MAX_VALID_UNIX_S = 4102444800LL; // 2100-01-01T00:00:00Z
 
 inline constexpr bool sntp_wall_time_plausible(int64_t unix_s) {
-    return unix_s >= SNTP_MIN_VALID_UNIX_S && unix_s < SNTP_MAX_VALID_UNIX_S;
+    return static_cast<uint64_t>(unix_s) - static_cast<uint64_t>(SNTP_MIN_VALID_UNIX_S) <
+           static_cast<uint64_t>(SNTP_MAX_VALID_UNIX_S - SNTP_MIN_VALID_UNIX_S);
 }
 
 } // namespace daik

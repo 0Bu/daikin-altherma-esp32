@@ -12209,6 +12209,8 @@ static void test_redact() {
     CHECK(redact_diag_line("sntp: time synced (pool.ntp.org)") == "sntp: time synced (<redacted>)");
     CHECK(redact_diag_line("sntp: init failed (pool.ntp.org): ESP_ERR_INVALID_STATE") ==
           "sntp: init failed (<redacted>): ESP_ERR_INVALID_STATE");
+    CHECK(redact_diag_line("sntp: ignoring implausible clock (pool.ntp.org): 237204") ==
+          "sntp: ignoring implausible clock (<redacted>): 237204");
     // The DISCOVERED HomeHub IPv4 identifies the reporter's LAN just like a manually entered
     // address, so /status withholds it as modbus.host and /diag must not put it back.
     CHECK(redact_diag_line("modbus: manual mDNS search found gateway 192.0.2.137") ==
@@ -12302,6 +12304,7 @@ static void test_redact() {
              "wifi: could not clear the rollback backup ('" + escaped + "') — a later failure\n",
              "sntp: time synced (" + escaped + ")\n",
              "sntp: init failed (" + escaped + "): ESP_ERR_INVALID_STATE\n",
+             "sntp: ignoring implausible clock (" + escaped + "): 237204\n",
              "syslog: target set to " + escaped + ":514\n",
              "syslog: forwarding to " + escaped + " (192.0.2.9), reachable=no-ping-reply\n",
              "syslog: DNS lookup failed for " + escaped + " (error 202)\n",
