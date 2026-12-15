@@ -31,13 +31,20 @@ constexpr int MQTT_EVENT_ANY = -1, MQTT_EVENT_CONNECTED = 1, MQTT_EVENT_DISCONNE
               MQTT_EVENT_ERROR = 3, MQTT_ERROR_TYPE_TCP_TRANSPORT = 1, MQTT_CONNECTION_ACCEPTED = 0,
               MQTT_CONNECTION_REFUSE_BAD_USERNAME = 4, MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED = 5;
 struct esp_mqtt_error_codes_t {
-    int error_type = 0, connect_return_code = 0;
+    int       error_type = 0, connect_return_code = 0;
+    esp_err_t esp_tls_last_esp_err      = 0;
+    int       esp_tls_stack_err         = 0;
+    int       esp_tls_cert_verify_flags = 0;
+    int       esp_transport_sock_errno  = 0;
 };
 struct esp_mqtt_event_t {
     esp_mqtt_error_codes_t* error_handle = nullptr;
 };
 using esp_mqtt_event_handle_t = esp_mqtt_event_t*;
 struct esp_mqtt_client_config_t {
+    struct {
+        int stack_size = 0;
+    } task;
     struct {
         struct {
             const char* uri = nullptr;

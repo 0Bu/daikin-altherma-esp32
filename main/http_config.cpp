@@ -312,9 +312,13 @@ static esp_err_t set_wifi(httpd_req_t* req) {
 // cost of the probe, released as soon as the client is destroyed.
 struct MqttValidateCtx {
     SemaphoreHandle_t sem;
-    bool connected;
-    const char* error_msg;   // string LITERAL only — assigning it in the callback must never allocate
-                             // (the callback runs on esp-mqtt's task, outside handle_all's try/catch)
+    bool              connected;
+    const char* error_msg; // string LITERAL only — assigning it in the callback must never allocate
+                           // (the callback runs on esp-mqtt's task, outside handle_all's try/catch)
+    esp_err_t tls_esp_err;
+    int       tls_stack_err;
+    int       tls_cert_flags;
+    int       sock_errno;
 };
 
 // esp-mqtt event callback, runs on the temp client's task. Hands the request thread its verdict via
@@ -339,8 +343,14 @@ static void on_mqtt_validate(void* handler_args, esp_event_base_t base, int32_t 
     case MQTT_EVENT_ERROR: {
         auto* e = static_cast<esp_mqtt_event_handle_t>(event_data);
         if (e && e->error_handle) {
+            ctx->tls_esp_err    = e->error_handle->esp_tls_last_esp_err;
+            ctx->tls_stack_err  = e->error_handle->esp_tls_stack_err;
+            ctx->tls_cert_flags = e->error_handle->esp_tls_cert_verify_flags;
+            ctx->sock_errno     = e->error_handle->esp_transport_sock_errno;
             if (e->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
-                ctx->error_msg = "TLS / TCP connection error";
+                ctx->error_msg = e->error_handle->esp_tls_cert_verify_flags != 0
+                                     ? "TLS certificate verification failed"
+                                     : "TLS / TCP connection error";
             } else if (e->error_handle->connect_return_code != MQTT_CONNECTION_ACCEPTED) {
                 if (e->error_handle->connect_return_code == MQTT_CONNECTION_REFUSE_BAD_USERNAME ||
                     e->error_handle->connect_return_code == MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED) {
@@ -423,6 +433,19 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
     std::string base        = js(j, "base");
     j.reset();
 
+    std::string host;
+    int         port    = 0;
+    bool        is_tls  = false;
+    const char* uri_err = "Invalid broker URI";
+    bool        uri_ok  = false;
+    if (!broker.empty()) {
+        uri_ok = parse_mqtt_uri(broker, host, port, is_tls, &uri_err);
+        if (uri_ok && is_tls) {
+            const char* prefix = mqtt_uri_scheme_prefix(broker, true);
+            if (*prefix) broker.insert(0, prefix);
+        }
+    }
+
     {
         const Config existing = config();
         if (!base_given) base = existing.mqtt_base;
@@ -479,23 +502,12 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
         // 1. Transport-neutral connectivity check (the broker is equally reachable over Ethernet)
         if (!net_is_up()) return send_bad_req(req, "Network not connected");
 
-        // 2. Validate scheme / credentials leakage policy
-        const std::string_view uri_sv(broker);
-        const bool             is_tls_check =
-            uri_sv.substr(0, 8) == "mqtts://" || uri_sv.substr(0, 6) == "wss://";
-        if ((!user.empty() || !pass.empty()) && !is_tls_check)
+        // 2. Validate URI syntax and scheme / credentials leakage policy
+        if (!uri_ok) return send_bad_req(req, uri_err);
+        if ((!user.empty() || !pass.empty()) && !is_tls)
             return send_bad_req(req, "Credentials require mqtts:// or wss://");
-        // 3. Parse host and port before prepending the implicit plaintext scheme so bare-host
-        //    rules match mqtt_ha.cpp and the UI validator identically.
-        std::string host;
-        int         port    = 0;
-        bool        is_tls  = false;
-        const char* uri_err = "Invalid broker URI";
-        if (!parse_mqtt_uri(broker, host, port, is_tls, &uri_err))
-            return send_bad_req(req, uri_err);
-        std::string test_uri;
-        if (uri_sv.find("://") == std::string_view::npos) test_uri = "mqtt://";
-        test_uri += uri_sv;
+        std::string test_uri = mqtt_uri_scheme_prefix(broker, is_tls);
+        test_uri += broker;
 
         // 4. Resolve DNS
         struct addrinfo hints{}, *res = nullptr;
@@ -523,21 +535,27 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
         }
 
         // 6. Connect and authenticate with credentials — but only if the heap can afford it.
-        const size_t need = is_tls ? 48u * 1024u : 12u * 1024u;
+        const size_t      need_largest    = is_tls ? 24u * 1024u : 12u * 1024u;
+        const size_t      need_free       = is_tls ? 56u * 1024u : 12u * 1024u;
         const std::string probe_client_id = mqtt_board_client_id();
         if (probe_client_id.empty()) {
             return send_err(req, "500 Internal Server Error", "Board MAC read failed");
         }
         MqttValidateCtx ctx{};                       // error_msg zero-inits to nullptr
-        ctx.sem = xSemaphoreCreateBinary();
-        if (!ctx.sem || heap_largest_internal_block() < need) {
+        ctx.sem                  = xSemaphoreCreateBinary();
+        const size_t free_bytes  = heap_free_internal_bytes();
+        const size_t largest_blk = heap_largest_internal_block();
+        if (!ctx.sem || largest_blk < need_largest || free_bytes < need_free) {
             if (ctx.sem) vSemaphoreDelete(ctx.sem);
-            diag_printf("mqtt: broker connect probe deferred: insufficient contiguous heap; not saving\n");
+            diag_printf("mqtt: broker connect probe deferred: insufficient internal heap "
+                        "(free=%u B largest=%u B); not saving\n",
+                        static_cast<unsigned>(free_bytes), static_cast<unsigned>(largest_blk));
             return send_err(req, "503 Service Unavailable", "Device busy; retry MQTT verification");
         }
 
         esp_mqtt_client_config_t cfg = {};
-        cfg.broker.address.uri = test_uri.c_str();
+        cfg.task.stack_size          = 6144; // match live sdk_mqtt ELF-budgeted stack
+        cfg.broker.address.uri       = test_uri.c_str();
         if (is_tls) cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
         cfg.credentials.client_id = probe_client_id.c_str();
         if (!user.empty()) cfg.credentials.username = user.c_str();
@@ -568,9 +586,20 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
         esp_mqtt_client_destroy(client);
         vSemaphoreDelete(ctx.sem);
 
-        if (!finished) return send_err(req, "400 Bad Request", "MQTT connection timeout");
+        if (!finished) {
+            diag_printf("mqtt: broker preflight timed out (tls=%d)\n", is_tls ? 1 : 0);
+            return send_err(req, "400 Bad Request", "MQTT connection timeout");
+        }
         if (!ctx.connected) {
-            return send_err(req, "400 Bad Request", ctx.error_msg ? ctx.error_msg : "MQTT connection refused");
+            if (ctx.tls_esp_err || ctx.tls_stack_err || ctx.tls_cert_flags || ctx.sock_errno) {
+                diag_printf(
+                    "mqtt: broker preflight failed (esp=0x%x tls=0x%x cert=0x%x errno=%d)\n",
+                    static_cast<unsigned>(ctx.tls_esp_err),
+                    static_cast<unsigned>(ctx.tls_stack_err),
+                    static_cast<unsigned>(ctx.tls_cert_flags), ctx.sock_errno);
+            }
+            return send_err(req, "400 Bad Request",
+                            ctx.error_msg ? ctx.error_msg : "MQTT connection refused");
         }
     }
 

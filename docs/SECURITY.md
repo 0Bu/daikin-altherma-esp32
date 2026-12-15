@@ -16,7 +16,7 @@ observations without user authentication. [API.md](API.md) owns request/field co
 | X10A/HomeHub | Both are read-only. No Modbus write builder, command subscription, writable HA entity or raw Modbus proxy exists; `/hp/query` issues X10A reads only. |
 | HomeHub itself | Its Modbus TCP port (502) has no credentials or encryption; other LAN clients can write it. Restrict port 502 to intended clients. |
 | MCP | LAN-only stateless status/value reads and OTA discovery (no session, SSE or write tool). Its setup page sets `connect-src 'none'`. |
-| MQTT | Stored credentials require `mqtts://` or `wss://` with common-root certificate verification; plaintext with credentials is refused. Anonymous brokers may use plaintext on the trusted LAN. Certificates not chained to the embedded common root bundle (including private/self-signed CAs) are rejected. |
+| MQTT | Stored credentials require `mqtts://` or `wss://` (bare `host:8883` defaults to and saves as `mqtts://`) with common-root certificate verification; explicit plaintext with credentials is refused. Anonymous brokers may use plaintext on the trusted LAN. Certificates not chained to the embedded common root bundle (including private/self-signed CAs) are rejected. |
 | Syslog | Optional cleartext unauthenticated UDP. Logs and boot/crash summaries expose operational metadata, version and code addresses, never raw memory or credentials. Use a trusted collector. |
 
 Use network isolation where access control is needed. An authenticated reverse proxy must handle

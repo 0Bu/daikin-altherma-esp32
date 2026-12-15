@@ -95,6 +95,10 @@ size_t heap_largest_internal_block() {
     return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
 }
 
+size_t heap_free_internal_bytes() {
+    return heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+}
+
 uint8_t heap_guard_restarts() { return s_restarts; }
 
 bool heap_guard_take_restart_marker() { return heap_restart_marker_take(s_restart_marker); }

@@ -55377,7 +55377,7 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '6c597de67cef7b8b1ccda52a33703947997d2f68b
  'main/history.hpp': '7d1a0b302dffe47a92350448debfedd7f64e70af143bfc3ff8faad8e680805f9',
  'main/hp_poll.cpp': '54854b05b0535c35436fd5a32d6ecea9a6e7ddae8143e2874f17fba30c67b9a3',
  'main/http_chunks.hpp': 'a9f2edd8067bf3764eabf6a92558fcdf8114f1d57de79d53b239f88d0eaf3b35',
- 'main/http_config.cpp': 'aad8fd19ebd808e6958f4bd90cea011f44f20e4e25c43fa8cc44c574bcc0bc26',
+ 'main/http_config.cpp': 'b7b407c90ecd31fb96ebc424d2e61f7d01028e91b1167d432b46d20119a5a6c6',
  'main/http_status.cpp': 'fa6c9a5c4a9cdea02853618c481a2f3ea3ea632a14204b41d9411272ee5113b0',
  'main/logic/chunk_sink.hpp': 'd6a9ad61d443ddd95c948177c7a0fd7522f463dd09876e0bc28b4d960e90568f',
  'main/logic/heartbeat.hpp': '4f06587cc95283594501b0ba838517a039346ac9224e9be9a14daeb01a3ecb39',
@@ -55391,7 +55391,7 @@ SOURCE_DIGESTS = {'main/checkup.cpp': '6c597de67cef7b8b1ccda52a33703947997d2f68b
  'main/logic/json_integer.hpp': '3d4a90cc5be1c04650f8aa1202a58e3cc41903c779a371bccdc8a55c7acd218a',
  'main/logic/json_output.hpp': '731118084215007efa34a97490df6dededb21817b93234276165a0a01589cf84',
  'main/logic/working_figure_payload.hpp': 'e210f6af09f5f70b9734640239ad44f8bfbe73fa3223f4e19b7be78153827262',
- 'main/mqtt_ha.cpp': 'ded65e32c8336b65ba20a3e4cefea658db9c1a6b830d9641ff16bd2c0166907e',
+ 'main/mqtt_ha.cpp': '02cf803309b91e795fde5cb2d736e1a2c96064fd25742164fc9fc4a3429a9f58',
  'main/net.cpp': '960d14becad54114bc85c0fdbc06917ad31cebc5135add0b3ddf9ae66988770f',
  'main/rtos_guard.hpp': '53a064d451e42c43f2b883e113db9cc7877b1f1f4814a4431af8b102ee63d5d7'}
 
