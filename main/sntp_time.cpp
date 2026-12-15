@@ -33,6 +33,7 @@ static void on_sync(struct timeval*) {
     gettimeofday(&tv, nullptr);
     const int64_t sec = static_cast<int64_t>(tv.tv_sec);
     if (!sntp_wall_time_plausible(sec)) {
+        s_synced.store(false, std::memory_order_release);
         if (!s_implausible_logged.exchange(true, std::memory_order_acq_rel)) {
             diag_printf("sntp: ignoring implausible clock (%s): %lld\n",
                         DiagLogIdentifier(s_server).c_str(), static_cast<long long>(sec));
@@ -57,15 +58,10 @@ void sntp_time_start() {
                     esp_err_to_name(err));
 }
 
-bool time_synced() {
-    int64_t unix_s = -1;
-    int32_t ms     = 0;
-    time_now(unix_s, ms);
-    return unix_s >= 0;
-}
+bool time_synced() { return s_synced; }
 
 void time_now(int64_t& unix_s, int32_t& ms) {
-    if (!s_synced.load(std::memory_order_acquire)) {
+    if (!s_synced) {
         unix_s = -1;
         ms     = 0;
         return;

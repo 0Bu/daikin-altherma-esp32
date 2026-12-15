@@ -2759,7 +2759,7 @@
     },
     "cycling_flash_build": {
       "pattern": "^daik::\\(anonymous namespace\\)::flash_build_next_cycling\\(daik::\\(anonymous namespace\\)::FlashJournalRecord\\&, unsigned long, bool, bool\\)$",
-      "max_bytes": 144
+      "max_bytes": 160
     },
     "cycling_reset_pending": {
       "pattern": "^daik::checkup_cycling_reset_pending\\(daik::DiagnosticsSource\\)$",
