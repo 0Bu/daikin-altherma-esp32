@@ -1,4 +1,4 @@
-// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
+// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -215,6 +215,7 @@ I18N.cs = localeValues([
   /* check.cycling.hour_partial_gap */ "Neúplná měření v tomto období — některé starty mohou chybět.",
   /* check.cycling.hour_steady */ "Nebyla zjištěna série krátkých topných běhů.",
   /* check.cycling.hour_spanning */ "Souvislý běh přes hranici hodiny.",
+  /* check.cycling.hour_ended_prior */ "Dříve zahájený běh v tomto období skončil; žádný nový start nebyl zaznamenán.",
   /* check.cycling.hour_dhw */ "Zaznamenán režim TUV.",
   /* check.cycling.running_now */ "Běží",
   /* check.cycling.locations_missing */ "Značky sérií krátkých běhů leží mimo aktuálně dostupný průběh kompresoru.",

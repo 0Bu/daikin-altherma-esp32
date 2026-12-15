@@ -15,12 +15,12 @@ namespace daik {
 // AP-only setup mode, until the device is reconfigured for STA and rebooted).
 void sntp_time_start();
 
-// True once at least one SNTP reply has landed since boot. Once true it stays true — a later
-// resolve failure doesn't revoke a wall clock that newlib's settimeofday() already applied.
+// True once at least one plausible SNTP reply has landed since boot and the wall clock remains
+// within sntp_wall_time_plausible().
 bool time_synced();
 
 // Current UTC instant, split for logic/timestamp.hpp's rfc3339_utc(unix_s, ms). {-1, 0} if
-// time_synced() is false — never a plausible-looking pre-epoch/garbage value.
+// time_synced() is false or the system clock is outside sntp_wall_time_plausible().
 void time_now(int64_t& unix_s, int32_t& ms);
 
 struct TimeStatus {

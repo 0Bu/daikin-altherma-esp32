@@ -156,7 +156,8 @@ def oracle_failed(result, case, oracle):
 baseline = build(SOURCE, "baseline")
 phases = ["prepare_read", "prepare_erase", "body", "commit", "readback",
           "commit_accepted_error", "success"]
-cases = ["legacy_checkup_journal", "commit_rejected", "core_ahead", "nor_contract", "restore_before_pending_bucket",
+cases = ["legacy_checkup_journal", "commit_rejected", "core_ahead", "cycling_checkup_ahead_x10a",
+         "cycling_checkup_ahead_modbus", "nor_contract", "restore_before_pending_bucket",
          "poll_during_shutdown_claim", "cycling_reset_before_last_page",
          "cycling_reset_before_trend_restore", "cycling_reset_after_trace_restore",
          "cycling_reset_before_time_sync",
@@ -216,6 +217,21 @@ if not args.expect_red:
                 raise RuntimeError("Unexpected cycling checkpoint outcome: " + label)
         transport_evidence.append({"path": str(cycling_transport), "sha256": digest(cycling_transport),
                                    "bytes": cycling_transport.stat().st_size,
+                                   "only_cross_process_state": "synthetic NOR partition bytes"})
+    for phase in ["x10a", "modbus"]:
+        ahead_transport = OUT / f"cycling-checkup-ahead-{phase}.synthetic-nor.bin"
+        for case in ["seed_cycling_checkup_ahead", "restore_cycling_checkup_ahead"]:
+            label = f"{case}_{phase}"
+            result = execute(baseline, case, label, [ahead_transport, phase])
+            expected = result.returncode == 0 and "PASS case=" + case + " " in result.stdout
+            results.append({"case": label, "exit_code": result.returncode,
+                            "stdout": result.stdout, "stderr": result.stderr, "pass": expected})
+            print(result.stdout, end="", flush=True)
+            if not expected:
+                (OUT / "failure.json").write_text(json.dumps(results[-1], indent=2) + "\n")
+                raise RuntimeError("Unexpected cycling checkup ahead outcome: " + label)
+        transport_evidence.append({"path": str(ahead_transport), "sha256": digest(ahead_transport),
+                                   "bytes": ahead_transport.stat().st_size,
                                    "only_cross_process_state": "synthetic NOR partition bytes"})
     for phase in ["normal", "shutdown", "torn", "barrier", "trace-torn", "read-retry",
                   "read-persistent"]:

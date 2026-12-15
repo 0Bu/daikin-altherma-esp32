@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: 66e86602152da0612396d0708d857eb37ac0fb8500597cbe6e31c687779a2511 -->
+<!-- user-docs-contract: 6454b580dcfb1557fb267ef84c52e0ba00077bc7a243008598de4dad318b9003 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -110,7 +110,7 @@ restored after a restart. There is no fixed normal number of starts. With enough
 project considers an average of at least ten minutes across completed space-heating runs long enough.
 
 **Meaning:** The chart shows compressor speed on X10A or the compressor on/off state on Modbus.
-A gray step line uses the right-hand scale to count starts with recorded times. Gaps,
+When starts with recorded times fall inside the chart window, a gray step line uses the right-hand scale to count them. Gaps,
 inferred starts and limited history can make the chart and daily count differ. Amber segments
 mark **cycling bursts**. The project groups two or more consecutive completed space-heating runs
 shorter than ten minutes with observed pauses of at most thirty minutes. A gap during the pause
@@ -123,7 +123,8 @@ When the 192-record second-resolution trace no longer retains older selected hou
 incomplete coverage, the selection readout falls back to recorded hourly counts and reports
 missing run details or incomplete measurements rather than reporting the compressor off.
 An empty table alone cannot show whether the compressor was off. A run may already have been
-in progress when recording began.
+in progress when recording began; if that earlier run ended inside the selected period with no
+new start, the readout says so instead of calling it a continuous run.
 
 On X10A, expand a row under **Start**, **Duration** and **Stop context** to see the preceding
 observed pause (up to two hours), the start, the stop or running state, and available temperatures

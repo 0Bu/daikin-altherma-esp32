@@ -1552,22 +1552,26 @@ function cyclingPlotAlignment(view, cycling, isState = false) {
   const rel = view.t0 == null && trace.unix_s == null && trace.live === true &&
     !cycling.stale && !view.aged && !view.refreshFailed;
   if (!wall && !rel) return null;
-  return { trace, totalSpan, recSpan, wall };
+  return {
+    trace, totalSpan, recSpan, wall,
+    origin: wall ? (isState ? view.t0 - view.dt : view.t0) : null,
+    plotSpan: isState ? totalSpan : recSpan,
+  };
 }
 
 function cyclingVisibleBursts(view, cycling, { isState = false } = {}) {
   const bursts = cycling?.bursts;
   const align = bursts?.length ? cyclingPlotAlignment(view, cycling, isState) : null;
   if (!align) return [];
-  const { trace, recSpan, wall } = align;
+  const { trace, recSpan, plotSpan, wall, origin } = align;
   const out = [];
   for (const b of bursts) {
     let from, to;
     if (wall) {
       if (b.unixFrom == null || b.unixTo == null) continue;
-      if (b.unixTo <= view.t0 || b.unixFrom >= view.t0 + recSpan) continue;
-      from = Math.max(view.t0, b.unixFrom) - view.t0;
-      to = Math.min(view.t0 + recSpan, b.unixTo) - view.t0;
+      if (b.unixTo <= origin || b.unixFrom >= origin + plotSpan) continue;
+      from = Math.max(origin, b.unixFrom) - origin;
+      to = Math.min(origin + plotSpan, b.unixTo) - origin;
     } else {
       const fromRel = recSpan - (trace.window_end_s - b.start);
       const toRel = recSpan - (trace.window_end_s - b.stop);
@@ -1583,10 +1587,11 @@ function cyclingVisibleBursts(view, cycling, { isState = false } = {}) {
 function cyclingStepOverlay(view, cycling, { isState = false } = {}) {
   const align = cycling?.runs?.length ? cyclingPlotAlignment(view, cycling, isState) : null;
   if (!align) return null;
-  const { trace, totalSpan, recSpan, wall } = align;
+  const { trace, totalSpan, recSpan, plotSpan, wall, origin } = align;
   const toOffset = sec => wall
-    ? (cycling.wall ? cycling.wall(sec) / 1000 : trace.unix_s + sec - trace.window_end_s) - view.t0
+    ? (cycling.wall ? cycling.wall(sec) / 1000 : trace.unix_s + sec - trace.window_end_s) - origin
     : recSpan - (trace.window_end_s - sec);
+  const maxOff = wall ? plotSpan : recSpan;
   const vBursts = cyclingVisibleBursts(view, cycling, { isState });
   const starts = cycling.runs.map(r => toOffset(r.start)).filter(Number.isFinite).sort((a, b) => a - b);
   if (!starts.length) return null;
@@ -1594,20 +1599,20 @@ function cyclingStepOverlay(view, cycling, { isState = false } = {}) {
   const events = [];
   for (const off of starts) {
     if (off < 0) ++n0;
-    else if (off <= recSpan) events.push(off);
+    else if (off <= maxOff) events.push(off);
   }
+  if (!events.length) return null;
   const maxN = n0 + events.length;
-  if (maxN <= 0) return null;
   const spans = [];
   for (const [rawFrom, rawUntil] of cycling.readable || []) {
     const from = Math.max(0, toOffset(rawFrom));
-    const until = Math.min(recSpan, toOffset(rawUntil));
+    const until = Math.min(maxOff, toOffset(rawUntil));
     if (until > from) spans.push([from, until]);
   }
   if (!spans.length && !events.length) return null;
 
   const H = isState ? 52 : HIST_H;
-  const bottom = H - 3, top = isState ? 4 : 6;
+  const bottom = H - 3, top = 6;
   const x = off => ((off / totalSpan) * HIST_W).toFixed(2);
   const yNum = v => bottom - (v / maxN) * (bottom - top);
   const y = v => yNum(v).toFixed(2);
@@ -1639,8 +1644,15 @@ function cyclingStepOverlay(view, cycling, { isState = false } = {}) {
   while (ei < events.length) jump("M");
   if (!path.trim()) return null;
 
-  const nice = histNiceTicks(1, maxN, yNum, H, { integer: true }).ticks;
-  const chosen = nice.length ? nice : [{ v: maxN, y: yNum(maxN) }];
+  const topY = yNum(maxN);
+  const rawTicks = histNiceTicks(1, maxN, yNum, H, { integer: true }).ticks
+    .filter(tk => tk.v < maxN && tk.y - topY >= 16);
+  if (!rawTicks.length && maxN >= 2) {
+    const mid = Math.floor(maxN / 2);
+    const midY = yNum(mid);
+    if (mid >= 1 && midY - topY >= 16 && midY <= H - 6) rawTicks.push({ v: mid, y: midY });
+  }
+  const chosen = [...rawTicks, { v: maxN, y: topY }];
   const y2Axis = `<div class="vhist-y2" aria-hidden="true">${chosen.map(({ v, y: py }) =>
     `<span class="vhist-y-label num" style="top:${py.toFixed(1)}px">${esc(v.toLocaleString(LANG))}</span>`
   ).join("")}</div>`;
@@ -1662,7 +1674,7 @@ function cyclingStepOverlay(view, cycling, { isState = false } = {}) {
 function cyclingHourSlots(view, cycling, { isState = false } = {}) {
   const align = cyclingPlotAlignment(view, cycling, isState);
   if (!align) return [];
-  const { trace, totalSpan, recSpan, wall } = align;
+  const { trace, totalSpan, recSpan, wall, origin } = align;
   const count = Math.max(1, Math.min(24, Math.ceil(recSpan / 3600)));
   const scale = isState ? 100 : HIST_W;
   const out = [];
@@ -1670,8 +1682,8 @@ function cyclingHourSlots(view, cycling, { isState = false } = {}) {
     const offTo = Math.max(0, recSpan - ageH * 3600);
     const offFrom = Math.max(0, offTo - 3600);
     if (offTo <= offFrom) continue;
-    const unixTo = wall ? view.t0 + offTo : null;
-    const unixFrom = wall ? view.t0 + offFrom : null;
+    const unixTo = wall ? origin + offTo : null;
+    const unixFrom = wall ? origin + offFrom : null;
     const secTo = wall ? trace.window_end_s - (trace.unix_s - unixTo) : trace.window_end_s - (recSpan - offTo);
     const secFrom = wall ? trace.window_end_s - (trace.unix_s - unixFrom) : trace.window_end_s - (recSpan - offFrom);
     const pos = (offFrom / totalSpan) * scale;

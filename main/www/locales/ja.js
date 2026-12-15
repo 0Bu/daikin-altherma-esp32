@@ -1,4 +1,4 @@
-// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
+// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -215,6 +215,7 @@ I18N.ja = localeValues([
   /* check.cycling.hour_partial_gap */ "この期間の測定が不完全です — 起動回数が欠けている可能性があります。",
   /* check.cycling.hour_steady */ "短時間の暖房運転の連続は検出されませんでした。",
   /* check.cycling.hour_spanning */ "時間帯をまたいで連続運転しました。",
+  /* check.cycling.hour_ended_prior */ "以前から続いていた運転がこの期間に終了しました。新しい起動は記録されていません。",
   /* check.cycling.hour_dhw */ "給湯モードを記録しました。",
   /* check.cycling.running_now */ "運転中",
   /* check.cycling.locations_missing */ "短時間発停群の位置は現在利用できる圧縮機履歴の範囲外です。",

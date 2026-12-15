@@ -1,4 +1,4 @@
-// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
+// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -215,6 +215,7 @@ I18N.de = localeValues([
   /* check.cycling.hour_partial_gap */ "Unvollständige Messwerte in diesem Zeitraum – Starts können fehlen.",
   /* check.cycling.hour_steady */ "Keine Takt-Salve im Heizbetrieb erkannt.",
   /* check.cycling.hour_spanning */ "Durchgehender Lauf über die Stundengrenze hinweg.",
+  /* check.cycling.hour_ended_prior */ "Ein zuvor begonnener Lauf endete in diesem Zeitraum; kein neuer Start erfasst.",
   /* check.cycling.hour_dhw */ "Warmwasserbetrieb erfasst.",
   /* check.cycling.running_now */ "Läuft",
   /* check.cycling.locations_missing */ "Markierungen für Takt-Salven liegen außerhalb des aktuell verfügbaren Verdichterverlaufs.",

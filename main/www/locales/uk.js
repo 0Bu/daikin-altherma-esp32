@@ -1,4 +1,4 @@
-// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
+// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -219,6 +219,7 @@ I18N.uk = localeValues([
   /* check.cycling.hour_partial_gap */ "Неповні вимірювання за цей період — частина запусків може бути відсутня.",
   /* check.cycling.hour_steady */ "Серії коротких циклів опалення не виявлено.",
   /* check.cycling.hour_spanning */ "Безперервний цикл через межу години.",
+  /* check.cycling.hour_ended_prior */ "Раніше розпочатий цикл завершився в цей період; нових запусків не зафіксовано.",
   /* check.cycling.hour_dhw */ "Зафіксовано режим ГВП.",
   /* check.cycling.running_now */ "Працює",
   /* check.cycling.locations_missing */ "Позначки серій коротких циклів виходять за межі наразі доступної історії компресора.",

@@ -493,7 +493,7 @@ export async function assertCyclingChart(page, server, context) {
         hintVisible: Boolean(hint && !hint.hidden && hint.textContent.trim().length > 0),
         stepD: Boolean(step?.getAttribute("d")),
         burstStepD: Boolean(burstStep?.getAttribute("d")),
-        y2Ticks: document.querySelectorAll(y2Sel).length,
+        y2Ticks: [...document.querySelectorAll(y2Sel)].map(el => el.textContent.trim()),
         stepsLegend: document.querySelectorAll(stepsLegendSel).length,
         burstsLegend: document.querySelectorAll(burstsLegendSel).length,
         legendBtn: document.querySelectorAll(legendShowSel).length,
@@ -521,7 +521,8 @@ export async function assertCyclingChart(page, server, context) {
     assert.equal(initial.hintVisible, true, `${context}: subtle hour selection hint shown before first selection`);
     assert.equal(initial.stepD, true, `${context}: cumulative Starts step line rendered`);
     assert.equal(initial.burstStepD, true, `${context}: amber burst step-line overlay rendered`);
-    assert.ok(initial.y2Ticks > 0, `${context}: right Y2 start-count ticks rendered`);
+    assert.ok(initial.y2Ticks.length > 0, `${context}: right Y2 start-count ticks rendered`);
+    assert.ok(initial.y2Ticks.includes("8"), `${context}: right Y2 labels peak 8 starts (${initial.y2Ticks.join(",")})`);
     assert.equal(initial.stepsLegend, 1, `${context}: static Starts step-line legend rendered`);
     assert.equal(initial.burstsLegend, 1, `${context}: static Cycling bursts step-line legend rendered`);
     assert.equal(initial.legendBtn, 0, `${context}: no toggle button for burst bands`);
@@ -848,8 +849,9 @@ export async function assertCyclingChart(page, server, context) {
       `${context}: Modbus-only compressor_state renders cumulative Starts step lane`);
     assert.equal(await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(HIST_HOST + ' .vhist-cycling-step-lane path.vhist-cycling-step.is-burst')}))`), true,
       `${context}: Modbus-only compressor_state renders amber burst step-lane segments`);
-    assert.ok(await page.evaluate(`document.querySelectorAll(${JSON.stringify(Y2_LABELS)}).length`) > 0,
-      `${context}: Modbus-only compressor_state renders right Y2 ticks`);
+    const mbY2 = await evaluate(page, sel => [...document.querySelectorAll(sel)].map(el => el.textContent.trim()), Y2_LABELS);
+    assert.ok(mbY2.length > 0, `${context}: Modbus-only compressor_state renders right Y2 ticks`);
+    assert.ok(mbY2.includes("8"), `${context}: Modbus-only compressor_state Y2 labels peak 8 starts (${mbY2.join(",")})`);
     await tap(page, `${STATE_HOURS}[data-cycling-hour="4"]`, { isPlotBand: true });
     await page.waitFor(`!document.querySelector(${JSON.stringify(READOUT)})?.hidden`);
     const mbReadout = await evaluate(page, ({ readoutSel }) => {

@@ -637,6 +637,37 @@ void core_ahead() {
     require(!flash_build_for_service(core, record, 0) && s_flash_ahead_logged[core],
             "future_cursor_remains_blocked_after_stop_success");
 }
+void cycling_checkup_ahead(bool is_mb) {
+    boot();
+    const auto    core = static_cast<size_t>(HistoryJournalSource::Checkup);
+    const int64_t ahead_bucket =
+        journal_sdk::unix_origin / 3600 + HISTORY_CURSOR_FUTURE_SLACK_BUCKETS + 1;
+    if (is_mb) {
+        mb_core_pending = true;
+        mb_core_bucket  = ahead_bucket;
+    } else {
+        journal_sdk::core_pending = true;
+        journal_sdk::core_bucket  = ahead_bucket;
+    }
+    FlashJournalRecord record;
+    require(flash_build_for_service(is_mb ? kCheckupModbusSource : core, record, 0) &&
+                flash_append_record(record) == ESP_OK,
+            "cycling_checkup_ahead_seeds_future_checkup_hour");
+    if (is_mb)
+        mb_cycling_offer_unix_s = static_cast<uint32_t>(journal_sdk::unix_origin);
+    else
+        cycling_offer_unix_s = static_cast<uint32_t>(journal_sdk::unix_origin);
+    const size_t cyc_src = is_mb ? kCyclingModbusTraceSource : kCyclingTraceSource;
+    require(!flash_build_for_service(cyc_src, record, 0),
+            "cycling_trace_refuses_data_while_checkup_hours_ahead");
+    if (is_mb)
+        mb_cycling_reset_token = 7;
+    else
+        cycling_reset_token = 7;
+    require(flash_build_for_service(cyc_src, record, 0) &&
+                flash_append_record(record) == ESP_OK,
+            "cycling_reset_barrier_still_commits_while_checkup_ahead");
+}
 void nor_contract() {
     boot();
     const uint8_t zero = 0, erased = 0xff;
@@ -1318,6 +1349,48 @@ void verify_modbus_barrier_journal(const char* nor_path) {
                 journal_sdk::core_restore == 0,
             "modbus_cycling_barrier_retires_prior_checkpoint");
 }
+void seed_cycling_checkup_ahead(const char* nor_path, const std::string& phase) {
+    const bool is_mb = phase == "modbus";
+    require(is_mb || phase == "x10a", "known_cycling_checkup_ahead_phase");
+    boot();
+    if (is_mb)
+        mb_cycling_offer_unix_s = static_cast<uint32_t>(journal_sdk::unix_origin);
+    else
+        cycling_offer_unix_s = static_cast<uint32_t>(journal_sdk::unix_origin);
+    size_t written = 0;
+    while (const size_t n = history_flash_service_journal(3, 0)) written += n;
+    require(written == 4, "cycling_checkup_ahead_seeds_complete_cycling_trace");
+    const auto    core = static_cast<size_t>(HistoryJournalSource::Checkup);
+    const int64_t ahead_bucket =
+        journal_sdk::unix_origin / 3600 + HISTORY_CURSOR_FUTURE_SLACK_BUCKETS + 1;
+    if (is_mb) {
+        mb_core_pending = true;
+        mb_core_bucket  = ahead_bucket;
+    } else {
+        journal_sdk::core_pending = true;
+        journal_sdk::core_bucket  = ahead_bucket;
+    }
+    FlashJournalRecord record;
+    require(flash_build_for_service(is_mb ? kCheckupModbusSource : core, record, 0) &&
+                flash_append_record(record) == ESP_OK,
+            "cycling_checkup_ahead_appends_future_checkup_after_cycling");
+    write_nor_file(nor_path);
+}
+void restore_cycling_checkup_ahead(const char* nor_path, const std::string& phase) {
+    const bool is_mb = phase == "modbus";
+    require(is_mb || phase == "x10a", "known_cycling_checkup_ahead_phase");
+    read_nor_file(nor_path);
+    boot(false);
+    require(journal_sdk::writes == 0 && journal_sdk::erases == 0,
+            "cycling_checkup_ahead_restore_never_writes_or_erases");
+    const auto& cs = is_mb ? s_flash_cycling_modbus : s_flash_cycling;
+    require(cs.finals.sequence[0] > cs.fence,
+            "cycling_checkup_ahead_transport_has_valid_cycling_group");
+    require(is_mb ? (s_flash_cycling_modbus.restore_done && !mb_cycling_restored.count)
+                  : (s_flash_cycling.restore_done && !cycling_restored.count &&
+                     s_flash_cycling_runs.restore_index == kCyclingRunPages),
+            "cycling_restore_withholds_trace_while_checkup_hours_ahead");
+}
 void seed_fault_journal(const char* nor_path) {
     boot();
     fault_offer_unix_s    = static_cast<uint32_t>(journal_sdk::unix_origin);
@@ -1596,6 +1669,10 @@ int main(int argc, char** argv) {
             seed_combined_diagnostic_journal(argv[2], argv[3]);
         else if (name == "restore_combined_diagnostic_journal" && argc == 4)
             restore_combined_diagnostic_journal(argv[2], argv[3]);
+        else if (name == "seed_cycling_checkup_ahead" && argc == 4)
+            seed_cycling_checkup_ahead(argv[2], argv[3]);
+        else if (name == "restore_cycling_checkup_ahead" && argc == 4)
+            restore_cycling_checkup_ahead(argv[2], argv[3]);
         else if ((name == "checkup_pending_healthy" || name == "checkup_pending_forget") &&
                  argc == 3)
             checkup_pending(argv[2], name == "checkup_pending_forget");
@@ -1605,6 +1682,10 @@ int main(int argc, char** argv) {
             append_case(false, "commit");
         else if (name == "core_ahead")
             core_ahead();
+        else if (name == "cycling_checkup_ahead_x10a")
+            cycling_checkup_ahead(false);
+        else if (name == "cycling_checkup_ahead_modbus")
+            cycling_checkup_ahead(true);
         else if (name == "nor_contract")
             nor_contract();
         else if (name == "restore_before_pending_bucket")

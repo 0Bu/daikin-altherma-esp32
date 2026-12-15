@@ -450,9 +450,10 @@ temporarily insufficient readings:
   bridging `<= 15 s` intra-boot poll blips while severing longer gaps and reboots) merged with
   `run_contexts`. Context can qualify a stop but cannot promote a mixed-mode trace to pure
   heating or replace a missing stop point for burst detection. Plot cumulative starts as a high-contrast neutral SVG step line (`.vhist-cycling-step`,
-  broken across unobserved intervals) with a quiet right-hand Y-axis (`.vhist-y2`) and a static
-  **Starts** legend item over `comp_rps` or in a compact step lane (`.vhist-cycling-step-lane`)
-  above `compressor_state`. Group consecutive short runs separated by pauses `<= 1800 s` into
+  broken across unobserved intervals, and omitted when zero starts fall inside the plotted chart window)
+  with a quiet right-hand Y-axis (`.vhist-y2`, always labeling the plotted peak count alongside spaced
+  integer ticks) and a static **Starts** legend item over `comp_rps` or in a compact step lane
+  (`.vhist-cycling-step-lane`) above `compressor_state`. Group consecutive short runs separated by pauses `<= 1800 s` into
   bursts of `>= 2` runs only across observed pauses within a boot. Highlight those burst
   intervals directly along the step line (`.vhist-cycling-step.is-burst`, amber) alongside a static
   **Cycling bursts** step-line legend item whenever visible bursts are present, omitting separate

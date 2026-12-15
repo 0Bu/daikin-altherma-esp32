@@ -1109,7 +1109,7 @@ function extractCyclingRuns(trace, checkObj) {
     if (idle.some(([from, until]) => from <= prev.stop && until >= next.start))
       prevRunByStart.set(next.start, prev);
   }
-  return { runs, readable, running, prevRunByStart, bootStart, end, unix };
+  return { runs, readable, idle, running, prevRunByStart, bootStart, end, unix };
 }
 
 function extractCyclingBursts(extracted) {
@@ -1226,6 +1226,7 @@ function checkupCyclingReport(checkOverride = null, reportOverride = null, allow
     extracted,
     runs,
     readable: extracted?.readable || [],
+    idle: extracted?.idle || [],
     running: extracted?.running || [],
     bursts,
     shortRunCount,
@@ -1324,6 +1325,7 @@ function cyclingHourSummary(slot, report) {
     ...b, runs: b.runs.filter(r => r.stop > slot.secFrom && r.start < slot.secTo),
   })).filter(b => b.runs.length);
   const obsS = cyclingSpanOverlap(report?.readable, slot.secFrom, slot.secTo);
+  const idleS = cyclingSpanOverlap(report?.idle, slot.secFrom, slot.secTo);
   const runS = cyclingSpanOverlap(report?.running, slot.secFrom, slot.secTo);
   const slotSpanS = Math.max(0, slot.secTo - slot.secFrom);
   let restoredStarts = 0, bucketStarts = 0, bucketObsS = 0, bucketRunS = 0, traceIncomplete = false;
@@ -1382,7 +1384,7 @@ function cyclingHourSummary(slot, report) {
   }
   const totalStarts = startsInHour + restoredStarts + bucketStarts;
   return {
-    runs, startsInHour, bursts, obsS, runS, slotSpanS,
+    runs, startsInHour, bursts, obsS, idleS, runS, slotSpanS,
     restoredStarts, bucketStarts, totalStarts, bucketObsS, bucketRunS, traceIncomplete,
   };
 }
@@ -1622,7 +1624,11 @@ function cyclingHourFindingHtml(slot, summary, report) {
   if (!summary.runs.length) {
     if (summary.bucketStarts > 0) return esc(t("check.cycling.hour_summary_only"));
     if (summary.restoredStarts > 0) return esc(t("check.cycling.hour_restored_only"));
-    if (summary.runS > 0 || summary.bucketRunS > 0) return esc(t("check.cycling.hour_spanning"));
+    if (summary.runS > 0 || summary.bucketRunS > 0) {
+      const endedInPeriod = summary.idleS > 0 ||
+        (summary.runS === 0 && summary.bucketObsS - summary.bucketRunS > 60);
+      return esc(t(endedInPeriod ? "check.cycling.hour_ended_prior" : "check.cycling.hour_spanning"));
+    }
     const effectiveObsS = summary.obsS + summary.bucketObsS;
     if (effectiveObsS <= 0) return esc(t("check.cycling.hour_gap"));
     if (summary.slotSpanS > 0 && effectiveObsS < summary.slotSpanS * 0.9) {

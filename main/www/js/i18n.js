@@ -368,6 +368,7 @@ const I18N = {
     "check.cycling.hour_partial_gap": "Incomplete measurements in this period — starts may be missing.",
     "check.cycling.hour_steady": "No short heating burst identified.",
     "check.cycling.hour_spanning": "Continuous run across the hour boundary.",
+    "check.cycling.hour_ended_prior": "Earlier run ended in this period; no new start recorded.",
     "check.cycling.hour_dhw": "Hot water mode recorded.",
     "check.cycling.running_now": "Running",
     "check.cycling.locations_missing": "Short-run burst markers are outside the currently available compressor history.",

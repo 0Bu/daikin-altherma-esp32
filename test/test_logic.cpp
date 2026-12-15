@@ -10324,6 +10324,18 @@ static void test_timestamp() {
     // Out-of-range ms clamps rather than corrupting the format string.
     CHECK(rfc3339_utc(0, -5) == "1970-01-01T00:00:00.000Z");
     CHECK(rfc3339_utc(0, 5000) == "1970-01-01T00:00:00.999Z");
+
+    // SNTP wall-clock plausibility bounds (reject 1970/epoch and out-of-range dates).
+    CHECK(!sntp_wall_time_plausible(-1));
+    CHECK(!sntp_wall_time_plausible(0));
+    CHECK(!sntp_wall_time_plausible(224360));
+    CHECK(!sntp_wall_time_plausible(1735689599LL));
+    CHECK(sntp_wall_time_plausible(1735689600LL));
+    CHECK(sntp_wall_time_plausible(1797324382LL));
+    CHECK(sntp_wall_time_plausible(4102444799LL));
+    CHECK(!sntp_wall_time_plausible(4102444800LL));
+    CHECK(!sntp_wall_time_plausible(INT64_MIN));
+    CHECK(!sntp_wall_time_plausible(INT64_MAX));
 }
 
 // ── raw page hex rendering (logic/hexdump.hpp) ───────────────────────────────────────────────

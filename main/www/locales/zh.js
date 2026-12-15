@@ -1,4 +1,4 @@
-// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
+// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -215,6 +215,7 @@ I18N.zh = localeValues([
   /* check.cycling.hour_partial_gap */ "此时间段测量不完整 — 可能遗漏部分启动。",
   /* check.cycling.hour_steady */ "未检测到连续短时供暖运行。",
   /* check.cycling.hour_spanning */ "跨越整点边界的连续运行。",
+  /* check.cycling.hour_ended_prior */ "此前开始的运行在此时间段内结束；未记录到新的启动。",
   /* check.cycling.hour_dhw */ "记录到生活热水模式。",
   /* check.cycling.running_now */ "运行中",
   /* check.cycling.locations_missing */ "短周期群标记位于当前可用的压缩机历史记录范围之外。",

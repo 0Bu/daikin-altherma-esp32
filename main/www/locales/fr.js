@@ -1,4 +1,4 @@
-// translation-source: b67bf11a7e2d7ed74208dbd6de449767357dd5a4f5361f380da6a8af279adea6
+// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -215,6 +215,7 @@ I18N.fr = localeValues([
   /* check.cycling.hour_partial_gap */ "Mesures incomplètes sur cette période — des démarrages peuvent manquer.",
   /* check.cycling.hour_steady */ "Aucune salve de cycles courts de chauffage détectée.",
   /* check.cycling.hour_spanning */ "Cycle continu traversant la limite horaire.",
+  /* check.cycling.hour_ended_prior */ "Un cycle commencé plus tôt s’est arrêté sur cette période ; aucun nouveau démarrage enregistré.",
   /* check.cycling.hour_dhw */ "Mode ECS relevé.",
   /* check.cycling.running_now */ "En cours",
   /* check.cycling.locations_missing */ "Les repères de salves de cycles courts sont hors de l’historique du compresseur actuellement disponible.",
