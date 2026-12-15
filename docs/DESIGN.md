@@ -115,7 +115,7 @@ the user's draft intact. Setup feedback and ordinary save toasts are announced t
 |---|---|
 | WiFi | Prefill SSID only; never expose the password. Explain automatic one-shot rollback to the previous network when new credentials fail. The later outcome belongs in the rollback banner. |
 | MQTT | Prefill broker/base-topic facts, never credentials. Blank credential fields keep stored credentials; explicit Remove stored credentials clears them. Typing credentials selects encrypted transport. Clearing stored credentials preserves the chosen TLS scheme. Broker save preflights DNS/TCP/authentication before persistence; an empty broker disables it. |
-| Syslog | Host and port 1–65535, default 514; empty host disables. DNS/reachability appear after reboot on the connection row. A silent ping alone does not mean forwarding stopped. |
+| Syslog | Host and port 1–65535, default 514; empty host disables. DNS/reachability appear after reboot on the connection row. An unanswered reachability probe alone does not mean forwarding stopped. |
 | NTP | Server hostname/IP, no port; an empty value resets to the compiled default. There is no disabled SNTP state. |
 
 Dialogs use the dynamic visible viewport (`100dvh` with fallback). Long content scrolls inside
@@ -702,7 +702,7 @@ Connections use green for connected, amber for transient attention, red for fail
 disabled links. Each colour-coded indicator exposes its state in text or accessible name. A
 configured MQTT broker or HomeHub keeps its endpoint during failure with a localized cause below
 (unknown future causes render as escaped API text). MQTT may receive inputs while X10A is offline
-without proving ordinary publication; Syslog ping is advisory, NTP marks synced only after a real
+without proving ordinary publication; Syslog reachability is advisory (ARP/ICMP with TCP port fallback), NTP marks synced only after a real
 reply, and HomeHub tracks its own state.
 
 When Ethernet holds the lease, the Wi-Fi station can be switched off even with a saved SSID.

@@ -8,6 +8,22 @@
         "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 15 x86-64 / GCC 13 aarch64 inventory."
       },
       "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and tools/release/Coverage.Dockerfile (linux/amd64) against 06bcc667.",
+      "scope": "Add allocation-free syslog TCP connect reachability fallback policy and 60 s positive hold helpers in main/logic/syslog_policy.hpp (2/2 -> 16/16 Clang 17 Darwin; 2/2 -> 22/22 GCC 13/15) with host CHECKs in test/test_logic.cpp. All other headers remain unchanged and updated ratios remain at 100%.",
+      "sources": {
+        "main/logic/syslog_policy.hpp": "f4725a94dd8208495caccd9e5f13648e943cd32ea73fe5ece7150cb73205913c"
+      },
+      "test_source_sha256": "3ac05391690cde162b98b78ce6b9897ea66411ec23c235261df044354d70bfb7",
+      "validation_boundary": "Host Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker measured on the exact modified source and test revision; gcc-15-linux-ubuntu26-aarch64 remains pending a native arm64 Ubuntu 26.04 GCC 15 run."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all inventories matched).",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all inventories matched).",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2 via tools/release/Coverage.Dockerfile on linux/amd64 (all inventories matched).",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 15 x86-64 / GCC 13 aarch64 inventory."
+      },
+      "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
       "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and tools/release/Coverage.Dockerfile (linux/amd64) against e0c9c1f7.",
       "scope": "Support bare host:8883 TLS default and add allocation-free mqtt_uri_scheme_prefix in main/logic/mqtt_uri.hpp (88/88 -> 94/94 Clang 17 Darwin; 114/120 -> 122/128 GCC 13/15) with host CHECKs in test/test_logic.cpp. All other headers remain unchanged and updated ratios meet or exceed e0c9c1f7.",
       "sources": {
@@ -3528,8 +3544,8 @@
         "taken": 97
       },
       "main/logic/syslog_policy.hpp": {
-        "outcomes": 2,
-        "taken": 2
+        "outcomes": 16,
+        "taken": 16
       },
       "main/logic/timestamp.hpp": {
         "outcomes": 12,
@@ -4030,8 +4046,8 @@
         "taken": 123
       },
       "main/logic/syslog_policy.hpp": {
-        "outcomes": 2,
-        "taken": 2
+        "outcomes": 22,
+        "taken": 22
       },
       "main/logic/timestamp.hpp": {
         "outcomes": 22,
@@ -4532,8 +4548,8 @@
         "taken": 123
       },
       "main/logic/syslog_policy.hpp": {
-        "outcomes": 2,
-        "taken": 2
+        "outcomes": 22,
+        "taken": 22
       },
       "main/logic/timestamp.hpp": {
         "outcomes": 22,
@@ -5034,8 +5050,8 @@
         "taken": 123
       },
       "main/logic/syslog_policy.hpp": {
-        "outcomes": 2,
-        "taken": 2
+        "outcomes": 22,
+        "taken": 22
       },
       "main/logic/timestamp.hpp": {
         "outcomes": 22,

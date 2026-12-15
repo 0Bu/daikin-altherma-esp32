@@ -27,8 +27,11 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "rtos_guard.hpp"   // SemGuard — the ONE unwind-safe mutex guard
+#include <cerrno>
 #include <cstring>
 #include <cstdio>
+#include <cstdint>
+#include <fcntl.h>
 #include <new>
 #include <exception>
 #include <atomic>
@@ -185,6 +188,89 @@ static bool syslog_ping_host(const struct in_addr& ip) {
     return s_ping.received > 0;
 }
 
+// Non-blocking TCP connect fallback on the configured syslog port when ARP + ICMP do not answer.
+// Closed immediately after connect verification without SO_LINGER; callers hold a positive result
+// for kSyslogTcpProbeHoldMs to avoid TIME_WAIT churn on lwIP's bounded socket pool.
+[[gnu::noinline]] static bool syslog_tcp_probe_host(const struct in_addr& ip, int port) {
+    if (!syslog_tcp_probe_port_valid(port) || ota_download_active()) return false;
+
+    const int sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (sock < 0) return false;
+
+    const int flags = fcntl(sock, F_GETFL, 0);
+    if (flags < 0 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) < 0) {
+        close(sock);
+        return false;
+    }
+
+    struct sockaddr_in addr {};
+    addr.sin_family = AF_INET;
+    addr.sin_port   = htons(static_cast<uint16_t>(port));
+    addr.sin_addr   = ip;
+
+    const int rc = connect(sock, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr));
+    const int connect_err = (rc < 0) ? errno : 0;
+    int       sel         = 0;
+    int       so_err      = 0;
+    if (rc < 0 && connect_err == EINPROGRESS) {
+        for (int waited_ms = 0; waited_ms < kSyslogTcpProbeTimeoutMs && !ota_download_active();
+             waited_ms += 200) {
+            fd_set fdsw;
+            FD_ZERO(&fdsw);
+            FD_SET(sock, &fdsw);
+            const int      slice_ms = (kSyslogTcpProbeTimeoutMs - waited_ms) < 200
+                                          ? (kSyslogTcpProbeTimeoutMs - waited_ms)
+                                          : 200;
+            struct timeval tv {};
+            tv.tv_usec = slice_ms * 1000;
+            sel        = select(sock + 1, nullptr, &fdsw, nullptr, &tv);
+            if (sel != 0) break;
+        }
+        if (sel > 0) {
+            socklen_t len = sizeof(so_err);
+            if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &so_err, &len) != 0) {
+                so_err = errno ? errno : EIO;
+            }
+        }
+    }
+
+    close(sock);
+    return syslog_tcp_probe_connected(rc, connect_err, sel, so_err);
+}
+
+struct SyslogTcpHoldState {
+    uint32_t   ip         = 0;
+    TickType_t checked_at = 0;
+    uint16_t   port       = 0;
+    bool       active     = false;
+};
+
+[[gnu::noinline]] static bool syslog_probe_reachable(const struct in_addr& ip, int port,
+                                                     TickType_t now, SyslogTcpHoldState& hold) {
+    const uint64_t ticks_per_sec = pdMS_TO_TICKS(1000) > 0 ? pdMS_TO_TICKS(1000) : 1;
+    const uint64_t elapsed_ms_64 =
+        (static_cast<uint64_t>(now - hold.checked_at) * 1000ULL) / ticks_per_sec;
+    const uint32_t elapsed_ms =
+        elapsed_ms_64 > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(elapsed_ms_64);
+    if (syslog_tcp_probe_hold_active(hold.active, hold.ip, hold.port, ip.s_addr, port,
+                                     elapsed_ms)) {
+        return true;
+    }
+    if (syslog_ping_host(ip)) {
+        hold.active = false;
+        return true;
+    }
+    if (syslog_tcp_probe_host(ip, port)) {
+        hold.active     = true;
+        hold.ip         = ip.s_addr;
+        hold.port       = static_cast<uint16_t>(port);
+        hold.checked_at = xTaskGetTickCount();
+        return true;
+    }
+    hold.active = false;
+    return false;
+}
+
 // Frame one line as RFC 5424 and push it as a single UDP datagram. The one send path — used by the
 // queue drain AND by the one-shot boot replay, so both get identical framing/error handling.
 enum class SendResult { Ok, Empty, SocketFailed, SendFailed };
@@ -251,7 +337,8 @@ static SendResult syslog_sendto(int& sock, const struct sockaddr_in& dest, const
 // One place for "a send just failed", so the sendto and socket-creation paths can't drift apart.
 //
 // Two things this must NOT do, both learned from a board that wedged itself:
-//   * Clear the resolve throttle on a TRANSIENT error (logic/syslog_policy.hpp). Only a hard routing
+//   * Clear the resolve throttle on a TRANSIENT error (logic/syslog_policy.hpp). Only a hard
+//   routing
 //     error justifies an immediate getaddrinfo() + 3×1 s ICMP probe; on ENOMEM — the ghost-
 //     association case, where every datagram fails — doing that per failed line turns a chatty diag
 //     stream into a probe storm that runs hardest exactly when the link is worst. Holding the
@@ -260,18 +347,19 @@ static SendResult syslog_sendto(int& sock, const struct sockaddr_in& dest, const
 //     the /diag ring ends up 100 % syslog-failure spam with the actual fault long overwritten. Log
 //     the transition instead — one line when forwarding breaks, one when it recovers.
 static void handle_send_failure(int err, const char* what, bool& resolved, bool& logged_state,
-                                bool& have_checked, bool& send_failing) {
+                                bool& have_checked, bool& send_failing, bool& tcp_reachable_hold) {
     const bool hard = syslog_error_is_hard(err);
     set_status(false, false, hard ? "Send failed" : "Send failed (transient)");
     if (hard) {
-        resolved     = false;   // re-resolve + re-probe now: the route/destination is implicated
+        resolved     = false; // re-resolve + re-probe now: the route/destination is implicated
         logged_state = false;
         have_checked = false;
+        tcp_reachable_hold = false;
     }
     if (!send_failing) {
         send_failing = true;
-        diag_printf("syslog: %s failed (error %d, %s) — forwarding paused\n",
-                    what, err, hard ? "hard: re-resolving" : "transient: holding destination");
+        diag_printf("syslog: %s failed (error %d, %s) — forwarding paused\n", what, err,
+                    hard ? "hard: re-resolving" : "transient: holding destination");
     }
 }
 
@@ -372,8 +460,9 @@ void syslog_init() {
                 TickType_t       last_check = 0;
                 const TickType_t check_interval =
                     pdMS_TO_TICKS(10000); // re-resolve + re-probe cadence
+                SyslogTcpHoldState tcp_hold{};
 
-                int sock = -1;
+                int                sock = -1;
                 TaskFailureEpisode failures;
                 while (true) {
                     stack_watch_sample(StackWatch::Syslog);
@@ -410,6 +499,7 @@ void syslog_init() {
 
                         if (!configured) {
                             close_syslog_sock(sock);
+                            tcp_hold = {};
                             if (resolved || reachable) {
                                 resolved = reachable = false;
                                 set_status(false, false, "");
@@ -427,6 +517,7 @@ void syslog_init() {
 
                         if (!network_up) {
                             close_syslog_sock(sock);
+                            tcp_hold.active = false;
                             if (resolved) {
                                 resolved  = false;
                                 reachable = false;
@@ -443,6 +534,7 @@ void syslog_init() {
                             close_syslog_sock(sock);
                             resolved     = false;
                             reachable    = false;
+                            tcp_hold     = {};
                             last_host    = syslog_host;
                             last_port    = syslog_port;
                             logged_state = false;
@@ -472,7 +564,8 @@ void syslog_init() {
                                 std::memcpy(&dest_addr, res->ai_addr, sizeof(struct sockaddr_in));
                                 freeaddrinfo(res);
                                 resolved  = true; // DNS ok → forward regardless
-                                reachable = syslog_ping_host(dest_addr.sin_addr); // advisory only
+                                reachable = syslog_probe_reachable(dest_addr.sin_addr, syslog_port,
+                                                                   now, tcp_hold);
                                 set_status(true, reachable, "");
                                 if (!logged_state) {
                                     char ip_str[32];
@@ -488,8 +581,9 @@ void syslog_init() {
                                 if (!replayed) replayed = syslog_replay_boot(sock, dest_addr);
                             } else {
                                 close_syslog_sock(sock);
-                                resolved  = false;
-                                reachable = false;
+                                resolved        = false;
+                                reachable       = false;
+                                tcp_hold.active = false;
                                 set_status(false, false, "DNS lookup failed");
                                 if (!logged_state) {
                                     diag_printf("syslog: DNS lookup failed for %s (error %d)\n",
@@ -528,12 +622,13 @@ void syslog_init() {
                                     // occurred.
                                     case SendResult::SendFailed:
                                         handle_send_failure(err, "sendto", resolved, logged_state,
-                                                            have_checked, send_failing);
+                                                            have_checked, send_failing,
+                                                            tcp_hold.active);
                                         break;
                                     case SendResult::SocketFailed:
                                         handle_send_failure(err, "socket creation", resolved,
                                                             logged_state, have_checked,
-                                                            send_failing);
+                                                            send_failing, tcp_hold.active);
                                         break;
                                     }
                                 }

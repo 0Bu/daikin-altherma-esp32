@@ -25,8 +25,29 @@
 // hard error costs at most one cadence of delay, while mis-classifying a transient one costs the
 // storm above. The asymmetry is the whole point.
 #include <cerrno>
+#include <cstdint>
 
 namespace daik {
+
+// Non-blocking TCP connect fallback when ARP + ICMP receive no reply (e.g. an L4 reverse proxy
+// VIP in another subnet that forwards port 514/TCP+UDP without answering ICMP).
+inline constexpr int      kSyslogTcpProbeTimeoutMs = 800;
+inline constexpr uint32_t kSyslogTcpProbeHoldMs    = 60000;
+
+inline bool syslog_tcp_probe_port_valid(int port) { return port >= 1 && port <= 65535; }
+
+inline bool syslog_tcp_probe_connected(int connect_rc, int connect_err, int select_rc,
+                                       int so_error) {
+    if (connect_rc == 0) return true;
+    if (connect_err != EINPROGRESS) return false;
+    return select_rc > 0 && so_error == 0;
+}
+
+inline bool syslog_tcp_probe_hold_active(bool last_tcp_reachable, uint32_t last_ip, int last_port,
+                                         uint32_t ip, int port, uint32_t elapsed_ms) {
+    return last_tcp_reachable && last_ip == ip && last_port == port &&
+           elapsed_ms < kSyslogTcpProbeHoldMs;
+}
 
 // True when `err` (an errno from sendto()/socket()) indicts the destination or the route, so
 // re-resolving DNS and re-probing is worth doing now rather than at the next 10 s tick.
