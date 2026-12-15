@@ -1646,7 +1646,7 @@ function cyclingStepOverlay(view, cycling, { isState = false } = {}) {
   ).join("")}</div>`;
   const mkLegend = (cls, key) =>
     `<span class="vhist-source vhist-legend-cycling-steps${cls}">` +
-    `<i aria-hidden="true"><svg viewBox="0 0 16 10"><path d="M0 8 H5 V5 H11 V2 H16" fill="none" stroke="currentColor" stroke-width="${cls ? 1.8 : 1.6}" stroke-linecap="round" stroke-linejoin="round"/></svg></i>` +
+    `<i aria-hidden="true"><svg viewBox="0 0 16 10"><path d="M0 8 H5 V5 H11 V2 H16" fill="none" stroke="currentColor" stroke-width="${cls ? 2.2 : 1.7}" stroke-linecap="round" stroke-linejoin="round"/></svg></i>` +
     `${esc(t(key))}</span>`;
   const bTrim = bPath.trim();
   const pathHtml = `<path class="vhist-cycling-step" d="${path.trim()}" vector-effect="non-scaling-stroke"/>` +

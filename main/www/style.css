@@ -1149,7 +1149,7 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-thresh { fill: none; stroke-width: 1px; stroke-dasharray: 3 3; pointer-events: none; }
 .vhist-thresh.low { stroke: var(--warn); opacity: .55; }
 .vhist-thresh.crit { stroke: var(--err); opacity: .65; }
-.vhist { --cycling-steps: color-mix(in srgb, var(--muted) 55%, transparent); }
+.vhist { --cycling-steps: color-mix(in srgb, var(--fg) 82%, transparent); }
 .vhist-cycling-hour-grid {
   fill: none; stroke: color-mix(in srgb, var(--muted) 16%, transparent); stroke-width: 1px;
   stroke-dasharray: 1 3; pointer-events: none;
@@ -1212,15 +1212,15 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-state-graph .vhist-y2 { height: 52px; }
 .vhist-y2 .vhist-y-label { font-size: 10.5px; color: var(--muted); }
 .vhist-cycling-step {
-  fill: none; stroke: var(--cycling-steps); stroke-width: 1.35px;
+  fill: none; stroke: var(--cycling-steps); stroke-width: 1.7px;
   stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
 }
-.vhist-cycling-step.is-burst { stroke: var(--warn); stroke-width: 1.85px; }
+.vhist-cycling-step.is-burst { stroke: var(--warn); stroke-width: 2.2px; }
 .vhist-cycling-step-lane { height: 52px; pointer-events: none; }
 .vhist-plot svg, .vhist-cycling-step-lane svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .vhist-source.vhist-legend-cycling-steps {
   --vhist-colour: var(--cycling-steps);
-  color: var(--muted); cursor: default; overflow-wrap: anywhere;
+  color: var(--cycling-steps); cursor: default; overflow-wrap: anywhere;
 }
 .vhist-source.vhist-legend-cycling-steps.is-burst {
   --vhist-colour: var(--warn);
@@ -1228,7 +1228,7 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 }
 .vhist-source.vhist-legend-cycling-steps i {
   border: 0; background: none; width: 16px; height: 10px; border-radius: 0;
-  display: inline-flex; align-items: center; color: color-mix(in srgb, var(--muted) 68%, transparent);
+  display: inline-flex; align-items: center; color: var(--cycling-steps);
 }
 .vhist-source.vhist-legend-cycling-steps.is-burst i { color: var(--warn); }
 .vhist-source.vhist-legend-cycling-steps i svg { width: 16px; height: 10px; overflow: visible; }

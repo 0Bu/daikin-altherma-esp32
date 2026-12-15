@@ -257,18 +257,79 @@ async function assertCyclingAppearance(parent, server, context, b1Id) {
         for (const locale of ["en", "de"]) {
           await evaluate(page, async l => { await setLang(l); renderApp(); }, locale);
           await settle(page);
-          const fit = await evaluate(page, ({ rowSel }) => {
+          const fit = await evaluate(page, ({ rowSel, stepSel, burstStepSel, stepsLegendSel }) => {
+            const parseColor = (raw) => {
+              if (!raw) return null;
+              const srgb = raw.match(/^color\(srgb\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)(?:\s*\/\s*([0-9.eE+-]+%?))?\)$/i);
+              if (srgb) {
+                const aRaw = srgb[4];
+                const a = aRaw == null ? 1 : (aRaw.endsWith("%") ? parseFloat(aRaw) / 100 : parseFloat(aRaw));
+                return [Number(srgb[1]), Number(srgb[2]), Number(srgb[3]), a];
+              }
+              const rgb = raw.match(/^rgba?\(\s*([0-9.]+%?)[,\s]+([0-9.]+%?)[,\s]+([0-9.]+%?)(?:[,/\s]+([0-9.]+%?))?\s*\)$/i);
+              if (rgb) {
+                const ch = (v) => v.endsWith("%") ? parseFloat(v) / 100 : parseFloat(v) / 255;
+                const aRaw = rgb[4];
+                const a = aRaw == null ? 1 : (aRaw.endsWith("%") ? parseFloat(aRaw) / 100 : parseFloat(aRaw));
+                return [ch(rgb[1]), ch(rgb[2]), ch(rgb[3]), a];
+              }
+              return null;
+            };
+            const blend = (fg, bg) => {
+              const a = Math.max(0, Math.min(1, fg[3]));
+              return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a), 1];
+            };
+            const lum = ([r, g, b]) => {
+              const lin = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+            };
+            const contrast = (c1, c2) => {
+              const l1 = lum(c1), l2 = lum(c2);
+              return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+            };
             const card = document.querySelector(rowSel);
             const rect = card.getBoundingClientRect();
+            const bodyEl = card.querySelector(".vdesc-body");
+            const areaEl = card.querySelector(".vhist-area");
+            const stepEl = document.querySelector(stepSel);
+            const burstEl = document.querySelector(burstStepSel);
+            const legendIconEl = document.querySelector(`${stepsLegendSel} i`);
+            const bodyRaw = bodyEl ? getComputedStyle(bodyEl).backgroundColor : null;
+            const areaCs = areaEl ? getComputedStyle(areaEl) : null;
+            const stepCs = stepEl ? getComputedStyle(stepEl) : null;
+            const burstCs = burstEl ? getComputedStyle(burstEl) : null;
+            const legendRaw = legendIconEl ? getComputedStyle(legendIconEl).color : null;
+            const bodyBg = parseColor(bodyRaw);
+            const areaFill = areaCs ? parseColor(areaCs.fill) : null;
+            const stepStroke = stepCs ? parseColor(stepCs.stroke) : null;
+            const legendColor = parseColor(legendRaw);
+            const areaBg = bodyBg && areaFill
+              ? blend([areaFill[0], areaFill[1], areaFill[2], areaFill[3] * parseFloat(areaCs.opacity || "1")], bodyBg)
+              : bodyBg;
+            const stepEff = stepStroke ? [stepStroke[0], stepStroke[1], stepStroke[2], stepStroke[3] * parseFloat(stepCs.opacity || "1")] : null;
+            const stepOverBg = bodyBg && stepEff ? blend(stepEff, bodyBg) : null;
+            const stepOverArea = areaBg && stepEff ? blend(stepEff, areaBg) : null;
             return {
               lang: document.documentElement.lang,
               dark: matchMedia("(prefers-color-scheme: dark)").matches,
               fits: rect.left >= -1 && rect.right <= innerWidth + 1 && card.scrollWidth <= card.clientWidth + 1,
+              rawColors: { bodyRaw, areaFill: areaCs?.fill, stepStroke: stepCs?.stroke, legendRaw },
+              stepContrastBg: stepOverBg && bodyBg ? contrast(stepOverBg, bodyBg) : 0,
+              stepContrastArea: stepOverArea && areaBg ? contrast(stepOverArea, areaBg) : 0,
+              stepWidth: stepCs ? parseFloat(stepCs.strokeWidth) : 0,
+              burstWidth: burstCs ? parseFloat(burstCs.strokeWidth) : 0,
+              legendMatchesStep: Boolean(legendColor && stepStroke &&
+                [0, 1, 2, 3].every(i => Math.abs(legendColor[i] - stepStroke[i]) <= 0.02)),
             };
-          }, { rowSel: CYCLING_ROW });
+          }, { rowSel: CYCLING_ROW, stepSel: STEP_LINE, burstStepSel: BURST_STEP_LINE, stepsLegendSel: STEPS_LEGEND });
           assert.equal(fit.lang, locale);
           assert.equal(fit.dark, scheme === "dark");
           assert.equal(fit.fits, true, `${context}/${scheme}/${locale}: cycling burst view must fit without overflow`);
+          assert.ok(fit.stepContrastBg >= 4.5, `${context}/${scheme}/${locale}: Starts step line contrast vs card bg (${fit.stepContrastBg.toFixed(2)}) must be >= 4.5 (${JSON.stringify(fit.rawColors)})`);
+          assert.ok(fit.stepContrastArea >= 4.5, `${context}/${scheme}/${locale}: Starts step line contrast vs curve area (${fit.stepContrastArea.toFixed(2)}) must be >= 4.5 (${JSON.stringify(fit.rawColors)})`);
+          assert.ok(fit.stepWidth >= 1.5, `${context}/${scheme}/${locale}: Starts step line strokeWidth (${fit.stepWidth}) must be >= 1.5`);
+          assert.ok(fit.burstWidth > fit.stepWidth, `${context}/${scheme}/${locale}: burst step strokeWidth (${fit.burstWidth}) must exceed regular step (${fit.stepWidth})`);
+          assert.equal(fit.legendMatchesStep, true, `${context}/${scheme}/${locale}: Starts legend icon color must match step line (${JSON.stringify(fit.rawColors)})`);
         }
       }
       assert.deepEqual(page.diagnostics, [], `${context}: isolated appearance sweep must emit no browser errors`);

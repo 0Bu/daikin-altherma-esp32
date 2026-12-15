@@ -449,7 +449,7 @@ temporarily insufficient readings:
   space-heating runs (`< 600 s`) strictly from `cycling.timeline.records` (`run_edges: true`,
   bridging `<= 15 s` intra-boot poll blips while severing longer gaps and reboots) merged with
   `run_contexts`. Context can qualify a stop but cannot promote a mixed-mode trace to pure
-  heating or replace a missing stop point for burst detection. Plot cumulative starts as a translucent light-gray SVG step line (`.vhist-cycling-step`,
+  heating or replace a missing stop point for burst detection. Plot cumulative starts as a high-contrast neutral SVG step line (`.vhist-cycling-step`,
   broken across unobserved intervals) with a quiet right-hand Y-axis (`.vhist-y2`) and a static
   **Starts** legend item over `comp_rps` or in a compact step lane (`.vhist-cycling-step-lane`)
   above `compressor_state`. Group consecutive short runs separated by pauses `<= 1800 s` into

@@ -110,7 +110,7 @@ restored after a restart. There is no fixed normal number of starts. With enough
 project considers an average of at least ten minutes across completed space-heating runs long enough.
 
 **Meaning:** The chart shows compressor speed on X10A or the compressor on/off state on Modbus.
-A light-gray step line uses the right-hand scale to count starts with recorded times. Gaps,
+A gray step line uses the right-hand scale to count starts with recorded times. Gaps,
 inferred starts and limited history can make the chart and daily count differ. Amber segments
 mark **cycling bursts**. The project groups two or more consecutive completed space-heating runs
 shorter than ten minutes with observed pauses of at most thirty minutes. A gap during the pause
