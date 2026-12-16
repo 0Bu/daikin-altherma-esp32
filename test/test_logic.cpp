@@ -10310,6 +10310,30 @@ static void test_syslog_policy() {
     // costs one cadence of delay, while a misjudged transient one costs the storm above.
     CHECK(!syslog_error_is_hard(0));
     CHECK(!syslog_error_is_hard(999999));
+
+    // TCP-connect reachability fallback policy (non-blocking port 514 probe + 60 s hold).
+    CHECK(!syslog_tcp_probe_port_valid(0));
+    CHECK(!syslog_tcp_probe_port_valid(-1));
+    CHECK(syslog_tcp_probe_port_valid(1));
+    CHECK(syslog_tcp_probe_port_valid(514));
+    CHECK(syslog_tcp_probe_port_valid(65535));
+    CHECK(!syslog_tcp_probe_port_valid(65536));
+
+    CHECK(syslog_tcp_probe_connected(0, 0, 0, 0));
+    CHECK(!syslog_tcp_probe_connected(-1, ECONNREFUSED, 1, 0));
+    CHECK(!syslog_tcp_probe_connected(-1, EINPROGRESS, 0, 0));
+    CHECK(!syslog_tcp_probe_connected(-1, EINPROGRESS, -1, 0));
+    CHECK(!syslog_tcp_probe_connected(-1, EINPROGRESS, 1, ECONNREFUSED));
+    CHECK(syslog_tcp_probe_connected(-1, EINPROGRESS, 1, 0));
+
+    CHECK(syslog_tcp_probe_hold_active(true, 0xC0000201u, 514, 0xC0000201u, 514, 0));
+    CHECK(syslog_tcp_probe_hold_active(true, 0xC0000201u, 514, 0xC0000201u, 514,
+                                       kSyslogTcpProbeHoldMs - 1));
+    CHECK(!syslog_tcp_probe_hold_active(false, 0xC0000201u, 514, 0xC0000201u, 514, 0));
+    CHECK(!syslog_tcp_probe_hold_active(true, 0xC0000201u, 514, 0xC0000202u, 514, 0));
+    CHECK(!syslog_tcp_probe_hold_active(true, 0xC0000201u, 514, 0xC0000201u, 1514, 0));
+    CHECK(!syslog_tcp_probe_hold_active(true, 0xC0000201u, 514, 0xC0000201u, 514,
+                                        kSyslogTcpProbeHoldMs));
 }
 
 // ── RFC 3339 UTC timestamp formatting (logic/timestamp.hpp) ─────────────────────────────────

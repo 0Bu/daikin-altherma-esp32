@@ -8,8 +8,8 @@ namespace daik {
 struct SyslogStatus {
     bool configured;   // syslog_host is set
     bool resolved;     // DNS resolved → a destination is known and lines are being forwarded
-    bool reachable;    // ADVISORY: last ARP/ICMP probe answered. Never gates delivery (syslog is
-                       // best-effort UDP; an ICMP-filtered host still receives) — a UI hint only.
+    bool reachable; // ADVISORY: last ARP/ICMP/TCP-port probe answered. Never gates delivery (syslog
+                    // is best-effort UDP; an ICMP-filtered host still receives) — a UI hint only.
     uint32_t queue_dropped = 0; // boot total of failed nonblocking enqueues; not UDP delivery proof
     std::string host;
     int port;

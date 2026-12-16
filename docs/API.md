@@ -90,7 +90,7 @@ changes and [MQTT migrations](MQTT.md#migrations) for topic and discovery cleanu
 | `net` | `kind`, `ip`, `eth` | Active transport (`none`, `wifi`, `eth`) and address, independent of X10A/HomeHub. |
 | `net.eth` | `supported`, `present`, `link`, `lease`, `ip`, `mac`, `speed_mbps`, `full_duplex`, `pins{ sclk,cs,miso,mosi }` | Build support, detected controller, cable and DHCP are distinct; speed/duplex are null without link. |
 | `mqtt` | `configured`, `connected`, `tls`, `has_creds`, `broker`, `base`, `base_custom`, `error`, `retirement_evidence` | Effective base vs explicit custom choice. `has_creds` reports stored presence without credentials. Retirement mask is defined below. |
-| `syslog` | `configured`, `resolved`, `reachable`, `queue_dropped`, `host`, `port`, `error` | Saved target and DNS/advisory reachability. Queue drops do not prove collector retention or UDP delivery. |
+| `syslog` | `configured`, `resolved`, `reachable`, `queue_dropped`, `host`, `port`, `error` | Saved target and DNS/advisory reachability (ARP on local subnet, else ICMP echo with non-blocking TCP connect fallback on the configured port held for 60 s). Queue drops do not prove collector retention or UDP delivery. |
 | `ntp` | `server`, `synced`, `time` | Configured server; false/null until sync, then RFC 3339 UTC (empty if calendar conversion fails). |
 | `ota` | `channel`, `busy`, `state` | Saved `release`/`dev` feed choice (independent of running version), worker busy flag and state (`idle`, `checking`, `updating`, `done`, `error`). |
 | `ui` | `lang` | `auto` or a supported locale; manual override applies to all clients. |
