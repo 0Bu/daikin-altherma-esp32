@@ -166,6 +166,7 @@ check_rc "build change detection acceptance tests pass" 0 \
     ./scripts/run-build-change-detection-tests.sh
 python3 - "$REPO/.github/workflows/build.yml" <<'PY'
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -612,8 +613,21 @@ for workflow in workflow_dir.glob("*.y*ml"):
 require("self-hosted" not in text,
         "manual release workflow still depends on a private runner")
 
-idf_pins = re.findall(r"esp_idf_version:\s*(v[0-9.]+)", text)
-require(idf_pins and len(set(idf_pins)) == 1, "ESP-IDF job pins disagree")
+toolchain_file = workflow_dir.parents[1] / "esp-idf-toolchain.txt"
+require(toolchain_file.is_file(), "esp-idf-toolchain.txt is missing")
+toolchain_pin = toolchain_file.read_text(encoding="utf-8").strip()
+require(re.fullmatch(r"v[0-9]+\.[0-9]+(\.[0-9]+)?@sha256:[0-9a-f]{64}", toolchain_pin) is not None,
+        f"esp-idf-toolchain.txt has invalid pin: {toolchain_pin}")
+idf_image_out = subprocess.check_output(
+    ["bash", str(workflow_dir.parents[1] / "scripts" / "idf-version.sh"), "--image"],
+    text=True,
+).strip()
+require(idf_image_out == f"ghcr.io/0bu/idf:{toolchain_pin}",
+        f"idf-version.sh --image returned unexpected value: {idf_image_out}")
+require("espressif/esp-idf-ci-action" not in text and "espressif/idf:" not in text,
+        "build.yml must use GHCR-pinned container images without Docker Hub fallback")
+require(text.count("./scripts/idf-version.sh --image") >= 2,
+        "build.yml must resolve the GHCR IDF image via scripts/idf-version.sh --image")
 packager = (workflow_dir.parents[1] / "scripts" / "ci-build-all.sh").read_text(encoding="utf-8")
 for field in ("source_sha", "idf_version", "dependencies_lock_sha256", "app_sha256",
               "signing_key_sha256"):

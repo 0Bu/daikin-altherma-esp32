@@ -32,7 +32,7 @@ IDs are stable and never reused; gaps identify retired entries. Each feature is 
 | 18 | WiFi credential changes with reason-aware, one-shot rollback to the previous network | ✅ 🧪 | [`wifi.cpp`](../main/wifi.cpp), [`logic/wifi_rollback.hpp`](../main/logic/wifi_rollback.hpp) |
 | 19 | X10A protocol/page fingerprinting, confirmed generic fallback and order-independent model selection | ✅ 🧪 | [`hp_detect.cpp`](../main/hp_detect.cpp), [`logic/detect.hpp`](../main/logic/detect.hpp) |
 | 20 | IDF-free production logic with focused host tests | 🧪 | [`main/logic/`](../main/logic), [`test/test_logic.cpp`](../test/test_logic.cpp) |
-| 21 | One ESP-IDF version extractor shared by CI and local Docker builds | ✅ | [`idf-version.sh`](../scripts/idf-version.sh), [`build.yml`](../.github/workflows/build.yml) |
+| 21 | One ESP-IDF version/digest pin shared by CI and local GHCR Docker builds | ✅ | [`esp-idf-toolchain.txt`](../esp-idf-toolchain.txt), [`idf-version.sh`](../scripts/idf-version.sh), [`build.yml`](../.github/workflows/build.yml) |
 | 22 | Running nine-character ELF identity prefix; full artifact hashes remain separate evidence | ✅ | [`http_status.cpp`](../main/http_status.cpp), [`ci-build-all.sh`](../scripts/ci-build-all.sh) |
 | 23 | Size optimization, packed 8 B catalog rows, compile-time profile layout checks and reviewed IDF trims | ✅ 🧪 | [`sdkconfig.defaults`](../sdkconfig.defaults), [`logic/value_def.hpp`](../main/logic/value_def.hpp), [`def/profile_storage.hpp`](../main/def/profile_storage.hpp) |
 | 24 | Runtime-selectable GPIO/WS2812 status indicator with one shared phase table | ✅ 🧪 | [`status_led.cpp`](../main/status_led.cpp), [`logic/led_pattern.hpp`](../main/logic/led_pattern.hpp) |

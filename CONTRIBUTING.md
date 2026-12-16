@@ -59,8 +59,8 @@ Build the ESP32-S3 image through the repository wrapper:
 scripts/idf-docker.sh idf.py build
 ```
 
-The wrapper resolves the ESP-IDF version pinned in
-[build.yml](.github/workflows/build.yml); use it rather than a different local SDK.
+The wrapper resolves the ESP-IDF version and digest pinned in
+[esp-idf-toolchain.txt](esp-idf-toolchain.txt); use it rather than a different local SDK.
 `sdkconfig.defaults` selects `esp32s3`, so a clean build needs no separate `set-target`.
 Docker is required. An environment without Docker can run host checks but cannot claim a firmware
 build.

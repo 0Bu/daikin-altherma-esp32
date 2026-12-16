@@ -22,7 +22,7 @@ class IdfDockerWrapperTests(unittest.TestCase):
         self.repo = self.root / "repo"
         (self.repo / "scripts").mkdir(parents=True)
         (self.repo / ".github" / "workflows").mkdir(parents=True)
-        for rel in ("scripts/idf-docker.sh", "scripts/idf-version.sh", ".github/workflows/build.yml"):
+        for rel in ("scripts/idf-docker.sh", "scripts/idf-version.sh", "esp-idf-toolchain.txt"):
             target = self.repo / rel
             shutil.copyfile(ROOT / rel, target)
             if rel.endswith(".sh"):
@@ -78,6 +78,8 @@ class IdfDockerWrapperTests(unittest.TestCase):
         res = self.run_wrapper("idf.py", "build")
         self.assertEqual(res.returncode, 0, res.stderr)
         argv = self.read_docker_args()
+        pin = (ROOT / "esp-idf-toolchain.txt").read_text(encoding="utf-8").strip()
+        self.assertIn(f"ghcr.io/0bu/idf:{pin}", argv)
 
         expected_ccache = self.home / ".cache" / "daikin-altherma-esp32" / "ccache"
         expected_comp = self.home / ".cache" / "daikin-altherma-esp32" / "idf-components"
