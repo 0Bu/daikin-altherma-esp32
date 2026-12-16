@@ -557,14 +557,24 @@ function hpModelName() {
 }
 
 // Partial live write to /set_hp. Omitted keys keep their stored value; a rejection/error surfaces.
-async function applyLive(patch, okMsg) {
+async function applyLive(patch, okMsg, onReject) {
   try {
     const r = await post("/set_hp", patch);
-    if (!r.ok) { const e = await r.json().catch(() => ({})); toast(e.error || t("toast.rejected"), "err"); return false; }
+    if (onReject && r.status === 503) { toast(t("toast.busy_retry"), "err"); return false; }
+    if (!r.ok) {
+      const e = await errorInfo(r);
+      if (onReject) { onReject(e, false); return false; }
+      toast(e.message || t("toast.rejected"), "err");
+      return false;
+    }
     invalidateHistSources();
     if (okMsg) toast(okMsg, "ok");
     return true;
-  } catch { toast(t("toast.unreachable"), "err"); return false; }
+  } catch {
+    if (onReject) { onReject({ code: "", message: "" }, true); return false; }
+    toast(t("toast.unreachable"), "err");
+    return false;
+  }
 }
 
 // Picking RX/TX from the dropdown points auto-detection at those pins: reset to "auto" so the next

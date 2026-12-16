@@ -20,6 +20,7 @@ parser.add_argument('--sanitizer', choices=['none', 'undefined'], default='none'
 args = parser.parse_args()
 ROOT = args.root.resolve()
 SOURCE = ROOT / 'main/http_config.cpp'
+NET_PROBE_SOURCE = ROOT / 'main/net_probe.cpp'
 OTA_SOURCE = ROOT / 'main/http_ota.cpp'
 CJSON = (args.real_cjson or ROOT / 'managed_components/espressif__cjson/cJSON').resolve()
 if not (CJSON / 'cJSON.c').is_file() or not (CJSON / 'cJSON.h').is_file():
@@ -49,18 +50,20 @@ def command(argv, success=True):
     return result
 
 
-def compile(source, tag, ota=OTA_SOURCE, include_main=None, extra_flags=()):
+def compile(source, tag, ota=OTA_SOURCE, include_main=None, extra_flags=(),
+            net_probe=NET_PROBE_SOURCE):
     binary = OUT / (tag + '.bin')
     extra = ['-I' + str(include_main)] if include_main else []
     command([CXX, *extra, *extra_flags, *FLAGS, '-MMD', '-MF', OUT / (tag + '.d'),
              '-DCONFIG_HTTP_PRODUCTION_SOURCE="' + str(source) + '"',
+             '-DNET_PROBE_PRODUCTION_SOURCE="' + str(net_probe) + '"',
              '-DOTA_HTTP_PRODUCTION_SOURCE="' + str(ota) + '"',
              HERE / 'fixture.cpp', OUT / 'cjson.o', *LINK, '-o', binary])
     return binary
 
 
 def inputs(depfiles):
-    paths = {Path(__file__).resolve(), HERE / 'fixture.cpp', SOURCE, OTA_SOURCE,
+    paths = {Path(__file__).resolve(), HERE / 'fixture.cpp', SOURCE, NET_PROBE_SOURCE, OTA_SOURCE,
              ROOT / 'dependencies.lock', CJSON / 'cJSON.c', CJSON / 'cJSON.h'}
     for dep in depfiles:
         contents = dep.read_text().replace('\\\n', ' ')
@@ -98,12 +101,13 @@ command([CC, '-MMD', '-MF', OUT / 'cjson.d', '-c', CJSON / 'cJSON.c', '-I' + str
          *SAN, '-o', OUT / 'cjson.o'])
 command([CXX, *FLAGS, '-MM', '-MF', OUT / 'preflight.d',
          '-DCONFIG_HTTP_PRODUCTION_SOURCE="' + str(SOURCE) + '"',
+         '-DNET_PROBE_PRODUCTION_SOURCE="' + str(NET_PROBE_SOURCE) + '"',
          '-DOTA_HTTP_PRODUCTION_SOURCE="' + str(OTA_SOURCE) + '"', HERE / 'fixture.cpp'])
 before = inputs([OUT / 'preflight.d', OUT / 'cjson.d'])
 source_text, ota_text = SOURCE.read_text(), OTA_SOURCE.read_text()
 binary = compile(SOURCE, 'production')
 baseline = command([binary])
-if 'PASS total=20 assertions=4064\n' not in baseline.stdout:
+if 'PASS total=20 assertions=4156\n' not in baseline.stdout:
     raise RuntimeError('the current behavioral group inventory changed\n' + baseline.stdout)
 print(baseline.stdout, end='')
 
@@ -183,6 +187,25 @@ mutations = [
      'if ((static_cast<void>(config_save(c)), false)) {', 'persistence_failure'),
     ('ignore_env_preflight', 'env', 'if (!env_allowed) return env_result;',
      'static_cast<void>(env_allowed); static_cast<void>(env_result);', 'preflight_failures'),
+    ('ignore_syslog_preflight', 'source',
+     '        const ConnProbeResult pr = net_probe_tcp_host(host.c_str(), port, 2000);\n'
+     '        if (pr != ConnProbeResult::Ok) return send_conn_probe_error(req, pr);',
+     '        static_cast<void>(net_probe_tcp_host(host.c_str(), port, 2000));',
+     'preflight_failures'),
+    ('ignore_ntp_preflight', 'source',
+     '        const ConnProbeResult pr =\n'
+     '            net_probe_ntp_udp(server.c_str(), 2000, esp_random(), esp_random());\n'
+     '        if (pr != ConnProbeResult::Ok) return send_conn_probe_error(req, pr);',
+     '        static_cast<void>(net_probe_ntp_udp(server.c_str(), 2000, esp_random(), esp_random()));',
+     'preflight_failures'),
+    ('ignore_homehub_preflight', 'source',
+     '            const esp_err_t preflight_rc =\n'
+     '                preflight_homehub(req, c.mb_host.c_str(), c.mb_port, preflight_ok);\n'
+     '            if (!preflight_ok) return preflight_rc;',
+     '            const esp_err_t preflight_rc =\n'
+     '                preflight_homehub(req, c.mb_host.c_str(), c.mb_port, preflight_ok);\n'
+     '            static_cast<void>(preflight_rc);',
+     'preflight_failures'),
     ('mix_durability_domains', 'source',
      'if (!set_hp_update_domains_compatible(x10a_sent, homehub_sent)) {',
      'if ((static_cast<void>(set_hp_update_domains_compatible(x10a_sent, homehub_sent)), false)) {',
@@ -255,7 +278,7 @@ for tag, target, old, new, case in mutations:
             # config.hpp include or #pragma once cannot retain an original second definition.
             copied_main = OUT / tag / 'main'
             for path in (ROOT / 'main').rglob('*'):
-                if path.is_file() and path.suffix in ('.hpp', '.h'):
+                if path.is_file() and (path.suffix in ('.hpp', '.h') or path.name == 'net_probe.cpp'):
                     copied = copied_main / path.relative_to(ROOT / 'main')
                     copied.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(path, copied)
@@ -265,7 +288,8 @@ for tag, target, old, new, case in mutations:
             config_source, ota_source = copied_main / 'http_config.cpp', copied_main / 'http_ota.cpp'
             config_source.write_text(source_text)
             ota_source.write_text(ota_text)
-            controls.append(rejected(compile(config_source, tag, ota_source, copied_main), case, tag))
+            controls.append(rejected(compile(config_source, tag, ota_source, copied_main,
+                                             net_probe=copied_main / 'net_probe.cpp'), case, tag))
             continue
         if target == 'fields':
             original_header = ROOT / 'main/logic/http_config_fields.hpp'
@@ -284,7 +308,7 @@ for tag, target, old, new, case in mutations:
 after = inputs([OUT / 'production.d', OUT / 'cjson.d'])
 if after != before:
     raise RuntimeError('compile inputs changed during the run')
-if len(controls) != 25:
+if len(controls) != 28:
     raise RuntimeError('the complete compiling negative-control inventory changed')
 record = {'compiler': compiler, 'c_compiler': c_compiler,
           'compiler_commands': {'c': CC, 'cxx': CXX},

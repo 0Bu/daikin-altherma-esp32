@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -95,7 +95,15 @@ I18N.zh = localeValues([
   /* conn.eth_no_lease */ "网线已连接，但未取得地址",
   /* conn.eth_fd */ "全双工",
   /* conn.enabled */ "已启用",
-  /* conn.enabled_noping */ "已启用，但主机不响应 ping",
+  /* conn.err.dns_failed */ "无法解析地址。",
+  /* conn.err.timeout */ "连接超时。",
+  /* conn.err.refused */ "连接被拒绝 — 请检查主机和端口。",
+  /* conn.err.host_unreachable */ "网络上无法到达主机。",
+  /* conn.err.network_unreachable */ "没有到主机的网络路由。",
+  /* conn.err.network_disconnected */ "设备未连接到网络。",
+  /* conn.err.invalid_ntp */ "服务器返回了无效的 NTP 响应。",
+  /* conn.err.failed */ "连接检查失败。",
+  /* conn.err.unreachable */ "目标不可达。",
   /* conn.synced */ "已同步",
   /* conn.syncing */ "正在同步…",
   /* conn.error */ (e) => "错误：" + e,
@@ -580,6 +588,9 @@ I18N.zh = localeValues([
   /* toast.check_broker */ "请检查代理地址",
   /* toast.check_syslog_port */ "请检查 Syslog 端口",
   /* toast.verifying_mqtt */ "正在验证 MQTT 连接…",
+  /* toast.verifying_syslog */ "正在验证 Syslog 连接…",
+  /* toast.verifying_ntp */ "正在验证 NTP 连接…",
+  /* toast.verifying_homehub */ "正在验证 HomeHub 连接…",
   /* toast.saving_syslog */ "正在保存 Syslog 设置…",
   /* toast.saving_ntp */ "正在保存 NTP 设置…",
   /* toast.trying_pins */ "正在测试引脚…",

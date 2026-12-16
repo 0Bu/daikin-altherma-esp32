@@ -90,8 +90,8 @@ changes and [MQTT migrations](MQTT.md#migrations) for topic and discovery cleanu
 | `net` | `kind`, `ip`, `eth` | Active transport (`none`, `wifi`, `eth`) and address, independent of X10A/HomeHub. |
 | `net.eth` | `supported`, `present`, `link`, `lease`, `ip`, `mac`, `speed_mbps`, `full_duplex`, `pins{ sclk,cs,miso,mosi }` | Build support, detected controller, cable and DHCP are distinct; speed/duplex are null without link. |
 | `mqtt` | `configured`, `connected`, `tls`, `has_creds`, `broker`, `base`, `base_custom`, `error`, `retirement_evidence` | Effective base vs explicit custom choice. `has_creds` reports stored presence without credentials. Retirement mask is defined below. |
-| `syslog` | `configured`, `resolved`, `reachable`, `queue_dropped`, `host`, `port`, `error` | Saved target and DNS/advisory reachability (ARP on local subnet, else ICMP echo with non-blocking TCP connect fallback on the configured port held for 60 s). Queue drops do not prove collector retention or UDP delivery. |
-| `ntp` | `server`, `synced`, `time` | Configured server; false/null until sync, then RFC 3339 UTC (empty if calendar conversion fails). |
+| `syslog` | `configured`, `resolved`, `reachable`, `queue_dropped`, `host`, `port`, `error` | Saved target, DNS resolution, and non-blocking TCP connect reachability on the configured port (held for 60 s; no ARP/ICMP ping). Queue drops do not prove collector retention or UDP delivery. |
+| `ntp` | `server`, `synced`, `reachable`, `error` (optional), `time` | Configured server; `synced` stays false until first plausible SNTP reply (`time` null until synced, then RFC 3339 UTC). Periodic UDP-123 reachability sets `reachable` and `error` without revoking `synced`. |
 | `ota` | `channel`, `busy`, `state` | Saved `release`/`dev` feed choice (independent of running version), worker busy flag and state (`idle`, `checking`, `updating`, `done`, `error`). |
 | `ui` | `lang` | `auto` or a supported locale; manual override applies to all clients. |
 | `diagnostics` | `enabled`, `source`, `effective_source`, `available_sources` | Default-off persisted consent, configured display source (`"x10a"` or `"modbus"`, default `"x10a"`), fallback-resolved active source, and detected sources (`[]`, `["x10a"]`, `["modbus"]`, or both). Missing in older responses means off. |
@@ -690,8 +690,8 @@ restart paths are refused.
 |---|---|---|
 | `/set_wifi` | `{ssid,pass}` | SSID 1–32 bytes; password empty for open or 8–63 bytes. Persist and reboot: changing an already configured network arms the rollback backup; saving while a rollback is still pending preserves that backup (or clears it when matching the backup), whereas re-saving already confirmed, unchanged credentials reboots to retry without arming rollback. |
 | `/set_mqtt` | `{broker,user,pass,clear_creds[,base]}` | Validate base and TLS policy; DNS/TCP/MQTT CONNECT/auth preflight up to about 11 s (including up to ~3 s waiting for a live MQTT transport to quiesce; returns 503 without saving if live MQTT stays active), then save/reboot. Empty broker disables without probe; unchanged settings do not probe/reboot. |
-| `/set_syslog` | `{host,port}` | Validate port, save/reboot; empty host disables. No request-path DNS/ping. Unchanged returns `reboot:false`. |
-| `/set_ntp` | `{server}` | Save/reboot; empty resets to compile-time default, not disabled. No request-path DNS. Unchanged returns `reboot:false`. |
+| `/set_syslog` | `{host,port}` | Validate port, preflight DNS + TCP connect on non-empty target (no ping), save/reboot; empty host disables without probe. Unchanged returns `reboot:false`. |
+| `/set_ntp` | `{server}` | Preflight DNS + NTP UDP-123 request/reply on non-empty server, save/reboot; empty resets to compile-time default without probe. Unchanged returns `reboot:false`. |
 | `/set_ota` | `{channel:"release"\|"dev"}` | Persist, next check uses new channel; no reboot. Unknown choice rejected. |
 | `/set_lang` | `{lang:"auto"\|<locale-code>}` | Persist and apply through next UI poll; no reboot. Unknown choice rejected. |
 
@@ -726,9 +726,11 @@ The X10A writer revalidates a parsed patch against the current revision. Three f
 return 409 without saving; revalidation can return 400. A service save reconciles newer detection-owned
 fields so it cannot roll them back.
 
-HomeHub port is 1–65535, unit 1–247, host at most 512 bytes. Empty host durably disables
-polling, automatic discovery, sockets and dependent diagnosis. Replacement state is staged before
-commit; live socket ownership remains with its task. X10A remains independent.
+HomeHub port is 1–65535, unit 1–247, host at most 512 bytes. Saving a non-empty changed or
+disconnected host/port preflights DNS/mDNS + TCP connect before persisting; empty host durably
+disables polling, automatic discovery, sockets and dependent diagnosis without probing. Replacement
+state is staged before commit; live socket ownership remains with its task. X10A remains
+independent.
 
 `POST /set_board` accepts `preset_id`, `led_gpio`, `led_type`, `led_inverted`, `btn_gpio`,
 `btn_active_low`, `env3_enabled`, `env3_sda`, `env3_scl`. A stable known preset id is required when

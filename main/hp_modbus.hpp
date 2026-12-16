@@ -27,6 +27,8 @@
 #include "logic/modbus_comp_starts.hpp"
 #include "logic/outdoor_evidence.hpp"
 
+struct sockaddr_in;
+
 namespace daik {
 
 // Link diagnostics for /status.modbus and the MQTT heartbeat. `enabled` is runtime task existence
@@ -110,6 +112,10 @@ MbDiscoveryResult mb_discover_homehub(std::string& found);
 
 // Thread-safe snapshot of the link state.
 ModbusStatus mb_status();
+
+// Allocation-free target check helpers for save preflight (http_config.cpp).
+bool mb_resolve_host(const char* host, int port, struct ::sockaddr_in& out) noexcept;
+bool mb_is_connected() noexcept;
 
 // Standalone observed compressor start snapshot (FC04 Input 31 rising edges). Kept out of
 // ModbusStatus so values/status callers do not widen unrelated snapshot stack frames.

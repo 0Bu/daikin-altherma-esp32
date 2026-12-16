@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -95,7 +95,15 @@ I18N.fr = localeValues([
   /* conn.eth_no_lease */ "Câble connecté, aucune adresse",
   /* conn.eth_fd */ "duplex intégral",
   /* conn.enabled */ "Activé",
-  /* conn.enabled_noping */ "Activé, l’hôte ne répond pas au ping",
+  /* conn.err.dns_failed */ "Impossible de résoudre l’adresse.",
+  /* conn.err.timeout */ "Délai de connexion dépassé.",
+  /* conn.err.refused */ "Connexion refusée — vérifiez l’hôte et le port.",
+  /* conn.err.host_unreachable */ "L’hôte est inaccessible sur le réseau.",
+  /* conn.err.network_unreachable */ "Aucune route réseau vers l’hôte.",
+  /* conn.err.network_disconnected */ "L’appareil n’est pas connecté au réseau.",
+  /* conn.err.invalid_ntp */ "Le serveur a renvoyé une réponse NTP invalide.",
+  /* conn.err.failed */ "Échec de la vérification de connexion.",
+  /* conn.err.unreachable */ "La cible est inaccessible.",
   /* conn.synced */ "Synchronisé",
   /* conn.syncing */ "Synchronisation…",
   /* conn.error */ (e) => "Erreur : " + e,
@@ -580,6 +588,9 @@ I18N.fr = localeValues([
   /* toast.check_broker */ "Vérifiez l’adresse du broker",
   /* toast.check_syslog_port */ "Vérifiez le port Syslog",
   /* toast.verifying_mqtt */ "Vérification de la connexion MQTT…",
+  /* toast.verifying_syslog */ "Vérification de la connexion Syslog…",
+  /* toast.verifying_ntp */ "Vérification de la connexion NTP…",
+  /* toast.verifying_homehub */ "Vérification de la connexion HomeHub…",
   /* toast.saving_syslog */ "Enregistrement des paramètres Syslog…",
   /* toast.saving_ntp */ "Enregistrement des paramètres NTP…",
   /* toast.trying_pins */ "Essai des broches…",

@@ -111,6 +111,15 @@ const paused = status({ sys: { safe_mode: true }, hp: { connected: false },
 assert.deepEqual(render(paused), healthyGear, "recovery skips these tasks without diagnosing four failed links");
 assert.deepEqual(render({ ...paused, syslog: { configured: true, error: "DNS failed" } }), oneAlert,
   "a live Syslog failure still contributes to the badge during recovery");
+assert.deepEqual(render(status({
+  syslog: { configured: true, resolved: true, reachable: false, host: "logs.example", port: 514, error: "Connection refused" },
+})), oneAlert, "a failed Syslog TCP connect check raises the gear badge");
+assert.deepEqual(render(status({
+  ntp: { synced: true, reachable: false, server: "pool.ntp.org", error: "Connection timed out" },
+})), oneAlert, "a failed NTP reachability check raises the gear badge");
+assert.deepEqual(render(status({
+  modbus: { enabled: true, connected: false, host: "homehub.local", port: 502, rx: 0, fails: 0 },
+})), healthyGear, "an initially connecting HomeHub does not trigger a fault badge before its first outcome");
 assert.deepEqual(render({ ...paused, sys: { safe_mode: false } }),
   { hidden: false, label: "Einstellungen — 3 Verbindungen gestört" },
   "after recovery ends the HomeHub, X10A and ENV III faults are reported again");

@@ -3294,6 +3294,46 @@ function mqttErrorText(mqtt) {
   return keys[raw] ? t(keys[raw]) : raw;
 }
 
+const CONN_PROBE_ERROR_KEYS = {
+  "Invalid address or port": "conn.err.failed",
+  "DNS lookup failed": "conn.err.dns_failed",
+  "HomeHub address could not be resolved": "conn.err.dns_failed",
+  "Connection timed out": "conn.err.timeout",
+  "Connection refused": "conn.err.refused",
+  "Host unreachable": "conn.err.host_unreachable",
+  "Network unreachable": "conn.err.network_unreachable",
+  "Network not connected": "conn.err.network_disconnected",
+  "Network disconnected": "conn.err.network_disconnected",
+  "Invalid NTP response": "conn.err.invalid_ntp",
+  "Connection failed": "conn.err.failed",
+  "Send failed": "conn.err.failed",
+  "Send failed (transient)": "conn.err.failed",
+};
+
+const CONN_PREFLIGHT_CODE_KEYS = {
+  dns_failed: "conn.err.dns_failed",
+  connect_timeout: "conn.err.timeout",
+  connection_refused: "conn.err.refused",
+  host_unreachable: "conn.err.host_unreachable",
+  network_unreachable: "conn.err.network_unreachable",
+  network_disconnected: "conn.err.network_disconnected",
+  invalid_reply: "conn.err.invalid_ntp",
+  connect_failed: "conn.err.failed",
+  invalid_arg: "conn.err.failed",
+};
+
+function connProbeErrorText(raw) {
+  if (!raw) return "";
+  const s = String(raw);
+  return CONN_PROBE_ERROR_KEYS[s] ? t(CONN_PROBE_ERROR_KEYS[s]) : s;
+}
+
+function connPreflightErrorKey(code, fallback) {
+  if (code && CONN_PREFLIGHT_CODE_KEYS[code]) return CONN_PREFLIGHT_CODE_KEYS[code];
+  const s = fallback ? String(fallback) : "";
+  return CONN_PROBE_ERROR_KEYS[s] || null;
+}
+
 function connLinks() {
   const { wifi: w, mqtt: m, syslog: sy, ntp: nt } = S.status || {};
   const links = [];
@@ -3367,22 +3407,33 @@ function connLinks() {
   } else if (!sy.configured) {
     links.push({ edit: "syslog", label: "Syslog", cls: "", value: t("conn.disabled"), state: t("conn.disabled") });
   } else {
-    // Delivery is gated on DNS only (resolved); reachability is an advisory ping hint — green once
-    // resolving, yellow (still forwarding) when the host doesn't answer the probe or resolution is
-    // still pending, red on a DNS error.
-    links.push({ edit: "syslog", label: "Syslog",
-      cls: sy.error ? "err" : sy.resolved ? (sy.reachable ? "ok" : "warn") : "warn",
-      value: esc(sy.host ? `${sy.host}:${sy.port || 514}` : "—"),
-      state: sy.error ? sy.error : sy.resolved ? (sy.reachable ? t("conn.enabled") : t("conn.enabled_noping")) : t("conn.resolving") });
+    // Delivery is gated on DNS only (resolved); TCP connect reachability on host:port uses the
+    // shared 4-state palette (green when connected, amber while starting/checking, red with cause
+    // below on DNS/TCP failure).
+    const endpoint = esc(sy.host ? `${sy.host}:${sy.port || 514}` : "—");
+    const detail = sy.error
+      ? connProbeErrorText(sy.error)
+      : (sy.resolved && sy.reachable === false ? t("conn.err.unreachable") : "");
+    const ok = sy.resolved && sy.reachable === true && !sy.error;
+    const cls = ok ? "ok" : detail ? "err" : "warn";
+    const state = ok ? t("conn.enabled")
+      : detail ? t("conn.error", detail)
+      : sy.resolved ? t("conn.connecting") : t("conn.resolving");
+    links.push({ edit: "syslog", label: "Syslog", cls, value: endpoint, detail, state });
   }
 
-  // NTP has no "disabled" or error state (unlike MQTT/Syslog) — it always has a server, so it is a
-  // two-state ok/warn row keyed on whether the first sync of this boot has landed.
+  // NTP has no "disabled" state (empty input resets to the compiled default) — green once synced
+  // and reachable, amber while initial sync/check is running, red with localized cause on failure.
   if (typeof nt?.synced !== "boolean") {
     links.push(unknown("ntp", "NTP"));
   } else {
-    links.push({ edit: "ntp", label: "NTP", cls: nt.synced ? "ok" : "warn",
-      value: esc(nt.server || "—"), state: nt.synced ? t("conn.synced") : t("conn.syncing") });
+    const detail = nt.error
+      ? connProbeErrorText(nt.error)
+      : (nt.reachable === false && nt.synced ? t("conn.err.unreachable") : "");
+    const cls = detail ? "err" : nt.synced ? "ok" : "warn";
+    const state = detail ? t("conn.error", detail) : nt.synced ? t("conn.synced") : t("conn.syncing");
+    links.push({ edit: "ntp", label: "NTP", cls,
+      value: esc(nt.server || "—"), detail, state });
   }
 
   // The HomeHub, as its OWN row — never folded into a combined link state with X10A. The two stacks
@@ -3403,11 +3454,14 @@ function connLinks() {
   } else if (mbs) {
     const off = !mbs.host;
     const detail = !off && mbs.enabled ? modbusErrorText(mbs) : "";
+    const starting = !off && mbs.enabled && !mbs.connected && !detail &&
+      (mbs.discovering === true || (mbs.rx === 0 && mbs.fails === 0));
     // This row reports LINK HEALTH, so it uses the shared status palette. Petrol remains reserved
     // for Modbus READING provenance in the value tables, schematic and inspector.
-    const cls = off ? "" : mbs.connected ? "ok" : "err";
+    const cls = off ? "" : mbs.connected ? "ok" : starting ? "warn" : "err";
     const state = off ? t("conn.disabled")
                 : mbs.connected ? t("conn.connected")
+                : starting ? t("conn.connecting")
                 : t("conn.offline");
     const endpoint = !off ? `${mbs.host}:${mbs.port || 502}` : "—";
     links.push({ edit: "homehub", label: t("conn.homehub"), cls,
@@ -3434,7 +3488,7 @@ function connectionsHtml() {
   return `<div class="section-label">${esc(t("conn.title"))}</div>` + connLinks().map(connRow).join("");
 }
 // The links the gear should call out as broken: `err` only. `warn` is the transient half of the
-// vocabulary (MQTT still connecting, NTP not yet synced, a syslog host that ignores ping) and every
+// vocabulary (MQTT/Syslog/HomeHub still connecting, NTP still syncing) and every
 // boot passes through it, so raising the alarm on warn would leave the gear permanently marked and
 // the marker would stop meaning anything. A disabled link (neutral, no class) is a choice, not a fault.
 const connDown = () => connLinks().filter((l) => l.cls === "err");

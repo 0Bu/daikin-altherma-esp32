@@ -115,8 +115,8 @@ the user's draft intact. Setup feedback and ordinary save toasts are announced t
 |---|---|
 | WiFi | Prefill SSID only; never expose the password. Explain automatic one-shot rollback to the previous network when new credentials fail. The later outcome belongs in the rollback banner. |
 | MQTT | Prefill broker/base-topic facts, never credentials. Blank credential fields keep stored credentials; explicit Remove stored credentials clears them. Typing credentials selects encrypted transport. Clearing stored credentials preserves the chosen TLS scheme. Broker save preflights DNS/TCP/authentication before persistence; an empty broker disables it. |
-| Syslog | Host and port 1–65535, default 514; empty host disables. DNS/reachability appear after reboot on the connection row. An unanswered reachability probe alone does not mean forwarding stopped. |
-| NTP | Server hostname/IP, no port; an empty value resets to the compiled default. There is no disabled SNTP state. |
+| Syslog | Host and port 1–65535, default 514; preflights DNS/TCP connect on save; empty host disables without probe. Runtime TCP connect reachability does not gate best-effort UDP forwarding. |
+| NTP | Server hostname/IP, no port; preflights DNS/NTP UDP-123 request/reply on save; an empty value resets to the compiled default without probe. There is no disabled SNTP state. |
 
 Dialogs use the dynamic visible viewport (`100dvh` with fallback). Long content scrolls inside
 the card, overscroll is contained and both document scrollers are locked while any dialog is open.
@@ -699,11 +699,13 @@ enabled, Plant diagnostics.
 | Plant diagnostics | **Gas comparison** (`Save`/`Clear`) row and modal under the master opt-in |
 
 Connections use green for connected, amber for transient attention, red for failure and neutral for
-disabled links. Each colour-coded indicator exposes its state in text or accessible name. A
-configured MQTT broker or HomeHub keeps its endpoint during failure with a localized cause below
-(unknown future causes render as escaped API text). MQTT may receive inputs while X10A is offline
-without proving ordinary publication; Syslog reachability is advisory (ARP/ICMP with TCP port fallback), NTP marks synced only after a real
-reply, and HomeHub tracks its own state.
+disabled links. Each colour-coded indicator exposes its state in text or accessible name. Every
+configured service keeps its endpoint during failure with a localized cause below (unknown future
+causes render as escaped API text). MQTT may receive inputs while X10A is offline without proving
+ordinary publication; Syslog checks TCP port reachability (without gating UDP delivery), NTP checks
+UDP-123 reachability gently while keeping a once-synced clock valid, and HomeHub tracks its own
+Modbus TCP link state. Saving MQTT, Syslog, NTP or HomeHub verifies reachability first before
+persisting; disabling or resetting to default saves without probing.
 
 When Ethernet holds the lease, the Wi-Fi station can be switched off even with a saved SSID.
 Settings uses `wifi.running` to distinguish that state from a station that is running and has

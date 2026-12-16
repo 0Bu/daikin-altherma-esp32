@@ -19,10 +19,16 @@
 #define fcntl(...) config_fixture_fcntl(__VA_ARGS__)
 #define getaddrinfo(...) config_fixture_getaddrinfo(__VA_ARGS__)
 #define freeaddrinfo(...) config_fixture_freeaddrinfo(__VA_ARGS__)
+#define sendto(...) config_fixture_sendto(__VA_ARGS__)
+#define recvfrom(...) config_fixture_recvfrom(__VA_ARGS__)
 #ifndef CONFIG_HTTP_PRODUCTION_SOURCE
 #error Bind the full production configuration translation unit
 #endif
+#ifndef NET_PROBE_PRODUCTION_SOURCE
+#error Bind the full production network probe translation unit
+#endif
 #include CONFIG_HTTP_PRODUCTION_SOURCE
+#include NET_PROBE_PRODUCTION_SOURCE
 #undef socket
 #undef connect
 #undef select
@@ -31,6 +37,8 @@
 #undef fcntl
 #undef getaddrinfo
 #undef freeaddrinfo
+#undef sendto
+#undef recvfrom
 #include OTA_HTTP_PRODUCTION_SOURCE
 
 namespace fixture {
@@ -56,6 +64,11 @@ bool   fail_next_array    = false;
 bool   deny_after_boot_id = false, deny_rejection_allocations = false;
 
 bool tracking = false, durable_started = false, network = true, dns_ok = true, tcp_ok = true;
+bool        tcp_timeout = false, ntp_ok = true, ntp_valid_reply = true;
+bool        mb_resolve_ok = true, mb_connected = false;
+uint8_t     ntp_last_nonce[8] = {};
+sockaddr_in ntp_last_dest{};
+bool        ntp_packet_pending = false;
 bool semaphore_ok = true, mqtt_mac_ok = true, mqtt_init_ok = true, mqtt_connected = true,
      mqtt_error = false, mqtt_cert_error = false;
 bool   mqtt_register_ok = true, mqtt_start_ok = true, mqtt_wait_ok = true, semaphore_given = false;
@@ -184,6 +197,14 @@ void reset() {
     fail_next_array           = false;
     deny_after_boot_id = deny_rejection_allocations = false;
     network = dns_ok = tcp_ok = semaphore_ok = mqtt_mac_ok = mqtt_init_ok = mqtt_connected = true;
+    tcp_timeout                                                                            = false;
+    ntp_ok                                                                                 = true;
+    ntp_valid_reply                                                                        = true;
+    mb_resolve_ok                                                                          = true;
+    mb_connected                                                                           = false;
+    ntp_packet_pending                                                                     = false;
+    std::memset(ntp_last_nonce, 0, sizeof(ntp_last_nonce));
+    ntp_last_dest = {};
     mqtt_client_id.clear();
     mqtt_init_uri.clear();
     mqtt_pauses = mqtt_resumes = mqtt_withdraws = mqtt_quiesce_waits = 0;
@@ -489,6 +510,16 @@ MbDiscoveryResult mb_discover_homehub(std::string& found) {
     if (fixture::mb_discover_result == MbDiscoveryResult::Found) found = "192.0.2.12";
     return fixture::mb_discover_result;
 }
+bool mb_resolve_host(const char* host, int port, struct sockaddr_in& out) noexcept {
+    std::memset(&out, 0, sizeof(out));
+    if (!fixture::mb_resolve_ok || !fixture::dns_ok || !host || !*host || port < 1 || port > 65535)
+        return false;
+    out.sin_family      = AF_INET;
+    out.sin_port        = htons(static_cast<uint16_t>(port));
+    out.sin_addr.s_addr = htonl(0xC0000201u);
+    return true;
+}
+bool            mb_is_connected() noexcept { return fixture::mb_connected; }
 void            config_reset_detection() { ++fixture::runtime_changes; }
 Env3Status      env3_status() { return fixture::env_status; }
 Env3ProbeResult env3_probe(int, int) {
@@ -598,9 +629,11 @@ int config_fixture_getaddrinfo(const char*, const char*, const addrinfo*, addrin
     }
     static sockaddr_in address{};
     static addrinfo    result{};
-    result.ai_addr    = reinterpret_cast<sockaddr*>(&address);
-    result.ai_addrlen = sizeof(address);
-    *out              = &result;
+    address.sin_family      = AF_INET;
+    address.sin_addr.s_addr = htonl(0xC0000201u);
+    result.ai_addr          = reinterpret_cast<sockaddr*>(&address);
+    result.ai_addrlen       = sizeof(address);
+    *out                    = &result;
     return 0;
 }
 void config_fixture_freeaddrinfo(addrinfo*) {}
@@ -609,11 +642,56 @@ int  config_fixture_socket(int, int, int) {
     return 4;
 }
 int config_fixture_connect(int, const sockaddr*, socklen_t) {
+    if (fixture::tcp_timeout) {
+        errno = EINPROGRESS;
+        return -1;
+    }
     errno = ECONNREFUSED;
     return fixture::tcp_ok ? 0 : -1;
 }
-int config_fixture_select(int, fd_set*, fd_set*, fd_set*, timeval*) { return 0; }
+int config_fixture_select(int, fd_set*, fd_set*, fd_set*, timeval*) {
+    if (fixture::ntp_packet_pending && fixture::ntp_ok) return 1;
+    return 0;
+}
 int config_fixture_getsockopt(int, int, int, void*, socklen_t*) { return -1; }
+ssize_t config_fixture_sendto(int, const void* buf, size_t len, int, const sockaddr* dest,
+                              socklen_t addrlen) {
+    if (len >= 48 && dest && addrlen >= sizeof(sockaddr_in)) {
+        const auto* bytes = static_cast<const uint8_t*>(buf);
+        std::memcpy(fixture::ntp_last_nonce, bytes + 40, 8);
+        std::memcpy(&fixture::ntp_last_dest, dest, sizeof(sockaddr_in));
+        fixture::ntp_packet_pending = true;
+    }
+    return static_cast<ssize_t>(len);
+}
+ssize_t config_fixture_recvfrom(int, void* buf, size_t len, int, sockaddr* from,
+                                socklen_t* fromlen) {
+    if (!fixture::ntp_packet_pending || !fixture::ntp_ok || len < 48) {
+        errno = EAGAIN;
+        return -1;
+    }
+    fixture::ntp_packet_pending = false;
+    auto* out                   = static_cast<uint8_t*>(buf);
+    std::memset(out, 0, 48);
+    if (fixture::ntp_valid_reply) {
+        out[0] = 0x24; // LI=0, VN=4, Mode=4
+        out[1] = 2;    // Stratum 2
+        std::memcpy(out + 24, fixture::ntp_last_nonce, 8);
+        const uint32_t tx_ntp = daik::kNtpUnixEpochDelta + 1797525106u;
+        out[40]               = static_cast<uint8_t>(tx_ntp >> 24);
+        out[41]               = static_cast<uint8_t>(tx_ntp >> 16);
+        out[42]               = static_cast<uint8_t>(tx_ntp >> 8);
+        out[43]               = static_cast<uint8_t>(tx_ntp);
+    } else {
+        out[0] = 0xe4; // LI=3 (alarm/unsynced)
+        out[1] = 0;
+    }
+    if (from && fromlen && *fromlen >= sizeof(sockaddr_in)) {
+        std::memcpy(from, &fixture::ntp_last_dest, sizeof(sockaddr_in));
+        *fromlen = sizeof(sockaddr_in);
+    }
+    return 48;
+}
 int config_fixture_close(int) {
     ++fixture::socket_closes;
     return 0;
@@ -1026,6 +1104,93 @@ void preflight_failures() {
     prepare(env);
     env_probe = daik::Env3ProbeResult::Qmp6988Unavailable;
     rejection(env, env.valid, "422 Unprocessable Entity");
+
+    const auto& syslog_r = route("syslog");
+    for (int fault = 0; fault < 4; ++fault) {
+        prepare(syslog_r);
+        switch (fault) {
+        case 0:
+            network = false;
+            break;
+        case 1:
+            dns_ok = false;
+            break;
+        case 2:
+            tcp_ok = false;
+            break;
+        case 3:
+            tcp_timeout = true;
+            break;
+        }
+        rejection(syslog_r, syslog_r.valid, "400 Bad Request");
+    }
+    prepare(syslog_r);
+    network = false;
+    check(invoke(daik::set_syslog, R"({"host":"","port":514})").status == "200 OK" && saves == 1 &&
+              reboots == 1,
+          "empty syslog host disables without probing");
+
+    const auto& ntp_r = route("ntp");
+    for (int fault = 0; fault < 4; ++fault) {
+        prepare(ntp_r);
+        switch (fault) {
+        case 0:
+            network = false;
+            break;
+        case 1:
+            dns_ok = false;
+            break;
+        case 2:
+            ntp_ok = false;
+            break;
+        case 3:
+            ntp_valid_reply = false;
+            break;
+        }
+        rejection(ntp_r, ntp_r.valid, "400 Bad Request");
+    }
+    prepare(ntp_r);
+    network = false;
+    check(invoke(daik::set_ntp, R"({"server":""})").status == "200 OK" && saves == 1 &&
+              reboots == 1,
+          "empty NTP server resets to default without probing");
+
+    const auto& hh_r = route("homehub");
+    for (int fault = 0; fault < 4; ++fault) {
+        prepare(hh_r);
+        switch (fault) {
+        case 0:
+            network = false;
+            break;
+        case 1:
+            mb_resolve_ok = false;
+            break;
+        case 2:
+            tcp_ok = false;
+            break;
+        case 3:
+            tcp_timeout = true;
+            break;
+        }
+        rejection(hh_r, hh_r.valid, "400 Bad Request");
+    }
+    prepare(hh_r);
+    network = false;
+    check(invoke(daik::set_hp, R"({"mb_host":""})").status == "200 OK" && saves == 1 &&
+              reboots == 0,
+          "empty HomeHub host disables without probing");
+    prepare(hh_r);
+    tcp_ok       = false;
+    mb_connected = true;
+    check(invoke(daik::set_hp, R"({"mb_host":"old-hh.invalid","mb_port":502,"mb_unit_id":3})")
+                      .status == "200 OK" &&
+              saves == 1,
+          "unit-id change on connected HomeHub skips TCP probe");
+    prepare(hh_r);
+    tcp_ok       = false;
+    mb_connected = false;
+    rejection(hh_r, R"({"mb_host":"old-hh.invalid","mb_port":502,"mb_unit_id":3})",
+              "400 Bad Request");
 }
 void hp_revisions() {
     const auto& candidate = route("hp");

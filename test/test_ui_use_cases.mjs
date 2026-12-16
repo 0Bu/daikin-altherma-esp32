@@ -41,6 +41,12 @@ const fetch = async (url, options = {}) => {
       code: "mqtt_base_future_rule",
       error: "Base topic violates a rule this UI predates",
     }, 400);
+  if (fetchState.mode === "conn_refused")
+    return response(false, { code: "connection_refused", error: "Connection refused" }, 400);
+  if (fetchState.mode === "conn_timeout")
+    return response(false, { code: "connect_timeout", error: "Connection timed out" }, 400);
+  if (fetchState.mode === "conn_invalid_ntp")
+    return response(false, { code: "invalid_reply", error: "Invalid NTP response" }, 400);
   if (fetchState.mode === "reject") return response(false, { error: "rejected by test" });
   if (fetchState.mode === "reboot" && url === "/set_ntp")
     return response(true, { ok: true, reboot: true, saved: true });
@@ -126,7 +132,11 @@ const wfCurStart = dashboard.indexOf("const WF_CURRENCY_SYM =");
 const wfCurEnd = dashboard.indexOf("function wfMoney(");
 assert.ok(wfCurStart >= 0 && wfCurEnd > wfCurStart, "dashboard.js currency slice must remain non-empty");
 const wfCurrencies = dashboard.slice(wfCurStart, wfCurEnd);
-const source = readAppFragments(["i18n.js"]) + readUiLocale("de") + retirement + wfCurrencies +
+const connProbeStart = dashboard.indexOf("const CONN_PROBE_ERROR_KEYS =");
+const connProbeEnd = dashboard.indexOf("function connLinks()");
+assert.ok(connProbeStart >= 0 && connProbeEnd > connProbeStart, "dashboard.js connection probe helpers must remain non-empty");
+const connProbeHelpers = dashboard.slice(connProbeStart, connProbeEnd);
+const source = readAppFragments(["i18n.js"]) + readUiLocale("de") + retirement + wfCurrencies + connProbeHelpers +
   readAppFragments(["app_state.js", "settings.js", "bootstrap.js"])
     .replace(/\nboot\(\);\s*$/, "\n");
 vm.runInContext(`${source}
@@ -1217,6 +1227,10 @@ for (const [modal, field, value, mode, errorId, key] of [
   ["syslogModal", "slHost", "logs.local", "reject", "slError", null],
   ["ntpModal", "ntpServer", "clock.local", "throw", "ntpError", "toast.unreachable"],
   ["ntpModal", "ntpServer", "clock.local", "reject", "ntpError", null],
+  ["syslogModal", "slHost", "logs.example:514", "conn_refused", "slError", "conn.err.refused"],
+  ["ntpModal", "ntpServer", "ntp.example", "conn_invalid_ntp", "ntpError", "conn.err.invalid_ntp"],
+  ["homehubModal", "hhHost", "192.0.2.137", "conn_timeout", "hhError", "conn.err.timeout"],
+  ["homehubModal", "hhHost", "192.0.2.137", "reject", "hhError", null],
   ["homehubModal", "hhUnit", "250", "ok", "hhError", "hh.err_unit"],
   ["gasComparisonModal", "gcElecPrice", "0", "ok", "gcError", "wf.gas.err_price"],
 ]) {

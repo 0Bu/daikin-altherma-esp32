@@ -168,4 +168,52 @@ for (const [radio, ssid, state, tone] of [
   assert.equal(row.cls, tone);
 }
 
-console.log("MQTT connection status: broker + localised inline runtime error contract passed");
+// Syslog and NTP share the same 4-state palette and localized inline error tongue without ping copy.
+sandbox.__setLang("de");
+context.S.status = {
+  ...known,
+  syslog: { configured: true, resolved: false, reachable: false, host: "logs.example", port: 514 },
+  ntp: { server: "pool.ntp.org", synced: false, reachable: false },
+};
+{
+  const sy = sandbox.__connLinks().find(r => r.edit === "syslog");
+  assert.equal(sy.cls, "warn");
+  assert.equal(sy.detail, "");
+  assert.equal(sy.state, "Löse auf…");
+  const nt = sandbox.__connLinks().find(r => r.edit === "ntp");
+  assert.equal(nt.cls, "warn");
+  assert.equal(nt.detail, "");
+  assert.equal(nt.state, "Synchronisiere…");
+}
+context.S.status = {
+  ...known,
+  syslog: { configured: true, resolved: true, reachable: true, host: "logs.example", port: 1514, error: "" },
+  ntp: { server: "pool.ntp.org", synced: true, reachable: true },
+};
+{
+  const sy = sandbox.__connLinks().find(r => r.edit === "syslog");
+  assert.equal(sy.cls, "ok");
+  assert.equal(sy.value, "logs.example:1514");
+  assert.equal(sy.state, "Aktiv");
+  const nt = sandbox.__connLinks().find(r => r.edit === "ntp");
+  assert.equal(nt.cls, "ok");
+  assert.equal(nt.state, "Synchronisiert");
+}
+context.S.status = {
+  ...known,
+  syslog: { configured: true, resolved: true, reachable: false, host: "logs.example", port: 514, error: "Connection refused" },
+  ntp: { server: "pool.ntp.org", synced: true, reachable: false, error: "Connection timed out" },
+};
+{
+  const sy = sandbox.__connLinks().find(r => r.edit === "syslog");
+  assert.equal(sy.cls, "err");
+  assert.equal(sy.detail, "Verbindung abgelehnt — Host und Port prüfen.");
+  assert.match(sandbox.__connRow(sy), /class="conn-detail">Verbindung abgelehnt/);
+  assert.doesNotMatch(sandbox.__connRow(sy), /ping/i);
+  const nt = sandbox.__connLinks().find(r => r.edit === "ntp");
+  assert.equal(nt.cls, "err");
+  assert.equal(nt.detail, "Zeitüberschreitung bei der Verbindung.");
+  assert.match(sandbox.__connRow(nt), /class="conn-detail">Zeitüberschreitung bei der Verbindung/);
+}
+
+console.log("MQTT, Syslog, NTP connection status: endpoints + shared 4-state colours + localised inline runtime error contract passed");

@@ -136,6 +136,7 @@
 
 #include "logic/registers.hpp"
 #include "logic/reset_reason.hpp"
+#include "logic/conn_probe.hpp"
 #include "logic/syslog_policy.hpp"
 #include "logic/hexdump.hpp"
 #include "logic/hp_probe.hpp"
@@ -10336,6 +10337,136 @@ static void test_syslog_policy() {
                                         kSyslogTcpProbeHoldMs));
 }
 
+// ── Unified connection probe codec & backoff (logic/conn_probe.hpp) ────────────────────────────
+static void test_conn_probe() {
+    CHECK(!conn_probe_port_valid(0));
+    CHECK(!conn_probe_port_valid(-1));
+    CHECK(conn_probe_port_valid(1));
+    CHECK(conn_probe_port_valid(65535));
+    CHECK(!conn_probe_port_valid(65536));
+
+    CHECK(conn_probe_classify_errno(0) == ConnProbeResult::Ok);
+    CHECK(conn_probe_classify_errno(ECONNREFUSED) == ConnProbeResult::Refused);
+    CHECK(conn_probe_classify_errno(ETIMEDOUT) == ConnProbeResult::Timeout);
+    CHECK(conn_probe_classify_errno(ENETUNREACH) == ConnProbeResult::NetUnreach);
+    CHECK(conn_probe_classify_errno(EHOSTUNREACH) == ConnProbeResult::HostUnreach);
+    CHECK(conn_probe_classify_errno(EHOSTDOWN) == ConnProbeResult::HostUnreach);
+    CHECK(conn_probe_classify_errno(EACCES) == ConnProbeResult::Failed);
+
+    CHECK(conn_probe_classify_tcp(0, 0, 0, 0) == ConnProbeResult::Ok);
+    CHECK(conn_probe_classify_tcp(-1, ECONNREFUSED, 0, 0) == ConnProbeResult::Refused);
+    CHECK(conn_probe_classify_tcp(-1, EINPROGRESS, 0, 0) == ConnProbeResult::Timeout);
+    CHECK(conn_probe_classify_tcp(-1, EINPROGRESS, -1, 0) == ConnProbeResult::Failed);
+    CHECK(conn_probe_classify_tcp(-1, EINPROGRESS, 1, 0) == ConnProbeResult::Ok);
+    CHECK(conn_probe_classify_tcp(-1, EINPROGRESS, 1, ECONNREFUSED) == ConnProbeResult::Refused);
+    CHECK(conn_probe_classify_tcp(-1, EINPROGRESS, 1, ETIMEDOUT) == ConnProbeResult::Timeout);
+    CHECK(conn_probe_classify_tcp(-1, EINPROGRESS, 1, ENETUNREACH) == ConnProbeResult::NetUnreach);
+    CHECK(conn_probe_classify_tcp(-1, EINPROGRESS, 1, EHOSTUNREACH) ==
+          ConnProbeResult::HostUnreach);
+
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::Ok)).empty());
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::InvalidArg)) ==
+          "Invalid address or port");
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::DnsFailed)) == "DNS lookup failed");
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::Timeout)) == "Connection timed out");
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::Refused)) == "Connection refused");
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::NetUnreach)) == "Network unreachable");
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::HostUnreach)) == "Host unreachable");
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::InvalidReply)) ==
+          "Invalid NTP response");
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::Aborted)) == "Device busy");
+    CHECK(std::string(conn_probe_error_text(ConnProbeResult::Failed)) == "Connection failed");
+    CHECK(std::string(conn_probe_error_text(static_cast<ConnProbeResult>(99))) ==
+          "Connection failed");
+
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::Ok)).empty());
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::InvalidArg)) == "invalid_arg");
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::DnsFailed)) == "dns_failed");
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::Timeout)) == "connect_timeout");
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::Refused)) == "connection_refused");
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::NetUnreach)) == "network_unreachable");
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::HostUnreach)) == "host_unreachable");
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::InvalidReply)) == "invalid_reply");
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::Aborted)) == "device_busy");
+    CHECK(std::string(conn_probe_error_code(ConnProbeResult::Failed)) == "connect_failed");
+    CHECK(std::string(conn_probe_error_code(static_cast<ConnProbeResult>(99))) == "connect_failed");
+
+    uint8_t req[kNtpPacketBytes]{};
+    ntp_probe_build_request(req, 0x11223344u, 0x55667788u);
+    CHECK(req[0] == 0x23u);
+    CHECK(conn_probe_read_be32(req + 40) == 0x11223344u);
+    CHECK(conn_probe_read_be32(req + 44) == 0x55667788u);
+
+    auto make_reply = [](uint8_t li, uint8_t mode, uint8_t stratum, uint32_t orig_s,
+                         uint32_t orig_f, uint32_t tx_s) {
+        std::vector<uint8_t> r(kNtpPacketBytes, 0);
+        r[0] = static_cast<uint8_t>((li << 6) | (4u << 3) | mode);
+        r[1] = stratum;
+        conn_probe_write_be32(r.data() + 24, orig_s);
+        conn_probe_write_be32(r.data() + 28, orig_f);
+        conn_probe_write_be32(r.data() + 40, tx_s);
+        return r;
+    };
+    const uint32_t valid_ntp_s = kNtpUnixEpochDelta + 1797525106u; // 2026-12
+    for (uint8_t mode : {uint8_t{4}, uint8_t{5}}) {
+        auto ok = make_reply(0, mode, 2, 0x11223344u, 0x55667788u, valid_ntp_s);
+        CHECK(ntp_probe_validate_reply(ok.data(), ok.size(), 0x11223344u, 0x55667788u));
+    }
+    CHECK(!ntp_probe_validate_reply(nullptr, kNtpPacketBytes, 0, 0));
+    {
+        auto ok = make_reply(0, 4, 2, 0x11223344u, 0x55667788u, valid_ntp_s);
+        CHECK(!ntp_probe_validate_reply(ok.data(), kNtpPacketBytes - 1, 0x11223344u, 0x55667788u));
+    }
+    {
+        auto r = make_reply(3, 4, 2, 0x11223344u, 0x55667788u, valid_ntp_s);
+        CHECK(!ntp_probe_validate_reply(r.data(), r.size(), 0x11223344u, 0x55667788u));
+    }
+    {
+        auto r = make_reply(0, 3, 2, 0x11223344u, 0x55667788u, valid_ntp_s);
+        CHECK(!ntp_probe_validate_reply(r.data(), r.size(), 0x11223344u, 0x55667788u));
+    }
+    {
+        auto r = make_reply(0, 4, 0, 0x11223344u, 0x55667788u, valid_ntp_s);
+        CHECK(!ntp_probe_validate_reply(r.data(), r.size(), 0x11223344u, 0x55667788u));
+    }
+    {
+        auto r = make_reply(0, 4, 16, 0x11223344u, 0x55667788u, valid_ntp_s);
+        CHECK(!ntp_probe_validate_reply(r.data(), r.size(), 0x11223344u, 0x55667788u));
+    }
+    {
+        auto r = make_reply(0, 4, 2, 0x99999999u, 0x55667788u, valid_ntp_s);
+        CHECK(!ntp_probe_validate_reply(r.data(), r.size(), 0x11223344u, 0x55667788u));
+    }
+    {
+        auto r = make_reply(0, 4, 2, 0x11223344u, 0x99999999u, valid_ntp_s);
+        CHECK(!ntp_probe_validate_reply(r.data(), r.size(), 0x11223344u, 0x55667788u));
+    }
+    {
+        auto r = make_reply(0, 4, 2, 0x11223344u, 0x55667788u, kNtpUnixEpochDelta - 1u);
+        CHECK(!ntp_probe_validate_reply(r.data(), r.size(), 0x11223344u, 0x55667788u));
+    }
+    {
+        auto r = make_reply(0, 4, 2, 0x11223344u, 0x55667788u, kNtpUnixEpochDelta + 1000u);
+        CHECK(!ntp_probe_validate_reply(r.data(), r.size(), 0x11223344u, 0x55667788u));
+    }
+
+    CHECK(ntp_probe_retry_delay_ms(0) == kNtpProbeRetryMinMs);
+    CHECK(ntp_probe_retry_delay_ms(1) == kNtpProbeRetryMinMs);
+    CHECK(ntp_probe_retry_delay_ms(2) == kNtpProbeRetryMidMs);
+    CHECK(ntp_probe_retry_delay_ms(3) == kNtpProbeRetryMaxMs);
+    CHECK(ntp_probe_retry_delay_ms(10) == kNtpProbeRetryMaxMs);
+
+    CHECK(ntp_probe_due(false, false, 0, 0));
+    CHECK(!ntp_probe_due(true, true, 0, kNtpProbeHealthyIntervalMs - 1u));
+    CHECK(ntp_probe_due(true, true, 0, kNtpProbeHealthyIntervalMs));
+    CHECK(!ntp_probe_due(true, false, 1, kNtpProbeRetryMinMs - 1u));
+    CHECK(ntp_probe_due(true, false, 1, kNtpProbeRetryMinMs));
+    CHECK(!ntp_probe_due(true, false, 2, kNtpProbeRetryMidMs - 1u));
+    CHECK(ntp_probe_due(true, false, 2, kNtpProbeRetryMidMs));
+    CHECK(!ntp_probe_due(true, false, 3, kNtpProbeRetryMaxMs - 1u));
+    CHECK(ntp_probe_due(true, false, 3, kNtpProbeRetryMaxMs));
+}
+
 // ── RFC 3339 UTC timestamp formatting (logic/timestamp.hpp) ─────────────────────────────────
 static void test_timestamp() {
     // The Unix epoch itself — the one instant every implementation agrees on without a reference
@@ -12248,6 +12379,14 @@ static void test_redact() {
           "sntp: init failed (<redacted>): ESP_ERR_INVALID_STATE");
     CHECK(redact_diag_line("sntp: ignoring implausible clock (pool.ntp.org): 237204") ==
           "sntp: ignoring implausible clock (<redacted>): 237204");
+    CHECK(
+        redact_diag_line("sntp: reachability check failed (pool.ntp.org): Connection timed out") ==
+        "sntp: reachability check failed (<redacted>): Connection timed out");
+    CHECK(redact_diag_line("sntp: reachability recovered (pool.ntp.org)") ==
+          "sntp: reachability recovered (<redacted>)");
+    CHECK(redact_diag_line(
+              "syslog: forwarding to logs.example.lan (192.0.2.9), reachable=unreachable") ==
+          "syslog: forwarding to <redacted>, reachable=unreachable");
     // The DISCOVERED HomeHub IPv4 identifies the reporter's LAN just like a manually entered
     // address, so /status withholds it as modbus.host and /diag must not put it back.
     CHECK(redact_diag_line("modbus: manual mDNS search found gateway 192.0.2.137") ==
@@ -36784,6 +36923,7 @@ int main() {
     test_bootlog();
     test_bootlog_recovery_fields();
     test_syslog_policy();
+    test_conn_probe();
     test_timestamp();
     test_hexdump();
     test_hp_probe();

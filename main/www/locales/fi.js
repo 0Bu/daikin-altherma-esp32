@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -95,7 +95,15 @@ I18N.fi = localeValues([
   /* conn.eth_no_lease */ "Kaapeli kytketty, ei osoitetta",
   /* conn.eth_fd */ "kaksisuuntainen",
   /* conn.enabled */ "Käytössä",
-  /* conn.enabled_noping */ "Käytössä, palvelin ei vastaa pingiin",
+  /* conn.err.dns_failed */ "Osoitetta ei voitu selvittää.",
+  /* conn.err.timeout */ "Yhteys aikakatkaistiin.",
+  /* conn.err.refused */ "Yhteys evätty — tarkista osoite ja portti.",
+  /* conn.err.host_unreachable */ "Palvelimeen ei saada yhteyttä verkossa.",
+  /* conn.err.network_unreachable */ "Ei verkkoreittiä palvelimeen.",
+  /* conn.err.network_disconnected */ "Laite ei ole yhteydessä verkkoon.",
+  /* conn.err.invalid_ntp */ "Palvelin palautti virheellisen NTP-vastauksen.",
+  /* conn.err.failed */ "Yhteyden tarkistus epäonnistui.",
+  /* conn.err.unreachable */ "Kohdetta ei tavoiteta.",
   /* conn.synced */ "Synkronoitu",
   /* conn.syncing */ "Synkronoidaan…",
   /* conn.error */ (e) => "Virhe: " + e,
@@ -580,6 +588,9 @@ I18N.fi = localeValues([
   /* toast.check_broker */ "Tarkista välittäjän osoite",
   /* toast.check_syslog_port */ "Tarkista syslog-portti",
   /* toast.verifying_mqtt */ "Tarkistetaan MQTT-yhteyttä…",
+  /* toast.verifying_syslog */ "Tarkistetaan Syslog-yhteyttä…",
+  /* toast.verifying_ntp */ "Tarkistetaan NTP-yhteyttä…",
+  /* toast.verifying_homehub */ "Tarkistetaan HomeHub-yhteyttä…",
   /* toast.saving_syslog */ "Tallennetaan syslog-asetuksia…",
   /* toast.saving_ntp */ "Tallennetaan NTP-asetuksia…",
   /* toast.trying_pins */ "Kokeillaan nastoja…",

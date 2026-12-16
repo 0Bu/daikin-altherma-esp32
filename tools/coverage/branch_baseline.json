@@ -8,6 +8,23 @@
         "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 15 x86-64 / GCC 13 aarch64 inventory."
       },
       "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and tools/release/Coverage.Dockerfile (linux/amd64) against 0901d58e.",
+      "scope": "Add unified connection probe classification and NTP UDP-123 packet/backoff helpers in main/logic/conn_probe.hpp (68/68 Clang 17 Darwin; 70/70 GCC 13/15) and delegate syslog_policy.hpp probe predicates to conn_probe.hpp (16/16 -> 8/8 Clang 17 Darwin; 22/22 -> 10/10 GCC 13/15) with host CHECKs in test/test_logic.cpp. All other headers remain unchanged and updated ratios remain at 100%.",
+      "sources": {
+        "main/logic/conn_probe.hpp": "b1fd92258ffa9189d0563eea852b1522906f3a29852559ed78e350171ed2adae",
+        "main/logic/syslog_policy.hpp": "514af2719d914b2921e4265f2e9367c08e531ca27c5ba587992546d9330be6bb"
+      },
+      "test_source_sha256": "f3488065fc66b4883754df839c33d3bb4eacc4ad5d85eaa64f93665ba03f5823",
+      "validation_boundary": "Host Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker measured on the exact modified source and test revision; gcc-15-linux-ubuntu26-aarch64 remains pending a native arm64 Ubuntu 26.04 GCC 15 run."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all inventories matched).",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all inventories matched).",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2 via tools/release/Coverage.Dockerfile on linux/amd64 (all inventories matched).",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 15 x86-64 / GCC 13 aarch64 inventory."
+      },
+      "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and Ubuntu 26.04 GCC 15 x86-64 Docker; authoritative GitHub CI confirmation remains separate.",
       "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and tools/release/Coverage.Dockerfile (linux/amd64) against 06bcc667.",
       "scope": "Add allocation-free syslog TCP connect reachability fallback policy and 60 s positive hold helpers in main/logic/syslog_policy.hpp (2/2 -> 16/16 Clang 17 Darwin; 2/2 -> 22/22 GCC 13/15) with host CHECKs in test/test_logic.cpp. All other headers remain unchanged and updated ratios remain at 100%.",
       "sources": {
@@ -3147,6 +3164,10 @@
         "outcomes": 98,
         "taken": 83
       },
+      "main/logic/conn_probe.hpp": {
+        "outcomes": 68,
+        "taken": 68
+      },
       "main/logic/conv_override.hpp": {
         "outcomes": 26,
         "taken": 25
@@ -3544,8 +3565,8 @@
         "taken": 97
       },
       "main/logic/syslog_policy.hpp": {
-        "outcomes": 16,
-        "taken": 16
+        "outcomes": 8,
+        "taken": 8
       },
       "main/logic/timestamp.hpp": {
         "outcomes": 12,
@@ -3648,6 +3669,10 @@
       "main/logic/config_transaction.hpp": {
         "outcomes": 96,
         "taken": 85
+      },
+      "main/logic/conn_probe.hpp": {
+        "outcomes": 70,
+        "taken": 70
       },
       "main/logic/conv_override.hpp": {
         "outcomes": 30,
@@ -4046,8 +4071,8 @@
         "taken": 123
       },
       "main/logic/syslog_policy.hpp": {
-        "outcomes": 22,
-        "taken": 22
+        "outcomes": 10,
+        "taken": 10
       },
       "main/logic/timestamp.hpp": {
         "outcomes": 22,
@@ -4150,6 +4175,10 @@
       "main/logic/config_transaction.hpp": {
         "outcomes": 96,
         "taken": 85
+      },
+      "main/logic/conn_probe.hpp": {
+        "outcomes": 70,
+        "taken": 70
       },
       "main/logic/conv_override.hpp": {
         "outcomes": 30,
@@ -4548,8 +4577,8 @@
         "taken": 123
       },
       "main/logic/syslog_policy.hpp": {
-        "outcomes": 22,
-        "taken": 22
+        "outcomes": 10,
+        "taken": 10
       },
       "main/logic/timestamp.hpp": {
         "outcomes": 22,
@@ -4652,6 +4681,10 @@
       "main/logic/config_transaction.hpp": {
         "outcomes": 96,
         "taken": 85
+      },
+      "main/logic/conn_probe.hpp": {
+        "outcomes": 70,
+        "taken": 70
       },
       "main/logic/conv_override.hpp": {
         "outcomes": 30,
@@ -5050,8 +5083,8 @@
         "taken": 123
       },
       "main/logic/syslog_policy.hpp": {
-        "outcomes": 22,
-        "taken": 22
+        "outcomes": 10,
+        "taken": 10
       },
       "main/logic/timestamp.hpp": {
         "outcomes": 22,

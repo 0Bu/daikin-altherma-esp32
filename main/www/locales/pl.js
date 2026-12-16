@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -100,7 +100,15 @@ I18N.pl = localeValues([
   /* conn.eth_no_lease */ "Kabel podłączony, brak adresu",
   /* conn.eth_fd */ "pełny dupleks",
   /* conn.enabled */ "Włączone",
-  /* conn.enabled_noping */ "Włączone, host nie odpowiada na ping",
+  /* conn.err.dns_failed */ "Nie udało się rozwiązać adresu.",
+  /* conn.err.timeout */ "Przekroczono limit czasu połączenia.",
+  /* conn.err.refused */ "Połączenie odrzucone — sprawdź hosta i port.",
+  /* conn.err.host_unreachable */ "Host jest nieosiągalny w sieci.",
+  /* conn.err.network_unreachable */ "Brak trasy sieciowej do hosta.",
+  /* conn.err.network_disconnected */ "Urządzenie nie jest połączone z siecią.",
+  /* conn.err.invalid_ntp */ "Serwer zwrócił nieprawidłową odpowiedź NTP.",
+  /* conn.err.failed */ "Sprawdzanie połączenia nie powiodło się.",
+  /* conn.err.unreachable */ "Cel jest nieosiągalny.",
   /* conn.synced */ "Zsynchronizowano",
   /* conn.syncing */ "Synchronizacja…",
   /* conn.error */ (e) => "Błąd: " + e,
@@ -585,6 +593,9 @@ I18N.pl = localeValues([
   /* toast.check_broker */ "Sprawdź adres brokera",
   /* toast.check_syslog_port */ "Sprawdź port Syslog",
   /* toast.verifying_mqtt */ "Weryfikacja połączenia MQTT…",
+  /* toast.verifying_syslog */ "Weryfikacja połączenia Syslog…",
+  /* toast.verifying_ntp */ "Weryfikacja połączenia NTP…",
+  /* toast.verifying_homehub */ "Weryfikacja połączenia z HomeHub…",
   /* toast.saving_syslog */ "Zapisywanie ustawień Syslog…",
   /* toast.saving_ntp */ "Zapisywanie ustawień NTP…",
   /* toast.trying_pins */ "Sprawdzanie pinów…",

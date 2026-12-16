@@ -13,9 +13,68 @@
 #ifndef SYSLOG_PRODUCTION_SOURCE
 #error "Compile against the complete current main/syslog.cpp"
 #endif
+#ifndef NET_PROBE_PRODUCTION_SOURCE
+#error "Compile against the complete current main/net_probe.cpp"
+#endif
 #define TAG WIFI_TAG
 #include WIFI_PRODUCTION_SOURCE
 #undef TAG
+namespace net_probe_sim {
+inline bool           dns_ok          = true;
+inline bool           tcp_ok          = true;
+inline bool           tcp_timeout     = false;
+inline bool           use_sim_sockets = false;
+inline unsigned       tcp_connects    = 0;
+inline struct in_addr resolved_ip {};
+inline int            sim_socket(int domain, int type, int protocol) {
+    if (!use_sim_sockets) return ::socket(domain, type, protocol);
+    return 42;
+}
+inline int sim_fcntl(int fd, int cmd, ...) {
+    if (!use_sim_sockets) return 0;
+    (void)fd;
+    (void)cmd;
+    return 0;
+}
+inline int sim_connect(int, const sockaddr*, socklen_t) {
+    ++tcp_connects;
+    if (tcp_timeout) {
+        errno = EINPROGRESS;
+        return -1;
+    }
+    errno = ECONNREFUSED;
+    return tcp_ok ? 0 : -1;
+}
+inline int sim_select(int, fd_set*, fd_set*, fd_set*, timeval*) { return 0; }
+inline int sim_getsockopt(int, int, int, void*, socklen_t*) { return -1; }
+inline int sim_close(int) { return 0; }
+inline int sim_getaddrinfo(const char* host, const char* service, const addrinfo* hints,
+                           addrinfo** out) {
+    if (!use_sim_sockets) return ::getaddrinfo(host, service, hints, out);
+    if (!dns_ok) {
+        *out = nullptr;
+        return EAI_FAIL;
+    }
+    static sockaddr_in addr{};
+    static addrinfo    res{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr   = resolved_ip;
+    res.ai_addr     = reinterpret_cast<sockaddr*>(&addr);
+    res.ai_addrlen  = sizeof(addr);
+    *out            = &res;
+    return 0;
+}
+inline void sim_freeaddrinfo(addrinfo* p) {
+    if (!use_sim_sockets) ::freeaddrinfo(p);
+}
+inline ssize_t sim_sendto(int, const void*, size_t len, int, const sockaddr*, socklen_t) {
+    return static_cast<ssize_t>(len);
+}
+inline ssize_t sim_recvfrom(int, void*, size_t, int, sockaddr*, socklen_t*) {
+    errno = EAGAIN;
+    return -1;
+}
+} // namespace net_probe_sim
 static bool     fail_calendar_conversion = false;
 static std::tm* fixture_gmtime_r(const std::time_t* time, std::tm* output) {
     if (!fail_calendar_conversion) return ::gmtime_r(time, output);
@@ -26,6 +85,28 @@ static std::tm* fixture_gmtime_r(const std::time_t* time, std::tm* output) {
     output->tm_mday = 1;
     return nullptr;
 }
+#define gmtime_r fixture_gmtime_r
+#define socket net_probe_sim::sim_socket
+#define fcntl net_probe_sim::sim_fcntl
+#define connect net_probe_sim::sim_connect
+#define select net_probe_sim::sim_select
+#define getsockopt net_probe_sim::sim_getsockopt
+#define close net_probe_sim::sim_close
+#define getaddrinfo net_probe_sim::sim_getaddrinfo
+#define freeaddrinfo net_probe_sim::sim_freeaddrinfo
+#define sendto net_probe_sim::sim_sendto
+#define recvfrom net_probe_sim::sim_recvfrom
+#include NET_PROBE_PRODUCTION_SOURCE
+#undef socket
+#undef fcntl
+#undef connect
+#undef select
+#undef getsockopt
+#undef close
+#undef sendto
+#undef recvfrom
+#undef getaddrinfo
+#undef freeaddrinfo
 namespace syslog_episode {
 enum class Recovery { Unconfigured, NetworkDown, CompleteCycle };
 struct StopTask {};
@@ -37,11 +118,20 @@ inline unsigned failure_delays = 0, idle_delays = 0, idle_receives = 0;
 static int fixture_getaddrinfo(const char* host, const char* service, const addrinfo* hints,
                                addrinfo** result) {
     if (syslog_episode::active) return EAI_NONAME;
+    if (net_probe_sim::use_sim_sockets)
+        return net_probe_sim::sim_getaddrinfo(host, service, hints, result);
     return ::getaddrinfo(host, service, hints, result);
 }
+static void fixture_freeaddrinfo(addrinfo* result) {
+    if (net_probe_sim::use_sim_sockets) {
+        net_probe_sim::sim_freeaddrinfo(result);
+        return;
+    }
+    ::freeaddrinfo(result);
+}
 #define getaddrinfo fixture_getaddrinfo
+#define freeaddrinfo fixture_freeaddrinfo
 #define TAG SYSLOG_TAG
-#define gmtime_r fixture_gmtime_r
 #define socket sdk::udp_socket
 #define sendto sdk::udp_sendto
 #define close sdk::udp_close
@@ -52,6 +142,7 @@ static int fixture_getaddrinfo(const char* host, const char* service, const addr
 #undef TAG
 #undef gmtime_r
 #undef getaddrinfo
+#undef freeaddrinfo
 
 void* operator new(size_t size) {
     if (syslog_episode::active && sdk::forbid_alloc) ++syslog_episode::allocation_failures;
@@ -129,6 +220,7 @@ void      time_now(int64_t& unix_s, int32_t& ms) {
     unix_s = adapter::unix_s;
     ms     = adapter::ms;
 }
+void sntp_probe_tick(bool) {}
 void diag_printf(const char* format, ...) {
     char    text[512];
     va_list args;
@@ -216,7 +308,12 @@ void reset() {
     s_resolved = s_reachable = false;
     s_error                  = "";
     s_network_quiesced       = true;
-    s_ping                   = {nullptr, 0};
+    net_probe_sim::dns_ok             = true;
+    net_probe_sim::tcp_ok             = true;
+    net_probe_sim::tcp_timeout        = false;
+    net_probe_sim::use_sim_sockets    = false;
+    net_probe_sim::tcp_connects       = 0;
+    net_probe_sim::resolved_ip.s_addr = htonl(0xC0000209u);
     adapter::cfg             = Config{};
     adapter::cfg.wifi_ssid   = "test-wifi";
     adapter::cfg.wifi_pass   = "password";
@@ -550,7 +647,7 @@ void syslog_episode_recovery(syslog_episode::Recovery recovery) {
     };
     sdk::on_queue_receive = [](TickType_t ticks) {
         REQUIRE(syslog_episode::cycles == 3);
-        if (ticks == portMAX_DELAY || ticks == 500)
+        if (ticks == 1000 || ticks == 500)
             ++syslog_episode::idle_receives;
         else
             REQUIRE(false);
@@ -590,6 +687,84 @@ void syslog_network_down_episode() {
 }
 void syslog_complete_cycle_episode() {
     syslog_episode_recovery(syslog_episode::Recovery::CompleteCycle);
+}
+
+void syslog_tcp_reachability() {
+    reset();
+    start_connected();
+    adapter::cfg.syslog_host       = "logs.example";
+    adapter::cfg.syslog_port       = 1514;
+    net_probe_sim::use_sim_sockets = true;
+    net_probe_sim::tcp_ok          = false;
+    syslog_init();
+    REQUIRE(sdk::tasks.size() == 2);
+    syslog_send("before-probe", 12);
+
+    struct StopSyslog {};
+    int         phase             = 0;
+    bool        stop_after_checks = false;
+    std::string fail_msg;
+    sdk::on_delay = [&](TickType_t) {
+        if (stop_after_checks) {
+            if (!fail_msg.empty()) throw std::runtime_error(fail_msg);
+            throw StopSyslog{};
+        }
+    };
+    sdk::on_queue_receive = [&](TickType_t) {
+        ++phase;
+        try {
+            if (phase == 1) {
+                // Tick 1: DNS ok, TCP refused -> resolved=true, reachable=false, UDP forwarding
+                // still runs.
+                const SyslogStatus st = syslog_status();
+                REQUIRE(st.configured && st.resolved && !st.reachable);
+                REQUIRE(st.error == "Connection refused");
+                REQUIRE(net_probe_sim::tcp_connects == 1);
+                REQUIRE(sdk::packets.size() >= 1);
+                net_probe_sim::tcp_ok = true;
+                sdk::ticks += 10000;
+            } else if (phase == 2) {
+                // Tick 2: TCP connect succeeds -> reachable=true, error cleared.
+                const SyslogStatus st = syslog_status();
+                REQUIRE(st.resolved && st.reachable && st.error.empty());
+                REQUIRE(net_probe_sim::tcp_connects == 2);
+                net_probe_sim::tcp_ok = false; // held positive for 60 s -> no probe this tick
+                sdk::ticks += 10000;
+            } else if (phase == 3) {
+                // Tick 3: still within 60 s positive hold -> stays reachable without new TCP
+                // connect.
+                const SyslogStatus st = syslog_status();
+                REQUIRE(st.resolved && st.reachable && st.error.empty());
+                REQUIRE(net_probe_sim::tcp_connects == 2);
+                sdk::ticks += 60000;
+            } else if (phase == 4) {
+                // Tick 4: 60 s hold expired -> re-probes TCP, detects failure cleanly.
+                const SyslogStatus st = syslog_status();
+                REQUIRE(st.resolved && !st.reachable && st.error == "Connection refused");
+                REQUIRE(net_probe_sim::tcp_connects == 3);
+                stop_after_checks = true;
+                throw StopSyslog{};
+            }
+        } catch (const std::exception& e) {
+            fail_msg          = e.what();
+            stop_after_checks = true;
+            throw;
+        }
+    };
+
+    bool stopped = false;
+    try {
+        adapter::stack_owner = StackWatch::Syslog;
+        sdk::tasks.back()->fn(sdk::tasks.back()->arg);
+    } catch (const StopSyslog&) {
+        stopped = true;
+    }
+    adapter::stack_owner           = StackWatch::COUNT;
+    sdk::on_delay                  = {};
+    sdk::on_queue_receive          = {};
+    net_probe_sim::use_sim_sockets = false;
+    REQUIRE(stopped);
+    REQUIRE(syslog_network_quiesced());
 }
 
 struct StopWatchdog : std::exception {};
@@ -840,6 +1015,7 @@ int main(int argc, char** argv) {
         {"syslog_unconfigured_episode", test::syslog_unconfigured_episode},
         {"syslog_network_down_episode", test::syslog_network_down_episode},
         {"syslog_complete_cycle_episode", test::syslog_complete_cycle_episode},
+        {"syslog_tcp_reachability", test::syslog_tcp_reachability},
         {"watchdog_gateway_change", test::watchdog_gateway_change},
         {"watchdog_unbaselined_from_boot", test::watchdog_unbaselined_from_boot},
         {"watchdog_blind_baseline_loss_and_zero_gw",

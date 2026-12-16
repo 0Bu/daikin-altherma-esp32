@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -95,7 +95,15 @@ I18N.cs = localeValues([
   /* conn.eth_no_lease */ "Kabel je připojen, ale bez adresy",
   /* conn.eth_fd */ "plný duplex",
   /* conn.enabled */ "Zapnuto",
-  /* conn.enabled_noping */ "Zapnuto, hostitel neodpovídá na ping",
+  /* conn.err.dns_failed */ "Adresu se nepodařilo přeložit.",
+  /* conn.err.timeout */ "Vypršel časový limit připojení.",
+  /* conn.err.refused */ "Připojení odmítnuto — zkontrolujte hostitele a port.",
+  /* conn.err.host_unreachable */ "Hostitel není v síti dostupný.",
+  /* conn.err.network_unreachable */ "Žádná síťová trasa k hostiteli.",
+  /* conn.err.network_disconnected */ "Zařízení není připojeno k síti.",
+  /* conn.err.invalid_ntp */ "Server vrátil neplatnou odpověď NTP.",
+  /* conn.err.failed */ "Kontrola připojení selhala.",
+  /* conn.err.unreachable */ "Cíl není dostupný.",
   /* conn.synced */ "Synchronizováno",
   /* conn.syncing */ "Synchronizuji…",
   /* conn.error */ (e) => "Chyba: " + e,
@@ -580,6 +588,9 @@ I18N.cs = localeValues([
   /* toast.check_broker */ "Zkontrolujte adresu brokeru",
   /* toast.check_syslog_port */ "Zkontrolujte port Syslogu",
   /* toast.verifying_mqtt */ "Ověřuji připojení MQTT…",
+  /* toast.verifying_syslog */ "Ověřuji připojení Syslogu…",
+  /* toast.verifying_ntp */ "Ověřuji připojení NTP…",
+  /* toast.verifying_homehub */ "Ověřuji připojení k HomeHubu…",
   /* toast.saving_syslog */ "Ukládám nastavení Syslogu…",
   /* toast.saving_ntp */ "Ukládám nastavení NTP…",
   /* toast.trying_pins */ "Zkouším piny…",

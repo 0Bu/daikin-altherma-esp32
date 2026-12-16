@@ -11,16 +11,13 @@
 #include "nvs_storage.hpp" // nvs_storage_available — the boot record's nvs=
 #include "safe_mode.hpp"
 #include "sntp_time.hpp"
+#include "net_probe.hpp"
 #include "logic/bootlog.hpp"
 #include "logic/syslog_policy.hpp"
 #include "logic/timestamp.hpp"
 #include "esp_app_desc.h"
 #include "lwip/sockets.h"
 #include "lwip/netdb.h"
-#include "ping/ping_sock.h"
-#include "lwip/ip_addr.h"
-#include "lwip/etharp.h"
-#include "lwip/netif.h"
 #include "freertos/FreeRTOS.h"
 #include "task_config.hpp"   // TASK_PRIO_* — the firmware-wide priority table
 #include "freertos/queue.h"
@@ -83,13 +80,6 @@ namespace {
 using Lock = SemGuard;
 }  // namespace
 
-// File-scope so the control block + semaphore outlive any in-flight esp_ping session: the ping's
-// internal thread is NOT joined by esp_ping_delete_session() and calls the callback unconditionally
-// once started. A per-call stack frame would be a use-after-free if take() timed out first; file-scope
-// storage removes the window (a stale give is drained at the next probe). Mirrors wifi.cpp's s_wd.
-struct PingCtl { SemaphoreHandle_t done; uint32_t received; };
-static PingCtl s_ping = { nullptr, 0 };
-
 // `error` is a string LITERAL (every call site passes one) — stored as a bare pointer so nothing
 // allocates while the mutex is held. This runs on the syslog task, whose loop guard (below) turns an
 // OOM into a skipped cycle; an allocating assignment here could still leave the lock stranded on an
@@ -122,122 +112,6 @@ SyslogStatus syslog_status() {
     return copy;
 }
 
-static void syslog_on_ping_end(esp_ping_handle_t hdl, void* args) {
-    auto* p = static_cast<PingCtl*>(args);
-    uint32_t recv = 0;
-    esp_ping_get_profile(hdl, ESP_PING_PROF_REPLY, &recv, sizeof(recv));
-    p->received = recv;
-    xSemaphoreGive(p->done);
-}
-
-// ADVISORY reachability probe — never a delivery gate (syslog is best-effort UDP, and a healthy
-// collector routinely firewalls ICMP). ARP for a local-subnet host (L2, so it works even when the
-// host drops ICMP), else an ICMP echo. Returns "could we confirm the host answers?" for the /status
-// hint only; when it can't measure it returns false ("unverified"), and forwarding proceeds anyway.
-static bool syslog_ping_host(const struct in_addr& ip) {
-    struct netif* net = netif_default;
-    if (net) {
-        uint32_t mask     = ip_2_ip4(&net->netmask)->addr;
-        bool     is_local = ((ip.s_addr & mask) == (ip_2_ip4(&net->ip_addr)->addr & mask));
-        if (is_local) {
-            // Provoke an ARP request with a 0-length datagram, then read the ARP cache back.
-            int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-            if (sock >= 0) {
-                struct sockaddr_in addr{};
-                addr.sin_family = AF_INET;
-                addr.sin_port = htons(514);
-                addr.sin_addr = ip;
-                char buf = 0;
-                sendto(sock, &buf, 0, 0, (struct sockaddr*)&addr, sizeof(addr));
-                close(sock);
-            }
-            vTaskDelay(pdMS_TO_TICKS(150)); // let the ARP reply land
-            ip4_addr_t ipaddr; ipaddr.addr = ip.s_addr;
-            struct eth_addr* eth_ret = nullptr;
-            const ip4_addr_t* ip_ret = nullptr;
-            if (etharp_find_addr(net, &ipaddr, &eth_ret, &ip_ret) >= 0) return true;
-        }
-    }
-
-    // ICMP echo (remote host, or a local host not yet in the ARP cache).
-    if (!s_ping.done) return false;   // probe not initialised → can't measure → advisory "unverified"
-    ip_addr_t target{};
-    ip_addr_set_ip4_u32(&target, ip.s_addr);
-
-    esp_ping_config_t cfg = ESP_PING_DEFAULT_CONFIG();
-    cfg.target_addr = target;
-    cfg.count       = 2;
-    cfg.timeout_ms  = 800;
-    cfg.interval_ms = 200;
-
-    esp_ping_callbacks_t cbs = {};
-    cbs.cb_args     = &s_ping;
-    cbs.on_ping_end = syslog_on_ping_end;
-
-    esp_ping_handle_t hdl = nullptr;
-    if (esp_ping_new_session(&cfg, &cbs, &hdl) != ESP_OK || !hdl) return false;
-
-    xSemaphoreTake(s_ping.done, 0);   // drain a stale give from a prior timed-out probe
-    s_ping.received = 0;
-    esp_ping_start(hdl);
-    // A take() timeout here is harmless because s_ping is persistent (see above).
-    xSemaphoreTake(s_ping.done, pdMS_TO_TICKS(2200));
-    esp_ping_stop(hdl);
-    vTaskDelay(pdMS_TO_TICKS(50));    // let the ping task context exit before deletion
-    esp_ping_delete_session(hdl);
-    return s_ping.received > 0;
-}
-
-// Non-blocking TCP connect fallback on the configured syslog port when ARP + ICMP do not answer.
-// Closed immediately after connect verification without SO_LINGER; callers hold a positive result
-// for kSyslogTcpProbeHoldMs to avoid TIME_WAIT churn on lwIP's bounded socket pool.
-[[gnu::noinline]] static bool syslog_tcp_probe_host(const struct in_addr& ip, int port) {
-    if (!syslog_tcp_probe_port_valid(port) || ota_download_active()) return false;
-
-    const int sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (sock < 0) return false;
-
-    const int flags = fcntl(sock, F_GETFL, 0);
-    if (flags < 0 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) < 0) {
-        close(sock);
-        return false;
-    }
-
-    struct sockaddr_in addr {};
-    addr.sin_family = AF_INET;
-    addr.sin_port   = htons(static_cast<uint16_t>(port));
-    addr.sin_addr   = ip;
-
-    const int rc = connect(sock, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr));
-    const int connect_err = (rc < 0) ? errno : 0;
-    int       sel         = 0;
-    int       so_err      = 0;
-    if (rc < 0 && connect_err == EINPROGRESS) {
-        for (int waited_ms = 0; waited_ms < kSyslogTcpProbeTimeoutMs && !ota_download_active();
-             waited_ms += 200) {
-            fd_set fdsw;
-            FD_ZERO(&fdsw);
-            FD_SET(sock, &fdsw);
-            const int      slice_ms = (kSyslogTcpProbeTimeoutMs - waited_ms) < 200
-                                          ? (kSyslogTcpProbeTimeoutMs - waited_ms)
-                                          : 200;
-            struct timeval tv {};
-            tv.tv_usec = slice_ms * 1000;
-            sel        = select(sock + 1, nullptr, &fdsw, nullptr, &tv);
-            if (sel != 0) break;
-        }
-        if (sel > 0) {
-            socklen_t len = sizeof(so_err);
-            if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &so_err, &len) != 0) {
-                so_err = errno ? errno : EIO;
-            }
-        }
-    }
-
-    close(sock);
-    return syslog_tcp_probe_connected(rc, connect_err, sel, so_err);
-}
-
 struct SyslogTcpHoldState {
     uint32_t   ip         = 0;
     TickType_t checked_at = 0;
@@ -245,8 +119,12 @@ struct SyslogTcpHoldState {
     bool       active     = false;
 };
 
-[[gnu::noinline]] static bool syslog_probe_reachable(const struct in_addr& ip, int port,
-                                                     TickType_t now, SyslogTcpHoldState& hold) {
+// Non-blocking TCP connect reachability check on the configured syslog port (no ARP/ICMP ping).
+// Positive results are held for kSyslogTcpProbeHoldMs to avoid TIME_WAIT churn on lwIP's bounded
+// socket pool. Never gates UDP delivery.
+[[gnu::noinline]] static ConnProbeResult syslog_probe_reachable(const struct in_addr& ip, int port,
+                                                                TickType_t          now,
+                                                                SyslogTcpHoldState& hold) {
     const uint64_t ticks_per_sec = pdMS_TO_TICKS(1000) > 0 ? pdMS_TO_TICKS(1000) : 1;
     const uint64_t elapsed_ms_64 =
         (static_cast<uint64_t>(now - hold.checked_at) * 1000ULL) / ticks_per_sec;
@@ -254,21 +132,19 @@ struct SyslogTcpHoldState {
         elapsed_ms_64 > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(elapsed_ms_64);
     if (syslog_tcp_probe_hold_active(hold.active, hold.ip, hold.port, ip.s_addr, port,
                                      elapsed_ms)) {
-        return true;
+        return ConnProbeResult::Ok;
     }
-    if (syslog_ping_host(ip)) {
-        hold.active = false;
-        return true;
-    }
-    if (syslog_tcp_probe_host(ip, port)) {
+    const ConnProbeResult res =
+        net_probe_tcp_connect(ip, port, kSyslogTcpProbeTimeoutMs, ota_download_active);
+    if (res == ConnProbeResult::Ok) {
         hold.active     = true;
         hold.ip         = ip.s_addr;
         hold.port       = static_cast<uint16_t>(port);
         hold.checked_at = xTaskGetTickCount();
-        return true;
+    } else if (res != ConnProbeResult::Aborted) {
+        hold.active = false;
     }
-    hold.active = false;
-    return false;
+    return res;
 }
 
 // Frame one line as RFC 5424 and push it as a single UDP datagram. The one send path — used by the
@@ -339,7 +215,7 @@ static SendResult syslog_sendto(int& sock, const struct sockaddr_in& dest, const
 // Two things this must NOT do, both learned from a board that wedged itself:
 //   * Clear the resolve throttle on a TRANSIENT error (logic/syslog_policy.hpp). Only a hard
 //   routing
-//     error justifies an immediate getaddrinfo() + 3×1 s ICMP probe; on ENOMEM — the ghost-
+//     error justifies an immediate getaddrinfo() + TCP probe; on ENOMEM — the ghost-
 //     association case, where every datagram fails — doing that per failed line turns a chatty diag
 //     stream into a probe storm that runs hardest exactly when the link is worst. Holding the
 //     throttle costs nothing: the ordinary 10 s cadence still re-checks.
@@ -430,11 +306,9 @@ static bool syslog_replay_boot(int& sock, const struct sockaddr_in& dest) {
 }
 
 void syslog_init() {
-    s_ping.done  = xSemaphoreCreateBinary();
     s_queue = xQueueCreate(32, sizeof(SyslogMsg));
     // The queue is load-bearing (syslog_send enqueues, the task drains); without it there is no
-    // syslog, so bail. Status ownership uses static storage; only the ping semaphore is advisory.
-    if (!s_ping.done) diag_printf("syslog: ping semaphore alloc failed — reachability degraded\n");
+    // syslog, so bail. Status ownership uses static storage.
     if (!s_queue) {
         diag_printf("syslog: %s alloc failed — syslog forwarding disabled this boot\n",
                     "message queue");
@@ -446,7 +320,7 @@ void syslog_init() {
             [](void*) {
                 struct sockaddr_in dest_addr {};
                 bool resolved  = false; // DNS resolved → dest_addr valid → forwarding lines
-                bool reachable = false; // advisory probe result (see syslog_ping_host)
+                bool reachable = false; // advisory TCP probe result (see syslog_probe_reachable)
                 std::string last_host;
                 int         last_port    = -1;
                 bool        logged_state = false; // one-shot log of the current resolve outcome
@@ -467,7 +341,7 @@ void syslog_init() {
                 while (true) {
                     stack_watch_sample(StackWatch::Syslog);
                     // OTA diagnostics themselves wake this queue. Do not answer those lines with a
-                    // Config copy, DNS/ping work or a fresh UDP socket beside the TLS handshake.
+                    // Config copy, DNS/probe work or a fresh UDP socket beside the TLS handshake.
                     // The fixed queue is intentionally allowed to buffer/drop best-effort syslog
                     // while /diag and serial retain the authoritative local evidence.
                     if (ota_download_active()) {
@@ -497,6 +371,11 @@ void syslog_init() {
                         const bool configured = !syslog_host.empty();
                         const bool network_up = net_is_up();
 
+                        // Piggyback periodic NTP UDP-123 reachability on this task while
+                        // SyslogNetworkActivity owns the OTA quiesce barrier, avoiding another
+                        // 6 KiB task stack in internal DRAM.
+                        sntp_probe_tick(network_up);
+
                         if (!configured) {
                             close_syslog_sock(sock);
                             tcp_hold = {};
@@ -504,13 +383,11 @@ void syslog_init() {
                                 resolved = reachable = false;
                                 set_status(false, false, "");
                             }
-                            // Release before blocking indefinitely so unconfigured syslog does not
-                            // hold OTA quiesce when no collector is configured.
+                            // Release before waiting so unconfigured syslog does not hold OTA
+                            // quiesce; bounded 1 s wait keeps periodic NTP checks ticking.
                             network_activity.release();
-                            // Block until a line arrives, then drop it (nothing to forward) — no
-                            // busy-spin.
                             SyslogMsg msg;
-                            xQueueReceive(s_queue, &msg, portMAX_DELAY);
+                            xQueueReceive(s_queue, &msg, pdMS_TO_TICKS(1000));
                             failures.succeeded();
                             continue;
                         }
@@ -518,9 +395,11 @@ void syslog_init() {
                         if (!network_up) {
                             close_syslog_sock(sock);
                             tcp_hold.active = false;
-                            if (resolved) {
-                                resolved  = false;
-                                reachable = false;
+                            if (resolved || reachable || have_checked) {
+                                resolved     = false;
+                                reachable    = false;
+                                have_checked = false;
+                                logged_state = false;
                                 set_status(false, false, "Network disconnected");
                             }
                             network_activity.release();
@@ -546,8 +425,7 @@ void syslog_init() {
 
                         // Throttle the resolve+probe to check_interval. NOTE: gate on have_checked,
                         // NOT on !resolved — a persistently failing DNS/host must not re-run
-                        // getaddrinfo()+ping every loop (that churned ~3 KB of ping-session heap
-                        // every ~2.4 s, a fragmentation risk).
+                        // getaddrinfo()+probe every loop.
                         TickType_t now = xTaskGetTickCount();
                         if (!have_checked || (now - last_check >= check_interval)) {
                             last_check   = now;
@@ -564,15 +442,21 @@ void syslog_init() {
                                 std::memcpy(&dest_addr, res->ai_addr, sizeof(struct sockaddr_in));
                                 freeaddrinfo(res);
                                 resolved  = true; // DNS ok → forward regardless
-                                reachable = syslog_probe_reachable(dest_addr.sin_addr, syslog_port,
-                                                                   now, tcp_hold);
-                                set_status(true, reachable, "");
+                                const ConnProbeResult probe_res = syslog_probe_reachable(
+                                    dest_addr.sin_addr, syslog_port, now, tcp_hold);
+                                if (probe_res == ConnProbeResult::Ok) {
+                                    reachable = true;
+                                    set_status(true, true, "");
+                                } else if (probe_res != ConnProbeResult::Aborted) {
+                                    reachable = false;
+                                    set_status(true, false, conn_probe_error_text(probe_res));
+                                }
                                 if (!logged_state) {
                                     char ip_str[32];
                                     inet_ntop(AF_INET, &dest_addr.sin_addr, ip_str, sizeof(ip_str));
                                     diag_printf("syslog: forwarding to %s (%s), reachable=%s\n",
                                                 DiagLogIdentifier(syslog_host).c_str(), ip_str,
-                                                reachable ? "yes" : "no-ping-reply");
+                                                reachable ? "yes" : "unreachable");
                                     logged_state = true;
                                 }
                                 // First reachable collector of this boot → replay what happened
