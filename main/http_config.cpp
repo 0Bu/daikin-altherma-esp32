@@ -34,6 +34,7 @@
 #include "hp_modbus.hpp"        // mb_reconfigure — start/stop the second, independent stack
 #include "mqtt_ha.hpp"          // mqtt_reference_reconfigure — re-evaluate its master-gated binding
 #include "net.hpp"              // net_eth_reserved_pins — the pads a detected W5500 is clocking
+#include "net_probe.hpp"        // shared non-blocking TCP + NTP UDP-123 save preflights
 #include "nvs_storage.hpp" // nvs_restart_held_by_factory_reset — reboot_soon defers to a reset
 
 #include "cJSON.h"
@@ -371,45 +372,31 @@ static void on_mqtt_validate(void* handler_args, esp_event_base_t base, int32_t 
     }
 }
 
-static bool tcp_port_probe(const struct in_addr& ip, int port, int timeout_ms) {
-    int sock = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    if (sock < 0) return false;
+[[gnu::noinline]] static esp_err_t send_network_disconnected(httpd_req_t* req) {
+    return send_err_code(req, "400 Bad Request", "network_disconnected", "Network not connected");
+}
 
-    int flags = fcntl(sock, F_GETFL, 0);
-    fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+[[gnu::noinline]] static esp_err_t send_conn_probe_error(httpd_req_t* req, ConnProbeResult r) {
+    if (r == ConnProbeResult::Aborted)
+        return send_err_code(req, "503 Service Unavailable", "device_busy",
+                             "Device busy; retry connection check");
+    return send_err_code(req, "400 Bad Request", conn_probe_error_code(r),
+                         conn_probe_error_text(r));
+}
 
-    struct sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    addr.sin_addr = ip;
-
-    int ret = connect(sock, (struct sockaddr*)&addr, sizeof(addr));
-    if (ret < 0) {
-        if (errno == EINPROGRESS) {
-            fd_set fdsw;
-            FD_ZERO(&fdsw);
-            FD_SET(sock, &fdsw);
-            struct timeval tv{};
-            tv.tv_sec = timeout_ms / 1000;
-            tv.tv_usec = (timeout_ms % 1000) * 1000;
-            ret = select(sock + 1, nullptr, &fdsw, nullptr, &tv);
-            if (ret > 0) {
-                int valopt = 0;
-                socklen_t lon = sizeof(int);
-                if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &valopt, &lon) == 0) {
-                    if (valopt == 0) {
-                        close(sock);
-                        return true;
-                    }
-                }
-            }
-        }
-    } else {
-        close(sock);
-        return true;
+[[gnu::noinline]] static esp_err_t preflight_homehub(httpd_req_t* req, const char* host, int port,
+                                                     bool& ok) {
+    ok = false;
+    if (!net_is_up()) return send_network_disconnected(req);
+    struct sockaddr_in addr {};
+    if (!mb_resolve_host(host, port, addr)) {
+        return send_err_code(req, "400 Bad Request", "dns_failed",
+                             "HomeHub address could not be resolved");
     }
-    close(sock);
-    return false;
+    const ConnProbeResult pr = net_probe_tcp_connect(addr.sin_addr, port, 2000);
+    if (pr != ConnProbeResult::Ok) return send_conn_probe_error(req, pr);
+    ok = true;
+    return ESP_OK;
 }
 
 static esp_err_t set_mqtt(httpd_req_t* req) {
@@ -522,7 +509,7 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
         freeaddrinfo(res);
 
         // 5. TCP connection probe
-        if (!tcp_port_probe(target_addr.sin_addr, port, 3000))
+        if (net_probe_tcp_connect(target_addr.sin_addr, port, 3000) != ConnProbeResult::Ok)
             return send_bad_req(req, "Broker port unreachable");
 
         if (!mqtt_pause.pause_and_wait()) {
@@ -866,6 +853,13 @@ static esp_err_t set_hp(httpd_req_t* req) {
                                     "tx_pin is not available on selected board");
             }
         }
+        if (homehub_sent && !c.mb_host.empty() &&
+            (c.mb_host != old_mb_host || c.mb_port != old_mb_port || !mb_is_connected())) {
+            bool            preflight_ok = true;
+            const esp_err_t preflight_rc =
+                preflight_homehub(req, c.mb_host.c_str(), c.mb_port, preflight_ok);
+            if (!preflight_ok) return preflight_rc;
+        }
         // A concrete API profile is a committed decoding contract even though the UI always
         // requests auto-detection. Give that manual contract the same stable profile/link scope as
         // detection; otherwise history_reset() would leave target_fp=0 forever because no detect
@@ -965,21 +959,21 @@ static esp_err_t set_syslog(httpd_req_t* req) {
     int port = ji(j, "port", 514);
     j.reset();
 
-    // Only the port range is validated synchronously (cheap). DNS resolution + reachability are done
-    // asynchronously by the syslog task and surfaced via /status.syslog {resolved, reachable, error},
-    // so the request path never blocks on a network probe. (/set_mqtt is the deliberate exception: it
-    // pre-flights the broker connect synchronously so a bad address/credential is rejected at Save
-    // rather than silently failing after the reboot — syslog is fire-and-forget UDP, MQTT is not.)
+    // Port range is validated locally, then a non-empty target is pre-flighted with DNS + a
+    // short non-blocking TCP connect check (no ping) before persisting and rebooting. Empty host
+    // disables Syslog immediately without a network probe.
     if (port < 1 || port > 65535) return send_bad_req(req, "port out of range");
 
     Config c = config();
-    // Unchanged settings short-circuit — no NVS write, no reboot — exactly like /set_mqtt and
-    // /set_ntp. A re-save of the same host/port would otherwise persist identical values and
-    // reboot, dropping the poll cycle and MQTT availability for nothing. The UI already handles
-    // {"reboot":false} (www/js/settings.js "No changes"). /set_wifi reboots even with unchanged
-    // credentials so the setup portal can retry STA association with the saved pair.
+    // Unchanged settings short-circuit — no NVS write, no probe, no reboot — matching /set_mqtt
+    // and /set_ntp.
     if (host == c.syslog_host && port == c.syslog_port)
         return http_send_json(req, "{\"ok\":true,\"reboot\":false}");
+    if (!host.empty()) {
+        if (!net_is_up()) return send_network_disconnected(req);
+        const ConnProbeResult pr = net_probe_tcp_host(host.c_str(), port, 2000);
+        if (pr != ConnProbeResult::Ok) return send_conn_probe_error(req, pr);
+    }
     c.syslog_host = std::move(host);
     c.syslog_port = port;
     if (!config_save(c)) return send_write_failed(req);
@@ -988,12 +982,9 @@ static esp_err_t set_syslog(httpd_req_t* req) {
     return ESP_OK;
 }
 
-// POST /set_ntp {server} -> persist + reboot, mirroring /set_syslog: no request-path network probe
-// (the SNTP client resolves + retries on its own task after reboot), an empty server is accepted —
-// config_load() reads it as "reset to the CONFIG_DAIKIN_NTP_SERVER compile-time default" — and the
-// only validation here is the same shape a hostname/IP field ever gets in this codebase (none; the
-// SNTP client itself just fails to resolve a garbage name and keeps retrying, same as a bad syslog
-// host does today).
+// POST /set_ntp {server} -> pre-flight non-empty server via DNS + NTP UDP-123 request/reply,
+// then persist + reboot. Empty server resets to the CONFIG_DAIKIN_NTP_SERVER compile-time default
+// immediately without probing.
 static esp_err_t set_ntp(httpd_req_t* req) {
     const char* parse_error = nullptr;
     JsonGuard   j(read_config_document(req, 256, parse_error));
@@ -1005,6 +996,12 @@ static esp_err_t set_ntp(httpd_req_t* req) {
 
     Config c = config();
     if (server == c.ntp_server) return http_send_json(req, "{\"ok\":true,\"reboot\":false}");
+    if (!server.empty()) {
+        if (!net_is_up()) return send_network_disconnected(req);
+        const ConnProbeResult pr =
+            net_probe_ntp_udp(server.c_str(), 2000, esp_random(), esp_random());
+        if (pr != ConnProbeResult::Ok) return send_conn_probe_error(req, pr);
+    }
     c.ntp_server = std::move(server);
     if (!config_save(c)) return send_write_failed(req);
     http_send_json(req, "{\"ok\":true,\"reboot\":true}");

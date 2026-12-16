@@ -720,10 +720,14 @@ function wireRestOfApp() {
     }
     saveReboot("/set_syslog", { host, port }, {
       btn: "slBtn",
-      showError: (msg, key) => { $("slHost").classList.add("invalid"); return showSettingError($("slError"), msg, key); },
+      showError: (msg, key, code) => {
+        $("slHost").classList.add("invalid");
+        return showSettingError($("slError"), msg, connPreflightErrorKey(code, msg) || key);
+      },
       close: closeSyslog,
       then: renderApp,
-      busyMsg: t("toast.saving_syslog"),
+      busyMsg: host ? t("toast.verifying_syslog") : t("toast.saving_syslog"),
+      busyLabel: host ? "btn.verifying" : "btn.saving",
     });
   });
 
@@ -737,10 +741,14 @@ function wireRestOfApp() {
     const server = $("ntpServer").value.trim();
     saveReboot("/set_ntp", { server }, {
       btn: "ntpBtn",
-      showError: (msg, key) => { $("ntpServer").classList.add("invalid"); return showSettingError($("ntpError"), msg, key); },
+      showError: (msg, key, code) => {
+        $("ntpServer").classList.add("invalid");
+        return showSettingError($("ntpError"), msg, connPreflightErrorKey(code, msg) || key);
+      },
       close: closeNtp,
       then: renderApp,
-      busyMsg: t("toast.saving_ntp"),
+      busyMsg: server ? t("toast.verifying_ntp") : t("toast.saving_ntp"),
+      busyLabel: server ? "btn.verifying" : "btn.saving",
     });
   });
 
@@ -769,8 +777,16 @@ function wireRestOfApp() {
     if (!Number.isInteger(unit) || unit < 1 || unit > 247)   return bad("hhUnit", "hh.err_unit");
     if (S.busy) { toast(t("toast.applying"), "info"); return; }
     S.busy = true;
-    setBusy("hhBtn", true);
-    const ok = await applyLive({ mb_host: host, mb_port: port, mb_unit_id: unit }, t("hh.saved"));
+    setBusy("hhBtn", true, host ? "btn.verifying" : "btn.saving");
+    if (host) toast(t("toast.verifying_homehub"), "info");
+    const ok = await applyLive({ mb_host: host, mb_port: port, mb_unit_id: unit }, t("hh.saved"),
+      (err, unreachable) => {
+        $("hhHost").classList.add("invalid");
+        const key = unreachable ? "toast.unreachable"
+          : (connPreflightErrorKey(err.code, err.message) || (err.message ? null : "toast.rejected"));
+        const text = showSettingError($("hhError"), err.message, key);
+        toast(text || t("toast.rejected"), "err");
+      });
     setBusy("hhBtn", false);
     S.busy = false;
     if (!ok) return;

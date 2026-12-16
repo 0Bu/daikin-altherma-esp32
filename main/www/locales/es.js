@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -95,7 +95,15 @@ I18N.es = localeValues([
   /* conn.eth_no_lease */ "Cable conectado, sin dirección",
   /* conn.eth_fd */ "dúplex completo",
   /* conn.enabled */ "Activado",
-  /* conn.enabled_noping */ "Activado, el host no responde al ping",
+  /* conn.err.dns_failed */ "No se pudo resolver la dirección.",
+  /* conn.err.timeout */ "Tiempo de espera agotado al conectar.",
+  /* conn.err.refused */ "Conexión rechazada — revisa el host y el puerto.",
+  /* conn.err.host_unreachable */ "El host no es accesible en la red.",
+  /* conn.err.network_unreachable */ "Sin ruta de red hacia el host.",
+  /* conn.err.network_disconnected */ "El dispositivo no está conectado a la red.",
+  /* conn.err.invalid_ntp */ "El servidor devolvió una respuesta NTP no válida.",
+  /* conn.err.failed */ "Error en la comprobación de conexión.",
+  /* conn.err.unreachable */ "El destino no es accesible.",
   /* conn.synced */ "Sincronizado",
   /* conn.syncing */ "Sincronizando…",
   /* conn.error */ (e) => "Error: " + e,
@@ -580,6 +588,9 @@ I18N.es = localeValues([
   /* toast.check_broker */ "Comprueba la dirección del bróker",
   /* toast.check_syslog_port */ "Comprueba el puerto de Syslog",
   /* toast.verifying_mqtt */ "Verificando la conexión MQTT…",
+  /* toast.verifying_syslog */ "Verificando la conexión Syslog…",
+  /* toast.verifying_ntp */ "Verificando la conexión NTP…",
+  /* toast.verifying_homehub */ "Verificando la conexión con HomeHub…",
   /* toast.saving_syslog */ "Guardando los ajustes de Syslog…",
   /* toast.saving_ntp */ "Guardando los ajustes de NTP…",
   /* toast.trying_pins */ "Probando pines…",

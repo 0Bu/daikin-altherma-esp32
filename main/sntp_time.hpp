@@ -24,9 +24,14 @@ void time_now(int64_t& unix_s, int32_t& ms);
 
 struct TimeStatus {
     bool        synced    = false;
+    bool        reachable = false;
     std::string server;      // the configured NTP server (display only — not necessarily who answered)
-    int64_t     unix_time  = -1;
+    std::string error;
+    int64_t     unix_time = -1;
 };
+
+// Gentle periodic UDP-123 reachability check driven from syslog_task under SyslogNetworkActivity.
+void sntp_probe_tick(bool network_up);
 
 TimeStatus time_status();
 

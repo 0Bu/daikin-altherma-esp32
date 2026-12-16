@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -95,7 +95,15 @@ I18N.de = localeValues([
   /* conn.eth_no_lease */ "Kabel verbunden, keine Adresse",
   /* conn.eth_fd */ "Vollduplex",
   /* conn.enabled */ "Aktiv",
-  /* conn.enabled_noping */ "Aktiv, Host antwortet nicht auf Ping",
+  /* conn.err.dns_failed */ "Adresse konnte nicht aufgelöst werden.",
+  /* conn.err.timeout */ "Zeitüberschreitung bei der Verbindung.",
+  /* conn.err.refused */ "Verbindung abgelehnt — Host und Port prüfen.",
+  /* conn.err.host_unreachable */ "Host ist im Netzwerk nicht erreichbar.",
+  /* conn.err.network_unreachable */ "Keine Netzwerkroute zum Host.",
+  /* conn.err.network_disconnected */ "Gerät ist nicht mit dem Netzwerk verbunden.",
+  /* conn.err.invalid_ntp */ "Server hat eine ungültige NTP-Antwort geliefert.",
+  /* conn.err.failed */ "Verbindungsprüfung fehlgeschlagen.",
+  /* conn.err.unreachable */ "Ziel ist nicht erreichbar.",
   /* conn.synced */ "Synchronisiert",
   /* conn.syncing */ "Synchronisiere…",
   /* conn.error */ (e) => "Fehler: " + e,
@@ -580,6 +588,9 @@ I18N.de = localeValues([
   /* toast.check_broker */ "Broker-Adresse prüfen",
   /* toast.check_syslog_port */ "Syslog-Port prüfen",
   /* toast.verifying_mqtt */ "Prüfe MQTT-Verbindung…",
+  /* toast.verifying_syslog */ "Prüfe Syslog-Verbindung…",
+  /* toast.verifying_ntp */ "Prüfe NTP-Verbindung…",
+  /* toast.verifying_homehub */ "Prüfe HomeHub-Verbindung…",
   /* toast.saving_syslog */ "Speichere Syslog-Einstellungen…",
   /* toast.saving_ntp */ "Speichere NTP-Einstellungen…",
   /* toast.trying_pins */ "Teste Pins…",

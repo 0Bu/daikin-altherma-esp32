@@ -1610,6 +1610,8 @@ template <typename JsonOut> static void append_status_json(JsonOut& j, bool reda
         const TimeStatus ts = time_status();
         j += jstr_r(ts.server, redact);
         append_status_k_bool(j, "synced", ts.synced);
+        append_status_k_bool(j, "reachable", ts.reachable);
+        if (!ts.error.empty()) append_status_k_qsv(j, "error", ts.error);
         append_status_rfc3339(j, ",\"time\":", ts.synced, ts.unix_time);
     }
 

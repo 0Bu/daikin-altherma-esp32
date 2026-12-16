@@ -297,16 +297,23 @@ static bool status_socket_open(std::string host, int port, int unit,
 // A ".local" name is resolved over mDNS (mdns_query_a wants the bare label, no ".local"); anything
 // else — a dotted IP or an ordinary DNS hostname — goes through getaddrinfo. IPv4 only (the HomeHub
 // is a LAN device and this whole path is trusted-LAN).
-static bool resolve_host(const std::string& host, int port, sockaddr_in& out) {
+[[gnu::noinline]] bool mb_resolve_host(const char* host, int port,
+                                       struct sockaddr_in& out) noexcept {
     memset(&out, 0, sizeof(out));
+    if (!host || host[0] == '\0' || port < 1 || port > 65535) return false;
     out.sin_family                = AF_INET;
     out.sin_port                  = htons(static_cast<uint16_t>(port));
     static const char dot_local[] = ".local";
     const size_t      ll          = sizeof(dot_local) - 1;
-    if (host.size() > ll && host.compare(host.size() - ll, ll, dot_local) == 0) {
-        const std::string name = host.substr(0, host.size() - ll);
-        esp_ip4_addr_t    a{};
-        if (mdns_query_a(name.c_str(), 2000, &a) != ESP_OK) return false;
+    const size_t      host_len    = std::strlen(host);
+    if (host_len > ll && std::strcmp(host + host_len - ll, dot_local) == 0) {
+        char         name[256];
+        const size_t label_len = host_len - ll;
+        if (label_len >= sizeof(name)) return false;
+        std::memcpy(name, host, label_len);
+        name[label_len] = '\0';
+        esp_ip4_addr_t a{};
+        if (mdns_query_a(name, 2000, &a) != ESP_OK) return false;
         out.sin_addr.s_addr = a.addr;
         return true;
     }
@@ -316,11 +323,15 @@ static bool resolve_host(const std::string& host, int port, sockaddr_in& out) {
     addrinfo* res     = nullptr;
     char      portbuf[8];
     std::snprintf(portbuf, sizeof(portbuf), "%d", port);
-    if (getaddrinfo(host.c_str(), portbuf, &hints, &res) != 0 || res == nullptr) return false;
+    if (getaddrinfo(host, portbuf, &hints, &res) != 0 || res == nullptr) return false;
     memcpy(&out, res->ai_addr, sizeof(sockaddr_in));
     out.sin_port = htons(static_cast<uint16_t>(port)); // keep the requested port explicitly
     freeaddrinfo(res);
     return true;
+}
+
+static bool resolve_host(const std::string& host, int port, sockaddr_in& out) {
+    return mb_resolve_host(host.c_str(), port, out);
 }
 
 // mDNS-discover a HomeHub: browse _http._tcp (the service EKRHH advertises, guide §2.5), keep the
@@ -1876,6 +1887,12 @@ ModbusProfile mb_active_profile() {
     if (!s_mtx) return ModbusProfile::Auto;
     Lock lk(s_mtx);
     return s_status.profile;
+}
+
+bool mb_is_connected() noexcept {
+    if (!s_mtx) return false;
+    Lock lk(s_mtx);
+    return s_status.connected;
 }
 
 size_t mb_values_snapshot(CachedValue* out, size_t max, bool& live) {

@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -95,7 +95,15 @@ I18N.it = localeValues([
   /* conn.eth_no_lease */ "Cavo collegato, nessun indirizzo",
   /* conn.eth_fd */ "duplex completo",
   /* conn.enabled */ "Attivata",
-  /* conn.enabled_noping */ "Attivata, l'host non risponde al ping",
+  /* conn.err.dns_failed */ "Impossibile risolvere l'indirizzo.",
+  /* conn.err.timeout */ "Timeout della connessione.",
+  /* conn.err.refused */ "Connessione rifiutata — controlla host e porta.",
+  /* conn.err.host_unreachable */ "L'host non è raggiungibile sulla rete.",
+  /* conn.err.network_unreachable */ "Nessuna rotta di rete verso l'host.",
+  /* conn.err.network_disconnected */ "Il dispositivo non è connesso alla rete.",
+  /* conn.err.invalid_ntp */ "Il server ha restituito una risposta NTP non valida.",
+  /* conn.err.failed */ "Verifica della connessione non riuscita.",
+  /* conn.err.unreachable */ "La destinazione non è raggiungibile.",
   /* conn.synced */ "Sincronizzata",
   /* conn.syncing */ "Sincronizzazione…",
   /* conn.error */ (e) => "Errore: " + e,
@@ -580,6 +588,9 @@ I18N.it = localeValues([
   /* toast.check_broker */ "Controllare l'indirizzo del broker",
   /* toast.check_syslog_port */ "Controllare la porta Syslog",
   /* toast.verifying_mqtt */ "Verifica della connessione MQTT…",
+  /* toast.verifying_syslog */ "Verifica della connessione Syslog…",
+  /* toast.verifying_ntp */ "Verifica della connessione NTP…",
+  /* toast.verifying_homehub */ "Verifica della connessione HomeHub…",
   /* toast.saving_syslog */ "Salvataggio delle impostazioni Syslog…",
   /* toast.saving_ntp */ "Salvataggio delle impostazioni NTP…",
   /* toast.trying_pins */ "Prova dei pin…",

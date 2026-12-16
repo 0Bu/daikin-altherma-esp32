@@ -46,7 +46,7 @@ tasks and transport.
 | HTTP and MCP | `http_server.cpp`, `http_common.cpp`, `http_status.cpp`, `http_config.cpp`, `http_ota.cpp`, `mcp_server.cpp` | `http_surface.hpp`, `http_request.hpp`, `mcp.hpp`, `redact.hpp` |
 | OTA and absolute download deadlines | `ota_update.cpp`, `http_deadline.cpp`, `http_client_diag.cpp` | `ota_manifest.hpp`, `ota_headroom.hpp`, `ota_quiesce.hpp`, `ota_transport.hpp`, `ota_upload.hpp`, `health_gate.hpp` |
 | Crash, heap, stack and recovery | `diag_crash.cpp`, `heap_guard.cpp`, `safe_mode.cpp`, `stack_watch.cpp`, `stack_watch.hpp`, `recovery_button.cpp` | `crashinfo.hpp`, `heap_watchdog.hpp`, `boot_guard.hpp`, `reset_reason.hpp` |
-| Logs, time and indicator | `diag_log.cpp`, `syslog.cpp`, `sntp_time.cpp`, `status_led.cpp` | `diag_tail.hpp`, `syslog_policy.hpp`, `timestamp.hpp`, `bootlog.hpp`, `led_pattern.hpp` |
+| Logs, time, probe and indicator | `diag_log.cpp`, `net_probe.cpp`, `syslog.cpp`, `sntp_time.cpp`, `status_led.cpp` | `diag_tail.hpp`, `conn_probe.hpp`, `syslog_policy.hpp`, `timestamp.hpp`, `bootlog.hpp`, `led_pattern.hpp` |
 
 The source-linked ESP-IDF component and configuration inventory is [ESP_IDF_MATRIX.md](ESP_IDF_MATRIX.md).
 For host test organization and new logic coverage use [test/README.md](../test/README.md).
@@ -426,12 +426,16 @@ SNTP starts after configuration load and provides wall time asynchronously with
 offsets, smooth `adjtime()` slew on small drift); `time_synced()` and `time_now()` require a
 plausible UTC instant via `sntp_wall_time_plausible()` in `logic/timestamp.hpp`
 (`2025-01-01`..`2100-01-01`). The configured server
-string stays stable for lwIP's retained pointer; changing it reboots. Syslog is optional cleartext
-UDP, with boot/crash replay and bounded diagnostic lines. Recovery decisions precede syslog
-startup, so the boot record appends `cause`, `crash_boots`, `heap_restarts` and `nvs` to version,
-ELF, reset reason and `safe_mode`; fields are only ever appended. `queue_dropped` counts queue
-refusal, not confirmed collector loss; internal syslog diagnostics are filtered and delivery is
-best effort.
+string stays stable for lwIP's retained pointer; changing it preflights UDP-123 via
+`net_probe.cpp` and reboots, while `sntp_probe_tick()` re-checks reachability periodically under
+`SyslogNetworkActivity` with failure backoff (15 s/60 s/300 s, 15 min when healthy) without
+revoking a synced clock. Syslog is optional cleartext
+UDP, with boot/crash replay, bounded diagnostic lines, and non-blocking TCP port reachability
+checks (no ARP/ICMP ping, keeping `wifi.cpp`'s gateway watchdog as the sole ICMP user). Recovery
+decisions precede syslog startup, so the boot record appends `cause`, `crash_boots`,
+`heap_restarts` and `nvs` to version, ELF, reset reason and `safe_mode`; fields are only ever
+appended. `queue_dropped` counts queue refusal, not confirmed collector loss; internal syslog
+diagnostics are filtered and delivery is best effort.
 Neither uptime nor the RAM log proves
 that earlier boots did not occur.
 

@@ -50,6 +50,7 @@ idf_component_register(
         "mqtt_retirement_store.cpp"
         "ota_update.cpp"
         "diag_log.cpp"
+        "net_probe.cpp"
         "syslog.cpp"
         "diag_crash.cpp"
         "status_led.cpp"
@@ -212,6 +213,7 @@ set_source_files_properties(
     http_server.cpp
     limit_deficit_store.cpp
     mqtt_retirement_store.cpp
+    net_probe.cpp
     provisioning.cpp
     safe_mode.cpp
     stack_watch.cpp

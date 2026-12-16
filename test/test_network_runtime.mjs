@@ -12,6 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const files = {
   wifi: path.join(root, "main/wifi.cpp"),
   syslog: path.join(root, "main/syslog.cpp"),
+  net_probe: path.join(root, "main/net_probe.cpp"),
+  sntp: path.join(root, "main/sntp_time.cpp"),
   timestamp: path.join(root, "main/logic/timestamp.hpp"),
 };
 const sources = Object.fromEntries(Object.entries(files).map(([key, file]) => [key, fs.readFileSync(file, "utf8")]));
@@ -29,6 +31,7 @@ function compile(name, overrides = {}) {
     "-std=c++17", "-Wall", "-Wextra", "-Werror",
     `-DWIFI_PRODUCTION_SOURCE=${JSON.stringify(production.wifi)}`,
     `-DSYSLOG_PRODUCTION_SOURCE=${JSON.stringify(production.syslog)}`,
+    `-DNET_PROBE_PRODUCTION_SOURCE=${JSON.stringify(production.net_probe)}`,
     `-I${path.join(root, "test/network_runtime/stubs")}`,
     `-I${path.join(root, "main")}`, path.join(root, "test/network_runtime/fixture.cpp"), "-o", binary,
   ]);
@@ -50,15 +53,50 @@ function mutate(mutation) {
   if (mutation.file !== "timestamp") return { [mutation.file]: mutated };
   // Quoted includes from an original TU search its own directory first: bind the mutated header
   // explicitly rather than accidentally compiling the unmodified production timestamp helper.
+  const connProbe = path.join(dir, `${mutation.name}-conn_probe.hpp`);
+  const connProbeSrc = fs.readFileSync(path.join(root, "main/logic/conn_probe.hpp"), "utf8");
+  fs.writeFileSync(connProbe, connProbeSrc.replace('"logic/timestamp.hpp"', JSON.stringify(mutated)));
+  const netProbe = path.join(dir, `${mutation.name}-net_probe.cpp`);
+  const netProbeHpp = path.join(dir, `${mutation.name}-net_probe.hpp`);
+  fs.writeFileSync(
+    netProbeHpp,
+    fs.readFileSync(path.join(root, "main/net_probe.hpp"), "utf8")
+      .replace('"logic/conn_probe.hpp"', JSON.stringify(connProbe)),
+  );
+  fs.writeFileSync(
+    netProbe,
+    sources.net_probe.replace('"net_probe.hpp"', JSON.stringify(netProbeHpp)),
+  );
   const syslog = path.join(dir, `${mutation.name}-syslog.cpp`);
-  fs.writeFileSync(syslog, sources.syslog.replace('"logic/timestamp.hpp"', JSON.stringify(mutated)));
-  return { syslog };
+  fs.writeFileSync(
+    syslog,
+    sources.syslog
+      .replace('"logic/timestamp.hpp"', JSON.stringify(mutated))
+      .replace('"net_probe.hpp"', JSON.stringify(netProbeHpp))
+      .replace('"logic/syslog_policy.hpp"', JSON.stringify(
+        (() => {
+          const sp = path.join(dir, `${mutation.name}-syslog_policy.hpp`);
+          fs.writeFileSync(
+            sp,
+            fs.readFileSync(path.join(root, "main/logic/syslog_policy.hpp"), "utf8")
+              .replace('"logic/conn_probe.hpp"', JSON.stringify(connProbe)),
+          );
+          return sp;
+        })(),
+      )),
+  );
+  return { syslog, net_probe: netProbe };
 }
 const mutations = [
   {
     name: "unconfigured-episode-reset", file: "syslog", scenario: "syslog_unconfigured_episode",
-    before: "xQueueReceive(s_queue, &msg, portMAX_DELAY);\n                            failures.succeeded();\n                            continue;",
-    after: "xQueueReceive(s_queue, &msg, portMAX_DELAY);\n                            continue;",
+    before: "xQueueReceive(s_queue, &msg, pdMS_TO_TICKS(1000));\n                            failures.succeeded();\n                            continue;",
+    after: "xQueueReceive(s_queue, &msg, pdMS_TO_TICKS(1000));\n                            continue;",
+  },
+  {
+    name: "syslog-tcp-reachability-ignore-refused", file: "syslog", scenario: "syslog_tcp_reachability",
+    before: "if (probe_res == ConnProbeResult::Ok) {\n                                    reachable = true;\n                                    set_status(true, true, \"\");\n                                } else if (probe_res != ConnProbeResult::Aborted) {\n                                    reachable = false;\n                                    set_status(true, false, conn_probe_error_text(probe_res));\n                                }",
+    after: "reachable = true; set_status(true, true, \"\"); (void)probe_res;",
   },
   {
     name: "network-down-episode-reset", file: "syslog", scenario: "syslog_network_down_episode",
@@ -194,7 +232,7 @@ try {
   const binary = compile("production");
   const baseline = execute(binary, []);
   assert.equal(baseline.status, 0, `${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=23\b/);
+  assert.match(baseline.stdout, /PASS total=24\b/);
   console.log(baseline.stdout.trim());
   for (const mutation of mutations) {
     const result = execute(compile(mutation.name, mutate(mutation)), [mutation.scenario]);
@@ -1120,7 +1158,275 @@ int main(int argc, char** argv) {
     assert.equal(negRes.status, 1, `${m.name}: oracle must reject mutation\n${negRes.stdout}${negRes.stderr}`);
     console.log(`negative control ${m.name}: rejected by ${m.scenario}`);
   }
-  console.log(`production network runtime: 23 cases, ${mutations.length} negative controls (+2 extra WiFi cases, ${extraMutations.length} negative controls; +7 extra late-Ethernet cases, ${ethMutations.length} negative controls)`);
+  console.log(`production network runtime: 24 cases, ${mutations.length} negative controls (+2 extra WiFi cases, ${extraMutations.length} negative controls; +7 extra late-Ethernet cases, ${ethMutations.length} negative controls)`);
+
+  // Exercise production sntp_time.cpp + net_probe.cpp periodic UDP-123 reachability, backoff,
+  // OTA abort preservation, and synced-clock preservation.
+  const sntpStubDir = path.join(dir, "sntp_stubs");
+  fs.mkdirSync(path.join(sntpStubDir, "freertos"), { recursive: true });
+  fs.writeFileSync(path.join(sntpStubDir, "sntp_sdk.hpp"), String.raw`#pragma once
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netdb.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/time.h>
+
+using esp_err_t = int;
+constexpr esp_err_t ESP_OK = 0, ESP_FAIL = -1;
+inline const char* esp_err_to_name(esp_err_t) { return "err"; }
+using TickType_t = uint32_t;
+using BaseType_t = int;
+constexpr BaseType_t pdTRUE = 1, pdFALSE = 0;
+constexpr TickType_t portMAX_DELAY = UINT32_MAX;
+struct FakeSem { bool held = false; };
+using SemaphoreHandle_t = FakeSem*;
+using StaticSemaphore_t = FakeSem;
+inline SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t* s) { *s = {}; return s; }
+inline BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t) { s->held = true; return pdTRUE; }
+inline BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { s->held = false; return pdTRUE; }
+struct esp_sntp_config_t {
+  bool smooth_sync = false;
+  void (*sync_cb)(struct timeval*) = nullptr;
+  bool wait_for_sync = false;
+  const char* server = nullptr;
+};
+#define ESP_NETIF_SNTP_DEFAULT_CONFIG(srv) esp_sntp_config_t{false, nullptr, false, srv}
+namespace sntp_sim {
+inline int64_t now_us = 1000000LL;
+inline time_t wall_sec = 1797525106;
+inline suseconds_t wall_usec = 123000;
+inline bool ota_active = false;
+inline bool dns_ok = true;
+inline bool udp_reply = true;
+inline bool valid_reply = true;
+inline unsigned probe_sends = 0;
+inline uint8_t last_nonce[8] = {};
+inline sockaddr_in last_dest{};
+inline bool pending = false;
+inline esp_sntp_config_t last_cfg{};
+inline std::string server = "pool.ntp.org";
+} // namespace sntp_sim
+inline int64_t esp_timer_get_time() { return sntp_sim::now_us; }
+inline uint32_t esp_random() { return 0x13572468u; }
+inline esp_err_t esp_netif_sntp_init(const esp_sntp_config_t* cfg) {
+  sntp_sim::last_cfg = *cfg;
+  return ESP_OK;
+}
+inline int sntp_gettimeofday(struct timeval* tv, void*) {
+  tv->tv_sec = sntp_sim::wall_sec;
+  tv->tv_usec = sntp_sim::wall_usec;
+  return 0;
+}
+inline int sntp_socket(int, int, int) { return 77; }
+inline int sntp_fcntl(int, int, ...) { return 0; }
+inline int sntp_close(int) { return 0; }
+inline int sntp_connect(int, const sockaddr*, socklen_t) { return 0; }
+inline int sntp_getsockopt(int, int, int, void*, socklen_t*) { return 0; }
+inline int sntp_getaddrinfo(const char*, const char*, const addrinfo*, addrinfo** out) {
+  if (!sntp_sim::dns_ok) { *out = nullptr; return EAI_FAIL; }
+  static sockaddr_in addr{};
+  static addrinfo res{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(0xC000027Bu);
+  res.ai_addr = reinterpret_cast<sockaddr*>(&addr);
+  res.ai_addrlen = sizeof(addr);
+  *out = &res;
+  return 0;
+}
+inline void sntp_freeaddrinfo(addrinfo*) {}
+inline ssize_t sntp_sendto(int, const void* buf, size_t len, int, const sockaddr* dest, socklen_t dlen) {
+  ++sntp_sim::probe_sends;
+  if (len >= 48 && dest && dlen >= sizeof(sockaddr_in)) {
+    std::memcpy(sntp_sim::last_nonce, static_cast<const uint8_t*>(buf) + 40, 8);
+    std::memcpy(&sntp_sim::last_dest, dest, sizeof(sockaddr_in));
+    sntp_sim::pending = true;
+  }
+  return static_cast<ssize_t>(len);
+}
+inline int sntp_select(int, fd_set*, fd_set*, fd_set*, timeval*) {
+  return (sntp_sim::pending && sntp_sim::udp_reply) ? 1 : 0;
+}
+inline ssize_t sntp_recvfrom(int, void* buf, size_t len, int, sockaddr* from, socklen_t* flen) {
+  if (!sntp_sim::pending || !sntp_sim::udp_reply || len < 48) return -1;
+  sntp_sim::pending = false;
+  auto* out = static_cast<uint8_t*>(buf);
+  std::memset(out, 0, 48);
+  if (sntp_sim::valid_reply) {
+    out[0] = 0x24;
+    out[1] = 2;
+    std::memcpy(out + 24, sntp_sim::last_nonce, 8);
+    const uint32_t tx_ntp = 2208988800u + 1797525106u;
+    out[40] = static_cast<uint8_t>(tx_ntp >> 24);
+    out[41] = static_cast<uint8_t>(tx_ntp >> 16);
+    out[42] = static_cast<uint8_t>(tx_ntp >> 8);
+    out[43] = static_cast<uint8_t>(tx_ntp);
+  } else {
+    out[0] = 0xe4;
+    out[1] = 0;
+  }
+  if (from && flen && *flen >= sizeof(sockaddr_in)) {
+    std::memcpy(from, &sntp_sim::last_dest, sizeof(sockaddr_in));
+    *flen = sizeof(sockaddr_in);
+  }
+  return 48;
+}
+`);
+  for (const h of ["esp_err.h", "esp_netif_sntp.h", "esp_random.h", "esp_timer.h", "sdkconfig.h",
+    "freertos/FreeRTOS.h", "freertos/semphr.h"]) {
+    fs.writeFileSync(path.join(sntpStubDir, h), '#pragma once\n#include "sntp_sdk.hpp"\n');
+  }
+  const sntpDriver = path.join(dir, "sntp_driver.cpp");
+  fs.writeFileSync(sntpDriver, String.raw`
+#include "sntp_sdk.hpp"
+#include <iostream>
+#define gettimeofday sntp_gettimeofday
+#define socket sntp_socket
+#define fcntl sntp_fcntl
+#define close sntp_close
+#define connect sntp_connect
+#define getsockopt sntp_getsockopt
+#define getaddrinfo sntp_getaddrinfo
+#define freeaddrinfo sntp_freeaddrinfo
+#define sendto sntp_sendto
+#define select sntp_select
+#define recvfrom sntp_recvfrom
+#include NET_PROBE_PRODUCTION_SOURCE
+#include SNTP_PRODUCTION_SOURCE
+#undef gettimeofday
+#undef socket
+#undef fcntl
+#undef close
+#undef connect
+#undef getsockopt
+#undef getaddrinfo
+#undef freeaddrinfo
+#undef sendto
+#undef select
+#undef recvfrom
+
+namespace daik {
+namespace detail {
+void config_lock() {}
+void config_unlock() {}
+const Config& config_ref_locked() {
+  static Config cfg;
+  cfg.ntp_server = sntp_sim::server;
+  return cfg;
+}
+} // namespace detail
+void diag_printf(const char*, ...) {}
+bool ota_download_active() { return sntp_sim::ota_active; }
+} // namespace daik
+
+#define CHECK_SNTP(c) do { if (!(c)) { std::cerr << "FAIL " << __func__ << ": " #c << '\n'; return 1; } } while (0)
+
+static int test_sntp_probe_lifecycle() {
+  // Before sntp_time_start(), sntp_probe_tick must be a safe no-op.
+  daik::sntp_probe_tick(true);
+  CHECK_SNTP(sntp_sim::probe_sends == 0 && daik::time_status().server.empty());
+
+  daik::sntp_time_start();
+  // First probe succeeds.
+  daik::sntp_probe_tick(true);
+  auto st = daik::time_status();
+  CHECK_SNTP(sntp_sim::probe_sends == 1 && st.reachable && st.error.empty() && !st.synced);
+
+  // Within healthy 15-minute interval -> no redundant UDP-123 probe.
+  sntp_sim::now_us += 60LL * 1000LL * 1000LL;
+  daik::sntp_probe_tick(true);
+  CHECK_SNTP(sntp_sim::probe_sends == 1);
+
+  // Simulate real SNTP sync landing.
+  sntp_sim::last_cfg.sync_cb(nullptr);
+  st = daik::time_status();
+  CHECK_SNTP(st.synced && st.reachable && st.error.empty());
+
+  // After 15 min, probe times out -> error reported, synced stays true!
+  sntp_sim::now_us += 900LL * 1000LL * 1000LL;
+  sntp_sim::udp_reply = false;
+  daik::sntp_probe_tick(true);
+  st = daik::time_status();
+  CHECK_SNTP(sntp_sim::probe_sends == 2 && st.synced && !st.reachable &&
+             st.error == "Connection timed out");
+
+  // Backoff after 1 failure is 15 s; 14 s later must NOT re-probe.
+  sntp_sim::now_us += 14LL * 1000LL * 1000LL;
+  daik::sntp_probe_tick(true);
+  CHECK_SNTP(sntp_sim::probe_sends == 2);
+
+  // At 15 s, re-probe runs with invalid reply -> "Invalid NTP response", synced still true.
+  sntp_sim::now_us += 1LL * 1000LL * 1000LL;
+  sntp_sim::udp_reply = true;
+  sntp_sim::valid_reply = false;
+  daik::sntp_probe_tick(true);
+  st = daik::time_status();
+  CHECK_SNTP(sntp_sim::probe_sends == 3 && st.synced && !st.reachable &&
+             st.error == "Invalid NTP response");
+
+  // While OTA download is active, probe aborts cleanly without altering error state.
+  sntp_sim::now_us += 300LL * 1000LL * 1000LL;
+  sntp_sim::ota_active = true;
+  daik::sntp_probe_tick(true);
+  CHECK_SNTP(sntp_sim::probe_sends == 3);
+  sntp_sim::ota_active = false;
+
+  // Healthy recovery clears error and restores reachable.
+  sntp_sim::valid_reply = true;
+  daik::sntp_probe_tick(true);
+  st = daik::time_status();
+  CHECK_SNTP(sntp_sim::probe_sends == 4 && st.synced && st.reachable && st.error.empty());
+  return 0;
+}
+
+int main() {
+  if (test_sntp_probe_lifecycle() != 0) return 1;
+  std::cout << "PASS extra_sntp_probe total=1\n";
+  return 0;
+}
+`);
+  function compileSntp(name, sntpPath) {
+    const bin = path.join(dir, name);
+    const res = execute(process.env.CXX || "c++", [
+      "-std=c++17", "-Wall", "-Wextra", "-Werror",
+      `-DNET_PROBE_PRODUCTION_SOURCE=${JSON.stringify(files.net_probe)}`,
+      `-DSNTP_PRODUCTION_SOURCE=${JSON.stringify(sntpPath)}`,
+      `-I${sntpStubDir}`, `-I${path.join(root, "main")}`, sntpDriver, "-o", bin,
+    ]);
+    assert.equal(res.status, 0, `${name}: sntp harness must compile\n${res.stdout}${res.stderr}`);
+    return bin;
+  }
+  const sntpBin = compileSntp("extra-sntp", files.sntp);
+  const sntpRes = execute(sntpBin, []);
+  assert.equal(sntpRes.status, 0, `${sntpRes.stdout}${sntpRes.stderr}`);
+  assert.match(sntpRes.stdout, /PASS extra_sntp_probe total=1\n/);
+  console.log(sntpRes.stdout.trim());
+
+  const sntpMutations = [
+    {
+      name: "sntp-probe-revokes-synced-on-failure",
+      before: "s_reachable = false;\n            s_error     = err_text;",
+      after: "s_synced.store(false, std::memory_order_release); s_reachable = false; s_error = err_text;",
+    },
+    {
+      name: "sntp-probe-ignore-backoff",
+      before: "if (!ntp_probe_due(have_checked, last_ok, failures, elapsed_ms)) return;",
+      after: "(void)ntp_probe_due(have_checked, last_ok, failures, elapsed_ms);",
+    },
+  ];
+  for (const m of sntpMutations) {
+    assert.equal(sources.sntp.split(m.before).length - 1, 1, `${m.name}: unique anchor required`);
+    const mutatedPath = path.join(dir, `${m.name}.cpp`);
+    fs.writeFileSync(mutatedPath, sources.sntp.replace(m.before, m.after));
+    const negRes = execute(compileSntp(m.name, mutatedPath), []);
+    assert.equal(negRes.status, 1, `${m.name}: oracle must reject mutation\n${negRes.stdout}${negRes.stderr}`);
+    console.log(`negative control ${m.name}: rejected by test_sntp_probe_lifecycle`);
+  }
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

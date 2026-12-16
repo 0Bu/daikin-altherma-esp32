@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -95,7 +95,15 @@ I18N.ja = localeValues([
   /* conn.eth_no_lease */ "ケーブル接続済み・アドレスなし",
   /* conn.eth_fd */ "全二重",
   /* conn.enabled */ "有効",
-  /* conn.enabled_noping */ "有効・ホスト応答なし",
+  /* conn.err.dns_failed */ "アドレスを名前解決できませんでした。",
+  /* conn.err.timeout */ "接続がタイムアウトしました。",
+  /* conn.err.refused */ "接続が拒否されました — ホストとポートを確認してください。",
+  /* conn.err.host_unreachable */ "ネットワーク上でホストに到達できません。",
+  /* conn.err.network_unreachable */ "ホストへのネットワーク経路がありません。",
+  /* conn.err.network_disconnected */ "デバイスがネットワークに接続されていません。",
+  /* conn.err.invalid_ntp */ "サーバーから無効な NTP 応答が返されました。",
+  /* conn.err.failed */ "接続確認に失敗しました。",
+  /* conn.err.unreachable */ "接続先に到達できません。",
   /* conn.synced */ "同期済み",
   /* conn.syncing */ "同期中…",
   /* conn.error */ (e) => "エラー: " + e,
@@ -580,6 +588,9 @@ I18N.ja = localeValues([
   /* toast.check_broker */ "ブローカーアドレスを確認してください",
   /* toast.check_syslog_port */ "syslogポートを確認してください",
   /* toast.verifying_mqtt */ "MQTT接続を確認中…",
+  /* toast.verifying_syslog */ "Syslog接続を確認中…",
+  /* toast.verifying_ntp */ "NTP接続を確認中…",
+  /* toast.verifying_homehub */ "HomeHub接続を確認中…",
   /* toast.saving_syslog */ "syslog設定を保存中…",
   /* toast.saving_ntp */ "NTP設定を保存中…",
   /* toast.trying_pins */ "ピンを試行中…",

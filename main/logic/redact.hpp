@@ -169,11 +169,14 @@ inline constexpr DiagRedaction DIAG_REDACTIONS[] = {
     {"wifi: rollback restore to '", "' was not persisted"},
     // wifi.cpp "wifi: could not clear the rollback backup ('%s') — ..."
     {"wifi: could not clear the rollback backup ('", "') — "},
-    // sntp_time.cpp "sntp: time synced (%s)", "sntp: init failed (%s): %s", and
-    // "sntp: ignoring implausible clock (%s): %lld" — the trailing diagnosis survives.
+    // sntp_time.cpp "sntp: time synced (%s)", "sntp: init failed (%s): %s",
+    // "sntp: ignoring implausible clock (%s): %lld", "sntp: reachability check failed (%s): %s",
+    // and "sntp: reachability recovered (%s)" — the trailing diagnosis survives.
     {"sntp: time synced (", ")"},
     {"sntp: init failed (", "): "},
     {"sntp: ignoring implausible clock (", "): "},
+    {"sntp: reachability check failed (", "): "},
+    {"sntp: reachability recovered (", ")"},
     // ota_update.cpp's effective firmware URL can carry a private HIL origin/path. The escaped
     // identifier cannot contain this terminator; versions and channel remain diagnostic evidence.
     {"ota: downloading ", " ("},

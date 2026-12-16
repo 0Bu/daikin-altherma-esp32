@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -99,7 +99,15 @@ I18N.uk = localeValues([
   /* conn.eth_no_lease */ "Кабель підключено, адреси немає",
   /* conn.eth_fd */ "повний дуплекс",
   /* conn.enabled */ "Увімкнено",
-  /* conn.enabled_noping */ "Увімкнено, вузол не відповідає на ping",
+  /* conn.err.dns_failed */ "Не вдалося визначити адресу.",
+  /* conn.err.timeout */ "Час очікування з’єднання вичерпано.",
+  /* conn.err.refused */ "З’єднання відхилено — перевірте вузол і порт.",
+  /* conn.err.host_unreachable */ "Вузол недосяжний у мережі.",
+  /* conn.err.network_unreachable */ "Немає мережевого маршруту до вузла.",
+  /* conn.err.network_disconnected */ "Пристрій не підключено до мережі.",
+  /* conn.err.invalid_ntp */ "Сервер повернув некоректну відповідь NTP.",
+  /* conn.err.failed */ "Перевірка з’єднання не вдалася.",
+  /* conn.err.unreachable */ "Ціль недосяжна.",
   /* conn.synced */ "Синхронізовано",
   /* conn.syncing */ "Синхронізація…",
   /* conn.error */ (e) => "Помилка: " + e,
@@ -584,6 +592,9 @@ I18N.uk = localeValues([
   /* toast.check_broker */ "Перевірте адресу брокера",
   /* toast.check_syslog_port */ "Перевірте порт Syslog",
   /* toast.verifying_mqtt */ "Перевірка з’єднання MQTT…",
+  /* toast.verifying_syslog */ "Перевірка з’єднання Syslog…",
+  /* toast.verifying_ntp */ "Перевірка з’єднання NTP…",
+  /* toast.verifying_homehub */ "Перевірка з’єднання HomeHub…",
   /* toast.saving_syslog */ "Збереження налаштувань Syslog…",
   /* toast.saving_ntp */ "Збереження налаштувань NTP…",
   /* toast.trying_pins */ "Перевірка контактів…",

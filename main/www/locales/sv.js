@@ -1,4 +1,4 @@
-// translation-source: 6275ec6dd3b1191cc35273cdfaab2ff7a1573c3f8dec99b453d5a8a79608ba26
+// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -95,7 +95,15 @@ I18N.sv = localeValues([
   /* conn.eth_no_lease */ "Kabel ansluten, ingen adress",
   /* conn.eth_fd */ "Full duplex",
   /* conn.enabled */ "Aktiv",
-  /* conn.enabled_noping */ "Aktiv, värden svarar inte på ping",
+  /* conn.err.dns_failed */ "Adressen kunde inte slås upp.",
+  /* conn.err.timeout */ "Tidsgränsen för anslutningen överskreds.",
+  /* conn.err.refused */ "Anslutningen nekades — kontrollera värd och port.",
+  /* conn.err.host_unreachable */ "Värden kan inte nås i nätverket.",
+  /* conn.err.network_unreachable */ "Ingen nätverksrutt till värden.",
+  /* conn.err.network_disconnected */ "Enheten är inte ansluten till nätverket.",
+  /* conn.err.invalid_ntp */ "Servern returnerade ett ogiltigt NTP-svar.",
+  /* conn.err.failed */ "Anslutningskontrollen misslyckades.",
+  /* conn.err.unreachable */ "Målet kan inte nås.",
   /* conn.synced */ "Synkroniserad",
   /* conn.syncing */ "Synkroniserar…",
   /* conn.error */ (e) => "Fel: " + e,
@@ -580,6 +588,9 @@ I18N.sv = localeValues([
   /* toast.check_broker */ "Kontrollera broker-adressen",
   /* toast.check_syslog_port */ "Kontrollera Syslog-porten",
   /* toast.verifying_mqtt */ "Kontrollerar MQTT-anslutningen…",
+  /* toast.verifying_syslog */ "Kontrollerar Syslog-anslutningen…",
+  /* toast.verifying_ntp */ "Kontrollerar NTP-anslutningen…",
+  /* toast.verifying_homehub */ "Kontrollerar HomeHub-anslutningen…",
   /* toast.saving_syslog */ "Sparar Syslog-inställningar…",
   /* toast.saving_ntp */ "Sparar NTP-inställningar…",
   /* toast.trying_pins */ "Försöker stift…",

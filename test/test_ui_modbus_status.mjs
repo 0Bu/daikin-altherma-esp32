@@ -103,4 +103,11 @@ function baseModbus(patch) {
   assert.equal(row.state, "Offline");
 }
 
+{
+  const row = baseModbus({ enabled: true, connected: false, host: "homehub.local", rx: 0, fails: 0 });
+  assert.equal(row.cls, "warn", "a starting HomeHub connection uses the transient amber state");
+  assert.equal(row.value, "homehub.local:502");
+  assert.equal(row.state, "conn.connecting");
+}
+
 console.log("Modbus connection status: endpoint + shared state colours + localised inline error contract passed");
