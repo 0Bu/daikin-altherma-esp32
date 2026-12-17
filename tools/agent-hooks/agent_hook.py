@@ -371,7 +371,7 @@ def secret_violation(tool: str, args: dict[str, Any]) -> str | None:
             return "missing file path"
         for p in paths:
             if is_secret_path(p):
-                return f"secret/credential file access blocked ({Path(p).name})"
+                return "secret/credential file access blocked"
         return None
     if tool not in SHELL_TOOLS:
         return None
@@ -391,7 +391,7 @@ def secret_violation(tool: str, args: dict[str, Any]) -> str | None:
                 return "secret environment variable exposure blocked"
             for cand in _iter_secret_candidates(raw_tok):
                 if is_secret_path(cand):
-                    return f"secret/credential path reference blocked ({Path(cand).name})"
+                    return "secret/credential path reference blocked"
         return None
     for chunk in SHELL_SPLIT_RE.split(cmd):
         stripped = chunk.strip()
@@ -412,7 +412,7 @@ def secret_violation(tool: str, args: dict[str, Any]) -> str | None:
         for raw_tok in tokens:
             for cand in _iter_secret_candidates(raw_tok):
                 if is_secret_path(cand):
-                    return f"secret/credential path reference blocked ({Path(cand).name})"
+                    return "secret/credential path reference blocked"
     return None
 
 
@@ -459,8 +459,8 @@ def read_payload(*, fail_closed: bool) -> tuple[dict[str, Any] | None, str | Non
         return (None, "empty hook payload") if fail_closed else ({}, None)
     try:
         payload = json.loads(raw)
-    except (TypeError, ValueError) as exc:
-        return (None, f"invalid JSON payload: {exc}") if fail_closed else ({}, None)
+    except (TypeError, ValueError):
+        return (None, "invalid JSON payload") if fail_closed else ({}, None)
     if not isinstance(payload, dict):
         return (None, "hook payload must be a JSON object") if fail_closed else ({}, None)
     return payload, None
@@ -480,11 +480,11 @@ def handle_pre_tool_guards(payload: dict[str, Any] | None, error: str | None) ->
     tool, args, tool_err = extract_tool_info(payload)
     if tool_err or not tool:
         return "deny", f"Blocked by the repository secret guard: {tool_err or 'missing tool name'}."
-    sec = secret_violation(tool, args)
-    if sec:
+    guard_msg = secret_violation(tool, args)
+    if guard_msg:
         return (
             "deny",
-            f"Blocked by the repository secret guard: {sec}. "
+            f"Blocked by the repository secret guard: {guard_msg}. "
             "The sole key-path exception is an unchained espsecure sign_data invocation.",
         )
     ota = ota_violation(tool, args)

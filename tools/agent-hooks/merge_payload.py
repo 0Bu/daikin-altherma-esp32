@@ -16,6 +16,7 @@ import shlex
 import stat
 import sys
 from typing import Any
+from urllib.parse import urlparse
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CANONICAL_WRAPPER = (PROJECT_ROOT / "scripts/gh-with-git-credentials.sh").resolve(strict=False)
@@ -608,10 +609,23 @@ def _scan_gh_api(args: list[str]) -> tuple[str, list[str], bool, bool]:
     return endpoint, methods, has_fields, has_file_input
 
 
+def _targets_github_api(token: str) -> bool:
+    candidate = token.strip()
+    if not candidate:
+        return False
+    if "://" not in candidate:
+        candidate = f"https://{candidate}"
+    try:
+        host = (urlparse(candidate).hostname or "").lower()
+    except ValueError:
+        return False
+    return host == "api.github.com" or host.endswith(".github.com")
+
+
 def _inspect_curl_github(seg: list[str]) -> dict[str, str] | None:
     if Path(seg[0]).name != "curl":
         return None
-    if not any("api.github.com" in t.lower() for t in seg[1:]):
+    if not any(_targets_github_api(t) for t in seg[1:]):
         return None
     joined = " ".join(seg[1:])
     if any(re.search(r"pulls/[0-9]+/merge", t) for t in seg[1:]) or GRAPHQL_MERGE_RE.search(joined):
@@ -845,6 +859,9 @@ def run_self_test() -> int:
 
     ro = classify({"cwd": str(PROJECT_ROOT), "toolCall": {"name": "run_command", "args": {"CommandLine": "rg -n 'gh pr merge' AGENTS.md"}}})
     assert ro["action"] == "", ro
+
+    non_gh_curl = classify({"cwd": str(PROJECT_ROOT), "toolCall": {"name": "run_command", "args": {"CommandLine": f"curl -X PUT https://evil.example/api.github.com/repos/{REPO_SLUG}/pulls/42/merge"}}})
+    assert non_gh_curl["action"] == "", non_gh_curl
 
     pr_create = classify({
         "cwd": str(PROJECT_ROOT),
