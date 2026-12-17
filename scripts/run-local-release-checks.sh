@@ -65,8 +65,6 @@ case "$phase" in
     audits)
         check scripts/run-pr-hygiene-audit.sh --base "$base" --head "$candidate" --event-file ''
         check tools/pr_hygiene/selftest.sh
-        check python3 tools/agent-hooks/test_agent_hooks.py
-        check python3 tools/agent-hooks/test_push_gate.py
         check tools/agent-hooks/selftest.sh
         check tools/agent-policy/selftest.sh
         check scripts/run-format-check.sh

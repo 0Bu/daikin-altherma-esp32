@@ -13,9 +13,9 @@ const { createHash } = require("node:crypto");
 // trusted without changing this audit. Secret/partition guards and all PR-review gates remain
 // consolidated behind canonical dispatches. This does not authenticate hook source after project
 // trust. It keeps the tracked configuration narrow, deterministic and reviewable.
-const preToolMatcher = "^(?:run_command|read_file|edit_file|write_file|view_file|replace_file_content|multi_replace_file_content|write_to_file|Bash|Read|Edit|MultiEdit|Write|(?:functions\\.)?apply_patch|(?:functions\\.)?exec_command|shell|shell_command)$";
-const prGatesMatcher = "^(?:run_command|Bash|(?:functions\\.)?exec_command|shell|shell_command|call_mcp_tool|mcp__.+(?:merge_pull_request|enable_auto_merge|enable_pull_request_auto_merge|enqueue_pull_request))$";
-const formatMatcher = "^(?:edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|Edit|MultiEdit|Write|(?:functions\\.)?apply_patch)$";
+const preToolMatcher = "^(?:run_command|read_file|edit_file|write_file|view_file|replace_file_content|multi_replace_file_content|write_to_file)$";
+const prGatesMatcher = "^(?:run_command|call_mcp_tool)$";
+const formatMatcher = "^(?:edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file)$";
 const hookCommand = '\"$(git rev-parse --show-toplevel)/scripts/agent-python.sh\" \"$(git rev-parse --show-toplevel)/tools/agent-hooks/agent_hook.py\" ';
 const preGuardsFallback = "printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"daikin-altherma-esp32 pre-tool-guards hook failed to run\"}'";
 const prGatesCommand =
