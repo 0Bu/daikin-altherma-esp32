@@ -819,26 +819,17 @@ jobs:
         if: needs.mechanical_gates.result == 'success' && needs.mechanical_gates.outputs.firmware == 'yes' && needs.mechanical_gates.outputs.local_proof != 'yes'
         run: |
           set -euo pipefail
-          idf_ver="$(./scripts/idf-version.sh)"
-          owner="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
-          mirror="ghcr.io/${owner}/idf:${idf_ver}"
-          echo "Prefetching $mirror (falling back to Docker Hub if unavailable)..."
-          if docker pull "$mirror"; then
-            docker tag "$mirror" "espressif/idf:${idf_ver}"
-            echo "Prefetched $mirror successfully"
-          else
-            echo "Mirror unavailable; continuing with direct pull in action"
-          fi
+          image="$(./scripts/idf-version.sh --image)"
+          echo "Pulling $image..."
+          docker pull "$image"
 
       - name: Compile firmware without flashable artifacts
         if: needs.mechanical_gates.result == 'success' && needs.mechanical_gates.outputs.firmware == 'yes' && needs.mechanical_gates.outputs.local_proof != 'yes'
-        uses: espressif/esp-idf-ci-action@e6f5c74232b1ccd4c97ed641f1e48553853f1fd5  # v1.2.0
-        with:
-          esp_idf_version: v6.1.1
-          target: esp32s3
-          command: >-
-            apt-get update &&
-            apt-get install -y --no-install-recommends clang-18 libclang-rt-18-dev &&
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.ccache"
+          chmod 700 "$GITHUB_WORKSPACE/.ccache"
+          DAIKIN_CCACHE_DIR="$GITHUB_WORKSPACE/.ccache" ./scripts/idf-docker.sh --with-host-tests \
             ./scripts/ci-build-all.sh --compile-only --source-sha "${{ github.event.pull_request.head.sha }}" "${{ steps.stamp.outputs.disp }}"
 
       - name: Publish firmware size summary
@@ -1036,7 +1027,7 @@ jobs:
 
       # ccache across runs. `idf.py set-target` wipes the build directory, so every CI compile
       # started from zero — measured, that is ~3 minutes of this job's ~5 (the other ~2 are the
-      # espressif/idf image pull, which no cache here can shorten). ccache is content-addressed,
+      # GHCR ESP-IDF image pull, which no cache here can shorten). ccache is content-addressed,
       # so a hit is byte-identical output: the version string this run stamps changes exactly the
       # one generated app-descriptor object, not the rest of the graph.
       #
@@ -1053,7 +1044,7 @@ jobs:
       # build input at all: legacy-189 deleted a two-line comment and paid a full cold compile (~3 of
       # the build job's ~5 minutes) for it, and this file is edited often.
       #
-      # What actually invalidates the objects is the TOOLCHAIN (esp_idf_version, which decides the
+      # What actually invalidates the objects is the TOOLCHAIN (the pinned ESP-IDF version, which decides the
       # compiler), the BUILD CONFIG (sdkconfig.defaults) and the resolved managed-component graph
       # (dependencies.lock), so key on exactly those. The pin is read through
       # scripts/idf-version.sh — the same reader scripts/idf-docker.sh uses — so the cache key and
@@ -1083,33 +1074,26 @@ jobs:
       - name: Prefetch ESP-IDF container image
         run: |
           set -euo pipefail
-          idf_ver="$(./scripts/idf-version.sh)"
-          owner="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
-          mirror="ghcr.io/${owner}/idf:${idf_ver}"
-          echo "Prefetching $mirror (falling back to Docker Hub if unavailable)..."
-          if docker pull "$mirror"; then
-            docker tag "$mirror" "espressif/idf:${idf_ver}"
-            echo "Prefetched $mirror successfully"
-          else
-            echo "Mirror unavailable; continuing with direct pull in action"
-          fi
+          image="$(./scripts/idf-version.sh --image)"
+          echo "Pulling $image..."
+          docker pull "$image"
 
       - name: Build firmware
-        uses: espressif/esp-idf-ci-action@e6f5c74232b1ccd4c97ed641f1e48553853f1fd5  # v1.2.0
-        with:
-          esp_idf_version: v6.1.1
-          target: esp32s3
-          # ci-build-all.sh builds esp32s3 and stages the signed OTA app, sparse NVS-preserving
-          # Web Serial parts, the manual full-flash merged image, compact manifest.json and its
-          # exact manifest-bound artifacts.json inventory into dist/.
-          #
-          # Pass the STAMPED version (what version.txt above put into the image). OTA compares the
-          # manifest version to the version the running app reports, so publishing a manifest the
-          # bins don't embed makes every device download an "update" that changes nothing, forever.
-          # ci-build-all.sh reads the version back out of the built image and fails if the two ever
-          # drift apart again.
-          command: >-
-            env DAIKIN_VERIFIED_LANDED_SOURCE="${{ steps.publish_proof.outputs.source }}"
+        run: |
+          set -euo pipefail
+          image="$(./scripts/idf-version.sh --image)"
+          mkdir -p "$GITHUB_WORKSPACE/.ccache"
+          docker run --rm --init \
+            -v "$GITHUB_WORKSPACE:/project" -w /project \
+            -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            -e IDF_CCACHE_ENABLE=1 \
+            -e CCACHE_DIR=/project/.ccache \
+            -e CCACHE_BASEDIR=/project \
+            -e CCACHE_COMPILERCHECK=content \
+            -e CCACHE_MAXSIZE=1.5G \
+            -e DAIKIN_VERIFIED_LANDED_SOURCE="${{ steps.publish_proof.outputs.source }}" \
+            "$image" \
             ./scripts/ci-build-all.sh --with-tested-cjson --source-sha "${{ github.sha }}" --changelog-file ota-changelog.json "${{ steps.stamp.outputs.disp }}"
 
       - name: Publish firmware size summary

@@ -58,12 +58,17 @@ def slice_digest(payloads):
 
 
 def selected_idf(source, directory):
-    # Use the canonical pin reader against the original source workflow, not today's toolchain.
+    # Use the canonical pin reader against the original source toolchain contract, falling back
+    # to pre-migration build.yml pins for historical dev commits.
     mirror = directory / 'source-pin'
     (mirror / '.github/workflows').mkdir(parents=True)
     (mirror / 'scripts').mkdir()
-    (mirror / '.github/workflows/build.yml').write_bytes(git('show', f'{source}:{WORKFLOW}'))
-    shutil.copyfile(ROOT / 'scripts/idf-version.sh', mirror / 'scripts/idf-version.sh')
+    try:
+        (mirror / 'esp-idf-toolchain.txt').write_bytes(git('show', f'{source}:esp-idf-toolchain.txt'))
+        shutil.copyfile(ROOT / 'scripts/idf-version.sh', mirror / 'scripts/idf-version.sh')
+    except Unproven:
+        (mirror / '.github/workflows/build.yml').write_bytes(git('show', f'{source}:{WORKFLOW}'))
+        (mirror / 'scripts/idf-version.sh').write_bytes(git('show', f'{source}:scripts/idf-version.sh'))
     result = subprocess.run(['bash', str(mirror / 'scripts/idf-version.sh')],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
     if result.returncode:

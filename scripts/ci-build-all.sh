@@ -16,7 +16,7 @@
 #   changelog.json                             public, version-bound release/dev build notes
 #
 # Calls idf.py / esptool / espsecure DIRECTLY — it assumes an ESP-IDF environment is already
-# on PATH. In CI that is provided by espressif/esp-idf-ci-action. LOCALLY, after generating the
+# on PATH. In CI that is provided by the GHCR-pinned ESP-IDF container. LOCALLY, after generating the
 # version-bound document with generate-ota-changelog.py, run the publishing path wrapped:
 #   scripts/idf-docker.sh ./scripts/ci-build-all.sh --source-sha "$(git rev-parse HEAD)" \
 #     --changelog-file ota-changelog.json 1.0.0
@@ -162,7 +162,7 @@ cleanup_repro_state() {
     fi
 }
 if [ "$VERIFY_REPRODUCIBLE" = true ]; then
-    # The ESP-IDF GitHub Action runs this command inside its container. Host RUNNER_TEMP is not a
+    # CI runs this command inside the pinned ESP-IDF container. Host RUNNER_TEMP is not a
     # portable container mount; /tmp is the guaranteed external, writable filesystem here and in
     # scripts/idf-docker.sh.
     repro_tmp_parent=/tmp

@@ -90,7 +90,7 @@ if (len(positive) != 1
         or positive[0].get("matchManagers") != ["github-actions"]
         or positive[0].get("matchDepNames") != ["renovatebot/github-action"]):
     raise SystemExit("automerge must have exactly one Renovate-runner Action positive rule")
-manual_deps = {"espressif/esp-idf", "esptool-js"}
+manual_deps = {"espressif/idf", "esptool-js"}
 negative = [
     rule for rule in rules
     if isinstance(rule, dict)

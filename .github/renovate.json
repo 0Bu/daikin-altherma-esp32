@@ -10,13 +10,13 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Bump the ESP-IDF version used by the CI build action",
-      "managerFilePatterns": ["/^\\.github/workflows/build\\.yml$/"],
+      "description": "Bump the tag and immutable digest of the shared ESP-IDF build image",
+      "managerFilePatterns": ["/^esp-idf-toolchain\\.txt$/"],
       "matchStrings": [
-        "esp_idf_version:\\s*(?<currentValue>v[0-9]+\\.[0-9]+(\\.[0-9]+)?)"
+        "(?<currentValue>v[0-9]+\\.[0-9]+(?:\\.[0-9]+)?)@(?<currentDigest>sha256:[0-9a-f]{64})"
       ],
-      "datasourceTemplate": "github-tags",
-      "depNameTemplate": "espressif/esp-idf"
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "espressif/idf"
     },
     {
       "customType": "regex",
@@ -38,7 +38,7 @@
     },
     {
       "description": "Never auto-merge a tracked firmware dependency. A green build proves the firmware compiles — it does NOT prove the X10A decode path still matches a real heat pump, that WiFi/MQTT behaviour survives an ESP-IDF bump, or that the browser installer still flashes (esptool-js, which the build never exercises). A human reviews and merges these manually. The separately named Renovate runner Action remains the sole automerge class.",
-      "matchDepNames": ["espressif/esp-idf", "esptool-js"],
+      "matchDepNames": ["espressif/idf", "esptool-js"],
       "automerge": false
     },
     {
@@ -49,9 +49,10 @@
       ]
     },
     {
-      "description": "Remind to re-check the ESP-IDF API surface on a major bump.",
-      "matchDepNames": ["espressif/esp-idf"],
+      "description": "Remind to mirror the bumped ESP-IDF image to GHCR and re-check the API surface on a major bump.",
+      "matchDepNames": ["espressif/idf"],
       "prBodyNotes": [
+        "Mirror the bumped `<tag>@sha256:<digest>` to `ghcr.io/0bu/idf` before expecting PR CI to pull it (`gh workflow run mirror-idf-image.yml -f pin='<tag>@sha256:<digest>'`).",
         "Regenerate and commit `dependencies.lock` with the bumped image (`scripts/idf-docker.sh idf.py update-dependencies`); CI rejects a lock rewritten implicitly during configuration.",
         "⚠️ **On a major ESP-IDF bump — check the migration guide.** Mbed TLS and component moves (cJSON is already a managed dep) plus `esp-mqtt`/`esp_https_ota` TLS can change. Confirm the CI `build` job is green for the esp32s3 target."
       ]
