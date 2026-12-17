@@ -10,8 +10,12 @@ Require the parent's base_sha, head_sha, path scope and intended local changes. 
 and verify git rev-parse HEAD equals head_sha before reviewing a committed change. Inspect
 git diff <base_sha>...<head_sha> for that scope, then separately inspect staged and unstaged diffs
 and intended untracked files. If a PR's base or head cannot be verified, report incomplete review;
-an empty working-tree diff is not evidence that its committed change is unaffected. Identify facts
-affected by all reviewed changes:
+an empty working-tree diff is not evidence that its committed change is unaffected. Treat any
+parent summary, conclusion, or "clean/no-drift" claim as an unverified hypothesis, not evidence;
+evaluate the diff directly against the implementation and docs below rather than confirming the
+author's reasoning. Before reporting a finding, verify it against surrounding sections and
+implementation paths, and separate pre-existing base drift from regressions introduced by the
+reviewed change. Identify facts affected by all reviewed changes:
 - component ownership in AGENTS.md and docs/ARCHITECTURE.md;
 - NVS keys in config.cpp or NVS storage;
 - HTTP routes in http_*.cpp or mcp_server.cpp;

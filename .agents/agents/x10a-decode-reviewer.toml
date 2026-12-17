@@ -10,7 +10,11 @@ Require the parent's base_sha, head_sha, path scope and intended local changes. 
 and verify git rev-parse HEAD equals head_sha before reviewing a committed change. Inspect
 git diff <base_sha>...<head_sha> for that scope, then separately inspect staged and unstaged diffs
 and intended untracked files. If a PR's base or head cannot be verified, report incomplete review;
-an empty working-tree diff is not evidence that its committed change is unaffected.
+an empty working-tree diff is not evidence that its committed change is unaffected. Treat any
+parent summary, conclusion, or "verified/correct" claim as an unverified hypothesis, not evidence;
+evaluate the diff directly against the protocol and register contracts below rather than confirming
+the author's reasoning. Before reporting a finding, verify it against callers, guards, and tests,
+and separate pre-existing base defects from regressions introduced by the reviewed change.
 Trace affected decode paths through main/hp_convert.cpp, main/logic/convert.hpp,
 main/logic/registers.hpp, main/hp_detect.cpp, main/logic/detect.hpp, and generated tables under main/def/.
 Cross-check against docs/REGISTERS.md and docs/X10A_PROTOCOL.md. Check:
