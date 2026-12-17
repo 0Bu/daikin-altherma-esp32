@@ -1,13 +1,13 @@
 ---
 name: renovate-review
-description: Review a Renovate dependency PR and merge only when the user explicitly requests it after validation. The two tracked firmware dependencies (esptool-js and espressif/esp-idf) are never auto-merged because a green build cannot prove hardware behavior. Use when a Renovate PR needs review or an explicitly authorized merge.
+description: Review a Renovate dependency PR and merge only when the user explicitly requests it after validation. The two tracked firmware dependencies (esptool-js and espressif/idf) are never auto-merged because a green build cannot prove hardware behavior. Use when a Renovate PR needs review or an explicitly authorized merge.
 ---
 
 # renovate-review
 
 ## Authorization boundary
 
-Review/audit work is read-only unless mutation is explicitly requested. Only `renovatebot/github-action` is eligible for GitHub-native automerge (strictly for the runner-pin-line class below). For `esptool-js` and `espressif/esp-idf`, green CI proves compilation only—never hardware behavior ([`.github/renovate.json`](../../../.github/renovate.json)): **board evidence is required**.
+Review/audit work is read-only unless mutation is explicitly requested. Only `renovatebot/github-action` is eligible for GitHub-native automerge (strictly for the runner-pin-line class below). For `esptool-js` and `espressif/idf`, green CI proves compilation only—never hardware behavior ([`.github/renovate.json`](../../../.github/renovate.json)): **board evidence is required**.
 
 ## 0. Step 0 — pin the baseline
 
@@ -23,7 +23,7 @@ scripts/gh-with-git-credentials.sh --repo github.com/0Bu/daikin-altherma-esp32 p
 | Changed | Dependency | Requirement |
 |---|---|---|
 | `docs/index.html` (`docs/vendor/esptool-js-*.bundle.js`) | `esptool-js` | §2 — vendor bundle + real Web Serial flash |
-| `.github/workflows/build.yml` (`esp_idf_version:`) | `espressif/esp-idf` | §3 — clean lock/build + running board |
+| `esp-idf-toolchain.txt` | `espressif/idf` | §3 — mirror to GHCR + clean lock/build + running board |
 | Runner pin in `.github/workflows/renovate.yaml` | `renovatebot/github-action` | Protected-base CI attests exact pin-line patch -> GitHub-native automerge without human records |
 | Other GitHub Actions | Other actions | Ordinary human review records and manual CAS merge |
 
@@ -52,9 +52,9 @@ Verify `Transport` (`connect()`, `reader`, `device`), `ESPLoader.readFlash()` (2
 
 PR CI is **compile-only** (no signing key, no PR preview installer, no flashable artifact). Pre-merge USB flashing requires an explicit `$deploy-test` (`bench`) or `$flash-esp32` (named board) request, built locally and signed via unchained `espsecure sign-data` (`AGENTS.md`). Never fabricate a one-part `ota_0` browser shortcut (`otadata` may select `ota_1`, and bootloader/partition parts interact with `esptool-js`). Report pre-merge browser hardware evidence as unavailable (post-merge dev flashing cannot be backdated).
 
-## 3. `espressif/esp-idf` — toolchain
+## 3. `espressif/idf` — toolchain
 
-`scripts/idf-docker.sh` pins the image from `build.yml`. `ci-build-all.sh` fails if configuration rewrites `dependencies.lock`, so an IDF pin bump needs matching lock resolution. Only after explicit branch-edit authorization, regenerate in a clean dedicated worktree (never touch user `build/` or `sdkconfig`):
+`scripts/idf-docker.sh` pins the GHCR mirror image from `esp-idf-toolchain.txt`. Mirror any bumped `<tag>@sha256:<digest>` to `ghcr.io/0bu/idf` (`gh workflow run mirror-idf-image.yml -f pin='<tag>@sha256:<digest>'`) so PR CI can pull it. `ci-build-all.sh` fails if configuration rewrites `dependencies.lock`, so an IDF pin bump needs matching lock resolution. Only after explicit branch-edit authorization, regenerate in a clean dedicated worktree (never touch user `build/` or `sdkconfig`):
 
 ```bash
 scripts/idf-docker.sh idf.py -B build-renovate update-dependencies

@@ -132,7 +132,8 @@ class PublicationEfficiencyTests(unittest.TestCase):
                 proof_gate = block.index('verify_push_proof.py landed "$GITHUB_SHA"')
                 self.assertLess(proof_gate, block.index('- name: Provision OTA signing key'))
                 self.assertLess(proof_gate, block.index('- name: Build firmware'))
-                self.assertIn('target: esp32s3', block)
+                self.assertIn('scripts/idf-version.sh --image', block)
+                self.assertIn('docker run --rm --init', block)
                 self.assertNotIn('contents: write', block)
             if job == 'publish':
                 self.assertNotIn('secrets.', block)

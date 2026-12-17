@@ -27,7 +27,7 @@ class PublicationTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix='daikin-publication-tests-')
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        for name in ('scripts/idf-version.sh', 'scripts/check-web-installer-plan.py',
+        for name in ('scripts/idf-version.sh', 'esp-idf-toolchain.txt', 'scripts/check-web-installer-plan.py',
                      'scripts/check-dev-manifest-source.sh', '.github/workflows/build.yml',
                      'scripts/check-publish-version.sh', 'scripts/check-manifest-provenance.py',
                      'scripts/generate-ota-changelog.py', 'tools/version/publish_gate.cpp',
