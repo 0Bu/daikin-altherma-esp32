@@ -316,16 +316,7 @@ pass=$((pass + 1))
 echo "== conditional relevance =="
 write_body "$HEAD_SHA"
 printf 'main/new_feature.cpp\n' > "$WORK/files.txt"
-expect_block "missing feature-docs record" "feature-docs"
-
-cat >> "$WORK/body.md" <<EOF
-- [x] \`\$feature-docs\` synced — merge gate @ $HEAD_SHA
-EOF
-expect_pass "current conditional feature record"
-
-write_body "$HEAD_SHA"
-printf '.github/workflows/pr-policy.yml\n' > "$WORK/files.txt"
-expect_block "policy-workflow change requires feature-docs" "feature-docs"
+expect_pass "unconditional project-review covers ordinary feature changes"
 
 write_body "$HEAD_SHA"
 printf 'docs/DESIGN.md\n' > "$WORK/files.txt"
@@ -335,7 +326,8 @@ set -e
 [ "$rc" -eq 2 ] || fail "UI/schematic relevance did not block"
 printf '%s' "$output" | grep -qF "schematic-review" || fail "schematic conditional record was not required"
 printf '%s' "$output" | grep -qF "ui-use-case-review" || fail "UI conditional record was not required"
-echo "  PASS  UI and schematic conditional relevance"
+printf '%s' "$output" | grep -qF "diagnostic-evidence-review" || fail "DESIGN.md change did not require diagnostic/user-docs review"
+echo "  PASS  UI, schematic, and user-docs conditional relevance"
 pass=$((pass + 1))
 
 write_body "$HEAD_SHA"
@@ -344,9 +336,6 @@ expect_block "diagnostic source changes require evidence review" "diagnostic-evi
 
 write_body "$HEAD_SHA"
 printf 'main/http_server.cpp\n' > "$WORK/files.txt"
-cat >> "$WORK/body.md" <<EOF
-- [x] \`\$feature-docs\` synced — merge gate @ $HEAD_SHA
-EOF
 expect_block "all HTTP allocation paths require heap review" "heap-safety-review"
 
 write_body "$HEAD_SHA"
@@ -355,8 +344,8 @@ set +e
 output="$(run_policy 2>&1)"; rc=$?
 set -e
 [ "$rc" -eq 2 ] || fail "owner-visible UI change did not block"
-printf '%s' "$output" | grep -qF "user-docs-review" \
-  || fail "owner-visible UI change did not require user-docs review"
+printf '%s' "$output" | grep -qF "diagnostic-evidence-review" \
+  || fail "owner-visible UI change did not require diagnostic/user-docs review"
 printf '%s' "$output" | grep -qF "absence-review" \
   || fail "optional-source UI surface did not require absence review"
 echo "  PASS  owner-visible optional-source UI review relevance"

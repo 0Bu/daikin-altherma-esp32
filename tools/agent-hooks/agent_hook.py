@@ -103,8 +103,8 @@ def normalize_payload(payload: dict[str, Any]) -> dict[str, Any]:
             })
             if "cwd" not in payload and args.get("Cwd"):
                 payload["cwd"] = args["Cwd"]
-        elif name in {"replace_file_content", "write_to_file"}:
-            payload.setdefault("tool_name", "edit" if name == "replace_file_content" else "write")
+        elif name in {"replace_file_content", "multi_replace_file_content", "write_to_file"}:
+            payload.setdefault("tool_name", "write" if name == "write_to_file" else "edit")
             payload.setdefault("tool_input", {"file_path": args.get("TargetFile", "")})
         elif name == "read_file":
             payload.setdefault("tool_name", "read")
@@ -152,6 +152,16 @@ def read_payload(*, fail_closed: bool) -> tuple[dict[str, Any] | None, str | Non
         return (None, f"hook payload is not valid JSON: {exc}") if fail_closed else ({}, None)
     if not isinstance(payload, dict):
         return (None, "hook payload must be a JSON object") if fail_closed else ({}, None)
+    if "toolCall" in payload:
+        global _CURRENT_IS_ANTIGRAVITY
+        tc = payload["toolCall"]
+        if not isinstance(tc, dict):
+            _CURRENT_IS_ANTIGRAVITY = True
+            return (None, "hook payload toolCall must be a JSON object") if fail_closed else ({}, None)
+        raw_args = tc.get("args")
+        if raw_args is not None and not isinstance(raw_args, dict):
+            _CURRENT_IS_ANTIGRAVITY = True
+            return (None, "hook payload toolCall.args must be a JSON object") if fail_closed else ({}, None)
     return normalize_payload(payload), None
 
 

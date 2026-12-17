@@ -118,14 +118,10 @@ function directoryNames(relativeRoot) {
 const expectedSkills = [
   "absence-review",
   "add-logic-test",
-  "agentic-setup",
-  "bug-triage",
   "deploy-prod",
-  "deploy-test",
   "device-triage",
   "diagnostic-evidence-review",
   "domain-review",
-  "feature-docs",
   "flash-esp32",
   "ota",
   "pr-hygiene-review",
@@ -135,7 +131,6 @@ const expectedSkills = [
   "skill-audit",
   "ui-gif",
   "ui-use-case-review",
-  "user-docs-review",
 ].sort();
 const canonicalSkills = directoryNames(".agents/skills");
 if (canonicalSkills.join("\0") !== expectedSkills.join("\0")) {

@@ -7,29 +7,11 @@ description: Review the dashboard schematic — the inline SVG in main/www/index
 
 ## Authorization boundary
 
-Treat review and audit work as read-only unless the user explicitly asks for a change. Do not edit
-files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a live system merely
-because this skill activated. When a mutation is explicitly requested, keep it within that scope and
-report analysis, changes, and verification separately.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)).
 
-The schematic must attribute each reading to the real component and measuring point. Mechanical
-geometry and binding checks cannot establish that meaning. Read
-[review background](references/review-background.md) when investigating a prior defect class.
+## Step 0 — pin the baseline
 
-**This review unlike `$domain-review` is conditional.** Derive applicability from
-`tools/agent-hooks/require-pr-gates.sh`: any `main/www/` change, `docs/DESIGN.md`, schematic tooling
-or this skill requires the record. Inspect whether the change reaches the drawing or its contract;
-when it does not, document that conclusion against the actual diff. Report findings; apply fixes
-only when the user explicitly requests them.
-
-## 0. Step 0 — pin the baseline
-
-Record `git rev-parse HEAD`, the intended comparison base, and `git status --short` before
-auditing. For a PR, verify that the checkout matches the exact target PR head; refresh remote
-refs with `git fetch origin` when needed and available. For an authorized local implementation,
-include the intended tracked diff and untracked new files in the review and identify them in
-the report; no commit, PR or equality with `origin/main` is required. Preserve unrelated user
-changes. Stamp a merge pass only after the reviewed content matches the exact committed PR head.
+Record `git rev-parse HEAD`, comparison base, and `git status --short`; verify checkout matches the exact PR head and fail fast on divergence.
 
 ## 1. Run the audit (the mechanical half)
 
@@ -133,37 +115,7 @@ re-run the verification. Block the merge on: any
 live audit finding, a reading attributed to a part that does not measure it, a new pill that cannot
 blank when its page goes stale, or a ledger entry added to quiet a finding this change created.
 
-## 4b. Self-analysis and review audit
+## Self-analysis and recording the pass
 
-Before ticking or stamping the gate:
-1. **Hydraulic and sensor reality check:** Did this review verify the actual hydraulic order (installer reference §16.2) and sensor attribution (e.g. R1T pre-BUH, correct branch assignment across 3-way valve)?
-2. **Locale copy & fit check:** Verify every shipped `UI_LANGS` locale fits without overflow or clipping at minimum viewports. Review all changed translations for the same meaning and stale/missing distinction; a green catalog/geometry check does not establish semantic equivalence.
-3. **Stamp integrity check:** Confirm the stamp uses the bare short SHA (`git rev-parse --short=12 HEAD`) without backticks or extra formatting.
-
-## Recording the pass (merge gate — no file marker)
-
-The runner-neutral [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) refuses
-supported PR merge paths until this review is recorded in the PR body as a ticked,
-SHA-stamped checkbox whose stamp still matches the PR head. It is **conditional**, like
-`$feature-docs` and unlike `$project-review` and `$domain-review`: it fires when the PR reaches the
-drawing, its contract, or the tools that judge it — **including this file**, so changing what the
-review asks means putting the new questions to the current drawing before it lands. Its canonical
-filter is defined by the runner-neutral gate. This page deliberately does not repeat the filter.
-
-That filter is defensible here in a way it deliberately is **not** for `$domain-review`, and the
-difference is the point: a value's meaning can change from almost anywhere — legacy-35–legacy-39 reached Home
-Assistant through the ordinary discovery path — while the drawing is one inline SVG, one stylesheet
-and one binding table. If that ever stops being true, the regex must grow with it, or it will quietly
-opt exactly the risky PRs out.
-
-When the review passes with **no blocking findings**, tick + stamp it with the reviewed commit:
-
-```
-- [x] `$schematic-review` clean — merge gate @ <short-sha>    # <short-sha> = git rev-parse --short=12 HEAD
-```
-
-Edit the PR body with
-`scripts/gh-with-git-credentials.sh --repo github.com/0Bu/daikin-altherma-esp32 pr edit <pr> --body-file <absolute-physical-temp-path>/review-body.md`.
-Any later commit re-stales the stamp, forcing a fresh review. Don't tick it if findings
-block the merge — fix first. The gate fails **closed**: if GitHub can't be read, the merge is
-blocked with guidance.
+Before stamping: confirm hydraulic order (§16.2) and sensor attribution (e.g. R1T pre-BUH, 3-way valve branches), verify every shipped `UI_LANGS` locale fits without overflow and changed translations preserve meaning/stale-vs-missing distinctions, and stamp bare `git rev-parse --short=12 HEAD` without backticks:
+`- [x] \`$schematic-review\` clean — merge gate @ <short-sha>` (enforced by [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh), see [`CONTRIBUTING.md`](../../../CONTRIBUTING.md)).

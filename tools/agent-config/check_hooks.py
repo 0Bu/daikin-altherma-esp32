@@ -67,30 +67,39 @@ if len(guards["PreToolUse"]) != 2 or len(guards["PostToolUse"]) != 1 or len(guar
 
 git_root = "$(git rev-parse --show-toplevel)"
 pre_tool_matcher = (
-    r"run_command|read_file|edit_file|write_file|view_file|replace_file_content|write_to_file|Bash|Read|Edit|Write|(?:functions\.)?apply_patch|(?:functions\.)?exec_command|shell|shell_command"
+    r"^(?:run_command|read_file|edit_file|write_file|view_file|replace_file_content|multi_replace_file_content|write_to_file|Bash|Read|Edit|MultiEdit|Write|(?:functions\.)?apply_patch|(?:functions\.)?exec_command|shell|shell_command)$"
 )
 pr_gates_matcher = (
-    r"run_command|Bash|(?:functions\.)?exec_command|shell|shell_command|mcp__.+(?:merge_pull_request|enable_auto_merge|enable_pull_request_auto_merge|enqueue_pull_request)"
+    r"^(?:run_command|Bash|(?:functions\.)?exec_command|shell|shell_command|call_mcp_tool|mcp__.+(?:merge_pull_request|enable_auto_merge|enable_pull_request_auto_merge|enqueue_pull_request))$"
 )
-format_matcher = r"edit_file|write_file|replace_file_content|write_to_file|Edit|Write|(?:functions\.)?apply_patch"
+format_matcher = r"^(?:edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|Edit|MultiEdit|Write|(?:functions\.)?apply_patch)$"
 hook_command = f'"{git_root}/scripts/agent-python.sh" "{git_root}/tools/agent-hooks/agent_hook.py"'
+
+pre_guards_fallback = """printf '%s\\n' '{"decision":"deny","reason":"daikin-altherma-esp32 pre-tool-guards hook failed to run"}'"""
+pr_gates_command = (
+    f'out=$({hook_command} pr-gates); rc=$?; '
+    'if [ -n "$out" ]; then printf \'%s\\n\' "$out"; '
+    'elif [ "$rc" -ne 0 ]; then '
+    """printf '%s\\n' '{"decision":"deny","reason":"daikin-altherma-esp32 pr-gates hook failed to run"}'; """
+    'fi; exit "$rc"'
+)
 
 command_hook(
     guards["PreToolUse"][0],
     matcher=pre_tool_matcher,
-    command=f'{hook_command} pre-tool-guards',
+    command=f"{hook_command} pre-tool-guards || {pre_guards_fallback}",
     timeout=10,
 )
 command_hook(
     guards["PreToolUse"][1],
     matcher=pr_gates_matcher,
-    command=f'{hook_command} pr-gates',
+    command=pr_gates_command,
     timeout=600,
 )
 command_hook(
     guards["PostToolUse"][0],
     matcher=format_matcher,
-    command=f'{hook_command} format',
+    command=f"{hook_command} format",
     timeout=30,
 )
 
@@ -101,7 +110,7 @@ if not isinstance(stop_hook, dict):
 stop_expected_keys = {"type", "command", "timeout"}
 if not set(stop_hook).issuperset(stop_expected_keys) or not set(stop_hook).issubset(stop_expected_keys | {"statusMessage"}):
     fail("Stop hook command keys drifted")
-if stop_hook.get("type") != "command" or stop_hook.get("command") != f'{hook_command} stop-logic-tests':
+if stop_hook.get("type") != "command" or stop_hook.get("command") != f"{hook_command} stop-logic-tests":
     fail("Stop hook command drifted")
 if stop_hook.get("timeout") != 600:
     fail("Stop hook timeout drifted")

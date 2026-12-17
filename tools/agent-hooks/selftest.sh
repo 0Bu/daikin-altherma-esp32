@@ -1656,12 +1656,10 @@ cat >"$tmp/all-gates.md" <<EOF
 - [x] \$pr-hygiene-review clean — merge gate @ $head_sha
 - [x] \$domain-review clean — merge gate @ $head_sha
 - [x] \$heap-safety-review clean — merge gate @ $head_sha
-- [x] \$feature-docs synced — merge gate @ $head_sha
 - [x] \$schematic-review clean — merge gate @ $head_sha
 - [x] \$ui-use-case-review clean — merge gate @ $head_sha
 - [x] \$absence-review clean — merge gate @ $head_sha
 - [x] \$diagnostic-evidence-review clean — merge gate @ $head_sha
-- [x] \$user-docs-review clean — merge gate @ $head_sha
 - [x] \$ui-gif clean — merge gate @ $head_sha
 EOF
 printf '%s\n' 'main/www/js/dashboard.js' >"$tmp/all-files.txt"
@@ -1695,9 +1693,9 @@ pr_case "CI heap-sensitive changes accept current independent heap review" 0 \
 printf '%s\n' 'scripts/dev-ota-upload.py' >"$tmp/dev-upload-files.txt"
 pr_case "CI local uploader changes retain independent heap review" 2 \
     "$tmp/no-heap-review.md" "$tmp/dev-upload-files.txt"
-grep -vF '$feature-docs' "$tmp/all-gates.md" >"$tmp/no-feature-review.md"
-pr_case "CI local uploader changes retain feature documentation review" 2 \
-    "$tmp/no-feature-review.md" "$tmp/dev-upload-files.txt"
+grep -vF '$project-review' "$tmp/all-gates.md" >"$tmp/no-project-review.md"
+pr_case "CI local uploader changes retain project review" 2 \
+    "$tmp/no-project-review.md" "$tmp/dev-upload-files.txt"
 pr_case "CI local uploader accepts current existing reviews" 0 \
     "$tmp/all-gates.md" "$tmp/dev-upload-files.txt"
 sed "s/$head_sha/deadbee/" "$tmp/all-gates.md" >"$tmp/stale.md"
@@ -1937,12 +1935,10 @@ body = "\n".join([
     f"- [x] $pr-hygiene-review clean — merge gate @ {head}",
     f"- [x] $domain-review clean — merge gate @ {head}",
     f"- [x] $heap-safety-review clean — merge gate @ {head}",
-    f"- [x] $feature-docs synced — merge gate @ {head}",
     f"- [x] $schematic-review clean — merge gate @ {head}",
     f"- [x] $ui-use-case-review clean — merge gate @ {head}",
     f"- [x] $absence-review clean — merge gate @ {head}",
     f"- [x] $diagnostic-evidence-review clean — merge gate @ {head}",
-    f"- [x] $user-docs-review clean — merge gate @ {head}",
     f"- [x] $ui-gif clean — merge gate @ {head}",
 ])
 print(json.dumps({"number": 123, "body": body, "headRefOid": head,
@@ -2329,7 +2325,9 @@ for blocked_mcp_input in \
     "{\"tool_name\":\"mcp__github_apps__github_merge_pull_request\",\"tool_input\":{\"pr_number\":123,\"repository_full_name\":\"0Bu/daikin-altherma-esp32\",\"expected_head_sha\":\"$head_sha\"}}" \
     '{"tool_name":"mcp__github_apps__github_enable_auto_merge","tool_input":{"repository_full_name":"0Bu/daikin-altherma-esp32","pr_number":123}}' \
     '{"tool_name":"mcp__another__enable_pull_request_auto_merge","tool_input":{"pr_number":123}}' \
-    '{"tool_name":"mcp__another__enqueue_pull_request","tool_input":{"pr_number":123}}'; do
+    '{"tool_name":"mcp__another__enqueue_pull_request","tool_input":{"pr_number":123}}' \
+    '{"tool_name":"call_mcp_tool","tool_input":{"ServerName":"github","ToolName":"merge_pull_request","Arguments":{"pull_number":123}}}' \
+    '{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"github","ToolName":"enable_auto_merge","Arguments":{"pull_number":123}}}}'; do
     mcp_blocked_case=$((mcp_blocked_case + 1))
     : >"$suite_log"
     out="$(printf '%s' "$blocked_mcp_input" | env PATH="$tmp/bin:$PATH" \

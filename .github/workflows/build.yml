@@ -552,7 +552,7 @@ jobs:
       # gate binds every other shipped locale to that reviewed source. This gate also rejects German
       # prose in maintained repository Markdown.
       # The source stamp makes evaluator/threshold/UI changes stale that guide even when no row was
-      # added. The $user-docs-review skill is the human half; this is the fail-closed mechanical one.
+      # added. The $diagnostic-evidence-review skill is the human half; this is the fail-closed mechanical one.
       - name: Audit English plain-language diagnosis help
         if: steps.local_proof.outputs.accepted != 'yes'
         run: ./scripts/run-user-docs-audit.sh

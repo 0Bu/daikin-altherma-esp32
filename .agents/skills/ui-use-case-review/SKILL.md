@@ -7,23 +7,11 @@ description: Exercise the complete daikin-altherma-esp32 device UI before merge,
 
 ## Authorization boundary
 
-Treat review and audit work as read-only unless the user explicitly asks for a change. Do not edit
-files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a live system merely
-because this skill activated. When a mutation is explicitly requested, keep it within that scope and
-report analysis, changes, and verification separately.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)).
 
-Treat a rendered control as working only after its action changes the expected state. A present,
-enabled button is not evidence; the ENV III dialog shipped with both buttons visible while their
-shared close callback called an undefined function.
+## Step 0 — pin the baseline
 
-## 0. Step 0 — pin the baseline
-
-Record `git rev-parse HEAD`, the intended comparison base, and `git status --short` before
-auditing. For a PR, verify that the checkout matches the exact target PR head; refresh remote
-refs with `git fetch origin` when needed and available. For an authorized local implementation,
-include the intended tracked diff and untracked new files in the review and identify them in
-the report; no commit, PR or equality with `origin/main` is required. Preserve unrelated user
-changes. Stamp a merge pass only after the reviewed content matches the exact committed PR head.
+Record `git rev-parse HEAD`, comparison base, and `git status --short`; verify checkout matches the exact PR head and fail fast on divergence.
 
 ## 1. Establish the affected paths
 
@@ -128,26 +116,7 @@ the budget to accommodate a regression.
 Block the merge on any uncaught exception, missing handler, action without the promised state change,
 unrepresented new use case, live UI assertion failure, or visual/accessibility regression.
 
-## 4b. Self-analysis and review audit
+## Self-analysis and recording the pass
 
-Before ticking or stamping the gate:
-1. **Interactive lifecycle check:** Did this review verify the actual action outcome (state transition, endpoint call, error recovery on rejection), rather than only that the button exists and is clickable?
-2. **Viewport and accessibility check:** Verify that phone (320px) and desktop (1200px) layouts are clean in every shipped `UI_LANGS` locale, focus is trapped and released properly, and no console errors occurred. A complete mechanical locale matrix does not establish semantic correctness of a changed translation; report any unreviewed copy explicitly.
-3. **Stamp integrity check:** Confirm the stamp uses the bare short SHA (`git rev-parse --short=12 HEAD`) without backticks.
-
-## 5. Record the pass
-
-The runner-neutral [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) hook
-requires a current PR record for UI-relevant changes and verifies exact pre-push local release check
-evidence via `verify_push_proof.py local-pr` at merge time (falling back to rerunning the complete
-suite only in standalone policy fixtures where that verifier is absent).
-The record-free Renovate runner-pin class changes only `renovate.yaml`, so it never suppresses an
-otherwise applicable UI review.
-After every blocking finding is fixed, stamp the reviewed head in the PR body:
-
-```text
-- [x] `$ui-use-case-review` clean — merge gate @ <short-sha>
-```
-
-Use `git rev-parse --short=12 HEAD` for the stamp. Any later commit makes the record stale and
-requires the review again. Never tick the box while a finding remains.
+Before stamping: confirm real handler outcomes (state transition, endpoint call, rejection recovery), clean 320px/1200px layouts across all `UI_LANGS` with focus trapping and zero console errors (report any unreviewed translation semantics), and stamp bare `git rev-parse --short=12 HEAD` without backticks:
+`- [x] \`$ui-use-case-review\` clean — merge gate @ <short-sha>` (enforced by [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) + `verify_push_proof.py local-pr`; any later commit re-stales it).

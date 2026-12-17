@@ -7,15 +7,7 @@ description: Add host-testable pure logic to main/logic/ and a CHECK in test/tes
 
 ## Authorization boundary
 
-Treat review and audit work as read-only unless the user explicitly asks for a change. Do not edit
-files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a live system merely
-because this skill activated. When a mutation is explicitly requested, keep it within that scope and
-report analysis, changes, and verification separately.
-
-The riskiest parts of this firmware are pure computations (X10A CRC, value converters, config
-validation, HA-discovery JSON). They live in IDF-free headers under `main/logic/` so
-`scripts/run-mock-tests.sh` can run them on the host in seconds. The
-[local release checks](../../../docs/MAINTENANCE.md#local-release-checks) include them before push.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)). Implementation requests authorize adding tests under `main/logic/` and `test/test_logic.cpp`.
 
 ## Steps
 

@@ -154,4 +154,4 @@ Implementation entry points: [`checkup.cpp`](../main/checkup.cpp),
 [`refrigerant_service.hpp`](../main/logic/refrigerant_service.hpp),
 [`env3.cpp`](../main/env3.cpp), [`state_dwell.hpp`](../main/logic/state_dwell.hpp).
 Keep feature docs synchronized with the
-[feature-docs skill](../.agents/skills/feature-docs/SKILL.md).
+[project-review skill](../.agents/skills/project-review/SKILL.md).

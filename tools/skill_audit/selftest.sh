@@ -157,9 +157,9 @@ run_case "mismatched frontmatter name" \
     "frontmatter name 'wrong-name' does not match directory 'deploy-prod'"
 
 # 7. Non-read-only reviewer agent configuration
-run_case "reviewer agent non-read-only sandbox mode" \
-    "sed -i.bak 's|sandbox_mode = \"read-only\"|sandbox_mode = \"read-write\"|g' .agents/agents/heap-safety-reviewer.toml" \
-    "sandbox_mode must be 'read-only'"
+run_case "reviewer agent non-read-only exec policy" \
+    "sed -i.bak 's|commandExecutionPolicy: \"off\"|commandExecutionPolicy: \"on\"|g' .agents/agents/heap_safety_reviewer.md" \
+    "commandExecutionPolicy must be 'off'"
 
 # 8. Dynamic partition offset discovery from partitions.csv
 run_case "dynamic partition offset discovery" \
@@ -237,10 +237,10 @@ run_case "a correct board claim does not hide a conflicting claim" \
 
 run_case "wrapped and reversed board pin pairs remain valid" \
     "printf '\nXIAO ESP32-S3:\nTX=43/RX=44.\nAtomS3 Lite: TX=2/RX=1.\n' >> .agents/skills/absence-review/SKILL.md" \
-    "20 skills and 3 reviewer agents clean" 0
+    "15 skills and 3 reviewer agents clean" 0
 
 run_case "nested reviewer file references are checked" \
-    "sed -i.bak 's|main/logic/convert.hpp|main/logic/nonexistent.hpp|' .agents/agents/x10a-decode-reviewer.toml" \
+    "sed -i.bak 's|main/logic/convert.hpp|main/logic/nonexistent.hpp|' .agents/agents/x10a_decode_reviewer.md" \
     "referenced file does not exist: main/logic/nonexistent.hpp"
 
 run_case "missing canonical reviewer directory fails closed" \
@@ -252,7 +252,7 @@ run_case "optimization cannot prune a missing reviewer inventory" \
     "reviewer directory missing" 2 --optimize
 
 run_case "empty canonical reviewer directory fails closed" \
-    "rm .agents/agents/*.toml" \
+    "rm .agents/agents/*.md" \
     "reviewer inventory is empty" 2
 
 run_case "malformed YAML collection is rejected" \
@@ -265,22 +265,22 @@ run_case "duplicate YAML key is rejected" \
 
 run_case "quoted YAML strings are accepted" \
     "sed -i.bak 's|^name: absence-review|name: \"absence-review\"|' .agents/skills/absence-review/SKILL.md" \
-    "20 skills and 3 reviewer agents clean" 0
+    "15 skills and 3 reviewer agents clean" 0
 
 run_case "optimization verifies final content when repair is unavailable" \
     "sed -i.bak '/^- a \*\*wrong number\*\*/d' .agents/skills/skill-audit/SKILL.md" \
     "final read-only verification after optimization failed" 1 --optimize
 
 run_case "committed reviewer scope cannot disappear" \
-    "sed -i.bak 's|base_sha|removed_base|g' .agents/agents/doc-drift-checker.toml" \
+    "sed -i.bak 's|base_sha|removed_base|g' .agents/agents/doc_drift_checker.md" \
     "missing review-scope contract: base_sha"
 
 run_case "heap reviewer cannot omit mutex safety" \
-    "sed -i.bak 's|raw mutex|removed lock|g' .agents/agents/heap-safety-reviewer.toml" \
+    "sed -i.bak 's|raw mutex|removed lock|g' .agents/agents/heap_safety_reviewer.md" \
     "missing heap safety coverage: raw mutex"
 
 run_case "reviewer cannot mistake a declaration for sandbox isolation" \
-    "sed -i.bak 's|effective read-only runtime permissions|declared permissions|g' .agents/agents/doc-drift-checker.toml" \
+    "sed -i.bak 's|effective read-only runtime permissions|declared permissions|g' .agents/agents/doc_drift_checker.md" \
     "missing review-scope contract: effective read-only runtime permissions"
 
 run_case "two-language schematic review contradicts production locales" \
@@ -289,7 +289,7 @@ run_case "two-language schematic review contradicts production locales" \
 
 run_case "configured API ELF prefix remains valid with a larger status buffer" \
     "echo '/status.app_elf_sha256 is a 9-hex prefix.' >> .agents/skills/flash-esp32/SKILL.md" \
-    "20 skills and 3 reviewer agents clean" 0
+    "15 skills and 3 reviewer agents clean" 0
 
 run_case "full API ELF identity claim contradicts the configured SDK prefix" \
     "echo '/status.app_elf_sha256 is a full 64-hex hash.' >> .agents/skills/flash-esp32/SKILL.md" \
@@ -321,11 +321,11 @@ run_case "moved reference links remain audited" \
 
 run_case "angle-bracket external Markdown links stay external" \
     "echo '[official](<https://example.invalid/source>)' >> .agents/skills/absence-review/SKILL.md" \
-    "20 skills and 3 reviewer agents clean" 0
+    "15 skills and 3 reviewer agents clean" 0
 
 run_case "angle-bracket relative Markdown anchors stay resolvable" \
     "echo '[background](<references/absence-failures.md#background>)' >> .agents/skills/absence-review/SKILL.md" \
-    "20 skills and 3 reviewer agents clean" 0
+    "15 skills and 3 reviewer agents clean" 0
 
 if [ "$fail" -eq 0 ]; then
     echo "selftest ok: all $cases canaries and self-optimization cases verified."

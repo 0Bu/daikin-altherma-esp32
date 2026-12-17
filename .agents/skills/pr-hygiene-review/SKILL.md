@@ -7,33 +7,11 @@ description: Check a commit range and the PR title/description for personal info
 
 ## Authorization boundary
 
-Treat review and audit work as read-only unless the user explicitly asks for a change. Do not edit
-files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a live system merely
-because this skill activated. When a mutation is explicitly requested, keep it within that scope and
-report analysis, changes, and verification separately.
-
-`scripts/run-pr-hygiene-audit.sh` (`tools/pr_hygiene/`) mechanically catches what has a reliable
-SHAPE in a commit message or the PR title/description: an email outside GitHub's own
-noreply/example patterns, a phone number, a GPS coordinate pair, a pasted private key or
-credential-shaped token, and high-confidence German prose (reusing the same German-detection
-predicate `tools/user_docs/english_docs.mjs` applies to maintained documentation). It also requires
-the PR title to start with a Conventional Commits type (`T001`), because the title becomes the squash
-subject the public OTA changelog selects from; judge whether a published type (`feat`, `fix`, ...)
-fits an owner-visible change. It cannot reliably see other languages, a real name in running text, a street address spelled out in words,
-a WiFi SSID/password pasted as plain text
-instead of through this project's own redacted report flow, or a phrase too short or too mixed to
-trip the language heuristic. This skill is that second pass — for the same reason `$user-docs-review`
-exists beside its own mechanical English check.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)).
 
 ## Review the change
 
-0. **Step 0 — pin the baseline.**
-   Record `git rev-parse HEAD`, the intended comparison base, and `git status --short` before
-   auditing. For a PR, verify that the checkout matches the exact target PR head; refresh remote
-   refs with `git fetch origin` when needed and available. For an authorized local implementation,
-   include the intended tracked diff and untracked new files in the review and identify them in
-   the report; no commit, PR or equality with `origin/main` is required. Preserve unrelated user
-   changes. Stamp a merge pass only after the reviewed content matches the exact committed PR head.
+0. **Step 0 — pin the baseline.** Record `git rev-parse HEAD`, comparison base, and `git status --short`; verify checkout matches the exact PR head (`git fetch origin` when available) and fail fast on divergence.
 1. Read the commit range (`git log <base>..<head>`) and the PR title/description as GitHub will
    render them, not only the working tree — a rebase or squash can carry prose the tree never held.
 2. Look specifically for what the mechanical gate cannot key on: a contributor's real name, employer
@@ -81,22 +59,7 @@ Do not weaken the email allowlist, the phone/coordinate confidence thresholds, o
 requirement to clear a finding. A gate that has been loosened to pass stops meaning anything the next
 time it is green.
 
-## Record the merge review
+## Self-analysis and recording the pass
 
-After both the mechanical audit and the human pass are clean at the exact PR head, record the result
-in the PR's maintainer-gates section as `$pr-hygiene-review` with the bare current head SHA:
-
-```text
-- [x] `$pr-hygiene-review` clean — merge gate @ <short-sha>    # <short-sha> = git rev-parse --short=12 HEAD
-```
-
-A later commit invalidates the record; rerun both halves and update the stamp. Never stamp only the
-mechanical result: the required record exists specifically for the personal information, diff
-content and non-English prose the shape checks cannot recognize.
-
-## Self-analysis and review audit
-
-Before concluding or stamping:
-1. **Scope completeness check:** Confirm all three surfaces were checked: the commit log range (`git log origin/main..HEAD`), the live PR title/description, and the actual code diff (`git diff origin/main..HEAD`).
-2. **False-positive exception audit:** If `tools/pr_hygiene/audit_exceptions.txt` was modified, confirm that only the SHA-256 fingerprint was entered, without quoting or exposing any sensitive text.
-3. **Stamp validity check:** Confirm the stamp uses the bare short SHA (`git rev-parse --short=12 HEAD`) without backticks.
+Before stamping, confirm all three surfaces were checked (`git log <base>..HEAD`, PR title/body, `git diff <base>..HEAD`), any `tools/pr_hygiene/audit_exceptions.txt` entry stores only the SHA-256 fingerprint (never sensitive text), and stamp bare `git rev-parse --short=12 HEAD` without backticks:
+`- [x] \`$pr-hygiene-review\` clean — merge gate @ <short-sha>` (human pass + mechanical audit required; any later commit re-stales it).

@@ -7,11 +7,11 @@ description: Review a Renovate dependency PR and merge only when the user explic
 
 ## Authorization boundary
 
-Review/audit work is read-only unless mutation is explicitly requested. Only `renovatebot/github-action` is eligible for GitHub-native automerge (strictly for the runner-pin-line class below). For `esptool-js` and `espressif/idf`, green CI proves compilation only—never hardware behavior ([`.github/renovate.json`](../../../.github/renovate.json)): **board evidence is required**.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)). Updating dependencies, lockfiles, or PR state requires explicit authorization.
 
-## 0. Step 0 — pin the baseline
+## Step 0 — pin the baseline
 
-Record `git rev-parse HEAD`, comparison base, and `git status --short` (refresh `origin` when available). Verify exact PR head checkout (or scope tracked/untracked local edits). Preserve unrelated changes; stamp merge records only for the exact committed PR head.
+Record `git rev-parse HEAD`, comparison base, and `git status --short`; verify checkout matches the exact PR head and fail fast on divergence.
 
 ## 1. Classify the PR from its diff
 
@@ -50,7 +50,7 @@ Verify `Transport` (`connect()`, `reader`, `device`), `ESPLoader.readFlash()` (2
 
 ### 2.2 Pre-merge flash boundary
 
-PR CI is **compile-only** (no signing key, no PR preview installer, no flashable artifact). Pre-merge USB flashing requires an explicit `$deploy-test` (`bench`) or `$flash-esp32` (named board) request, built locally and signed via unchained `espsecure sign-data` (`AGENTS.md`). Never fabricate a one-part `ota_0` browser shortcut (`otadata` may select `ota_1`, and bootloader/partition parts interact with `esptool-js`). Report pre-merge browser hardware evidence as unavailable (post-merge dev flashing cannot be backdated).
+PR CI is **compile-only** (no signing key, no PR preview installer, no flashable artifact). Pre-merge USB flashing requires an explicit `$flash-esp32` request (`bench` or named board), built locally and signed via unchained `espsecure sign-data` (`AGENTS.md`). Never fabricate a one-part `ota_0` browser shortcut (`otadata` may select `ota_1`, and bootloader/partition parts interact with `esptool-js`). Report pre-merge browser hardware evidence as unavailable (post-merge dev flashing cannot be backdated).
 
 ## 3. `espressif/idf` — toolchain
 
@@ -63,7 +63,7 @@ scripts/idf-docker.sh idf.py -B build-renovate build
 scripts/run-mock-tests.sh && scripts/run-domain-audit.sh
 ```
 
-Otherwise report the missing lockfile update as a blocking finding. Check any Renovate major-bump migration guide in the PR body. Hardware validation requires explicit `$deploy-test` / `$flash-esp32` authorization followed by `$device-triage` (WiFi, MQTT, X10A, heap); otherwise report missing hardware evidence.
+Otherwise report the missing lockfile update as a blocking finding. Check any Renovate major-bump migration guide in the PR body. Hardware validation requires explicit `$flash-esp32` authorization followed by `$device-triage` (WiFi, MQTT, X10A, heap); otherwise report missing hardware evidence.
 
 ## 4. Merging
 
