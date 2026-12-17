@@ -63,13 +63,13 @@ GH_BUILTIN_COMMANDS = {
 def normalized_tool(value: object) -> str:
     """Share runner aliases without truncating dotted MCP server identities."""
     tool = str(value or "").strip().lower()
-    for prefix in ("functions.", "functions::"):
+    for prefix in ("default_api:", "functions.", "functions::"):
         if tool.startswith(prefix):
             tool = tool[len(prefix):]
             break
     if tool.startswith("mcp__"):
         return tool
-    for separator in (".", "::"):
+    for separator in (".", "::", ":"):
         if separator in tool:
             tool = tool.rsplit(separator, 1)[-1]
     return tool
@@ -1387,18 +1387,23 @@ def main() -> int:
         return 2
     tool = normalized_tool(data.get("tool_name"))
     tool_input = data.get("tool_input") or {}
-    if "toolCall" in data and isinstance(data["toolCall"], dict):
+    if "toolCall" in data:
+        if not isinstance(data["toolCall"], dict):
+            return 2
         tc = data["toolCall"]
         tc_name = normalized_tool(tc.get("name"))
-        tc_args = tc.get("args") or {}
-        if isinstance(tc_args, dict) and tc_name == "run_command":
+        raw_tc_args = tc.get("args")
+        if raw_tc_args is not None and not isinstance(raw_tc_args, dict):
+            return 2
+        tc_args = raw_tc_args or {}
+        if tc_name == "run_command":
             tool = "bash"
             tool_input = {"command": tc_args.get("CommandLine", ""), "cwd": tc_args.get("Cwd", "")}
             if "cwd" not in data and tc_args.get("Cwd"):
                 data["cwd"] = tc_args["Cwd"]
             elif "cwd" not in data and isinstance(data.get("workspacePaths"), list) and data["workspacePaths"]:
                 data["cwd"] = data["workspacePaths"][0]
-        elif isinstance(tc_args, dict) and tc_name:
+        elif tc_name:
             if not tool:
                 tool = tc_name
             if not tool_input:

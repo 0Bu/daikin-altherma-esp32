@@ -552,9 +552,13 @@ class AgentHookFastTests(unittest.TestCase):
         cmd = hooks["safety-guards"]["PreToolUse"][1]["hooks"][0]["command"]
         for blocked in (
             {"toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "github", "ToolName": "merge_pull_request", "Arguments": {"pull_number": 1}}}},
+            {"toolCall": {"name": "default_api:call_mcp_tool", "args": {"ServerName": "github", "ToolName": "merge_pull_request", "Arguments": {"pull_number": 1}}}},
             {"toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "github", "ToolName": "enable_auto_merge", "Arguments": {"pull_number": 1}}}},
             {"toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "github", "ToolName": "graphql", "Arguments": {"query": "mutation { mergePullRequest(input:{}) { clientMutationId } }"}}}},
             {"toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "github"}}},
+            {"toolCall": {"name": "call_mcp_tool", "args": "not-a-dict"}},
+            {"toolCall": {"name": "run_command", "args": "gh pr merge 1"}},
+            {"toolCall": "not-a-dict"},
         ):
             with self.subTest(blocked=blocked):
                 proc = subprocess.run(
@@ -589,6 +593,16 @@ class AgentHookFastTests(unittest.TestCase):
         })
         self.assertEqual(rc, 0)
         self.assertEqual(json.loads(out)["decision"], "deny")
+
+    def test_pre_tool_guards_rejects_malformed_toolcall_shapes(self):
+        for malformed in (
+            {"toolCall": "not-a-dict"},
+            {"toolCall": {"name": "run_command", "args": "cat secret.pem"}},
+        ):
+            with self.subTest(malformed=malformed):
+                rc, out = self.run_pre_tool(malformed)
+                self.assertEqual(rc, 0)
+                self.assertEqual(json.loads(out)["decision"], "deny")
 
     def test_native_review_source_reads_are_allowed_without_running_commands(self):
         commands = [
