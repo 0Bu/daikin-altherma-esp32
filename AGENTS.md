@@ -39,7 +39,9 @@ procedures, measurements, incident history, and field references in the linked d
 - Focused read-only reviewers under `.agents/agents/` are `doc_drift_checker`,
   `heap_safety_reviewer`, and `x10a_decode_reviewer`. Verify effective read-only runtime permissions
   (a profile declaration alone does not enforce isolation); writable reviewer contexts are
-  incomplete reviews. Give reviewers base SHA, head SHA, path scope, and local changes separately.
+  incomplete reviews. Give reviewers base SHA, head SHA, path scope, and local changes separately;
+  omit the author's conclusion or pass claim so the reviewer evaluates the diff against the
+  contract independently.
 
 ## Canonical skills
 
