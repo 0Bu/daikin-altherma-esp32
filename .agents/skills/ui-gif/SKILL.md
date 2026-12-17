@@ -7,35 +7,11 @@ description: Keep the README's dashboard recording (docs/media/dashboard.gif) cu
 
 ## Authorization boundary
 
-Treat review and audit work as read-only unless the user explicitly asks for a change. Do not edit
-files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a live system merely
-because this skill activated. When a mutation is explicitly requested, keep it within that scope and
-report analysis, changes, and verification separately.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)). Generating/updating `docs/media/dashboard.gif` or its stamp requires explicit authorization.
 
-Pre-push checks include the GIF audit and headless browser rendering when required. Re-record
-and review every decoded frame locally. The stamp records freshness. Never hand-edit
-`tools/uigif/gif_stamp.txt`; never use
-`--allow-identical-gif` unless a real re-record reproduced identical bytes.
+## Step 0 — pin the baseline
 
-**Conditional — and keyed on the audit, not on paths.** It is for changes that reach the drawing:
-`main/www/index.html`'s schematic figure, the `sc-*` half of
-`main/www/style.css`, the painting functions in `main/www/js/schematic.js` (`renderLive`, `liveData`,
-`clearSchematic`, `plantState`, `sysSet`, `vLwt`), the scene definitions in
-`tools/uigif/scenes.js`, or the recorder's framing in `scripts/record-dashboard-gif.sh`. Those are
-exactly the sources the gate fingerprints — and they share their files with the settings modal, the
-charts and the value list, which is why the merge hook asks the audit rather than a path regex: an
-edit that cannot move a pixel must not cost anybody a 10-minute re-record. So **the gate tells you
-whether it applies** — run it first. When the user asked to make or finalize relevant changes,
-re-record and apply the fixes; for review-only work, report the findings without mutating files.
-
-## 0. Step 0 — pin the baseline
-
-Record `git rev-parse HEAD`, the intended comparison base, and `git status --short` before
-auditing. For a PR, verify that the checkout matches the exact target PR head; refresh remote
-refs with `git fetch origin` when needed and available. For an authorized local implementation,
-include the intended tracked diff and untracked new files in the review and identify them in
-the report; no commit, PR or equality with `origin/main` is required. Preserve unrelated user
-changes. Stamp a merge pass only after the reviewed content matches the exact committed PR head.
+Record `git rev-parse HEAD`, comparison base, and `git status --short`; verify checkout matches the exact PR head and fail fast on divergence.
 
 ## 1. Run the gate (the mechanical half)
 
@@ -155,31 +131,7 @@ node test/test_ui_bundle.mjs   # parses the exact ordered script the harness rec
 Then run the mandatory all-frame and loop-seam inspection in §3 (audits prove freshness; frame
 inspection proves capture quality; §4 proves physical/catalog truth).
 
-## 5b. Self-analysis and asset self-optimization
+## Self-analysis and recording the pass
 
-Before concluding or stamping:
-1. **Asset budget analysis:** Verify `docs/media/dashboard.gif` size (~2.0–2.5 MB; tune palette or
-   `DWELL_FRAMES` before frame rate), frame count (`SCENES × (DWELL_FRAMES + TRANSITION_FRAMES)`,
-   currently 135), and timing (`STEP_MS`, currently 100 ms).
-2. **Loop continuity & viewport check:** Confirm §3 seam continuity and clean `#schem` crop with no
-   error banners, scrollbars, or adjacent-card bleed.
-3. **Review outcome:** Report visual or size defects. Re-record and re-run
-   `scripts/run-ui-gif-audit.sh` only when changes are explicitly authorized; review-only runs leave
-   the recording and stamp untouched.
-
-## 6. Keep the contract in sync
-
-`README.md` § UI is the copy that surrounds the recording — if a scene changes, update that prose.
-`AGENTS.md` and `CONTRIBUTING.md` list the local gates; `tools/agent-hooks/require-pr-gates.sh`
-enforces the PR checkbox. Widening what this gate covers means widening `check_ui_gif.mjs`, never a
-prose file list. `$schematic-review` judges the drawing; `$ui-gif` keeps the README recording true to it.
-
-## 7. Recording the pass (merge gate — no file marker)
-
-The runner-neutral [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) refuses
-supported PR merge paths until this review is recorded in the PR body as a ticked,
-SHA-stamped checkbox whose stamp still matches the PR head:
-
-```text
-- [x] `$ui-gif` clean — merge gate @ <short-sha>    # <short-sha> = git rev-parse --short=12 HEAD
-```
+Before stamping: confirm `docs/media/dashboard.gif` size (~2.0–2.5 MB; tune palette/`DWELL_FRAMES` before frame rate), 135 frames (`STEP_MS` 100 ms), §3 seam continuity, clean `#schem` crop, and `README.md` § UI sync (re-record only when authorized). Stamp bare `git rev-parse --short=12 HEAD` without backticks:
+`- [x] \`$ui-gif\` visually reviewed — merge gate @ <short-sha>` (enforced by [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh), see [`CONTRIBUTING.md`](../../../CONTRIBUTING.md)).

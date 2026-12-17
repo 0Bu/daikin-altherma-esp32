@@ -40,16 +40,14 @@ Follow [AGENTS.md](https://github.com/0Bu/daikin-altherma-esp32/blob/main/AGENTS
      loads PR code. -->
 
 - [ ] `$skill-audit` clean — push gate @ <short-sha> (required before pushing an update to an open PR: canonical skills and reviewers checked against the commit being sent)
-- [ ] `$project-review` clean — merge gate @ <short-sha> (required on every ordinary or local/manual merge: doc drift, memory safety, tests and target/build implications)
+- [ ] `$project-review` clean — merge gate @ <short-sha> (required on every ordinary or local/manual merge: doc drift, `docs/FEATURES.md` & `docs/ESP_IDF_MATRIX.md` sync, memory safety, tests and target/build implications)
 - [ ] `$pr-hygiene-review` clean — merge gate @ <short-sha> (required on every ordinary merge: commit range, current PR text and diff checked for personal information and non-English prose)
 - [ ] `$heap-safety-review` clean — merge gate @ <short-sha> (required for HTTP, MQTT, OTA, TLS, JSON, X10A-publisher, firmware-polling or heap-allocation changes; an independent read-only `heap_safety_reviewer` must find no blocker)
-- [ ] `$feature-docs` synced — merge gate @ <short-sha> (required if a technical feature changed: `docs/FEATURES.md` and `docs/ESP_IDF_MATRIX.md` match the code)
 - [ ] `$domain-review` clean — merge gate @ <short-sha> (required on every ordinary or local/manual merge: values verified physically right, sensible and authentic; a PR that cannot reach a value clears quickly, but say what you checked)
 - [ ] `$schematic-review` clean — merge gate @ <short-sha> (required if the dashboard schematic changed: the drawing still tells the truth about the plant, and every reading is on the part that measures it)
 - [ ] `$ui-use-case-review` clean — merge gate @ <short-sha> (required if UI behavior changed)
 - [ ] `$absence-review` clean — merge gate @ <short-sha> (required for changes to the broker, HomeHub, ENV III, X10A, safe mode, or anything that reports their availability)
-- [ ] `$diagnostic-evidence-review` clean — merge gate @ <short-sha> (required when diagnostic inputs, persistence, thresholds, conclusions or cited evidence change)
-- [ ] `$user-docs-review` clean — merge gate @ <short-sha> (required when an owner-visible status, diagnosis, action or help surface changes)
+- [ ] `$diagnostic-evidence-review` clean — merge gate @ <short-sha> (required when diagnostic inputs, persistence, thresholds, cited evidence, or owner-visible status/diagnosis/help docs change)
 - [ ] `$ui-gif` clean — merge gate @ <short-sha> (required when this PR re-made `docs/media/dashboard.gif` or its stamp; a red `scripts/run-ui-gif-audit.sh` is a hard block that only a real re-record can clear)
 <!-- The stamp must be a BARE sha after the `@` — the gate matches `@[[:space:]]*[0-9a-f]{7,40}`
      (`tools/agent-hooks/pr-gate-lib.sh`), so wrapping it in backticks parses as no stamp at all and the

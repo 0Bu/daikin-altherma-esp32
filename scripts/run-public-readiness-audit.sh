@@ -13,15 +13,22 @@ const { createHash } = require("node:crypto");
 // trusted without changing this audit. Secret/partition guards and all PR-review gates remain
 // consolidated behind canonical dispatches. This does not authenticate hook source after project
 // trust. It keeps the tracked configuration narrow, deterministic and reviewable.
-const preToolMatcher = "run_command|read_file|edit_file|write_file|view_file|replace_file_content|write_to_file|Bash|Read|Edit|Write|(?:functions\\.)?apply_patch|(?:functions\\.)?exec_command|shell|shell_command";
-const prGatesMatcher = "run_command|Bash|(?:functions\\.)?exec_command|shell|shell_command|mcp__.+(?:merge_pull_request|enable_auto_merge|enable_pull_request_auto_merge|enqueue_pull_request)";
-const formatMatcher = "edit_file|write_file|replace_file_content|write_to_file|Edit|Write|(?:functions\\.)?apply_patch";
+const preToolMatcher = "^(?:run_command|read_file|edit_file|write_file|view_file|replace_file_content|multi_replace_file_content|write_to_file|Bash|Read|Edit|MultiEdit|Write|(?:functions\\.)?apply_patch|(?:functions\\.)?exec_command|shell|shell_command)$";
+const prGatesMatcher = "^(?:run_command|Bash|(?:functions\\.)?exec_command|shell|shell_command|call_mcp_tool|mcp__.+(?:merge_pull_request|enable_auto_merge|enable_pull_request_auto_merge|enqueue_pull_request))$";
+const formatMatcher = "^(?:edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file|Edit|MultiEdit|Write|(?:functions\\.)?apply_patch)$";
 const hookCommand = '\"$(git rev-parse --show-toplevel)/scripts/agent-python.sh\" \"$(git rev-parse --show-toplevel)/tools/agent-hooks/agent_hook.py\" ';
+const preGuardsFallback = "printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"daikin-altherma-esp32 pre-tool-guards hook failed to run\"}'";
+const prGatesCommand =
+  'out=$(' + hookCommand + 'pr-gates); rc=$?; ' +
+  'if [ -n "$out" ]; then printf \'%s\\n\' "$out"; ' +
+  'elif [ "$rc" -ne 0 ]; then ' +
+  "printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"daikin-altherma-esp32 pr-gates hook failed to run\"}'; " +
+  'fi; exit "$rc"';
 
 const expectedGuards = {
   PreToolUse: [
-    [preToolMatcher, hookCommand + 'pre-tool-guards', 10],
-    [prGatesMatcher, hookCommand + 'pr-gates', 600],
+    [preToolMatcher, hookCommand + 'pre-tool-guards || ' + preGuardsFallback, 10],
+    [prGatesMatcher, prGatesCommand, 600],
   ],
   PostToolUse: [
     [formatMatcher, hookCommand + 'format', 30],

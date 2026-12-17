@@ -1398,12 +1398,26 @@ def main() -> int:
                 data["cwd"] = tc_args["Cwd"]
             elif "cwd" not in data and isinstance(data.get("workspacePaths"), list) and data["workspacePaths"]:
                 data["cwd"] = data["workspacePaths"][0]
+        elif isinstance(tc_args, dict) and tc_name:
+            if not tool:
+                tool = tc_name
+            if not tool_input:
+                tool_input = tc_args
     if not isinstance(tool_input, dict):
         return 2
     parsed: dict[str, str] | None = None
     tool_lower = tool.lower()
-    if tool_lower.startswith("mcp__") and any(
-        tool_lower.endswith(action) for action in MCP_BLOCKED_ACTIONS
+    if tool_lower == "call_mcp_tool":
+        mcp_server = tool_input.get("ServerName") or tool_input.get("server_name") or tool_input.get("server") or ""
+        mcp_tool = tool_input.get("ToolName") or tool_input.get("tool_name") or tool_input.get("tool") or ""
+        if not isinstance(mcp_server, str) or not isinstance(mcp_tool, str) or not mcp_tool.strip():
+            return 2
+        tool = f"mcp__{mcp_server.strip().lower()}__{mcp_tool.strip().lower()}"
+        tool_lower = tool
+    serialized = json.dumps(data, sort_keys=True, separators=(",", ":"))
+    if tool_lower.startswith("mcp__") and (
+        any(tool_lower.endswith(action) for action in MCP_BLOCKED_ACTIONS)
+        or any(marker in serialized for marker in ("mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest"))
     ):
         parsed = blocked_mcp_activation(tool)
     elif tool.lower() in {"bash", "exec_command", "shell", "shell_command"}:

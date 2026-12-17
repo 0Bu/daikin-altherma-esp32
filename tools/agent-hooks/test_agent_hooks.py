@@ -530,6 +530,66 @@ class AgentHookFastTests(unittest.TestCase):
                 self.assertNotIn("NameError", proc.stderr)
                 self.assertTrue(proc.stderr.strip())
 
+    def test_hooks_json_pr_gates_emits_single_json_on_antigravity_deny(self):
+        hooks = json.loads((ROOT / ".agents/hooks.json").read_text(encoding="utf-8"))
+        cmd = hooks["safety-guards"]["PreToolUse"][1]["hooks"][0]["command"]
+        payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "gh pr merge 1 --squash"}}})
+        proc = subprocess.run(
+            ["bash", "-c", cmd],
+            cwd=str(ROOT),
+            input=payload,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(proc.returncode, 2)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["decision"], "deny")
+        self.assertIn("gh pr merge", data["reason"])
+
+    def test_hooks_json_pr_gates_handles_antigravity_call_mcp_tool(self):
+        hooks = json.loads((ROOT / ".agents/hooks.json").read_text(encoding="utf-8"))
+        cmd = hooks["safety-guards"]["PreToolUse"][1]["hooks"][0]["command"]
+        for blocked in (
+            {"toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "github", "ToolName": "merge_pull_request", "Arguments": {"pull_number": 1}}}},
+            {"toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "github", "ToolName": "enable_auto_merge", "Arguments": {"pull_number": 1}}}},
+            {"toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "github", "ToolName": "graphql", "Arguments": {"query": "mutation { mergePullRequest(input:{}) { clientMutationId } }"}}}},
+            {"toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "github"}}},
+        ):
+            with self.subTest(blocked=blocked):
+                proc = subprocess.run(
+                    ["bash", "-c", cmd],
+                    cwd=str(ROOT),
+                    input=json.dumps(blocked),
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.assertEqual(proc.returncode, 2)
+                data = json.loads(proc.stdout)
+                self.assertEqual(data["decision"], "deny")
+        benign = {"toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "chrome-devtools", "ToolName": "list_pages", "Arguments": {}}}}
+        proc = subprocess.run(
+            ["bash", "-c", cmd],
+            cwd=str(ROOT),
+            input=json.dumps(benign),
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(json.loads(proc.stdout), {"decision": "allow"})
+
+    def test_multi_replace_file_content_blocks_partitions(self):
+        rc, out = self.run_pre_tool({
+            "toolCall": {
+                "name": "multi_replace_file_content",
+                "args": {"TargetFile": str(ROOT / "partitions.csv"), "ReplacementChunks": []},
+            }
+        })
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["decision"], "deny")
+
     def test_native_review_source_reads_are_allowed_without_running_commands(self):
         commands = [
             "rg -n 'credential|wrapper' scripts/gh-with-git-credentials.sh",
@@ -540,7 +600,7 @@ class AgentHookFastTests(unittest.TestCase):
             "git -c core.fsmonitor=false --no-optional-locks ls-files -- AGENTS.md CONTRIBUTING.md README.md 'docs/*.md' '.agents/skills/*/SKILL.md' '.agents/agents/*.md'",
             "nl -ba scripts/production-ota-gate.py | sed -n '1140,1186p'",
             "rg -n 'expected.elf|expected_elf|app_elf_sha256|ELF|sha256|prefix|signature|verify_signature' scripts/verify-device-health.sh scripts/require-signed.sh",
-            "rg -n -C 3 --glob '*.md' 'app_elf_sha256|ELF.*(prefix|SHA|hash)|CONFIG_APP_RETRIEVE_LEN_ELF_SHA' docs/ARCHITECTURE.md docs/SECURITY.md docs/FEATURES.md docs/DESIGN.md docs/README.md .agents/skills/deploy-prod/SKILL.md .agents/skills/device-triage/SKILL.md .agents/skills/bug-triage/SKILL.md",
+            "rg -n -C 3 --glob '*.md' 'app_elf_sha256|ELF.*(prefix|SHA|hash)|CONFIG_APP_RETRIEVE_LEN_ELF_SHA' docs/ARCHITECTURE.md docs/SECURITY.md docs/FEATURES.md docs/DESIGN.md docs/README.md .agents/skills/deploy-prod/SKILL.md .agents/skills/device-triage/SKILL.md",
         ]
         with patch.object(agent_hook.subprocess, "run", side_effect=AssertionError("must not execute")):
             for command in commands:

@@ -64,7 +64,8 @@ Four things about it that are easy to break and hard to notice:
    recorder's own `VIEWPORT` and `SCALE`.
 
    ```bash
-   python3 tools/uigif/build_demo.py "$PWD" /tmp/m/demo.html   # then serve /tmp/m and load it in
+   demo_dir="$(mktemp -d)"
+   python3 tools/uigif/build_demo.py "$PWD" "$demo_dir/demo.html"   # serve "$demo_dir" (rm -rf when done) and load in
    # Chrome at --window-size=1000,760 --force-device-scale-factor=2 --hide-scrollbars, and read
    # document.querySelector("#schem").getBoundingClientRect()
    ```

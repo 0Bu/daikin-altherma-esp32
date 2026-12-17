@@ -8,11 +8,11 @@ description: Execute quality gates, merge the PR to main, verify the published d
 ## Authorization boundary
 
 Treat inspect/review requests as read-only. A production-deploy request explicitly authorizes:
-- `$deploy-test` pre-merge bench testing (host signing + USB write) of the PR head (Step 0);
+- `$flash-esp32` pre-merge bench testing (host signing + USB write) of the PR head (Step 0);
 - deterministic gates, review skills, PR-record stamping, and CAS squash merge to `main`;
 - watching `main` CI until dev publication (plus explicitly requested stable Release delivery, or Step 3a's automatic release-baseline handoff on cumulative dev-changelog overflow);
 - canonical bench delivery (`bench`) then production promotion (`production`);
-- Step 8 failure loop (fixes on PR branch, `agent/` fix/revert branches, commits, pushes, PRs, reviews, merges, `$deploy-test` per fix head, roll-forward) and cleanup of deployment-created artifacts.
+- Step 8 failure loop (fixes on PR branch, `agent/` fix/revert branches, commits, pushes, PRs, reviews, merges, `$flash-esp32` bench test per fix head, roll-forward) and cleanup of deployment-created artifacts.
 
 Not authorized: touching unrelated devices, changing heat pump/live config, direct `/ota/update`, ad-hoc releases outside explicit request or Step 3a, force pushes, bypassing branch protection, `erase_flash`/NVS/partition-table changes, or skipping gates.
 
@@ -23,9 +23,9 @@ Not authorized: touching unrelated devices, changing heat pump/live config, dire
 
 ## Steps
 
-### 0. Precondition: exact head passed `$deploy-test`
+### 0. Precondition: exact head passed `$flash-esp32` pre-merge bench test
 
-Reserve a dedicated clean session worktree through production acceptance (leaving shared/dirty checkouts intact; wait for any worktree handoff turn and run Step 2's `--self-test` before gates). Run `$deploy-test` whenever signed dev publication is possible—check [`tools/release/build-inputs.ere`](../../../tools/release/build-inputs.ere) against the last proven dev source. Record head, tree, and result in the PR body; require `HEAD^{tree}` to match the prospective merge tree (retest if `main` moves and for every Step 8 fix head).
+Reserve a dedicated clean session worktree through production acceptance (leaving shared/dirty checkouts intact; wait for any worktree handoff turn and run Step 2's `--self-test` before gates). Run `$flash-esp32` in pre-merge bench test mode whenever signed dev publication is possible—check [`tools/release/build-inputs.ere`](../../../tools/release/build-inputs.ere) against the last proven dev source. Record head, tree, and result in the PR body; require `HEAD^{tree}` to match the prospective merge tree (retest if `main` moves and for every Step 8 fix head).
 
 ### 1. Deterministic gates and PR records
 
@@ -79,7 +79,7 @@ Run Step 3a.3 with requested `X.Y.Z` and validated main source (matching runner 
 
 ### 4. Bench delivery gate
 
-From the detached Step 3 worktree, read bench's version from `/status` (after `$deploy-test`, that local version) and run on one line:
+From the detached Step 3 worktree, read bench's version from `/status` (after `$flash-esp32` bench test, that local version) and run on one line:
 
 ```bash
 scripts/production-ota-gate.py --manifest-url https://0bu.github.io/daikin-altherma-esp32/dev/manifest.json --expected-source-sha <full-40-hex-merge-sha> --expected-version <target-version-dev.N> --expected-app-sha256 <full-64-hex-app-sha256> --expected-current-version <current-bench-version> --confirm-bench bench --install-bench
@@ -115,7 +115,7 @@ On any error/finding: fix, prove on bench, and restart from Step 0.
 
 1. **Diagnose:** Inspect CI logs or bench `/status` + `/diag?verbose=1`; use `$device-triage` on `last_crash.fault`.
 2. **Fix** with regression test + negative control: commit on PR branch before merge, or `agent/fix-<topic>` from `origin/main` after merge.
-3. **Run `$deploy-test`** at the fix head (matching `HEAD^{tree}`) until bench is green.
+3. **Run `$flash-esp32` (pre-merge bench test mode)** at the fix head (matching `HEAD^{tree}`) until bench is green.
 4. **Publish:** Stamp `$skill-audit` + `$pr-hygiene-review` on open PR body before pushing, push and open/update PR (`docs/MAINTENANCE.md#github-wrapper-commands`), complete remaining reviews (independent reviewer for high-risk changes), stamp exact head, and restart from **Step 0** (using bench's new local version as `--expected-current-version`).
 
 #### Case B: failure on production after its write
@@ -123,5 +123,5 @@ On any error/finding: fix, prove on bench, and restart from Step 0.
 Direct `/ota/update` (`downgrade=1` in `main/logic/version_cmp.hpp`) is blocked. Bootloader rollback restores the prior slot if probation failed; otherwise production keeps the faulty build until roll-forward lands. Read `/status` before the next Step 5:
 1. **Diagnose** read-only (`/status`, `/diag?verbose=1`, `$device-triage` if `last_crash.fault`).
 2. **Roll forward:** Fix if contained, else `git revert <merge-sha>` on a new `agent/` branch from `origin/main`.
-3. **Deliver** via Case A steps 3–4 (`$deploy-test`, PR + reviews, Steps 0–5).
+3. **Deliver** via Case A steps 3–4 (`$flash-esp32` bench test, PR + reviews, Steps 0–5).
 4. If production cannot take OTA (unreachable/boot-loop), stop and report—recovery requires physical USB access by the user.

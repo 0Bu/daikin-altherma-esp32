@@ -103,8 +103,8 @@ def normalize_payload(payload: dict[str, Any]) -> dict[str, Any]:
             })
             if "cwd" not in payload and args.get("Cwd"):
                 payload["cwd"] = args["Cwd"]
-        elif name in {"replace_file_content", "write_to_file"}:
-            payload.setdefault("tool_name", "edit" if name == "replace_file_content" else "write")
+        elif name in {"replace_file_content", "multi_replace_file_content", "write_to_file"}:
+            payload.setdefault("tool_name", "write" if name == "write_to_file" else "edit")
             payload.setdefault("tool_input", {"file_path": args.get("TargetFile", "")})
         elif name == "read_file":
             payload.setdefault("tool_name", "read")

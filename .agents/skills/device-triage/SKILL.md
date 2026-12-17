@@ -7,23 +7,14 @@ description: Triage a live daikin-altherma-esp32 over the network — pull /stat
 
 ## Authorization boundary
 
-Treat review and audit work as read-only unless the user explicitly asks for a change. Do not edit
-files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a live system merely
-because this skill activated. When a mutation is explicitly requested, keep it within that scope and
-report analysis, changes, and verification separately.
-
-Read a running device's health over HTTP (no auth/TLS; trusted LAN only) and, if it crashed, pull
-and symbolize the dump. Read-only unless the user explicitly asks for `POST /diag/clear` or
-`POST /coredump/clear`.
-
-**Host:** default `daikin-altherma-esp32.local` (if mDNS fails, ask for the IP and set `H=<host>`).
-`H=daikin-altherma-esp32.local`.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)).
 
 ## Steps
 
 1. **Snapshot health.** Pull the three read endpoints and keep the JSON:
    ```bash
-   curl -sS --max-time 5 "http://$H/status" | tee /tmp/dt_status.json | jq .
+   status_json="$(mktemp)"
+   curl -sS --max-time 5 "http://$H/status" | tee "$status_json" | jq .
    curl -sS --max-time 5 "http://$H/values" | jq .
    curl -sS --max-time 5 "http://$H/diag?verbose=1"
    ```
@@ -74,8 +65,9 @@ and symbolize the dump. Read-only unless the user explicitly asks for `POST /dia
 4. **Crash?** If the live snapshot succeeded and `/status.last_crash` is non-null, it already carries a partial picture from the
    boot-time cache — report it first, no download needed:
    ```bash
-   jq '.last_crash | {reason,fault,task,pc,backtrace,corrupted,elf_sha256}' /tmp/dt_status.json
+   jq '.last_crash | {reason,fault,task,pc,backtrace,corrupted,elf_sha256}' "$status_json"
    ```
+   Remove `"$status_json"` when finished (`rm -f "$status_json"`).
    **Read `fault` before describing this restart.** `fault:true` covers panic/watchdogs and power
    faults, including brownout/power glitches; it does not always mean an application crash.
    `fault:false` means **this boot did not crash** — `reason:"usb"` is just an ESP32-S3 USB
@@ -131,15 +123,12 @@ and symbolize the dump. Read-only unless the user explicitly asks for `POST /dia
    `wifi.bssid`) — that means the board is on an **older** build than `main`, so code you are reading
    may not be the code that ran. Say so rather than reasoning from the wrong source.
 
-## Self-analysis and diagnostic self-optimization
+## Self-analysis
 
-Before delivering the triage findings:
-   - **Boundary and attribution audit:** Double-check that telemetry-derived facts (e.g. WiFi reconnect count, last crash reason, decoded stack frames) are clearly distinguished from inferences or device-reported claims.
-   - **Risk assessment of recommendations:** Ensure proposed remedies (e.g. checking wiring, verifying broker hostname) do not involve destructive actions (no premature `POST /coredump/clear` or NVS wipes).
-   - **Conciseness and clarity:** Tighten the summary so the maintainer or user sees the direct root cause and actionable next step immediately without wading through unparsed JSON.
+Distinguish verified telemetry/decoded frames from device-reported claims and inferences; keep suggested remedies non-destructive (no premature `POST /coredump/clear` or NVS wipe); lead with root cause and next step.
 
 ## Notes
-- **Live board → this skill. A GitHub issue → `$bug-triage`.** An external user's report is a frozen
+- **External GitHub issues:** Fetch the issue via `scripts/gh-with-git-credentials.sh`, decode hex dumps via `main/logic/hexdump.hpp`, check `last_crash.fault` first, verify redaction (`main/logic/redact.hpp`, `docs/REPORTING.md`, `docs/SECURITY.md`), and never ask users to post raw coredumps publicly.
   snapshot from a device you cannot reach, so step 3's external-history reconstruction and step 4's
   `/coredump` 200-vs-404 check have no counterpart there and must not be imitated from report values.
 - The device has no live push; the web UI polls `/status` + `/values`, and this skill takes the same one-shot HTTP snapshot,

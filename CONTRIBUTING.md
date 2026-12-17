@@ -136,8 +136,8 @@ git config --local core.hooksPath .githooks
 
 Before PR creation or push, run `scripts/run-agentic-setup-audit.sh` and inspect its result. This
 quick deterministic check reuses the skill and configuration audits; ordinary pushes start no model
-process. Use `$agentic-setup` for a broader setup review or authorized modernization and `$skill-audit`
-for repository fact drift; `--optimize` requires explicit edit authorization. The pre-push hook checks
+process. Use `$skill-audit` for setup/skill reviews, repository fact drift checks, or authorized
+modernization (`--optimize` requires explicit edit authorization). The pre-push hook checks
 every destination and sent commit. Updating an open PR retains current-commit `$skill-audit` and
 `$pr-hygiene-review` stamps from a clean exact-commit checkout, without adding another gate record.
 A failed PR lookup blocks the push. The hook runs the
@@ -163,15 +163,13 @@ head; any later commit invalidates it.
 
 | Review | When required |
 |---|---|
-| `$project-review`, `$domain-review`, `$pr-hygiene-review` | Every ordinary merge, including all local/manual merges; hygiene also runs before PR opening |
+| `$project-review`, `$domain-review`, `$pr-hygiene-review` | Every ordinary merge, including all local/manual merges (`$project-review` includes `docs/FEATURES.md` & `docs/ESP_IDF_MATRIX.md` sync; hygiene also runs before PR opening) |
 | `$heap-safety-review` | HTTP, MQTT, OTA, TLS, JSON, X10A publishing, firmware polling or allocation paths; independent read-only `heap_safety_reviewer` supplies evidence |
 | `$skill-audit` | Before PR creation or push; verifies canonical skills/reviewers against repository facts |
-| `$feature-docs` | Technical feature surface changes |
 | `$schematic-review` | Dashboard drawing, contract or audit changes |
 | `$ui-use-case-review` | Visible UI behavior or its test/audit surface changes |
 | `$absence-review` | Optional-source lifecycle or presentation changes |
-| `$diagnostic-evidence-review` | Diagnosis observations, sampling, thresholds, rules or source claims change |
-| `$user-docs-review` | User-facing meaning, instructions, documentation or diagnosis copy changes |
+| `$diagnostic-evidence-review` | Diagnosis observations, sampling, thresholds, rules, source claims, user-facing documentation or diagnosis copy change |
 | `$ui-gif` | GIF or stamp changes; a stale/unverifiable recording is independently a hard merge block |
 
 Use independent reviewers for high-risk changes; implementation authors cannot self-certify them.

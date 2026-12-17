@@ -7,31 +7,11 @@ description: Pre-merge domain-correctness review — are the published values ph
 
 ## Authorization boundary
 
-Treat review and audit work as read-only unless the user explicitly asks for a change. Do not edit
-files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a live system merely
-because this skill activated. When a mutation is explicitly requested, keep it within that scope and
-report analysis, changes, and verification separately.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)).
 
-Review every ordinary merge for published-value truth. Run the real catalog audit and inspect
-the complete diff before deciding a change is value-neutral; labels, discovery and detection can
-change physical meaning without changing a converter. Read
-[domain review background](references/review-background.md) when assessing a historical defect or
-the limits of the audit oracle.
+## Step 0 — pin the baseline
 
-The sole exception is not a path guess made by an agent: authoritative CI may waive human records
-only after protected-base policy proves immutable patches for the exact same-repository, one-commit
-Renovate head contain nothing but the fully pinned Renovate runner replacement in `renovate.yaml`.
-The exception is unavailable to local/manual merge paths and fails closed for missing metadata or
-any mixed edit.
-
-## 0. Step 0 — pin the baseline
-
-Record `git rev-parse HEAD`, the intended comparison base, and `git status --short` before
-auditing. For a PR, verify that the checkout matches the exact target PR head; refresh remote
-refs with `git fetch origin` when needed and available. For an authorized local implementation,
-include the intended tracked diff and untracked new files in the review and identify them in
-the report; no commit, PR or equality with `origin/main` is required. Preserve unrelated user
-changes. Stamp a merge pass only after the reviewed content matches the exact committed PR head.
+Record `git rev-parse HEAD`, comparison base, and `git status --short`; verify checkout matches the exact PR head and fail fast on divergence.
 
 ## 0b. If the PR has no value surface
 
@@ -106,25 +86,7 @@ If the audit itself changed, `tools/domain/selftest.sh` must still catch all fou
 Report findings by section. **Block merge** on any live audit finding, unsourced value,
 unbacked converter/spec edit, or unsourced exception entry.
 
-## 4b. Self-analysis and review audit
+## Self-analysis and recording the pass
 
-Before ticking or stamping the gate:
-1. **Physical reality meta-check:** Did this review verify that numbers make sense on a real machine (temperatures within physical operating envelope, sensible units, valid converter IDs) rather than only verifying that scripts exited zero?
-2. **Audit exceptions validation:** If `tools/domain/audit_exceptions.txt` was modified, confirm that the addition is a genuine hardware variance backed by evidence, not a suppression of an uninvestigated discrepancy.
-3. **Stamp integrity check:** Confirm the stamp uses the bare short SHA (`git rev-parse --short=12 HEAD`) without backticks or extra formatting.
-
-## Recording the pass (merge gate — no file marker)
-
-The runner-neutral [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) refuses
-ordinary supported PR merge paths until this review is recorded in the PR body as a ticked,
-SHA-stamped checkbox whose stamp still matches the PR head. When the review passes with **no
-blocking findings**, tick + stamp it with the reviewed commit:
-
-```
-- [x] `$domain-review` clean — merge gate @ <short-sha>    # <short-sha> = git rev-parse --short=12 HEAD
-```
-
-Edit the PR body with
-`scripts/gh-with-git-credentials.sh --repo github.com/0Bu/daikin-altherma-esp32 pr edit <pr> --body-file <absolute-physical-temp-path>/review-body.md`.
-Any later commit re-stales the stamp, forcing a fresh review before the next merge.
-Don't tick it if findings block the merge — fix first.
+Before stamping: confirm physical plausibility (envelopes, units, converter IDs), verify any `tools/domain/audit_exceptions.txt` entry is hardware-evidenced (never silencing an uninvestigated finding), and stamp bare `git rev-parse --short=12 HEAD` without backticks:
+`- [x] \`$domain-review\` clean — merge gate @ <short-sha>` (enforced by [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh), see [`CONTRIBUTING.md`](../../../CONTRIBUTING.md)).

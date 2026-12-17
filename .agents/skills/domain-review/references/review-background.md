@@ -3,9 +3,8 @@
 Read this when investigating a historical defect or the converter/spec oracle. Current mandatory
 checks remain in [the skill](../SKILL.md). Prior examples explain the gate, not current defects.
 
-The other gates ask engineering questions. `$project-review` asks whether the project is still
-consistent; `$feature-docs` asks whether the feature catalog is still accurate. Both pass happily on
-a value that is **physically false**.
+The other gates ask engineering questions. `$project-review` asks whether the project and feature
+catalog are still consistent and accurate. It passes happily on a value that is **physically false**.
 
 That is this project's characteristic failure. A wrong converter id compiles, passes every host
 test, drifts no doc, and publishes `-971.5 °C` to Home Assistant as a mixed-water temperature. It

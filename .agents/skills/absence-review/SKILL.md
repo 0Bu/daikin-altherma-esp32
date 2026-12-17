@@ -7,33 +7,11 @@ description: Review firmware and web UI behavior when the MQTT broker, HomeHub, 
 
 ## Authorization boundary
 
-Treat review and audit work as read-only unless the user explicitly asks for a change. Do not edit
-files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a live system merely
-because this skill activated. When a mutation is explicitly requested, keep it within that scope and
-report analysis, changes, and verification separately.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)).
 
-Every source this firmware reads except the board itself is **optional**, and each can be absent
-independently of the others: the MQTT broker, HomeHub Modbus, ENV III and X10A. Safe
-mode removes all of them at once. Absence is not one state — it is a **cross product**, and it is
-where this project's gates are structurally blind.
+## Step 0 — pin the baseline
 
-Inspect configuration and response state together. For a recurrence of a prior source-lifecycle
-defect, read [absence failure examples](references/absence-failures.md).
-
-**This review is CONDITIONAL**, like `$feature-docs` and `$schematic-review` and unlike
-`$domain-review`. The canonical filter lives behind
-[`tools/agent-hooks/require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh); read the
-canonical gate rather than trusting a copied list, and grow it if an optional source moves.
-Report findings; apply fixes only when the user explicitly requests them.
-
-## 0. Step 0 — pin the baseline
-
-Record `git rev-parse HEAD`, the intended comparison base, and `git status --short` before
-auditing. For a PR, verify that the checkout matches the exact target PR head; refresh remote
-refs with `git fetch origin` when needed and available. For an authorized local implementation,
-include the intended tracked diff and untracked new files in the review and identify them in
-the report; no commit, PR or equality with `origin/main` is required. Preserve unrelated user
-changes. Stamp a merge pass only after the reviewed content matches the exact committed PR head.
+Record `git rev-parse HEAD`, comparison base, and `git status --short`; verify checkout matches the exact PR head and fail fast on divergence.
 
 ## 1. Run the deterministic half
 
@@ -128,17 +106,7 @@ the browser where it is a fact about presentation, and in `main/logic/` where it
 for the rule, an entry in the matrix for the state, and a seed in `tools/absence/selftest.sh` for any
 check you add. Then re-run all three commands in §1 plus `scripts/run-mock-tests.sh`.
 
-## 3b. Self-analysis and review audit
+## Self-analysis and recording the pass
 
-Before ticking or stamping the gate:
-1. **Cross-product completeness check:** Did this review verify that removing one source leaves all other independent sources, charts, and board trends intact (e.g. no board trend suppression when X10A is absent)?
-2. **Honest absence presentation:** Confirm that an absent source renders as absent (`—` or hidden), rather than fabricating zero, an empty chart ("no readings yet"), or a substitute value.
-3. **Stamp integrity check:** Confirm the stamp uses the bare short SHA (`git rev-parse --short=12 HEAD`) without backticks.
-
-## 4. Record the gate
-
-```text
-- [x] `$absence-review` clean — merge gate @ <short-sha>    # <short-sha> = git rev-parse --short=12 HEAD
-```
-
-Stamped with the PR head, like every other gate here; any later commit re-stales it.
+Before stamping: confirm removing one source leaves unrelated sources/charts/board trends intact, absent sources render as absent (`—` or hidden, never zero/substitute), and stamp bare `git rev-parse --short=12 HEAD` without backticks:
+`- [x] \`$absence-review\` clean — merge gate @ <short-sha>` (any later commit re-stales it).

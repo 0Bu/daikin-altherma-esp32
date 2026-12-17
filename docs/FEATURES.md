@@ -149,4 +149,4 @@ requested exact-head pre-merge bench test; that test is separate from artifact d
 | Deterministic gates and their limits | [test/README.md](../test/README.md) |
 
 Keep this catalog source-backed and concise with the
-[feature-docs skill](../.agents/skills/feature-docs/SKILL.md).
+[project-review skill](../.agents/skills/project-review/SKILL.md).

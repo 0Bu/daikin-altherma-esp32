@@ -162,20 +162,20 @@ if (!fs.existsSync(agentsDir) || !fs.statSync(agentsDir).isDirectory()) {
 }
 {
   const agentFiles = fs.readdirSync(agentsDir)
-    .filter((f) => f.endsWith(".toml"))
+    .filter((f) => f.endsWith(".md"))
     .sort();
   if (agentFiles.length === 0) die(2, `reviewer inventory is empty: ${agentsDir}`);
 
   for (const agentFile of agentFiles) {
     const agentPath = path.join(agentsDir, agentFile);
     const content = fs.readFileSync(agentPath, "utf8");
-    const nameMatch = content.match(/^name\s*=\s*"([^"]+)"/m);
-    const descMatch = content.match(/^description\s*=\s*"([^"]+)"/m);
+    const nameMatch = content.match(/^name:\s*"?([^"\n]+)"?/m);
+    const descMatch = content.match(/^description:\s*"?([^"\n]+)"?/m);
     discoveredReviewers.push({
       file: agentFile,
       path: agentPath,
-      name: nameMatch ? nameMatch[1] : path.basename(agentFile, ".toml"),
-      desc: descMatch ? descMatch[1] : "",
+      name: nameMatch ? nameMatch[1].trim() : path.basename(agentFile, ".md"),
+      desc: descMatch ? descMatch[1].trim() : "",
       content,
     });
   }
@@ -240,10 +240,8 @@ const browserCi = fs.readFileSync(path.join(repoRoot, ".github/workflows/build.y
 // Review skills that require baseline pinning and stamp format checks
 const reviewSkills = new Set([
   "absence-review",
-  "agentic-setup",
   "diagnostic-evidence-review",
   "domain-review",
-  "feature-docs",
   "pr-hygiene-review",
   "project-review",
   "renovate-review",
@@ -251,7 +249,6 @@ const reviewSkills = new Set([
   "skill-audit",
   "ui-gif",
   "ui-use-case-review",
-  "user-docs-review",
 ]);
 
 let optimizationsCount = 0;
@@ -538,32 +535,35 @@ for (const skillName of discoveredSkills) {
   }
 }
 
-// 6. Reviewer TOML configuration checks
+// 6. Reviewer Markdown frontmatter configuration checks
 for (const reviewer of discoveredReviewers) {
-  const content = reviewer.content;
-  const nameMatch = content.match(/^name\s*=\s*"([^"]+)"/m);
-  const descMatch = content.match(/^description\s*=\s*"([^"]+)"/m);
-  const modeMatch = content.match(/^sandbox_mode\s*=\s*"([^"]+)"/m);
-
-  let instructions = "";
-  const multiDoubleMatch = content.match(/developer_instructions\s*=\s*"""([\s\S]*?)"""/);
-  const multiSingleMatch = content.match(/developer_instructions\s*=\s*'''([\s\S]*?)'''/);
-  const singleMatch = content.match(/developer_instructions\s*=\s*"([^"\\]*(?:\\.[^"\\]*)*)"/);
-  if (multiDoubleMatch) instructions = multiDoubleMatch[1];
-  else if (multiSingleMatch) instructions = multiSingleMatch[1];
-  else if (singleMatch) instructions = singleMatch[1];
+  const lines = reviewer.content.split(/\r?\n/);
+  const endIdx = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+  if (endIdx < 0) {
+    finding(`reviewer:${reviewer.file}`, "missing or unterminated YAML frontmatter");
+    continue;
+  }
+  const fmText = lines.slice(1, endIdx).join("\n");
+  const instructions = lines.slice(endIdx + 1).join("\n");
+  const nameMatch = fmText.match(/^name:\s*"?([^"\n]+)"?/m);
+  const descMatch = fmText.match(/^description:\s*"?([^"\n]+)"?/m);
+  const execPolicyMatch = fmText.match(/^commandExecutionPolicy:\s*"?([^"\n]+)"?/m);
+  const toolsMatch = fmText.match(/^tools:\s*(.+)$/m);
 
   if (!nameMatch) {
-    finding(`reviewer:${reviewer.file}`, "missing name in TOML");
+    finding(`reviewer:${reviewer.file}`, "missing name in frontmatter");
   }
   if (!descMatch) {
-    finding(`reviewer:${reviewer.file}`, "missing description in TOML");
+    finding(`reviewer:${reviewer.file}`, "missing description in frontmatter");
   }
-  if (!modeMatch || modeMatch[1] !== "read-only") {
-    finding(`reviewer:${reviewer.file}`, "sandbox_mode must be 'read-only'");
+  if (!execPolicyMatch || execPolicyMatch[1].trim() !== "off") {
+    finding(`reviewer:${reviewer.file}`, "commandExecutionPolicy must be 'off'");
+  }
+  if (!toolsMatch || toolsMatch[1].trim() !== "[read_file]") {
+    finding(`reviewer:${reviewer.file}`, "tools must be '[read_file]'");
   }
   if (!instructions.trim()) {
-    finding(`reviewer:${reviewer.file}`, "empty developer_instructions");
+    finding(`reviewer:${reviewer.file}`, "empty reviewer instructions");
   } else {
     for (const required of ["base_sha", "head_sha", "staged", "unstaged", "untracked", "incomplete", "effective read-only runtime permissions"]) {
       if (!instructions.includes(required)) finding(`reviewer:${reviewer.file}`, `missing review-scope contract: ${required}`);

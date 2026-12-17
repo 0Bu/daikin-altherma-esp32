@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fast, read-only source check behind $agentic-setup and the native pre-push hook.
+# Fast, read-only source check behind $skill-audit and the native pre-push hook.
 # No network, model turn, source edits, runtime trust, build, or extra review stamp.
 set -euo pipefail
 

@@ -361,47 +361,66 @@ rm "$fixture/scripts/gh-with-git-credentials.sh.bak"
 expect_failure "credential wrapper bootstrap isolation drift" "$fixture" "credential wrapper contract drifted"
 
 echo "== parsed canonical agent configuration =="
-fixture="$WORK/invalid-agent-toml"
+fixture="$WORK/invalid-agent-frontmatter"
 make_fixture "$fixture"
-subagent="$(find "$fixture/.agents/agents" -maxdepth 1 -name '*.toml' | sort | head -n1)"
-printf '%s\n' '[broken' >> "$subagent"
-expect_failure "invalid canonical subagent TOML" "$fixture" "not valid TOML"
+subagent="$(find "$fixture/.agents/agents" -maxdepth 1 -name '*.md' | sort | head -n1)"
+printf '%s\n' 'no frontmatter' > "$subagent"
+expect_failure "invalid canonical subagent frontmatter" "$fixture" "must start with YAML frontmatter"
+
+fixture="$WORK/legacy-agent-toml"
+make_fixture "$fixture"
+printf '%s\n' 'name = "legacy"' > "$fixture/.agents/agents/legacy.toml"
+expect_failure "legacy TOML reviewer profile rejected" "$fixture" "must not contain legacy TOML profiles"
 
 fixture="$WORK/subagent-model-pin"
 make_fixture "$fixture"
-subagent="$(find "$fixture/.agents/agents" -maxdepth 1 -name '*.toml' | sort | head -n1)"
-printf '%s\n' 'model = "canary"' >> "$subagent"
+subagent="$(find "$fixture/.agents/agents" -maxdepth 1 -name '*.md' | sort | head -n1)"
+node - "$subagent" <<'NODE'
+const fs = require("node:fs");
+const file = process.argv[2];
+fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^tools:/m, 'model: "canary"\ntools:'));
+NODE
 expect_failure "canonical subagent model pin" "$fixture" "must not pin a model"
 
 fixture="$WORK/subagent-identity"
 make_fixture "$fixture"
-subagent="$(find "$fixture/.agents/agents" -maxdepth 1 -name '*.toml' | sort | head -n1)"
+subagent="$(find "$fixture/.agents/agents" -maxdepth 1 -name '*.md' | sort | head -n1)"
 node - "$subagent" <<'NODE'
 const fs = require("node:fs");
 const file = process.argv[2];
-fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^name\s*=.*$/m, 'name = "wrong_canary"'));
+fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^name:.*$/m, 'name: "wrong_canary"'));
 NODE
 expect_failure "canonical subagent identity drift" "$fixture" "name must be"
 
 fixture="$WORK/subagent-set-missing"
 make_fixture "$fixture"
-mv "$fixture/.agents/agents/doc-drift-checker.toml" "$fixture/removed-reviewer.toml"
+mv "$fixture/.agents/agents/doc_drift_checker.md" "$fixture/removed-reviewer.md"
 expect_failure "missing canonical reviewer" "$fixture" "exactly the three mapped project reviewers"
 
 fixture="$WORK/subagent-set-extra"
 make_fixture "$fixture"
-cp "$fixture/.agents/agents/doc-drift-checker.toml" "$fixture/.agents/agents/extra-reviewer.toml"
+cp "$fixture/.agents/agents/doc_drift_checker.md" "$fixture/.agents/agents/extra_reviewer.md"
 expect_failure "extra canonical reviewer" "$fixture" "exactly the three mapped project reviewers"
 
-fixture="$WORK/subagent-sandbox"
+fixture="$WORK/subagent-exec-policy"
 make_fixture "$fixture"
-subagent="$fixture/.agents/agents/doc-drift-checker.toml"
+subagent="$fixture/.agents/agents/doc_drift_checker.md"
 node - "$subagent" <<'NODE'
 const fs = require("node:fs");
 const file = process.argv[2];
-fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('sandbox_mode = "read-only"', 'sandbox_mode = "workspace-write"'));
+fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('commandExecutionPolicy: "off"', 'commandExecutionPolicy: "on"'));
 NODE
-expect_failure "canonical reviewer write access" "$fixture" "sandbox_mode must be read-only"
+expect_failure "canonical reviewer exec policy" "$fixture" "commandExecutionPolicy must be off"
+
+fixture="$WORK/subagent-writable-tools"
+make_fixture "$fixture"
+subagent="$fixture/.agents/agents/doc_drift_checker.md"
+node - "$subagent" <<'NODE'
+const fs = require("node:fs");
+const file = process.argv[2];
+fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('tools: [read_file]', 'tools: [run_command]'));
+NODE
+expect_failure "canonical reviewer writable tools" "$fixture" "tools must be [read_file]"
 
 echo "== canonical hook dispatch =="
 fixture="$WORK/guard-dispatch"

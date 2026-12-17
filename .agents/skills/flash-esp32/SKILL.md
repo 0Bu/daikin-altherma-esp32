@@ -1,119 +1,58 @@
 ---
 name: flash-esp32
-description: Build (via the CI-pinned ESP-IDF Docker image) and USB-flash the firmware to a connected ESP32, preserving NVS. Use when the user asks to flash/build-and-flash a board on the local tree.
+description: Build via the CI-pinned ESP-IDF Docker image, sign on the host, and USB-flash esp32s3 firmware preserving NVS — supports both ad-hoc local board flashes and pre-merge bench testing with soak and fix-and-repeat loops.
 ---
 
 # flash-esp32
 
 ## Authorization boundary
 
-Treat review and audit work as read-only unless the user explicitly asks for a change. Do not edit
-files, update GitHub state, merge, flash, deploy, clear evidence, or mutate a live system merely
-because this skill activated. When a mutation is explicitly requested, keep it within that scope and
-report analysis, changes, and verification separately.
+Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)).
+- **Ad-hoc flash request:** authorizes one unchained host signing command (key by path) and the unchanged `build/flash_args` plan (bootloader, unchanged partition table, `otadata`, `ota_0`; `nvs` and `coredump` untouched) on the one named board (`production` is bootstrap/recovery only; official dev artifacts reach `bench` via `$deploy-prod`, never USB).
+- **Pre-merge bench test request** (or `$deploy-prod` Step 0/8): authorizes for the inventory **`bench` role only** — clean local commits for the tested head and retry-loop fixes (preserving unrelated dirty changes), local Docker build, host signing, NVS-preserving USB flash, non-persistent HTTP checks (`GET /ota/check`, etc.), `$device-triage`, and repeating on findings without reconfirmation.
+- Separate explicit authorization is always required for `erase_flash`, NVS erasure, partition-table changes, coredump clearing, persistent config writes, contacting `production`, direct `/ota/update`, or pushing/PR/merging.
 
-An explicit request to flash a board with this skill authorizes one unchained host signing command
-that passes the offline key by path, and the unchanged repository flash plan (`build/flash_args`:
-bootloader, the unchanged partition table, `otadata`, `ota_0`; `nvs` and `coredump` untouched) on
-the one identified target. `erase_flash`, NVS erasure, a partition table that differs from the one
-the target runs, and coredump clearing need separate explicit authorization.
+## Target identity
 
-Which board may receive what (`AGENTS.md`):
-- A board outside the private inventory that the user names: any local head.
-- The inventory `bench`: a local head only as a pre-merge test under the `$deploy-test` rules
-  (identity, version floor, plan check, verification); otherwise bootstrap or recovery.
-- The inventory `production`: bootstrap or recovery only.
+- Chip is always `esp32s3` (XIAO ESP32-S3 RX=44/TX=43, M5Stack AtomS3 Lite RX=1/TX=2; Docker has no macOS USB passthrough, so Docker builds and host `esptool` flashes).
+- For `bench`, read host and MAC from the private inventory (`~/.config/daikin-altherma-esp32/production-ota.json`). Verify `/status` reports that MAC before touching USB (unless recovering an image from this same run on the already-verified port).
+- List candidates (`ls /dev/cu.usbmodem* /dev/cu.usbserial*`), probe only candidate ports (every `esptool` probe resets the chip), and require exactly one port whose `esptool --port <port> chip-id` MAC matches case-insensitively. Stop and ask if ambiguous or running another project's firmware.
 
-An official dev artifact reaches a bench that can take an OTA through `$deploy-prod`'s OTA gate,
-never through this skill.
+## Build, sign, flash & verify
 
-Build the current tree for a target and flash it from the host, preserving NVS (WiFi/service
-settings and the X10A link cache survive; detected model identity stays RAM-only and is
-re-established after boot). Docker builds, host `esptool` flashes (Docker Desktop has no USB
-passthrough).
-
-## Steps
-
-1. **Identify the target.** The target chip is always `esp32s3` (both documented boards — XIAO
-   ESP32-S3 and M5Stack AtomS3 Lite — are esp32s3 with native USB-Serial/JTAG). List the candidates
-   (`ls /dev/cu.usbmodem* /dev/cu.usbserial*`) and require exactly one port whose MAC
-   (`esptool --port <port> chip-id`, compared case-insensitively) is the board the user named. Every
-   esptool connection resets the probed chip, so probe only ports that can be the target. A port
-   name alone is not an identity: several boards, including other projects' boards, can enumerate on
-   the same path. If the board runs another project's firmware, stop and ask.
-2. **Build** via the CI-pinned image:
+1. **Build:**
    ```bash
    scripts/idf-docker.sh idf.py build
+   shasum -a 256 build/daikin-altherma-esp32.elf
    ```
-3. **Sign the app — REQUIRED, do not skip.** This build config uses the Secure Boot v2 signature
-   scheme (`CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT`), so an **unsigned** image
-   **crash-loops at boot** (`esp_secure_boot_init_checks` abort, before `app_main`) — see
-   [docs/SECURITY.md](../../../docs/SECURITY.md). Sign with the offline RSA-3072 key
-   (`ota_signing_key.pem`, never in the repo; set `OTA_SIGNING_KEY_FILE=/path/to/key.pem` or pass your
-   offline key path). Pass the signing command on its own and on one line — no pipe, chain,
-   substitution or backslash continuation; the hook rejects a signing command that contains a newline:
+2. **Sign on the host (required; unsigned images crash-loop under Secure Boot v2).** Run as one standalone line (no pipe, chain, substitution, or backslash continuation; `--keyfile` must be `"$OTA_SIGNING_KEY_FILE"` or end in `ota_signing_key.pem` / `daikin_ota_signing_key.pem`; `espsecure.py sign_data` on esptool 4.x):
    ```bash
    espsecure sign-data --version 2 --keyfile "$OTA_SIGNING_KEY_FILE" --output build/daikin-signed.bin build/daikin-altherma-esp32.bin
    ```
-   (`espsecure.py sign_data` on esptool 4.x.) `--keyfile` must be the literal
-   `"$OTA_SIGNING_KEY_FILE"` or a path whose file name is `ota_signing_key.pem` or
-   `daikin_ota_signing_key.pem`; the hook admits no other key file name or position. Then, as a
-   separate command, point `@flash_args` at the signed image:
+   Then point `@flash_args` at the signed image and guard it as separate commands (if no key is on hand, stop and report local flashing unavailable; for bootstrap/recovery without a key use `docs/index.html` — see [docs/SECURITY.md](../../../docs/SECURITY.md)):
    ```bash
    cp build/daikin-signed.bin build/daikin-altherma-esp32.bin
-   ```
-   **No key on hand?** You cannot produce a bootable local image: report local flashing as
-   unavailable. For bootstrap or recovery without a key, the browser installer (`docs/index.html`)
-   writes the signed official image with its complete flash plan; do not hand-write a one-part
-   `ota_0` image, because `otadata` may still select `ota_1`. Never disable the signature
-   requirement; step 4 refuses every image that the pinned key did not sign.
-4. **Guard — refuse to flash an unsigned image.** Run the check before touching the chip; it exits
-   non-zero (and prints the exact signing command) if the image is unsigned, so a crash-looping board
-   is prevented rather than diagnosed after the fact:
-   ```bash
    scripts/require-signed.sh build/daikin-altherma-esp32.bin
    ```
-5. **Flash** from the host (preserves nvs — `@flash_args` skips `nvs@0x9000`). First confirm that
-   no part of `build/flash_args`, rounded up to the 4 KiB erase sector, overlaps the `nvs` or
-   `coredump` partitions, and that `partitions.csv` matches the table the target runs; a differing
-   table needs separate explicit authorization. Repeat the step-1 identity check immediately before
-   the write. Keep the directory change inside a subshell so the verification command still runs
-   from the repository root:
+3. **Check flash plan & flash.** Confirm no part of `build/flash_args` (rounded up to 4 KiB sectors) overlaps `nvs@0x9000` or `coredump`, and `partitions.csv` matches the table running on the target. Repeat the MAC check immediately before writing:
    ```bash
    (cd build && esptool --chip esp32s3 -p <port> write-flash "@flash_args")
    ```
-6. **Verify.** After reboot and any initial network provisioning, use the resolved host of the board
-   just flashed, never a shared mDNS name that may resolve to another board. Prove the identity by
-   `/status.app_elf_sha256` against the first nine hex characters of
-   `shasum -a 256 build/daikin-altherma-esp32.elf`, and pin the expected build version and ELF SHA.
-   The pinned ESP-IDF configuration uses `CONFIG_APP_RETRIEVE_LEN_ELF_SHA=9`; the API and serial
-   boot line expose a shortened build identity. Retain the full artifact hash and signature evidence
-   separately; this prefix comparison is not a cryptographic readback of the installed image.
-   If HTTP is unavailable, compare the serial boot line `ELF file SHA256` and report that
-   verification limit:
+4. **Verify by identity.** Compare `/status.app_elf_sha256` on the board's resolved IP (never shared `daikin-altherma-esp32.local`) with the first 9 hex chars of the full ELF hash (`CONFIG_APP_RETRIEVE_LEN_ELF_SHA=9`; keep full hash/signature evidence separately; fall back to serial `ELF file SHA256` if HTTP is unavailable):
    ```bash
-   scripts/verify-device-health.sh --ip <flashed-board-host> --expected-version <version> --expected-elf-sha <elf-sha-prefix> --timeout 60
+   scripts/verify-device-health.sh --ip <board-host> --expected-version <version> --expected-elf-sha <elf-sha-prefix> --timeout 90
    ```
-   MQTT must connect when configured; an explicitly unconfigured broker is accepted as disabled.
-   Add `--require-hp` when the board is wired to a heat pump and X10A behavior is in the requested
-   scope. Serial logs (`screen <port> 115200`, exit `Ctrl-A K`) supplement the API result; they do
-   not replace version, crash, safe-mode, heap or requested link verification.
+   Add `--require-hp` only when wired to a heat pump and X10A is in scope (`hp.connected == false` is expected on an unwired bench). USB-flashed images have no rollback record (`image_state` unknown).
+
+## Pre-merge bench test mode (when testing a PR/local head on `bench`)
+
+1. **Pin head & version floor:** Commit scoped changes locally so worktree is clean; record `git rev-parse HEAD` and changed files against `origin/main`. After `git fetch --tags origin`, compare `scripts/next-version.sh --dev` with `version.txt`; stop and ask if their numeric cores are equal (e.g. right after a floor bump, since `main/logic/version_cmp.hpp` would block the next dev OTA).
+2. **Run affected host gates** (`AGENTS.md`), then run steps 1–4 above (record flashed version for `$deploy-prod` `--expected-current-version`).
+3. **Exercise & soak:** Drive the changed paths with non-persistent requests (if exercising `GET /ota/check`, wait for `/ota/status` `busy: false` with `ota_stack_min_free_bytes >= 1024` and positive heap mins). Soak `>= 2 min` (longer for networking/OTA/reconnect/memory changes, exceeding `HEAP_CRITICAL_HOLD_MS` in `main/logic/heap_watchdog.hpp`). Confirm rising `uptime_s`, `.sys.mqtt_skipped == 0`, `.sys.poll_skipped == 0`, and `.sys.heap_restarts == 0` (`main/logic/boot_guard.hpp`).
+4. **Report & fix loop:** Report pinned SHA, ELF hash, signature check, version, health/soak results, and unverified boundaries separately (keep USB MAC/port out of GitHub). On findings, snapshot `/status` + `/diag?verbose=1` (use `$device-triage` on `last_crash.fault`), add a regression test + scoped local commit, and repeat from step 1. Ask the user only for hardware faults, ambiguous requirements, or non-reproducible behavior.
 
 ## Self-analysis and cleanup
 
-Before concluding the flash operation:
-   - Confirm clean boot from `/status`: verify `.last_crash.fault == false` (or null), `.sys.safe_mode == false`, a `.sys.reset_reason` that is not a fault (`usb`, `ext`, `poweron` and `sw` are normal after a USB write), `.sys.heap_restarts == 0` (a heap-watchdog restart also reads `sw`), contiguous heap `.sys.max_alloc >= 10000`, and at least 1 KiB free in every non-null `.sys.stack_min_free_bytes` entry (null means the task was never sampled).
-   - Remove `build/daikin-signed.bin` only if this workflow created it as a temporary duplicate.
-     Retain requested build, signing and device evidence, and preserve pre-existing user artifacts.
-
-## Notes
-- **Unsigned = crash-loop**, not a brick: no eFuses are burned and ROM download mode stays on, so
-  re-flash a signed image (step 3→5); step 4 prevents flashing unsigned builds. See
-  [docs/SECURITY.md#boot-recovery-anti-brick](../../../docs/SECURITY.md#boot-recovery-anti-brick).
-- Fresh boards without saved WiFi open `daikin-altherma-esp32-setup`; ordinary flashes preserve NVS.
-- `erase_flash` is destructive and requires separate explicit authorization, exact target identity,
-  and an NVS backup where applicable.
-- This skill works on the local tree only (no merging or releasing; see
-  [`docs/MAINTENANCE.md`](../../../docs/MAINTENANCE.md#github-wrapper-commands) for the CAS merge command and
-  [`tools/agent-hooks/require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) for
-  required gates). CI cuts releases from `main` ([build.yml](../../../.github/workflows/build.yml)).
+- Confirm `/status`: `.last_crash.fault` false/null, `.sys.safe_mode == false`, non-fault `.sys.reset_reason` (`usb`/`ext`/`poweron`/`sw`), `.sys.heap_restarts == 0`, `.sys.max_alloc >= 10000`, every exercised non-null `.sys.stack_min_free_bytes >= 1024`, and clean `/diag?verbose=1`.
+- Delete temporary `build/daikin-signed.bin` only if created by this run; preserve requested evidence and pre-existing user files.
+- See [docs/SECURITY.md#boot-recovery-anti-brick](../../../docs/SECURITY.md#boot-recovery-anti-brick), [docs/MAINTENANCE.md](../../../docs/MAINTENANCE.md#github-wrapper-commands), and [`tools/agent-hooks/require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh) for recovery and release/merge boundaries.

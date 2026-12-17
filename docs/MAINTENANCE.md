@@ -131,8 +131,8 @@ Never include private inventory, logs, coredumps or signing material in publishe
 ## Signed USB bootstrap or recovery
 
 Ordinary private-inventory bench delivery uses OTA. Signed USB is also permitted for the explicitly
-requested pre-merge test of an exact clean local head on the bench through `$deploy-test` or its
-`$flash-esp32` rules. That test is separate from artifact delivery and does not publish a feed.
+requested pre-merge test of an exact clean local head on the bench through `$flash-esp32`'s
+pre-merge bench test rules. That test is separate from artifact delivery and does not publish a feed.
 Production USB remains bootstrap/recovery only; older OTA handshakes and partition-table migration
 need that separate authorization. macOS Docker does not pass USB through; detect the host port with host
 `esptool`. Never infer board identity or pins from a successful build.
@@ -190,7 +190,7 @@ describes the endpoint and its availability; discovering it does not authorize a
 Build the intended checkout with the pinned ESP32-S3 Docker toolchain. Reuse `build/local-ota` for
 incremental builds; use a fresh directory and its own `SDKCONFIG` path when testing changes to
 `sdkconfig.defaults` or the toolchain. Sign to a unique `.bin` file using the host key-by-path
-procedure in [`$deploy-test`](../.agents/skills/deploy-test/SKILL.md). Replace `attempt-id` with a
+procedure in [`$flash-esp32`](../.agents/skills/flash-esp32/SKILL.md). Replace `attempt-id` with a
 unique name and run these as separate commands:
 
 ```bash
