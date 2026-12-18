@@ -3,75 +3,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+AGENT_CONFIG_ROOT="$PWD" ./scripts/agent-python.sh tools/agent-config/check.py --hooks-only
+
 node <<'JS'
 const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
-
-// Project hooks are executable by design, but their configuration-side surface is an exact list:
-// no inline shell, arbitrary script path, duplicate policy evaluation or newly-added hook becomes
-// trusted without changing this audit. Secret/partition guards and all PR-review gates remain
-// consolidated behind canonical dispatches. This does not authenticate hook source after project
-// trust. It keeps the tracked configuration narrow, deterministic and reviewable.
-const preToolMatcher = "^(?:run_command|read_file|edit_file|write_file|view_file|replace_file_content|multi_replace_file_content|write_to_file)$";
-const prGatesMatcher = "^(?:run_command|call_mcp_tool)$";
-const formatMatcher = "^(?:edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file)$";
-const hookCommand = '\"$(git rev-parse --show-toplevel)/scripts/agent-python.sh\" \"$(git rev-parse --show-toplevel)/tools/agent-hooks/agent_hook.py\" ';
-const preGuardsFallback = "printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"daikin-altherma-esp32 pre-tool-guards hook failed to run\"}'";
-const prGatesCommand =
-  'out=$(' + hookCommand + 'pr-gates); rc=$?; ' +
-  'if [ -n "$out" ]; then printf \'%s\\n\' "$out"; ' +
-  'elif [ "$rc" -ne 0 ]; then ' +
-  "printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"daikin-altherma-esp32 pr-gates hook failed to run\"}'; " +
-  'fi; exit "$rc"';
-
-const expectedGuards = {
-  PreToolUse: [
-    [preToolMatcher, hookCommand + 'pre-tool-guards || ' + preGuardsFallback, 10],
-    [prGatesMatcher, prGatesCommand, 600],
-  ],
-  PostToolUse: [
-    [formatMatcher, hookCommand + 'format', 30],
-  ],
-};
-const hooksDoc = JSON.parse(fs.readFileSync(".agents/hooks.json", "utf8"));
-const guards = hooksDoc?.["safety-guards"];
-if (!guards || typeof guards !== "object" || Array.isArray(guards)) {
-  throw new Error("canonical hook configuration must define safety-guards");
-}
-const actualEvents = Object.keys(guards).sort();
-const expectedEvents = ["PostToolUse", "PreToolUse", "Stop"].sort();
-if (JSON.stringify(actualEvents) !== JSON.stringify(expectedEvents)) {
-  throw new Error(`canonical hook event set drifted: ${JSON.stringify(actualEvents)}`);
-}
-for (const [event, expectedGroups] of Object.entries(expectedGuards)) {
-  const groups = guards[event];
-  if (!Array.isArray(groups) || groups.length !== expectedGroups.length) {
-    throw new Error(`${event} hook dispatch count drifted`);
-  }
-  for (let index = 0; index < expectedGroups.length; index += 1) {
-    const group = groups[index];
-    const [expectedMatcher, expectedCommand, expectedTimeout] = expectedGroups[index];
-    if ((group?.matcher ?? undefined) !== expectedMatcher) {
-      throw new Error(`${event}[${index}] hook matcher drifted`);
-    }
-    if (!Array.isArray(group?.hooks) || group.hooks.length !== 1) {
-      throw new Error(`${event}[${index}] must contain exactly one canonical hook`);
-    }
-    const hook = group.hooks[0];
-    if (hook?.type !== "command" || hook?.command !== expectedCommand ||
-        hook?.timeout !== expectedTimeout) {
-      throw new Error(`${event}[${index}] unapproved canonical hook definition`);
-    }
-  }
-}
-const stopHook = guards.Stop?.[0];
-if (!Array.isArray(guards.Stop) || guards.Stop.length !== 1 ||
-    stopHook?.type !== "command" ||
-    stopHook?.command !== hookCommand + 'stop-logic-tests' ||
-    stopHook?.timeout !== 600) {
-  throw new Error("unapproved canonical Stop hook definition");
-}
 
 const routeDocs = ["docs/API.md", ".agents/skills/device-triage/SKILL.md"];
 for (const file of routeDocs) {

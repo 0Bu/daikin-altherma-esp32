@@ -128,9 +128,7 @@ Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)
 Distinguish verified telemetry/decoded frames from device-reported claims and inferences; keep suggested remedies non-destructive (no premature `POST /coredump/clear` or NVS wipe); lead with root cause and next step.
 
 ## Notes
-- **External GitHub issues:** Fetch the issue via `scripts/gh-with-git-credentials.sh`, decode hex dumps via `main/logic/hexdump.hpp`, check `last_crash.fault` first, verify redaction (`main/logic/redact.hpp`, `docs/REPORTING.md`, `docs/SECURITY.md`), and never ask users to post raw coredumps publicly.
-  snapshot from a device you cannot reach, so step 3's external-history reconstruction and step 4's
-  `/coredump` 200-vs-404 check have no counterpart there and must not be imitated from report values.
+- **External GitHub issues:** Fetch the issue via `scripts/gh-with-git-credentials.sh`, decode hex dumps via `main/logic/hexdump.hpp`, check `last_crash.fault` first, verify redaction (`main/logic/redact.hpp`, `docs/REPORTING.md`, `docs/SECURITY.md`), and never ask users to post raw coredumps publicly. External reports are one-shot snapshots from an unreachable device, so step 3's external-history reconstruction and step 4's `/coredump` 200-vs-404 check have no counterpart there and must not be imitated from report values.
 - The device has no live push; the web UI polls `/status` + `/values`, and this skill takes the same one-shot HTTP snapshot,
   which is the right tool for triage. For a live watch, open the web UI.
 - `POST /diag/clear` clears the in-memory diagnostic ring. This triage flow does not need it; use it

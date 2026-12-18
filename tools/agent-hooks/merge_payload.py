@@ -740,13 +740,20 @@ def classify(payload: dict[str, Any]) -> dict[str, str]:
                 "error": "gh pr merge is blocked; use scripts/gh-with-git-credentials.sh api --hostname github.com --method PUT repos/.../pulls/<N>/merge -f sha=<40-hex> -f merge_method=squash",
             })
         elif subcmd == "pr" and sub2 in {"create", "new"}:
+            valid_leading = (
+                sub_idx == 3
+                and seg[1] == "--repo"
+                and seg[2] == f"github.com/{REPO_SLUG}"
+            )
             err = "" if (
                 sub2 == "create"
                 and not wrapped
-                and not had_global_flags
                 and is_wrapper
+                and valid_leading
                 and len(segments) == 1
-            ) else "PR creation must use scripts/gh-with-git-credentials.sh pr create unchained"
+            ) else (
+                f"PR creation must use scripts/gh-with-git-credentials.sh --repo github.com/{REPO_SLUG} pr create unchained"
+            )
             found.append({**empty, "action": "gh pr create", "error": err})
         elif subcmd == "api":
             api_args = seg[sub_idx + 1 :]
@@ -865,9 +872,25 @@ def run_self_test() -> int:
 
     pr_create = classify({
         "cwd": str(PROJECT_ROOT),
-        "toolCall": {"name": "run_command", "args": {"CommandLine": "scripts/gh-with-git-credentials.sh pr create --repo github.com/0Bu/daikin-altherma-esp32 --title t --body-file b.md"}},
+        "toolCall": {
+            "name": "run_command",
+            "args": {
+                "CommandLine": (
+                    f"scripts/gh-with-git-credentials.sh --repo github.com/{REPO_SLUG} "
+                    "pr create --head agent/foo --base main --title t --body-file /tmp/b.md"
+                )
+            },
+        },
     })
     assert pr_create["action"] == "gh pr create" and not pr_create["error"], pr_create
+
+    for bad_create in (
+        f"scripts/gh-with-git-credentials.sh pr create --repo github.com/{REPO_SLUG} --title t --body-file /tmp/b.md",
+        "scripts/gh-with-git-credentials.sh --repo github.com/other/repo pr create --head agent/foo --base main --title t --body-file /tmp/b.md",
+        f"gh --repo github.com/{REPO_SLUG} pr create --head agent/foo --base main --title t --body-file /tmp/b.md",
+    ):
+        res = classify({"cwd": str(PROJECT_ROOT), "toolCall": {"name": "run_command", "args": {"CommandLine": bad_create}}})
+        assert res["action"] == "gh pr create" and res["error"], f"expected error for {bad_create!r}, got {res}"
 
     print("merge_payload self-test: PASS")
     return 0

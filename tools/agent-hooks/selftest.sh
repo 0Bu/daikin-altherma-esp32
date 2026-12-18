@@ -51,14 +51,33 @@ out="$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"git stat
   | "$py" "$root/tools/agent-hooks/agent_hook.py" pr-gates)"
 [ "$out" = '{"decision":"allow"}' ] || { echo "selftest: benign command denied: $out" >&2; exit 1; }
 
-# Bare gh pr merge is denied by pr-gates
+# Bare gh pr merge is denied by pr-gates with exit 0 so Antigravity honors the deny instead of failing open
 set +e
 out="$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"gh pr merge 1 --squash"}}}' \
   | "$py" "$root/tools/agent-hooks/agent_hook.py" pr-gates)"
 rc=$?
 set -e
-[ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q '"decision":"deny"' \
-  || { echo "selftest: bare gh pr merge was not denied ($rc: $out)" >&2; exit 1; }
+[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q '"decision":"deny"' \
+  || { echo "selftest: bare gh pr merge was not denied with exit 0 ($rc: $out)" >&2; exit 1; }
+
+# Malformed payload to pr-gates is denied fail-closed with exit 0
+set +e
+out="$(printf 'not-json' | "$py" "$root/tools/agent-hooks/agent_hook.py" pr-gates)"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q '"decision":"deny"' \
+  || { echo "selftest: malformed pr-gates payload was not denied with exit 0 ($rc: $out)" >&2; exit 1; }
+
+# Canonical pr create form passes pr-gates
+out="$(printf '{"cwd":"%s","toolCall":{"name":"run_command","args":{"CommandLine":"scripts/gh-with-git-credentials.sh --repo github.com/0Bu/daikin-altherma-esp32 pr create --head agent/x --base main --title t --body-file /tmp/b.md"}}}' "$root" \
+  | "$py" "$root/tools/agent-hooks/agent_hook.py" pr-gates)"
+[ "$out" = '{"decision":"allow"}' ] || { echo "selftest: canonical pr create denied: $out" >&2; exit 1; }
+
+# stop-logic-tests emits valid JSON with a decision field and exits 0
+out="$(printf '{"terminationReason":"NO_TOOL_CALL"}' \
+  | "$py" "$root/tools/agent-hooks/agent_hook.py" stop-logic-tests)"
+printf '%s' "$out" | grep -q '"decision":' \
+  || { echo "selftest: stop-logic-tests did not emit decision JSON ($out)" >&2; exit 1; }
 
 # 3. Push-update gate rejects protected branch and invalid SHA
 if "$gate" --push-update "$head_sha" refs/heads/main https://github.com/0Bu/daikin-altherma-esp32.git >/dev/null 2>&1; then

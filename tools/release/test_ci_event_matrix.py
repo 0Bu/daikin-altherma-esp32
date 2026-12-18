@@ -235,6 +235,7 @@ class CIEventMatrixTests(unittest.TestCase):
             '.agents/hooks.json': {'agent_hooks', 'agent_config'},
             'nested/AGENTS.md': {'agent_config'},
             '.github/workflows/pr-policy.yml': {'agent_policy'},
+            'tools/agent-hooks/pr-gate-lib.sh': {'agent_hooks', 'agent_policy', 'uigif', 'absence'},
             'docs/REGISTERS.md': {'domain'},
             'tools/fixture/anything.txt': {'absence'},
             'scripts/check-presenter-parity.sh': {'presenter', 'host_audits'},

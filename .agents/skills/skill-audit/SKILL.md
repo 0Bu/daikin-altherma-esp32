@@ -53,7 +53,7 @@ skill/reviewer asserts:
 
 - **`doc_drift_checker`** (`.agents/agents/doc_drift_checker.md`) — checks consistency between `AGENTS.md` and `docs/`, verifying `base_sha`/`head_sha`, `HEAD`, committed range, and separate local changes.
 - **`heap_safety_reviewer`** (`.agents/agents/heap_safety_reviewer.md`) — checks contiguous heap limits, streaming, task-loop OOM recovery, raw-mutex/RAII locking, stack budgets, and 503 on OOM without claiming missing ELF/hardware evidence.
-- **`x10a_decode_reviewer`** ([profile](../../agents/x10a_decode_reviewer.md)) — checks X10A/Modbus decoding, converter IDs, sign/scale, byte layout, and source/reply identity against `docs/REGISTERS.md` and `docs/MODBUS_PROTOCOL.md`.
+- **`x10a_decode_reviewer`** (`.agents/agents/x10a_decode_reviewer.md`) — checks X10A/Modbus decoding, converter IDs, sign/scale, byte layout, and source/reply identity against `docs/REGISTERS.md` and `docs/MODBUS_PROTOCOL.md`.
 ## Self-analysis and push gate
 
 1. Self-audit against discovered `.agents/skills/`, `.agents/agents/`, `partitions.csv`, `main/` endpoints, and board pins; distinguish mechanical checks from manual source review.

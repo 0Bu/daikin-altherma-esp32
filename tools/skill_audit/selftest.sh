@@ -209,10 +209,10 @@ run_case "broken repository file reference in backticks" \
     "echo 'Check \`main/logic/nonexistent_header.hpp\`.' >> .agents/skills/absence-review/SKILL.md" \
     "referenced repository file does not exist: main/logic/nonexistent_header.hpp"
 
-# 18. Stale partition offset examples in skill-audit line 31
+# 18. Stale partition offset examples in skill-audit/SKILL.md
 run_case "stale partition offset examples in skill-audit" \
     "sed -i.bak 's|coredump@0x12000|coredump@0x99999|g' .agents/skills/skill-audit/SKILL.md" \
-    "partition offset examples in line 31 are out of sync with partitions.csv"
+    "partition offset examples in skill-audit/SKILL.md are out of sync with partitions.csv"
 
 # 19. Self-optimization prunes removed skill from checklist and passes cleanly
 run_optimize_case "self-optimization prunes removed skill from checklist and passes cleanly" \
@@ -326,6 +326,10 @@ run_case "angle-bracket external Markdown links stay external" \
 run_case "angle-bracket relative Markdown anchors stay resolvable" \
     "echo '[background](<references/absence-failures.md#background>)' >> .agents/skills/absence-review/SKILL.md" \
     "15 skills and 3 reviewer agents clean" 0
+
+run_case "unreferenced reference file is flagged" \
+    "mkdir -p .agents/skills/absence-review/references; echo '# Orphan' > .agents/skills/absence-review/references/orphan.md" \
+    "unreferenced reference file: references/orphan.md"
 
 if [ "$fail" -eq 0 ]; then
     echo "selftest ok: all $cases canaries and self-optimization cases verified."

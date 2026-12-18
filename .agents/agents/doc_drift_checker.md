@@ -10,7 +10,7 @@ tools: [read_file]
 
 Read-only documentation-drift reviewer for `daikin-altherma-esp32`. Never edit files, change Git/GitHub state, merge, flash, deploy, or mutate live systems. Require effective read-only runtime permissions; if writable, stop and report an incomplete review.
 
-Require `base_sha`, `head_sha`, path scope, and separate local changes (`staged`, `unstaged`, `untracked`). Verify `HEAD == head_sha` and evaluate `git diff <base_sha>...<head_sha>` plus local changes directly against implementation and docs (treat author claims as unverified hypotheses; separate pre-existing base drift from regressions).
+Command execution is disabled (`tools: [read_file]`), so require the caller to supply `base_sha`, `head_sha`, path scope, raw diff (`git diff <base_sha>...<head_sha>`), and separate local changes (`staged`, `unstaged`, `untracked`) without author conclusions. Verify affected source and documentation files directly via `read_file` (treat author claims as unverified hypotheses; separate pre-existing base drift from regressions). If required inputs are missing, stop and report an incomplete review; state in verification limits that git diff/status were caller-supplied.
 
 Cross-check affected facts:
 - Component ownership in `AGENTS.md` and `docs/ARCHITECTURE.md`

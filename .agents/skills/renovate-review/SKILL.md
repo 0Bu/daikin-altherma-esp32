@@ -54,7 +54,7 @@ PR CI is **compile-only** (no signing key, no PR preview installer, no flashable
 
 ## 3. `espressif/idf` — toolchain
 
-`scripts/idf-docker.sh` pins the GHCR mirror image from `esp-idf-toolchain.txt`. Mirror any bumped `<tag>@sha256:<digest>` to `ghcr.io/0bu/idf` (`gh workflow run mirror-idf-image.yml -f pin='<tag>@sha256:<digest>'`) so PR CI can pull it. `ci-build-all.sh` fails if configuration rewrites `dependencies.lock`, so an IDF pin bump needs matching lock resolution. Only after explicit branch-edit authorization, regenerate in a clean dedicated worktree (never touch user `build/` or `sdkconfig`):
+`scripts/idf-docker.sh` pins the GHCR mirror image from `esp-idf-toolchain.txt`. Mirror any bumped `<tag>@sha256:<digest>` to `ghcr.io/0bu/idf` (`scripts/gh-with-git-credentials.sh --repo github.com/0Bu/daikin-altherma-esp32 workflow run mirror-idf-image.yml -f pin='<tag>@sha256:<digest>'`) so PR CI can pull it. `ci-build-all.sh` fails if configuration rewrites `dependencies.lock`, so an IDF pin bump needs matching lock resolution. Only after explicit branch-edit authorization, regenerate in a clean dedicated worktree (never touch user `build/` or `sdkconfig`):
 
 ```bash
 scripts/idf-docker.sh idf.py -B build-renovate update-dependencies
