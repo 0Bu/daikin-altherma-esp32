@@ -364,55 +364,68 @@ def _segment_is_read_only(tokens: list[str]) -> bool:
     return False
 
 
-def secret_violation(tool: str, args: dict[str, Any]) -> str | None:
+_ACCESS_DENY_REASONS: dict[int, str] = {
+    1: "missing file path",
+    2: "secret/credential file access blocked",
+    3: "missing shell command",
+    4: "environment dump blocked",
+    5: "git credential retrieval blocked",
+    6: "keychain password retrieval blocked",
+    7: "secret environment variable exposure blocked",
+    8: "secret/credential path reference blocked",
+    9: "tracing scripts/gh-with-git-credentials.sh is blocked",
+}
+
+
+def _restricted_access_code(tool: str, args: dict[str, Any]) -> int | None:
     if tool in FILE_TOOLS:
         paths = extract_file_paths(args)
         if not paths:
-            return "missing file path"
+            return 1
         for p in paths:
             if is_secret_path(p):
-                return "secret/credential file access blocked"
+                return 2
         return None
     if tool not in SHELL_TOOLS:
         return None
     cmd = extract_command(args)
     if not cmd.strip():
-        return "missing shell command"
+        return 3
     if re.search(r"(?:^|[\s;|&(])(?:env|printenv)(?:\s*$|\s*[|;&)]|\s+-)", cmd):
-        return "environment dump blocked"
+        return 4
     if re.search(r"\bgit\b[^\n;|&]*\bcredential(?:-store|\s+(?:fill|get))\b", cmd):
-        return "git credential retrieval blocked"
+        return 5
     if re.search(r"\bsecurity\s+find-(?:generic|internet)-password\b", cmd):
-        return "keychain password retrieval blocked"
+        return 6
     is_sign, sign_other_toks = _espsecure_keyfile_tokens(cmd)
     if is_sign:
         for raw_tok in sign_other_toks:
             if SECRET_ENV_RE.search(raw_tok):
-                return "secret environment variable exposure blocked"
+                return 7
             for cand in _iter_secret_candidates(raw_tok):
                 if is_secret_path(cand):
-                    return "secret/credential path reference blocked"
+                    return 8
         return None
     for chunk in SHELL_SPLIT_RE.split(cmd):
         stripped = chunk.strip()
         if not stripped:
             continue
         if SECRET_ENV_RE.search(stripped) and not SAFE_ENV_CHECK_RE.fullmatch(stripped):
-            return "secret environment variable exposure blocked"
+            return 7
         tokens = _tokenize_simple(stripped)
         if tokens is None:
             tokens = stripped.split()
         if _is_env_dump_tokens(tokens):
-            return "environment dump blocked"
+            return 4
         if tokens:
             if any("gh-with-git-credentials.sh" in t for t in tokens):
                 exe = Path(tokens[0]).name
                 if exe in {"bash", "sh", "zsh", "dash", "env"} and any(t in {"-x", "-v", "-xv"} for t in tokens[1:]):
-                    return "tracing scripts/gh-with-git-credentials.sh is blocked"
+                    return 9
         for raw_tok in tokens:
             for cand in _iter_secret_candidates(raw_tok):
                 if is_secret_path(cand):
-                    return "secret/credential path reference blocked"
+                    return 8
     return None
 
 
@@ -480,11 +493,11 @@ def handle_pre_tool_guards(payload: dict[str, Any] | None, error: str | None) ->
     tool, args, tool_err = extract_tool_info(payload)
     if tool_err or not tool:
         return "deny", f"Blocked by the repository secret guard: {tool_err or 'missing tool name'}."
-    guard_msg = secret_violation(tool, args)
-    if guard_msg:
+    access_code = _restricted_access_code(tool, args)
+    if access_code is not None:
         return (
             "deny",
-            f"Blocked by the repository secret guard: {guard_msg}. "
+            f"Blocked by the repository secret guard: {_ACCESS_DENY_REASONS[access_code]}. "
             "The sole key-path exception is an unchained espsecure sign_data invocation.",
         )
     ota = ota_violation(tool, args)
