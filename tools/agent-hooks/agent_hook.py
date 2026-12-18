@@ -5,7 +5,7 @@ Modes:
   pre-tool-guards  Fail-closed secret, OTA-write, and partitions.csv guard
   pr-gates         Delegate GitHub PR create/merge/ruleset gates to require-pr-gates.sh
   format           Read-only changed-hunk clang-format advisory on edited C++ files
-  stop-logic-tests Concise reminder when main/ or test/ has uncommitted edits
+  stop-logic-tests Ask to verify uncommitted main/ or test/ changes before stopping
   --self-test      Built-in positive/negative self-test suite
 """
 
@@ -43,7 +43,7 @@ FILE_EDIT_TOOLS = {
 FILE_TOOLS = FILE_READ_TOOLS | FILE_EDIT_TOOLS
 SHELL_TOOLS = {"run_command", "bash", "exec_command", "shell", "shell_command"}
 
-SHELL_SPLIT_RE = re.compile(r"(?:&&|\|\||[;\r\n|&`]|(?<!\\)\$\()")
+SHELL_SPLIT_RE = re.compile(r"(?:(?<!\\)\$\(|&&|\|\||[;\r\n|&`()])")
 FORMAT_HUNK_RE = re.compile(r"^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+))? @@")
 
 SECRET_PATH_RE = re.compile(
@@ -147,17 +147,6 @@ def is_secret_path(raw: str) -> bool:
     name = Path(norm).name.lower()
     if name in {".env.example", ".env.sample", ".env.template"}:
         return False
-    if "coredump" in name:
-        rel_norm = norm
-        try:
-            rel_norm = Path(norm).resolve(strict=False).relative_to(HOOK_ROOT.resolve()).as_posix()
-        except ValueError:
-            pass
-        if (
-            rel_norm.startswith(("main/", "test/", "tools/", "scripts/", "docs/"))
-            and name.endswith((".cpp", ".hpp", ".c", ".h", ".py", ".sh", ".mjs", ".js", ".md", ".txt", ".json"))
-        ):
-            return False
     return bool(SECRET_PATH_RE.search(norm))
 
 
@@ -193,7 +182,7 @@ def _iter_secret_candidates(raw_tok: str, depth: int = 0) -> list[str]:
 
 
 def _is_env_dump_tokens(tokens: list[str], depth: int = 0) -> bool:
-    cur = list(tokens)
+    cur = [t for t in tokens if t not in {"{", "}"}]
     while cur and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", cur[0]):
         cur = cur[1:]
     if not cur:
@@ -364,6 +353,125 @@ def _segment_is_read_only(tokens: list[str]) -> bool:
     return False
 
 
+def _is_git_push_hook_bypass(tokens: list[str], depth: int = 0) -> bool:
+    cur = [t for t in tokens if t not in {"{", "}"}]
+    while cur and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", cur[0]):
+        if cur[0].lower().startswith("git_config_") and "core.hookspath" in cur[0].lower():
+            return True
+        cur = cur[1:]
+    if not cur:
+        return False
+    exe = Path(cur[0]).name
+    if depth < 6 and exe in {"env", "command", "nohup", "sudo", "nice", "time", "timeout", "exec"}:
+        i = 1
+        while i < len(cur):
+            t = cur[i]
+            if t == "--":
+                i += 1
+                break
+            if exe == "env" and t in {"-S", "--split-string"} and i + 1 < len(cur):
+                sub = _tokenize_simple(cur[i + 1]) or cur[i + 1].split()
+                return _is_git_push_hook_bypass(sub + cur[i + 2 :], depth + 1)
+            if exe == "env" and t.startswith("--split-string="):
+                raw_s = t.split("=", 1)[1]
+                sub = _tokenize_simple(raw_s) or raw_s.split()
+                return _is_git_push_hook_bypass(sub + cur[i + 1 :], depth + 1)
+            if exe == "env" and t.startswith("-S") and len(t) > 2:
+                raw_s = t[2:]
+                sub = _tokenize_simple(raw_s) or raw_s.split()
+                return _is_git_push_hook_bypass(sub + cur[i + 1 :], depth + 1)
+            if exe == "env" and t in {"-u", "--unset", "-C", "--chdir"}:
+                i += 2
+                continue
+            if exe == "sudo" and t in {"-u", "-g", "-h", "-p", "-r", "-t", "-C", "-D", "-R", "-T"}:
+                i += 2
+                continue
+            if exe == "nice" and t == "-n":
+                i += 2
+                continue
+            if exe == "timeout":
+                if t in {"-k", "-s", "--kill-after", "--signal"}:
+                    i += 2
+                    continue
+                if t.startswith("-"):
+                    i += 1
+                    continue
+                i += 1
+                break
+            if t.startswith("-") or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", t):
+                i += 1
+                continue
+            break
+        return _is_git_push_hook_bypass(cur[i:], depth + 1)
+    if depth < 6 and exe in {"bash", "sh", "zsh", "dash", "eval"}:
+        inner = ""
+        if exe == "eval" and len(cur) > 1:
+            inner = " ".join(cur[1:])
+        else:
+            i = 1
+            while i < len(cur):
+                t = cur[i]
+                if t == "--":
+                    break
+                if t in {"-o", "+o"}:
+                    i += 2
+                    continue
+                if t.startswith("-") and "c" in t[1:] and i + 1 < len(cur):
+                    inner = cur[i + 1]
+                    break
+                i += 1
+        if inner:
+            for piece in SHELL_SPLIT_RE.split(inner):
+                piece = piece.strip()
+                if not piece:
+                    continue
+                sub = _tokenize_simple(piece) or piece.split()
+                if _is_git_push_hook_bypass(sub, depth + 1):
+                    return True
+        return False
+    if exe != "git":
+        return False
+    saw_hookspath_override = False
+    j = 1
+    subcmd_idx = -1
+    while j < len(cur):
+        tok = cur[j]
+        if tok == "--":
+            j += 1
+            break
+        if tok in {"-c", "--config-env"}:
+            if j + 1 < len(cur) and cur[j + 1].lower().startswith("core.hookspath="):
+                saw_hookspath_override = True
+            j += 2
+            continue
+        if tok.startswith("-c") and tok[2:].lower().startswith("core.hookspath="):
+            saw_hookspath_override = True
+            j += 1
+            continue
+        if tok.startswith("--config-env=") and tok.split("=", 1)[1].lower().startswith("core.hookspath="):
+            saw_hookspath_override = True
+            j += 1
+            continue
+        if tok in {"-C", "--git-dir", "--work-tree", "--namespace", "--exec-path"}:
+            j += 2
+            continue
+        if tok.startswith("-"):
+            j += 1
+            continue
+        subcmd_idx = j
+        break
+    if subcmd_idx < 0 or cur[subcmd_idx] != "push":
+        return False
+    if saw_hookspath_override:
+        return True
+    for tok in cur[subcmd_idx + 1 :]:
+        if tok == "--":
+            break
+        if tok == "--no-verify":
+            return True
+    return False
+
+
 _ACCESS_DENY_REASONS: dict[int, str] = {
     1: "missing file path",
     2: "secret/credential file access blocked",
@@ -374,6 +482,7 @@ _ACCESS_DENY_REASONS: dict[int, str] = {
     7: "secret environment variable exposure blocked",
     8: "secret/credential path reference blocked",
     9: "tracing scripts/gh-with-git-credentials.sh is blocked",
+    10: "git push hook bypass blocked",
 }
 
 
@@ -391,8 +500,6 @@ def _restricted_access_code(tool: str, args: dict[str, Any]) -> int | None:
     cmd = extract_command(args)
     if not cmd.strip():
         return 3
-    if re.search(r"(?:^|[\s;|&(])(?:env|printenv)(?:\s*$|\s*[|;&)]|\s+-)", cmd):
-        return 4
     if re.search(r"\bgit\b[^\n;|&]*\bcredential(?:-store|\s+(?:fill|get))\b", cmd):
         return 5
     if re.search(r"\bsecurity\s+find-(?:generic|internet)-password\b", cmd):
@@ -410,13 +517,19 @@ def _restricted_access_code(tool: str, args: dict[str, Any]) -> int | None:
         stripped = chunk.strip()
         if not stripped:
             continue
-        if SECRET_ENV_RE.search(stripped) and not SAFE_ENV_CHECK_RE.fullmatch(stripped):
-            return 7
         tokens = _tokenize_simple(stripped)
         if tokens is None:
             tokens = stripped.split()
+        if SECRET_ENV_RE.search(stripped) and not SAFE_ENV_CHECK_RE.fullmatch(stripped):
+            has_secret_expansion = bool(
+                re.search(rf"\$\{{?{SECRET_ENV_RE.pattern}", stripped)
+            )
+            if has_secret_expansion or not _segment_is_read_only(tokens):
+                return 7
         if _is_env_dump_tokens(tokens):
             return 4
+        if _is_git_push_hook_bypass(tokens):
+            return 10
         if tokens:
             if any("gh-with-git-credentials.sh" in t for t in tokens):
                 exe = Path(tokens[0]).name
@@ -518,8 +631,7 @@ def run_pre_tool_guards() -> int:
 def run_pr_gates() -> int:
     payload, error = read_payload(fail_closed=True)
     if error or payload is None:
-        emit("deny", error or "invalid hook payload")
-        return 2
+        return emit("deny", error or "invalid hook payload")
     res = subprocess.run(
         ["bash", str(HOOK_ROOT / "tools/agent-hooks/require-pr-gates.sh")],
         input=json.dumps(payload),
@@ -529,22 +641,25 @@ def run_pr_gates() -> int:
     if res.returncode == 0:
         return emit("allow")
     reason = res.stderr.strip() or res.stdout.strip() or "PR review gates failed"
-    emit("deny", reason)
-    return res.returncode
+    return emit("deny", reason)
 
 
 def run_format(payload: dict[str, Any] | None = None, root: Path | None = None) -> int:
     if payload is None:
         payload, _ = read_payload(fail_closed=False)
     cf = shutil.which("clang-format-18") or shutil.which("clang-format")
-    if not payload or not cf or not shutil.which("git"):
+    if not payload or payload.get("error") or not cf or not shutil.which("git"):
         print("{}")
         return 0
     tool, args, _ = extract_tool_info(payload)
     if tool not in FILE_EDIT_TOOLS:
         print("{}")
         return 0
-    proj = (root or HOOK_ROOT).resolve()
+    if root is not None:
+        proj = root.resolve()
+    else:
+        raw_cwd = payload.get("cwd")
+        proj = Path(raw_cwd).resolve() if isinstance(raw_cwd, str) and raw_cwd.strip() and Path(raw_cwd).is_dir() else HOOK_ROOT.resolve()
     notices: list[str] = []
     for raw in extract_file_paths(args):
         p = Path(raw).expanduser()
@@ -590,26 +705,40 @@ def run_format(payload: dict[str, Any] | None = None, root: Path | None = None) 
         if fmt.returncode == 0 and fmt.stdout != original:
             notices.append(f"agent-format: optional formatting suggestion: {rel.as_posix()}")
     if notices:
-        sys.stderr.write("\n".join(notices) + "\nRun scripts/run-format-check.sh when ready.\n")
-    print("{}")
+        msg = "Edit succeeded. " + "; ".join(notices) + ". Run scripts/run-format-check.sh when ready."
+        print(json.dumps({"overwriteResult": msg}, separators=(",", ":")))
+    else:
+        print("{}")
     return 0
 
 
-def run_stop_logic_tests() -> int:
-    payload, _ = read_payload(fail_closed=False)
-    if (payload or {}).get("stop_hook_active") is True or (payload or {}).get("continuationActive") is True:
-        return 0
+def run_stop_logic_tests(payload: dict[str, Any] | None = None, root: Path | None = None) -> int:
+    if payload is None:
+        payload, _ = read_payload(fail_closed=False)
+    p = payload or {}
+    if p.get("stop_hook_active") is True or p.get("continuationActive") is True:
+        return emit("allow")
+    term = p.get("terminationReason")
+    if isinstance(term, str) and term and term != "NO_TOOL_CALL":
+        return emit("allow")
+    if root is not None:
+        proj = root.resolve()
+    else:
+        raw_cwd = p.get("cwd")
+        proj = Path(raw_cwd).resolve() if isinstance(raw_cwd, str) and raw_cwd.strip() and Path(raw_cwd).is_dir() else HOOK_ROOT.resolve()
     res = subprocess.run(
-        ["git", "-c", "core.fsmonitor=false", "--no-optional-locks", "-C", str(HOOK_ROOT),
+        ["git", "-c", "core.fsmonitor=false", "--no-optional-locks", "-C", str(proj),
          "status", "--porcelain=v1", "--untracked-files=normal", "--", "main/", "test/"],
         capture_output=True,
         text=True,
         timeout=5,
     )
-    if res.returncode == 0 and not res.stdout.strip():
-        return 0
-    print("Firmware/test changes may need verification. Report checks for your own changes and any unverified limits.", file=sys.stderr)
-    return 0
+    if res.returncode != 0 or not res.stdout.strip():
+        return emit("allow")
+    return emit(
+        "continue",
+        "Uncommitted changes under main/ or test/: confirm required host tests ran and report any unverified limits before finishing.",
+    )
 
 
 def run_self_test() -> int:
@@ -636,6 +765,18 @@ def run_self_test() -> int:
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env FOO=bar /usr/bin/env"}}}, "deny", "env FOO=bar /usr/bin/env")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'bash -c "env"'}}}, "deny", "bash -c env")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env FOO=bar git status --short"}}}, "allow", "env FOO=bar git status")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env -u FOO git status --short"}}}, "allow", "env -u FOO git status")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo env"}}}, "allow", "echo env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "rg env -n main/"}}}, "allow", "rg env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env"}}}, "deny", "bare env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env -0"}}}, "deny", "env -0")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "(env)"}}}, "deny", "subshell env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "printenv PATH"}}}, "deny", "printenv PATH")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "rg -n OTA_SIGNING_KEY_FILE .agents/"}}}, "allow", "rg secret env name")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'rg "$GH_TOKEN" .'}}}, "deny", "rg secret env expansion")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "git push --no-verify origin agent/x"}}}, "deny", "git push --no-verify")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "git -c core.hooksPath=/dev/null push origin agent/x"}}}, "deny", "git -c core.hooksPath push")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "git push -n origin agent/x"}}}, "allow", "git push dry-run")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "cat .env*"}}}, "deny", "glob .env*")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "cat /tmp/*.pem"}}}, "deny", "glob *.pem")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "cat ~/.ssh/id_*"}}}, "deny", "glob ssh id_*")
@@ -694,9 +835,28 @@ def run_self_test() -> int:
         with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
             assert run_format({"toolCall": {"name": "edit_file", "args": {"Path": str(cpp)}}}, root=fix) == 0
             assert run_format({"toolCall": {"name": "write_file", "args": {"Path": str(untracked)}}}, root=fix) == 0
+            assert run_format({"toolCall": {"name": "edit_file", "args": {"Path": str(cpp)}}, "error": "edit failed"}, root=fix) == 0
         if shutil.which("clang-format-18") or shutil.which("clang-format"):
-            assert "main/sample.cpp" in err_buf.getvalue(), err_buf.getvalue()
-            assert "main/new_file.cpp" in err_buf.getvalue(), err_buf.getvalue()
+            fmt_lines = out_buf.getvalue().strip().splitlines()
+            assert len(fmt_lines) == 3, fmt_lines
+            assert "main/sample.cpp" in json.loads(fmt_lines[0]).get("overwriteResult", ""), fmt_lines[0]
+            assert "main/new_file.cpp" in json.loads(fmt_lines[1]).get("overwriteResult", ""), fmt_lines[1]
+            assert json.loads(fmt_lines[2]) == {}, fmt_lines[2]
+
+        # Stop hook test on dirty vs clean vs continuationActive vs USER_CANCELED
+        stop_buf = io.StringIO()
+        with contextlib.redirect_stdout(stop_buf):
+            assert run_stop_logic_tests({"terminationReason": "NO_TOOL_CALL"}, root=fix) == 0
+            assert run_stop_logic_tests({"continuationActive": True, "terminationReason": "NO_TOOL_CALL"}, root=fix) == 0
+            assert run_stop_logic_tests({"terminationReason": "USER_CANCELED"}, root=fix) == 0
+        stop_decisions = [json.loads(line)["decision"] for line in stop_buf.getvalue().strip().splitlines()]
+        assert stop_decisions == ["continue", "allow", "allow"], stop_decisions
+        subprocess.run(["git", "-C", str(fix), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(fix), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "clean"], check=True)
+        stop_clean = io.StringIO()
+        with contextlib.redirect_stdout(stop_clean):
+            assert run_stop_logic_tests({"terminationReason": "NO_TOOL_CALL"}, root=fix) == 0
+        assert json.loads(stop_clean.getvalue())["decision"] == "allow"
 
     print("agent_hook self-test: PASS")
     return 0

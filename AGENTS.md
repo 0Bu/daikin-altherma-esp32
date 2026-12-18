@@ -11,7 +11,7 @@ ESP-IDF 6.x firmware for `esp32s3` boards reading a Daikin Altherma heat pump ov
 
 ## Multi-agent model & canonical skills
 
-- Keep subagent concurrency `<= 3` with disjoint paths; root owns integration, verification, and user output. Read-only reviewers in `.agents/agents/` (`doc_drift_checker.md`, `heap_safety_reviewer.md`, `x10a_decode_reviewer.md` — `tools: [read_file]`, `commandExecutionPolicy: "off"`, `inheritMcp: false`) require effective read-only runtime permissions, `base_sha`, `head_sha`, scope, and separate local changes without author conclusions.
+- Keep subagent concurrency `<= 3` with disjoint paths; root owns integration, verification, and user output. Read-only reviewers in `.agents/agents/` (`doc_drift_checker.md`, `heap_safety_reviewer.md`, `x10a_decode_reviewer.md` — `tools: [read_file]`, `commandExecutionPolicy: "off"`, `inheritMcp: false`) require effective read-only runtime permissions, `base_sha`, `head_sha`, scope, raw diff, and separate local changes without author conclusions.
 - Canonical surfaces: `AGENTS.md`, `.agents/skills/`, `.agents/agents/`, `.agents/hooks.json`, `tools/agent-hooks/`. Never add `AGENTS.override.md` or duplicate user-global skills here. Project branches use the `agent/` prefix. `$heap-safety-review` is a gate record supplied by `heap_safety_reviewer`.
 
 | Skill / review record | Required scope |

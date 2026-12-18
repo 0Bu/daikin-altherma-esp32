@@ -58,19 +58,13 @@ SAFETY_INVARIANTS: list[tuple[str, str]] = [
     ("read-only-authorization-boundary", r"Treat requests to inspect[\s\S]{0,180}read-only"),
 ]
 
-GIT_ROOT = "$(git rev-parse --show-toplevel)"
-HOOK_CMD = f'"{GIT_ROOT}/scripts/agent-python.sh" "{GIT_ROOT}/tools/agent-hooks/agent_hook.py"'
+HOOK_CMD = "../scripts/agent-python.sh ../tools/agent-hooks/agent_hook.py"
 PRE_TOOL_MATCHER = r"^(?:run_command|read_file|edit_file|write_file|view_file|replace_file_content|multi_replace_file_content|write_to_file)$"
 PR_GATES_MATCHER = r"^(?:run_command|call_mcp_tool)$"
 FORMAT_MATCHER = r"^(?:edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file)$"
 PRE_GUARDS_FALLBACK = """printf '%s\\n' '{"decision":"deny","reason":"daikin-altherma-esp32 pre-tool-guards hook failed to run"}'"""
-PR_GATES_CMD = (
-    f'out=$({HOOK_CMD} pr-gates); rc=$?; '
-    'if [ -n "$out" ]; then printf \'%s\\n\' "$out"; '
-    'elif [ "$rc" -ne 0 ]; then '
-    """printf '%s\\n' '{"decision":"deny","reason":"daikin-altherma-esp32 pr-gates hook failed to run"}'; """
-    'fi; exit "$rc"'
-)
+PR_GATES_FALLBACK = """printf '%s\\n' '{"decision":"deny","reason":"daikin-altherma-esp32 pr-gates hook failed to run"}'"""
+PR_GATES_CMD = f"{HOOK_CMD} pr-gates || {PR_GATES_FALLBACK}"
 
 
 class ConfigError(Exception):
@@ -152,34 +146,35 @@ def check_hooks(root: Path) -> None:
     if set(guards) != {"PreToolUse", "PostToolUse", "Stop"}:
         raise ConfigError(".agents/hooks.json event set drifted")
 
-    def verify_group(group: object, matcher: str, cmd: str, timeout: int) -> None:
+    def verify_group(event: str, idx: int, group: object, matcher: str, cmd: str, timeout: int) -> None:
         if not isinstance(group, dict) or set(group) != {"matcher", "hooks"} or group.get("matcher") != matcher:
-            raise ConfigError(f"hook group drifted for matcher {matcher!r}")
+            raise ConfigError(f"{event}[{idx}] hook matcher drifted")
         hooks = group["hooks"]
         if not isinstance(hooks, list) or len(hooks) != 1 or not isinstance(hooks[0], dict):
-            raise ConfigError(f"hook group {matcher!r} must have exactly one command hook")
+            raise ConfigError(f"{event}[{idx}] must contain exactly one canonical hook")
         hk = hooks[0]
-        if not set(hk).issuperset({"type", "command", "timeout"}) or not set(hk).issubset({"type", "command", "timeout", "statusMessage"}):
-            raise ConfigError(f"hook command keys drifted for matcher {matcher!r}")
-        if hk.get("type") != "command" or hk.get("command") != cmd or hk.get("timeout") != timeout:
-            raise ConfigError(f"hook command or timeout drifted for matcher {matcher!r}")
+        if set(hk) != {"type", "command", "timeout"} or hk.get("type") != "command" or hk.get("command") != cmd or hk.get("timeout") != timeout:
+            raise ConfigError(f"{event}[{idx}] unapproved canonical hook definition")
 
     pre, post, stop = guards["PreToolUse"], guards["PostToolUse"], guards["Stop"]
-    if not (isinstance(pre, list) and len(pre) == 2 and isinstance(post, list) and len(post) == 1 and isinstance(stop, list) and len(stop) == 1):
-        raise ConfigError("canonical hook dispatch count drifted")
-    verify_group(pre[0], PRE_TOOL_MATCHER, f"{HOOK_CMD} pre-tool-guards || {PRE_GUARDS_FALLBACK}", 10)
-    verify_group(pre[1], PR_GATES_MATCHER, PR_GATES_CMD, 600)
-    verify_group(post[0], FORMAT_MATCHER, f"{HOOK_CMD} format", 30)
+    if not isinstance(pre, list) or len(pre) != 2:
+        raise ConfigError("PreToolUse hook dispatch count drifted")
+    if not isinstance(post, list) or len(post) != 1:
+        raise ConfigError("PostToolUse hook dispatch count drifted")
+    if not isinstance(stop, list) or len(stop) != 1:
+        raise ConfigError("Stop hook dispatch count drifted")
+    verify_group("PreToolUse", 0, pre[0], PRE_TOOL_MATCHER, f"{HOOK_CMD} pre-tool-guards || {PRE_GUARDS_FALLBACK}", 10)
+    verify_group("PreToolUse", 1, pre[1], PR_GATES_MATCHER, PR_GATES_CMD, 600)
+    verify_group("PostToolUse", 0, post[0], FORMAT_MATCHER, f"{HOOK_CMD} format", 30)
     shk = stop[0]
     if (
         not isinstance(shk, dict)
-        or not set(shk).issuperset({"type", "command", "timeout"})
-        or not set(shk).issubset({"type", "command", "timeout", "statusMessage"})
+        or set(shk) != {"type", "command", "timeout"}
         or shk.get("type") != "command"
         or shk.get("command") != f"{HOOK_CMD} stop-logic-tests"
-        or shk.get("timeout") != 600
+        or shk.get("timeout") != 15
     ):
-        raise ConfigError("Stop hook definition drifted")
+        raise ConfigError("unapproved canonical Stop hook definition")
 
 
 def check_reviewers(root: Path) -> None:
@@ -275,7 +270,7 @@ def check_gh_wrapper(root: Path) -> None:
         raise ConfigError("scripts/gh-with-git-credentials.sh SHA-256 drifted from reviewed digest")
 
 
-def check_repo(root: Path, *, canonical_budget: int = 24576, effective_budget: int = 32768) -> int:
+def check_repo(root: Path, *, canonical_budget: int = 24000, effective_budget: int = 32768) -> int:
     if effective_budget > 32768:
         raise ConfigError("effective instruction budget must not exceed 32768 bytes", 2)
     check_reviewers(root)
@@ -348,11 +343,18 @@ def main() -> int:
     args = sys.argv[1:]
     if args == ["--self-test"]:
         return run_self_test(repo_root)
+    if args == ["--hooks-only"]:
+        try:
+            check_hooks(repo_root)
+        except ConfigError as exc:
+            print(f"agent-config: {exc}", file=sys.stderr)
+            return exc.code
+        return 0
     if args:
         print(f"agent-config: unknown argument: {args[0]}", file=sys.stderr)
         return 2
     try:
-        canonical_budget = positive_int(os.environ.get("AGENT_INSTRUCTIONS_BUDGET_BYTES", "24576"), "canonical instruction budget")
+        canonical_budget = positive_int(os.environ.get("AGENT_INSTRUCTIONS_BUDGET_BYTES", "24000"), "canonical instruction budget")
         effective_budget = positive_int(os.environ.get("AGENT_EFFECTIVE_INSTRUCTIONS_BUDGET_BYTES", "32768"), "effective instruction budget")
         size = check_repo(repo_root, canonical_budget=canonical_budget, effective_budget=effective_budget)
     except ConfigError as exc:

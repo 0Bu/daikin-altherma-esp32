@@ -189,6 +189,7 @@ function finding(skill, message) {
 
 function checkRelativeLinks(label, file, content) {
   const links = /\[([^\]]+)\]\(([^)]+)\)/g;
+  const resolvedTargets = new Set();
   for (const match of content.matchAll(links)) {
     const destination = match[2].trim();
     const plainTarget = destination.startsWith("<") && destination.endsWith(">")
@@ -196,21 +197,54 @@ function checkRelativeLinks(label, file, content) {
     const target = plainTarget.split("#")[0].split("?")[0];
     if (!target || /^(?:https?|mailto):/.test(target)) continue;
     const resolved = path.resolve(path.dirname(file), target);
-    if (!fs.existsSync(resolved)) finding(label, `broken relative link '${match[2]}' (resolved to: ${resolved})`);
+    if (!fs.existsSync(resolved)) {
+      finding(label, `broken relative link '${match[2]}' (resolved to: ${resolved})`);
+    } else {
+      resolvedTargets.add(resolved);
+    }
   }
+  return resolvedTargets;
 }
 
-function checkReferenceLinks(skillName, directory) {
+function checkReferenceLinks(skillName, directory, skillLinks) {
   if (!fs.existsSync(directory)) return;
   if (!fs.lstatSync(directory).isDirectory()) {
     finding(skillName, "reference directory must be a regular directory");
     return;
   }
-  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) checkReferenceLinks(skillName, file);
-    else if (entry.isFile() && entry.name.endsWith(".md")) {
-      checkRelativeLinks(`${skillName}/references/${entry.name}`, file, fs.readFileSync(file, "utf8"));
+  const skillRoot = path.join(skillsDir, skillName);
+  const refRoot = path.resolve(directory);
+  const refFiles = [];
+  const refGraph = new Map();
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.resolve(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(file);
+      } else if (entry.isFile() && entry.name.endsWith(".md")) {
+        refFiles.push(file);
+        const relLabel = path.relative(skillRoot, file).replace(/\\/g, "/");
+        refGraph.set(file, checkRelativeLinks(`${skillName}/${relLabel}`, file, fs.readFileSync(file, "utf8")));
+      }
+    }
+  }
+  walk(refRoot);
+  const reachable = new Set();
+  const queue = [...skillLinks].filter((target) => target.startsWith(`${refRoot}${path.sep}`));
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (reachable.has(cur)) continue;
+    reachable.add(cur);
+    for (const next of refGraph.get(cur) || []) {
+      if (next.startsWith(`${refRoot}${path.sep}`) && !reachable.has(next)) {
+        queue.push(next);
+      }
+    }
+  }
+  for (const file of refFiles) {
+    if (!reachable.has(file)) {
+      const relRef = path.relative(skillRoot, file).replace(/\\/g, "/");
+      finding(skillName, `unreferenced reference file: ${relRef}`);
     }
   }
 }
@@ -341,8 +375,8 @@ for (const skillName of discoveredSkills) {
 
   // B. Relative Markdown links check
   let match;
-  checkRelativeLinks(skillName, skillFile, content);
-  checkReferenceLinks(skillName, path.join(skillsDir, skillName, "references"));
+  const skillLinks = checkRelativeLinks(skillName, skillFile, content);
+  checkReferenceLinks(skillName, path.join(skillsDir, skillName, "references"), skillLinks);
   if (shippedLanguageCount > 2 && /(?:copy, in both languages|copy & fit check[^\n]*both English and German|key EXISTS in both dicts)/i.test(content)) {
     finding(skillName, `two-language review claim contradicts ${shippedLanguageCount} shipped UI_LANGS`);
   }
@@ -607,7 +641,7 @@ if (fs.existsSync(skillAuditFile)) {
         recordOptimization("skill-audit: synchronized partition offset examples with partitions.csv");
       }
     } else {
-      finding("skill-audit", "partition offset examples in line 31 are out of sync with partitions.csv (run with --optimize to auto-sync)");
+      finding("skill-audit", "partition offset examples in skill-audit/SKILL.md are out of sync with partitions.csv (run with --optimize to auto-sync)");
     }
   }
 

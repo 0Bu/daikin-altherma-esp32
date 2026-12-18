@@ -300,7 +300,7 @@ jobs:
       # These prove a gate can still FAIL, so on a PR that cannot reach one of them it re-proves an
       # unchanged fact. Measured on one real PR they were 125 s of a 267 s job — 47 % of every PR's
       # mechanical CI spent testing the gates rather than the firmware, with
-      # tools/agent-hooks/selftest.sh alone at 62 s, the slowest step in the whole pipeline.
+      # tools/agent-hooks/selftest.sh and tools/absence/selftest.sh as the heavier cases.
       #
       # Only the NINE self-tests costing >= 4 s are gated: they are 116 s of that 125 s, so the
       # remaining nine (9 s together) stay unconditional rather than buy 7 % for twice the
@@ -357,7 +357,7 @@ jobs:
           # from .agents/ and scoped AGENTS.md files.
           emit agent_config '(^|/)AGENTS\.md$|^(tools/(agent-config|skill_audit)/|\.agents/|scripts/(agent-python|gh-with-git-credentials|run-agent-instructions-budget|run-agentic-setup-audit|run-skill-audit)\.sh$)'
           # agent-policy drives require-pr-gates.sh and reads both Renovate records.
-          emit agent_policy '^(tools/agent-policy/|tools/agent-hooks/require-pr-gates\.sh$|\.github/(workflows/(pr-policy|renovate)\.ya?ml|renovate\.json)$|scripts/(run-agent-policy|gh-with-git-credentials)\.sh$)'
+          emit agent_policy '^(tools/agent-policy/|tools/agent-hooks/(require-pr-gates|pr-gate-lib)\.sh$|tools/agent-hooks/(merge_payload|run_with_timeout)\.py$|\.github/(workflows/(pr-policy|renovate)\.ya?ml|renovate\.json)$|scripts/(run-agent-policy|gh-with-git-credentials)\.sh$)'
           # the domain canaries compile catalog_audit.cpp against main/logic and test/test_logic.cpp.
           emit domain '^(tools/domain/|scripts/run-domain-audit\.sh$|main/(def|logic)/|test/test_logic\.cpp$|docs/REGISTERS\.md$)'
           # absence copies main/, test/, tools/ and sdkconfig.defaults, then seeds by exact string.

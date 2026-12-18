@@ -41,7 +41,7 @@ Follow [AGENTS.md](https://github.com/0Bu/daikin-altherma-esp32/blob/main/AGENTS
 
 - [ ] `$skill-audit` clean — push gate @ <short-sha> (required before pushing an update to an open PR: canonical skills and reviewers checked against the commit being sent)
 - [ ] `$project-review` clean — merge gate @ <short-sha> (required on every ordinary or local/manual merge: doc drift, `docs/FEATURES.md` & `docs/ESP_IDF_MATRIX.md` sync, memory safety, tests and target/build implications)
-- [ ] `$pr-hygiene-review` clean — merge gate @ <short-sha> (required on every ordinary merge: commit range, current PR text and diff checked for personal information and non-English prose)
+- [ ] `$pr-hygiene-review` clean — merge gate @ <short-sha> (required before pushing updates to an open PR via `.githooks/pre-push` and on every ordinary merge: commit range, current PR text and diff checked for personal information and non-English prose)
 - [ ] `$heap-safety-review` clean — merge gate @ <short-sha> (required for HTTP, MQTT, OTA, TLS, JSON, X10A-publisher, firmware-polling or heap-allocation changes; an independent read-only `heap_safety_reviewer` must find no blocker)
 - [ ] `$domain-review` clean — merge gate @ <short-sha> (required on every ordinary or local/manual merge: values verified physically right, sensible and authentic; a PR that cannot reach a value clears quickly, but say what you checked)
 - [ ] `$schematic-review` clean — merge gate @ <short-sha> (required if the dashboard schematic changed: the drawing still tells the truth about the plant, and every reading is on the part that measures it)

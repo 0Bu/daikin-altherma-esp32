@@ -44,7 +44,7 @@ human read:
 scripts/run-pr-hygiene-audit.sh
 ```
 
-Local pre-push checks the exact commit range. The protected PR policy (`.github/workflows/pr-policy.yml`)
+Local pre-push checks the exact commit range and enforces a current `$pr-hygiene-review` stamp before pushing updates to an open PR. The protected PR policy (`.github/workflows/pr-policy.yml`)
 scans the current title and description on edits, while `.github/workflows/build.yml` runs the
 commit-range scan when local proof is not accepted.
 

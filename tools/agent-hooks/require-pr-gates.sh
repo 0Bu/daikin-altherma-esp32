@@ -62,24 +62,8 @@ elif [ "$push_mode" -eq 0 ] && [ "$force_check" != "1" ] && [ -z "$body_file$hea
 fi
 [ "$payload_expected" -eq 0 ] || [ -n "$payload" ] || { echo "agent PR gates: empty hook payload; refusing merge policy bypass" >&2; exit 2; }
 
-is_antigravity=0
-case "$payload" in
-    *'"toolCall"'*) is_antigravity=1 ;;
-esac
-if [ "$is_antigravity" -eq 1 ]; then
-    exec 3>&1
-    exec 1>&2
-fi
 cleanup() {
-    rc=$?
     [ -z "${tmp:-}" ] || rm -rf "$tmp"
-    if [ "$is_antigravity" -eq 1 ]; then
-        if [ "$rc" -eq 0 ]; then
-            printf '{"decision": "allow"}\n' >&3
-        else
-            printf '{"decision": "deny", "reason": "PR policy gates rejected the action"}\n' >&3
-        fi
-    fi
 }
 trap cleanup EXIT
 

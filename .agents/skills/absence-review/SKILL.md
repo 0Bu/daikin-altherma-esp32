@@ -31,7 +31,8 @@ one of its own checks written so that it could never fire.
 
 The matrix walks the states it knows. It cannot tell you whether a NEW source is in it, whether an
 absence is *honest*, or whether changed translations carry the same meaning. Derive all shipped
-locales from `UI_LANGS` in `main/www/js/i18n.js`, including `main/www/locales/`. Work through these.
+locales from `UI_LANGS` in `main/www/js/i18n.js`, including `main/www/locales/`. See
+[prior source-absence failure examples](references/absence-failures.md) for historical defect patterns, and work through these.
 
 ### 2.1 Is every optional source in the matrix?
 

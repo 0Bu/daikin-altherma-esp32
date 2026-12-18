@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(git rev-parse --show-toplevel)/scripts/agent-python.sh\" \"$(git rev-parse --show-toplevel)/tools/agent-hooks/agent_hook.py\" pre-tool-guards || printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"daikin-altherma-esp32 pre-tool-guards hook failed to run\"}'",
+            "command": "../scripts/agent-python.sh ../tools/agent-hooks/agent_hook.py pre-tool-guards || printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"daikin-altherma-esp32 pre-tool-guards hook failed to run\"}'",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "out=$(\"$(git rev-parse --show-toplevel)/scripts/agent-python.sh\" \"$(git rev-parse --show-toplevel)/tools/agent-hooks/agent_hook.py\" pr-gates); rc=$?; if [ -n \"$out\" ]; then printf '%s\\n' \"$out\"; elif [ \"$rc\" -ne 0 ]; then printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"daikin-altherma-esp32 pr-gates hook failed to run\"}'; fi; exit \"$rc\"",
+            "command": "../scripts/agent-python.sh ../tools/agent-hooks/agent_hook.py pr-gates || printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"daikin-altherma-esp32 pr-gates hook failed to run\"}'",
             "timeout": 600
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(git rev-parse --show-toplevel)/scripts/agent-python.sh\" \"$(git rev-parse --show-toplevel)/tools/agent-hooks/agent_hook.py\" format",
+            "command": "../scripts/agent-python.sh ../tools/agent-hooks/agent_hook.py format",
             "timeout": 30
           }
         ]
@@ -37,8 +37,8 @@
     "Stop": [
       {
         "type": "command",
-        "command": "\"$(git rev-parse --show-toplevel)/scripts/agent-python.sh\" \"$(git rev-parse --show-toplevel)/tools/agent-hooks/agent_hook.py\" stop-logic-tests",
-        "timeout": 600
+        "command": "../scripts/agent-python.sh ../tools/agent-hooks/agent_hook.py stop-logic-tests",
+        "timeout": 15
       }
     ]
   }

@@ -11,7 +11,7 @@ while IFS= read -r update || [ -n "$update" ]; do
     read -r local_ref local_sha remote_ref remote_sha extra <<<"$update"
     if [ -z "$local_ref" ] || [ -z "$local_sha" ] || [ -z "$remote_ref" ] \
         || [ -z "$remote_sha" ] || [ -n "$extra" ] \
-        || ! printf '%s\n' "$local_sha" "$remote_sha" | python3 -c '
+        || ! printf '%s\n' "$local_sha" "$remote_sha" | "$root/scripts/agent-python.sh" -c '
 import re, sys
 raise SystemExit(0 if all(re.fullmatch(r"[0-9a-f]{40}", line.strip()) for line in sys.stdin) else 1)
 '; then
