@@ -29,7 +29,7 @@ and documentation are authoritative; open a new public issue when a present prob
 Host toolchain versions, compiler/coverage tools, Docker browser requirements, runner commands,
 selftests and evidence limits are documented once in [test/README.md](test/README.md).
 
-Agent tools use `scripts/agent-python.sh` to select installed Python ≥3.11 with `tomllib`.
+Agent tools use `scripts/agent-python.sh` to select installed Python ≥3.9.
 `scripts/agent-python.sh --version` verifies the choice; `AGENT_PYTHON` selects a checked override.
 The helper installs nothing and changes no shell configuration.
 

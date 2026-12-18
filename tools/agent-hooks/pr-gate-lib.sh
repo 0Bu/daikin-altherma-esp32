@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 # Shared, runner-neutral functions for require-pr-gates.sh.
 
+_agent_gate_py_wrapper="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/agent-python.sh"
+_agent_gate_python() {
+    if [ -x "$_agent_gate_py_wrapper" ]; then
+        "$_agent_gate_py_wrapper" "$@"
+    else
+        python3 "$@"
+    fi
+}
+
 agent_gate_run_bounded() {
     local seconds="$1" lib_root
     shift
     lib_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    python3 "$lib_root/run_with_timeout.py" "$seconds" "$@"
+    _agent_gate_python "$lib_root/run_with_timeout.py" "$seconds" "$@"
 }
 
 # Filter stdin to real column-zero Markdown task-list records. Inline examples, blockquotes, nested
@@ -13,7 +22,7 @@ agent_gate_run_bounded() {
 # CommonMark fences remember their opener character and length: only the same character with at
 # least that many markers and trailing whitespace only closes the fence.
 agent_gate_task_lines() {
-    python3 -c '
+    _agent_gate_python -c '
 import re
 import sys
 
@@ -157,7 +166,7 @@ agent_gate_checkbox_status() {
     local body_file="$1" key="$2" task_lines line sha
     [ -f "$body_file" ] && [ -r "$body_file" ] || return 2
     task_lines="$(agent_gate_task_lines <"$body_file")" || return 2
-    line="$(printf '%s\n' "$task_lines" | python3 -c '
+    line="$(printf '%s\n' "$task_lines" | _agent_gate_python -c '
 import re, sys
 key = re.escape(sys.argv[1])
 pattern = re.compile(
@@ -176,7 +185,7 @@ else:
         absent|ambiguous) printf '%s\n' "$line"; return 0 ;;
     esac
     if printf '%s' "$line" | grep -qE '\[[xX]\]'; then
-        sha="$(printf '%s' "$line" | python3 -c '
+        sha="$(printf '%s' "$line" | _agent_gate_python -c '
 import re, sys
 record = sys.stdin.read()
 direct = re.findall(
@@ -216,7 +225,7 @@ agent_gate_project_root() {
 agent_gate_parse_payload() {
     local lib_root
     lib_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    python3 "$lib_root/merge_payload.py" 2>/dev/null
+    _agent_gate_python "$lib_root/merge_payload.py" 2>/dev/null
 }
 
 agent_gate_origin_identity() {
@@ -226,7 +235,7 @@ agent_gate_origin_identity() {
 }
 
 agent_gate_url_identity() {
-    python3 - "$1" <<'PY'
+    _agent_gate_python - "$1" <<'PY'
 import re, sys
 from urllib.parse import urlparse
 
@@ -264,7 +273,7 @@ agent_gate_target_matches() {
     identity="$(agent_gate_origin_identity "$root")" || return 2
     read -r origin_host current <<<"$identity"
     [ "$origin_host" = github.com ] || return 1
-    python3 -c '
+    _agent_gate_python -c '
 import re, sys
 current, target, host = (value.strip().removesuffix(".git") for value in sys.argv[1:4])
 if re.search(r"[\s$`{};&|<>]", target + host):
@@ -308,7 +317,7 @@ agent_gate_discover_branch_pr() {
     local branch="$1" root="$2" body_file="$3" files_file="$4" slug="$5"
     local gh_runner query list json rc token
     gh_runner="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/gh-with-git-credentials.sh" || return 2
-    query="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1].split("/")[0] + ":" + sys.argv[2], safe=""))' "$slug" "$branch")" || return 2
+    query="$(_agent_gate_python -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1].split("/")[0] + ":" + sys.argv[2], safe=""))' "$slug" "$branch")" || return 2
     if [ -x "$gh_runner" ]; then
         list="$(agent_gate_run_bounded 30 env GH_HOST=github.com GH_REPO="github.com/$slug" \
             "$gh_runner" api --hostname github.com --method GET \
@@ -321,7 +330,7 @@ agent_gate_discover_branch_pr() {
             -H 'Accept: application/vnd.github+json' \
             "https://api.github.com/repos/$slug/pulls?head=$query&state=open&per_page=100" 2>/dev/null)" || return 2
     fi
-    json="$(printf '%s' "$list" | python3 -c '
+    json="$(printf '%s' "$list" | _agent_gate_python -c '
 import json, re, sys
 try:
     values = json.load(sys.stdin)
@@ -345,8 +354,8 @@ except (KeyError, TypeError, ValueError, AttributeError):
     sys.exit(2)
 ' "$slug" "$branch")"; rc=$?
     [ "$rc" -eq 0 ] || return "$rc"
-    AGENT_DISCOVERED_HEAD="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"])')" || return 2
-    printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["body"])' >"$body_file" || return 2
+    AGENT_DISCOVERED_HEAD="$(printf '%s' "$json" | _agent_gate_python -c 'import json,sys; print(json.load(sys.stdin)["head"])')" || return 2
+    printf '%s' "$json" | _agent_gate_python -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["body"])' >"$body_file" || return 2
     : >"$files_file" || return 2
 }
 
@@ -374,16 +383,16 @@ agent_gate_discover_pr() {
             branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 2
             [ -n "$branch" ] && [ "$branch" != "HEAD" ] || return 2
             list="$(agent_gate_run_bounded 30 env GH_HOST=github.com GH_REPO="github.com/$slug" "$gh_runner" pr list --head "$branch" --state open --json number,body,headRefOid,changedFiles 2>/dev/null)" || return 2
-            count="$(printf '%s' "$list" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" || return 2
+            count="$(printf '%s' "$list" | _agent_gate_python -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" || return 2
             [ "$count" != "0" ] || return 1
             [ "$count" = "1" ] || return 2
-            json="$(printf '%s' "$list" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[0]))')" || return 2
+            json="$(printf '%s' "$list" | _agent_gate_python -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[0]))')" || return 2
         fi
-        AGENT_DISCOVERED_HEAD="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")')" || return 2
-        printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin).get("body") or "")' >"$body_file" || return 2
-        number="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("number") or "")')" || return 2
+        AGENT_DISCOVERED_HEAD="$(printf '%s' "$json" | _agent_gate_python -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")')" || return 2
+        printf '%s' "$json" | _agent_gate_python -c 'import json,sys; sys.stdout.write(json.load(sys.stdin).get("body") or "")' >"$body_file" || return 2
+        number="$(printf '%s' "$json" | _agent_gate_python -c 'import json,sys; print(json.load(sys.stdin).get("number") or "")')" || return 2
         [ -n "$number" ] || return 2
-        changed_count="$(printf '%s' "$json" | python3 -c '
+        changed_count="$(printf '%s' "$json" | _agent_gate_python -c '
 import json, sys
 value = json.load(sys.stdin).get("changedFiles")
 if not isinstance(value, int) or isinstance(value, bool) or value < 0:
@@ -398,7 +407,7 @@ print(value)
             rm -f "$pages_file"
             return 2
         fi
-        if ! python3 "$policy_extractor" "$changed_count" "$pages_file" >"$files_file"; then
+        if ! _agent_gate_python "$policy_extractor" "$changed_count" "$pages_file" >"$files_file"; then
             rm -f "$pages_file"
             return 2
         fi
@@ -428,15 +437,15 @@ print(value)
         owner="${slug%%/*}"
         list="$(printf 'Authorization: Bearer %s\n' "$token" | curl -fsSL --connect-timeout 5 --max-time 10 -H @- -H 'Accept: application/vnd.github+json' \
             "https://api.github.com/repos/$slug/pulls?head=$owner:$branch&state=open" 2>/dev/null)" || return 2
-        count="$(printf '%s' "$list" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" || return 2
+        count="$(printf '%s' "$list" | _agent_gate_python -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" || return 2
         [ "$count" != "0" ] || return 1
         [ "$count" = "1" ] || return 2
-        json="$(printf '%s' "$list" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[0]))')" || return 2
-        number="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("number") or "")')" || return 2
+        json="$(printf '%s' "$list" | _agent_gate_python -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[0]))')" || return 2
+        number="$(printf '%s' "$json" | _agent_gate_python -c 'import json,sys; print(json.load(sys.stdin).get("number") or "")')" || return 2
     fi
-    AGENT_DISCOVERED_HEAD="$(printf '%s' "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d.get("head") or {}).get("sha") or d.get("headRefOid") or "")')" || return 2
-    printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin).get("body") or "")' >"$body_file" || return 2
-    changed_count="$(printf '%s' "$json" | python3 -c '
+    AGENT_DISCOVERED_HEAD="$(printf '%s' "$json" | _agent_gate_python -c 'import json,sys; d=json.load(sys.stdin); print((d.get("head") or {}).get("sha") or d.get("headRefOid") or "")')" || return 2
+    printf '%s' "$json" | _agent_gate_python -c 'import json,sys; sys.stdout.write(json.load(sys.stdin).get("body") or "")' >"$body_file" || return 2
+    changed_count="$(printf '%s' "$json" | _agent_gate_python -c '
 import json, sys
 value = json.load(sys.stdin).get("changed_files")
 if not isinstance(value, int) or isinstance(value, bool) or value < 0:
@@ -453,7 +462,7 @@ print(value)
         page_json="$(printf 'Authorization: Bearer %s\n' "$token" | curl -fsSL --connect-timeout 5 --max-time 10 -H @- -H 'Accept: application/vnd.github+json' \
             "https://api.github.com/repos/$slug/pulls/$number/files?per_page=100&page=$page" 2>/dev/null)" \
             || { rm -f "$pages_file"; return 2; }
-        page_count="$(printf '%s' "$page_json" | python3 -c '
+        page_count="$(printf '%s' "$page_json" | _agent_gate_python -c '
 import json, sys
 value = json.load(sys.stdin)
 if not isinstance(value, list) or len(value) > 100:
@@ -472,7 +481,7 @@ print(len(value))
         [ "$page" -le 30 ] || { rm -f "$pages_file"; return 2; }
     done
     printf ']' >>"$pages_file" || { rm -f "$pages_file"; return 2; }
-    if ! python3 "$policy_extractor" "$changed_count" "$pages_file" >"$files_file"; then
+    if ! _agent_gate_python "$policy_extractor" "$changed_count" "$pages_file" >"$files_file"; then
         rm -f "$pages_file"
         return 2
     fi

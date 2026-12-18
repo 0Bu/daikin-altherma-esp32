@@ -36,8 +36,8 @@ gate working. If a finding is wrong because the **check** is wrong, fix
 
 ## 2. Judge what the audit cannot (the half that needs a brain)
 
-The audit knows where things are. It does not know what they **mean**. Everything below is blind to
-it, and this is where the review earns its keep.
+The audit knows where things are. It does not know what they **mean**. See
+[schematic review background](references/review-background.md) for why the mechanical gate alone is insufficient; everything below is blind to it, and this is where the review earns its keep.
 
 1. **Is the picture still true of the plant?** The component order is the manufacturer's, not a
    drawing convenience (installer reference §16.2: exchanger → R1T → backup heater → pump → R2T →
