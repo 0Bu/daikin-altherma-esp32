@@ -85,6 +85,7 @@ HEADER_ROWS = (
     ("esp_wifi.h", "U08"),
     ("esp_event.h", "U09"),
     ("esp_netif_sntp.h", "U10"),
+    ("esp_sntp.h", "U10"),
     ("esp_netif*", "U09"),
     ("lwip/*", "U10"),
     ("ping/*", "U10"),

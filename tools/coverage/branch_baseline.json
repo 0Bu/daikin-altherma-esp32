@@ -4,6 +4,22 @@
       "compilers": {
         "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all inventories matched).",
         "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all inventories matched).",
+        "gcc-15-github-linux-ubuntu26": "Candidate carrying the matching measured GCC 13 aarch64 delta (+12/+12); hosted CI confirmation pending.",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 13 aarch64 delta (+12/+12); native confirmation pending."
+      },
+      "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64 and GCC 13 aarch64 Docker; GitHub GCC 15 CI confirmation remains pending.",
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin and espressif/idf:v6.1.1 Docker (--with-host-tests) on branch agent/fix-sntp-smooth-overflow.",
+      "scope": "Add 64-bit sntp_decide_sync_action() guard in main/logic/timestamp.hpp (11/12 -> 23/24 Clang 17 Darwin; 15/22 -> 27/34 GCC 13 aarch64; +12/+12 new outcomes all taken) to prevent ESP-IDF 6.1 32-bit adjtime() truncation on cold boot, with volatile runtime CHECKs in test/test_logic.cpp. All other headers remain unchanged.",
+      "sources": {
+        "main/logic/timestamp.hpp": "cce517c38840759b6e32b573cd5fe2a1d9b915dadc4feb76ea13476369adb65c"
+      },
+      "test_source_sha256": "30aae4037da76a4ce9b3be3b99e1bae11c0cb509c8b49bfa432f951dc29b9663",
+      "validation_boundary": "Host Clang 17 Darwin arm64 and GCC 13 aarch64 Docker measured on the exact modified source and test revision; GCC 15 profiles carry the identical +12/+12 delta pending hosted CI confirmation."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all inventories matched).",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all inventories matched).",
         "gcc-15-github-linux-ubuntu26": "Ubuntu 26.04 GCC 15.2 via tools/release/Coverage.Dockerfile on linux/amd64 (all inventories matched).",
         "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 15 x86-64 / GCC 13 aarch64 inventory."
       },
@@ -3569,8 +3585,8 @@
         "taken": 8
       },
       "main/logic/timestamp.hpp": {
-        "outcomes": 12,
-        "taken": 11
+        "outcomes": 24,
+        "taken": 23
       },
       "main/logic/uart_plan.hpp": {
         "outcomes": 6,
@@ -4075,8 +4091,8 @@
         "taken": 10
       },
       "main/logic/timestamp.hpp": {
-        "outcomes": 22,
-        "taken": 15
+        "outcomes": 34,
+        "taken": 27
       },
       "main/logic/uart_plan.hpp": {
         "outcomes": 6,
@@ -4581,8 +4597,8 @@
         "taken": 10
       },
       "main/logic/timestamp.hpp": {
-        "outcomes": 22,
-        "taken": 15
+        "outcomes": 34,
+        "taken": 27
       },
       "main/logic/uart_plan.hpp": {
         "outcomes": 6,
@@ -5087,8 +5103,8 @@
         "taken": 10
       },
       "main/logic/timestamp.hpp": {
-        "outcomes": 22,
-        "taken": 15
+        "outcomes": 34,
+        "taken": 27
       },
       "main/logic/uart_plan.hpp": {
         "outcomes": 6,

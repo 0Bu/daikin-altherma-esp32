@@ -53,4 +53,31 @@ inline constexpr bool sntp_wall_time_plausible(int64_t unix_s) {
            static_cast<uint64_t>(SNTP_MAX_VALID_UNIX_S - SNTP_MIN_VALID_UNIX_S);
 }
 
+// Maximum magnitude passed to adjtime() for smooth slewing (±30 min). Safely inside the 32-bit
+// signed `long` microsecond range (±2,147,483,647 µs) on ESP32-S3, avoiding ESP-IDF 6.1's
+// `delta->tv_sec * 1000000L` truncation inside adjtime() on large initial offsets.
+inline constexpr int64_t SNTP_SMOOTH_MAX_DELTA_US = 1800LL * 1000000LL;
+
+enum class SntpSyncAction : uint8_t {
+    RejectImplausible,
+    StepImmediate,
+    SlewSmooth,
+};
+
+inline constexpr SntpSyncAction sntp_decide_sync_action(int64_t now_sec, int32_t now_usec,
+                                                        int64_t target_sec, int32_t target_usec,
+                                                        int64_t& delta_us) {
+    if (!sntp_wall_time_plausible(target_sec)) return SntpSyncAction::RejectImplausible;
+    if (!sntp_wall_time_plausible(now_sec)) return SntpSyncAction::StepImmediate;
+    const int64_t sec_diff = target_sec - now_sec;
+    if (sec_diff > 1801 || sec_diff < -1801) return SntpSyncAction::StepImmediate;
+    const int64_t diff_us =
+        sec_diff * 1000000LL + (static_cast<int64_t>(target_usec) - static_cast<int64_t>(now_usec));
+    if (diff_us > SNTP_SMOOTH_MAX_DELTA_US || diff_us < -SNTP_SMOOTH_MAX_DELTA_US) {
+        return SntpSyncAction::StepImmediate;
+    }
+    delta_us = diff_us;
+    return SntpSyncAction::SlewSmooth;
+}
+
 } // namespace daik

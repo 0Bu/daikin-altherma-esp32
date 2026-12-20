@@ -10504,6 +10504,48 @@ static void test_timestamp() {
     CHECK(!sntp_wall_time_plausible(4102444800LL));
     CHECK(!sntp_wall_time_plausible(INT64_MIN));
     CHECK(!sntp_wall_time_plausible(INT64_MAX));
+
+    // SNTP sync-action decision (guards against ESP-IDF 6.1 32-bit adjtime() overflow).
+    // Route inputs through volatile variables so clang --coverage measures every branch at runtime.
+    auto decide = [](int64_t ns, int32_t nu, int64_t ts, int32_t tu, int64_t& d) {
+        volatile int64_t vns = ns;
+        volatile int32_t vnu = nu;
+        volatile int64_t vts = ts;
+        volatile int32_t vtu = tu;
+        return sntp_decide_sync_action(vns, vnu, vts, vtu, d);
+    };
+    int64_t delta_us = 123;
+    CHECK(decide(155, 0, 0, 0, delta_us) == SntpSyncAction::RejectImplausible);
+    CHECK(decide(155, 0, 155, 0, delta_us) == SntpSyncAction::RejectImplausible);
+    CHECK(decide(1797777931LL, 0, 695, 0, delta_us) == SntpSyncAction::RejectImplausible);
+    CHECK(decide(1797777931LL, 0, 4102444800LL, 0, delta_us) == SntpSyncAction::RejectImplausible);
+    // Cold-boot RTC (1970 uptime) with valid 2026 server reply must step immediately.
+    CHECK(decide(0, 0, 1797777931LL, 0, delta_us) == SntpSyncAction::StepImmediate);
+    CHECK(decide(155, 0, 1797777931LL, 0, delta_us) == SntpSyncAction::StepImmediate);
+    CHECK(decide(695, 0, 1797777931LL, 0, delta_us) == SntpSyncAction::StepImmediate);
+    CHECK(decide(224360, 0, 1797777931LL, 0, delta_us) == SntpSyncAction::StepImmediate);
+    // Plausible clock with large offset steps immediately.
+    CHECK(decide(1797777931LL, 0, 1797777931LL + 1802LL, 0, delta_us) ==
+          SntpSyncAction::StepImmediate);
+    CHECK(decide(1797777931LL, 0, 1797777931LL - 1802LL, 0, delta_us) ==
+          SntpSyncAction::StepImmediate);
+    CHECK(decide(1797777931LL, 0, 1797777931LL + 1800LL, 1, delta_us) ==
+          SntpSyncAction::StepImmediate);
+    CHECK(decide(1797777931LL, 1, 1797777931LL - 1800LL, 0, delta_us) ==
+          SntpSyncAction::StepImmediate);
+    // Plausible clock within ±30 min slews smoothly with exact delta_us.
+    CHECK(decide(1797777931LL, 100000, 1797777931LL, 600000, delta_us) ==
+          SntpSyncAction::SlewSmooth);
+    CHECK(delta_us == 500000LL);
+    CHECK(decide(1797777931LL, 500000, 1797777929LL, 250000, delta_us) ==
+          SntpSyncAction::SlewSmooth);
+    CHECK(delta_us == -2250000LL);
+    CHECK(decide(1797777931LL, 0, 1797777931LL + 1800LL, 0, delta_us) ==
+          SntpSyncAction::SlewSmooth);
+    CHECK(delta_us == SNTP_SMOOTH_MAX_DELTA_US);
+    CHECK(decide(1797777931LL, 0, 1797777931LL - 1800LL, 0, delta_us) ==
+          SntpSyncAction::SlewSmooth);
+    CHECK(delta_us == -SNTP_SMOOTH_MAX_DELTA_US);
 }
 
 // ── raw page hex rendering (logic/hexdump.hpp) ───────────────────────────────────────────────

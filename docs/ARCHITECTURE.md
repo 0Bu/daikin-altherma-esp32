@@ -422,8 +422,11 @@ absent SSID/slow DHCP gets 180 seconds. A successful lease retires the backup. T
 silence from a blind probe: two silent periods or ten blind periods cause re-association.
 
 SNTP starts after configuration load and provides wall time asynchronously with
-`cfg.smooth_sync = true` in `sntp_time.cpp` (`SNTP_SYNC_MODE_SMOOTH`: immediate step on large initial
-offsets, smooth `adjtime()` slew on small drift); `time_synced()` and `time_now()` require a
+`cfg.smooth_sync = true` and a 64-bit `sntp_sync_time()` override in `sntp_time.cpp`
+(`sntp_decide_sync_action()` in `logic/timestamp.hpp`): implausible replies are rejected without
+altering an existing clock, offsets outside `±30 min` or from an unsynced clock step via
+`settimeofday()` (avoiding ESP-IDF 6.1's 32-bit `adjtime()` microsecond overflow), and smaller
+drift slews smoothly via `adjtime()`. `time_synced()` and `time_now()` require a
 plausible UTC instant via `sntp_wall_time_plausible()` in `logic/timestamp.hpp`
 (`2025-01-01`..`2100-01-01`). The configured server
 string stays stable for lwIP's retained pointer; changing it preflights UDP-123 via
