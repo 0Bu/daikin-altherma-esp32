@@ -11,6 +11,7 @@
 #include "esp_err.h"
 #include "esp_netif_sntp.h"
 #include "esp_random.h"
+#include "esp_sntp.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -46,7 +47,7 @@ static bool              s_have_checked  = false;
 static uint8_t           s_failures      = 0;
 static int64_t           s_last_check_ms = 0;
 
-static void on_sync(struct timeval*) {
+void sntp_on_sync_internal(struct timeval*) {
     struct timeval tv {};
     gettimeofday(&tv, nullptr);
     const int64_t sec = static_cast<int64_t>(tv.tv_sec);
@@ -73,11 +74,18 @@ static void on_sync(struct timeval*) {
     }
 }
 
+void sntp_log_implausible_target(int64_t sec) {
+    if (!s_implausible_logged.exchange(true, std::memory_order_acq_rel)) {
+        diag_printf("sntp: ignoring implausible clock (%s): %lld\n",
+                    DiagLogIdentifier(s_server).c_str(), static_cast<long long>(sec));
+    }
+}
+
 void sntp_time_start() {
     s_server              = with_config([](const Config& c) { return c.ntp_server; });
     esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG(s_server.c_str());
     cfg.smooth_sync       = true;
-    cfg.sync_cb           = on_sync;
+    cfg.sync_cb           = sntp_on_sync_internal;
     cfg.wait_for_sync = false; // nobody blocks on the sync semaphore here — skip allocating one
     esp_err_t err = esp_netif_sntp_init(&cfg);
     s_started.store(true, std::memory_order_release);
@@ -190,3 +198,34 @@ TimeStatus time_status() {
 }
 
 } // namespace daik
+
+// Strong override for ESP-IDF's weak sntp_sync_time(): in ESP-IDF 6.1, adjtime() converts
+// `delta->tv_sec * 1000000L` into a 32-bit signed `long`, which wraps large initial cold-boot
+// offsets (~57 yr) into ±2,146,000,000 µs, returns 0, and skips settimeofday(). Decide in 64-bit
+// arithmetic first and call adjtime() only for bounded ±30 min slews.
+extern "C" void sntp_sync_time(struct timeval* tv) {
+    if (tv == nullptr) return;
+    struct timeval now {};
+    gettimeofday(&now, nullptr);
+    int64_t                    delta_us = 0;
+    const daik::SntpSyncAction action   = daik::sntp_decide_sync_action(
+        static_cast<int64_t>(now.tv_sec), static_cast<int32_t>(now.tv_usec),
+        static_cast<int64_t>(tv->tv_sec), static_cast<int32_t>(tv->tv_usec), delta_us);
+    if (action == daik::SntpSyncAction::RejectImplausible) {
+        daik::sntp_log_implausible_target(static_cast<int64_t>(tv->tv_sec));
+        return;
+    }
+    if (action == daik::SntpSyncAction::SlewSmooth) {
+        struct timeval tv_delta {};
+        tv_delta.tv_sec  = static_cast<time_t>(delta_us / 1000000LL);
+        tv_delta.tv_usec = static_cast<suseconds_t>(delta_us % 1000000LL);
+        if (adjtime(&tv_delta, nullptr) == 0) {
+            sntp_set_sync_status(SNTP_SYNC_STATUS_IN_PROGRESS);
+            daik::sntp_on_sync_internal(tv);
+            return;
+        }
+    }
+    settimeofday(tv, nullptr);
+    sntp_set_sync_status(SNTP_SYNC_STATUS_COMPLETED);
+    daik::sntp_on_sync_internal(tv);
+}

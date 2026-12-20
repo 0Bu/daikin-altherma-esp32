@@ -1206,6 +1206,11 @@ inline bool dns_ok = true;
 inline bool udp_reply = true;
 inline bool valid_reply = true;
 inline unsigned probe_sends = 0;
+inline unsigned settime_calls = 0;
+inline unsigned adjtime_calls = 0;
+inline int64_t last_adjtime_us = 0;
+inline int adjtime_ret = 0;
+inline int last_sync_status = -1;
 inline uint8_t last_nonce[8] = {};
 inline sockaddr_in last_dest{};
 inline bool pending = false;
@@ -1222,6 +1227,27 @@ inline int sntp_gettimeofday(struct timeval* tv, void*) {
   tv->tv_sec = sntp_sim::wall_sec;
   tv->tv_usec = sntp_sim::wall_usec;
   return 0;
+}
+inline int sntp_settimeofday(const struct timeval* tv, const struct timezone*) {
+  ++sntp_sim::settime_calls;
+  sntp_sim::wall_sec = tv->tv_sec;
+  sntp_sim::wall_usec = tv->tv_usec;
+  return 0;
+}
+inline int sntp_adjtime(const struct timeval* delta, struct timeval*) {
+  ++sntp_sim::adjtime_calls;
+  if (sntp_sim::adjtime_ret != 0) return sntp_sim::adjtime_ret;
+  sntp_sim::last_adjtime_us =
+      static_cast<int64_t>(delta->tv_sec) * 1000000LL + static_cast<int64_t>(delta->tv_usec);
+  return 0;
+}
+enum sntp_sync_status_t {
+  SNTP_SYNC_STATUS_RESET = 0,
+  SNTP_SYNC_STATUS_COMPLETED = 1,
+  SNTP_SYNC_STATUS_IN_PROGRESS = 2,
+};
+inline void sntp_set_sync_status(sntp_sync_status_t st) {
+  sntp_sim::last_sync_status = static_cast<int>(st);
 }
 inline int sntp_socket(int, int, int) { return 77; }
 inline int sntp_fcntl(int, int, ...) { return 0; }
@@ -1277,7 +1303,7 @@ inline ssize_t sntp_recvfrom(int, void* buf, size_t len, int, sockaddr* from, so
   return 48;
 }
 `);
-  for (const h of ["esp_err.h", "esp_netif_sntp.h", "esp_random.h", "esp_timer.h", "sdkconfig.h",
+  for (const h of ["esp_err.h", "esp_netif_sntp.h", "esp_random.h", "esp_sntp.h", "esp_timer.h", "sdkconfig.h",
     "freertos/FreeRTOS.h", "freertos/semphr.h"]) {
     fs.writeFileSync(path.join(sntpStubDir, h), '#pragma once\n#include "sntp_sdk.hpp"\n');
   }
@@ -1286,6 +1312,8 @@ inline ssize_t sntp_recvfrom(int, void* buf, size_t len, int, sockaddr* from, so
 #include "sntp_sdk.hpp"
 #include <iostream>
 #define gettimeofday sntp_gettimeofday
+#define settimeofday sntp_settimeofday
+#define adjtime sntp_adjtime
 #define socket sntp_socket
 #define fcntl sntp_fcntl
 #define close sntp_close
@@ -1299,6 +1327,8 @@ inline ssize_t sntp_recvfrom(int, void* buf, size_t len, int, sockaddr* from, so
 #include NET_PROBE_PRODUCTION_SOURCE
 #include SNTP_PRODUCTION_SOURCE
 #undef gettimeofday
+#undef settimeofday
+#undef adjtime
 #undef socket
 #undef fcntl
 #undef close
@@ -1384,9 +1414,40 @@ static int test_sntp_probe_lifecycle() {
   return 0;
 }
 
+static int test_sntp_sync_time_overflow_guard() {
+  // Cold boot (1970 RTC uptime = 155 s) with valid 2026 reply must step immediately, not adjtime().
+  sntp_sim::settime_calls = 0;
+  sntp_sim::adjtime_calls = 0;
+  sntp_sim::adjtime_ret = 0;
+  sntp_sim::wall_sec = 155;
+  sntp_sim::wall_usec = 0;
+  struct timeval tv_valid { 1797777931, 250000 };
+  sntp_sync_time(&tv_valid);
+  CHECK_SNTP(sntp_sim::settime_calls == 1 && sntp_sim::adjtime_calls == 0);
+  CHECK_SNTP(sntp_sim::last_sync_status == SNTP_SYNC_STATUS_COMPLETED);
+  auto st = daik::time_status();
+  CHECK_SNTP(st.synced && st.unix_time == 1797777931LL);
+
+  // Subsequent small drift (+2 s) slews smoothly via adjtime().
+  struct timeval tv_drift { 1797777933, 250000 };
+  sntp_sync_time(&tv_drift);
+  CHECK_SNTP(sntp_sim::settime_calls == 1 && sntp_sim::adjtime_calls == 1);
+  CHECK_SNTP(sntp_sim::last_adjtime_us == 2000000LL);
+  CHECK_SNTP(sntp_sim::last_sync_status == SNTP_SYNC_STATUS_IN_PROGRESS);
+  CHECK_SNTP(daik::time_status().synced);
+
+  // Subsequent implausible reply is ignored without clobbering the synced clock.
+  struct timeval tv_bad { 155, 0 };
+  sntp_sync_time(&tv_bad);
+  CHECK_SNTP(sntp_sim::settime_calls == 1 && sntp_sim::adjtime_calls == 1);
+  CHECK_SNTP(daik::time_status().synced && daik::time_status().unix_time == 1797777931LL);
+  return 0;
+}
+
 int main() {
   if (test_sntp_probe_lifecycle() != 0) return 1;
-  std::cout << "PASS extra_sntp_probe total=1\n";
+  if (test_sntp_sync_time_overflow_guard() != 0) return 1;
+  std::cout << "PASS extra_sntp_probe total=2\n";
   return 0;
 }
 `);
@@ -1404,7 +1465,7 @@ int main() {
   const sntpBin = compileSntp("extra-sntp", files.sntp);
   const sntpRes = execute(sntpBin, []);
   assert.equal(sntpRes.status, 0, `${sntpRes.stdout}${sntpRes.stderr}`);
-  assert.match(sntpRes.stdout, /PASS extra_sntp_probe total=1\n/);
+  assert.match(sntpRes.stdout, /PASS extra_sntp_probe total=2\n/);
   console.log(sntpRes.stdout.trim());
 
   const sntpMutations = [

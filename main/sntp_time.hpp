@@ -15,7 +15,9 @@ namespace daik {
 // AP-only setup mode, until the device is reconfigured for STA and rebooted).
 void sntp_time_start();
 
-// True once a plausible SNTP reply has landed since boot and no later implausible sync revoked it.
+// True once a plausible SNTP reply has landed since boot. Subsequent implausible SNTP replies are
+// rejected before touching the clock (cleared only if a sync callback observes an implausible
+// system clock).
 bool time_synced();
 
 // Current UTC instant, split for logic/timestamp.hpp's rfc3339_utc(unix_s, ms). {-1, 0} if
