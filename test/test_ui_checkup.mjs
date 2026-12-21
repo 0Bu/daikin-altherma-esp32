@@ -103,6 +103,16 @@ assert.match(style, /\.wf-kpi-val\s*\{[^}]*color:\s*var\(--fg\)/s,
              "working-figure KPI values must remain foreground ink");
 assert.match(style, /\.mb-tag\s*\{[^}]*opacity:\s*\.5;/s,
              "Modbus source badge must stay visually subordinate to the reading");
+assert.match(style, /\.vhist-flow-readout\s*\{[^}]*padding:\s*6px 0;/s,
+             "cycling readout must stay flush left without horizontal padding");
+assert.doesNotMatch(style, /\.vhist-flow-readout\s*\{[^}]*border-inline-start/s,
+                    "cycling readout must not draw a vertical left border");
+assert.doesNotMatch(style, /\.vhist-flow-readout\.vhist-cycling-readout/,
+                    "cycling readout must not override a vertical left border color");
+assert.doesNotMatch(style, /\.checkup-run-table\.has-burst\b[^}]*border-inline-start/s,
+                    "burst run rows must not draw per-row vertical left border bars");
+assert.match(style, /\.is-burst-run \.checkup-run-dur\s*\{[^}]*color:\s*var\(--warn\)[^}]*font-weight:\s*600;/s,
+             "burst run duration cell must keep amber semibold styling");
 assert.match(checkupSource, /if \(apply_reset_locked\(s_x10a\)\) return;/,
              "X10A record must discard the sample that consumes an identity reset");
 assert.match(checkupSource, /if \(apply_reset_locked\(s_modbus\)\) return;/,
