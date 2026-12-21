@@ -544,6 +544,16 @@ export async function assertCyclingChart(page, server, context) {
     const b1Open = await evaluate(page, ({ readoutSel, hintSel }) => {
       const readout = document.querySelector(readoutSel);
       const selectedHours = [...document.querySelectorAll(".vhist-cycling-hour-col.selected")];
+      const readoutCs = getComputedStyle(readout);
+      const firstCell = readout.querySelector("tr.checkup-run-row.is-burst-run td:first-child");
+      const firstCellCs = firstCell ? getComputedStyle(firstCell) : null;
+      const burstDur = readout.querySelector("tr.checkup-run-row.is-burst-run .checkup-run-dur");
+      const burstDurCs = burstDur ? getComputedStyle(burstDur) : null;
+      const warnProbe = document.createElement("span");
+      warnProbe.style.color = "var(--warn)";
+      readout.appendChild(warnProbe);
+      const warnColor = getComputedStyle(warnProbe).color;
+      warnProbe.remove();
       return {
         selectedAges: selectedHours.map(el => el.dataset.cyclingHour),
         isBurstCol: selectedHours.every(el => el.classList.contains("is-burst")),
@@ -555,6 +565,12 @@ export async function assertCyclingChart(page, server, context) {
         burstRows: readout.querySelectorAll("tr.checkup-run-row.is-burst-run").length,
         subHidden: [...readout.querySelectorAll("tr.checkup-run-sub")].every(tr => tr.hidden),
         pinned: S.histPin.has("comp_rps"),
+        readoutBorderLeft: readoutCs.borderLeftWidth,
+        readoutPaddingLeft: readoutCs.paddingLeft,
+        burstCellBorderLeft: firstCellCs?.borderLeftWidth,
+        burstCellPaddingLeft: firstCellCs?.paddingLeft,
+        burstDurWeight: burstDurCs?.fontWeight,
+        burstDurIsWarn: Boolean(burstDurCs && burstDurCs.color === warnColor && burstDurCs.color !== firstCellCs?.color),
       };
     }, { readoutSel: READOUT, hintSel: HINT });
     assert.deepEqual(b1Open.selectedAges, ["19"]);
@@ -567,6 +583,12 @@ export async function assertCyclingChart(page, server, context) {
     assert.equal(b1Open.burstRows, 3, `${context}: Burst 1 marks all 3 burst runs`);
     assert.equal(b1Open.subHidden, true, `${context}: run explanations start collapsed`);
     assert.equal(b1Open.pinned, false, `${context}: burst tap does not pin cursor timestamp`);
+    assert.equal(b1Open.readoutBorderLeft, "0px", `${context}: cycling readout has no vertical left border`);
+    assert.equal(b1Open.readoutPaddingLeft, "0px", `${context}: cycling readout is flush left`);
+    assert.equal(b1Open.burstCellBorderLeft, "0px", `${context}: burst row has no vertical left border`);
+    assert.equal(b1Open.burstCellPaddingLeft, "0px", `${context}: burst row first cell is flush left`);
+    assert.equal(b1Open.burstDurWeight, "600", `${context}: burst duration stays semibold`);
+    assert.equal(b1Open.burstDurIsWarn, true, `${context}: burst duration keeps amber --warn color`);
 
     // 4. Expand run row -> renders 3-column aligned vertical timeline rail (.cycling-rail) and survives live 2-second poll.
     await tap(page, `${READOUT} tr[data-run-row="${b1Id}"]`);
@@ -709,6 +731,17 @@ export async function assertCyclingChart(page, server, context) {
     const b2Open = await evaluate(page, ({ readoutSel }) => {
       const sel = document.querySelector(".vhist-cycling-hour-col.selected");
       const r = document.querySelector(readoutSel);
+      const burstRow = r?.querySelector("tr.checkup-run-row.is-burst-run");
+      const nonBurstRow = r?.querySelector("tr.checkup-run-row:not(.is-burst-run)");
+      const burstCellCs = burstRow ? getComputedStyle(burstRow.querySelector("td:first-child")) : null;
+      const nonBurstCellCs = nonBurstRow ? getComputedStyle(nonBurstRow.querySelector("td:first-child")) : null;
+      const burstDurCs = burstRow ? getComputedStyle(burstRow.querySelector(".checkup-run-dur")) : null;
+      const nonBurstDurCs = nonBurstRow ? getComputedStyle(nonBurstRow.querySelector(".checkup-run-dur")) : null;
+      const warnProbe = document.createElement("span");
+      warnProbe.style.color = "var(--warn)";
+      r?.appendChild(warnProbe);
+      const warnColor = r ? getComputedStyle(warnProbe).color : "";
+      warnProbe.remove();
       return {
         age: sel?.dataset.cyclingHour,
         ages: sel?.dataset.cyclingHours,
@@ -719,6 +752,10 @@ export async function assertCyclingChart(page, server, context) {
         totalRows: r?.querySelectorAll("tr.checkup-run-row").length,
         burstRows: r?.querySelectorAll("tr.checkup-run-row.is-burst-run").length,
         nonBurstDhw: r?.querySelectorAll("tr.checkup-run-row:not(.is-burst-run) .mode-dot.dhw").length,
+        burstCellBorderLeft: burstCellCs?.borderLeftWidth,
+        nonBurstCellBorderLeft: nonBurstCellCs?.borderLeftWidth,
+        burstDurIsWarn: Boolean(burstDurCs && burstDurCs.color === warnColor),
+        nonBurstDurIsNormal: Boolean(nonBurstDurCs && nonBurstCellCs && nonBurstDurCs.color === nonBurstCellCs.color && nonBurstDurCs.color !== warnColor),
       };
     }, { readoutSel: READOUT });
     assert.deepEqual(b2Open, {
@@ -731,6 +768,10 @@ export async function assertCyclingChart(page, server, context) {
       totalRows: 3,
       burstRows: 2,
       nonBurstDhw: 1,
+      burstCellBorderLeft: "0px",
+      nonBurstCellBorderLeft: "0px",
+      burstDurIsWarn: true,
+      nonBurstDurIsNormal: true,
     });
     assert.match(b2Open.header, /3 starts · 2 short heating runs/, `${context}: merged 2-hour block totals all starts and burst runs`);
     assert.match(b2Open.finding, /Compressor request withdrawn · Flow target lowered/, `${context}: merged 2-hour block explains full Burst 2`);

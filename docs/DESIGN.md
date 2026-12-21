@@ -468,11 +468,12 @@ temporarily insufficient readings:
   (`.vhist-cycling-hint`) beneath the chart. Hovering or tapping a block, dragging horizontally across
   the 1-hour grid (`.vhist-cycling-sel` / `.vhist-state-plot .vhist-cycling-sel`), or navigating blocks with
   keyboard arrow keys/`Home`/`End` highlights the selected blue or amber span (`.is-burst` when any
-  burst overlaps the range), updates `S.cyclingSelection`, and opens `.vhist-cycling-readout` with
-  the full selected time window, start and short-run summary and a brief finding. Only runs
-  overlapping the selection contribute to the finding and chronological table. Cross-boundary
-  runs retain their full recorded `Start–Stop` span and duration. Highlight burst runs
-  (`.is-burst-run`) alongside their neighbors. With no timed starts, incomplete coverage or
+  burst overlaps the range), updates `S.cyclingSelection`, and opens `.vhist-cycling-readout` flush
+  left without a vertical left border, showing the full selected time window, start and short-run
+  summary and a brief finding. Only runs overlapping the selection contribute to the finding and
+  chronological table. Cross-boundary runs retain their full recorded `Start–Stop` span and
+  duration. Highlight burst runs (`.is-burst-run`) alongside their neighbors via their amber
+  semibold duration cell (`.checkup-run-dur`) without per-row left border bars. With no timed starts, incomplete coverage or
   restored totals alone cannot establish zero starts or an idle compressor. During a pointer
   drag (`> 8 px` horizontal movement), only the chart highlight updates live while header/table
   rendering waits until release (`pointercancel` restores the prior selection). Run tables use `Start`,

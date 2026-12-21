@@ -879,9 +879,6 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 .checkup-run-table.has-cause th:nth-child(2),
 .checkup-run-table.has-cause .checkup-run-row td:nth-child(2) { padding-right: 8px; }
 .checkup-run-table.has-cause .checkup-run-row td:nth-child(2) { white-space: nowrap; }
-.checkup-run-table.has-burst :is(th, .checkup-run-row td):first-child { padding-inline-start: 6px; border-inline-start: 2px solid transparent; }
-.checkup-run-table.has-burst .is-burst-run td:first-child { border-inline-start-color: var(--warn); }
-.checkup-run-table.has-burst .cycling-rail-col1 { padding-inline-start: 8px; }
 .is-burst-run .checkup-run-dur { color: var(--warn); font-weight: 600; }
 .checkup-run-row[data-run-row] { cursor: pointer; }
 .checkup-run-row:hover .checkup-run-chev { color: var(--brand-strong); }
@@ -1164,10 +1161,8 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-state-plot .vhist-cycling-sel { z-index: 4; fill: none; }
 .vhist-cycling-state-hour:hover { background: color-mix(in srgb, var(--hc) 10%, transparent); }
 .vhist-cycling-state-hour.selected, .vhist-state-plot .vhist-cycling-sel.selected { background: color-mix(in srgb, var(--hc) 17%, transparent); border-inline: 1px solid color-mix(in srgb, var(--hc) 68%, transparent); }
-.vhist-flow-readout { margin-top: 5px; padding: 6px 8px; border-inline-start: 2px solid transparent;
+.vhist-flow-readout { margin-top: 5px; padding: 6px 0;
   color: var(--fg); font-size: 12px; line-height: 1.45; }
-.vhist-flow-readout.vhist-cycling-readout { border-inline-start-color: var(--brand); }
-.vhist-flow-readout.vhist-cycling-readout.is-burst { border-inline-start-color: var(--warn); }
 .vhist-cycling-hint { margin-top: 7px; font-size: 11.5px; color: var(--muted); }
 .vhist-cycling-detail { margin-top: 6px; }
 .vhist-flow-readout > strong { display: block; }
