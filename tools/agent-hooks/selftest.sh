@@ -89,4 +89,94 @@ if "$gate" --push-update notasha refs/heads/agent/test https://github.com/0Bu/da
   exit 1
 fi
 
+# 4. Offline push-update fail-fast ordering fixture: open PR stamp checks must run BEFORE push_checks.py,
+#    while valid stamps and initial branch pushes (no open PR) still invoke push_checks.py.
+fix="$tmp/push-fixture"
+mkdir -p "$fix/tools/agent-hooks" "$fix/tools/release" "$fix/scripts"
+cp "$root/tools/agent-hooks/require-pr-gates.sh" \
+   "$root/tools/agent-hooks/pr-gate-lib.sh" \
+   "$root/tools/agent-hooks/run_with_timeout.py" \
+   "$fix/tools/agent-hooks/"
+cat >"$fix/scripts/agent-python.sh" <<'EOF'
+#!/usr/bin/env bash
+exec python3 "$@"
+EOF
+cat >"$fix/scripts/run-agentic-setup-audit.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat >"$fix/scripts/gh-with-git-credentials.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${MOCK_PR_MODE:-}" in
+  no_pr)
+    printf '[]\n'
+    ;;
+  missing_stamps)
+    printf '[{"number":42,"state":"open","body":"","head":{"ref":"agent/test","sha":"%s","repo":{"full_name":"0Bu/daikin-altherma-esp32"}}}]\n' "$MOCK_SHA"
+    ;;
+  valid_stamps)
+    printf '[{"number":42,"state":"open","body":"- [x] `$skill-audit` clean — push gate @ %s\\n- [x] `$pr-hygiene-review` clean — merge gate @ %s\\n","head":{"ref":"agent/test","sha":"%s","repo":{"full_name":"0Bu/daikin-altherma-esp32"}}}]\n' "$MOCK_SHORT_SHA" "$MOCK_SHORT_SHA" "$MOCK_SHA"
+    ;;
+  api_error)
+    exit 1
+    ;;
+  *)
+    echo "unexpected MOCK_PR_MODE" >&2
+    exit 2
+    ;;
+esac
+EOF
+cat >"$fix/tools/release/push_checks.py" <<'EOF'
+import os, pathlib, sys
+pathlib.Path(os.environ["MOCK_PUSH_MARKER"]).write_text(sys.argv[1], encoding="utf-8")
+EOF
+chmod +x "$fix/scripts/agent-python.sh" "$fix/scripts/run-agentic-setup-audit.sh" "$fix/scripts/gh-with-git-credentials.sh"
+
+git -C "$fix" init -q
+git -C "$fix" config user.email "test@example.com"
+git -C "$fix" config user.name "Test"
+git -C "$fix" remote add origin https://github.com/0Bu/daikin-altherma-esp32.git
+git -C "$fix" add -A
+git -C "$fix" -c commit.gpgsign=false commit -q -m "fixture"
+fix_sha="$(git -C "$fix" rev-parse HEAD)"
+fix_short="${fix_sha:0:12}"
+marker="$tmp/push-checks-ran.txt"
+
+# 4a. Missing stamps on open PR: fails fast with both gate names, NEVER spawns push_checks.py
+rm -f "$marker"
+set +e
+out="$(MOCK_PR_MODE=missing_stamps MOCK_SHA="$fix_sha" MOCK_SHORT_SHA="$fix_short" MOCK_PUSH_MARKER="$marker" \
+  "$fix/tools/agent-hooks/require-pr-gates.sh" --push-update "$fix_sha" refs/heads/agent/test https://github.com/0Bu/daikin-altherma-esp32.git 2>&1)"
+rc=$?
+set -e
+[ "$rc" -eq 2 ] || { echo "selftest: missing push stamps did not fail with exit 2 ($rc: $out)" >&2; exit 1; }
+printf '%s' "$out" | grep -qF '$skill-audit' || { echo "selftest: missing push stamps omitted \$skill-audit ($out)" >&2; exit 1; }
+printf '%s' "$out" | grep -qF '$pr-hygiene-review' || { echo "selftest: missing push stamps omitted \$pr-hygiene-review ($out)" >&2; exit 1; }
+[ ! -e "$marker" ] || { echo "selftest: push_checks.py ran despite missing open-PR stamps" >&2; exit 1; }
+
+# 4b. PR lookup error: fails fast, NEVER spawns push_checks.py
+rm -f "$marker"
+set +e
+out="$(MOCK_PR_MODE=api_error MOCK_SHA="$fix_sha" MOCK_SHORT_SHA="$fix_short" MOCK_PUSH_MARKER="$marker" \
+  "$fix/tools/agent-hooks/require-pr-gates.sh" --push-update "$fix_sha" refs/heads/agent/test https://github.com/0Bu/daikin-altherma-esp32.git 2>&1)"
+rc=$?
+set -e
+[ "$rc" -eq 2 ] || { echo "selftest: PR lookup error did not fail with exit 2 ($rc: $out)" >&2; exit 1; }
+[ ! -e "$marker" ] || { echo "selftest: push_checks.py ran despite failed PR lookup" >&2; exit 1; }
+
+# 4c. Valid current stamps on open PR: proceeds to push_checks.py with exact SHA
+rm -f "$marker"
+MOCK_PR_MODE=valid_stamps MOCK_SHA="$fix_sha" MOCK_SHORT_SHA="$fix_short" MOCK_PUSH_MARKER="$marker" \
+  "$fix/tools/agent-hooks/require-pr-gates.sh" --push-update "$fix_sha" refs/heads/agent/test https://github.com/0Bu/daikin-altherma-esp32.git >/dev/null
+[ -f "$marker" ] && [ "$(cat "$marker")" = "$fix_sha" ] \
+  || { echo "selftest: valid open-PR push did not run push_checks.py with exact SHA" >&2; exit 1; }
+
+# 4d. Initial branch push (no open PR): still runs push_checks.py with exact SHA
+rm -f "$marker"
+MOCK_PR_MODE=no_pr MOCK_SHA="$fix_sha" MOCK_SHORT_SHA="$fix_short" MOCK_PUSH_MARKER="$marker" \
+  "$fix/tools/agent-hooks/require-pr-gates.sh" --push-update "$fix_sha" refs/heads/agent/test https://github.com/0Bu/daikin-altherma-esp32.git >/dev/null
+[ -f "$marker" ] && [ "$(cat "$marker")" = "$fix_sha" ] \
+  || { echo "selftest: initial branch push did not run push_checks.py with exact SHA" >&2; exit 1; }
+
 echo "agent-hooks selftest: PASS"

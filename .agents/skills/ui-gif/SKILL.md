@@ -134,4 +134,4 @@ inspection proves capture quality; §4 proves physical/catalog truth).
 ## Self-analysis and recording the pass
 
 Before stamping: confirm `docs/media/dashboard.gif` size (~2.0–2.5 MB; tune palette/`DWELL_FRAMES` before frame rate), 135 frames (`STEP_MS` 100 ms), §3 seam continuity, clean `#schem` crop, and `README.md` § UI sync (re-record only when authorized). Stamp bare `git rev-parse --short=12 HEAD` without backticks:
-`- [x] \`$ui-gif\` visually reviewed — merge gate @ <short-sha>` (enforced by [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh), see [`CONTRIBUTING.md`](../../../CONTRIBUTING.md)).
+`- [x] \`$ui-gif\` clean — merge gate @ <short-sha>` (enforced by [`require-pr-gates.sh`](../../../tools/agent-hooks/require-pr-gates.sh), see [`CONTRIBUTING.md`](../../../CONTRIBUTING.md)).

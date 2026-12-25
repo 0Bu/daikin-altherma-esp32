@@ -99,26 +99,33 @@ if [ "$push_mode" -eq 1 ]; then
         || { echo "BLOCKED: push audit requires a clean checkout of the transferred commit." >&2; exit 2; }
     "$canonical_root/scripts/run-agentic-setup-audit.sh" \
         || { echo "BLOCKED: agentic setup/skill audit failed before push." >&2; exit 2; }
-    if [ "$(printf '%s' "$origin_identity" | tr 'A-Z' 'a-z')" = "github.com 0bu/daikin-altherma-esp32" ]; then
-        "$canonical_root/scripts/agent-python.sh" "$canonical_root/tools/release/push_checks.py" "$push_sha" </dev/null \
-            || { echo "BLOCKED: local release checks did not pass before push." >&2; exit 2; }
-    fi
+    # Fail fast on missing/stale open-PR push stamps before starting the multi-minute release suite.
     tmp="$(mktemp -d)" || exit 2
     push_body="$tmp/body.md"; push_files="$tmp/files.txt"; pr_rc=0
     agent_gate_discover_pr "" "$canonical_root" "$push_body" "$push_files" "${push_ref#refs/heads/}" || pr_rc=$?
     case "$pr_rc" in
-        1) exit 0 ;; # A successful query proved that the destination has no open PR yet.
-        0) ;;
+        1) ;; # A successful query proved that the destination has no open PR yet.
+        0)
+            push_missing=""
+            for push_key in skill-audit pr-hygiene-review; do
+                push_status="$(agent_gate_checkbox_status "$push_body" "$push_key")" || exit 2
+                push_state="${push_status%% *}"; push_stamp="${push_status#checked }"
+                if [ "$push_state" != checked ] || ! agent_gate_sha_matches "$push_stamp" "$push_sha"; then
+                    push_missing="${push_missing}  - \$${push_key} (${push_status})\n"
+                fi
+            done
+            if [ -n "$push_missing" ]; then
+                echo "BLOCKED: destination PR requires current push evidence for $push_sha:" >&2
+                printf '%b' "$push_missing" >&2
+                exit 2
+            fi
+            ;;
         *) echo "BLOCKED: cannot read one unambiguous open PR for the destination branch." >&2; exit 2 ;;
     esac
-    for push_key in skill-audit pr-hygiene-review; do
-        push_status="$(agent_gate_checkbox_status "$push_body" "$push_key")" || exit 2
-        push_state="${push_status%% *}"; push_stamp="${push_status#checked }"
-        if [ "$push_state" != checked ] || ! agent_gate_sha_matches "$push_stamp" "$push_sha"; then
-            echo "BLOCKED: destination PR requires current \$$push_key evidence for $push_sha ($push_status)." >&2
-            exit 2
-        fi
-    done
+    if [ "$(printf '%s' "$origin_identity" | tr 'A-Z' 'a-z')" = "github.com 0bu/daikin-altherma-esp32" ]; then
+        "$canonical_root/scripts/agent-python.sh" "$canonical_root/tools/release/push_checks.py" "$push_sha" </dev/null \
+            || { echo "BLOCKED: local release checks did not pass before push." >&2; exit 2; }
+    fi
     exit 0
 fi
 
@@ -280,17 +287,17 @@ if [ "$verified_renovate_actions" -eq 0 ]; then
     check_gate "pr-hygiene-review" "PR hygiene review"
     check_gate "domain-review" "domain correctness review"
     check_gate "heap-safety-review" "independent heap safety review" \
-        '^(main/(http_.*|mcp_server|mqtt_ha|ota_update|hp_poll|hp_modbus|hp_comm|heap_guard|net|syslog|history|config|nvs_storage)\.(cpp|hpp)$|main/logic/[^/]*(json|http|mqtt|ota|tls|heap|chunk|fixed_text|config_store|config_transaction|history_persist|modbus|x10a)[^/]*\.hpp$|test/(runtime/|test_(x10a_publish_heap_contract|ota_heap_contract|production_ota_gate_contract).*\.mjs$)|scripts/((production-ota-gate|dev-ota-upload)\.py|run-runtime-integration-tests\.sh|run-sanitizer-fuzz-tests\.sh)$|tools/(runtime|fuzz|ota|production_ota|agent-hooks)/|\.agents/agents/heap_safety_reviewer\.md$|docs/(ARCHITECTURE|SECURITY|FEATURES)\.md$)'
+        '^(main/(main|http_.*|mcp_server|mqtt_ha|mqtt_retirement_store|ota_update|hp_poll|hp_modbus|hp_comm|heap_guard|net|net_probe|wifi|sntp_time|captive_dns|provisioning|syslog|history|checkup|diag_log|diag_crash|stack_watch|heater_context_store|limit_deficit_store|stop_observation_store|config|nvs_storage|json_guard|rtos_guard|task_config)\.(cpp|hpp)$|main/logic/[^/]*(json|http|mqtt|ota|tls|heap|chunk|fixed_text|config_store|config_transaction|history_persist|modbus|x10a|discovery|mcp)[^/]*\.hpp$|test/(runtime/|test_(x10a_publish_heap_contract|ota_heap_contract|status_heap_contract|mqtt_mutex_contract|production_ota_gate_contract).*\.mjs$)|scripts/((production-ota-gate|dev-ota-upload)\.py|run-runtime-integration-tests\.sh|run-sanitizer-fuzz-tests\.sh)$|tools/(fuzz|ota|production_ota)/|\.agents/agents/heap_safety_reviewer\.md$|docs/(ARCHITECTURE|SECURITY|FEATURES)\.md$)'
     check_gate "schematic-review" "schematic review" \
         '^(main/www/|docs/DESIGN\.md$|tools/schematic/|\.agents/skills/schematic-review/)'
     check_gate "ui-use-case-review" "complete UI use-case review" \
-        '^(main/www/|main/CMakeLists\.txt$|tools/web_asset/|test/test_ui_|test/test_homehub_discovery_contract\.mjs$|test/test_mcp_dashboard\.mjs$|scripts/run-ui-use-case-tests\.sh$|tools/ui/|\.agents/skills/ui-use-case-review/|tools/agent-hooks/|\.agents/hooks\.json$|\.github/(pull_request_template\.md|workflows/build\.yml)$|docs/DESIGN\.md$)' \
+        '^(main/www/|main/CMakeLists\.txt$|tools/web_asset/|test/test_ui_|test/test_homehub_discovery_contract\.mjs$|test/test_mcp_dashboard\.mjs$|scripts/run-ui-use-case-tests\.sh$|tools/ui/|\.agents/skills/ui-use-case-review/|docs/DESIGN\.md$)' \
         ui_suite_relevant
     check_gate "absence-review" "source-absence review" \
-        '^(main/(http_status|http_config|history|mqtt_ha|hp_modbus|hp_poll|env3|safe_mode|main)\.(cpp|hpp)$|main/logic/(redact|mqtt_source|mqtt_weather_retirement|history|env3|mqtt_publish_gate|health_gate|ota_channel)\.hpp$|main/www/|test/(runtime/|test_(ui_absence_matrix|source_absence_contract).*\.mjs$)|tools/(absence|browser)/|scripts/run-browser-render-tests\.sh$|\.agents/skills/absence-review/)' \
+        '^(main/(http_status|http_config|history|mqtt_ha|mqtt_retirement_store|hp_modbus|hp_poll|env3|safe_mode|main)\.(cpp|hpp)$|main/logic/(redact|mqtt_source|mqtt_weather_retirement|history|env3|mqtt_publish_gate|health_gate|ota_channel|feature_gate|availability|ou_stale)\.hpp$|main/www/|test/(runtime/|test_(ui_absence_matrix|source_absence_contract).*\.mjs$)|tools/(absence|browser)/|scripts/run-browser-render-tests\.sh$|\.agents/skills/absence-review/)' \
         absence_suite_relevant
     check_gate "diagnostic-evidence-review" "diagnostic evidence and user-docs review" \
-        '^(main/(http_status|http_config|history|ota_update|hp_poll|hp_comm|hp_modbus|mqtt_ha|diag_crash|stack_watch)\.(cpp|hpp)$|main/logic/(checkup|diagnosis|health_gate|heartbeat|history|history_persist|hp_query_log|ou_stale|retry)[^/]*\.hpp$|main/www/|docs/(REGISTERS|DIAGNOSTICS|DIAGNOSTIC_EVIDENCE|FEATURES|SECURITY|DESIGN)\.md$|test/(test_logic\.cpp$|test_(ui_|.*diagnostic).*\.mjs$)|scripts/run-(diagnostic-evidence|user-docs)-audit\.sh$|tools/(diagnostic_evidence|user_docs|browser)/|\.agents/skills/diagnostic-evidence-review/)'
+        '^(main/(checkup|http_status|http_config|history|heater_context_store|limit_deficit_store|stop_observation_store|state_dwell|ota_update|hp_poll|hp_comm|hp_modbus|mqtt_ha|diag_crash|stack_watch)\.(cpp|hpp)$|main/logic/(checkup|cycling_|defrost_start|fault_|health_gate|heartbeat|heater_context|heater_independent_hour|history|history_persist|hp_query_log|limit_deficit|observation_hourly|ou_stale|outdoor_evidence|refrigerant_service|state_dwell|stop_context|working_figure)[^/]*\.hpp$|main/www/|docs/(REGISTERS|DIAGNOSTICS|DIAGNOSTIC_EVIDENCE|FEATURES|SECURITY|DESIGN)\.md$|test/(test_logic\.cpp$|test_(ui_|.*diagnostic).*\.mjs$)|scripts/run-(diagnostic-evidence|user-docs)-audit\.sh$|tools/(diagnostic_evidence|user_docs|browser)/|\.agents/skills/diagnostic-evidence-review/)'
     check_gate "ui-gif" "dashboard recording review" \
         '^(docs/media/dashboard\.gif$|tools/uigif/gif_stamp\.txt$)'
 fi

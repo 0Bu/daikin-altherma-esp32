@@ -95,8 +95,8 @@ not skew UI timing measurements. Set `DAIKIN_RELEASE_BROWSER_DOCKER_CONTEXT` to 
 separate trusted Linux Docker engine when other workloads share the default engine; only the
 browser phase uses it. See [host tooling and checks](../test/README.md).
 
-To run the gate manually, use
-`scripts/agent-python.sh tools/release/push_checks.py "$(git rev-parse HEAD)"` in a clean checkout.
+To run the gate manually, use `make release-checks` (or
+`scripts/agent-python.sh tools/release/push_checks.py "$(git rev-parse HEAD)"`) in a clean checkout.
 Review fork code first and run it in a disposable environment without maintainer credentials: the
 scripts run with the current user's permissions, so keep `origin` on the canonical repository and
 fetch fork heads separately. Post the emitted `daikin-local-release-checks` line as a new PR comment
@@ -150,8 +150,10 @@ Before every flash:
    NVS; from that bundle's `build/` directory, the host command is:
 
    ```bash
-   esptool --chip esp32s3 -p <detected-port> write_flash "@flash_args"
+   esptool --chip esp32s3 -p <detected-port> write-flash "@flash_args"
    ```
+
+   (Use `write_flash` on esptool 4.x.)
 
 A local compile requires separately authorized offline signing first. Agents may pass the key by
 path only to the direct signing invocation; never inspect, copy or wrap it with unrelated work.
@@ -169,7 +171,7 @@ when NVS is preserved. Confirm signature/build identity and recovery state after
 For an explicitly requested manual factory-reset flash of a verified official merged image:
 
 ```bash
-esptool --chip esp32s3 -p <detected-port> write_flash 0x0 \
+esptool --chip esp32s3 -p <detected-port> write-flash 0x0 \
   daikin-altherma-esp32-<version>-merged.bin
 ```
 

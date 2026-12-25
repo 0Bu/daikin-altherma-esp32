@@ -351,6 +351,35 @@ printf '%s' "$output" | grep -qF "absence-review" \
 echo "  PASS  owner-visible optional-source UI review relevance"
 pass=$((pass + 1))
 
+write_body "$HEAD_SHA"
+printf 'main/checkup.cpp\n' > "$WORK/files.txt"
+set +e
+output="$(run_policy 2>&1)"; rc=$?
+set -e
+[ "$rc" -eq 2 ] || fail "main/checkup.cpp change did not block"
+printf '%s' "$output" | grep -qF "diagnostic-evidence-review" \
+  || fail "main/checkup.cpp change did not require diagnostic-evidence-review"
+printf '%s' "$output" | grep -qF "heap-safety-review" \
+  || fail "main/checkup.cpp change did not require heap-safety-review"
+echo "  PASS  checkup engine triggers diagnostic-evidence and heap-safety reviews"
+pass=$((pass + 1))
+
+write_body "$HEAD_SHA"
+printf 'main/logic/feature_gate.hpp\n' > "$WORK/files.txt"
+expect_block "feature_gate.hpp requires absence review" "absence-review"
+
+write_body "$HEAD_SHA"
+printf 'main/main.cpp\n' > "$WORK/files.txt"
+expect_block "main.cpp requires heap-safety-review" "heap-safety-review"
+
+write_body "$HEAD_SHA"
+printf 'main/logic/discovery.hpp\n' > "$WORK/files.txt"
+expect_block "discovery.hpp requires heap-safety-review" "heap-safety-review"
+
+write_body "$HEAD_SHA"
+printf 'tools/agent-hooks/agent_hook.py\n.agents/hooks.json\n.github/pull_request_template.md\n.github/workflows/build.yml\n' > "$WORK/files.txt"
+expect_pass "agent hooks, PR template, and CI workflow do not require UI or heap reviews"
+
 echo "== complete GitHub changed-file input =="
 cat > "$WORK/file-pages.json" <<'EOF'
 [[{"filename":"docs/one.md"},{"filename":"main/two.cpp"}]]

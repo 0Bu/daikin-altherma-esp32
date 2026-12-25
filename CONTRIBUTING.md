@@ -128,21 +128,21 @@ passing gate.
 
 ## Pull requests
 
-Install the local hooks once per clone:
+Install the local hooks once per clone (`make hooks-install`):
 
 ```bash
 git config --local core.hooksPath .githooks
 ```
 
-Before PR creation or push, run `scripts/run-agentic-setup-audit.sh` and inspect its result. This
+Before PR creation or push, run `make agent-check` (`scripts/run-agentic-setup-audit.sh`) and inspect its result. This
 quick deterministic check reuses the skill and configuration audits; ordinary pushes start no model
 process. Use `$skill-audit` for setup/skill reviews, repository fact drift checks, or authorized
 modernization (`--optimize` requires explicit edit authorization). The pre-push hook checks
-every destination and sent commit. Updating an open PR retains current-commit `$skill-audit` and
-`$pr-hygiene-review` stamps from a clean exact-commit checkout, without adding another gate record.
-A failed PR lookup blocks the push. The hook runs the
-[local release checks](docs/MAINTENANCE.md#local-release-checks) before every maintainer update,
-including the first branch push. Protected GitHub policy validates the resulting receipt.
+every destination and sent commit. Updating an open PR verifies current-commit `$skill-audit` and
+`$pr-hygiene-review` stamps from a clean exact-commit checkout before running the multi-minute
+[local release checks](docs/MAINTENANCE.md#local-release-checks), so missing stamps fail fast.
+A failed PR lookup blocks the push. The hook runs the local release checks before every maintainer
+update, including the first branch push. Protected GitHub policy validates the resulting receipt.
 
 All changes reach `main` through a PR, including documentation fixes. `main` requires linear history,
 squash merges and passing `gates` and `build` checks, with no bypass actors. Sign your commits when

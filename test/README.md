@@ -21,6 +21,12 @@ focused development runs and record completed reviews in the PR.
 The release checks require Docker with Linux x86-64 execution, Git with `merge-tree --write-tree`,
 the repository Python and Node.js tools, `clang-format-18` 18.1.8 and native C++ coverage tooling.
 
+For day-to-day runs, the root [Makefile](../Makefile) provides grouped entry points over these
+scripts (`make help` lists all targets; `make check` runs the fast non-Docker suite, `make check-all`
+adds fuzz, runtime, and Docker browser tests, and `make build` builds ESP32-S3 firmware). Security-
+sensitive signing, flashing, OTA, and GitHub mutation commands intentionally remain direct unchained
+invocations rather than Make targets.
+
 ```bash
 scripts/run-mock-tests.sh --coverage
 scripts/run-sanitizer-fuzz-tests.sh
