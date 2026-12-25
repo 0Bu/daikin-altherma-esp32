@@ -13,7 +13,7 @@
 // - Stamp format contracts (bare short SHA: git rev-parse --short=12 HEAD)
 // - Self-analysis and self-optimization section present
 // - Completeness of skill-audit checklist against discovered skills and reviewers
-// - Reviewer metadata and referenced paths (TOML syntax is checked by the agent-config gate)
+// - Reviewer metadata and referenced paths (frontmatter and inventory are also checked by the agent-config gate)
 //
 // Usage: node tools/skill_audit/check_skills.mjs [--repo-root DIR] [--optimize | --fix]
 // Exit: 0 = clean, 1 = drift/findings, 2 = usage/runtime error
@@ -468,11 +468,8 @@ for (const skillName of discoveredSkills) {
   }
 
   // F. Target architecture check
-  if (content.includes("esp32") && !content.includes(targetArch)) {
-    // If target architecture is mentioned with wrong chip, flag it
-    if (/\besp32(?:c3|s2|c6)\b/i.test(content) && !content.includes(targetArch)) {
-      finding(skillName, `target architecture mismatch (expected ${targetArch})`);
-    }
+  if (/\besp32(?:c2|c3|c5|c6|h2|p4|s2)\b/i.test(content) && !content.includes(targetArch)) {
+    finding(skillName, `target architecture mismatch (expected ${targetArch})`);
   }
 
   // G. Dynamic HTTP endpoint references check
@@ -625,7 +622,7 @@ if (fs.existsSync(skillAuditFile)) {
   const originalSkillAuditContent = fs.readFileSync(skillAuditFile, "utf8");
   let skillAuditContent = originalSkillAuditContent;
 
-  // Verify partition offset examples in line 31
+  // Verify partition offset examples in skill-audit/SKILL.md
   const expectedOffsetList = [...discoveredPartitions.entries()]
     .map(([name, p]) => `\`${name}@${p.offset}\``)
     .join(", ");

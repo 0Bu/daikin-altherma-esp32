@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -181,8 +182,20 @@ def _iter_secret_candidates(raw_tok: str, depth: int = 0) -> list[str]:
     return candidates
 
 
+_LEADING_SHELL_KEYWORDS = {"{", "}", "!", "if", "then", "elif", "else", "do", "while", "until"}
+
+
+def _strip_leading_shell_keywords(tokens: list[str]) -> list[str]:
+    cur = list(tokens)
+    while cur and cur[0] in _LEADING_SHELL_KEYWORDS:
+        cur = cur[1:]
+    while cur and cur[-1] == "}":
+        cur = cur[:-1]
+    return cur
+
+
 def _is_env_dump_tokens(tokens: list[str], depth: int = 0) -> bool:
-    cur = [t for t in tokens if t not in {"{", "}"}]
+    cur = _strip_leading_shell_keywords(tokens)
     while cur and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", cur[0]):
         cur = cur[1:]
     if not cur:
@@ -226,24 +239,9 @@ def _is_env_dump_tokens(tokens: list[str], depth: int = 0) -> bool:
             return True
         return depth < 6 and _is_env_dump_tokens(rest, depth + 1)
     if depth < 6 and exe in {"bash", "sh", "zsh", "dash", "eval"}:
-        inner = ""
-        if exe == "eval" and len(cur) > 1:
-            inner = " ".join(cur[1:])
-        else:
-            i = 1
-            while i < len(cur):
-                t = cur[i]
-                if t == "--":
-                    break
-                if t in {"-o", "+o"}:
-                    i += 2
-                    continue
-                if t.startswith("-") and "c" in t[1:] and i + 1 < len(cur):
-                    inner = cur[i + 1]
-                    break
-                i += 1
+        inner = " ".join(cur[1:]) if exe == "eval" and len(cur) > 1 else (_extract_shell_c_command(cur) or "")
         if inner:
-            for piece in SHELL_SPLIT_RE.split(inner):
+            for piece in _split_shell_chunks(inner):
                 piece = piece.strip()
                 if not piece:
                     continue
@@ -253,6 +251,393 @@ def _is_env_dump_tokens(tokens: list[str], depth: int = 0) -> bool:
                 if _is_env_dump_tokens(sub, depth + 1):
                     return True
     return False
+
+
+_REDIR_OP_RE = re.compile(r"^[0-9]*(?:<<?-?|<<<|>>?\|?|<>|&>>?|<&|>&)$")
+_REDIR_ATTACHED_RE = re.compile(r"^[0-9]*(?:<<?-?|<<<|>>?\|?|<>|&>>?|<&|>&).+$")
+
+
+def _extract_shell_c_command(cur: list[str]) -> str | None:
+    """Return the -c command operand for bash/sh/zsh/dash, honoring flags, --, and redirections."""
+    has_c = False
+    i = 1
+    while i < len(cur):
+        t = cur[i]
+        if t == "--":
+            i += 1
+            break
+        if _REDIR_OP_RE.fullmatch(t):
+            i += 2
+            continue
+        if _REDIR_ATTACHED_RE.fullmatch(t):
+            i += 1
+            continue
+        if t in {"-o", "+o"}:
+            i += 2
+            continue
+        if re.fullmatch(r"-[A-Za-z]+", t):
+            if "c" in t[1:]:
+                has_c = True
+            i += 1
+            continue
+        if t.startswith("-") or re.fullmatch(r"\+[A-Za-z]+", t):
+            i += 1
+            continue
+        break
+    if has_c and i < len(cur):
+        return cur[i]
+    return None
+
+
+_SHELL_WORD_SEPS = {" ", "\t", "\r", "\n", ";", "|", "&", "(", ")", "{", "}"}
+_CMD_POS_KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "time"}
+
+
+def _is_comment_start(cmd: str, i: int, floor: int) -> bool:
+    return cmd[i] == "#" and (i == floor or cmd[i - 1] in {" ", "\t", "\r", "\n", ";", "|", "&", "(", ")"})
+
+
+def _skip_comment(cmd: str, i: int) -> int:
+    n = len(cmd)
+    while i < n and cmd[i] not in {"\r", "\n"}:
+        i += 1
+    return i
+
+
+def _scan_backtick(cmd: str, start: int, *, in_double: bool) -> tuple[str, int] | None:
+    """Scan backtick command substitution starting right after '`', returning (inner, next_index)."""
+    inner: list[str] = []
+    i = start
+    n = len(cmd)
+    escapable = {"$", "`", "\\", '"'} if in_double else {"$", "`", "\\"}
+    while i < n:
+        ch = cmd[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = cmd[i + 1]
+            if nxt in escapable:
+                inner.append(nxt)
+            else:
+                inner.append(ch)
+                inner.append(nxt)
+            i += 2
+            continue
+        if ch == "`":
+            return "".join(inner), i + 1
+        inner.append(ch)
+        i += 1
+    return None
+
+
+def _scan_cmd_subst(cmd: str, start: int, depth: int = 0) -> tuple[str, int] | None:
+    """Scan $(...) or (...) starting right after opening '(', tracking quotes, comments, parens, and case blocks."""
+    if depth > 16:
+        return None
+    i = start
+    n = len(cmd)
+    in_single = False
+    in_ansi_single = False
+    in_double = False
+    case_states: list[str] = []
+    at_cmd_pos = True
+    while i < n:
+        ch = cmd[i]
+        if in_single:
+            if ch == "'":
+                in_single = False
+            i += 1
+            continue
+        if in_ansi_single:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == "'":
+                in_ansi_single = False
+            i += 1
+            continue
+        if in_double:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                in_double = False
+                i += 1
+                continue
+            if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+                res = _scan_cmd_subst(cmd, i + 2, depth + 1)
+                if res is None:
+                    return None
+                _, i = res
+                continue
+            if ch == "`":
+                res = _scan_backtick(cmd, i + 1, in_double=True)
+                if res is None:
+                    return None
+                _, i = res
+                continue
+            i += 1
+            continue
+        if ch in {" ", "\t"}:
+            i += 1
+            continue
+        if _is_comment_start(cmd, i, start):
+            i = _skip_comment(cmd, i)
+            continue
+        if ch == "\\" and i + 1 < n:
+            at_cmd_pos = False
+            i += 2
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "'":
+            in_ansi_single = True
+            at_cmd_pos = False
+            i += 2
+            continue
+        if ch == "'":
+            in_single = True
+            at_cmd_pos = False
+            i += 1
+            continue
+        if ch == '"':
+            in_double = True
+            at_cmd_pos = False
+            i += 1
+            continue
+        if ch == "`":
+            res = _scan_backtick(cmd, i + 1, in_double=False)
+            if res is None:
+                return None
+            _, i = res
+            at_cmd_pos = False
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+            res = _scan_cmd_subst(cmd, i + 2, depth + 1)
+            if res is None:
+                return None
+            _, i = res
+            at_cmd_pos = False
+            continue
+        if ch == ";":
+            if i + 1 < n and cmd[i + 1] in {";", "&"}:
+                if case_states and case_states[-1] == "body":
+                    case_states[-1] = "pat"
+                if i + 2 < n and cmd[i + 1] == ";" and cmd[i + 2] == "&":
+                    i += 3
+                else:
+                    i += 2
+                at_cmd_pos = True
+                continue
+            at_cmd_pos = True
+            i += 1
+            continue
+        if ch in {"\r", "\n"}:
+            at_cmd_pos = True
+            i += 1
+            continue
+        if ch in {"|", "&"}:
+            in_case_pat = bool(case_states and case_states[-1] == "pat")
+            if i + 1 < n and cmd[i + 1] == ch:
+                i += 2
+            else:
+                i += 1
+            at_cmd_pos = not in_case_pat
+            continue
+        if ch == "{":
+            if i == start or cmd[i - 1] in _SHELL_WORD_SEPS:
+                at_cmd_pos = True
+            i += 1
+            continue
+        if ch == "(":
+            if (
+                case_states
+                and case_states[-1] == "pat"
+                and (i == start or cmd[i - 1] in {" ", "\t", "\r", "\n", ";", "|", "&"})
+            ):
+                # Optional POSIX leading '(' in a case pattern; matched by the pattern-closing ')'.
+                i += 1
+                continue
+            res = _scan_cmd_subst(cmd, i + 1, depth + 1)
+            if res is None:
+                return None
+            _, i = res
+            at_cmd_pos = False
+            continue
+        if ch == ")":
+            if case_states and case_states[-1] == "pat":
+                case_states[-1] = "body"
+                at_cmd_pos = True
+                i += 1
+                continue
+            if case_states:
+                return None
+            return cmd[start:i], i + 1
+        if ch.isalpha() and (i == start or cmd[i - 1] in _SHELL_WORD_SEPS):
+            j = i
+            while j < n and cmd[j].isalpha():
+                j += 1
+            if j == n or cmd[j] in _SHELL_WORD_SEPS:
+                word = cmd[i:j]
+                if word == "case" and at_cmd_pos:
+                    case_states.append("head")
+                    at_cmd_pos = False
+                elif word == "in" and case_states and case_states[-1] == "head":
+                    case_states[-1] = "pat"
+                    at_cmd_pos = True
+                elif word == "esac" and case_states and at_cmd_pos:
+                    case_states.pop()
+                    at_cmd_pos = False
+                elif word in _CMD_POS_KEYWORDS and at_cmd_pos:
+                    at_cmd_pos = True
+                else:
+                    at_cmd_pos = False
+                i = j
+                continue
+        at_cmd_pos = False
+        i += 1
+    return None
+
+
+def _split_scoped_chunks(cmd: str, depth: int = 0) -> list[tuple[str, Any]]:
+    """Split shell command into scoped ('cmd', str) and ('subshell', nodes) items."""
+    if depth > 16:
+        return [("cmd", s) for s in SHELL_SPLIT_RE.split(cmd)]
+    nodes: list[tuple[str, Any]] = []
+    buf: list[str] = []
+    nested: list[tuple[str, Any]] = []
+    in_single = False
+    in_ansi_single = False
+    in_double = False
+    i = 0
+    n = len(cmd)
+
+    def flush() -> None:
+        nonlocal buf, nested
+        if buf:
+            nodes.append(("cmd", "".join(buf)))
+            buf = []
+        if nested:
+            nodes.extend(nested)
+            nested = []
+
+    while i < n:
+        ch = cmd[i]
+        if in_single:
+            buf.append(ch)
+            if ch == "'":
+                in_single = False
+            i += 1
+            continue
+        if in_ansi_single:
+            if ch == "\\" and i + 1 < n:
+                buf.append(ch)
+                buf.append(cmd[i + 1])
+                i += 2
+                continue
+            buf.append(ch)
+            if ch == "'":
+                in_ansi_single = False
+            i += 1
+            continue
+        if in_double:
+            if ch == "\\" and i + 1 < n:
+                buf.append(ch)
+                buf.append(cmd[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_double = False
+                buf.append(ch)
+                i += 1
+                continue
+            if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+                res = _scan_cmd_subst(cmd, i + 2, depth + 1)
+                if res is None:
+                    return [("cmd", s) for s in SHELL_SPLIT_RE.split(cmd)]
+                inner, i = res
+                nested.append(("subshell", _split_scoped_chunks(inner, depth + 1)))
+                continue
+            if ch == "`":
+                res = _scan_backtick(cmd, i + 1, in_double=True)
+                if res is None:
+                    return [("cmd", s) for s in SHELL_SPLIT_RE.split(cmd)]
+                inner, i = res
+                nested.append(("subshell", _split_scoped_chunks(inner, depth + 1)))
+                continue
+            buf.append(ch)
+            i += 1
+            continue
+        if _is_comment_start(cmd, i, 0):
+            i = _skip_comment(cmd, i)
+            continue
+        if ch == "\\" and i + 1 < n:
+            buf.append(ch)
+            buf.append(cmd[i + 1])
+            i += 2
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "'":
+            in_ansi_single = True
+            buf.append("$'")
+            i += 2
+            continue
+        if ch == "'":
+            in_single = True
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == '"':
+            in_double = True
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "$" and i + 1 < n and cmd[i + 1] == "(":
+            res = _scan_cmd_subst(cmd, i + 2, depth + 1)
+            if res is None:
+                return [("cmd", s) for s in SHELL_SPLIT_RE.split(cmd)]
+            inner, i = res
+            nested.append(("subshell", _split_scoped_chunks(inner, depth + 1)))
+            continue
+        if ch == "`":
+            res = _scan_backtick(cmd, i + 1, in_double=False)
+            if res is None:
+                return [("cmd", s) for s in SHELL_SPLIT_RE.split(cmd)]
+            inner, i = res
+            nested.append(("subshell", _split_scoped_chunks(inner, depth + 1)))
+            continue
+        if ch == "(":
+            res = _scan_cmd_subst(cmd, i + 1, depth + 1)
+            if res is None:
+                return [("cmd", s) for s in SHELL_SPLIT_RE.split(cmd)]
+            inner, i = res
+            flush()
+            nodes.append(("subshell", _split_scoped_chunks(inner, depth + 1)))
+            continue
+        if ch in {"&", "|"} and i + 1 < n and cmd[i + 1] == ch:
+            flush()
+            i += 2
+            continue
+        if ch in {";", "\r", "\n", "|", "&", ")"}:
+            flush()
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    if in_single or in_ansi_single or in_double:
+        return [("cmd", s) for s in SHELL_SPLIT_RE.split(cmd)]
+    flush()
+    return nodes
+
+
+def _flatten_scoped_chunks(nodes: list[tuple[str, Any]]) -> list[str]:
+    out: list[str] = []
+    for kind, val in nodes:
+        if kind == "cmd":
+            out.append(val)
+        else:
+            out.extend(_flatten_scoped_chunks(val))
+    return out
+
+
+def _split_shell_chunks(cmd: str, depth: int = 0) -> list[str]:
+    """Split shell command into chunks on control operators outside quotes, extracting nested $(...) and `...`."""
+    return _flatten_scoped_chunks(_split_scoped_chunks(cmd, depth))
 
 
 def _tokenize_simple(segment: str) -> list[str] | None:
@@ -354,7 +739,7 @@ def _segment_is_read_only(tokens: list[str]) -> bool:
 
 
 def _is_git_push_hook_bypass(tokens: list[str], depth: int = 0) -> bool:
-    cur = [t for t in tokens if t not in {"{", "}"}]
+    cur = _strip_leading_shell_keywords(tokens)
     while cur and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", cur[0]):
         if cur[0].lower().startswith("git_config_") and "core.hookspath" in cur[0].lower():
             return True
@@ -404,24 +789,9 @@ def _is_git_push_hook_bypass(tokens: list[str], depth: int = 0) -> bool:
             break
         return _is_git_push_hook_bypass(cur[i:], depth + 1)
     if depth < 6 and exe in {"bash", "sh", "zsh", "dash", "eval"}:
-        inner = ""
-        if exe == "eval" and len(cur) > 1:
-            inner = " ".join(cur[1:])
-        else:
-            i = 1
-            while i < len(cur):
-                t = cur[i]
-                if t == "--":
-                    break
-                if t in {"-o", "+o"}:
-                    i += 2
-                    continue
-                if t.startswith("-") and "c" in t[1:] and i + 1 < len(cur):
-                    inner = cur[i + 1]
-                    break
-                i += 1
+        inner = " ".join(cur[1:]) if exe == "eval" and len(cur) > 1 else (_extract_shell_c_command(cur) or "")
         if inner:
-            for piece in SHELL_SPLIT_RE.split(inner):
+            for piece in _split_shell_chunks(inner):
                 piece = piece.strip()
                 if not piece:
                     continue
@@ -472,6 +842,307 @@ def _is_git_push_hook_bypass(tokens: list[str], depth: int = 0) -> bool:
     return False
 
 
+def _set_trace_change(tokens: list[str]) -> bool | None:
+    cur = _strip_leading_shell_keywords(tokens)
+    if not cur:
+        return None
+    cmd = cur[0]
+    if cmd == "shopt":
+        mode: bool | None = None
+        has_o = False
+        i = 1
+        while i < len(cur):
+            tok = cur[i]
+            if tok == "--":
+                i += 1
+                break
+            if re.fullmatch(r"-[A-Za-z]+", tok):
+                if "o" in tok[1:]:
+                    has_o = True
+                if "s" in tok[1:]:
+                    mode = True
+                elif "u" in tok[1:]:
+                    mode = False
+                i += 1
+                continue
+            break
+        if has_o and mode is not None and any(opt in {"xtrace", "verbose"} for opt in cur[i:]):
+            return mode
+        return None
+    if cmd in {"setopt", "unsetopt"}:
+        state: bool | None = None
+        enabling = cmd == "setopt"
+        for tok in cur[1:]:
+            if tok == "--":
+                break
+            if tok.startswith("-"):
+                continue
+            norm = tok.lower().replace("_", "")
+            if norm in {"xtrace", "verbose"}:
+                state = enabling
+            elif norm in {"noxtrace", "noverbose"}:
+                state = not enabling
+        return state
+    if cmd != "set":
+        return None
+    state = None
+    i = 1
+    while i < len(cur):
+        tok = cur[i]
+        if tok == "--":
+            break
+        if tok == "-o" and i + 1 < len(cur):
+            if cur[i + 1] in {"xtrace", "verbose"}:
+                state = True
+            i += 2
+            continue
+        if tok == "+o" and i + 1 < len(cur):
+            if cur[i + 1] in {"xtrace", "verbose"}:
+                state = False
+            i += 2
+            continue
+        if tok in {"-oxtrace", "-overbose"}:
+            state = True
+        elif tok in {"+oxtrace", "+overbose"}:
+            state = False
+        elif re.fullmatch(r"-[A-Za-z]+", tok) and ("x" in tok[1:] or "v" in tok[1:]):
+            state = True
+        elif re.fullmatch(r"\+[A-Za-z]+", tok) and ("x" in tok[1:] or "v" in tok[1:]):
+            state = False
+        i += 1
+    return state
+
+
+def _shellopts_enables_trace(value: str) -> bool:
+    opts = {part.strip() for part in value.split(":") if part.strip()}
+    return bool(opts & {"xtrace", "verbose"})
+
+
+def _assignment_enables_shellopts_trace(tok: str) -> bool:
+    if tok.startswith("SHELLOPTS="):
+        return _shellopts_enables_trace(tok.split("=", 1)[1])
+    if tok.startswith("SHELLOPTS+="):
+        return _shellopts_enables_trace(tok.split("+=", 1)[1])
+    return False
+
+
+def _shellopts_trace_change(tokens: list[str]) -> bool | None:
+    cur = _strip_leading_shell_keywords(tokens)
+    if not cur:
+        return None
+    if cur[0] == "unset":
+        for tok in cur[1:]:
+            if tok == "SHELLOPTS":
+                return False
+        return None
+    if cur[0] in {"export", "declare", "typeset"}:
+        state: bool | None = None
+        unexport = False
+        i = 1
+        while i < len(cur):
+            tok = cur[i]
+            if tok == "--":
+                i += 1
+                break
+            if tok.startswith("-"):
+                if "n" in tok[1:]:
+                    unexport = True
+                i += 1
+                continue
+            break
+        for tok in cur[i:]:
+            if tok == "SHELLOPTS" and unexport:
+                state = False
+            elif tok.startswith("SHELLOPTS="):
+                state = _shellopts_enables_trace(tok.split("=", 1)[1])
+            elif tok.startswith("SHELLOPTS+="):
+                if _shellopts_enables_trace(tok.split("+=", 1)[1]):
+                    state = True
+        return state
+    if all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*\+?=.*", tok) for tok in cur):
+        state = None
+        for tok in cur:
+            if tok.startswith("SHELLOPTS="):
+                state = _shellopts_enables_trace(tok.split("=", 1)[1])
+            elif tok.startswith("SHELLOPTS+="):
+                if _shellopts_enables_trace(tok.split("+=", 1)[1]):
+                    state = True
+        return state
+    return None
+
+
+def _check_scoped_gh_trace(
+    nodes: list[tuple[str, Any]],
+    depth: int,
+    set_tracing: bool,
+    shellopts_tracing: bool,
+) -> bool:
+    cur_set = set_tracing
+    cur_shellopts = shellopts_tracing
+    for kind, val in nodes:
+        if kind == "subshell":
+            if _check_scoped_gh_trace(val, depth, cur_set, cur_shellopts):
+                return True
+            continue
+        piece = val.strip()
+        if not piece:
+            continue
+        sub = _tokenize_simple(piece) or piece.split()
+        change = _set_trace_change(sub)
+        if change is not None:
+            cur_set = change
+            continue
+        so_change = _shellopts_trace_change(sub)
+        if so_change is not None:
+            cur_shellopts = so_change
+            continue
+        if _is_gh_wrapper_trace(
+            sub,
+            depth,
+            set_tracing=cur_set,
+            shellopts_tracing=cur_shellopts,
+        ):
+            return True
+    return False
+
+
+def _is_gh_wrapper_trace(
+    tokens: list[str],
+    depth: int = 0,
+    tracing_active: bool = False,
+    *,
+    set_tracing: bool = False,
+    shellopts_tracing: bool = False,
+) -> bool:
+    eff_set = set_tracing or tracing_active
+    eff_shellopts = shellopts_tracing
+    cur = _strip_leading_shell_keywords(tokens)
+    while cur and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*\+?=.*", cur[0]):
+        if _assignment_enables_shellopts_trace(cur[0]):
+            eff_shellopts = True
+        cur = cur[1:]
+    if not cur:
+        return False
+    any_tracing = eff_set or eff_shellopts
+    if any_tracing and not _segment_is_read_only(cur) and any("gh-with-git-credentials.sh" in t for t in cur):
+        return True
+    exe = Path(cur[0]).name
+    if depth < 6 and exe in {"env", "command", "nohup", "sudo", "nice", "time", "timeout", "exec"}:
+        i = 1
+        while i < len(cur):
+            t = cur[i]
+            if t == "--":
+                i += 1
+                break
+            if exe == "env" and t in {"-S", "--split-string"} and i + 1 < len(cur):
+                sub = _tokenize_simple(cur[i + 1]) or cur[i + 1].split()
+                return _is_gh_wrapper_trace(
+                    sub + cur[i + 2 :], depth + 1, set_tracing=eff_set, shellopts_tracing=eff_shellopts
+                )
+            if exe == "env" and t.startswith("--split-string="):
+                raw_s = t.split("=", 1)[1]
+                sub = _tokenize_simple(raw_s) or raw_s.split()
+                return _is_gh_wrapper_trace(
+                    sub + cur[i + 1 :], depth + 1, set_tracing=eff_set, shellopts_tracing=eff_shellopts
+                )
+            if exe == "env" and t.startswith("-S") and len(t) > 2:
+                raw_s = t[2:]
+                sub = _tokenize_simple(raw_s) or raw_s.split()
+                return _is_gh_wrapper_trace(
+                    sub + cur[i + 1 :], depth + 1, set_tracing=eff_set, shellopts_tracing=eff_shellopts
+                )
+            if exe == "env" and t in {"-u", "--unset", "-C", "--chdir"}:
+                i += 2
+                continue
+            if exe == "sudo" and t in {"-u", "-g", "-h", "-p", "-r", "-t", "-C", "-D", "-R", "-T"}:
+                i += 2
+                continue
+            if exe == "nice" and t == "-n":
+                i += 2
+                continue
+            if exe == "exec" and t == "-a":
+                i += 2
+                continue
+            if exe == "timeout":
+                if t in {"-k", "-s", "--kill-after", "--signal"}:
+                    i += 2
+                    continue
+                if t.startswith("-"):
+                    i += 1
+                    continue
+                i += 1
+                break
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*\+?=.*", t):
+                if _assignment_enables_shellopts_trace(t):
+                    eff_shellopts = True
+                i += 1
+                continue
+            if t.startswith("-"):
+                i += 1
+                continue
+            break
+        return _is_gh_wrapper_trace(cur[i:], depth + 1, set_tracing=eff_set, shellopts_tracing=eff_shellopts)
+    if depth < 6 and exe in {"bash", "sh", "zsh", "dash", "eval"}:
+        if exe == "eval" and len(cur) > 1:
+            inner = " ".join(cur[1:])
+            return _check_scoped_gh_trace(_split_scoped_chunks(inner), depth + 1, eff_set, eff_shellopts)
+        flag_trace = False
+        has_c = False
+        i = 1
+        while i < len(cur):
+            t = cur[i]
+            if t == "--":
+                i += 1
+                break
+            if _REDIR_OP_RE.fullmatch(t):
+                i += 2
+                continue
+            if _REDIR_ATTACHED_RE.fullmatch(t):
+                i += 1
+                continue
+            if t == "-o" and i + 1 < len(cur):
+                if cur[i + 1] in {"xtrace", "verbose"}:
+                    flag_trace = True
+                i += 2
+                continue
+            if t == "+o" and i + 1 < len(cur):
+                if cur[i + 1] in {"xtrace", "verbose"}:
+                    flag_trace = False
+                i += 2
+                continue
+            if t in {"--verbose", "--xtrace", "-oxtrace", "-overbose"}:
+                flag_trace = True
+                i += 1
+                continue
+            if t in {"+oxtrace", "+overbose"}:
+                flag_trace = False
+                i += 1
+                continue
+            if re.fullmatch(r"-[A-Za-z]+", t):
+                if "x" in t[1:] or "v" in t[1:]:
+                    flag_trace = True
+                if "c" in t[1:]:
+                    has_c = True
+                i += 1
+                continue
+            if re.fullmatch(r"\+[A-Za-z]+", t):
+                if "x" in t[1:] or "v" in t[1:]:
+                    flag_trace = False
+                i += 1
+                continue
+            if t.startswith("-"):
+                i += 1
+                continue
+            break
+        if has_c and i < len(cur):
+            return _check_scoped_gh_trace(
+                _split_scoped_chunks(cur[i]), depth + 1, eff_set or flag_trace, eff_shellopts
+            )
+        if (flag_trace or any_tracing) and any("gh-with-git-credentials.sh" in t for t in cur[1:]):
+            return True
+    return False
+
+
 _ACCESS_DENY_REASONS: dict[int, str] = {
     1: "missing file path",
     2: "secret/credential file access blocked",
@@ -513,33 +1184,50 @@ def _restricted_access_code(tool: str, args: dict[str, Any]) -> int | None:
                 if is_secret_path(cand):
                     return 8
         return None
-    for chunk in SHELL_SPLIT_RE.split(cmd):
-        stripped = chunk.strip()
-        if not stripped:
-            continue
-        tokens = _tokenize_simple(stripped)
-        if tokens is None:
-            tokens = stripped.split()
-        if SECRET_ENV_RE.search(stripped) and not SAFE_ENV_CHECK_RE.fullmatch(stripped):
-            has_secret_expansion = bool(
-                re.search(rf"\$\{{?{SECRET_ENV_RE.pattern}", stripped)
-            )
-            if has_secret_expansion or not _segment_is_read_only(tokens):
-                return 7
-        if _is_env_dump_tokens(tokens):
-            return 4
-        if _is_git_push_hook_bypass(tokens):
-            return 10
-        if tokens:
-            if any("gh-with-git-credentials.sh" in t for t in tokens):
-                exe = Path(tokens[0]).name
-                if exe in {"bash", "sh", "zsh", "dash", "env"} and any(t in {"-x", "-v", "-xv"} for t in tokens[1:]):
-                    return 9
-        for raw_tok in tokens:
-            for cand in _iter_secret_candidates(raw_tok):
-                if is_secret_path(cand):
-                    return 8
-    return None
+    def check_nodes(
+        nodes: list[tuple[str, Any]],
+        set_tracing: bool,
+        shellopts_tracing: bool,
+    ) -> int | None:
+        cur_set = set_tracing
+        cur_shellopts = shellopts_tracing
+        for kind, val in nodes:
+            if kind == "subshell":
+                code = check_nodes(val, cur_set, cur_shellopts)
+                if code is not None:
+                    return code
+                continue
+            stripped = val.strip()
+            if not stripped:
+                continue
+            tokens = _tokenize_simple(stripped)
+            if tokens is None:
+                tokens = stripped.split()
+            if SECRET_ENV_RE.search(stripped) and not SAFE_ENV_CHECK_RE.fullmatch(stripped):
+                has_secret_expansion = bool(
+                    re.search(rf"\$\{{?{SECRET_ENV_RE.pattern}", stripped)
+                )
+                if has_secret_expansion or not _segment_is_read_only(tokens):
+                    return 7
+            if _is_env_dump_tokens(tokens):
+                return 4
+            if _is_git_push_hook_bypass(tokens):
+                return 10
+            trace_change = _set_trace_change(tokens)
+            shellopts_change = _shellopts_trace_change(tokens)
+            if trace_change is not None:
+                cur_set = trace_change
+            elif shellopts_change is not None:
+                cur_shellopts = shellopts_change
+            elif _is_gh_wrapper_trace(tokens, set_tracing=cur_set, shellopts_tracing=cur_shellopts):
+                return 9
+            for raw_tok in tokens:
+                for cand in _iter_secret_candidates(raw_tok):
+                    if is_secret_path(cand):
+                        return 8
+        return None
+
+    return check_nodes(_split_scoped_chunks(cmd), False, False)
 
 
 def ota_violation(tool: str, args: dict[str, Any]) -> str | None:
@@ -551,7 +1239,7 @@ def ota_violation(tool: str, args: dict[str, Any]) -> str | None:
     if canonical_production_ota_command(cmd):
         return None
     # Allow strictly read-only source inspection mentioning /ota/update.
-    segments = [s.strip() for s in SHELL_SPLIT_RE.split(cmd) if s.strip()]
+    segments = [s.strip() for s in _split_shell_chunks(cmd) if s.strip()]
     if segments and all((toks := _tokenize_simple(s)) is not None and _segment_is_read_only(toks) for s in segments):
         return None
     return DIRECT_OTA_DENY_MESSAGE
@@ -569,7 +1257,7 @@ def partition_violation(tool: str, args: dict[str, Any]) -> str | None:
         return None
     if re.search(r">{1,2}\s*['\"]?[^\s'\"]*(?:partitions\.csv|partitions\.[*?\[]|partitions[*?\[])", cmd, re.IGNORECASE):
         return "partitions.csv write: nvs@0x9000 offset and size must remain unchanged"
-    segments = [s.strip() for s in SHELL_SPLIT_RE.split(cmd) if s.strip()]
+    segments = [s.strip() for s in _split_shell_chunks(cmd) if s.strip()]
     for seg in segments:
         if not PARTITION_REF_RE.search(seg):
             continue
@@ -611,7 +1299,7 @@ def handle_pre_tool_guards(payload: dict[str, Any] | None, error: str | None) ->
         return (
             "deny",
             f"Blocked by the repository secret guard: {_ACCESS_DENY_REASONS[access_code]}. "
-            "The sole key-path exception is an unchained espsecure sign_data invocation.",
+            "The sole key-path exception is an unchained espsecure sign-data / sign_data invocation.",
         )
     ota = ota_violation(tool, args)
     if ota:
@@ -644,10 +1332,28 @@ def run_pr_gates() -> int:
     return emit("deny", reason)
 
 
+def _find_clang_format() -> str | None:
+    env_cf = os.environ.get("CLANG_FORMAT", "").strip()
+    if env_cf:
+        resolved = shutil.which(env_cf)
+        if resolved:
+            return resolved
+    found = shutil.which("clang-format-18")
+    if found:
+        return found
+    for candidate in (
+        "/opt/homebrew/opt/llvm@18/bin/clang-format",
+        "/usr/local/opt/llvm@18/bin/clang-format",
+    ):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return shutil.which("clang-format")
+
+
 def run_format(payload: dict[str, Any] | None = None, root: Path | None = None) -> int:
     if payload is None:
         payload, _ = read_payload(fail_closed=False)
-    cf = shutil.which("clang-format-18") or shutil.which("clang-format")
+    cf = _find_clang_format()
     if not payload or payload.get("error") or not cf or not shutil.which("git"):
         print("{}")
         return 0
@@ -728,12 +1434,30 @@ def run_stop_logic_tests(payload: dict[str, Any] | None = None, root: Path | Non
         proj = Path(raw_cwd).resolve() if isinstance(raw_cwd, str) and raw_cwd.strip() and Path(raw_cwd).is_dir() else HOOK_ROOT.resolve()
     res = subprocess.run(
         ["git", "-c", "core.fsmonitor=false", "--no-optional-locks", "-C", str(proj),
-         "status", "--porcelain=v1", "--untracked-files=normal", "--", "main/", "test/"],
+         "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "main/", "test/"],
         capture_output=True,
         text=True,
         timeout=5,
     )
-    if res.returncode != 0 or not res.stdout.strip():
+    if res.returncode != 0 or not res.stdout:
+        return emit("allow")
+    entries = res.stdout.split("\0")
+    has_code_change = False
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        status_xy = entry[:2]
+        paths = [entry[3:]]
+        if ("R" in status_xy or "C" in status_xy) and i < len(entries):
+            paths.append(entries[i])
+            i += 1
+        if any(p and not p.lower().endswith(".md") for p in paths):
+            has_code_change = True
+            break
+    if not has_code_change:
         return emit("allow")
     return emit(
         "continue",
@@ -789,6 +1513,101 @@ def run_self_test() -> int:
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "printenv"}}}, "deny", "printenv")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "git credential fill"}}}, "deny", "git credential fill")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -x scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -vx scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper -vx")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -o xtrace scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper -o xtrace")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "FOO=1 bash -x scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper with env prefix")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env -- bash -x scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via env --")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'env -S "bash -x" scripts/gh-with-git-credentials.sh pr list'}}}, "deny", "trace gh wrapper via env -S")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "command bash -x scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via command")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -x -c 'scripts/gh-with-git-credentials.sh pr list'"}}}, "deny", "trace gh wrapper via bash -x -c")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -c 'bash -x scripts/gh-with-git-credentials.sh pr list'"}}}, "deny", "trace gh wrapper via nested bash -c")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -c 'set -x; scripts/gh-with-git-credentials.sh pr list'"}}}, "deny", "trace gh wrapper via nested set -x")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "set -x; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via set -x")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'git commit -m "fix(scope): summary"'}}}, "allow", "quoted parens in commit message")
+    assert _split_shell_chunks('git commit -m "fix(scope): summary"') == ['git commit -m "fix(scope): summary"']
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'bash -c "echo (ok); bash -x scripts/gh-with-git-credentials.sh pr list"'}}}, "deny", "trace gh wrapper after quoted parens")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'bash -c "echo $(id); bash -x scripts/gh-with-git-credentials.sh pr list"'}}}, "deny", "trace gh wrapper after double-quoted cmd subst")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$(bash -x scripts/gh-with-git-credentials.sh pr list)"'}}}, "deny", "trace gh wrapper inside double-quoted cmd subst")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$(bash -c "echo (ok); bash -x scripts/gh-with-git-credentials.sh pr list")"'}}}, "deny", "trace gh wrapper inside nested double-quoted cmd subst")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$( (echo ok); bash -x scripts/gh-with-git-credentials.sh pr list )"'}}}, "deny", "trace gh wrapper after nested subshell parens")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'bash -c "echo \\$(bash -x scripts/gh-with-git-credentials.sh pr list)"'}}}, "deny", "trace gh wrapper inside escaped cmd subst in bash -c")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "`bash -x scripts/gh-with-git-credentials.sh pr list`"'}}}, "deny", "trace gh wrapper inside double-quoted backticks")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "`bash -c \\"bash -x scripts/gh-with-git-credentials.sh pr list\\"`"'}}}, "deny", "trace gh wrapper inside escaped-quote backticks")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "' + "$(" * 25 + "bash -x scripts/gh-with-git-credentials.sh pr list" + ")" * 25 + '"'}}}, "deny", "deeply nested cmd subst falls back safely")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'bash -c \'bash -c "echo (ok); env"\''}}}, "deny", "nested bash -c env after quoted parens")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'bash -c \'bash -c "echo (ok); git push --no-verify origin agent/x"\''}}}, "deny", "nested bash -c git push bypass after quoted parens")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "SHELLOPTS=xtrace scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via SHELLOPTS=xtrace")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "SHELLOPTS=verbose scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via SHELLOPTS=verbose")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "SHELLOPTS=errexit:xtrace scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via SHELLOPTS=errexit:xtrace")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env SHELLOPTS=xtrace scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via env SHELLOPTS=xtrace")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'env -S "SHELLOPTS=xtrace bash" scripts/gh-with-git-credentials.sh pr list'}}}, "deny", "trace gh wrapper via env -S SHELLOPTS")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env -- SHELLOPTS=errexit:verbose scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via env -- SHELLOPTS")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "export SHELLOPTS=xtrace; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via export SHELLOPTS=xtrace")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "export SHELLOPTS+=:xtrace; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via export SHELLOPTS+=:xtrace")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "declare -x SHELLOPTS=verbose; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via declare -x SHELLOPTS=verbose")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "export SHELLOPTS=xtrace; set +x; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via export SHELLOPTS surviving set +x")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "SHELLOPTS=xtrace; export SHELLOPTS; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "trace gh wrapper via bare SHELLOPTS then export")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -c 'export SHELLOPTS=errexit:xtrace; scripts/gh-with-git-credentials.sh pr list'"}}}, "deny", "trace gh wrapper via bash -c export SHELLOPTS")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "SHELLOPTS=errexit scripts/gh-with-git-credentials.sh pr list"}}}, "allow", "benign SHELLOPTS=errexit inline")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env SHELLOPTS=errexit:pipefail scripts/gh-with-git-credentials.sh pr list"}}}, "allow", "benign SHELLOPTS via env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "export SHELLOPTS=errexit; scripts/gh-with-git-credentials.sh pr list"}}}, "allow", "benign export SHELLOPTS=errexit")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "SHELLOPTS=xtrace rg -n gh-with-git-credentials.sh scripts/"}}}, "allow", "read-only rg with SHELLOPTS=xtrace")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "set -x; export SHELLOPTS=errexit; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "set -x not cleared by export SHELLOPTS=errexit")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "set +x; scripts/gh-with-git-credentials.sh pr list"}}}, "allow", "non-traced gh wrapper after set +x")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env GH_HOST=github.com scripts/gh-with-git-credentials.sh pr list"}}}, "allow", "non-traced gh wrapper via env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash scripts/gh-with-git-credentials.sh pr list"}}}, "allow", "non-traced gh wrapper via bash")
+    # Regression tests: empty-expanding cmd subst prefixes, ANSI-C quotes, shell comments, case in $(...),
+    # subshell tracing isolation, stdin-redirected bash -x, bash -c --, and shopt/setopt tracing.
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "$(true) printenv"}}}, "deny", "unquoted cmd subst prefix printenv")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "$(true) env"}}}, "deny", "unquoted cmd subst prefix env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "`true` env"}}}, "deny", "unquoted backtick prefix env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "$(true) git push --no-verify origin agent/x"}}}, "deny", "unquoted cmd subst prefix git push bypass")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "$(true) bash -x scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "unquoted cmd subst prefix bash -x")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "env $(true) bash -x scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "unquoted cmd subst inside env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "e$(true)nv"}}}, "deny", "mid-word cmd subst env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'bash -c "$(true)env"'}}}, "deny", "double-quoted cmd subst prefix env in bash -c")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'bash -c "$(true) bash -x scripts/gh-with-git-credentials.sh pr list"'}}}, "deny", "double-quoted cmd subst prefix bash -x in bash -c")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo $'a\\'b'; env; echo \"x'y\" # \""}}}, "deny", "ANSI-C quote cannot hide env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo $'a\\'b'; bash -x scripts/gh-with-git-credentials.sh pr list; echo \"x'y\" # \""}}}, "deny", "ANSI-C quote cannot hide bash -x")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo $'a\\'b'"}}}, "allow", "benign ANSI-C quote")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo ok # '\nenv\necho done # '"}}}, "deny", "comment quote pair cannot hide env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo ok # "\nbash -x scripts/gh-with-git-credentials.sh pr list\necho done # "'}}}, "deny", "comment double-quote pair cannot hide bash -x")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo ok # don't fail\necho done"}}}, "allow", "benign comment apostrophe")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -x < scripts/gh-with-git-credentials.sh"}}}, "deny", "bash -x stdin redirect gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -x -s -- pr list < scripts/gh-with-git-credentials.sh"}}}, "deny", "bash -x -s stdin redirect gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash < scripts/gh-with-git-credentials.sh -x"}}}, "deny", "bash stdin redirect before -x")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "export SHELLOPTS=xtrace; (unset SHELLOPTS); scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "subshell unset SHELLOPTS cannot clear parent")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "set -x; (set +x); scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "subshell set +x cannot clear parent")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'set -x; echo "$(set +x)"; scripts/gh-with-git-credentials.sh pr list'}}}, "deny", "cmd subst set +x cannot clear parent")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -c 'export SHELLOPTS=xtrace; (unset SHELLOPTS); scripts/gh-with-git-credentials.sh pr list'"}}}, "deny", "nested bash -c subshell unset SHELLOPTS cannot clear parent")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "(set -x; scripts/gh-with-git-credentials.sh pr list)"}}}, "deny", "subshell set -x tracing gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "(set -x; echo debug); scripts/gh-with-git-credentials.sh pr list"}}}, "allow", "subshell set -x does not leak to outer gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$(case a in a) bash -x scripts/gh-with-git-credentials.sh pr list;; esac)"'}}}, "deny", "case inside cmd subst tracing gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$(case a in a) env;; esac)"'}}}, "deny", "case inside cmd subst env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$(case a in (a|b) env;; esac)"'}}}, "deny", "case with leading paren inside cmd subst")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$(case a in a|esac) env;; esac)"'}}}, "deny", "case with a|esac pattern inside cmd subst")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$( (case a in a) env;; esac) )"'}}}, "deny", "nested subshell case inside cmd subst")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$(case a in a) echo ok;; esac)"'}}}, "allow", "benign case inside cmd subst")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$(echo case)"'}}}, "allow", "benign echo case inside cmd subst")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'echo "$((1 + (2 * 3)))"'}}}, "allow", "benign arithmetic expansion")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -c -- env"}}}, "deny", "bash -c -- env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "bash -c -e env"}}}, "deny", "bash -c -e env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'bash -c -- "git push --no-verify origin agent/x"'}}}, "deny", "bash -c -- git push bypass")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "shopt -so xtrace; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "shopt -so xtrace tracing gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "shopt -s -o verbose; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "shopt -s -o verbose tracing gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "shopt -so xtrace; shopt -uo xtrace; scripts/gh-with-git-credentials.sh pr list"}}}, "allow", "shopt -uo xtrace disables tracing")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "setopt xtrace; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "setopt xtrace tracing gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "unsetopt noxtrace; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "unsetopt noxtrace tracing gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "setopt xtrace; unsetopt xtrace; scripts/gh-with-git-credentials.sh pr list"}}}, "allow", "unsetopt xtrace disables tracing")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "if true; then env; fi"}}}, "deny", "if/then env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "for x in 1; do env; done"}}}, "deny", "for/do env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "if false; then echo ok; else env; fi"}}}, "deny", "else env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "! env"}}}, "deny", "negated env")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "if true; then bash -x scripts/gh-with-git-credentials.sh pr list; fi"}}}, "deny", "if/then bash -x gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "if true; then export SHELLOPTS=xtrace; scripts/gh-with-git-credentials.sh pr list; fi"}}}, "deny", "if/then export SHELLOPTS gh wrapper")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "if true; then git push --no-verify origin agent/x; fi"}}}, "deny", "if/then git push --no-verify")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "{ export SHELLOPTS=xtrace; }; scripts/gh-with-git-credentials.sh pr list"}}}, "deny", "brace group export SHELLOPTS persists")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo then env"}}}, "allow", "echo with keyword args")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "espsecure sign-data --version 2 --keyfile /tmp/k.pem -o out.bin in.bin"}}}, "allow", "unchained espsecure")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'python3 -m espsecure sign_data --version 2 --keyfile "$OTA_SIGNING_KEY_FILE" -o out.bin in.bin'}}}, "allow", "python3 -m espsecure")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "espsecure sign-data --keyfile /tmp/k.pem -o .env in.bin"}}}, "deny", "espsecure non-keyfile secret")
@@ -800,11 +1619,15 @@ def run_self_test() -> int:
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "curl -X POST http://192.0.2.10/OTA/UPDATE"}}}, "deny", "uppercase curl ota")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "python3 scripts/production-ota-gate.py --help"}}}, "allow", "canonical ota gate")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "rg -n /ota/update main/"}}}, "allow", "rg /ota/update")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'rg -n "(foo)/ota/update" main/'}}}, "allow", "rg quoted parens /ota/update")
 
     # Partitions guard
     check({"toolCall": {"name": "edit_file", "args": {"Path": "partitions.csv"}}}, "deny", "edit partitions.csv")
     check({"toolCall": {"name": "read_file", "args": {"Path": "partitions.csv"}}}, "allow", "read partitions.csv")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "cat partitions.csv"}}}, "allow", "cat partitions.csv")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'rg -n "nvs(0x9000)" partitions.csv'}}}, "allow", "rg quoted parens partitions.csv")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'cat partitions.csv; echo "$(rm partitions.csv)"'}}}, "deny", "cmd subst rm partitions.csv")
+    check({"toolCall": {"name": "run_command", "args": {"CommandLine": "$(true) rm partitions.csv"}}}, "deny", "unquoted cmd subst prefix rm partitions.csv")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo x >> partitions.csv"}}}, "deny", "append partitions.csv")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": "sed -i 's/a/b/' partitions.csv"}}}, "deny", "sed -i partitions.csv")
     check({"toolCall": {"name": "run_command", "args": {"CommandLine": 'sed -n "w partitions.csv" /tmp/evil.csv'}}}, "deny", "sed w partitions.csv")
@@ -836,12 +1659,39 @@ def run_self_test() -> int:
             assert run_format({"toolCall": {"name": "edit_file", "args": {"Path": str(cpp)}}}, root=fix) == 0
             assert run_format({"toolCall": {"name": "write_file", "args": {"Path": str(untracked)}}}, root=fix) == 0
             assert run_format({"toolCall": {"name": "edit_file", "args": {"Path": str(cpp)}}, "error": "edit failed"}, root=fix) == 0
-        if shutil.which("clang-format-18") or shutil.which("clang-format"):
+        if _find_clang_format():
             fmt_lines = out_buf.getvalue().strip().splitlines()
             assert len(fmt_lines) == 3, fmt_lines
             assert "main/sample.cpp" in json.loads(fmt_lines[0]).get("overwriteResult", ""), fmt_lines[0]
             assert "main/new_file.cpp" in json.loads(fmt_lines[1]).get("overwriteResult", ""), fmt_lines[1]
             assert json.loads(fmt_lines[2]) == {}, fmt_lines[2]
+
+        # Formatter discovery: CLANG_FORMAT override must take precedence when executable
+        fake_cf = fix / "fake-clang-format"
+        fake_cf.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        fake_cf.chmod(0o755)
+        old_cf_env = os.environ.get("CLANG_FORMAT")
+        old_path_env = os.environ.get("PATH")
+        try:
+            os.environ["CLANG_FORMAT"] = str(fake_cf)
+            assert _find_clang_format() == str(fake_cf)
+            os.environ["CLANG_FORMAT"] = str(fix / "missing-clang-format")
+            assert _find_clang_format() != str(fix / "missing-clang-format")
+            os.environ.pop("CLANG_FORMAT", None)
+            os.environ["PATH"] = ""
+            if os.path.isfile("/opt/homebrew/opt/llvm@18/bin/clang-format") and os.access("/opt/homebrew/opt/llvm@18/bin/clang-format", os.X_OK):
+                assert _find_clang_format() == "/opt/homebrew/opt/llvm@18/bin/clang-format"
+            elif os.path.isfile("/usr/local/opt/llvm@18/bin/clang-format") and os.access("/usr/local/opt/llvm@18/bin/clang-format", os.X_OK):
+                assert _find_clang_format() == "/usr/local/opt/llvm@18/bin/clang-format"
+        finally:
+            if old_cf_env is None:
+                os.environ.pop("CLANG_FORMAT", None)
+            else:
+                os.environ["CLANG_FORMAT"] = old_cf_env
+            if old_path_env is None:
+                os.environ.pop("PATH", None)
+            else:
+                os.environ["PATH"] = old_path_env
 
         # Stop hook test on dirty vs clean vs continuationActive vs USER_CANCELED
         stop_buf = io.StringIO()
@@ -857,6 +1707,22 @@ def run_self_test() -> int:
         with contextlib.redirect_stdout(stop_clean):
             assert run_stop_logic_tests({"terminationReason": "NO_TOOL_CALL"}, root=fix) == 0
         assert json.loads(stop_clean.getvalue())["decision"] == "allow"
+
+        # Markdown-only edits (including paths with spaces) under main/ or test/ should not nag
+        (fix / "test").mkdir()
+        (fix / "test/README.md").write_text("# docs\n", encoding="utf-8")
+        (fix / "test/my notes.md").write_text("# notes\n", encoding="utf-8")
+        stop_docs = io.StringIO()
+        with contextlib.redirect_stdout(stop_docs):
+            assert run_stop_logic_tests({"terminationReason": "NO_TOOL_CALL"}, root=fix) == 0
+        assert json.loads(stop_docs.getvalue())["decision"] == "allow"
+
+        # Renaming a .cpp file to .md still modifies code and must trigger continuation
+        subprocess.run(["git", "-C", str(fix), "mv", "main/sample.cpp", "main/sample.md"], check=True)
+        stop_rename = io.StringIO()
+        with contextlib.redirect_stdout(stop_rename):
+            assert run_stop_logic_tests({"terminationReason": "NO_TOOL_CALL"}, root=fix) == 0
+        assert json.loads(stop_rename.getvalue())["decision"] == "continue"
 
     print("agent_hook self-test: PASS")
     return 0

@@ -14,13 +14,17 @@ const ROOT_DOCS = [
   "CODE_OF_CONDUCT.md",
   "CONTRIBUTING.md",
   "README.md",
+  "main/AGENTS.md",
+  "main/logic/AGENTS.md",
+  "main/www/AGENTS.md",
   "main/www/js/README.md",
+  "scripts/AGENTS.md",
   "test/README.md",
 ];
 const DOC_TREES = [
   { path: "docs", extensions: [".md"] },
   { path: ".agents/skills", extensions: [".md", ".yaml", ".yml"] },
-  { path: ".agents/agents", extensions: [".md", ".toml"] },
+  { path: ".agents/agents", extensions: [".md"] },
 ];
 
 // Shared with tools/pr_hygiene/, which applies the same shape to PR titles/descriptions and commit
