@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -942,7 +942,7 @@ I18N.fi = localeValues([
   /* wf.banner.buh_limited */ "Vastuksen osuus epävarma. Arvio on rajallinen.",
   /* wf.banner.buh_unpaired */ "Varavastuksen lämpöä ja sähkönkulutusta ei voi yhdistää. Jaksot jätetty pois.",
   /* wf.banner.bsh_excluded */ (d) => `Varaajan vastus päällä tai tila tuntematon. Jätetty pois ${d}.`,
-  /* wf.banner.ct_unwired */ "Virtamuuntajan lukemat epäluotettavia.",
+  /* wf.banner.ct_unwired */ "Virtamuuntajasta ei havaittu virtaa.",
   /* wf.ctx.window */ "Jakso",
   /* wf.ctx.power */ "Sähkömittaus",
   /* wf.ctx.outdoor */ "Ulko",

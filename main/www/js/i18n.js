@@ -958,7 +958,7 @@ const I18N = {
     "wf.banner.buh_limited": "Heater contribution uncertain. Estimate limited.",
     "wf.banner.buh_unpaired": "Backup heat and power cannot be matched. Intervals excluded.",
     "wf.banner.bsh_excluded": (d) => `Tank booster on or unknown. ${d} excluded.`,
-    "wf.banner.ct_unwired": "Mains clamp readings unreliable.",
+    "wf.banner.ct_unwired": "No mains clamp current detected.",
     "wf.ctx.window": "Period", "wf.ctx.power": "Power", "wf.ctx.outdoor": "Outdoor",
     "wf.ctx.outdoor_range": (avg, min) => `avg ${avg} °C · min ${min} °C`,
     "wf.ctx.defrost": "Defrost", "wf.ctx.buh": "Backup heater",

@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -942,7 +942,7 @@ I18N.es = localeValues([
   /* wf.banner.buh_limited */ "Aporte del calefactor incierto. Estimación limitada.",
   /* wf.banner.buh_unpaired */ "No se pueden vincular el calor y el consumo del calefactor de apoyo. Intervalos excluidos.",
   /* wf.banner.bsh_excluded */ (d) => `Resistencia del depósito activa o estado desconocido. Se excluyen ${d}.`,
-  /* wf.banner.ct_unwired */ "Lecturas de la pinza de corriente poco fiables.",
+  /* wf.banner.ct_unwired */ "No se detectó corriente en la pinza de corriente.",
   /* wf.ctx.window */ "Periodo",
   /* wf.ctx.power */ "Medición el.",
   /* wf.ctx.outdoor */ "Exterior",

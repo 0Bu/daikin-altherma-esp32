@@ -1,6 +1,6 @@
 # Plant diagnostics in plain language
 
-<!-- user-docs-contract: b7e7449de0b09c470632450bda813648411fec401e250e85496f186dde9c0950 -->
+<!-- user-docs-contract: 4c847ac502491b662439d0da337f20a518ef342f72f7a1bac7803f4eafe249d3 -->
 
 Plant diagnostics **reads measurements and counts events; it does not control the heat pump**.
 It is off by default (`Off`). Under **Settings → Firmware**, choose **X10A** or **Modbus** for
@@ -373,8 +373,10 @@ its energy while any standby time is unresolved. Unclassified intervals with the
 running contribute to the overall totals and leave the unconfirmed standstill counter unchanged.
 
 When using inverter primary current (`x10a_inv`), standstill intervals with the compressor off do
-not fabricate `0 W` electrical energy or count toward observed coverage; they are tracked separately
-as unmeasured standstill time so standstill draw remains honestly unknown (`null`). Whole-unit CT
+not fabricate `0 W` electrical energy or add to paired active energy time; they are tracked
+separately as unmeasured standstill time so standstill draw remains honestly unknown (`null`),
+while those continuously witnessed standstill intervals still count toward 24-hour window coverage
+and completion alongside active running intervals. Whole-unit CT
 clamps and HomeHub Modbus include standstill draw in the `idle` breakdown while keeping passive
 pump-only residual heat out of heat-pump thermal production; missing compressor status on
 compressor-witnessed profiles stays unpairable instead of counting as standstill.

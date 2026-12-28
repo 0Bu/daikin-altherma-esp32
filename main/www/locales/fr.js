@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -942,7 +942,7 @@ I18N.fr = localeValues([
   /* wf.banner.buh_limited */ "Contribution de l’appoint incertaine. Estimation limitée.",
   /* wf.banner.buh_unpaired */ "Chaleur et consommation de l’appoint impossibles à associer. Intervalles exclus.",
   /* wf.banner.bsh_excluded */ (d) => `Appoint du ballon actif ou état inconnu. ${d} exclues.`,
-  /* wf.banner.ct_unwired */ "Mesures de la pince de courant peu fiables.",
+  /* wf.banner.ct_unwired */ "Aucun courant détecté par la pince de courant.",
   /* wf.ctx.window */ "Période",
   /* wf.ctx.power */ "Mesure él.",
   /* wf.ctx.outdoor */ "Extérieur",

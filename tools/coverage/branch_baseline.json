@@ -4,6 +4,22 @@
       "compilers": {
         "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all inventories matched).",
         "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all inventories matched).",
+        "gcc-15-github-linux-ubuntu26": "Candidate carrying the matching measured GCC 13 aarch64 delta (+3/+2); hosted CI confirmation pending.",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 13 aarch64 delta (+3/+2); native confirmation pending."
+      },
+      "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64 and GCC 13 aarch64 Docker; GitHub GCC 15 CI confirmation remains pending.",
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin and espressif/idf:v6.1.1 Docker (--with-host-tests) on branch agent/fix-working-figure-inv-coverage.",
+      "scope": "Include witnessed X10aInv standstill (idle_unknown_s) in working_figure_evaluate() 24 h window coverage, collecting gate, and full_window threshold in main/logic/working_figure.hpp (779/869 -> 782/871 Clang 17 Darwin; 815/893 -> 818/895 GCC 13 aarch64; +3/+2 with both new outcomes taken) without crediting standstill into observed_s or elec_ws, with cycling/gap/standby/summer-DHW/whole-unit CHECKs in test/test_logic.cpp. All other headers remain unchanged.",
+      "sources": {
+        "main/logic/working_figure.hpp": "1c210fe981a4f0d324904a55c078120054f63ca5cdcc1171f1fb01a70ec04ca7"
+      },
+      "test_source_sha256": "ecd98d084013b709ccbc3c96b57bdf5c23170793fa3177941d47ddbcd997e8a9",
+      "validation_boundary": "Host Clang 17 Darwin arm64 and GCC 13 aarch64 Docker measured on the exact modified source and test revision; GCC 15 profiles carry the identical +3/+2 delta pending hosted CI confirmation."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all inventories matched).",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all inventories matched).",
         "gcc-15-github-linux-ubuntu26": "Candidate carrying the matching measured GCC 13 aarch64 delta (+12/+12); hosted CI confirmation pending.",
         "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 13 aarch64 delta (+12/+12); native confirmation pending."
       },
@@ -3617,8 +3633,8 @@
         "taken": 10
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 869,
-        "taken": 779
+        "outcomes": 871,
+        "taken": 782
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 32,
@@ -4123,8 +4139,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 893,
-        "taken": 815
+        "outcomes": 895,
+        "taken": 818
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -4629,8 +4645,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 893,
-        "taken": 815
+        "outcomes": 895,
+        "taken": 818
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,
@@ -5135,8 +5151,8 @@
         "taken": 16
       },
       "main/logic/working_figure.hpp": {
-        "outcomes": 893,
-        "taken": 815
+        "outcomes": 895,
+        "taken": 818
       },
       "main/logic/working_figure_payload.hpp": {
         "outcomes": 134,

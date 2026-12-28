@@ -1068,6 +1068,7 @@ working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
     uint64_t carnot_heat_mws     = 0;
     uint64_t carnot_raw_mws      = 0;
     uint64_t carnot_hx_mws       = 0;
+    uint32_t inv_standstill_s    = 0;
 
     auto fold = [&](const EnergyBucket& b, bool is_open) {
         // Never mix completed/open buckets recorded under a different electrical measurement
@@ -1085,6 +1086,7 @@ working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
         r.unpairable_s += b.unpairable_s;
         r.defrost_s += b.defrost_s;
         r.idle_unknown_s += b.idle_unknown_s;
+        inv_standstill_s += b.idle_unknown_s;
         r.buh_s += b.buh_s;
         r.bsh_excluded_s += b.bsh_excluded_s;
         r.cooling_excluded_s += b.cooling_excluded_s;
@@ -1172,11 +1174,17 @@ working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
     fold(acc.pending, true);
     if (acc.ct_state == CtWireState::Unwired) r.flags |= ENERGY_F_CT_UNWIRED;
 
+    // On X10aInv, compressor-off standstill is witnessed (rps_known && !rps_running) and stored
+    // exclusively in b.idle_unknown_s so 0 W is never credited into observed_s / elec_ws. Include
+    // those disjoint witnessed standstill seconds in 24 h window coverage so inverter-only systems
+    // with normal cycling can complete a 24 h window and pure standstill reaches Standby.
+    const uint32_t window_observed_s =
+        (r.pel_kind == EnergyPelKind::X10aInv) ? (r.observed_s + inv_standstill_s) : r.observed_s;
     r.coverage_pct = static_cast<uint8_t>(
-        std::min<uint64_t>(100ULL, (static_cast<uint64_t>(r.observed_s) * 100ULL) /
+        std::min<uint64_t>(100ULL, (static_cast<uint64_t>(window_observed_s) * 100ULL) /
                                        static_cast<uint64_t>(CHECKUP_WINDOW_S)));
     r.full_window =
-        (r.span_s >= CHECKUP_WINDOW_S && r.observed_s >= WORKING_FIGURE_FULL_OBSERVED_S);
+        (r.span_s >= CHECKUP_WINDOW_S && window_observed_s >= WORKING_FIGURE_FULL_OBSERVED_S);
 
     r.heat_kwh         = detail::wf_i64_to_kwh(heat_ws_sum);
     r.elec_kwh         = detail::wf_u64_to_kwh(elec_ws_sum);
@@ -1232,7 +1240,7 @@ working_figure_evaluate(const EnergyRing* ring, const EnergyAccumulator& acc,
         (r.bsh_excluded_s > 0) || ((r.flags & (ENERGY_F_LIMITED_BUH | ENERGY_F_UNPAIRED_BUH)) != 0);
     if (!r.supported) {
         r.state = WorkingFigureState::Unsupported;
-    } else if (r.observed_s < WORKING_FIGURE_MIN_OBSERVED_S) {
+    } else if (window_observed_s < WORKING_FIGURE_MIN_OBSERVED_S) {
         r.state = WorkingFigureState::Collecting;
     } else if (heat_ws_sum < static_cast<int64_t>(WORKING_FIGURE_MIN_HEAT_WH) * 3600LL ||
                elec_ws_sum < static_cast<uint64_t>(WORKING_FIGURE_MIN_ELEC_WH) * 3600ULL) {

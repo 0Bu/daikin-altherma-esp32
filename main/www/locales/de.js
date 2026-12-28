@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -942,7 +942,7 @@ I18N.de = localeValues([
   /* wf.banner.buh_limited */ "Heizstabanteil unklar. Schätzung eingeschränkt.",
   /* wf.banner.buh_unpaired */ "Wärme und Strom am Heizstab nicht zuordenbar. Zeiträume ausgenommen.",
   /* wf.banner.bsh_excluded */ (d) => `Speicher-Heizstab aktiv oder Status unbekannt. ${d} ausgenommen.`,
-  /* wf.banner.ct_unwired */ "Messwerte der Stromzange unzuverlässig.",
+  /* wf.banner.ct_unwired */ "Kein Strom an der Stromzange erkannt.",
   /* wf.ctx.window */ "Zeitraum",
   /* wf.ctx.power */ "Strommessung",
   /* wf.ctx.outdoor */ "Außen",

@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -942,7 +942,7 @@ I18N.zh = localeValues([
   /* wf.banner.buh_limited */ "电加热贡献不确定，估算受限。",
   /* wf.banner.buh_unpaired */ "辅助电加热的热量与耗电量无法匹配，已排除相关时段。",
   /* wf.banner.bsh_excluded */ (d) => `水箱电加热开启或状态未知。已排除 ${d}。`,
-  /* wf.banner.ct_unwired */ "电流互感器读数不可靠。",
+  /* wf.banner.ct_unwired */ "未检测到电流互感器电流。",
   /* wf.ctx.window */ "时段",
   /* wf.ctx.power */ "电量来源",
   /* wf.ctx.outdoor */ "室外",

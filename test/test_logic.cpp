@@ -35352,11 +35352,122 @@ static void test_working_figure_stage_ab() {
         CHECK(rep.idle_unknown_s == 600 && rep.idle_s == 0);
         CHECK(!rep.idle_elec_known);
         CHECK(rep.observed_s == 7180); // standstill NOT added to observed_s!
+        // Witnessed standstill DOES contribute to window coverage and the 2 h collecting gate.
+        CHECK(rep.state == WorkingFigureState::Partial && rep.coverage_pct == 9);
 
         std::string json;
         append_working_figure_mqtt_json(daik::detail::json_output(json), rep);
         CHECK(json.find("\"idle\":{\"s\":0,\"unknown_s\":600,\"elec_kwh\":null}") !=
               std::string::npos);
+
+        // X10aInv full 24 h window with normal cycling (12 h running + 11 h standstill = 23 h,
+        // 95% window coverage) completes full_window and reaches the gas verdict instead of
+        // staying permanently trapped in Partial, while keeping observed_s strictly active time
+        // and standstill electricity unknown.
+        {
+            EnergyRing                 cyc_ring;
+            EnergyAccumulator          cyc_acc;
+            const WorkingFigureTariffs tariffs{3200, 1100, "EUR"}; // break-even = 2.56
+            for (int i = 0; i < 23; ++i) {
+                EnergyBucket b{};
+                b.pel_kind = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+                if (i < 12) {
+                    b.observed_s = 3600;
+                    b.heat_ws    = 14'400'000; // 4.0 kWh/h -> 48 kWh total
+                    b.elec_ws    = 4'800'000;  // 1.33 kWh/h -> 16 kWh total (AZ = 3.00)
+                } else {
+                    b.idle_unknown_s = 3600; // 11 h standstill
+                }
+                cyc_ring.push(b);
+            }
+            const auto full_inv = working_figure_evaluate(cyc_ring, cyc_acc, inv_cov, tariffs, true,
+                                                          CHECKUP_WINDOW_S);
+            CHECK(full_inv.pel_kind == EnergyPelKind::X10aInv);
+            CHECK(full_inv.observed_s == 12u * 3600u);
+            CHECK(full_inv.idle_unknown_s == 11u * 3600u);
+            CHECK(!full_inv.idle_elec_known);
+            CHECK(full_inv.coverage_pct == 95);
+            CHECK(full_inv.full_window);
+            // AZ = 3.00 vs break-even 2.56 (+17.2%, within +-20%) -> Similar
+            CHECK(full_inv.state == WorkingFigureState::Similar);
+
+            // Real gap: only 12 h running + 8 h standstill = 20 h (< 90%) stays Partial
+            EnergyRing gap_ring;
+            for (int i = 0; i < 20; ++i) {
+                EnergyBucket b{};
+                b.pel_kind = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+                if (i < 12) {
+                    b.observed_s = 3600;
+                    b.heat_ws    = 14'400'000;
+                    b.elec_ws    = 4'800'000;
+                } else {
+                    b.idle_unknown_s = 3600;
+                }
+                gap_ring.push(b);
+            }
+            const auto partial_inv = working_figure_evaluate(gap_ring, cyc_acc, inv_cov, tariffs,
+                                                             true, CHECKUP_WINDOW_S);
+            CHECK(partial_inv.coverage_pct == 83);
+            CHECK(!partial_inv.full_window);
+            CHECK(partial_inv.state == WorkingFigureState::Partial);
+
+            // Pure standstill on X10aInv: < 2 h stays Collecting; >= 2 h reaches Standby
+            EnergyRing        idle_ring;
+            EnergyAccumulator idle_acc;
+            idle_acc.pending.pel_kind       = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+            idle_acc.pending.idle_unknown_s = 3600;
+            const auto idle_1h =
+                working_figure_evaluate(idle_ring, idle_acc, inv_cov, tariffs, true, 3600);
+            CHECK(idle_1h.state == WorkingFigureState::Collecting && idle_1h.observed_s == 0 &&
+                  idle_1h.idle_unknown_s == 3600 && idle_1h.coverage_pct == 4);
+
+            EnergyBucket idle_b{};
+            idle_b.pel_kind       = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+            idle_b.idle_unknown_s = 3600;
+            idle_ring.push(idle_b);
+            const auto idle_2h =
+                working_figure_evaluate(idle_ring, idle_acc, inv_cov, tariffs, true, 7200);
+            CHECK(idle_2h.state == WorkingFigureState::Standby && idle_2h.observed_s == 0 &&
+                  idle_2h.idle_unknown_s == 7200 && idle_2h.coverage_pct == 8);
+
+            // Summer DHW: 1 h running (>= 1 kWh heat, >= 0.2 kWh elec) + 23 h standstill
+            // completes 24 h window without staying stuck in Collecting.
+            EnergyRing dhw_ring;
+            for (int i = 0; i < 23; ++i) dhw_ring.push(idle_b);
+            EnergyAccumulator dhw_acc;
+            dhw_acc.pending.pel_kind    = static_cast<uint8_t>(EnergyPelKind::X10aInv);
+            dhw_acc.pending.observed_s  = 3600;
+            dhw_acc.pending.dhw_s       = 3600;
+            dhw_acc.pending.heat_ws     = 18'000'000; // 5.0 kWh
+            dhw_acc.pending.dhw_heat_ws = 18'000'000;
+            dhw_acc.pending.elec_ws     = 5'400'000; // 1.5 kWh (AZ = 3.33 > 2.56 * 1.2)
+            dhw_acc.pending.dhw_elec_ws = 5'400'000;
+            const auto summer_dhw = working_figure_evaluate(dhw_ring, dhw_acc, inv_cov, tariffs,
+                                                            true, CHECKUP_WINDOW_S);
+            CHECK(summer_dhw.observed_s == 3600 && summer_dhw.idle_unknown_s == 23u * 3600u);
+            CHECK(summer_dhw.coverage_pct == 100 && summer_dhw.full_window);
+            CHECK(summer_dhw.state == WorkingFigureState::Cheaper);
+
+            // Whole-unit X10aCt with unconfirmed standstill (idle_unknown_s already inside
+            // observed_s) must NOT double-count idle_unknown_s in coverage_pct or full_window.
+            const auto        ct_cov = make_cov(true, false, LiftSourceKind::Air);
+            EnergyRing        ct_ring;
+            EnergyAccumulator ct_acc;
+            for (int i = 0; i < 12; ++i) {
+                EnergyBucket b{};
+                b.pel_kind       = static_cast<uint8_t>(EnergyPelKind::X10aCt);
+                b.observed_s     = 3600;
+                b.idle_unknown_s = 3600;
+                b.heat_ws        = 1'000'000;
+                b.elec_ws        = 300'000;
+                ct_ring.push(b);
+            }
+            const auto ct_rep =
+                working_figure_evaluate(ct_ring, ct_acc, ct_cov, tariffs, true, CHECKUP_WINDOW_S);
+            CHECK(ct_rep.observed_s == 12u * 3600u && ct_rep.idle_unknown_s == 12u * 3600u);
+            CHECK(ct_rep.coverage_pct == 50 && !ct_rep.full_window);
+            CHECK(ct_rep.state == WorkingFigureState::Partial);
+        }
     }
 
     // 4. Sub-kJ precision across 1s ticks (759 W * 3599 s = 2731.6 kJ)

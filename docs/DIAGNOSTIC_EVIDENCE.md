@@ -1,6 +1,6 @@
 # Evidence and limits of the plant diagnostics
 
-<!-- diagnostic-evidence-contract: 77691428592478ab61a1c2e9b766e13ddefff214551ee047210fb745fb9f8470 -->
+<!-- diagnostic-evidence-contract: c0e196d14664cffd4c22a8c5295e34b21a64851228be9cceb4dbec5be09b4f7e -->
 
 For each plant diagnosis, this page
 answers four questions.
@@ -367,7 +367,11 @@ Electrical sources select strictly from the active diagnostic bus (`diagnostics.
    non-negative `inv_tenths * 23 W`, and `!rps_running` during standstill **never credits `0 W`** into
    `observed_s`, `elec_ws`, or `idle_s`: instead it increments `idle_unknown_s`, leaving standstill
    electrical energy honestly `null` (`unknown`) because inverter current cannot observe pumps,
-   PCBs, or crankcase heaters.
+   PCBs, or crankcase heaters. Because `!rps_running` standstill is still continuously witnessed on
+   the live bus, `working_figure_evaluate()` counts the disjoint sum `observed_s + idle_unknown_s`
+   toward the `7200 s` collecting gate, `coverage_pct`, and the `77760 s` (`90%`) `full_window`
+   gate while keeping `observed_s` strictly equal to paired active-operation seconds and never
+   double-counting legacy `idle_s` records or whole-unit unconfirmed standstill.
 
 Across the `46` X10A catalog profiles (`def::profiles`), `27` meet `EnergyCoverage::supported()`
 (`22` carry `0x63/14–16` CT clamps), while `17` carry `0x21/0` without `rps` or CT clamps and the
