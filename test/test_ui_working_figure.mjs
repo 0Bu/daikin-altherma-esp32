@@ -548,7 +548,8 @@ function baseStatus() {
   assert.doesNotMatch(body, /<span class="wf-fact-k">Backup heater<\/span>/,
     "limited_buh must suppress Backup heater included fact row");
   assert.match(body, /<div class="wf-banner warn">Tank booster on or unknown\. 15 min excluded\.<\/div>/);
-  assert.match(body, /<div class="wf-banner warn">Mains clamp readings unreliable\.<\/div>/);
+  assert.doesNotMatch(body, /No mains clamp current detected\.|Mains clamp readings unreliable\./,
+    "x10a_inv fallback must not render a permanent clamp warning banner");
 
   // (d) unpaired_buh: true -> renders buh_unpaired warning
   s.working_figure = {
@@ -575,8 +576,29 @@ function baseStatus() {
   s.working_figure = { ...baseStatus().working_figure, state: "unsupported", supported: false,
     ct_unwired: true, pel_source: "none" };
   body = ui.workingFigureRowHtml();
-  assert.match(body, /Mains clamp readings unreliable/);
+  assert.match(body, /<div class="wf-banner warn">No mains clamp current detected\.<\/div>/);
   assert.doesNotMatch(body, /compressor only|comp\. only/);
+
+  // x10a_inv witnessed standstill counts toward collecting progress, standby duration, and partial Period
+  s.working_figure = { ...baseStatus().working_figure, state: "collecting", pel_source: "x10a_inv",
+    is_compressor_only: true, observed_s: 0, idle_unknown_s: 3600,
+    routes: { space: { s: 0 }, dhw: { s: 0 }, defrost: { s: 0 }, idle: { s: 0, unknown_s: 3600, elec_kwh: null } } };
+  body = ui.workingFigureRowHtml();
+  assert.match(body, /Minimum observation 2 h · 1 h so far/);
+  assert.match(body, /width:50%/);
+
+  s.working_figure = { ...s.working_figure, state: "standby", observed_s: 0, idle_unknown_s: 86400,
+    routes: { space: { s: 0 }, dhw: { s: 0 }, defrost: { s: 0 }, idle: { s: 0, unknown_s: 86400, elec_kwh: null } } };
+  body = ui.workingFigureRowHtml();
+  assert.match(body, /Too little net heat or electricity · 24 h observed/);
+
+  s.working_figure = { ...baseStatus().working_figure, state: "partial", full_window: false,
+    pel_source: "x10a_inv", is_compressor_only: true, observed_s: 10800, idle_unknown_s: 10800,
+    coverage_pct: 25,
+    routes: { space: { s: 10800, heat_kwh: 12.0, elec_kwh: 4.0, az: 3.0 }, dhw: { s: 0 }, defrost: { s: 0 },
+      idle: { s: 0, unknown_s: 10800, elec_kwh: null } } };
+  body = ui.workingFigureRowHtml();
+  assert.match(body, /<span class="wf-fact-k">Period<\/span><span class="wf-fact-v num">6 h \/ 24 h · 25%<\/span>/);
 
   s.working_figure = { ...baseStatus().working_figure, source_fresh: false };
   body = ui.workingFigureRowHtml();

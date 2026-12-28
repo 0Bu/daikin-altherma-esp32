@@ -576,7 +576,7 @@ are grouped into three concise zones without repeating the active card bus or co
    Provisional, limited and stale figures retain their qualifications. Without tariffs, use deduplicated `Performance factor` + `24 h heat`
    tiles. Use a single status line with a 2-hour progress bar during `Collecting`).
 2. Conditional warning banners (`stale` source, `limited`/`unpaired` BUH, excluded `BSH` intervals,
-   unreliable CT readings) followed by structured `.wf-facts` key/value pairs showing only applicable items (`Period`
+   and unwired CT clamps when no inverter fallback is active) followed by structured `.wf-facts` key/value pairs showing only applicable items (`Period`
    when a metric is present, X10A `Power` sensor omitted on `Modbus` because the card title already
    names Modbus, `Outdoor` avg/min when available, and non-zero `Defrost`, `Backup heater`
    `included` when safe, and excluded `Cooling`).

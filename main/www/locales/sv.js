@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -942,7 +942,7 @@ I18N.sv = localeValues([
   /* wf.banner.buh_limited */ "Osäkert bidrag från elpatronen. Begränsad uppskattning.",
   /* wf.banner.buh_unpaired */ "Tillsatsvärme och elförbrukning kan inte kopplas ihop. Perioderna har utelämnats.",
   /* wf.banner.bsh_excluded */ (d) => `Varmvattenpatron aktiv eller okänd status. ${d} utelämnat.`,
-  /* wf.banner.ct_unwired */ "Opålitliga mätvärden från strömtången.",
+  /* wf.banner.ct_unwired */ "Ingen ström detekterad från strömtången.",
   /* wf.ctx.window */ "Period",
   /* wf.ctx.power */ "Elmätning",
   /* wf.ctx.outdoor */ "Ute",

@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -942,7 +942,7 @@ I18N.it = localeValues([
   /* wf.banner.buh_limited */ "Contributo della resistenza incerto. Stima limitata.",
   /* wf.banner.buh_unpaired */ "Impossibile abbinare calore e consumo della resistenza ausiliaria. Intervalli esclusi.",
   /* wf.banner.bsh_excluded */ (d) => `Resistenza accumulo attiva o stato ignoto. Esclusi ${d}.`,
-  /* wf.banner.ct_unwired */ "Misure della pinza amperometrica inaffidabili.",
+  /* wf.banner.ct_unwired */ "Nessuna corrente rilevata dalla pinza amperometrica.",
   /* wf.ctx.window */ "Periodo",
   /* wf.ctx.power */ "Misura el.",
   /* wf.ctx.outdoor */ "Esterno",

@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -947,7 +947,7 @@ I18N.pl = localeValues([
   /* wf.banner.buh_limited */ "Udział grzałki niepewny. Ograniczona ocena.",
   /* wf.banner.buh_unpaired */ "Nie można powiązać ciepła i zużycia prądu grzałki zapasowej. Pominięto te okresy.",
   /* wf.banner.bsh_excluded */ (d) => `Grzałka zasobnika włączona lub stan nieznany. Pominięto ${d}.`,
-  /* wf.banner.ct_unwired */ "Niewiarygodne odczyty przekładnika prądowego.",
+  /* wf.banner.ct_unwired */ "Nie wykryto prądu z przekładnika prądowego.",
   /* wf.ctx.window */ "Okres",
   /* wf.ctx.power */ "Pomiar mocy",
   /* wf.ctx.outdoor */ "Zewnątrz",

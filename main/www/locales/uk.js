@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -946,7 +946,7 @@ I18N.uk = localeValues([
   /* wf.banner.buh_limited */ "Внесок нагрівача невідомий. Оцінка обмежена.",
   /* wf.banner.buh_unpaired */ "Неможливо зіставити тепло та споживання резервного нагрівача. Інтервали виключено.",
   /* wf.banner.bsh_excluded */ (d) => `ТЕН бака активний або стан невідомий. Виключено ${d}.`,
-  /* wf.banner.ct_unwired */ "Покази струмових кліщів ненадійні.",
+  /* wf.banner.ct_unwired */ "Струмові кліщі не фіксують струм.",
   /* wf.ctx.window */ "Період",
   /* wf.ctx.power */ "Облік струму",
   /* wf.ctx.outdoor */ "Зовні",

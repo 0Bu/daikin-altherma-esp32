@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -942,7 +942,7 @@ I18N.cs = localeValues([
   /* wf.banner.buh_limited */ "Podíl ohřevu je nejistý. Odhad je omezený.",
   /* wf.banner.buh_unpaired */ "Teplo a spotřebu záložního ohřevu nelze přiřadit. Intervaly vynechány.",
   /* wf.banner.bsh_excluded */ (d) => `Patrona zásobníku zapnutá nebo stav neznámý. Vynecháno ${d}.`,
-  /* wf.banner.ct_unwired */ "Nespolehlivé údaje proudových kleští.",
+  /* wf.banner.ct_unwired */ "Proudové kleště neměří žádný proud.",
   /* wf.ctx.window */ "Období",
   /* wf.ctx.power */ "Měření el.",
   /* wf.ctx.outdoor */ "Venkovní",

@@ -3086,6 +3086,11 @@ function workingFigureRowHtml() {
   const ariaValue = [haveMetrics && ariaAz, !(stale && gasVerdict) && verdictWord,
                      stale && t("wf.banner.stale")].filter(Boolean).join(" · ");
 
+  const rawIdleUnk = wfNum(wf.routes?.idle?.unknown_s) ? wf.routes.idle.unknown_s : wf.idle_unknown_s;
+  const invStandstillS = wf.pel_source === "x10a_inv" && wfNum(rawIdleUnk) && rawIdleUnk > 0
+    ? rawIdleUnk : 0;
+  const winObservedS = wfNum(wf.observed_s) && wf.observed_s >= 0
+    ? wf.observed_s + invStandstillS : null;
   let body = `<div class="wf-wrap">`;
   if (stale) body += `<div class="wf-banner warn">${esc(t("wf.banner.stale"))}</div>`;
   // The energy estimate can be available before there is a reliable gas comparison.
@@ -3122,16 +3127,15 @@ function workingFigureRowHtml() {
         `<div class="wf-kpi-val num">${esc(`${wfFmt(wf.heat_kwh, 1)} kWh`)}</div>` +
         `<div class="wf-kpi-sub num">${esc(t("wf.kpi.heat_elec", `${prefix}${wfFmt(wf.elec_kwh, 1)}`))}</div></div>` +
       `</div>`;
-  } else if (wf.state === "collecting" && wfNum(wf.observed_s) && wf.observed_s >= 0) {
-    const obsS = wf.observed_s;
-    const obs = checkupDuration(obsS);
-    const pct = Math.min(100, Math.floor((obsS / 7200) * 100));
+  } else if (wf.state === "collecting" && winObservedS !== null) {
+    const obs = checkupDuration(winObservedS);
+    const pct = Math.min(100, Math.floor((winObservedS / 7200) * 100));
     body += `<div class="wf-status">` +
       `<div class="wf-status-text">${esc(t("wf.desc.collecting", obs))}</div>` +
       `<div class="wf-prog" aria-hidden="true"><span class="wf-prog-fill" style="width:${pct}%"></span></div>` +
       `</div>`;
-  } else if (wf.state === "standby" && wfNum(wf.observed_s) && wf.observed_s >= 0) {
-    const obs = checkupDuration(wf.observed_s);
+  } else if (wf.state === "standby" && winObservedS !== null) {
+    const obs = checkupDuration(winObservedS);
     body += `<div class="wf-status"><div class="wf-status-text">${esc(t("wf.desc.standby", obs))}</div></div>`;
   } else {
     const detail = wf.state === "unsupported" ? t("wf.desc.unsupported") : t("sys.nodata");
@@ -3146,7 +3150,7 @@ function workingFigureRowHtml() {
   }
   if (wfNum(wf.bsh_excluded_s) && wf.bsh_excluded_s > 0)
     banners.push(`<div class="wf-banner warn">${esc(t("wf.banner.bsh_excluded", checkupDuration(wf.bsh_excluded_s)))}</div>`);
-  if (wf.ct_unwired === true)
+  if (wf.ct_unwired === true && wf.pel_source !== "x10a_inv")
     banners.push(`<div class="wf-banner warn">${esc(t("wf.banner.ct_unwired"))}</div>`);
   if (banners.length) body += banners.join("");
 
@@ -3154,9 +3158,9 @@ function workingFigureRowHtml() {
     `<div class="wf-fact"><span class="wf-fact-k">${esc(k)}</span>` +
     `<span class="wf-fact-v${num ? " num" : ""}">${esc(v)}</span></div>`;
   const facts = [];
-  if (haveMetrics && wfNum(wf.observed_s) && wf.observed_s >= 0) {
+  if (haveMetrics && winObservedS !== null) {
     const cov = wfNum(wf.coverage_pct) ? Math.round(wf.coverage_pct) : null;
-    const obs = checkupDuration(wf.observed_s);
+    const obs = checkupDuration(winObservedS);
     const full = wf.full_window === true && wf.state !== "partial";
     const winVal = (full ? "24 h" : `${obs} / 24 h`) +
       (cov === null || (full && cov === 100) ? "" : ` · ${cov}%`);

@@ -524,7 +524,11 @@ durations cannot reconstruct `observed_s`.
 
 When `pel_source` is `x10a_inv`, off-compressor intervals cannot measure
 standby/pump/heater electricity: they increment `idle_unknown_s` / `routes.idle.unknown_s` instead
-of `observed_s` or `elec_kwh`, and `routes.idle.elec_kwh` stays `null`. Whole-unit `x10a_ct` and
+of `observed_s` or `elec_kwh`, and `routes.idle.elec_kwh` stays `null`. Because these standstill
+intervals are still continuously witnessed (`rps_known && !rps_running`), `x10a_inv` counts
+`observed_s + idle_unknown_s` (disjoint counters) toward the 2-hour minimum observation threshold,
+`coverage_pct`, and the 90% (`77760 s`) `full_window` threshold while keeping `observed_s` strictly
+equal to paired active-operation seconds. Whole-unit `x10a_ct` and
 `modbus` admit confirmed standstill draw into `routes.idle.s` and `routes.idle.elec_kwh` (with zero thermal
 production; `routes.idle.elec_kwh` is `null` whenever `routes.idle.unknown_s > 0`).
 

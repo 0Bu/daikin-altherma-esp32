@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -942,7 +942,7 @@ I18N.ja = localeValues([
   /* wf.banner.buh_limited */ "ヒーターの寄与が不明なため推定に制限があります。",
   /* wf.banner.buh_unpaired */ "補助ヒーターの熱量と消費電力量を対応付けられない区間を除外しました。",
   /* wf.banner.bsh_excluded */ (d) => `タンクヒーター作動中または状態不明のため ${d} を除外。`,
-  /* wf.banner.ct_unwired */ "電流クランプの測定値は信頼できません。",
+  /* wf.banner.ct_unwired */ "電流クランプの電流が検出されません。",
   /* wf.ctx.window */ "期間",
   /* wf.ctx.power */ "電力計測",
   /* wf.ctx.outdoor */ "外気",

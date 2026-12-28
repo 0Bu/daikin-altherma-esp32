@@ -1,4 +1,4 @@
-// translation-source: b5375df5fee889ad0359cb7f0f1faeb5eb74e06bfed70360e1986107e5f1aec7
+// translation-source: 20c6c6e226c5c288fbc9c1e208c8071812aafc070a09c0356946187dc12b9649
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -942,7 +942,7 @@ I18N.nb = localeValues([
   /* wf.banner.buh_limited */ "Usikkert bidrag fra varmeelementet. Begrenset estimat.",
   /* wf.banner.buh_unpaired */ "Varme og strømforbruk for tilleggsvarmeren kan ikke kobles sammen. Periodene er utelatt.",
   /* wf.banner.bsh_excluded */ (d) => `Tankkolbe aktiv eller ukjent status. ${d} utelatt.`,
-  /* wf.banner.ct_unwired */ "Upålitelige målinger fra strømklemmen.",
+  /* wf.banner.ct_unwired */ "Ingen strøm registrert fra strømklemmen.",
   /* wf.ctx.window */ "Periode",
   /* wf.ctx.power */ "Effektmåling",
   /* wf.ctx.outdoor */ "Ute",
