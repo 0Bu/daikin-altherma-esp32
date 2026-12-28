@@ -1043,7 +1043,7 @@ test("the published page checks the device first and keeps one log below the car
 
 // Reviewed bundles by version: a bump vendors new bytes after checking the npm tarball integrity and
 // adds their digest here.
-const VENDORED_ESPTOOL_SHA256 = { "0.7.1": "d6a4b0b7c9b747a7370cfa976164a962f56332d5faa7c3b45cdb95a2a8b1d456" };
+const VENDORED_ESPTOOL_SHA256 = { "0.8.0": "63ad69922748e250fda9b1949609a96179c5bf6ede150988cfd5e6c3230bb852" };
 
 test("the vendored esptool-js bundle is the reviewed npm file, self-contained and published flat", () => {
   const html = fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
@@ -2340,6 +2340,33 @@ test("the shared transport fits the vendored esptool-js Transport, not only the 
   unlocked.reader = { cancel() { throw new Error("an unlocked port has no reader to cancel"); } };
   await unlocked.release();
   assert.equal(unlocked.reader, undefined, "release leaves no reader behind");
+  // esptool-js 0.8.0 loops around getReader() after cancel() unless release() clears `reading`.
+  let readerCalls = 0;
+  let cancelRead;
+  const loopingPort = {
+    getInfo() { return {}; },
+    writable: { locked: false },
+    readable: {
+      locked: false,
+      getReader() {
+        readerCalls++;
+        this.locked = true;
+        return {
+          read: () => new Promise((resolve) => { cancelRead = () => resolve({ value: undefined, done: true }); }),
+          cancel: async () => { cancelRead?.(); },
+          releaseLock: () => { this.locked = false; }
+        };
+      }
+    }
+  };
+  const looping = new Shared(loopingPort, false);
+  looping.readLoop();
+  assert.equal(readerCalls, 1);
+  assert.equal(loopingPort.readable.locked, true);
+  await looping.release();
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.deepEqual([readerCalls, loopingPort.readable.locked, looping.reading, looping.readLoopPromise, looping.reader],
+    [1, false, false, undefined, undefined], "release stops the vendored readLoop without re-locking the port");
 });
 
 test("an unidentified ESP32 cannot be probed or flashed", async (t) => {
