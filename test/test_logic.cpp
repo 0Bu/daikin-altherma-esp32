@@ -5709,6 +5709,69 @@ static void test_heartbeat() {
     CHECK(j.find("cycling_") == std::string::npos);
     CHECK(j.find("stop_context_") == std::string::npos);
 
+    // Worst-case heartbeat reserve: every numeric counter at max width, held-over flag present,
+    // and all 6 Modbus compressor-start counters populated must fit without reallocation while
+    // staying far below the retired 3.8 KiB diagnostic heartbeat budget.
+    {
+        HeartbeatFields max_f;
+        max_f.version                           = "1.2.3-dev.99";
+        max_f.platform                          = "esp32s3";
+        max_f.uptime_ms                         = 4294967295000ULL;
+        max_f.free_heap                         = UINT32_MAX;
+        max_f.min_free_heap                     = UINT32_MAX;
+        max_f.max_alloc                         = UINT32_MAX;
+        max_f.heap_restarts                     = UINT8_MAX;
+        max_f.httpd_stack_min_free_bytes        = UINT32_MAX;
+        max_f.poll_stack_min_free_bytes         = UINT32_MAX;
+        max_f.mqtt_stack_min_free_bytes         = UINT32_MAX;
+        max_f.reset_reason                      = "task_watchdog";
+        max_f.reset_reason_code                 = UINT32_MAX;
+        max_f.reset_fault                       = true;
+        max_f.wifi_connected                    = true;
+        max_f.wifi_ap_valid                     = true;
+        max_f.wifi_rssi                         = -128;
+        max_f.wifi_reconnects                   = UINT32_MAX;
+        max_f.wifi_mac                          = "02:00:00:00:00:01";
+        max_f.wifi_bssid                        = "02:00:00:00:00:02";
+        max_f.net_link                          = static_cast<uint8_t>(NetLink::Eth);
+        max_f.eth_present                       = true;
+        max_f.eth_link                          = true;
+        max_f.mqtt_connected                    = true;
+        max_f.mqtt_count                        = UINT32_MAX;
+        max_f.mqtt_fails                        = UINT32_MAX;
+        max_f.mqtt_reconnects                   = UINT32_MAX;
+        max_f.mqtt_skipped                      = UINT32_MAX;
+        max_f.mqtt_quiesced                     = UINT32_MAX;
+        max_f.poll_skipped                      = UINT32_MAX;
+        max_f.bus_connected                     = true;
+        max_f.bus_proto                         = 'I';
+        max_f.registers                         = 255;
+        max_f.values                            = 255;
+        max_f.last_ok_s                         = INT32_MAX;
+        max_f.rx_received                       = UINT32_MAX / 2;
+        max_f.rx_fails                          = UINT32_MAX / 2;
+        max_f.crc_err                           = UINT32_MAX;
+        max_f.timeout_err                       = UINT32_MAX;
+        max_f.ou_freshness                      = logic::OuFreshness::HeldOver;
+        max_f.modbus_enabled                    = true;
+        max_f.modbus_connected                  = true;
+        max_f.modbus_rx                         = UINT32_MAX;
+        max_f.modbus_fails                      = UINT32_MAX;
+        max_f.modbus_stack_min_free_bytes       = UINT32_MAX;
+        max_f.modbus_comp_starts.observed       = true;
+        max_f.modbus_comp_starts.starts_session = UINT32_MAX;
+        max_f.modbus_comp_starts.starts_24h     = UINT32_MAX;
+        max_f.modbus_comp_starts.gaps_session   = UINT32_MAX;
+        max_f.modbus_comp_starts.gaps_24h       = UINT32_MAX;
+        max_f.modbus_comp_starts.observed_s_24h = UINT32_MAX;
+        max_f.modbus_comp_starts.continuity_ok  = true;
+        std::string cap_probe;
+        heartbeat_reserve(cap_probe, max_f, 0);
+        const std::string max_j = build_heartbeat_json(max_f);
+        CHECK(cap_probe.capacity() >= max_j.size());
+        CHECK(cap_probe.capacity() < 2048);
+    }
+
     // ── legacy-215: the reset reason has to survive a NUMERIC-ONLY consumer ──
     // Telegraf's json parser keeps numeric fields and drops everything else, so the `reset_reason`
     // slug never became a VictoriaMetrics series — and a board restarting 55x in 7 days, 5 of them
@@ -21419,6 +21482,46 @@ static void test_fault_state() {
     CHECK(std::string(convert(ecode, &no_err).text) == "0"); // conv 204 trims the leading space
     CHECK(std::string(convert(ecode, &u4).text) == "U4");
     CHECK(std::string(convert(ecode, &seven_h).text) == "7H");
+
+    // Textual fault-code transition logger (diag/syslog)
+    CHECK(fault_code_is_clear("0"));
+    CHECK(fault_code_is_clear("00"));
+    CHECK(fault_code_is_clear("--"));
+    CHECK(!fault_code_is_clear("U4"));
+    {
+        FaultCodeLogState st;
+        char              prev[8];
+        // Null and empty observations are ignored without claiming clear or allocating a slot.
+        CHECK(fault_code_observe(st, 0x10, 5, nullptr, prev) == FaultCodeTransition::None);
+        CHECK(fault_code_observe(st, 0x10, 5, "", prev) == FaultCodeTransition::None);
+        CHECK(fault_code_observe(st, 0x10, 5, ":desc", prev) == FaultCodeTransition::None);
+        CHECK(st.count == 0);
+        // Clean boot stays silent; switching clear formats ("0" -> "00") stays silent too.
+        CHECK(fault_code_observe(st, 0x10, 5, "0", prev) == FaultCodeTransition::None);
+        CHECK(st.count == 1);
+        CHECK(fault_code_observe(st, 0x10, 5, "0", prev) == FaultCodeTransition::None);
+        CHECK(fault_code_observe(st, 0x10, 5, "00", prev) == FaultCodeTransition::None);
+        // Active fault raises once, stays silent while steady (including formatted descriptions),
+        // logs code change with bare previous code, and logs clear.
+        CHECK(fault_code_observe(st, 0x10, 5, "U4: Indoor/outdoor unit communication problem",
+                                 prev) == FaultCodeTransition::Active);
+        CHECK(fault_code_observe(st, 0x10, 5, "U4", prev) == FaultCodeTransition::None);
+        CHECK(fault_code_observe(st, 0x10, 5, "7H: Water flow problem", prev) ==
+              FaultCodeTransition::Changed);
+        CHECK(std::string(prev) == "U4");
+        CHECK(fault_code_observe(st, 0x10, 5, "0", prev) == FaultCodeTransition::Cleared);
+        CHECK(std::string(prev) == "7H");
+        // Second independent slot already active on first sight logs Active immediately.
+        CHECK(fault_code_observe(st, 0x60, 3, "E7", prev) == FaultCodeTransition::Active);
+        CHECK(st.count == 2);
+        // Long code is safely truncated to 7 chars + NUL; same reg / different off creates its own
+        // slot.
+        CHECK(fault_code_observe(st, 0x60, 4, "ABCDEFGH99", prev) == FaultCodeTransition::Active);
+        CHECK(std::string(st.slots[2].code) == "ABCDEFG");
+        CHECK(fault_code_observe(st, 0x10, 6, "0", prev) == FaultCodeTransition::None);
+        CHECK(st.count == FAULT_LOG_MAX_SLOTS);
+        CHECK(fault_code_observe(st, 0x60, 6, "U9", prev) == FaultCodeTransition::None);
+    }
     const uint8_t cls_normal = 0, cls_error = 1;
     std::string   seq;
     for (uint8_t c : {cls_normal, cls_error, cls_normal}) {
