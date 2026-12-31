@@ -10,183 +10,16 @@
 #include "ha_device.hpp"   // device_json — one X10A HA device across values/diagnostics/crash
 #include "json.hpp"        // json_append_escaped
 #include "json_integer.hpp"
-#include "checkup.hpp"
 #include "modbus_comp_starts.hpp"
-#include "stop_context.hpp"
 #include "ou_stale.hpp" // OuFreshness — bus_ou_held_over's three answers
 
 namespace daik {
-
-// Compact stop observations shared by HTTP and MQTT; never copy the full eight-row report onto
-// the MQTT task's stack. Availability describes inputs, not whether a positive was observed.
-struct StopContextPayloadFields {
-    logic::StopContextCounters counters;
-    uint32_t                   readable_s          = 0;
-    uint16_t                   observed_hours      = 0;
-    uint16_t                   dropped             = 0;
-    uint8_t                    capability_mask     = 0;
-    bool                       confirmed           = false;
-    bool                       has_readable        = false;
-    bool                       dated               = false;
-    bool                       coverage_partial    = true;
-    bool                       restore_pending     = true;
-    bool                       persistence_pending = false;
-    bool                       pending             = false;
-};
-static_assert(sizeof(StopContextPayloadFields) <= 80, "stop-context output snapshot grew");
-
-template <typename Report>
-inline StopContextPayloadFields stop_context_payload_fields(const Report& r) {
-    StopContextPayloadFields f;
-    f.counters            = r.observation.counters;
-    f.readable_s          = static_cast<uint32_t>(r.observation.readable_us / 1000000);
-    f.observed_hours      = r.observation.observed_hours;
-    f.dropped             = r.observation.dropped;
-    f.capability_mask     = r.capability_mask;
-    f.confirmed           = r.observation.confirmed;
-    f.has_readable        = r.observation.readable_us > 0;
-    f.dated               = r.observation.dated;
-    f.coverage_partial    = r.observation.partial;
-    f.restore_pending     = r.observation.restore_pending;
-    f.persistence_pending = r.observation.persistence_pending;
-    f.pending             = r.pending;
-    return f;
-}
-
-inline constexpr const char* STOP_CONTEXT_CATEGORY_IDS[] = {
-    "low_rps_above_main_target", "request_withdrawal", "defrost", "dhw_transition",
-    "route_mode_transition"};
-static_assert(sizeof(STOP_CONTEXT_CATEGORY_IDS) / sizeof(*STOP_CONTEXT_CATEGORY_IDS) ==
-              logic::STOP_CONTEXT_CATEGORIES);
-
-// Sequential appends work with the bounded HTTP sink and the MQTT string alike. No temporary
-// owning strings or fabricated timestamps. MQTT metadata is numeric for metrics consumers.
-template <typename JsonOut>
-__attribute__((noinline)) inline void
-append_stop_context_json(JsonOut& j, const StopContextPayloadFields& f, bool flat = false) {
-    bool first = true;
-    auto key   = [&j, flat, &first](const char* name, const char* category = nullptr) {
-        if (flat || !first) j += ",";
-        first = false;
-        j += "\"";
-        if (flat) j += "stop_context_";
-        if (category) {
-            j += category;
-            j += "_";
-        }
-        j += name;
-        j += "\":";
-    };
-    auto number = [&j](uint64_t value, bool known = true) {
-        if (!known) {
-            j += "null";
-            return;
-        }
-        char       digits[20];
-        const auto result = std::to_chars(digits, digits + sizeof(digits), value);
-        j += std::string_view(digits, static_cast<size_t>(result.ptr - digits));
-    };
-    auto flag = [&j, flat](bool value, bool known = true) {
-        j += !known ? "null" : flat ? (value ? "1" : "0") : (value ? "true" : "false");
-    };
-    if (!flat) j += "{";
-    key("confirmed");
-    flag(f.confirmed);
-    key("capability_mask");
-    number(f.capability_mask, f.confirmed);
-    key("readable_s");
-    number(f.readable_s, f.confirmed);
-    key("observed_hours");
-    number(f.observed_hours, f.confirmed);
-    key("dated");
-    flag(f.dated);
-    key("coverage_partial");
-    flag(f.coverage_partial);
-    key("restore_pending");
-    flag(f.restore_pending);
-    key("persistence_pending");
-    flag(f.persistence_pending);
-    key("pending");
-    flag(f.pending);
-    key("dropped");
-    number(f.dropped, f.confirmed);
-    key("window_s");
-    number(logic::STOP_CONTEXT_WINDOW_US / 1000000);
-    key("max_gap_s");
-    number(logic::STOP_CONTEXT_MAX_GAP_US / 1000000);
-    key("low_rps");
-    number(logic::STOP_CONTEXT_LOW_RPS_TENTHS / 10);
-    key("above_main_target_k");
-    number(logic::STOP_CONTEXT_ABOVE_TARGET_TENTHS / 10);
-    if (!flat) {
-        key("denominator");
-        j += "\"witnessed_stops_recent_heating\"";
-    }
-    // A readable population with zero stops is real evidence. Before any readable interval all
-    // counts remain null; unsupported categories cannot become false observations through zero.
-    const bool  known = f.confirmed && f.has_readable;
-    const auto& c     = f.counters;
-    key("witnessed_stops_recent_heating");
-    number(c.witnessed_stops_recent_heating, known);
-    key("unclassified_stops");
-    number(c.unclassified, known);
-    key("unknown_stops");
-    number(c.unknown, known);
-    key("partial_stops");
-    number(c.partial, known);
-    key("censored_stops");
-    number(c.censored, known);
-    key("target_changed");
-    number(c.target_changed, known);
-    key("time_overflow");
-    number(c.time_overflow, known);
-    key("saturated");
-    flag(c.saturated, known);
-    if (!flat) {
-        key("categories");
-        j += "{";
-    }
-    for (size_t k = 0; k < logic::STOP_CONTEXT_CATEGORIES; ++k) {
-        const char* name      = STOP_CONTEXT_CATEGORY_IDS[k];
-        const bool  supported = (f.capability_mask & (1u << k)) != 0;
-        if (!flat) {
-            if (k) j += ",";
-            j += "\"";
-            j += name;
-            j += "\":{";
-        }
-        if (flat)
-            key("supported", name);
-        else
-            j += "\"supported\":";
-        flag(supported, f.confirmed);
-        if (flat)
-            key("positive", name);
-        else
-            j += ",\"positive\":";
-        number(c.positive[k], known && supported);
-        if (flat)
-            key("evaluable", name);
-        else
-            j += ",\"evaluable\":";
-        number(c.evaluable[k], known && supported);
-        if (flat)
-            key("complete", name);
-        else
-            j += ",\"complete\":";
-        number(c.complete[k], known && supported);
-        if (!flat) j += "}";
-    }
-    if (!flat) j += "}}";
-}
 
 // Snapshot of everything the heartbeat payload reports. Gathered on the device from wifi_info(),
 // wifi_reconnect_count(), hp_stats(), the mqtt task's own publish counters, and the IDF heap/timer
 // APIs; nothing here touches hardware.
 struct HeartbeatFields {
-    logic::CheckupCyclingEvidence cycling;
-    StopContextPayloadFields      stop_context;
-    std::string                   version;
+    std::string version;
     std::string platform;
     uint64_t    uptime_ms     = 0;   // monotonic ms since boot; uptime_s + the "Ddd+HH:MM:SS.mmm"
                                       // display string are both derived from this in the JSON builder
@@ -328,7 +161,6 @@ struct HeartbeatFields {
     // The shared owner-task sampler keeps this minimum across HomeHub task recreation.
     // A task that has never run publishes null rather than zero bytes of claimed headroom.
     uint32_t    modbus_stack_min_free_bytes = 0;
-    logic::CheckupCyclingEvidence modbus_cycling;
     logic::ModbusCompStartsSnapshot modbus_comp_starts{};
 };
 
@@ -337,10 +169,14 @@ struct HeartbeatFields {
 // sample, which is exactly right, where a 0 would draw a line at the bottom of the chart and read
 // as a board one byte from death.
 template <typename JsonOut> inline void append_stack_bytes(JsonOut& j, uint32_t bytes) {
-    if (bytes == 0)
+    if (bytes == 0) {
         j += "null";
-    else
-        j += std::to_string(bytes);
+        return;
+    }
+    char       buf[12];
+    const auto r = std::to_chars(buf, buf + sizeof(buf) - 1, bytes);
+    *r.ptr       = '\0';
+    j += buf;
 }
 
 // Heartbeat topic: <base>/heartbeat — separate from the source value topics so a Telegraf/HA consumer
@@ -352,7 +188,7 @@ inline std::string heartbeat_topic(const std::string& base) {
 // "Ddd+HH:MM:SS.mmm" uptime display string, e.g. "007+21:05:31.860" — the form other ESP32 HA
 // bridges show. uptime_s/uptime_ms are also emitted as plain
 // numbers for anything that wants to graph or alert on them without parsing this string.
-inline std::string format_uptime(uint64_t uptime_ms) {
+inline size_t format_uptime_buf(uint64_t uptime_ms, char (&buf)[32]) noexcept {
     const uint64_t ms      = uptime_ms % 1000;
     const uint64_t s_total = uptime_ms / 1000;
     const uint64_t sec     = s_total % 60;
@@ -361,29 +197,21 @@ inline std::string format_uptime(uint64_t uptime_ms) {
     const uint64_t h_total = m_total / 60;
     const uint64_t hour    = h_total % 24;
     const uint64_t days    = h_total / 24;
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), "%03llu+%02llu:%02llu:%02llu.%03llu",
-                  static_cast<unsigned long long>(days), static_cast<unsigned long long>(hour),
-                  static_cast<unsigned long long>(min), static_cast<unsigned long long>(sec),
-                  static_cast<unsigned long long>(ms));
-    return buf;
+    const int      n =
+        std::snprintf(buf, sizeof(buf), "%03llu+%02llu:%02llu:%02llu.%03llu",
+                      static_cast<unsigned long long>(days), static_cast<unsigned long long>(hour),
+                      static_cast<unsigned long long>(min), static_cast<unsigned long long>(sec),
+                      static_cast<unsigned long long>(ms));
+    return static_cast<size_t>(n);
 }
 
-inline constexpr const char* kX10aCyclingKeys[8] = {
-    ",\"cycling_censored_transition_runs\":", ",\"cycling_censored_handover_runs\":",
-    ",\"cycling_censored_unreadable_runs\":", ",\"cycling_censored_restart_runs\":",
-    ",\"cycling_censored_start_runs\":",      ",\"cycling_classified_runtime_s\":",
-    ",\"cycling_censored_runtime_s\":",       ",\"cycling_runtime_saturated\":",
-};
+inline std::string format_uptime(uint64_t uptime_ms) {
+    char         buf[32];
+    const size_t n = format_uptime_buf(uptime_ms, buf);
+    return std::string(buf, n);
+}
 
-inline constexpr const char* kModbusCyclingKeys[8] = {
-    ",\"modbus_cycling_censored_transition_runs\":", ",\"modbus_cycling_censored_handover_runs\":",
-    ",\"modbus_cycling_censored_unreadable_runs\":", ",\"modbus_cycling_censored_restart_runs\":",
-    ",\"modbus_cycling_censored_start_runs\":",      ",\"modbus_cycling_classified_runtime_s\":",
-    ",\"modbus_cycling_censored_runtime_s\":",       ",\"modbus_cycling_runtime_saturated\":",
-};
-
-inline constexpr const char* kModbusCompStartsKeys[6] = {
+inline constexpr std::string_view kModbusCompStartsKeys[6] = {
     ",\"modbus_observed_comp_starts_session\":",
     ",\"modbus_observed_comp_starts_24h\":",
     ",\"modbus_observed_comp_starts_gaps_session\":",
@@ -398,27 +226,6 @@ inline constexpr uint32_t logic::ModbusCompStartsSnapshot::*kModbusCompStartsFie
     &logic::ModbusCompStartsSnapshot::observed_s_24h,
 };
 
-[[gnu::always_inline]] inline void
-append_cycling_heartbeat_json(std::string&                         j, const char* const (&keys)[8],
-                              const logic::CheckupCyclingEvidence& c) {
-    json_append_integer_field(j, keys[0], c.cycling_censored_transition_runs,
-                              c.cycling_censored_transition_runs >= 0);
-    json_append_integer_field(j, keys[1], c.cycling_censored_handover_runs,
-                              c.cycling_censored_handover_runs >= 0);
-    json_append_integer_field(j, keys[2], c.cycling_censored_unreadable_runs,
-                              c.cycling_censored_unreadable_runs >= 0);
-    json_append_integer_field(j, keys[3], c.cycling_censored_restart_runs,
-                              c.cycling_censored_restart_runs >= 0);
-    json_append_integer_field(j, keys[4], c.cycling_censored_start_runs,
-                              c.cycling_censored_start_runs >= 0);
-    json_append_integer_field(j, keys[5], c.cycling_classified_runtime_s,
-                              c.cycling_classified_runtime_s >= 0);
-    json_append_integer_field(j, keys[6], c.cycling_censored_runtime_s,
-                              c.cycling_censored_runtime_s >= 0);
-    json_append_integer_field(j, keys[7], static_cast<unsigned>(c.cycling_runtime_saturated),
-                              c.cycling_censored_runtime_s >= 0);
-}
-
 // The payload is a FLAT object: the former wifi/mqtt/bus sub-objects are gone, each field carried as
 // its block name + "_" prefix (wifi_connected, mqtt_count, bus_rx_received, …). A flat map is what a
 // Telegraf/InfluxDB line-protocol consumer and an HA value_template both want — no per-consumer
@@ -432,6 +239,7 @@ __attribute__((noinline)) inline void heartbeat_reserve(std::string& j, const He
 }
 
 inline std::string build_heartbeat_json(const HeartbeatFields& f, size_t extra_bytes = 0) {
+    using namespace std::string_view_literals;
     const uint32_t uptime_s = static_cast<uint32_t>(f.uptime_ms / 1000);
     // mqtt_pub has to build this on a small FreeRTOS stack. Keep every append sequential:
     // expressions such as `literal + std::to_string(value) + literal` retain multiple temporary
@@ -439,33 +247,48 @@ inline std::string build_heartbeat_json(const HeartbeatFields& f, size_t extra_b
     // watchpoint even though the heap allocation itself was only 31 bytes.
     std::string j;
     heartbeat_reserve(j, f, extra_bytes);
-    j += "{";
-    j += "\"version\":\"";
-    json_append_escaped(j, f.version);
-    j += "\",\"platform\":\"";
-    json_append_escaped(j, f.platform);
-    json_append_integer_field(j, "\",\"uptime_s\":", uptime_s);
+    struct EscStrField {
+        const char*        prefix;
+        const std::string& val;
+    };
+    const EscStrField head_strs[] = {
+        {"{\"version\":\"", f.version},
+        {"\",\"platform\":\"", f.platform},
+    };
+    for (const EscStrField& es : head_strs) {
+        j += es.prefix;
+        json_append_escaped(j, es.val);
+    }
+    json_append_integer_field(j, "\",\"uptime_s\":"sv, uptime_s);
     j += ",\"uptime\":\"";
-    j += format_uptime(f.uptime_ms);
-    json_append_integer_field(j, "\",\"free_heap\":", f.free_heap);
-    json_append_integer_field(j, ",\"min_free_heap\":", f.min_free_heap);
-    json_append_integer_field(j, ",\"max_alloc\":", f.max_alloc);
+    char         up_buf[32];
+    const size_t up_len = format_uptime_buf(f.uptime_ms, up_buf);
+    j.append(up_buf, up_len);
+    json_append_integer_field(j, "\",\"free_heap\":"sv, f.free_heap);
+    json_append_integer_field(j, ",\"min_free_heap\":"sv, f.min_free_heap);
+    json_append_integer_field(j, ",\"max_alloc\":"sv, f.max_alloc);
     // Beside the heap it reports on: the count of consecutive heap-watchdog restarts this boot
     // inherited, which is the only field here that can attribute a "sw" reset to the watchdog.
-    json_append_integer_field(j, ",\"heap_restarts\":", static_cast<unsigned>(f.heap_restarts));
+    json_append_integer_field(j, ",\"heap_restarts\":"sv, static_cast<unsigned>(f.heap_restarts));
     // The stack budget, per watched task — null where the task has never run (see the fields).
-    j += ",\"httpd_stack_min_free_bytes\":";
-    append_stack_bytes(j, f.httpd_stack_min_free_bytes);
-    j += ",\"poll_stack_min_free_bytes\":";
-    append_stack_bytes(j, f.poll_stack_min_free_bytes);
-    j += ",\"mqtt_stack_min_free_bytes\":";
-    append_stack_bytes(j, f.mqtt_stack_min_free_bytes);
+    struct StackField {
+        const char* key;
+        uint32_t    bytes;
+    };
+    const StackField stack_fields[] = {
+        {",\"httpd_stack_min_free_bytes\":", f.httpd_stack_min_free_bytes},
+        {",\"poll_stack_min_free_bytes\":", f.poll_stack_min_free_bytes},
+        {",\"mqtt_stack_min_free_bytes\":", f.mqtt_stack_min_free_bytes},
+    };
+    for (const StackField& sf : stack_fields) {
+        j += sf.key;
+        append_stack_bytes(j, sf.bytes);
+    }
     j += ",\"reset_reason\":\"";
     json_append_escaped(j, f.reset_reason);
     // Numeric twin of the slug above — see HeartbeatFields. A string never reaches a metrics store.
-    json_append_integer_field(j, "\",\"reset_reason_code\":", f.reset_reason_code);
-    j += ",\"reset_fault\":";
-    j += f.reset_fault ? "1" : "0";
+    json_append_integer_field(j, "\",\"reset_reason_code\":"sv, f.reset_reason_code);
+    j += f.reset_fault ? ",\"reset_fault\":1" : ",\"reset_fault\":0";
     // The three connectivity flags ride as the NUMBERS 1/0, not JSON bools. Measured on this
     // install's Telegraf → VictoriaMetrics pipeline: wifi_connected/mqtt_connected/bus_connected were
     // the only heartbeat fields that never became series — the json parser drops a bool exactly like
@@ -478,61 +301,69 @@ inline std::string build_heartbeat_json(const HeartbeatFields& f, size_t extra_b
 
     // wifi_* — rssi and bssid null while offline or when AP info could not be read (a stale or
     // default reading must not leak); mac always present.
-    j += ",\"wifi_connected\":";
-    j += f.wifi_connected ? "1" : "0";
-    json_append_integer_field(j, ",\"wifi_rssi\":", f.wifi_rssi,
+    j += f.wifi_connected ? ",\"wifi_connected\":1" : ",\"wifi_connected\":0";
+    json_append_integer_field(j, ",\"wifi_rssi\":"sv, f.wifi_rssi,
                               f.wifi_connected && f.wifi_ap_valid);
-    json_append_integer_field(j, ",\"wifi_reconnects\":", f.wifi_reconnects);
-    j += ",\"wifi_mac\":";
-    if (f.wifi_mac.empty())
-        j += "null";
-    else {
-        j += "\"";
-        j += f.wifi_mac;
-        j += "\"";
-    }
-    j += ",\"wifi_bssid\":";
-    if (!f.wifi_connected || !f.wifi_ap_valid || f.wifi_bssid.empty())
-        j += "null";
-    else {
-        j += "\"";
-        j += f.wifi_bssid;
-        j += "\"";
+    json_append_integer_field(j, ",\"wifi_reconnects\":"sv, f.wifi_reconnects);
+    struct OptStrField {
+        const char*        null_kv;
+        const char*        open_kv;
+        const std::string& val;
+        bool               present;
+    };
+    const OptStrField opt_strs[] = {
+        {",\"wifi_mac\":null", ",\"wifi_mac\":\"", f.wifi_mac, !f.wifi_mac.empty()},
+        {",\"wifi_bssid\":null", ",\"wifi_bssid\":\"", f.wifi_bssid,
+         f.wifi_connected && f.wifi_ap_valid && !f.wifi_bssid.empty()},
+    };
+    for (const OptStrField& os : opt_strs) {
+        if (!os.present) {
+            j += os.null_kv;
+        } else {
+            j += os.open_kv;
+            j += os.val;
+            j += '"';
+        }
     }
     // net_* — the transport, as numbers (see the field comments).
-    json_append_integer_field(j, ",\"net_link\":", static_cast<unsigned>(f.net_link));
-    j += ",\"eth_present\":"; j += f.eth_present ? "1" : "0";
-    j += ",\"eth_link\":";    j += f.eth_link ? "1" : "0";
-    // mqtt_*
-    j += ",\"mqtt_connected\":"; j += f.mqtt_connected ? "1" : "0";
-    json_append_integer_field(j, ",\"mqtt_count\":", f.mqtt_count);
-    json_append_integer_field(j, ",\"mqtt_fails\":", f.mqtt_fails);
-    json_append_integer_field(j, ",\"mqtt_reconnects\":", f.mqtt_reconnects);
+    json_append_integer_field(j, ",\"net_link\":"sv, static_cast<unsigned>(f.net_link));
+    struct BoolField {
+        const char* on;
+        const char* off;
+        bool        val;
+    };
+    const BoolField net_mqtt_flags[] = {
+        {",\"eth_present\":1", ",\"eth_present\":0", f.eth_present},
+        {",\"eth_link\":1", ",\"eth_link\":0", f.eth_link},
+        {",\"mqtt_connected\":1", ",\"mqtt_connected\":0", f.mqtt_connected},
+    };
+    for (const BoolField& bf : net_mqtt_flags) j += bf.val ? bf.on : bf.off;
+    json_append_integer_field(j, ",\"mqtt_count\":"sv, f.mqtt_count);
+    json_append_integer_field(j, ",\"mqtt_fails\":"sv, f.mqtt_fails);
+    json_append_integer_field(j, ",\"mqtt_reconnects\":"sv, f.mqtt_reconnects);
     // Cycles that produced nothing — an OOM skip and a deliberate OTA TLS hold-off
     // (legacy-380).
-    json_append_integer_field(j, ",\"mqtt_skipped\":", f.mqtt_skipped);
-    json_append_integer_field(j, ",\"mqtt_quiesced\":", f.mqtt_quiesced);
+    json_append_integer_field(j, ",\"mqtt_skipped\":"sv, f.mqtt_skipped);
+    json_append_integer_field(j, ",\"mqtt_quiesced\":"sv, f.mqtt_quiesced);
     // poll_* — the X10A sweep that never ran, so nothing below was even attempted.
-    json_append_integer_field(j, ",\"poll_skipped\":", f.poll_skipped);
-    // Rolling completed-run observations, not board-health verdicts. Missing/disabled source
-    // evidence stays null. Saturation is numeric like the other MQTT diagnostic flags.
-    append_cycling_heartbeat_json(j, kX10aCyclingKeys, f.cycling);
-    append_stop_context_json(j, f.stop_context, true);
+    json_append_integer_field(j, ",\"poll_skipped\":"sv, f.poll_skipped);
     // bus_*
-    j += ",\"bus_connected\":"; j += f.bus_connected ? "1" : "0";
-    j += ",\"bus_proto\":\""; j += f.bus_proto; j += "\"";
-    json_append_integer_field(j, ",\"bus_registers\":", f.registers);
-    json_append_integer_field(j, ",\"bus_values\":", f.values);
-    json_append_integer_field(j, ",\"bus_last_ok_s\":", f.last_ok_s);
-    json_append_integer_field(j, ",\"bus_rx_received\":", f.rx_received);
-    json_append_integer_field(j, ",\"bus_rx_fails\":", f.rx_fails);
-    json_append_integer_field(j, ",\"bus_crc_err\":", f.crc_err);
-    json_append_integer_field(j, ",\"bus_timeout_err\":", f.timeout_err);
+    j += f.bus_connected ? ",\"bus_connected\":1" : ",\"bus_connected\":0";
+    char proto_field[] = ",\"bus_proto\":\"?\"";
+    proto_field[14]    = f.bus_proto;
+    j += proto_field;
+    json_append_integer_field(j, ",\"bus_registers\":"sv, f.registers);
+    json_append_integer_field(j, ",\"bus_values\":"sv, f.values);
+    json_append_integer_field(j, ",\"bus_last_ok_s\":"sv, f.last_ok_s);
+    json_append_integer_field(j, ",\"bus_rx_received\":"sv, f.rx_received);
+    json_append_integer_field(j, ",\"bus_rx_fails\":"sv, f.rx_fails);
+    json_append_integer_field(j, ",\"bus_crc_err\":"sv, f.crc_err);
+    json_append_integer_field(j, ",\"bus_timeout_err\":"sv, f.timeout_err);
     // 1/0 NUMBER like the three connectivity flags above, and for the same measured reason. ABSENT,
     // not 0, without a compressor reading: 0 would claim the unit is refreshing its outdoor pages.
     if (f.ou_freshness != logic::OuFreshness::Unknown) {
-        j += ",\"bus_ou_held_over\":";
-        j += f.ou_freshness == logic::OuFreshness::HeldOver ? "1" : "0";
+        j += f.ou_freshness == logic::OuFreshness::HeldOver ? ",\"bus_ou_held_over\":1"
+                                                            : ",\"bus_ou_held_over\":0";
     }
     // Read commands actually sent. There is no bus_tx_writes/bus_tx_fails companion: the X10A
     // protocol has no write command (docs/ARCHITECTURE.md → the MQTT bridge is read-only), so both
@@ -541,15 +372,17 @@ inline std::string build_heartbeat_json(const HeartbeatFields& f, size_t extra_b
     // metric that cannot vary is a line on a dashboard that always reads zero and an entity a
     // reader has to rule out. Dropped in legacy-215; neither was ever an HA entity, so nothing is
     // orphaned.
-    json_append_integer_field(j, ",\"bus_tx_reads\":", f.rx_received + f.rx_fails);
+    json_append_integer_field(j, ",\"bus_tx_reads\":"sv, f.rx_received + f.rx_fails);
     // Modbus TCP (HomeHub) link — payload-only (no HA entity; see HeartbeatFields). The connectivity
     // flag rides as a 1/0 NUMBER like the others, for the same metrics-consumer reason.
-    j += ",\"modbus_enabled\":"; j += f.modbus_enabled ? "1" : "0";
-    j += ",\"modbus_connected\":"; j += f.modbus_connected ? "1" : "0";
-    json_append_integer_field(j, ",\"modbus_rx\":", f.modbus_rx);
-    json_append_integer_field(j, ",\"modbus_fails\":", f.modbus_fails);
+    const BoolField modbus_flags[] = {
+        {",\"modbus_enabled\":1", ",\"modbus_enabled\":0", f.modbus_enabled},
+        {",\"modbus_connected\":1", ",\"modbus_connected\":0", f.modbus_connected},
+    };
+    for (const BoolField& bf : modbus_flags) j += bf.val ? bf.on : bf.off;
+    json_append_integer_field(j, ",\"modbus_rx\":"sv, f.modbus_rx);
+    json_append_integer_field(j, ",\"modbus_fails\":"sv, f.modbus_fails);
     j += ",\"modbus_stack_min_free_bytes\":"; append_stack_bytes(j, f.modbus_stack_min_free_bytes);
-    append_cycling_heartbeat_json(j, kModbusCyclingKeys, f.modbus_cycling);
     const bool mb_comp_known = f.modbus_enabled && f.modbus_comp_starts.observed;
     for (size_t i = 0; i < 6; ++i) {
         const uint32_t v = i < 5 ? f.modbus_comp_starts.*kModbusCompStartsFields[i]
@@ -660,9 +493,15 @@ inline const RetiredHaSensor RETIRED_HEARTBEAT_SENSORS[] = {
 inline constexpr int RETIRED_HEARTBEAT_SENSOR_COUNT =
     sizeof(RETIRED_HEARTBEAT_SENSORS) / sizeof(RETIRED_HEARTBEAT_SENSORS[0]);
 
-inline std::string heartbeat_discovery_topic(const std::string& prefix, const std::string& component,
-                                             const std::string& node, const std::string& object_id) {
-    return prefix + "/" + component + "/" + node + "/" + object_id + "/config";
+inline std::string heartbeat_discovery_topic(std::string_view prefix, std::string_view component,
+                                             std::string_view node, std::string_view object_id) {
+    using namespace std::string_view_literals;
+    std::string t;
+    t.reserve(prefix.size() + component.size() + node.size() + object_id.size() + 10);
+    const std::string_view parts[] = {prefix, "/"sv, component, "/"sv,
+                                      node,   "/"sv, object_id, "/config"sv};
+    for (std::string_view p : parts) t.append(p.data(), p.size());
+    return t;
 }
 inline std::string heartbeat_discovery_topic(const std::string& prefix, const std::string& node,
                                              const HeartbeatSensor& s) {
@@ -678,24 +517,28 @@ inline std::string heartbeat_discovery_config(const std::string& node, const std
     json_append_literal_string_member(j, "\"stat_t\":\"", hb_topic);
     // A bare `value_json.key` on an omitted key renders nothing, and HA keeps the entity's previous
     // state; 'None' is its explicit `unknown` (append_x10a_value_template, logic/discovery.hpp).
-    j += "\"val_tpl\":\"{{ value_json";
-    if (s.may_be_absent) {
-        j += ".get('";
-        j += s.json_path;
-        j += "', 'None')";
-    } else {
-        j += ".";
-        j += s.json_path;
-    }
-    j += " }}\",";
+    j += s.may_be_absent ? "\"val_tpl\":\"{{ value_json.get('" : "\"val_tpl\":\"{{ value_json.";
+    j += s.json_path;
+    j += s.may_be_absent ? "', 'None') }}\"," : " }}\",";
     json_append_literal_string_member(j, "\"avty_t\":\"", avail_topic);
     // A binary_sensor here reads a 1/0 NUMBER (see build_heartbeat_json), so it must say so: HA's
     // pl_on/pl_off default to "ON"/"OFF" and match neither 1/0 nor the `True`/`False` a JSON bool used
     // to render as — which is why the "X10A Bus" entity never left `unknown` before this.
-    if (s.component[0] == 'b') { j += "\"pl_on\":\"1\",\"pl_off\":\"0\","; }   // "binary_sensor"
-    if (s.unit[0])         { j += "\"unit_of_meas\":\""; j += s.unit; j += "\","; }
-    if (s.device_class[0]) { j += "\"dev_cla\":\""; j += s.device_class; j += "\","; }
-    if (s.state_class[0])  { j += "\"stat_cla\":\""; j += s.state_class; j += "\","; }
+    if (s.component[0] == 'b') j += "\"pl_on\":\"1\",\"pl_off\":\"0\","; // "binary_sensor"
+    struct OptionalMember {
+        const char* prefix;
+        const char* value;
+    };
+    const OptionalMember members[] = {
+        {"\"unit_of_meas\":\"", s.unit},
+        {"\"dev_cla\":\"", s.device_class},
+        {"\"stat_cla\":\"", s.state_class},
+    };
+    for (const OptionalMember& m : members) {
+        if (!m.value[0]) continue;
+        const char* parts[3] = {m.prefix, m.value, "\","};
+        for (const char* p : parts) j += p;
+    }
     j += "\"ent_cat\":\"diagnostic\",";
     j += device_json(node, board_id);
     j += "}";

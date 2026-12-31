@@ -91,7 +91,6 @@ official firmware. See [SECURITY.md](docs/SECURITY.md) for the trust model and
 | Hand-written definitions | `main/def/overlay.hpp`; curated Modbus sources `homehub.hpp`/`altherma4.hpp` and Protocol S `protocol_s.hpp` |
 | UI behavior and assets | `main/www/`, following its `AGENTS.md`, [DESIGN.md](docs/DESIGN.md) and [JavaScript ownership map](main/www/js/README.md) |
 | HTTP contract | [API.md](docs/API.md); component responsibilities and resource constraints belong in [ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Owner instructions and diagnoses | The corresponding user guide; rules and source evidence belong in [DIAGNOSTIC_EVIDENCE.md](docs/DIAGNOSTIC_EVIDENCE.md) |
 
 A profile's page set is also its detection signature. Preserve absent-feature rows as detect-only
 `ValueDef::no_publish` where required; removing the last row for a page can change model detection.
@@ -169,7 +168,6 @@ head; any later commit invalidates it.
 | `$schematic-review` | Dashboard drawing, contract or audit changes |
 | `$ui-use-case-review` | Visible UI behavior or its test/audit surface changes |
 | `$absence-review` | Optional-source lifecycle or presentation changes |
-| `$diagnostic-evidence-review` | Diagnosis observations, sampling, thresholds, rules, source claims, user-facing documentation or diagnosis copy change |
 | `$ui-gif` | GIF or stamp changes; a stale/unverifiable recording is independently a hard merge block |
 
 Use independent reviewers for high-risk changes; implementation authors cannot self-certify them.

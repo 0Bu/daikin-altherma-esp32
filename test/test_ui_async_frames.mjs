@@ -289,25 +289,22 @@ console.log("UI config reboot probes: shared status/image leases, serial deadlin
   const h = harness(), snapshot = { hidden: true, textContent: "" };
   Object.assign(h.context, {
     $: () => snapshot, esc: String, editIcon: "", histHtml: () => "",
-    checkupDuration: String, signalBars: () => "signal",
+    signalBars: () => "signal",
     t: (key, ...args) => [key, ...args].join(":"),
     descNoteHtml: (label, value) => `${label}=${value};`,
     vcard: (title, rows) => rows,
   });
   vm.runInContext(`
     settingsInfoRow = (...args) => JSON.stringify(args);
-    this.views = { diagnosticsSettingsCardHtml, connLinks, renderSettings };
+    this.views = { connLinks, renderSettings };
   `, h.context);
   const v = h.context.views;
   h.S.status = frame("en", {
-    mqtt: { configured: true, connected: true }, wifi: { connected: true, ssid: "test-wifi" },
-    gas_comparison: { configured: true, elec_price: 0.32, gas_price: 0.105, currency: "EUR", break_even_az: 2.68 } });
+    mqtt: { configured: true, connected: true }, wifi: { connected: true, ssid: "test-wifi" } });
   const config = JSON.stringify(h.S.status);
   for (const unavailable of [null, "values", "status", null]) {
     h.S.transportUnavailable = unavailable;
     const current = unavailable !== "status";
-    const diag = v.diagnosticsSettingsCardHtml();
-    assert.ok(diag.includes("2.68"), "settings card keeps configured draft tariff");
     assert.equal(v.connLinks().some(link => link.cls === "ok"), current);
     if (!current) assert.ok(v.connLinks().every(link => !link.detail && !link.value.includes("signal")),
       "a lost status frame must not invent per-service errors or retain a current radio-strength claim");

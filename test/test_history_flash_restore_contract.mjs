@@ -22,17 +22,15 @@ const take = (name) => {
 const restoreFunctions = ["inline void forget_adopt_floor(", "inline void bump_history_epoch(",
   "void history_modbus_reset(", "void ring_replace_locked(", "bool splice_locked(",
   "static bool history_splice_snapshot(", "HistorySource source_of_slot(",
-  "static void flash_restore_advance_to(", "static void history_restore_checkup_flash(",
+  "static void flash_restore_advance_to(",
   "logic::HistoryJournalSource journal_source(", "void history_service_flash_restore("].map(take).join("\n");
 const journalStart = source.indexOf("struct FlashJournalRecord {");
 const journalEnd = source.indexOf("\n};", journalStart);
 const sourceEnum = source.match(/^enum class HistorySource[^\n]+/m)?.[0];
 assert.ok(journalStart >= 0 && journalEnd > journalStart && sourceEnum);
 const restoreFixture = String.raw`
-#include "logic/checkup_persist.hpp"
 #include "logic/config_model.hpp"
 #include "logic/history_persist.hpp"
-#include "stop_observation_store.hpp"
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -74,7 +72,7 @@ struct Lock {
  }
 };
 ` + sourceEnum + "\n" + source.slice(journalStart, journalEnd + 3) + String.raw`
-constexpr size_t kJournalSources = static_cast<size_t>(HistoryJournalSource::Checkup) + 1;
+constexpr size_t kJournalSources = 3;
 FlashOwned<int64_t> s_flash_last_bucket[kJournalSources], s_flash_newest_bucket[kJournalSources],
     s_flash_oldest_bucket[kJournalSources];
 FlashOwned<uint16_t> s_flash_restore_slot_count[kJournalSources];
@@ -85,34 +83,23 @@ constexpr size_t kHomeHubSrc = static_cast<size_t>(HistoryJournalSource::Modbus)
 constexpr size_t kHomeHubColumn = HOMEHUB_HISTORY_COUNT - 1;
 constexpr size_t kHomeHubLastRing = TREND_COUNT + kHomeHubColumn;
 TrendRing homehub_ring;
-using CheckupFlashRecord=logic::CheckupJournalRecord;
-enum class CheckupFlashRestoreResult:uint8_t {Deferred,Ignored,Restored};
 using esp_err_t=int; constexpr int ESP_OK=0;
 constexpr size_t kTotalRings=HISTORY_FLASH_TOTAL_RINGS,kRestoreRingsPerTick=4;
-FlashOwned<bool> s_flash_scan_ok,s_flash_restore_done,s_flash_checkup_restore_done;
+FlashOwned<bool> s_flash_scan_ok,s_flash_restore_done;
 FlashOwned<size_t> s_flash_restore_ring,s_flash_restored_rings;
-uint16_t s_flash_restore_slots[kJournalSources - 1][HISTORY_SAMPLES];
-uint16_t s_flash_checkup_restore_slots[logic::CHECKUP_JOURNAL_INDEX_CAP];
-constexpr size_t kCheckupModbusSource = kJournalSources + 2;
-struct CheckupModbusFlashState {
- FlashOwned<bool> restore_done;
- uint16_t restore_slots[logic::CHECKUP_COMPLETED_BUCKETS];
- FlashOwned<uint16_t> restore_slot_count;
- FlashOwned<int64_t> newest_bucket;
-} s_flash_mb_checkup;
+uint16_t s_flash_restore_slots[kJournalSources][HISTORY_SAMPLES];
 std::atomic<bool> s_reset_requested{false},s_mb_reset_requested{false};
 bool s_persist_dirty=false;
 struct ExistingStore {int unused=0;} existing_store;
 ExistingStore& P(){return existing_store;}
-using CheckupRestoreRecords = CheckupFlashRecord[logic::CHECKUP_COMPLETED_BUCKETS];
-alignas(8) unsigned char s_flash_sector[std::max<size_t>(HISTORY_FLASH_ERASE_BYTES, sizeof(CheckupRestoreRecords))];
+alignas(8) unsigned char s_flash_sector[HISTORY_FLASH_ERASE_BYTES];
 struct FlashTrendRestoreScratch {
  HistorySample blocks[kRestoreRingsPerTick][HISTORY_SAMPLES];
  HistorySample splice_live[HISTORY_SAMPLES];
  HistorySample splice_out[HISTORY_SAMPLES];
 };
 FlashJournalRecord stored[4];
-int flash_reads=0,checkup_calls=0,stop_expirations=0,stop_services=0,heater_expirations=0,heater_services=0; bool queue_reset=false;
+int flash_reads=0; bool queue_reset=false;
 void diag_printf(const char*,...){}
 const char* esp_err_to_name(int){return "fixture";}
 bool time_synced(){return true;}
@@ -135,73 +122,24 @@ esp_err_t flash_read_record(size_t slot,FlashJournalRecord& out){
 }
 bool flash_record_valid(const FlashJournalRecord& r){
  need(flash_depth==1,"record validation without flash owner");
- return r.header.source==static_cast<uint8_t>(HistoryJournalSource::Checkup)||
-        history_journal_header_matches_scoped(r.header, 1234u, s_mb_target_fp.load());
+ return history_journal_header_matches_scoped(r.header, 1234u, s_mb_target_fp.load());
 }
-bool flash_record_physically_valid(const FlashJournalRecord& r){return flash_record_valid(r);}
-bool flash_is_manifest(const HistoryJournalHeader&){return false;}
-bool flash_modbus_checkup_owned(const HistoryJournalHeader&){return false;}
 int flash_record_stored_index(const HistoryJournalHeader&,size_t index) {
  return index == kHomeHubColumn ? static_cast<int>(index) : -1;
 }
 void flash_note_restore_ahead(size_t,int64_t,int64_t){need(flash_depth==1,"restore note without owner");}
-CheckupFlashRestoreResult checkup_flash_restore(const CheckupFlashRecord*,size_t n,int64_t,DiagnosticsSource src=DiagnosticsSource::X10a){
- need(flash_depth==1,"checkup restore lost caller flash owner");
- if(src==DiagnosticsSource::X10a){need(n==1,"checkup record selection");++checkup_calls;}
- else need(n==0,"unexpected modbus checkup records in trend fixture");
- return CheckupFlashRestoreResult::Restored;
-}
-// Independent observation services must keep their ownership even during a trend restore.
-void checkup_stop_context_expire(int64_t sample_us){
- need(flash_depth==0&&history_depth==0,"stop expiry acquired under a journal/history owner");
- need(sample_us==now_us,"stop expiry must receive the current monotonic time");++stop_expirations;
-}
-bool flash_read_stop_observation(uint16_t,int64_t&,uint64_t&,logic::ObservationHourlyPayload&){
- throw std::runtime_error("unexpected observation read in trend fixture");
-}
-void stop_observation_flash_service(StopObservationReader reader){
- need(flash_depth==1&&history_depth==0,"stop restore service without sole flash owner");
- need(reader==flash_read_stop_observation,"stop restore received a different reader");++stop_services;
-}
-void checkup_heater_context_expire(){
- need(flash_depth==0&&history_depth==0,"heater expiry acquired under a journal/history owner");
- ++heater_expirations;
-}
-void flash_progress_heater_context(){
- need(flash_depth==1&&history_depth==0,"heater restore service without sole flash owner");
- ++heater_services;
-}
-void checkup_limit_deficit_expire(){
- need(flash_depth==0&&history_depth==0,"limit deficit expiry acquired under a journal/history owner");
-}
-void flash_progress_limit_deficit(){
- need(flash_depth==1&&history_depth==0,"limit deficit restore service without sole flash owner");
-}
-void history_restore_cycling_flash(uint32_t wait){
- need(flash_depth==1&&history_depth==0&&wait==0,"cycling restore must use the nonblocking flash owner");
-}
-void history_restore_cycling_runs_flash(){
- need(flash_depth==1&&history_depth==0,"cycling run restore must use the sole flash owner");
-}
-void history_restore_fault_flash(uint32_t wait){
- need(flash_depth==1&&history_depth==0&&wait==0,"fault restore must use the nonblocking flash owner");
-}
-void history_restore_defrost_start_flash(uint32_t wait){
- need(flash_depth==1&&history_depth==0&&wait==0,"defrost start restore must use the nonblocking flash owner");
-}
 ` + restoreFunctions + String.raw`
 void prepare_restore(){
  need(flash_depth==0&&history_depth==0,"fixture leaked owner");
  flash_contended=false;after_flash_release=nullptr;queue_reset=false;
- flash_reads=checkup_calls=stop_expirations=stop_services=heater_expirations=heater_services=0;
+ flash_reads=0;
  Lock flash(s_flash_mtx);
  homehub_ring.reset();
  s_mb_target_fp.store(101);
  s_mb_reset_requested.store(false);
  s_mb_identity_generation.store(1);
  s_history_epoch.store(1);
- s_flash_scan_ok=true;s_flash_restore_done=false;s_flash_checkup_restore_done=false;
- s_flash_mb_checkup.restore_done=false;s_flash_mb_checkup.restore_slot_count=0;s_flash_mb_checkup.newest_bucket=INT64_MIN;
+ s_flash_scan_ok=true;s_flash_restore_done=false;
  s_flash_restore_ring=kHomeHubLastRing;s_flash_restored_rings=0;
  for(size_t s=0;s<kJournalSources;++s){
   s_flash_last_bucket[s]=s_flash_newest_bucket[s]=s_flash_oldest_bucket[s]=INT64_MIN;
@@ -216,9 +154,6 @@ void prepare_restore(){
  s_flash_restore_slot_count[kHomeHubSrc] = 2;
  s_flash_restore_slots[kHomeHubSrc][0] = 1;
  s_flash_restore_slots[kHomeHubSrc][1] = 2;
- const size_t checkup = static_cast<size_t>(HistoryJournalSource::Checkup);
- s_flash_newest_bucket[checkup]=83;s_flash_oldest_bucket[checkup]=83;s_flash_restore_slot_count[checkup]=1;
- s_flash_checkup_restore_slots[0]=3;
  for(size_t slot=1;slot<=2;++slot){
   stored[slot] = {};
   auto& h=stored[slot].header;h={};h.magic=HISTORY_JOURNAL_MAGIC;h.version=HISTORY_JOURNAL_VERSION;
@@ -233,14 +168,11 @@ void prepare_restore(){
   const HistorySample reading=slot==1?240:236;
   std::memcpy(stored[slot].payload + kHomeHubColumn * sizeof(reading), &reading, sizeof(reading));
  }
- stored[3]={};stored[3].header.source=static_cast<uint8_t>(HistoryJournalSource::Checkup);stored[3].header.bucket=83;
 }
 void run_restore(){
  prepare_restore();history_service_flash_restore();
  need(flash_depth==0&&history_depth==0,"restore released all locks");
- need(stop_expirations==1&&stop_services==1,"independent stop boundary serviced exactly once");
- need(heater_expirations==1&&heater_services==1,"independent heater boundary serviced exactly once");
- need(flash_reads==3&&checkup_calls==1,"checkup and HomeHub scanned once under a single flash owner");
+ need(flash_reads==2,"HomeHub scanned once under a single flash owner");
  HistorySample value=0;
  need(homehub_ring.count==2,"actual HomeHub source block restored");
  need(homehub_ring.sample_from_newest(0,value)&&value==240,"actual latest sample restored");
@@ -248,8 +180,6 @@ void run_restore(){
 
  prepare_restore();queue_reset=true;history_service_flash_restore();
  need(flash_depth==0&&history_depth==0,"concurrent reset releases all locks");
- need(stop_expirations==1&&stop_services==1,"source reset cannot skip independent stop boundary");
- need(heater_expirations==1&&heater_services==1,"source reset cannot skip independent heater boundary");
  need(s_mb_target_fp.load()==202 && s_mb_reset_requested.load() &&
       s_mb_identity_generation.load()==2 && s_history_epoch.load()==2,
       "queued actual HomeHub reset retires the restored generation");
@@ -278,9 +208,7 @@ void run_restore(){
 
  prepare_restore();flash_contended=true;int before=owned_reads;
  history_service_flash_restore();
- need(owned_reads==before&&flash_reads==0&&checkup_calls==0,"nonblocking restore touches no owned metadata on contention");
- need(stop_expirations==1&&stop_services==0,"contention keeps expiry outside flash and refuses observation service");
- need(heater_expirations==1&&heater_services==0,"contention keeps heater expiry outside flash and refuses observation service");
+ need(owned_reads==before&&flash_reads==0,"nonblocking restore touches no owned metadata on contention");
  flash_contended=false;need(flash_depth==0&&history_depth==0,"contended restore owns nothing");
 }
 }
@@ -302,21 +230,6 @@ try {
     ["unguarded-restore-index",
       "    Lock flash_lk(s_flash_mtx, 0);\n    if (!flash_lk.acquired() || s_flash_forgotten.load() || !s_flash_scan_ok) return;",
       "    if (s_flash_forgotten.load() || !s_flash_scan_ok) return;"],
-    ["recursive-checkup-flash",
-      "static void history_restore_checkup_flash() {",
-      "static void history_restore_checkup_flash() { Lock nested(s_flash_mtx,0); if(!nested.acquired())return;"],
-    ["stop-expiry-under-flash-lock",
-      "    stop_observation_flash_service(flash_read_stop_observation);",
-      "    checkup_stop_context_expire(esp_timer_get_time());\n    stop_observation_flash_service(flash_read_stop_observation);"],
-    ["stop-service-before-flash-lock",
-      "void history_service_flash_restore() {",
-      "void history_service_flash_restore() { stop_observation_flash_service(flash_read_stop_observation);"],
-    ["heater-expiry-under-flash-lock",
-      "    flash_progress_heater_context();",
-      "    checkup_heater_context_expire();\n    flash_progress_heater_context();"],
-    ["heater-service-before-flash-lock",
-      "void history_service_flash_restore() {",
-      "void history_service_flash_restore() { flash_progress_heater_context();"],
     ["pending-homehub-splice",
       "if (src == HistorySource::Modbus && s_mb_reset_requested.load()) return false;",
       "if (false) return false;"],
@@ -329,15 +242,10 @@ try {
     assert.notEqual(bad.status,0,`${name}: broken production restore must fail`);
     const diagnostic = {
       "unguarded-restore-index": /unguarded restore metadata read/,
-      "recursive-checkup-flash": /recursive flash acquisition/,
-      "stop-expiry-under-flash-lock": /stop expiry acquired under a journal\/history owner/,
-      "stop-service-before-flash-lock": /stop restore service without sole flash owner/,
-      "heater-expiry-under-flash-lock": /heater expiry acquired under a journal\/history owner/,
-      "heater-service-before-flash-lock": /heater restore service without sole flash owner/,
       "pending-homehub-splice": /final splice refuses an old block/,
       "pending-homehub-source-stalled": /a pending HomeHub reset skips that source/,
     }[name];
     assert.match(bad.stderr,diagnostic);
   }
-  console.log("history flash restore: HomeHub target reset, checkup and hourly observation ownership; eight compiling controls rejected");
+  console.log("history flash restore: HomeHub target reset and trend ownership; three compiling controls rejected");
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }

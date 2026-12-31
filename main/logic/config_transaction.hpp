@@ -11,7 +11,7 @@
 // write-through and atomic per entry and nvs_commit is a no-op, so there is no staged state to lose
 // or roll back — and the store reports failure by return value only, never by throwing.
 //
-// Three durability domains share one config mutex, which the CALLER holds around every call here:
+// Two durability domains share one config mutex, which the CALLER holds around every call here:
 //
 //   "cfg"  — the credential/service blob (logic/config_store.hpp, v21). Its writers are the
 //            service /set_* routes and the boot-time saves that finish before httpd starts (the
@@ -19,9 +19,6 @@
 //            it. An X10A /set_hp never writes it.
 //   "link" — the X10A link cache (RX/TX pins, protocol, observation identity). Its writers are the
 //            detection commit and an X10A /set_hp; a service save only maintains it.
-//   "gas"  — the optional gas-comparison tariff blob (DKG1 v1, written only by
-//            /set_gas_comparison) so "cfg" stays v21 and downgrades/rollbacks never drop
-//            credentials.
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -34,7 +31,6 @@ namespace daik {
 
 inline constexpr const char* CONFIG_KEY_SERVICE = "cfg";
 inline constexpr const char* CONFIG_KEY_LINK    = "link";
-inline constexpr const char* CONFIG_KEY_GAS     = "gas";
 
 // The runtime revision after `current`. Zero is skipped so a wrapped counter never equals the
 // "no revision" value a failed commit reports.
@@ -51,7 +47,6 @@ enum class ConfigSaveStep : uint8_t {
     FieldTooLong, // a service string would not decode again: nothing was written
     ServiceWrite, // the "cfg" write failed: nothing durable changed and "link" was not attempted
     LinkWrite,    // the "link" write failed; ConfigSaveOutcome::result says what that cost
-    GasWrite,     // the "gas" write failed: nothing durable or RAM changed
 };
 
 // At most one write can fail per transaction (a failed "cfg" write ends it), so one step and one
@@ -68,7 +63,7 @@ struct ConfigSaveOutcome {
 // hardware, the OTA channel, the UI language and the HomeHub stack ride the same blob because each
 // has exactly one writer (the httpd task; the initial HomeHub discovery finishes before httpd
 // starts), which makes "save the indicator pin" all-or-nothing instead of a pin written without its
-// polarity. Diagnostics consent and its generation ride with every source that depends on them.
+// polarity.
 inline ConfigBlob config_blob_from(const Config& c) {
     ConfigBlob b;
     b.wifi_ssid                      = c.wifi_ssid;
@@ -81,10 +76,6 @@ inline ConfigBlob config_blob_from(const Config& c) {
     b.mqtt_user                      = c.mqtt_user;
     b.mqtt_pass                      = c.mqtt_pass;
     b.mqtt_base                      = c.mqtt_base;
-    b.diagnostics_enabled            = c.diagnostics_enabled;
-    b.diagnostics_generation         = c.diagnostics_generation;
-    b.diagnostics_source             = static_cast<uint8_t>(c.diagnostics_source);
-    b.has_diagnostics_source         = true;
     b.env3_enabled                   = c.env3_enabled;
     b.env3_sda                       = c.env3_sda;
     b.env3_scl                       = c.env3_scl;
@@ -259,35 +250,6 @@ inline bool config_commit_detected_model_if_current(Config& live, uint32_t expec
                 std::move(fp_eeprom));
     live.runtime_revision = config_next_revision(live.runtime_revision);
     return true;
-}
-
-// Gas comparison save: writes ONLY the independent "gas" NVS key so "cfg" (v21) and "link" are
-// never rewritten or version-bumped, stages the encoded blob before the NVS write, and publishes
-// to `live` via nothrow move only after success.
-template <class Store>
-ConfigSaveOutcome config_save_gas_comparison_transaction(Config& live, GasComparisonBlob blob,
-                                                         Store& store) {
-    ConfigSaveOutcome out;
-    if (!gas_comparison_blob_strings_fit(blob)) {
-        out.failed = ConfigSaveStep::FieldTooLong;
-        return out;
-    }
-    const std::vector<uint8_t> encoded = gas_comparison_blob_serialize(blob);
-    static_assert(std::is_nothrow_move_assignable_v<std::string>,
-                  "post-NVS gas currency publication must not allocate or throw");
-
-    const int gas_err = store.write_blob(CONFIG_KEY_GAS, encoded.data(), encoded.size());
-    if (gas_err != 0) {
-        out.failed      = ConfigSaveStep::GasWrite;
-        out.store_error = gas_err;
-        return out;
-    }
-    live.elec_price_tenth_mill = blob.elec_price_tenth_mill;
-    live.gas_price_tenth_mill  = blob.gas_price_tenth_mill;
-    live.tariff_currency       = std::move(blob.tariff_currency);
-    live.runtime_revision      = config_next_revision(live.runtime_revision);
-    out.result                 = ConfigSaveResult::Saved;
-    return out;
 }
 
 } // namespace daik

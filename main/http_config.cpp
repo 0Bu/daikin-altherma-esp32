@@ -1,6 +1,6 @@
 // POST config routes: /set_wifi, /set_mqtt,
 // /set_syslog, /set_ntp, /set_hp,
-// /set_board, /set_env3, /set_ota, /set_lang, /set_diagnostics, /discover_homehub, /detect,
+// /set_board, /set_env3, /set_ota, /set_lang, /discover_homehub, /detect,
 // /hp/query.
 // Parse JSON, validate, then apply:
 // WiFi/MQTT/syslog/NTP/board persist to NVS and reboot;
@@ -10,7 +10,6 @@
 // caller-chosen page served on the poll task (logic/hp_probe.hpp).
 #include "http_handlers.hpp"
 #include "http_chunks.hpp"
-#include "checkup.hpp"
 #include "state_dwell.hpp"
 #include "config.hpp"
 #include "env3.hpp"
@@ -30,7 +29,6 @@
 #include "logic/json.hpp"       // json_append_escaped — the ONE encoder every payload uses
 #include "logic/mqtt_base.hpp"  // mqtt_base_valid — the installation base topic's rules, host-tested
 #include "logic/mqtt_uri.hpp"   // parse_mqtt_uri — host/port/TLS split, host-tested
-#include "logic/gas_comparison.hpp"
 #include "hp_modbus.hpp"        // mb_reconfigure — start/stop the second, independent stack
 #include "mqtt_ha.hpp"          // mqtt_reference_reconfigure — re-evaluate its master-gated binding
 #include "net.hpp"              // net_eth_reserved_pins — the pads a detected W5500 is clocking
@@ -604,140 +602,6 @@ static esp_err_t set_mqtt(httpd_req_t* req) {
     }
 }
 
-// POST /set_diagnostics {enabled?:boolean, source?:"x10a"|"modbus"}.
-// First opt-in (enabled:true when diagnostics_generation == 0) draws a non-zero generation;
-// enabled:false pauses collection while keeping collected 24 h X10A/Modbus stores (aging out
-// after 24 h); source selects the displayed store without bumping generation or clearing data.
-static esp_err_t set_diagnostics(httpd_req_t* req) {
-    const char* parse_error = nullptr;
-    JsonGuard   j(read_config_document(req, 128, parse_error));
-    if (!j) return send_err(req, "400 Bad Request", parse_error);
-    if (const char* error =
-            config_request_field_error(j, HttpConfigFieldType::Boolean, {"enabled"}))
-        return send_err(req, "400 Bad Request", error);
-    if (const char* error = config_request_field_error(j, HttpConfigFieldType::String, {"source"}))
-        return send_err(req, "400 Bad Request", error);
-    const cJSON* const enabled_item = cJSON_GetObjectItemCaseSensitive(j, "enabled");
-    const cJSON* const source_item  = cJSON_GetObjectItemCaseSensitive(j, "source");
-    if (!enabled_item && !source_item) {
-        j.reset();
-        return send_err(req, "400 Bad Request", "enabled must be boolean");
-    }
-    const bool        has_enabled = enabled_item != nullptr;
-    const bool        req_enabled = has_enabled && cJSON_IsTrue(enabled_item);
-    bool              has_source  = false;
-    DiagnosticsSource req_source  = DiagnosticsSource::X10a;
-    if (source_item) {
-        if (!parse_diagnostics_source(source_item->valuestring, req_source)) {
-            j.reset();
-            return send_err(req, "400 Bad Request", "source must be x10a or modbus");
-        }
-        has_source = true;
-    }
-    j.reset();
-
-    Config                  c            = config();
-    const bool              next_enabled = has_enabled ? req_enabled : c.diagnostics_enabled;
-    const DiagnosticsSource next_source  = has_source ? req_source : c.diagnostics_source;
-    const bool              enabled_chg  = c.diagnostics_enabled != next_enabled;
-    const bool              source_chg   = c.diagnostics_source != next_source;
-    if (!enabled_chg && !source_chg)
-        return http_send_json(req, "{\"ok\":true,\"saved\":false,\"reboot\":false}");
-    c.diagnostics_enabled              = next_enabled;
-    c.diagnostics_source               = next_source;
-    if (enabled_chg) {
-        const uint32_t prev_generation = c.diagnostics_generation;
-        if (next_enabled && c.diagnostics_generation == 0) {
-            c.diagnostics_generation =
-                diagnostics_next_generation(c.diagnostics_generation, esp_random());
-        }
-        const bool          generation_chg = c.diagnostics_generation != prev_generation;
-        if (!config_save(c))
-            return send_err(req, "500 Internal Server Error", "config write failed");
-
-        checkup_set_diagnostics(next_enabled, c.diagnostics_generation);
-        if (generation_chg)
-            history_checkup_reset();
-        diag_printf("diagnostics: %s (generation %lu, source %s)\n",
-                    next_enabled ? "enabled" : "disabled",
-                    static_cast<unsigned long>(c.diagnostics_generation),
-                    diagnostics_source_name(c.diagnostics_source));
-        return http_send_json(req, "{\"ok\":true,\"saved\":true,\"reboot\":false}");
-    }
-    if (!config_save(c)) return send_err(req, "500 Internal Server Error", "config write failed");
-    diag_printf("diagnostics: display source %s\n", diagnostics_source_name(c.diagnostics_source));
-    return http_send_json(req, "{\"ok\":true,\"saved\":true,\"reboot\":false}");
-}
-
-[[gnu::noinline]] static bool parse_tariff_price_tm(double val, uint32_t& out_tm) {
-    if (!std::isfinite(val) || val < 0.0 ||
-        val > static_cast<double>(TARIFF_PRICE_MAX_TENTH_MILL) / 10000.0 + 1e-6)
-        return false;
-    const long long scaled = static_cast<long long>(val * 10000.0 + 0.5);
-    if (scaled < 0 || scaled > static_cast<long long>(TARIFF_PRICE_MAX_TENTH_MILL)) return false;
-    out_tm = static_cast<uint32_t>(scaled);
-    return true;
-}
-
-[[gnu::noinline]] static esp_err_t send_saved_json(httpd_req_t* req, bool saved) {
-    return http_send_json(req, saved ? "{\"ok\":true,\"saved\":true,\"reboot\":false}"
-                                     : "{\"ok\":true,\"saved\":false,\"reboot\":false}");
-}
-
-static esp_err_t set_gas_comparison(httpd_req_t* req) {
-    const char* parse_error = nullptr;
-    JsonGuard   j(read_config_document(req, 512, parse_error));
-    if (!j) return send_bad_req(req, parse_error);
-    const char* error =
-        config_request_field_error(j, HttpConfigFieldType::Number, {"elec_price", "gas_price"});
-    if (!error) error = config_request_field_error(j, HttpConfigFieldType::String, {"currency"});
-    if (!error) error = config_request_field_error(j, HttpConfigFieldType::Boolean, {"clear"});
-    if (error) return send_bad_req(req, error);
-
-    const cJSON* const elec_item = cJSON_GetObjectItem(j, "elec_price");
-    const cJSON* const gas_item  = cJSON_GetObjectItem(j, "gas_price");
-    const cJSON* const cur_item  = cJSON_GetObjectItem(j, "currency");
-    const bool         clear     = jb(j, "clear", false);
-    const double       elec_val  = elec_item ? elec_item->valuedouble : 0.0;
-    const double       gas_val   = gas_item ? gas_item->valuedouble : 0.0;
-    const bool         has_elec  = elec_item != nullptr;
-    const bool         has_gas   = gas_item != nullptr;
-    const bool         has_cur   = cur_item != nullptr;
-    std::string        currency  = has_cur ? js(j, "currency") : std::string{};
-    j.reset();
-
-    Config   c       = config();
-    uint32_t elec_tm = c.elec_price_tenth_mill;
-    uint32_t gas_tm  = c.gas_price_tenth_mill;
-    if (clear) {
-        elec_tm = 0;
-        gas_tm  = 0;
-    } else {
-        if ((has_elec && !parse_tariff_price_tm(elec_val, elec_tm)) ||
-            (has_gas && !parse_tariff_price_tm(gas_val, gas_tm)))
-            return send_bad_req(req, "Tariff price out of range");
-    }
-    if (has_cur) {
-        for (char& ch : currency) {
-            if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
-        }
-    }
-    const std::string_view cur_sv =
-        has_cur ? std::string_view(currency) : std::string_view(c.tariff_currency);
-    const char* why = nullptr;
-    if (!gas_comparison_config_valid(elec_tm, gas_tm, cur_sv, &why))
-        return send_bad_req(req, why ? why : "invalid gas comparison config");
-
-    if (c.elec_price_tenth_mill == elec_tm && c.gas_price_tenth_mill == gas_tm &&
-        c.tariff_currency == cur_sv) {
-        return send_saved_json(req, false);
-    }
-    const std::string next_currency = has_cur ? std::move(currency) : c.tariff_currency;
-    if (!config_save_gas_comparison(elec_tm, gas_tm, next_currency)) return send_write_failed(req);
-    diag_printf("tariff: gas comparison %s\n", elec_tm == 0 ? "cleared" : "saved");
-    return send_saved_json(req, true);
-}
-
 // An X10A /set_hp derives its model fields from one config() snapshot, and a detection commit can
 // land between that snapshot and the save; config_save_link then refuses the save as Stale. One
 // sweep commits at most a link and a model back to back, so a fresh snapshot settles within a few
@@ -817,8 +681,8 @@ static esp_err_t set_hp(httpd_req_t* req) {
         const std::string old_mb_host        = c.mb_host;
         const int         old_mb_port        = c.mb_port;
         const int         old_mb_unit        = c.mb_unit_id;
-        bool              reset_checkup      = false;
-        if (x10a_sent && !set_hp_apply_x10a(c, x10a, reset_checkup))
+        bool              reset_x10a         = false;
+        if (x10a_sent && !set_hp_apply_x10a(c, x10a, reset_x10a))
             return send_err(req, "400 Bad Request", "profile incompatible with detected protocol");
         if (host_sent) {
             c.mb_host           = mb_host;
@@ -865,12 +729,9 @@ static esp_err_t set_hp(httpd_req_t* req) {
         // detection; otherwise history_reset() would leave target_fp=0 forever because no detect
         // cycle runs. A wiring-only raw patch while a concrete profile is already active follows
         // the same rule.
-        if (reset_checkup && c.profile != "auto")
+        if (reset_x10a && c.profile != "auto")
             c.x10a_identity_fp = history_x10a_identity(c.profile.c_str(), c.rx_pin, c.tx_pin,
                                                        static_cast<char>(c.proto));
-        CheckupProfileLayout checkup_layout{};
-        if (reset_checkup && c.x10a_identity_fp != 0)
-            checkup_profile_layout(c.profile.c_str(), checkup_layout);
         // Stage every HomeHub value needed after persistence while the handler may still report an
         // OOM honestly. The post-save path below accepts only POD and is noexcept: a successful
         // durable write can therefore never become a false 503 or lose predecessor cleanup to a
@@ -897,19 +758,16 @@ static esp_err_t set_hp(httpd_req_t* req) {
         } else if (!config_save(c)) {
             return send_err(req, "500 Internal Server Error", "config write failed");
         }
-        if (reset_checkup) {
+        if (reset_x10a) {
             hp_poll_reconfigure();
-            checkup_reset();
             dwell_reset();
             history_reset();
             if (c.x10a_identity_fp != 0) {
-                checkup_reset_on_detect(checkup_layout, c.x10a_identity_fp);
                 dwell_reset_on_detect(c.profile.c_str());
                 history_reset_on_detect(c.x10a_identity_fp);
             }
         }
         if (reset_mb_history) {
-            checkup_modbus_reset();
             history_modbus_reset(modbus_target_fp);
             // The HomeHub stack is told separately, because it IS separate: this starts or stops
             // its task and re-resolves its address without touching the X10A poll engine above.
@@ -1219,13 +1077,12 @@ static esp_err_t set_lang(httpd_req_t* req) {
 
 // Re-run auto-detection now (without waiting for a reboot): drop back to the "auto" sentinel +
 // invalidate the fingerprint, so the next poll cycle sweeps protocol + re-fingerprints the unit
-// (hp_poll.cpp poll_detect). Detection state is session-only; checkup_reset(), dwell_reset(), and
-// history_reset() reset RAM checkup/dwell/history lineage, and history_reset() also resets
+// (hp_poll.cpp poll_detect). Detection state is session-only; dwell_reset() and
+// history_reset() reset RAM dwell/history lineage, and history_reset() also resets
 // flash-journal X10A restore state/adopt floor without erasing flash sectors.
 static esp_err_t do_detect(httpd_req_t* req) {
     config_reset_detection();
     hp_poll_reconfigure();
-    checkup_reset();
     dwell_reset();
     history_reset();
     return http_send_json(req, "{\"ok\":true}");
@@ -1416,7 +1273,6 @@ void http_register_config(httpd_handle_t s, HttpSurface surface) {
     // re-detect are trusted-LAN only, so a nearby radio client cannot reconfigure the device.
     http_register_on(s, surface, "/set_wifi", HTTP_POST, set_wifi);
     http_register_on(s, surface, "/set_mqtt", HTTP_POST, set_mqtt);
-    http_register_on(s, surface, "/set_gas_comparison", HTTP_POST, set_gas_comparison);
     http_register_on(s, surface, "/set_syslog", HTTP_POST, set_syslog);
     http_register_on(s, surface, "/set_ntp", HTTP_POST, set_ntp);
     http_register_on(s, surface, "/set_hp", HTTP_POST, set_hp);
@@ -1425,7 +1281,6 @@ void http_register_config(httpd_handle_t s, HttpSurface surface) {
     http_register_on(s, surface, "/set_env3", HTTP_POST, set_env3);
     http_register_on(s, surface, "/set_ota", HTTP_POST, set_ota);
     http_register_on(s, surface, "/set_lang", HTTP_POST, set_lang);
-    http_register_on(s, surface, "/set_diagnostics", HTTP_POST, set_diagnostics);
     http_register_on(s, surface, "/detect", HTTP_POST, do_detect);
     http_register_on(s, surface, "/hp/query", HTTP_POST, hp_query_probe);
 }

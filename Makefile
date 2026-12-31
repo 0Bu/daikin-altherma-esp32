@@ -60,8 +60,6 @@ audits: ## All fast non-Docker domain, docs, privacy, and agentic audits
 	./scripts/run-esp-idf-matrix-audit.sh; \
 	./scripts/run-domain-audit.sh; \
 	./scripts/run-description-audit.sh; \
-	./scripts/run-user-docs-audit.sh; \
-	./scripts/run-diagnostic-evidence-audit.sh; \
 	./scripts/run-redaction-audit.sh; \
 	./scripts/run-doc-entity-audit.sh; \
 	./scripts/run-pr-hygiene-audit.sh; \

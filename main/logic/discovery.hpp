@@ -25,7 +25,9 @@ inline std::string object_id(const char* label) { return ha_slug(label); }
 // identity tests have to enumerate EXACTLY the rows the bridge announces, and a second copy of this
 // rule in the test would be a test of the copy — the reason lwt_select.hpp and ou_stale.hpp both
 // exist as shared headers rather than as a rule restated per consumer.
-inline constexpr bool conv_publishable(int conv) { return !(conv == 0 || (conv >= 995 && conv <= 999)); }
+inline constexpr bool conv_publishable(int conv) noexcept {
+    return !(conv == 0 || (conv >= 995 && conv <= 999));
+}
 
 // HA component (the discovery topic's <component> segment + the entity domain) for one value: a
 // bit-flag row is a `binary_sensor`, everything else a `sensor`. Keyed on the converter id via

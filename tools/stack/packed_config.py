@@ -25,29 +25,16 @@ _RAW_NAMES = {
     "daik::set_env3(httpd_req*)": "_ZN4daikL8set_env3EP9httpd_req",
     "daik::env3_save_preflight(httpd_req*, daik::Config const&, daik::Config&, bool&)":
         "_ZN4daikL19env3_save_preflightEP9httpd_reqRKNS_6ConfigERS2_Rb",
-    "daik::set_gas_comparison(httpd_req*)": "_ZN4daikL18set_gas_comparisonEP9httpd_req",
     "daik::take_values_snapshot()": "_ZN4daikL20take_values_snapshotEv",
 }
 
-_FAULT_UNIT_STATUS = (
-    'daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >'
-    '(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)'
-    '::{lambda(unsigned short, unsigned short, daik::logic::FaultUnitOrigin, daik::logic::FaultTraceKind, bool)\x231}'
-    '::operator()(unsigned short, unsigned short, daik::logic::FaultUnitOrigin, daik::logic::FaultTraceKind, bool) const')
-
-_FMT_DOUBLE_STATUS = (
-    'void daik::append_status_fmt_double<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >'
-    '(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, char const*, bool, double)')
-
-_ALIGNMENT_PACKED_SYMBOLS = frozenset({_FAULT_UNIT_STATUS, _FMT_DOUBLE_STATUS})
+_ALIGNMENT_PACKED_SYMBOLS: frozenset[str] = frozenset()
 
 # Status and value serializers can share a packed linker span after a layout change.
 # Admit only these matched local functions and decode each complete ELF body.
 _RAW_NAMES.update({
     'daik::append_status_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, bool)::{lambda(char const*, std::basic_string_view<char, std::char_traits<char> >)\x231}::operator()(char const*, std::basic_string_view<char, std::char_traits<char> >) const':
         '_ZZN4daikL18append_status_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_bENKUlPKcSt17basic_string_viewIcSt11char_traitsIcEEE_clES7_SB_',
-    'daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)::{lambda(char const*, char const*)\x231}::operator()(char const*, char const*) const':
-        '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlPKcS8_E_clES8_S8_',
     '_ZN4daikL21append_status_rfc3339INS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbx$constprop$0':
         '_ZN4daikL21append_status_rfc3339INS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbx$constprop$0',
     'void daik::append_status_opt_quoted<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, std::basic_string_view<char, std::char_traits<char> >)':
@@ -58,16 +45,6 @@ _RAW_NAMES.update({
         '_ZN4daikpLINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_12RedactedJsonE$isra$0',
     'daik::append_status_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, bool)::{lambda(char const*, unsigned long long)\x231}::operator()(char const*, unsigned long long) const':
         '_ZZN4daikL18append_status_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_bENKUlPKcyE_clES7_y',
-    'void daik::append_status_service_meta<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, daik::logic::RefrigerantServiceMetricSnapshot const&, daik::logic::RefrigerantServiceSource const&)':
-        '_ZN4daikL26append_status_service_metaINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcRKNS_5logic32RefrigerantServiceMetricSnapshotERKNS8_24RefrigerantServiceSourceE',
-    'daik::append_status_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, bool)::{lambda(char const*, int)\x231}::operator()(char const*, int) const':
-        '_ZZN4daikL18append_status_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_bENKUlPKciE_clES7_i',
-    'daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)::{lambda(char const*, unsigned long long)\x231}::operator()(char const*, unsigned long long) const':
-        '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlPKcyE_clES8_y',
-    _FAULT_UNIT_STATUS:
-        '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlttNS_5logic15FaultUnitOriginENS7_14FaultTraceKindEbE_clEttS8_S9_b',
-    'void daik::append_status_opt_uint<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, unsigned long long)':
-        '_ZN4daikL22append_status_opt_uintINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcby',
     'daik::h_active_model_values(httpd_req*)':
         '_ZN4daikL21h_active_model_valuesEP9httpd_req',
     'daik::do_detect(httpd_req*)':
@@ -78,34 +55,14 @@ _RAW_NAMES.update({
         '_ZN4daikL27append_status_signed_tenthsINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbi',
     'void daik::append_status_tenths_field<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, int)':
         '_ZN4daikL26append_status_tenths_fieldINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKci',
-    'void daik::append_status_outdoor_context<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::logic::CheckupOutdoorReport const&)':
-        '_ZN4daikL29append_status_outdoor_contextINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_RKNS_5logic20CheckupOutdoorReportE',
-    'void daik::append_status_service_metric<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, daik::logic::RefrigerantServiceMetricSnapshot const&)':
-        '_ZN4daikL28append_status_service_metricINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcRKNS_5logic32RefrigerantServiceMetricSnapshotE',
     'daik::append_status_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, bool)::{lambda(char const*, long long)\x231}::operator()(char const*, long long) const':
         '_ZZN4daikL18append_status_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_bENKUlPKcxE_clES7_x',
     'void daik::append_status_opt_int<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, long long)':
         '_ZN4daikL21append_status_opt_intINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbx',
-    'void daik::append_status_fmt_double<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, char const*, bool, double)':
-        '_ZN4daikL24append_status_fmt_doubleINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcS7_bd',
-    'void daik::append_status_g6<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, double)':
-        '_ZN4daikL16append_status_g6INS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbd',
     'daik::append_status_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, bool)::{lambda(char const*, bool)\x231}::operator()(char const*, bool) const':
         '_ZZN4daikL18append_status_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_bENKUlPKcbE_clES7_b',
-    'void daik::append_status_working_figure_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::logic::WorkingFigureReport const&)':
-        '_ZN4daikL33append_status_working_figure_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_RKNS_5logic19WorkingFigureReportE',
-    'daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)::{lambda(char const*, bool)\x231}::operator()(char const*, bool) const':
-        '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlPKcbE_clES8_b',
-    '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlRKNS_5logic18CheckupFaultLatestEE_clESA_$part$0':
-        '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlRKNS_5logic18CheckupFaultLatestEE_clESA_$part$0',
-    'daik::append_cycling_run_contexts_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, unsigned long, unsigned long)::{lambda(char const*, short)\x231}::operator()(char const*, short) const':
-        '_ZZN4daikL32append_cycling_run_contexts_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_mmENKUlPKcsE_clES7_s',
-    'void daik::append_status_service_pair_meta<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, daik::logic::RefrigerantServiceMetricSnapshot const&, daik::logic::RefrigerantServicePairSource const&)':
-        '_ZN4daikL31append_status_service_pair_metaINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcRKNS_5logic32RefrigerantServiceMetricSnapshotERKNS8_28RefrigerantServicePairSourceE',
     'daik::h_history(httpd_req*)':
         '_ZN4daikL9h_historyEP9httpd_req',
-    'void daik::append_cycling_run_contexts_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, unsigned long, unsigned long)':
-        '_ZN4daikL32append_cycling_run_contexts_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_mm',
 })
 CONFIG_PACKED_SYMBOLS = frozenset(_RAW_NAMES)
 _FUNCTION = re.compile(r"^\s*([0-9a-fA-F]+)\s+<(.+)>:\s*$")
@@ -497,76 +454,8 @@ def self_test(error: type[Exception], raw_body: Callable[..., str]) -> int:
     padded_raw = (f"Disassembly of section .data:\n{address:08x} <.data>:\n"
                   f"{address:x}: 366100 entry a1, 48\n{address + 3:x}: 860000 j 0x{address + 9:x}\n"
                   f"{address + 6:x}: 000000 ill\n{address + 9:x}: 1df0 retw.n\n")
-    for aligned in sorted(_ALIGNMENT_PACKED_SYMBOLS):
-        restored, _ = exercise(aligned, body=padded, decoded=padded_raw)
-        assert "ill" not in restored and "entry a1, 48" in restored and "retw.n" in restored
     reject("alignment for another symbol", "invalid raw instruction", body=padded, decoded=padded_raw)
-    for label, expected, changed in (
-        ("reachable zero word", "unconditional jump", padded_raw.replace(" j 0x", " beqz a8, 0x")),
-        ("target inside zero word", "lacks a decoded instruction",
-         padded_raw.replace(f"j 0x{address + 9:x}", f"j 0x{address + 7:x}")),
-        ("computed jump around zero word", "unreviewed control flow",
-         padded_raw.replace("retw.n", "jx a8")),
-        ("unknown opcode", "invalid raw instruction", padded_raw.replace("ill", "unknown")),
-    ):
-        reject(label, expected, symbol=_FAULT_UNIT_STATUS, body=padded, decoded=changed)
-    # Two-byte zero alignment padding after retw.n before a branch target (resynced fail-closed).
     two_pad = bytes.fromhex("366100163a021df000008600000000001df0")
-    two_pad_raw = (
-        f"Disassembly of section .data:\n{address:08x} <.data>:\n"
-        f"{address:x}: 366100 entry a1, 48\n"
-        f"{address + 3:x}: 163a02 beqz a10, 0x{address + 10:x}\n"
-        f"{address + 6:x}: 1df0 retw.n\n"
-        f"{address + 8:x}: 000086 mul16u a0, a0, a0\n"
-        f"{address + 11:x}: 0000 nop\n"
-        f"{address + 13:x}: 000000 ill\n"
-        f"{address + 16:x}: 1df0 retw.n\n"
-    )
-    two_pad_tail = (
-        f"Disassembly of section .data:\n{address + 10:08x} <.data>:\n"
-        f"{address + 10:x}: 860000 j 0x{address + 16:x}\n"
-        f"{address + 13:x}: 000000 ill\n"
-        f"{address + 16:x}: 1df0 retw.n\n"
-    )
-    for aligned in sorted(_ALIGNMENT_PACKED_SYMBOLS):
-        restored, calls = exercise(
-            aligned, body=two_pad, decoded=two_pad_raw,
-            tail_decoded=two_pad_tail, tail_address=address + 10, tail_body=two_pad[10:])
-        assert calls == ["nm", "raw", "raw-tail"]
-        assert "mul16u" not in restored and "ill" not in restored
-        assert f"{address + 10:x}: 860000 j 0x{address + 16:x}" in restored
-    reject("two-byte pad for another symbol", "invalid raw instruction",
-           body=two_pad, decoded=two_pad_raw)
-    reject("two-byte pad after non-terminator", "unconditional jump",
-           symbol=_FAULT_UNIT_STATUS,
-           body=bytes.fromhex("366100163a023df000008600000000001df0"),
-           decoded=two_pad_raw.replace("1df0 retw.n\n", "3df0 nop.n\n", 1))
-    reject("two-byte pad with hidden movsp in tail", "dynamic stack adjustment",
-           symbol=_FAULT_UNIT_STATUS,
-           body=bytes.fromhex("366100163a021df000001018001df0"),
-           decoded=(
-               f"Disassembly of section .data:\n{address:08x} <.data>:\n"
-               f"{address:x}: 366100 entry a1, 48\n"
-               f"{address + 3:x}: 163a02 beqz a10, 0x{address + 10:x}\n"
-               f"{address + 6:x}: 1df0 retw.n\n"
-               f"{address + 8:x}: 000010 mul16u a0, a0, a0\n"
-               f"{address + 11:x}: 1800 nop\n"
-               f"{address + 13:x}: 1df0 retw.n\n"
-           ),
-           tail_decoded=(
-               f"Disassembly of section .data:\n{address + 10:08x} <.data>:\n"
-               f"{address + 10:x}: 101800 movsp a1, a8\n"
-               f"{address + 13:x}: 1df0 retw.n\n"
-           ),
-           tail_address=address + 10,
-           tail_body=bytes.fromhex("1018001df0"))
-    reject("two-byte pad with unexpected tail function header", "unconditional jump",
-           symbol=_FAULT_UNIT_STATUS,
-           body=two_pad,
-           decoded=two_pad_raw,
-           tail_decoded=two_pad_tail + f"{address + 16:08x} <extra>:\n",
-           tail_address=address + 10,
-           tail_body=two_pad[10:])
     for label, expected, kwargs in (
         ("two-byte pad without allow_alignment", "unreviewed two-byte zero alignment",
          {"allow_alignment": False, "skipped_zero_pads": (address + 8,)}),

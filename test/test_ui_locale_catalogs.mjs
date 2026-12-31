@@ -63,7 +63,7 @@ const faultCodePackCodes = ["de", ...lazyDomainCodes];
 const annotatedDomainCodes = ["zh", "ja", "nb", "sv", "fi"];
 const englishKeys = Object.keys(catalog.en).sort();
 const englishKeyOrder = Object.keys(catalog.en);
-assert.equal(englishKeys.length, 990, "the test must track the complete current UI catalog");
+assert.equal(englishKeys.length, 698, "the test must track the complete current UI catalog");
 for (const [code, source] of localeSources) {
   const sections = [`INSPECT_I18N.${code}`, `MODEL_DESCRIPTION_I18N.${code}`]
     .map(marker => source.indexOf(marker)).filter(index => index >= 0);
@@ -91,96 +91,11 @@ for (const code of codes) {
     }
   }
   assert.equal(dict[`lang.${code}`], nativeNames[code], `${code} must name itself in its own tongue`);
-  const total24 = dict["check.cycling.total_24h"](dict["check.starts"](21));
-  assert.ok(total24.includes("21") && total24.includes("24"),
-    `${code} preserves start count and 24-hour window in cycling headline`);
-  assert.ok(dict["check.defrost.normal"].toLocaleLowerCase(code)
-    .includes(dict["check.defrost.share"].toLocaleLowerCase(code)),
-    `${code} Normal wording must explain the defrost share`);
-  assert.ok(dict["check.heater_context.notice"].includes(">+2°C"),
-    `${code} check.heater_context.notice must state the >+2°C threshold`);
   if (code !== "en") {
     assert.ok(translatedStrings > stringCount * 0.65,
       `${code} translates too little of the catalog (${translatedStrings}/${stringCount})`);
   }
 }
-// Keep active-run counts, hour states, and plain-language stop labels distinct in each locale.
-for (const code of codes) {
-  const dict = catalog[code];
-  const activeRuns = dict["check.cycling.hour_active_runs"];
-  for (const n of [1, 2, 5]) {
-    assert.deepEqual(activeRuns(n).match(/\d+/g), [String(n)], `${code} keeps one active-run count`);
-  }
-  const assessments = ["short", "normal", "few", "waiting", "class_unavailable", "unavailable", "stale"]
-    .map(key => dict[`check.cycling.${key}`]);
-  assert.equal(new Set(assessments).size, assessments.length, `${code} distinguishes assessment states`);
-  for (const value of assessments) {
-    assert.ok(value.trim(), `${code} assessment is empty`);
-    if (code !== "en") assert.ok(!Object.values(catalog.en).includes(value),
-      `${code} assessment falls back to English`);
-  }
-  const hourStates = ["hour_idle", "hour_gap", "hour_restored_only", "hour_summary_only", "hour_partial_gap", "hour_steady", "hour_spanning", "hour_ended_prior", "hour_dhw"]
-    .map(key => dict[`check.cycling.${key}`]);
-  assert.equal(new Set(hourStates).size, hourStates.length, `${code} distinguishes hourly summary states`);
-  for (const [key, segments] of [
-    ["check.heater_context.categories", 9],
-    ["check.limit_deficit.rows", 3],
-    ["check.limit_deficit.channels", 9],
-    ["check.limit_deficit.states", 5],
-    ["check.limit_deficit.notices", 2],
-    ["check.limit_deficit.meta", 3],
-  ]) {
-    const parts = dict[key].split("|");
-    assert.equal(parts.length, segments, `${code}/${key} segment count`);
-    for (const part of parts) assert.ok(part.trim(), `${code}/${key} has empty segment`);
-  }
-  for (const key of [
-    "check.heater_insp.runtime",
-    "check.heater_insp.zero",
-    "check.heater_insp.active",
-    "check.heater_insp.active_unclassified",
-    "check.heater_insp.archive_incomplete",
-    "check.heater_insp.stale",
-    "check.heater_insp.limit",
-    "check.heater_insp.waiting",
-    "check.heater_insp.unavailable",
-  ]) {
-    const val = dict[key];
-    assert.equal(typeof val, "string", `${code}/${key} must be a string`);
-    assert.ok(val.trim(), `${code}/${key} is empty`);
-    if (code !== "en") assert.notEqual(val, catalog.en[key], `${code}/${key} falls back to English`);
-  }
-  for (const [key, sample] of [
-    ["check.heater_insp.zero_cov", "2 h"],
-    ["check.heater_insp.active_cov", "2 h"],
-    ["check.heater_insp.active_ctx", "emergency flag (5 s)"],
-    ["check.heater_insp.active_unclassified_cov", "2 h"],
-  ]) {
-    const fn = dict[key];
-    assert.equal(typeof fn, "function", `${code}/${key} must be a function`);
-    assert.equal(fn.length, 1, `${code}/${key} must take 1 argument`);
-    const rendered = fn(sample);
-    assert.equal(typeof rendered, "string", `${code}/${key} must return a string`);
-    assert.ok(rendered.trim(), `${code}/${key} rendered empty`);
-    assert.ok(rendered.includes(sample), `${code}/${key} must preserve its argument`);
-    if (code !== "en") {
-      assert.notEqual(rendered, catalog.en[key](sample), `${code}/${key} falls back to English`);
-    }
-  }
-  const shortLimited = dict["service.short.limited"]("5 min");
-  assert.ok(shortLimited.includes("5 min"), `${code}/service.short.limited must preserve duration`);
-  if (code !== "en") {
-    assert.notEqual(shortLimited, catalog.en["service.short.limited"]("5 min"),
-      `${code}/service.short.limited falls back to English`);
-  }
-  const retryLabels = [
-    "discharge_temp", "inv_current", "high_pressure", "low_pressure", "fin_temp",
-  ].map((slug) => dict[`check.retry_counter.${slug}`]);
-  for (const label of retryLabels) assert.ok(label.trim(), `${code} retry counter label is empty`);
-  assert.equal(new Set(retryLabels).size, 5, `${code} retry counter labels must be distinct`);
-}
-assert.doesNotMatch(catalog.ja["check.detail.collecting"]("2 h", "24 h"), /(?:h|min)件/,
-  "Japanese collecting progress must describe elapsed time, not item counts");
 
 for (const code of faultCodePackCodes) {
   const faults = catalogContext.__faultCodeCopy[code];
@@ -193,75 +108,20 @@ for (const code of lazyDomainCodes) {
     ["outdoor_air", "room_temp"], `${code} must register both source-difference explanations`);
 }
 
-// Polish uses one / 2-4 (except 12-14) / remaining forms. These counters routinely cross five and
-// the cycling diagnosis starts judging at twelve, so a binary singular/plural split is visibly wrong.
-for (const [count, start, gap] of [
-  [1, "1 uruchomienie", "1 przerwa — brak pomiaru"],
-  [2, "2 uruchomienia", "2 przerwy — brak pomiaru"],
-  [5, "5 uruchomień", "5 przerw — brak pomiaru"],
-  [12, "12 uruchomień", "12 przerw — brak pomiaru"],
-  [22, "22 uruchomienia", "22 przerwy — brak pomiaru"],
-  [25, "25 uruchomień", "25 przerw — brak pomiaru"],
+// Polish uses one / 2-4 (except 12-14) / remaining forms.
+for (const [count, gap] of [
+  [1, "1 przerwa — brak pomiaru"],
+  [2, "2 przerwy — brak pomiaru"],
+  [5, "5 przerw — brak pomiaru"],
+  [12, "12 przerw — brak pomiaru"],
+  [22, "22 przerwy — brak pomiaru"],
+  [25, "25 przerw — brak pomiaru"],
 ]) {
-  assert.equal(catalog.pl["check.starts"](count), start);
   assert.equal(catalog.pl["hist.gaps"](count), gap);
   assert.match(catalog.pl["nav.settings_alert"](count), new RegExp(
     count === 1 ? "1 połączenie niedostępne$"
       : [2, 22].includes(count) ? `${count} połączenia niedostępne$`
       : `${count} połączeń niedostępnych$`));
-}
-
-// Count-bearing diagnosis copy must not silently keep a plural adjective/verb for a real singular
-// observation. Pin the surfaces that render hourly active-run populations and plain-language labels.
-assert.equal(catalog.es["check.cycling.hour_active_runs"](1), "1 ciclo activo");
-assert.equal(catalog.fr["check.cycling.hour_active_runs"](1), "1 cycle actif");
-assert.equal(catalog.it["check.cycling.hour_active_runs"](1), "1 ciclo attivo");
-assert.deepEqual([1, 2, 12].map(catalog.cs["check.cycling.hour_active_runs"]), ["1 aktivní běh", "2 aktivní běhy", "12 aktivních běhů"]);
-assert.deepEqual([1, 2, 12].map(catalog.pl["check.cycling.hour_active_runs"]), ["1 aktywny cykl", "2 aktywne cykle", "12 aktywnych cykli"]);
-assert.deepEqual([1, 2, 12].map(catalog.uk["check.cycling.hour_active_runs"]), ["1 активний цикл", "2 активні цикли", "12 активних циклів"]);
-
-assert.equal(catalog.sv["check.cycling.hour_active_runs"](1), "1 aktiv körning");
-assert.equal(catalog.sv["check.cycling.hour_active_runs"](2), "2 aktiva körningar");
-assert.equal(catalog.de["check.cycling.hour_active_runs"](2), "2 aktive Läufe");
-assert.equal(catalog.de["check.cycling.stop_tgt_drop"], "Vorlauf-Soll gesunken");
-assert.equal(catalog.en["check.cycling.short"], "Heating runs are short on average.");
-assert.equal(catalog.de["check.cycling.short"], "Die Heizläufe sind im Schnitt kurz.");
-assert.equal(catalog.en["check.cycling.normal"], "Heating runs are long enough on average.");
-assert.equal(catalog.de["check.cycling.normal"], "Die Heizläufe dauern im Schnitt lang genug.");
-
-const cyclingFlowSampleArgs = {
-  "check.cycling.cond_tag": ["39 °C", "41 °C"],
-  "check.cycling.rwt_tag": ["34 °C"],
-  "check.cycling.typ_tag": ["~17 L/min"],
-};
-const cyclingFlowTextKeys = [
-  "check.cycling.starts_legend",
-  "check.cycling.phase_pause",
-  "check.cycling.start_tgt",
-  "check.cycling.start_after_defrost",
-  "check.cycling.start_after_dhw",
-  "check.cycling.start_defrost",
-  "check.cycling.stop_low_flow",
-  "check.cycling.stop_low_rps",
-  "check.cycling.stop_req_off",
-  "check.cycling.stop_tgt_drop",
-  "check.cycling.stop_normal",
-  "check.cycling.running_now",
-];
-for (const code of codes) {
-  const dict = catalog[code];
-  for (const [key, args] of Object.entries(cyclingFlowSampleArgs)) {
-    const rendered = dict[key](...args);
-    assert.ok(rendered.trim(), `${code}/${key} is non-empty`);
-    assert.doesNotMatch(rendered, /[()（）]/, `${code}/${key} omits parentheses: ${rendered}`);
-  }
-  for (const key of cyclingFlowTextKeys) {
-    assert.ok(typeof dict[key] === "string" && dict[key].trim().length > 0, `${code}/${key} is non-empty`);
-    assert.doesNotMatch(dict[key], /[()（）]/, `${code}/${key} omits parentheses: ${dict[key]}`);
-  }
-  const lwtOnly = dict["check.cycling.cond_tag"]("39 °C", "");
-  assert.ok(lwtOnly.includes("39 °C"), `${code} cond_tag keeps flow temperature when target is empty`);
-  assert.doesNotMatch(lwtOnly, /[()（），,]/, `${code} cond_tag omits target separator when target is empty: ${lwtOnly}`);
 }
 
 // The specialist copy visible under the schematic remains lazy, but it is no longer allowed to
@@ -309,26 +169,11 @@ const faultSchema = tableLiteral(descriptionsSource,
 const descriptionSchema = tableLiteral(descriptionsSource, "const DESCRIPTIONS = [", "\n];");
 const modelSchema = tableLiteral(historySource, "const MODEL_DESCRIPTIONS = {", "\n};");
 assert.equal(descriptionSchema.length, 131, "specialist-copy gate must track every value description");
-assert.deepEqual(Object.keys(modelSchema), ["health_fault", "health_cycling",
-  "health_defrost", "health_pressure", "health_heater", "health_retries",
+assert.deepEqual(Object.keys(modelSchema), [
   "free_heap", "max_alloc", "capacity", "capacity_iu", "candidates", "candidates_nocap",
   "oueeprom"], "model-description locale order drifted");
 const faultCodes = Array.from(faultSchema, (entry) => entry.code);
 assert.equal(faultCodes.length, 63, "fault-code locale order must track every canonical code");
-// Defrost share uses only compressor runtime with both input states readable.
-const defrostDenominators = {
-  es: [/estados de compresor y desescarche legibles/, /tiempo de marcha del compresor/],
-  fr: [/états compresseur et dégivrage lisibles/, /temps de marche du compresseur/],
-  it: [/stati compressore e sbrinamento leggibili/, /tempo di marcia del compressore/],
-  pl: [/czytelnych stanach sprężarki i odszraniania/, /czasu pracy sprężarki/],
-  cs: [/čitelném stavu kompresoru i odmrazení/, /doby chodu kompresoru/],
-  uk: [/читабельними станами компресора й розморожування/, /часу роботи компресора/],
-  zh: [/压缩机及除霜状态均可读/, /压缩机运行时间/],
-  ja: [/圧縮機と除霜の状態が両方読める/, /圧縮機運転時間/],
-  nb: [/både kompressor- og avrimingsstatus er lesbar/, /kompressorens driftstid/],
-  sv: [/både kompressor- och avfrostningsstatus kan läsas/, /kompressorns drifttid/],
-  fi: [/sekä kompressorin että sulatuksen tila on luettavissa/, /kompressorin käyntiajasta/],
-};
 for (const code of faultCodePackCodes) {
   const source = localeSources.get(code);
   const block = source.match(new RegExp(
@@ -389,10 +234,6 @@ assert.deepEqual([...sourceAssignment(localeSources.get("de"), "MODEL_DESCRIPTIO
   "German model-copy comments must preserve the canonical key order");
 checkLocalizedRows("de", Object.values(catalogContext.__modelDescriptionCopy.de),
   Object.values(modelSchema), "model-description");
-assert.equal(catalogContext.__modelDescriptionCopy.de.health_fault.length, 1,
-  "de health_fault must not retain a generic normal sentence");
-assert.equal(catalogContext.__modelDescriptionCopy.de.health_retries.length, 1,
-  "de health_retries must not retain a generic normal sentence");
 assert.equal(vm.runInContext("localeReady('de')", catalogContext), true);
 assert.equal(vm.runInContext(`(() => {
   const saved = MODEL_DESCRIPTION_I18N.de;
@@ -446,25 +287,7 @@ for (const code of codes.slice(2)) {
   const modelCopy = catalogContext.__modelDescriptionCopy[code] || {};
   const modelRows = Object.values(modelCopy);
   checkLocalizedRows(code, modelRows, Object.values(modelSchema), "model-description");
-  assert.equal(modelCopy.health_fault.length, 1,
-    `${code} health_fault must not retain a generic normal sentence`);
-  assert.equal(modelCopy.health_retries.length, 1,
-    `${code} health_retries must not retain a generic normal sentence`);
   const joined = (id) => modelCopy[id].join(" ");
-  assert.doesNotMatch(joined("health_cycling").replace("10", ""), /\d|X10A|Daikin|rps/,
-    `${code} cycling model copy must stay in plain language`);
-  assert.match(modelCopy.health_cycling[1], /10/, `${code} loses the ten-minute reference for heating`);
-  assert.match(joined("health_defrost"), /15\s*%/, `${code} loses the 15% defrost heuristic`);
-  assert.match(joined("health_defrost"), /\b3\b/, `${code} loses the three-defrost minimum`);
-  assert.match(joined("health_defrost"), defrostDenominators[code][0],
-    `${code} defrost runtime must require both readable states`);
-  assert.match(joined("health_defrost"), defrostDenominators[code][1],
-    `${code} defrost share must name compressor runtime`);
-  assert.match(joined("health_pressure"), /1[,.]0|1\s*bar/i,
-    `${code} loses the 1.0 bar pressure threshold`);
-  assert.match(joined("health_pressure"), /\b60\b/, `${code} loses the 60 s warning dwell`);
-  assert.match(joined("health_heater"), /BUH/, `${code} loses the space-heater scope`);
-  assert.match(joined("health_heater"), /BSH/, `${code} loses the tank-heater scope`);
   assert.match(joined("free_heap"), /\b24\b/, `${code} loses the 24-hour trend context`);
   assert.match(joined("free_heap"), /5/, `${code} loses the five-minute flash-bucket context`);
   assert.match(joined("max_alloc"), /TLS/, `${code} loses the contiguous-block TLS context`);
@@ -714,6 +537,6 @@ assert.match(status,
   /http_send_gzip\(req,\s*"text\/javascript; charset=utf-8",\s*asset\.start,\s*asset\.end\)/,
   "locale route must serve the checked gzip artifacts");
 assert.match(status, /"\/locale\.js", HTTP_GET, h_locale/);
-assert.match(server, /cfg\.max_uri_handlers = 37/);
+assert.match(server, /cfg\.max_uri_handlers = 35/);
 
 console.log(`UI locales: ${codes.length} catalogs × ${englishKeys.length} keys; lazy assets bounded and routed`);

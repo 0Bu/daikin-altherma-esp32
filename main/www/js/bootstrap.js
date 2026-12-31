@@ -69,7 +69,7 @@ function wire() {
     // A scrub that ended on the plot must not fall through to the accordion header and collapse the
     // very panel the user was reading. On touch screens the gesture may start on the tooltip strip
     // above the plot, so the whole graph is part of this guard rather than only [data-hist].
-    if (e.target.closest(".vhist-graph, .checkup-fault-chart, .checkup-fault-table-wrap")) return;
+    if (e.target.closest(".vhist-graph")) return;
     const desc = e.target.closest("[data-desc]");
     if (desc) toggleDesc(desc);
   });
@@ -95,7 +95,6 @@ function wire() {
     for (const ev of ["pointerup", "pointercancel"]) el.addEventListener(ev, () => clickHold(CLICK_HOLD_UP_MS));
   }
   for (const host of ["valueGroups", "inspCard", "settingsCards"]) wireTrendScrub($(host));
-  wireFaultChart($("valueGroups"));
 
   // Schematic inspector: the SVG hit targets are <g> elements, so Enter/Space need handling by hand
   // (a <g role="button"> gets no native activation). Delegated, because the SVG is static DOM.
@@ -125,111 +124,8 @@ function trendPlotFromTarget(target) {
     target.closest(".vhist-graph")?.querySelector("[data-hist]") || null;
 }
 
-function wireFaultChart(host) {
-  const nearestFaultSegs = (track, clientX, radius = 20) => {
-    const segs = [...track.querySelectorAll("[data-fault-seg]")];
-    let min = Infinity;
-    const within = [];
-    for (const seg of segs) {
-      const r = seg.getBoundingClientRect();
-      const d = clientX < r.left ? r.left - clientX : clientX > r.right ? clientX - r.right : 0;
-      if (d < min) min = d;
-      if (d <= radius) within.push({ seg, d });
-    }
-    return { min, within };
-  };
-  const setReadout = (panel, text) => {
-    const out = panel?.querySelector(".checkup-fault-readout");
-    if (!out) return;
-    const next = text != null ? text : (out.dataset.faultDefault || "");
-    if (out.textContent !== next) out.textContent = next;
-  };
-  const sameSet = (a, b) => !!a && !!b && a.size === b.size && [...a].every(v => b.has(v));
-  host.addEventListener("click", (e) => {
-    const chip = e.target.closest("button.fault-chip[data-fault-chip]");
-    if (chip) {
-      e.preventDefault();
-      e.stopPropagation();
-      const panel = chip.closest("[data-checkup-fault]");
-      const code = chip.dataset.faultChip;
-      if (S.faultCodes.has(code)) S.faultCodes.delete(code);
-      else S.faultCodes.add(code);
-      syncCheckupFaultPanel(panel);
-      delete _html[host.id];
-      return;
-    }
-    const track = e.target.closest(".checkup-fault-track");
-    if (!track) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const panel = track.closest("[data-checkup-fault]");
-    if (e.detail === 0) {
-      const first = track.querySelector("[data-fault-seg]");
-      if (!first) return;
-      const next = new Set([first.dataset.faultSeg]);
-      S.faultSnapKeys = sameSet(S.faultSnapKeys, next) ? null : next;
-      setReadout(panel, S.faultSnapKeys ? first.dataset.faultTip : null);
-      syncCheckupFaultPanel(panel);
-      delete _html[host.id];
-      return;
-    }
-    const { min, within } = nearestFaultSegs(track, e.clientX, 20);
-    if (min <= 20 && within.length) {
-      within.sort((a, b) => a.d - b.d);
-      const next = new Set(within.map(w => w.seg.dataset.faultSeg));
-      S.faultSnapKeys = sameSet(S.faultSnapKeys, next) ? null : next;
-      setReadout(panel, S.faultSnapKeys ? within[0].seg.dataset.faultTip : null);
-    } else {
-      S.faultSnapKeys = null;
-      setReadout(panel, null);
-    }
-    syncCheckupFaultPanel(panel);
-    delete _html[host.id];
-  });
-  host.addEventListener("pointermove", (e) => {
-    const track = e.target.closest(".checkup-fault-track");
-    if (!track || track.closest("[hidden], [inert]")) return;
-    const panel = track.closest("[data-checkup-fault]");
-    const { min, within } = nearestFaultSegs(track, e.clientX, 20);
-    if (min <= 20 && within.length) {
-      within.sort((a, b) => a.d - b.d);
-      setReadout(panel, within[0].seg.dataset.faultTip);
-      return;
-    }
-    const span = [...track.querySelectorAll("[data-fault-tip]")].find((el) => {
-      const r = el.getBoundingClientRect();
-      return e.clientX >= r.left && e.clientX <= r.right;
-    });
-    setReadout(panel, span ? span.dataset.faultTip : null);
-  });
-  host.addEventListener("pointerout", (e) => {
-    const track = e.target.closest(".checkup-fault-track");
-    if (!track || track.contains(e.relatedTarget)) return;
-    setReadout(track.closest("[data-checkup-fault]"), null);
-  });
-  host.addEventListener("keydown", (e) => {
-    const track = e.target.closest(".checkup-fault-track");
-    if (!track) return;
-    if (e.key === "Escape") {
-      S.faultSnapKeys = null;
-      setReadout(track.closest("[data-checkup-fault]"), null);
-      syncCheckupFaultPanel(track.closest("[data-checkup-fault]"));
-      delete _html[host.id];
-    }
-  });
-}
-
 function wireTrendScrub(gv) {
   gv.addEventListener("click", (e) => {
-    const runRow = e.target.closest(".vhist-cycling-readout tr[data-run-row]");
-    if (runRow) {
-      e.stopPropagation();
-      const runKey = runRow.dataset.runRow;
-      S.cyclingExpandedRun = S.cyclingExpandedRun === runKey ? null : runKey;
-      S.clickHold = false;
-      renderTrendHosts();
-      return;
-    }
     const button = e.target.closest("[data-hist-series]");
     if (!button) return;
     e.stopPropagation();
@@ -239,13 +135,6 @@ function wireTrendScrub(gv) {
     const plot = trendPlotFromTarget(e.target);
     if (!plot || plot.closest("[hidden], [inert]")) return;
     const pointer = S.trendPointer;
-    if (plot.dataset.cyclingScope) {
-      if (pointer?.plot === plot && pointer.id === e.pointerId) {
-        scrubArm(plot);
-        if (cyclingDrag(plot, pointer, e.clientX)) e.preventDefault();
-      }
-      return;
-    }
     if (S.scrub && (!pointer || pointer.plot !== plot || pointer.id !== e.pointerId)) return;
     if (pointer) scrubArm(plot);              // a live drag keeps re-arming the watchdog
     scrubMove(plot, scrubIndex(plot, e.clientX));
@@ -253,14 +142,6 @@ function wireTrendScrub(gv) {
   gv.addEventListener("pointerdown", (e) => {
     const plot = trendPlotFromTarget(e.target);
     if (!plot || plot.closest("[hidden], [inert]") || S.scrub) return;
-    if (plot.dataset.cyclingScope) {
-      if ((e.pointerType === "mouse" && e.button !== 0) || plot.closest(".vitem:not(.open)")) return;
-      S.trendPointer = { plot, id: e.pointerId, x: e.clientX, y: e.clientY };
-      S.scrub = plot.dataset.hist;
-      scrubArm(plot);
-      try { plot.setPointerCapture(e.pointerId); } catch { /* capture is an optimisation, not a requirement */ }
-      return;
-    }
     const view = scrubView(plot);
     const i = scrubIndex(plot, e.clientX, view);
     if (i < 0 || plot.closest(".vitem:not(.open)")) return;
@@ -299,72 +180,18 @@ function wireTrendScrub(gv) {
       // Read the geometry BEFORE tearing anything down: scrubEnd may rebuild, and `plot` is then a
       // detached node whose bounding box is all zeroes.
       const label = plot.dataset.hist;
-      const pointer = S.trendPointer;
-      if (plot.dataset.cyclingScope) {
-        if (pointer.dragging) {
-          if (e.type === "pointerup" && !plot.closest("[hidden], [inert]")) cyclingDrag(plot, pointer, e.clientX, true);
-          S.clickHold = false;
-        } else if (e.type === "pointerup" && !plot.closest("[hidden], [inert]") &&
-            Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) <= 8 &&
-            selectCyclingHour(plot, e.clientX)) {
-          S.clickHold = false;
-        }
-        scrubEnd(plot);
-        return;
-      }
       const i = e.type === "pointerup" && !plot.closest("[hidden], [inert]") ? scrubIndex(plot, e.clientX) : -1;
       scrubEnd(plot);
       if (i >= 0)
-        histPinToggle(label, i, plot.dataset.source || "", undefined, plot.dataset.pressureAssessment !== undefined);
+        histPinToggle(label, i, plot.dataset.source || "");
     });
   }
   // Keyboard: the plot is focusable, so arrow keys step through samples and the tooltip is the
   // readout. Without this the trend would be mouse/touch-only — the one control on the dashboard
   // that a keyboard couldn't reach.
   gv.addEventListener("keydown", (e) => {
-    if (e.target.matches?.(".vhist-cycling-readout tr[data-run-row]") &&
-        (e.key === "Enter" || e.key === " ")) {
-      e.preventDefault();
-      e.stopPropagation();
-      const runKey = e.target.dataset.runRow;
-      S.cyclingExpandedRun = S.cyclingExpandedRun === runKey ? null : runKey;
-      S.clickHold = false;
-      return renderTrendHosts();
-    }
-    if (e.key === "Escape") {
-      const cyclingPlot = e.target.closest?.(".vhist")?.querySelector?.("[data-cycling-scope]");
-      if (cyclingPlot && !cyclingPlot.closest("[hidden], [inert]") &&
-          e.target.closest?.(".vhist-cycling-readout")) {
-        const scope = cyclingPlot.dataset.cyclingScope;
-        if (S.cyclingSelection != null || S.cyclingExpandedRun != null) {
-          e.preventDefault();
-          e.stopPropagation();
-          S.cyclingSelection = null;
-          S.cyclingExpandedRun = null;
-          S.clickHold = false;
-          renderTrendHosts();
-          [...document.querySelectorAll("[data-cycling-scope]")].find(el => el.dataset.cyclingScope === scope)?.focus({ preventScroll: true });
-          return;
-        }
-      }
-    }
     const plot = trendPlotFromTarget(e.target);
     if (!plot || plot.closest("[hidden], [inert]")) return;
-    if (plot.dataset.cyclingScope) {
-      if (!["ArrowLeft", "ArrowRight", "Home", "End", "Escape", "Enter", " "].includes(e.key)) return;
-      e.preventDefault();
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        S.clickHold = false;
-        clearCyclingSelection(plot);
-        return;
-      }
-      if (stepCyclingHour(plot, e.key)) {
-        e.stopPropagation();
-        S.clickHold = false;
-      }
-      return;
-    }
     const n = scrubCount(plot);
     const step = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (!step && !["Home", "End", "Escape", "Enter", " "].includes(e.key)) return;
@@ -380,7 +207,7 @@ function wireTrendScrub(gv) {
       const view = scrubView(plot);
       if (!view) return renderTrendHosts();
       const cur = plot.dataset.cur == null ? n - 1 : +plot.dataset.cur;
-      return histPinToggle(plot.dataset.hist, cur, plot.dataset.source || "", view, plot.dataset.pressureAssessment !== undefined);
+      return histPinToggle(plot.dataset.hist, cur, plot.dataset.source || "", view);
     }
     const cur = plot.dataset.cur == null ? n - 1 : +plot.dataset.cur;
     const next = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : cur + step;
@@ -406,7 +233,7 @@ function wireRestOfApp() {
   $("settingsCards").addEventListener("click", (e) => {
     // A scrub that ended on a memory row's chart must not fall through to the accordion header and
     // collapse the panel the user was reading — the same guard #valueGroups carries.
-    if (e.target.closest(".vhist-graph, .checkup-fault-chart, .checkup-fault-table-wrap")) return;
+    if (e.target.closest(".vhist-graph")) return;
     const desc = e.target.closest("[data-desc]");
     if (desc) {
       const probe = desc.dataset.desc === "protocol:diagnosis";
@@ -418,13 +245,11 @@ function wireRestOfApp() {
     if (!act) return;
     if (act.dataset.act === "board") openBoard();
     else if (act.dataset.act === "ota") checkFirmwareUpdate();
-    else if (act.dataset.act === "gas-comparison") openGasComparison();
   });
   $("settingsCards").addEventListener("change", (e) => {
     if (e.target.id === "e32Rx" || e.target.id === "e32Tx") onPinPick();
     else if (e.target.id === "e32Chan") onChannelPick();
     else if (e.target.id === "e32Lang") onLangPick();
-    else if (e.target.id === "e32Diagnostics") onDiagnosticsPick();
     else if (e.target.id === "hpProbeRegister") onHpProbeRegisterPick();
     else if (["hpProbeSize", "hpProbeConv"].includes(e.target.id)) onHpProbeDraftInput(e.target);
   });
@@ -597,97 +422,6 @@ function wireRestOfApp() {
     setMqttClear(e.target.checked);
     $("mqBroker").classList.remove("invalid"); $("mqError").hidden = true;
   });
-
-  $("gcCancel").onclick = closeGasComparison;
-  $("gasComparisonBackdrop").onclick = closeGasComparison;
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("gasComparisonModal").hidden) closeGasComparison();
-  });
-  for (const id of ["gcElecPrice", "gcGasPrice", "gcCurrency"])
-    $(id).addEventListener("input", () => {
-      $(id).classList.remove("invalid"); $("gcError").hidden = true;
-      updateGasComparisonPreview();
-    });
-  $("gcCurrency").addEventListener("change", () => {
-    $("gcCurrency").classList.remove("invalid"); $("gcError").hidden = true;
-  });
-  const gasComparisonInput = () => {
-    const input = gasComparisonFormPayload();
-    const bad = (id, key) => {
-      $(id).classList.add("invalid");
-      toast(showSettingError($("gcError"), "", key), "err");
-      return null;
-    };
-    if (!Number.isFinite(input.elec_price) || input.elec_price < 0.0001 || input.elec_price > 99.9999)
-      return bad("gcElecPrice", "wf.gas.err_price");
-    if (!Number.isFinite(input.gas_price) || input.gas_price < 0.0001 || input.gas_price > 99.9999)
-      return bad("gcGasPrice", "wf.gas.err_price");
-    if (!WF_CURRENCIES.includes(input.currency))
-      return bad("gcCurrency", "wf.gas.err_currency");
-    return input;
-  };
-  const showGasComparisonRequestError = (msg, key) => {
-    const text = msg || "";
-    const field = /currency/i.test(text) ? "gcCurrency" :
-      /gas/i.test(text) ? "gcGasPrice" : /elec|tariff|price/i.test(text) ? "gcElecPrice" : null;
-    if (field) $(field).classList.add("invalid");
-    toast(showSettingError($("gcError"), text, key), "err");
-  };
-  const setGasComparisonActionBusy = (button, on, label) => {
-    setBusy(button, on, label);
-    if (on) {
-      $("gcBtn").disabled = true;
-      $("gcDeleteBtn").disabled = true;
-    } else {
-      $("gcBtn").disabled = false;
-      $("gcDeleteBtn").disabled = !S.status?.gas_comparison?.configured;
-    }
-  };
-  $("gasComparisonForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const input = gasComparisonInput();
-    if (!input) return;
-    if (S.busy) { toast(t("toast.applying"), "info"); return; }
-    S.busy = true;
-    setGasComparisonActionBusy("gcBtn", true, "btn.saving");
-    const idle = () => { S.busy = false; setGasComparisonActionBusy("gcBtn", false); };
-    let r;
-    try { r = await post("/set_gas_comparison", input); }
-    catch { idle(); showGasComparisonRequestError("", "toast.unreachable"); return; }
-    if (!r.ok) {
-      const msg = await errorOf(r);
-      idle(); showGasComparisonRequestError(msg, msg ? null : "toast.rejected"); return;
-    }
-    const res = await r.json().catch(() => ({}));
-    idle(); closeGasComparison();
-    toast(t(res.saved === false ? "toast.no_changes" : "wf.gas.saved"), res.saved === false ? "info" : "ok");
-    await refreshStatus();
-  });
-  $("gcDeleteBtn").onclick = async () => {
-    if (S.busy) { toast(t("toast.applying"), "info"); return; }
-    if (!S.status?.gas_comparison?.configured) return;
-    const status = S.status;
-    S.busy = true;
-    setGasComparisonActionBusy("gcDeleteBtn", true, "wf.gas.deleting");
-    const idle = () => { S.busy = false; setGasComparisonActionBusy("gcDeleteBtn", false); };
-    let r;
-    try { r = await post("/set_gas_comparison", { clear: true }); }
-    catch { idle(); showGasComparisonRequestError("", "toast.unreachable"); return; }
-    if (!r.ok) {
-      const msg = await errorOf(r);
-      idle(); showGasComparisonRequestError(msg, msg ? null : "toast.rejected"); return;
-    }
-    if (S.status === status && !S.imageReloading) {
-      status.gas_comparison = {
-        configured: false,
-        gas_efficiency_pct: status.gas_comparison?.gas_efficiency_pct || 88,
-        currency: status.gas_comparison?.currency || "EUR",
-      };
-    }
-    idle(); closeGasComparison();
-    toast(t("wf.gas.deleted"), "ok");
-    await refreshStatus();
-  };
 
   $("slHost").addEventListener("input", () => { $("slHost").classList.remove("invalid"); $("slError").hidden = true; });
 

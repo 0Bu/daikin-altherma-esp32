@@ -58,6 +58,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace daik::logic {
 
@@ -481,5 +482,15 @@ inline void dwell_adopt(DwellSlot* slots, size_t n) {
 // The same sentinel is what dwell_reset() and dwell_forget() leave behind, for the same reason:
 // the table they emptied has no earlier observation either.
 inline constexpr int64_t dwell_resume_origin_us(bool adopted) { return adopted ? 0 : -1; }
+
+// Name-only profile identity fingerprint for .noinit dwell adoption across reboots.
+inline uint32_t dwell_profile_name_fingerprint(const char* profile_id) {
+    uint32_t crc = CONFIG_CRC32_INIT;
+    if (profile_id)
+        crc = config_crc32_update(crc, reinterpret_cast<const uint8_t*>(profile_id),
+                                  std::strlen(profile_id));
+    const uint8_t nul = 0;
+    return config_crc32_final(config_crc32_update(crc, &nul, 1));
+}
 
 } // namespace daik::logic

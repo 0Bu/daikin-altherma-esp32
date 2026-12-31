@@ -19,7 +19,6 @@ EXPECTED_SKILLS = sorted([
     "add-logic-test",
     "deploy-prod",
     "device-triage",
-    "diagnostic-evidence-review",
     "domain-review",
     "flash-esp32",
     "ota",

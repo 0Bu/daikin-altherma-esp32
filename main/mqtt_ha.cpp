@@ -46,9 +46,6 @@
 #include "config.hpp"
 #include "logic/task_failure.hpp"
 #include "logic/mqtt_uri.hpp"
-#include "checkup.hpp"
-#include "heater_context_store.hpp"
-#include "limit_deficit_store.hpp"
 #include "def/homehub.hpp"
 #include "def/overlay.hpp"
 #include "def/registry.hpp"
@@ -70,9 +67,6 @@
 #include "logic/fault_state.hpp"
 #include "logic/ha_device.hpp"
 #include "logic/heartbeat.hpp"
-#include "logic/heater_context_payload.hpp"
-#include "logic/limit_deficit_payload.hpp"
-#include "logic/working_figure_payload.hpp"
 #include "logic/mqtt_base.hpp"   // mqtt_base_effective — the installation's base topic, host-tested
 #include "logic/mqtt_cleanup.hpp"
 #include "logic/mqtt_discovery_owner.hpp"
@@ -169,7 +163,7 @@ static bool mqtt_publish(const std::string& topic, const char* payload, int len,
 
 static constexpr size_t            DISCOVERY_OWNER_PAYLOAD_MAX = 2048;
 static char                        s_discovery_owner_rx_buf[DISCOVERY_OWNER_PAYLOAD_MAX]{};
-static std::array<std::string, 29> s_mqtt_strings;
+static std::array<std::string, 24> s_mqtt_strings;
 
 // RAII guard around s_mtx (same idiom as config.cpp / hp_poll.cpp). Replaces the raw take/give pairs
 // so a throw on a reader (the broker copy in mqtt_status) can't strand the mutex and wedge every
@@ -199,11 +193,6 @@ static std::string& s_retired_modbus_status = s_mqtt_strings[14];
 static std::string& s_legacy_state          = s_mqtt_strings[15];
 static std::string& s_heartbeat             = s_mqtt_strings[16];
 static std::string& s_crash                 = s_mqtt_strings[17];
-static std::string& s_heater_buh_topic      = s_mqtt_strings[24];
-static std::string& s_heater_bsh_topic      = s_mqtt_strings[25];
-static std::string& s_wf_x10a_topic         = s_mqtt_strings[26];
-static std::string& s_wf_modbus_topic       = s_mqtt_strings[27];
-static std::string& s_limit_deficit_topic   = s_mqtt_strings[28];
 static std::string& s_announced_profile =
     s_mqtt_strings[18]; // profile we last published discovery for (mqtt_task only)
 static std::string& s_discovered_profile =
@@ -1825,55 +1814,7 @@ static __attribute__((noinline)) std::string build_heartbeat_payload() {
     }
     f.modbus_stack_min_free_bytes = stack_watch_min_free_bytes(StackWatch::Modbus);
     if (f.modbus_enabled) f.modbus_comp_starts = mb_comp_starts_snapshot();
-    f.cycling        = checkup_cycling_evidence();
-    f.modbus_cycling = checkup_cycling_evidence(DiagnosticsSource::Modbus);
-    f.stop_context   = stop_context_payload_fields(checkup_stop_context_report());
     return build_heartbeat_json(f);
-}
-
-[[gnu::noinline]] static void publish_heater_context() {
-    checkup_heater_context_expire();
-    logic::HeaterContextPayloadFields fields{};
-    heater_context_payload(fields);
-    // One small message at a time. Both use the SAME atomic two-heater evidence snapshot.
-    for (uint8_t h = 0; h < logic::heater_context::HEATERS; ++h) {
-        std::string json;
-        json.reserve(2048);
-        append_heater_context_json(json, fields, true, h);
-        mqtt_publish(h ? s_heater_bsh_topic : s_heater_buh_topic, json.c_str(),
-                     static_cast<int>(json.size()), 0, 0);
-    }
-}
-
-[[gnu::noinline]] static void publish_limit_deficit() {
-    checkup_limit_deficit_expire();
-    logic::LimitDeficitPayloadFields fields{};
-    limit_deficit_payload(fields);
-    std::string payload;
-    payload.reserve(3584);
-    append_limit_deficit_json(payload, fields, true);
-    mqtt_publish(s_limit_deficit_topic, payload.c_str(), static_cast<int>(payload.size()), 0, 0);
-}
-
-[[gnu::noinline]] static void publish_working_figure(const Config& c) {
-    if (c.fp_valid) {
-        const logic::WorkingFigureReport wf =
-            checkup_working_figure_status(c, DiagnosticsSource::X10a);
-        std::string wf_payload;
-        wf_payload.reserve(1536);
-        logic::append_working_figure_mqtt_json(daik::detail::json_output(wf_payload), wf);
-        mqtt_publish(s_wf_x10a_topic, wf_payload.c_str(), static_cast<int>(wf_payload.size()), 0,
-                     0);
-    }
-    if (!config_modbus_host(c).empty()) {
-        const logic::WorkingFigureReport wf =
-            checkup_working_figure_status(c, DiagnosticsSource::Modbus);
-        std::string wf_payload;
-        wf_payload.reserve(1536);
-        logic::append_working_figure_mqtt_json(daik::detail::json_output(wf_payload), wf);
-        mqtt_publish(s_wf_modbus_topic, wf_payload.c_str(), static_cast<int>(wf_payload.size()), 0,
-                     0);
-    }
 }
 
 static __attribute__((noinline)) void publish_heartbeat() {
@@ -2324,9 +2265,6 @@ static void mqtt_task(void*) {
                 heartbeat_elapsed_s += delay_s;
                 if (heartbeat_elapsed_s >= HEARTBEAT_INTERVAL_S) {
                     publish_heartbeat();
-                    if (cycle_config.diagnostics_enabled) publish_heater_context();
-                    if (cycle_config.diagnostics_enabled) publish_limit_deficit();
-                    if (cycle_config.diagnostics_enabled) publish_working_figure(cycle_config);
                     // The crash topic is RETAINED but otherwise only published once per connect, so a
                     // dump pulled + cleared (POST /coredump/clear) mid-session would leave HA's "Crash
                     // Dump Waiting" ON until the next reconnect (and, for an orphan-dump-only boot,
@@ -2522,11 +2460,6 @@ void mqtt_ha_start() {
         {15, "/state"},                      // s_legacy_state
         {16, "/heartbeat"},                  // s_heartbeat
         {17, "/crash"},                      // s_crash
-        {24, "/heater/buh"},                 // s_heater_buh_topic
-        {25, "/heater/bsh"},                 // s_heater_bsh_topic
-        {26, "/working_figure"},             // s_wf_x10a_topic
-        {27, "/modbus/working_figure"},      // s_wf_modbus_topic
-        {28, "/retries/limits"},             // s_limit_deficit_topic
     };
     for (const auto& t : kBaseTopics) {
         std::string& dst = s_mqtt_strings[t.slot];

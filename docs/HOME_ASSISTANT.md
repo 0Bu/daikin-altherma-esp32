@@ -165,8 +165,7 @@ Use [MQTT.md](MQTT.md) for exact topics, payload shapes, freshness and discovery
 <a id="protection-retries--drop-control-new-entities"></a>
 Protection counters and flags are experimental leads, not fault verdicts. Counters are 3-bit values
 from 0–7; clamp/wrap behavior is undocumented, so decreases cannot be counted as resets or retries
-without independent evidence. The [diagnostics guide](DIAGNOSTICS.md#protection-limit-counter-changes)
-explains the bounded check.
+without independent evidence.
 
 <a id="derived-power-energy--cop--scop--jaz"></a>
 <a id="1-instantaneous-thermal-power-virtual-heat-meter"></a>

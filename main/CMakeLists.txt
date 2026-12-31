@@ -24,11 +24,9 @@ idf_component_register(
         "hp_poll.cpp"
         "env3.cpp"
         "history.cpp"
-        "checkup.cpp"
-        # Place stop_observation_store.cpp, state_dwell.cpp, http_status.cpp, http_deadline.cpp,
-        # and heater_context_store.cpp past Xtensa's 256 KiB l32r literal-pool island so their
-        # frames remain natively decoded by objdump while safe_mode/provisioning/http_config cross
-        # the 0x42040000 island boundary.
+        # Place state_dwell.cpp, http_status.cpp, and http_deadline.cpp past Xtensa's 256 KiB
+        # l32r literal-pool island so their frames remain natively decoded by objdump while
+        # safe_mode/provisioning/http_config cross the 0x42040000 island boundary.
         "safe_mode.cpp"
         "provisioning.cpp"
         "captive_dns.cpp"
@@ -38,10 +36,7 @@ idf_component_register(
         "http_common.cpp"
         "http_client_diag.cpp"
         "http_status.cpp"
-        "stop_observation_store.cpp"
         "state_dwell.cpp"
-        "heater_context_store.cpp"
-        "limit_deficit_store.cpp"
         "http_deadline.cpp"
         "http_ota.cpp"
         "mcp_server.cpp"
@@ -159,8 +154,8 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
 # The ORIGINAL -Og/-Os change was verified on hardware too, not only on the ELF: both images built
 # from that one base, signed and flashed to the bench board in turn, produced structurally identical
 # /status and MCP get_status payloads (403 JSON paths each) plus /values (151 paths); every value
-# delta was live-varying state. That rules out latent UB the optimisation could have masked. The
-# newer refrigerant payload and live high-water marks still require their own device validation.
+# delta was live-varying state. That rules out latent UB the optimisation could have masked. Live
+# high-water marks after payload changes still require their own device validation.
 #
 # Chosen over the two alternatives because both are worse, measured rather than assumed:
 #   raising cfg.stack_size again  — 4 KB of permanent RAM on a board whose binding limit is the
@@ -200,10 +195,8 @@ set_source_files_properties(mqtt_ha.cpp PROPERTIES COMPILE_OPTIONS
 # headroom under the 64 KiB MMU / Secure Boot v2 padding step.
 set_source_files_properties(
     captive_dns.cpp
-    checkup.cpp
     diag_log.cpp
     env3.cpp
-    heater_context_store.cpp
     heap_guard.cpp
     history.cpp
     hp_comm.cpp
@@ -211,14 +204,12 @@ set_source_files_properties(
     http_deadline.cpp
     http_ota.cpp
     http_server.cpp
-    limit_deficit_store.cpp
     mqtt_retirement_store.cpp
     net_probe.cpp
     provisioning.cpp
     safe_mode.cpp
     stack_watch.cpp
     state_dwell.cpp
-    stop_observation_store.cpp
     PROPERTIES COMPILE_OPTIONS
         "-fno-exceptions;-fno-unwind-tables;-fno-asynchronous-unwind-tables"
 )

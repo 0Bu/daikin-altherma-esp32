@@ -25,7 +25,6 @@
 #include "logic/config_model.hpp"
 #include "logic/modbus.hpp"
 #include "logic/modbus_comp_starts.hpp"
-#include "logic/outdoor_evidence.hpp"
 
 struct sockaddr_in;
 
@@ -66,11 +65,6 @@ struct ModbusStatus {
     bool        plant_gate_active = false;
     bool        heating_mode_known  = false;
     bool        heating_mode_active = false;
-    // Plant-side outdoor context from input register 44. Unlike the full value cache, this row is
-    // refreshed in an explicit one-second batch in the same cycle as input 38, and is published
-    // only while its own reply is recent in the current TCP session. It is optional evidence,
-    // never a gate; replies for other registers do not renew its observation time.
-    logic::OutdoorEvidence plant_outdoor;
 };
 
 // Start the stack. Creates the status mutex always (so /status can report `enabled:false` before any

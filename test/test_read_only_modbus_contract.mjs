@@ -11,17 +11,6 @@ const read = rel => fs.readFileSync(path.join(root, rel), "utf8");
 assert.ok(!fs.existsSync(path.join(root, "main/logic/homehub_actuator.hpp")),
   "the retired actuator contract must stay deleted");
 
-const outdoorEvidence = read("main/logic/outdoor_evidence.hpp");
-assert.match(outdoorEvidence,
-  /outdoor_x10a_evidence[\s\S]*rps_known\s*&&\s*rps_running/,
-  "X10A page 0x20 must require a positive running witness, not held=false alone");
-assert.match(outdoorEvidence, /outdoor_homehub_evidence[\s\S]*current_session/,
-  "HomeHub input 44 must be bound to the TCP session which answered this cycle");
-const modbusPoll = read("main/hp_modbus.cpp");
-assert.match(modbusPoll,
-  /r\.offset == 44[\s\S]*homehub_decode[\s\S]*outdoor_homehub_evidence/,
-  "input 44 must be decoded from the current poll and sealed after session validation");
-
 // Walk the COMPLETE main tree recursively. The former non-recursive scan skipped main/def entirely,
 // so its claim about "every firmware source" covered only 119 of 169 C++ files.
 function collect(dir) {

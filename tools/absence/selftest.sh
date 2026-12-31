@@ -50,10 +50,8 @@
 #    28. owning std::to_string formatting restored after streaming begins
 #    29. HomeHub rows rebuilt as a second complete temporary string
 #    30. MCP's old whole-values append restored beside the bounded sender
-#    31. the fixed UINT64 formatter shortened below its documented 20-digit capacity
-#    32. the refrigerant-service row surviving while no X10A profile/source exists, turning the
-#        tracker's default into a false unsupported-profile explanation in safe mode or at boot
-#    46. link-blob allocation moved after the first durable Config write
+#   31. the fixed UINT64 formatter shortened below its documented 20-digit capacity
+#   46. link-blob allocation moved after the first durable Config write
 #    49. reboot/reconnect no longer reconstructing a pending retained Weather cleanup
 #    50. reboot/reconnect no longer reconstructing a pending HomeHub cleanup
 #    51. an enabled HomeHub A-to-B change retaining predecessor evidence
@@ -110,8 +108,6 @@
 #        claim sits in and the stretch since the last commit collapses
 #   106. adoption booking no gaps, so every restart slides the older part of the curve later and the
 #        slides of repeated restarts add up in one direction
-#   107. the checkup's not_committed refusal dropping the one-shot DHW handoff, and with it the settle
-#        timer a tank charge is owed, so a candidate hour can start inside it
 #   108. adoption throwing the rounding remainder away instead of carrying it in, so restarts at a
 #        fixed uptime lean the same way at every seam and the older samples drift by hours
 #   109. the journal writer walking from its own cursor again instead of the one lifted over the
@@ -531,20 +527,6 @@ assert n == 1 and seed != s, "seed 31 did not apply — the fixed number buffer 
 open(p, "w").write(seed)
 PY3
 expect_red "the fixed UINT64 formatter shortened below 20 digits" run_contract
-restore
-
-# 32. Keep the healthy service object in the first X10A-absent fixture. The matrix rule must reject
-#     the resulting row instead of allowing default/old service state to survive beside an
-#     unresolved source.
-python3 - "$TMP/test/test_ui_absence_matrix.mjs" <<'PY3'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-seed = s.replace("    delete s.refrigerant_service;\n", "", 1)
-assert seed != s, "seed 32 did not apply — the X10A removal moved"
-open(p, "w").write(seed)
-PY3
-expect_red "a refrigerant-service row surviving without a detected X10A profile" run_ui
 restore
 
 # 46. Reintroduce an allocation after cfg was durably written. bad_alloc would make HTTP report a
@@ -1234,21 +1216,6 @@ PY4
 expect_red "adoption booking no gaps for the unobserved stretch" run_contract
 restore
 
-# 107. The not-aged refusal dropping the DHW handoff. It carries the settle timer a tank charge is
-#      owed; without it a candidate hour can start within seconds of the restart, inside the 45
-#      minutes the charge should keep quiet.
-python3 - "$TMP/main/logic/checkup_persist.hpp" <<'PY4'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-old = "return r == CheckupRestore::Accept || r == CheckupRestore::NotCommitted;"
-seed = s.replace(old, "return r == CheckupRestore::Accept;", 1)
-assert seed != s, "seed 107 did not apply - the handoff rule moved"
-open(p, "w").write(seed)
-PY4
-expect_red "the not_committed refusal dropping the DHW handoff" run_contract
-restore
-
 # 108. Adoption throwing the rounding remainder away. Rounding alone is unbiased only for restarts at
 #      random phases of the bucket; a loop at one uptime leaves the same remainder every time and
 #      the remainders add up linearly.
@@ -1290,32 +1257,6 @@ assert n == 1, "seed 110 did not apply - the guard moved"
 open(p, "w").write(seed)
 PY4
 expect_red "a count computed for a raster with no rings" run_contract
-restore
-
-# 112. An eligible journal candidate was evicted by the fixed ring or displaced by live data,
-#      yet restoration still rebuilt the ring and advertised flash provenance.
-python3 - "$TMP/main/checkup.cpp" <<'PY4'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-seed = s.replace("if (!materialized)", "if (false)", 1)
-assert seed != s, "seed 112 did not apply - the selected-interval guard moved"
-open(p, "w").write(seed)
-PY4
-expect_red "zero selected flash intervals advertised as restored evidence" run_contract
-restore
-
-# 113. Manual same-source selection and an empty poll consumed the reset, but a pending
-#      journal still reintroduced pre-reset diagnosis hours into the new lifecycle.
-python3 - "$TMP/main/checkup.cpp" <<'PY4'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-seed = s.replace("if (logic::checkup_flash_restore_retired(slot.persist_verdict))", "if (false)", 1)
-assert seed != s, "seed 113 did not apply - the reset lifecycle guard moved"
-open(p, "w").write(seed)
-PY4
-expect_red "pending diagnosis restore survived an explicit source reset" run_contract
 restore
 
 # 114. The flash seed drops the wall-clock fraction before combining it with monotonic age.

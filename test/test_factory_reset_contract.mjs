@@ -365,7 +365,7 @@ assert.match(config, /if \(!link_pins_safe\(c\.rx_pin, c\.tx_pin, hw_octal_spi\(
 assert.match(config, /config_save_transaction\(g_cfg, requested, owns_link, store, s_load_yield,\s*require_current\);[\s\S]*?if \(!owns_link && out\.result == ConfigSaveResult::Saved\)\s*config_yield_forget_restated\(s_load_yield, requested\);\s*\}/,
   "every service save must keep the yielded pins, and forget a part only after it is re-stated or its stored pin goes to another board part, under the lock");
 const httpConfig = code("main/http_config.cpp");
-assert.match(httpConfig, /reset_checkup && c\.profile != "auto"[\s\S]*?history_x10a_identity\([\s\S]*?if \(c\.x10a_identity_fp != 0\)[\s\S]*?history_reset_on_detect\(c\.x10a_identity_fp\)/,
+assert.match(httpConfig, /reset_x10a && c\.profile != "auto"[\s\S]*?history_x10a_identity\([\s\S]*?if \(c\.x10a_identity_fp != 0\)[\s\S]*?history_reset_on_detect\(c\.x10a_identity_fp\)/,
   "manual concrete-profile or wiring-only updates must install a nonzero history scope");
 
 const modbus = code("main/hp_modbus.cpp");

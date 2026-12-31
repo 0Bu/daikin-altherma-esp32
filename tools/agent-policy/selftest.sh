@@ -326,13 +326,8 @@ set -e
 [ "$rc" -eq 2 ] || fail "UI/schematic relevance did not block"
 printf '%s' "$output" | grep -qF "schematic-review" || fail "schematic conditional record was not required"
 printf '%s' "$output" | grep -qF "ui-use-case-review" || fail "UI conditional record was not required"
-printf '%s' "$output" | grep -qF "diagnostic-evidence-review" || fail "DESIGN.md change did not require diagnostic/user-docs review"
-echo "  PASS  UI, schematic, and user-docs conditional relevance"
+echo "  PASS  UI and schematic conditional relevance"
 pass=$((pass + 1))
-
-write_body "$HEAD_SHA"
-printf 'docs/DIAGNOSTIC_EVIDENCE.md\n' > "$WORK/files.txt"
-expect_block "diagnostic source changes require evidence review" "diagnostic-evidence-review"
 
 write_body "$HEAD_SHA"
 printf 'main/http_server.cpp\n' > "$WORK/files.txt"
@@ -344,24 +339,22 @@ set +e
 output="$(run_policy 2>&1)"; rc=$?
 set -e
 [ "$rc" -eq 2 ] || fail "owner-visible UI change did not block"
-printf '%s' "$output" | grep -qF "diagnostic-evidence-review" \
-  || fail "owner-visible UI change did not require diagnostic/user-docs review"
 printf '%s' "$output" | grep -qF "absence-review" \
   || fail "optional-source UI surface did not require absence review"
 echo "  PASS  owner-visible optional-source UI review relevance"
 pass=$((pass + 1))
 
 write_body "$HEAD_SHA"
-printf 'main/checkup.cpp\n' > "$WORK/files.txt"
+printf 'main/history.cpp\n' > "$WORK/files.txt"
 set +e
 output="$(run_policy 2>&1)"; rc=$?
 set -e
-[ "$rc" -eq 2 ] || fail "main/checkup.cpp change did not block"
-printf '%s' "$output" | grep -qF "diagnostic-evidence-review" \
-  || fail "main/checkup.cpp change did not require diagnostic-evidence-review"
+[ "$rc" -eq 2 ] || fail "main/history.cpp change did not block"
+printf '%s' "$output" | grep -qF "absence-review" \
+  || fail "main/history.cpp change did not require absence-review"
 printf '%s' "$output" | grep -qF "heap-safety-review" \
-  || fail "main/checkup.cpp change did not require heap-safety-review"
-echo "  PASS  checkup engine triggers diagnostic-evidence and heap-safety reviews"
+  || fail "main/history.cpp change did not require heap-safety-review"
+echo "  PASS  history engine triggers absence and heap-safety reviews"
 pass=$((pass + 1))
 
 write_body "$HEAD_SHA"

@@ -13,8 +13,7 @@ observations through HTTP, MQTT and a read-only MCP endpoint. It never controls 
 ```text
 X10A UART → detection/profile → poll cache ─┬→ HTTP /values → device UI
                                          ├→ MQTT state + HA discovery
-                                         ├→ five-minute history
-                                         └→ one-second diagnosis evidence
+                                         └→ five-minute history
 HomeHub TCP → independent register cache ──┬→ separate HTTP/MQTT observations
                                          └→ independent history and plant context
 ENV III I²C → accessory cache ───────────────→ status/MQTT/history
@@ -38,10 +37,8 @@ tasks and transport.
 | X10A framing and detection | `hp_comm.cpp`, `hp_detect.cpp` | `crc.hpp`, `detect.hpp`, `detect_backoff.hpp`, `registers.hpp`, `uart_plan.hpp` |
 | Conversion and polling | `hp_convert.cpp`, `hp_poll.cpp` | converters, `ou_stale.hpp`, `raw_capture.hpp` |
 | HomeHub observations | `hp_modbus.cpp` | `modbus.hpp`, `modbus_plan.hpp`, `homehub_map.hpp`, `modbus_comp_starts.hpp` |
-| Local accessory | `env3.cpp` | `env3.hpp`, `outdoor_evidence.hpp` |
+| Local accessory | `env3.cpp` | `env3.hpp` |
 | MQTT publishing and retirement | `mqtt_ha.cpp`, `mqtt_retirement_store.cpp` | `ha_device.hpp`, `discovery.hpp`, `x10a_snapshot.hpp`, `mqtt_group.hpp` |
-| Plant checkup | `checkup.cpp` | `checkup.hpp`, `checkup_persist.hpp`, `fault_trace.hpp`, `fault_persist.hpp`, `cycling_persist.hpp`, `cycling_run_persist.hpp`, `instrument.hpp` |
-| Observation stores | `stop_observation_store.cpp`, `heater_context_store.cpp`, `limit_deficit_store.cpp` | `observation_hourly.hpp`, `stop_context_input.hpp`, `heater_context*.hpp`, `heater_independent_hour.hpp`, `heater_context_payload.hpp`, `limit_deficit*.hpp`, `json_output.hpp` |
 | History and duration evidence | `history.cpp`, `state_dwell.cpp` | `history.hpp`, `history_persist.hpp`, `state_dwell.hpp` |
 | HTTP and MCP | `http_server.cpp`, `http_common.cpp`, `http_status.cpp`, `http_config.cpp`, `http_ota.cpp`, `mcp_server.cpp` | `http_surface.hpp`, `http_request.hpp`, `mcp.hpp`, `redact.hpp` |
 | OTA and absolute download deadlines | `ota_update.cpp`, `http_deadline.cpp`, `http_client_diag.cpp` | `ota_manifest.hpp`, `ota_headroom.hpp`, `ota_quiesce.hpp`, `ota_transport.hpp`, `ota_upload.hpp`, `health_gate.hpp` |
@@ -72,11 +69,7 @@ missing, sentinel and boundary inputs.
 
 ### Physical instruments
 
-A new diagnosis observation finds its inputs through `logic/instrument.hpp`; stop and heater contexts
-resolve their consumer plans there at source confirmation. `checkup_profile_layout()` resolves
-stop and heater profile layouts before taking HP or Checkup locks and before manual config saves,
-committing only bounded POD bindings (including consent epoch) under the Checkup lock. Each
-instrument has exact page/offset/converter locators.
+`logic/instrument.hpp` maps physical sensors by exact page/offset/converter locators.
 Where one coordinate means different instruments on different profiles, a label token also
 decides; refrigerant pressures use the structural rule in `convert.hpp`, and 0x20/14 is the low
 side only beside a 0x20/12 pressure, whatever its label says. On a resolved profile an instrument
@@ -94,16 +87,12 @@ Table order never settles an Ambiguous instrument. An `Unproven` (quarantined) r
 and competes with nothing: the bizone kit's mixed water is `Withheld` at 0x65/0 and `Supported` at
 0x65/4 ([register 0x65](REGISTERS.md#register-0x65)). The host catalog test pins each state count and
 every label at every locator's page/offset/converter key, accepted or rejected, with its profile
-count. It also binds the registry to the C++ checkup, trend, refrigerant-service and leaving/return-water
-selectors and names and counts their remaining differences; the browser's label patterns are not
-bound to it.
+count. It also binds the registry to the C++ trend and leaving/return-water selectors and names and
+counts their remaining differences; the browser's label patterns are not bound to it.
 
 Resolution is a static profile fact. Whether a value is current, held over or from the right source
 generation is decided at runtime, as described in [Polling and source truth](#polling-and-source-truth)
-and [History and diagnosis persistence](#history-and-diagnosis-persistence). A sub-observation runs
-only when every instrument it reads is Supported (`instrument_require`), so a missing input disables
-only the observations that read it. An OFF state built from several instruments needs every one of
-them readable.
+and [History persistence](#history-persistence).
 
 ## Detection
 
@@ -159,7 +148,7 @@ does not stall the remaining pages. Both X10A and Modbus caches pre-reserve maxi
 startup and commit updates in place under one mutex without allocating or freeing under the lock.
 Readers snapshot under the same RAII lock.
 
-History, duration evidence and plant diagnosis consume the task-owned sweep before the cache
+History and duration evidence consume the task-owned sweep before the cache
 commit and outside its mutex. Avoid nested history/cache locks. The poll task is subscribed to the
 20-second task watchdog and feeds it at the top of each cycle and once per page; progressing UART
 I/O must not be mistaken for a stuck worker.
@@ -173,8 +162,7 @@ Outdoor pages can keep returning a previous run's values while the compressor re
 `logic/ou_stale.hpp` classifies them using a live compressor witness: HTTP marks held readings
 (`held:true`), history records a held gap, and MQTT withholds them. Without a readable witness
 (`held_unknown`), HTTP and heartbeat report unknown rather than "not held"; if the witness last read
-stopped within 15 seconds, outdoor readings are dropped, otherwise they stay in MQTT and history
-(never treated as firmware X10A outdoor diagnosis evidence). A new payload timestamp never refreshes a
+stopped within 15 seconds, outdoor readings are dropped, otherwise they stay in MQTT and history. A new payload timestamp never refreshes a
 frozen reading, and binary selectors/raw overlay bits keep their specific semantics rather than generic
 ON/OFF state.
 
@@ -195,14 +183,7 @@ replacement before durable commit, then perform a non-throwing task handoff. A d
 stops polling and future automatic discovery without interrupting X10A. Its register, pairing and
 lifecycle contract is [MODBUS_PROTOCOL.md](MODBUS_PROTOCOL.md).
 
-## History and diagnosis persistence
-
-Five-minute trend buckets retain the last sample and cannot reconstruct short cycling, transient
-faults or observed heater runtime. `checkup_record()` accumulates those events, signal-specific
-coverage and minima directly; [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md) owns rules and claim
-limits. State-time integration requires readable endpoints (blind intervals are never bridged);
-lifecycle span, source age and measured coverage stay separate, and stored readings expire even when
-polling stops.
+## History persistence
 
 ### Trend persistence (.noinit and flash journal)
 
@@ -226,11 +207,12 @@ coredump and OTA addresses fixed.
 Journal records carry a CRC and a commit word programmed last; torn slots are skipped without erasing
 older neighbors. Erase sectors (`HISTORY_FLASH_ERASE_BYTES = 4096`) rotate over `history`, with
 power-of-two slot geometry (currently `256`-byte slots, 16 per sector, `HISTORY_JOURNAL_PAYLOAD_BYTES`
-= `192` bytes after the `64`-byte header) sized for at least 72 hours across active sources. The
-tank-cooling budget allows one checkpoint and one reset barrier per source per hour, and defrost
-start (`DFS1`/`DFR1`) reserves one slot per hour; repeated resets can shorten physical retention.
-Writes permit one slot retry and two abandoned sectors per episode, then retry after 60 seconds;
-future journal cursors are reported and never rewound (waiting for clock catch-up).
+= `192` bytes after the `64`-byte header) sized for at least 72 hours across active sources. During
+initial scan, legacy retired diagnostic (`RetiredCheckup`) and room (`RetiredRoom`) journal records
+advance the physical sequence and slot cursors and are cleanly skipped so existing 24-hour sensor
+trends survive firmware upgrades. Writes permit one slot retry and two abandoned sectors per episode,
+then retry after 60 seconds; future journal cursors are reported and never rewound (waiting for clock
+catch-up).
 
 Per-source semantic manifests name trend identity, locator, kind, converter and unit (excluding
 labels) so unchanged curves survive added/reordered rows; duplicate ids, damaged manifests or
@@ -246,103 +228,6 @@ and ENV III keep separate rasters; board memory shares the X10A raster
 independently of heat-pump identity. X10A journal append/restore require resolved identity and no
 pending reset; `b0`/`boot_b0` align monotonic buckets before SNTP ([API.md](API.md#get-history)).
 Browser storage holds only a transient OTA render frame, never measurement history.
-
-### Checkup persistence
-
-Completed diagnosis hours restore only from the dated flash journal after SNTP and full current-boot
-source/profile confirmation (`.noinit` hours are never adopted). X10A (`s_x10a`,
-`CHECKUP_PERSIST_MAGIC`) and Modbus (`s_modbus`, `CHECKUP_MODBUS_PERSIST_MAGIC`) use separate
-`.noinit` stores, 24 h `CheckupRing` rings, cycling traces and flash-journal sources
-(`kCheckupModbusSource`, `kCyclingModbusTraceSource`), while `diagnostics_source` (`v21`) selects
-which store `/status.health` renders.
-
-- **Identity & versioning**: Checkup identity binds resolved consumer rows (locator, converter, byte
-  size, datatype, effective availability, pressure plausibility/saturation twins); cosmetic labels and
-  unique reordering preserve it, while competing selectors refuse confirmation and unknown profiles
-  cannot borrow the generic fallback's identity. Bump `CHECKUP_EVIDENCE_METHOD_VERSION` for shared
-  conversion/plausibility/counting changes, or `CHECKUP_JOURNAL_LAYOUT_VERSION` for hourly record
-  layout changes (earlier core layouts cannot supply independent mode totals, including the two byte
-  layouts that shared one fingerprint). The formerly reserved pressure word holds
-  `CHECKUP_PRESSURE_METHOD` for newly confirmed lows. Restore clears only the pressure evidence
-  of older low-flagged hours, which could contain a minimum copied from a previous hour. Confirmation
-  across an hour boundary revises the original hour through the same journal replay as completed
-  compressor runs. The hourly record size stays unchanged.
-- **Consent & CT recovery**: First opt-in draws a durable non-zero generation; pausing
-  (`enabled: false`) keeps stores, closes open runs as censored and continues 24 h expiry. Each poll
-  binds independent X10A and Modbus consent epochs before collecting and rechecks under the
-  checkup mutex. On dual CT/INV X10A profiles, `seed_ct_unwired_from_ring_locked()`
-  seeds `ct_state` to `Unwired` on flash restore or live sweeps when non-expired restored `X10aInv`
-  (or `ENERGY_F_CT_UNWIRED`) energy buckets exist without `X10aCt`, preserving restored span and
-  buckets across idle startup windows before compressor run-up; `>= 30 s` of continuous
-  all-phase CT validity (`ct_valid_count >= cov.ct_rows`) with positive combined CT current
-  (`ct_sum_tenths > 0`) recovers `ct_state` to `Wired` and retires `X10aInv` / `ENERGY_F_CT_UNWIRED`
-  energy buckets via `acknowledge_ct_rewired_switch()`. `DIAGNOSTICS.md` owns meanings;
-  `PLANT.md` owns lifecycle and same-boot vs reboot caveats.
-- **Expiration & shutdown**: Live hours expire 24 h after monotonic start; restored hours project
-  23 h past saved end onto the boot monotonic clock. Because ESP-IDF runs shutdown handlers in
-  reverse registration order (`history_start()` before `checkup_start()`), `esp_restart()` runs
-  checkup freeze (`checkup_seal_*`) before the history drain. A one-shot warm-restart DHW candidate
-  handoff cannot lend coverage to completed checks.
-
-### Compressor and fault traces
-
-- **Cycling trace & runs**: The rolling compressor trace (`192` records in four journal slots) offers
-  checkpoints at most every 240 s plus a bounded shutdown flush, restoring newest-first past the last
-  committed reset fence (matching-identity groups yield via `TryOlder` when future-dated, outside
-  the rolling window, or for X10A overlapping the current boot; different-identity complete groups
-  stop the search; data checkpoints and trace restores also yield to the paired checkup-hours
-  clock-ahead guard `history_cursor_in_future` so a stale trace never restores or appends while
-  checkup hours sit ahead of the clock). Completed X10A run details use versioned pages in the same journal (up to five
-  runs/page, 240 s spacing, up to two extra shutdown pages if the reset fence is clear), fixing the
-  calendar mapping at first checkpoint until `>= 24 h` drift and requiring matching observed edges
-  (`<= 15 s` intra-boot gap bridged). The `RCX2` run-detail reader skips `RCX1` pages because
-  they can carry temperatures from earlier runs and infer defrost from an unrelated mode.
-  The change to these optional details preserves the independent trace and hourly count formats.
-- **Fault trace**: [`fault_trace.hpp`](../main/logic/fault_trace.hpp) and
-  [`fault_persist.hpp`](../main/logic/fault_persist.hpp) record X10A and Modbus fault, warning,
-  caution, normal and gap transitions independently at 1 s resolution across 24 h buffers. Warm
-  restarts hand off via `.noinit`; cold boots restore from single-page 256-byte checkpoints
-  (`FLT1`/`FLM1`) via an 8-page index (`kFaultTracePages = 8`, `TryOlder` fallback on future-dated
-  or expired pages while identity mismatches end search immediately) after SNTP and identity
-  verification, with independent reset fences (`FLR1`/`FMB1`). Factory history forgetting latches
-  boot-local suppression on both slots and erases `history`.
-
-### Observation stores (stop, checkpoints, and heater context)
-
-Hourly observations avoid another 24-hour RAM ring by keeping an open hour, a 4-entry append queue,
-a 47-entry restore index (`OBSERVATION_INDEX_CAP = 47`), and a completed sum rebuilt at restore,
-commit, replay and hour expiry without reading flash on report paths:
-
-- **X10A defrost last start (`DFS1`/`DFR1`, [`defrost_start_persist.hpp`](../main/logic/defrost_start_persist.hpp))**:
-  28-byte `HistoryJournalSource::Checkup` checkpoints (`kDefrostStartPages = 4`, `TryOlder` on
-  future-dated pages) persist the latest witnessed OFF-to-ON transition within 24 h
-  (`CHECKUP_WINDOW_S`) for matching model, X10A source and diagnostics generation once stop inputs
-  are configured; source/profile/generation changes retire live state and queue `DFR1`.
-- **Stop context (`stop_observation_store.cpp`)**: Uses the 256-byte `Checkup` envelope
-  (`HISTORY_JOURNAL_PAYLOAD_BYTES = 192` B) with an independent fingerprint and `s_flash_payload`
-  (`ObservationHourlyPayload`). Finalized stop contexts revise their start hour; pending candidates
-  never restore.
-- **Shared fence, clock & forget rules**: Sequence numbers are reserved per append attempt before I/O
-  so uncertain writes never collide; reset fences order by sequence/scope independently of wall time
-  (incomplete reset indices withhold restoration). A wall/monotonic offset drift `> 2 s` withdraws
-  dated views and queues a durable fence. Factory history forgetting latches suppression before
-  mutexes exist, requires compatible partition/locks/initial scan return before erasing `history`,
-  and leaves logical suppression in effect for that boot even if erase fails.
-- **Heater context (`heater_context_store.cpp`, `kHeaterContextSource`)**: Persists 192-byte
-  per-heater hourly records and 32-byte Method-3 reset fences with `heater_independent::fingerprint`
-  in `<= 4,800` B static RAM (`2 x 24` slot metadata, 4-slot hot counter pool, 8 fences, 192-byte
-  read buffer, zero dynamic allocation). Journal service enforces committed CRC readbacks, `<= 256`
-  Reader calls per 5 ms slice outside `s_mutex`, `checkup -> heater` / `flash -> heater` lock order,
-  active/fence sector protection, scan-progress preservation when erasing an approved empty-of-cells
-  sector ahead of `s_scan.next` (`first >= s_scan.next`), and a 12-record shutdown drain. HTTP
-  `/status` emits `confirmed:false` in Modbus mode; MQTT publishes non-retained `<base>/heater/{buh,bsh}`
-  every 10 s.
-- **Limit & deficit context (`limit_deficit_store.cpp`, `kLimitDeficitSource`)**: Independent X10A
-  owner for 9 observed limiter flags and settled pre-BUH LWT target deficit (`<= 2,800` B static
-  RAM, 24-cell metadata, 2-slot hot pool, zero dynamic allocation). Persists 174-byte UTC-hour
-  records and 32-byte retirement fences in the shared `Checkup` envelope; HTTP `/status`
-  (`retries.limit_deficit`) emits `confirmed:false` with nulls in Modbus mode, and MQTT publishes
-  non-retained `<base>/retries/limits` every 10 s.
 
 <a id="push-vs-poll-why-the-engine-polls"></a>
 <a id="the-browser-polls-too-and-that-is-a-decision-not-an-omission"></a>
@@ -364,7 +249,7 @@ untagged/mismatched queries revalidate with `no-cache` and image `ETag`. Locale 
 English; see [test/README.md](../test/README.md#ui-interaction-rendering-and-recording).
 
 Registration goes through the common exception boundary. HTTP routes follow whether the open setup
-AP is running (provisioning only vs 37 trusted-LAN routes), not STA mode; [API.md](API.md) owns
+AP is running (provisioning only vs 35 trusted-LAN routes), not STA mode; [API.md](API.md) owns
 fields, route limits and error contracts. The common HTTP guard rejects non-OTA routes (including
 assets and `/diag`) during active OTA or below a 6,144-byte contiguous internal block. Configuration
 routes release request scratch once cJSON owns the document, before snapshots or persistence; scratch
@@ -507,14 +392,15 @@ latch immediately before restarting, not under the latch lock.
 
 All NVS configuration lives under namespace `daik_cfg`: `"cfg"` holds the atomic serialized service
 blob (`CONFIG_BLOB_VERSION = 21`, `CONFIG_BLOB_VERSION_MIN = 1`), `"link"` holds the separate
-atomic `link` blob (RX/TX/protocol/observation identity), `"gas"` holds standalone gas-comparison
-tariffs (`DKG1` v1), and `"boot_fails"` / `"heap_rst"` track crash-loop and heap-restart counters
-(with legacy read-only fallbacks `"board_set"`, `"rx_pin"`, `"tx_pin"`, `"proto"`).
+atomic `link` blob (RX/TX/protocol/observation identity), and `"boot_fails"` / `"heap_rst"` track
+crash-loop and heap-restart counters (with legacy read-only fallbacks `"board_set"`, `"rx_pin"`,
+`"tx_pin"`, `"proto"`; any legacy `"gas"` NVS key from earlier builds is ignored on boot and cleared
+by factory reset).
 
 HTTP `/set_hp` owns `"link"` updates via `config_save_link()`, detection owns narrow
 revision-checked `"link"`/model updates via `config_commit_detected_link()`, and committed `"cfg"`
 service-blob saves trigger a best-effort `"link"` maintenance rewrite (see
-[API.md](API.md#configuration-and-persistence)); HTTP writers also own `"cfg"` and `"gas"`. Changes are staged, validated and durably
+[API.md](API.md#configuration-and-persistence)); HTTP writers also own `"cfg"`. Changes are staged, validated and durably
 committed before live apply or reboot; route-owned write failures keep prior valid state and return
 an explicit error. X10A and HomeHub are separate durability domains: **update X10A and HomeHub in separate requests**.
 Unusable stored `"cfg"` blobs (newer layout, corruption, read error) stay untouched by automatic writers until an explicit save replaces them; a service save whose reconciled
@@ -560,22 +446,6 @@ lives until lwIP's consumer frees the pbuf. The ESP-IDF `mdns` component task ru
 can delay processing and leave mDNS traffic in the heap. `sdkconfig.defaults` bounds that backlog
 with the minimum mDNS action queue and caps dynamic RX buffers at that queue length plus one
 full-size TCP receive window (derivation and upstream bounds are documented in `sdkconfig.defaults`).
-
-Diagnosis bucket storage is 1,920 bytes for 23 completed hours and one pending hour. Completed-run
-totals and outdoor sample counts use 32 bits; fifteen hourly clocks use 12-bit fields clamped at
-3,600 seconds. This retains the 80-byte bucket while storing exclusive censoring causes and a
-saturating 16-bit unsafe-runtime bound. Saturation blocks assessment. Pressure minima keep the
-earliest dated tie. Stored records are read into the history owner's static sector/restore scratch
-(`kFlashScratchBytes`, 4,416 bytes for 23 `CheckupFlashRecord`s, shared with 4 KiB physical sector reads).
-Hours this boot already completed are described by their ring position and labels rather than copied,
-and the rings are rebuilt in place around them (`checkup_journal_rebuild` in
-`main/logic/checkup_persist.hpp`). These geometry figures do not replace the ESP32-S3 ELF's full
-static-memory and call-path budgets.
-
-Static assertions cap each DHW ring and snapshot at 416 bytes. `/status` allocates
-the snapshot before the checkup mutex and copies it with verdict/cycling detail under that same
-lock, without allocating there. Redaction or allocation failure omits optional detail.
-No DHW window array is added to the shared `CheckupReport` or its callers' stacks.
 
 ### Stack verification
 

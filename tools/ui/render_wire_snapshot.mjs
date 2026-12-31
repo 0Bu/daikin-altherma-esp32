@@ -1,7 +1,7 @@
 // Bridge from real C++ http_stream_runtime WIRE JSON payloads into the assembled UI bundle.
 // Renders every captured /status, /values, and /history wire frame through app.sources under a
 // strict HTML-parsed DOM (tools/ui/strict_dom.mjs) and fails on any thrown error, console.error,
-// or missing dashboard/checkup DOM output.
+// or missing dashboard DOM output.
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readAppSource } from "./read_app_source.mjs";
@@ -67,8 +67,8 @@ export function renderWireSnapshots(wires) {
   vm.runInContext(
     `${appSource}
     this.__bridge = {
-      S, t, wire, applyStaticI18n, labelSchematicHits, syncHistSources, checkupSourceReadyFor,
-      renderApp, renderCards, checkupCardHtml, renderInspect, histHtml, histCacheKey,
+      S, t, wire, applyStaticI18n, labelSchematicHits, syncHistSources,
+      renderApp, renderCards, renderInspect, histHtml, histCacheKey,
     };`,
     context,
     { filename: "main/www/app.sources" },
@@ -91,58 +91,9 @@ export function renderWireSnapshots(wires) {
   const scenarios = [
     { name: "baseline", status: baseStatus, values: baseValues, insp: "lwt", expand: [] },
     {
-      name: "status-x10a-defrost-outdoor",
-      status: wireMap.get("status-x10a-defrost-outdoor"),
-      values: baseValues,
-      insp: "defrost",
-      expand: [],
-    },
-    {
-      name: "status-modbus-diagnostics",
-      status: wireMap.get("status-modbus-diagnostics"),
-      values: modbusValues,
-      insp: "flow",
-      expand: ["model:health_cycling"],
-    },
-    {
-      name: "checkup-persist-unknown",
-      status: wireMap.get("checkup-persist-unknown"),
-      values: baseValues,
-      insp: null,
-      expand: ["model:health_cycling"],
-    },
-    {
-      name: "stop-populated",
-      status: wireMap.get("stop-populated"),
-      values: baseValues,
-      insp: null,
-      expand: ["model:health_cycling"],
-    },
-    {
-      name: "cycling-partial",
-      status: wireMap.get("cycling-partial"),
-      values: baseValues,
-      insp: "tank",
-      expand: [],
-    },
-    {
-      name: "refrigerant-populated",
-      status: wireMap.get("refrigerant-populated"),
-      values: baseValues,
-      insp: null,
-      expand: ["service:refrigerant"],
-    },
-    {
-      name: "status-cycling-run-contexts",
-      status: wireMap.get("status-cycling-run-contexts"),
-      values: baseValues,
-      insp: null,
-      expand: ["model:health_cycling"],
-    },
-    {
       name: "retired-status-plain",
       status: wireMap.get("retired-status-plain"),
-      values: baseValues,
+      values: modbusValues,
       insp: "env3",
       expand: [],
     },
@@ -184,46 +135,22 @@ export function renderWireSnapshots(wires) {
     ui.renderApp();
     ui.renderCards(false);
     ui.renderInspect();
-    const checkupHtml = ui.checkupCardHtml(true);
     const lwtHistHtml = ui.histHtml("leaving_water", "°C", "Leaving water");
     assert.ok(lwtHistHtml.includes("vhist"), `${sc.name}: histHtml must render leaving_water wire trend`);
 
     const expectsBrowser =
-      (sc.status.diagnostics?.enabled === true && ui.checkupSourceReadyFor() && checkupHtml.length > 0) ||
       (ui.S._values.length > 0 && sc.status.hp?.connected === true) ||
       (ui.S._modbus.length > 0 && sc.status.modbus?.enabled === true && sc.status.modbus?.connected === true);
     if (expectsBrowser) {
       renderedBrowserCount++;
       assert.equal(doc.getElementById("cardBrowser").hidden, false,
-        `${sc.name}: #cardBrowser must be visible when /values or diagnostics are active`);
+        `${sc.name}: #cardBrowser must be visible when /values are active`);
       assert.ok(doc.getElementById("valueGroups").innerHTML.length > 0,
-        `${sc.name}: #valueGroups must be populated when /values or diagnostics are active`);
-    }
-
-    if (sc.name === "status-x10a-defrost-outdoor") {
-      const html = doc.getElementById("inspRows").innerHTML;
-      assert.equal(html, "", `${sc.name}: the defrost inspector must stay clean without diagnosis rows`);
-      assert.match(checkupHtml, /model:health_defrost/, `${sc.name}: defrost diagnosis must live in the diagnosis card`);
-      assert.doesNotMatch(checkupHtml, /data-defrost-inspect/, `${sc.name}: no inspector jump link`);
-      assert.match(checkupHtml, /15\.1 %/, `${sc.name}: diagnosis card must show defrost share`);
-    }
-    if (sc.name === "checkup-persist-unknown") {
-      assert.ok(checkupHtml.includes(ui.t("sys.nodata")),
-        `${sc.name}: persist=unknown checkupCardHtml must show sys.nodata`);
-    }
-    if (sc.name === "status-modbus-diagnostics") {
-      assert.ok(checkupHtml.includes("Modbus"),
-        `${sc.name}: Modbus checkupCardHtml must name Modbus source`);
-    }
-    if (sc.name === "cycling-partial") {
-      assert.equal(checkupHtml.includes("model:health_dhw_loss"), false,
-        `${sc.name}: checkupCardHtml must not include retired health_dhw_loss`);
-      assert.equal(doc.getElementById("inspFlowDiagnosis"), null,
-        `${sc.name}: #inspFlowDiagnosis must not exist in schematic inspector`);
+        `${sc.name}: #valueGroups must be populated when /values are active`);
     }
   }
 
-  assert.ok(renderedBrowserCount >= 2, `expected >= 2 WIRE scenarios to render populated cards, saw ${renderedBrowserCount}`);
+  assert.ok(renderedBrowserCount >= 1, `expected >= 1 WIRE scenario to render populated cards, saw ${renderedBrowserCount}`);
   assert.deepEqual(consoleErrors, [], `WIRE snapshot render emitted console.error: ${consoleErrors.join("; ")}`);
   return scenarios.length;
 }

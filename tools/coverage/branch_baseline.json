@@ -4,6 +4,29 @@
       "compilers": {
         "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all inventories matched).",
         "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all inventories matched).",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15 via pinned tools/release/Coverage.Dockerfile linux/amd64 Docker (all inventories matched).",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying measured GCC 15 linux/amd64 updates for changed headers while retaining existing aarch64 inventories for untouched headers; native aarch64 confirmation pending."
+      },
+      "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and GCC 15 x86-64 Docker.",
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and tools/release/Coverage.Dockerfile on branch agent/remove-plant-diagnostics.",
+      "scope": "Remove 24h plant diagnostics (X10A/Modbus checkup, cycling, defrost-start, fault-persist/trace, gas-comparison, heater-context, limit-deficit, outdoor-evidence, refrigerant-service, stop-context, working-figure, and diagnostic heartbeat/config/journal streams) while keeping NVS v19-v21 upgrade compatibility, legacy flash-journal skip, and non-regression branch ratios across all remaining main/logic/ headers.",
+      "sources": {
+        "main/logic/config_model.hpp": "5f32d119cbca2d2574a819b9e524811de5a961d37df51c78a4c85e6acdd75e25",
+        "main/logic/config_store.hpp": "946409bb7b24a441199525e1db1ba9c52dc76ef57043fee794e309a174476983",
+        "main/logic/config_transaction.hpp": "6c14a23958608b333d1b786bf745acfc44500c1c78b5efd22d9c2fc7f0edc85a",
+        "main/logic/discovery.hpp": "1637e16045ecf746041898466a028e244692bd6600a79a0a40ec92e9b7734c35",
+        "main/logic/heartbeat.hpp": "c5ce9e64277653ad5bc9667420ec15fe877fc28befe14b1d9b1d7d2e94cbb75d",
+        "main/logic/history_persist.hpp": "e5309da8dbe0bcb1d1815a3f81674931b7f4762a34f31f09b06ee4f996f83c81",
+        "main/logic/redact.hpp": "29cd4a5ebab405979eae1f75768554a69b2820a1003c8fcb32c21d77061b0fa5",
+        "main/logic/state_dwell.hpp": "407724bb41cbfbd7ad6e1f421db3034838b6a75a48bf2a63f5888d15b664a9ad"
+      },
+      "test_source_sha256": "aca7eaf37f8860cbc88dc0155f2534f259f298d596a3b9eed23207955ad79c71",
+      "validation_boundary": "Host Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and GCC 15 x86-64 Docker measured on the exact modified source and test revision."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all inventories matched).",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all inventories matched).",
         "gcc-15-github-linux-ubuntu26": "Candidate carrying the matching measured GCC 13 aarch64 delta (+3/+2); hosted CI confirmation pending.",
         "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying the matching measured GCC 13 aarch64 delta (+3/+2); native confirmation pending."
       },
@@ -3135,6 +3158,35 @@
       },
       "test_source_sha256": "d9239a97461dfa19d46b5b59e3f601d0692ce468334c6bed63c56285d6808e85",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Remove 24-hour plant diagnostics headers (27 diagnostic headers removed from branch_baseline.json plus json_output.hpp), keep backward-compatible v19-v21 NVS blob parsing in config_store.hpp and legacy RetiredCheckup flash-journal header skip in history_persist.hpp, drop retired diagnostic fast-context/heating-witness polling from modbus_plan.hpp with edge-guard tests in test_logic.cpp, and re-measure exact branch counts for the remaining 99 logic headers (101 total logic headers).",
+      "sources": {
+        "main/logic/config_model.hpp": "5f32d119cbca2d2574a819b9e524811de5a961d37df51c78a4c85e6acdd75e25",
+        "main/logic/config_store.hpp": "946409bb7b24a441199525e1db1ba9c52dc76ef57043fee794e309a174476983",
+        "main/logic/config_transaction.hpp": "6c14a23958608b333d1b786bf745acfc44500c1c78b5efd22d9c2fc7f0edc85a",
+        "main/logic/discovery.hpp": "1637e16045ecf746041898466a028e244692bd6600a79a0a40ec92e9b7734c35",
+        "main/logic/heartbeat.hpp": "c5ce9e64277653ad5bc9667420ec15fe877fc28befe14b1d9b1d7d2e94cbb75d",
+        "main/logic/history_persist.hpp": "1d9c90f60ede67a059ac03f3c2ddd4c8f62e687072fc1fba881709a4a6ceaa50",
+        "main/logic/json_integer.hpp": "f0c6970f1219ac1e17e2eb0b0b46d0cdd28189fad6fd70db4b0574ff4dfd85f2",
+        "main/logic/modbus_plan.hpp": "270a3d38e26cfd32a764fccd3ad47c945f7cdf44bf6b8010edaef98307b0350e",
+        "main/logic/mqtt_retirement_identity.hpp": "bc10fdd6814eeb7e23799e2cb20443dd6434c29586512bdd63b98111c05e25e5",
+        "main/logic/mqtt_retirement_store.hpp": "6d3cf00039f51a51d7fcf4449def9506417955ceade53d641cd729267b983814",
+        "main/logic/redact.hpp": "29cd4a5ebab405979eae1f75768554a69b2820a1003c8fcb32c21d77061b0fa5",
+        "main/logic/state_dwell.hpp": "407724bb41cbfbd7ad6e1f421db3034838b6a75a48bf2a63f5888d15b664a9ad"
+      },
+      "test_source_sha256": "5b297cbc5a601787c282ef4793fa2ec6142ce3e231e9a93e60dc520e73118268",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -3172,29 +3224,21 @@
         "outcomes": 6,
         "taken": 6
       },
-      "main/logic/checkup.hpp": {
-        "outcomes": 1030,
-        "taken": 995
-      },
-      "main/logic/checkup_persist.hpp": {
-        "outcomes": 355,
-        "taken": 355
-      },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 272,
         "taken": 144
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 320,
-        "taken": 295
+        "outcomes": 292,
+        "taken": 271
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 530,
-        "taken": 372
+        "outcomes": 484,
+        "taken": 365
       },
       "main/logic/config_transaction.hpp": {
-        "outcomes": 98,
-        "taken": 83
+        "outcomes": 92,
+        "taken": 78
       },
       "main/logic/conn_probe.hpp": {
         "outcomes": 68,
@@ -3219,26 +3263,6 @@
       "main/logic/crc.hpp": {
         "outcomes": 114,
         "taken": 111
-      },
-      "main/logic/cycling_persist.hpp": {
-        "outcomes": 88,
-        "taken": 60
-      },
-      "main/logic/cycling_run_context.hpp": {
-        "outcomes": 483,
-        "taken": 425
-      },
-      "main/logic/cycling_run_persist.hpp": {
-        "outcomes": 50,
-        "taken": 50
-      },
-      "main/logic/defrost_start.hpp": {
-        "outcomes": 70,
-        "taken": 70
-      },
-      "main/logic/defrost_start_persist.hpp": {
-        "outcomes": 50,
-        "taken": 41
       },
       "main/logic/detect.hpp": {
         "outcomes": 159,
@@ -3268,17 +3292,9 @@
         "outcomes": 12,
         "taken": 9
       },
-      "main/logic/fault_persist.hpp": {
-        "outcomes": 120,
-        "taken": 77
-      },
       "main/logic/fault_state.hpp": {
         "outcomes": 18,
         "taken": 18
-      },
-      "main/logic/fault_trace.hpp": {
-        "outcomes": 344,
-        "taken": 251
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 34,
@@ -3287,10 +3303,6 @@
       "main/logic/fixed_text.hpp": {
         "outcomes": 16,
         "taken": 12
-      },
-      "main/logic/gas_comparison.hpp": {
-        "outcomes": 20,
-        "taken": 18
       },
       "main/logic/ha_device.hpp": {
         "outcomes": 156,
@@ -3305,32 +3317,8 @@
         "taken": 22
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 388,
-        "taken": 243
-      },
-      "main/logic/heater_context.hpp": {
-        "outcomes": 174,
-        "taken": 174
-      },
-      "main/logic/heater_context_cohort.hpp": {
-        "outcomes": 534,
-        "taken": 529
-      },
-      "main/logic/heater_context_hourly.hpp": {
-        "outcomes": 196,
-        "taken": 196
-      },
-      "main/logic/heater_context_input.hpp": {
-        "outcomes": 220,
-        "taken": 212
-      },
-      "main/logic/heater_context_payload.hpp": {
-        "outcomes": 80,
-        "taken": 80
-      },
-      "main/logic/heater_independent_hour.hpp": {
-        "outcomes": 56,
-        "taken": 55
+        "outcomes": 190,
+        "taken": 121
       },
       "main/logic/hexdump.hpp": {
         "outcomes": 14,
@@ -3341,8 +3329,8 @@
         "taken": 436
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 498,
-        "taken": 460
+        "outcomes": 492,
+        "taken": 463
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 82,
@@ -3393,8 +3381,8 @@
         "taken": 69
       },
       "main/logic/json_integer.hpp": {
-        "outcomes": 10,
-        "taken": 10
+        "outcomes": 14,
+        "taken": 14
       },
       "main/logic/label_override.hpp": {
         "outcomes": 22,
@@ -3403,22 +3391,6 @@
       "main/logic/led_pattern.hpp": {
         "outcomes": 35,
         "taken": 33
-      },
-      "main/logic/limit_deficit.hpp": {
-        "outcomes": 144,
-        "taken": 111
-      },
-      "main/logic/limit_deficit_hourly.hpp": {
-        "outcomes": 452,
-        "taken": 262
-      },
-      "main/logic/limit_deficit_input.hpp": {
-        "outcomes": 198,
-        "taken": 144
-      },
-      "main/logic/limit_deficit_payload.hpp": {
-        "outcomes": 122,
-        "taken": 107
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 28,
@@ -3445,8 +3417,8 @@
         "taken": 71
       },
       "main/logic/modbus_plan.hpp": {
-        "outcomes": 86,
-        "taken": 77
+        "outcomes": 52,
+        "taken": 52
       },
       "main/logic/modbus_profile.hpp": {
         "outcomes": 82,
@@ -3504,10 +3476,6 @@
         "outcomes": 53,
         "taken": 45
       },
-      "main/logic/observation_hourly.hpp": {
-        "outcomes": 138,
-        "taken": 137
-      },
       "main/logic/ota_changelog_range.hpp": {
         "outcomes": 72,
         "taken": 58
@@ -3544,10 +3512,6 @@
         "outcomes": 12,
         "taken": 12
       },
-      "main/logic/outdoor_evidence.hpp": {
-        "outcomes": 18,
-        "taken": 17
-      },
       "main/logic/payload_complete.hpp": {
         "outcomes": 138,
         "taken": 138
@@ -3572,10 +3536,6 @@
         "outcomes": 56,
         "taken": 51
       },
-      "main/logic/refrigerant_service.hpp": {
-        "outcomes": 342,
-        "taken": 297
-      },
       "main/logic/registers.hpp": {
         "outcomes": 10,
         "taken": 10
@@ -3587,14 +3547,6 @@
       "main/logic/state_dwell.hpp": {
         "outcomes": 122,
         "taken": 117
-      },
-      "main/logic/stop_context.hpp": {
-        "outcomes": 228,
-        "taken": 216
-      },
-      "main/logic/stop_context_input.hpp": {
-        "outcomes": 98,
-        "taken": 97
       },
       "main/logic/syslog_policy.hpp": {
         "outcomes": 8,
@@ -3631,14 +3583,6 @@
       "main/logic/wifi_rollback.hpp": {
         "outcomes": 10,
         "taken": 10
-      },
-      "main/logic/working_figure.hpp": {
-        "outcomes": 871,
-        "taken": 782
-      },
-      "main/logic/working_figure_payload.hpp": {
-        "outcomes": 32,
-        "taken": 30
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -3678,29 +3622,21 @@
         "outcomes": 8,
         "taken": 8
       },
-      "main/logic/checkup.hpp": {
-        "outcomes": 1156,
-        "taken": 1118
-      },
-      "main/logic/checkup_persist.hpp": {
-        "outcomes": 437,
-        "taken": 437
-      },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
         "taken": 162
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 374,
-        "taken": 347
+        "outcomes": 330,
+        "taken": 315
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 512,
-        "taken": 389
+        "outcomes": 466,
+        "taken": 381
       },
       "main/logic/config_transaction.hpp": {
-        "outcomes": 96,
-        "taken": 85
+        "outcomes": 88,
+        "taken": 78
       },
       "main/logic/conn_probe.hpp": {
         "outcomes": 70,
@@ -3725,26 +3661,6 @@
       "main/logic/crc.hpp": {
         "outcomes": 134,
         "taken": 129
-      },
-      "main/logic/cycling_persist.hpp": {
-        "outcomes": 104,
-        "taken": 72
-      },
-      "main/logic/cycling_run_context.hpp": {
-        "outcomes": 531,
-        "taken": 463
-      },
-      "main/logic/cycling_run_persist.hpp": {
-        "outcomes": 56,
-        "taken": 56
-      },
-      "main/logic/defrost_start.hpp": {
-        "outcomes": 94,
-        "taken": 94
-      },
-      "main/logic/defrost_start_persist.hpp": {
-        "outcomes": 58,
-        "taken": 49
       },
       "main/logic/detect.hpp": {
         "outcomes": 197,
@@ -3774,17 +3690,9 @@
         "outcomes": 14,
         "taken": 10
       },
-      "main/logic/fault_persist.hpp": {
-        "outcomes": 142,
-        "taken": 92
-      },
       "main/logic/fault_state.hpp": {
         "outcomes": 20,
         "taken": 20
-      },
-      "main/logic/fault_trace.hpp": {
-        "outcomes": 376,
-        "taken": 271
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -3793,10 +3701,6 @@
       "main/logic/fixed_text.hpp": {
         "outcomes": 14,
         "taken": 11
-      },
-      "main/logic/gas_comparison.hpp": {
-        "outcomes": 16,
-        "taken": 16
       },
       "main/logic/ha_device.hpp": {
         "outcomes": 180,
@@ -3811,32 +3715,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 514,
-        "taken": 331
-      },
-      "main/logic/heater_context.hpp": {
-        "outcomes": 194,
-        "taken": 194
-      },
-      "main/logic/heater_context_cohort.hpp": {
-        "outcomes": 598,
-        "taken": 584
-      },
-      "main/logic/heater_context_hourly.hpp": {
-        "outcomes": 214,
-        "taken": 214
-      },
-      "main/logic/heater_context_input.hpp": {
-        "outcomes": 276,
-        "taken": 261
-      },
-      "main/logic/heater_context_payload.hpp": {
-        "outcomes": 300,
-        "taken": 200
-      },
-      "main/logic/heater_independent_hour.hpp": {
-        "outcomes": 76,
-        "taken": 74
+        "outcomes": 202,
+        "taken": 135
       },
       "main/logic/hexdump.hpp": {
         "outcomes": 16,
@@ -3847,8 +3727,8 @@
         "taken": 522
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 573,
-        "taken": 531
+        "outcomes": 567,
+        "taken": 535
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 94,
@@ -3900,7 +3780,7 @@
       },
       "main/logic/json_integer.hpp": {
         "outcomes": 188,
-        "taken": 120
+        "taken": 121
       },
       "main/logic/label_override.hpp": {
         "outcomes": 24,
@@ -3909,22 +3789,6 @@
       "main/logic/led_pattern.hpp": {
         "outcomes": 40,
         "taken": 38
-      },
-      "main/logic/limit_deficit.hpp": {
-        "outcomes": 152,
-        "taken": 115
-      },
-      "main/logic/limit_deficit_hourly.hpp": {
-        "outcomes": 496,
-        "taken": 280
-      },
-      "main/logic/limit_deficit_input.hpp": {
-        "outcomes": 240,
-        "taken": 171
-      },
-      "main/logic/limit_deficit_payload.hpp": {
-        "outcomes": 264,
-        "taken": 179
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 28,
@@ -3951,8 +3815,8 @@
         "taken": 75
       },
       "main/logic/modbus_plan.hpp": {
-        "outcomes": 104,
-        "taken": 98
+        "outcomes": 72,
+        "taken": 69
       },
       "main/logic/modbus_profile.hpp": {
         "outcomes": 90,
@@ -4010,10 +3874,6 @@
         "outcomes": 79,
         "taken": 68
       },
-      "main/logic/observation_hourly.hpp": {
-        "outcomes": 158,
-        "taken": 157
-      },
       "main/logic/ota_changelog_range.hpp": {
         "outcomes": 82,
         "taken": 67
@@ -4050,10 +3910,6 @@
         "outcomes": 28,
         "taken": 28
       },
-      "main/logic/outdoor_evidence.hpp": {
-        "outcomes": 24,
-        "taken": 23
-      },
       "main/logic/payload_complete.hpp": {
         "outcomes": 154,
         "taken": 154
@@ -4078,10 +3934,6 @@
         "outcomes": 76,
         "taken": 64
       },
-      "main/logic/refrigerant_service.hpp": {
-        "outcomes": 406,
-        "taken": 348
-      },
       "main/logic/registers.hpp": {
         "outcomes": 12,
         "taken": 12
@@ -4093,14 +3945,6 @@
       "main/logic/state_dwell.hpp": {
         "outcomes": 134,
         "taken": 128
-      },
-      "main/logic/stop_context.hpp": {
-        "outcomes": 230,
-        "taken": 228
-      },
-      "main/logic/stop_context_input.hpp": {
-        "outcomes": 130,
-        "taken": 123
       },
       "main/logic/syslog_policy.hpp": {
         "outcomes": 10,
@@ -4137,14 +3981,6 @@
       "main/logic/wifi_rollback.hpp": {
         "outcomes": 16,
         "taken": 16
-      },
-      "main/logic/working_figure.hpp": {
-        "outcomes": 895,
-        "taken": 818
-      },
-      "main/logic/working_figure_payload.hpp": {
-        "outcomes": 134,
-        "taken": 84
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -4184,29 +4020,21 @@
         "outcomes": 8,
         "taken": 8
       },
-      "main/logic/checkup.hpp": {
-        "outcomes": 1156,
-        "taken": 1118
-      },
-      "main/logic/checkup_persist.hpp": {
-        "outcomes": 437,
-        "taken": 437
-      },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
         "taken": 162
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 374,
-        "taken": 347
+        "outcomes": 330,
+        "taken": 315
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 512,
-        "taken": 389
+        "outcomes": 466,
+        "taken": 381
       },
       "main/logic/config_transaction.hpp": {
-        "outcomes": 96,
-        "taken": 85
+        "outcomes": 88,
+        "taken": 78
       },
       "main/logic/conn_probe.hpp": {
         "outcomes": 70,
@@ -4231,26 +4059,6 @@
       "main/logic/crc.hpp": {
         "outcomes": 132,
         "taken": 127
-      },
-      "main/logic/cycling_persist.hpp": {
-        "outcomes": 104,
-        "taken": 72
-      },
-      "main/logic/cycling_run_context.hpp": {
-        "outcomes": 531,
-        "taken": 463
-      },
-      "main/logic/cycling_run_persist.hpp": {
-        "outcomes": 56,
-        "taken": 56
-      },
-      "main/logic/defrost_start.hpp": {
-        "outcomes": 94,
-        "taken": 94
-      },
-      "main/logic/defrost_start_persist.hpp": {
-        "outcomes": 58,
-        "taken": 49
       },
       "main/logic/detect.hpp": {
         "outcomes": 197,
@@ -4280,17 +4088,9 @@
         "outcomes": 14,
         "taken": 10
       },
-      "main/logic/fault_persist.hpp": {
-        "outcomes": 142,
-        "taken": 92
-      },
       "main/logic/fault_state.hpp": {
         "outcomes": 20,
         "taken": 20
-      },
-      "main/logic/fault_trace.hpp": {
-        "outcomes": 376,
-        "taken": 271
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -4299,10 +4099,6 @@
       "main/logic/fixed_text.hpp": {
         "outcomes": 14,
         "taken": 11
-      },
-      "main/logic/gas_comparison.hpp": {
-        "outcomes": 16,
-        "taken": 16
       },
       "main/logic/ha_device.hpp": {
         "outcomes": 180,
@@ -4317,32 +4113,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 436,
-        "taken": 275
-      },
-      "main/logic/heater_context.hpp": {
-        "outcomes": 194,
-        "taken": 194
-      },
-      "main/logic/heater_context_cohort.hpp": {
-        "outcomes": 598,
-        "taken": 584
-      },
-      "main/logic/heater_context_hourly.hpp": {
-        "outcomes": 214,
-        "taken": 214
-      },
-      "main/logic/heater_context_input.hpp": {
-        "outcomes": 276,
-        "taken": 261
-      },
-      "main/logic/heater_context_payload.hpp": {
-        "outcomes": 300,
-        "taken": 200
-      },
-      "main/logic/heater_independent_hour.hpp": {
-        "outcomes": 76,
-        "taken": 74
+        "outcomes": 156,
+        "taken": 109
       },
       "main/logic/hexdump.hpp": {
         "outcomes": 16,
@@ -4353,8 +4125,8 @@
         "taken": 520
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 571,
-        "taken": 529
+        "outcomes": 565,
+        "taken": 533
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 94,
@@ -4406,7 +4178,7 @@
       },
       "main/logic/json_integer.hpp": {
         "outcomes": 188,
-        "taken": 120
+        "taken": 121
       },
       "main/logic/label_override.hpp": {
         "outcomes": 24,
@@ -4415,22 +4187,6 @@
       "main/logic/led_pattern.hpp": {
         "outcomes": 40,
         "taken": 38
-      },
-      "main/logic/limit_deficit.hpp": {
-        "outcomes": 152,
-        "taken": 115
-      },
-      "main/logic/limit_deficit_hourly.hpp": {
-        "outcomes": 496,
-        "taken": 280
-      },
-      "main/logic/limit_deficit_input.hpp": {
-        "outcomes": 240,
-        "taken": 171
-      },
-      "main/logic/limit_deficit_payload.hpp": {
-        "outcomes": 264,
-        "taken": 179
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 28,
@@ -4457,8 +4213,8 @@
         "taken": 75
       },
       "main/logic/modbus_plan.hpp": {
-        "outcomes": 104,
-        "taken": 98
+        "outcomes": 72,
+        "taken": 69
       },
       "main/logic/modbus_profile.hpp": {
         "outcomes": 90,
@@ -4516,10 +4272,6 @@
         "outcomes": 79,
         "taken": 68
       },
-      "main/logic/observation_hourly.hpp": {
-        "outcomes": 158,
-        "taken": 157
-      },
       "main/logic/ota_changelog_range.hpp": {
         "outcomes": 82,
         "taken": 67
@@ -4556,10 +4308,6 @@
         "outcomes": 28,
         "taken": 28
       },
-      "main/logic/outdoor_evidence.hpp": {
-        "outcomes": 24,
-        "taken": 23
-      },
       "main/logic/payload_complete.hpp": {
         "outcomes": 154,
         "taken": 154
@@ -4584,10 +4332,6 @@
         "outcomes": 76,
         "taken": 64
       },
-      "main/logic/refrigerant_service.hpp": {
-        "outcomes": 406,
-        "taken": 348
-      },
       "main/logic/registers.hpp": {
         "outcomes": 12,
         "taken": 12
@@ -4599,14 +4343,6 @@
       "main/logic/state_dwell.hpp": {
         "outcomes": 134,
         "taken": 128
-      },
-      "main/logic/stop_context.hpp": {
-        "outcomes": 230,
-        "taken": 228
-      },
-      "main/logic/stop_context_input.hpp": {
-        "outcomes": 130,
-        "taken": 123
       },
       "main/logic/syslog_policy.hpp": {
         "outcomes": 10,
@@ -4643,14 +4379,6 @@
       "main/logic/wifi_rollback.hpp": {
         "outcomes": 16,
         "taken": 16
-      },
-      "main/logic/working_figure.hpp": {
-        "outcomes": 895,
-        "taken": 818
-      },
-      "main/logic/working_figure_payload.hpp": {
-        "outcomes": 134,
-        "taken": 84
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,
@@ -4690,29 +4418,21 @@
         "outcomes": 8,
         "taken": 8
       },
-      "main/logic/checkup.hpp": {
-        "outcomes": 1156,
-        "taken": 1118
-      },
-      "main/logic/checkup_persist.hpp": {
-        "outcomes": 437,
-        "taken": 437
-      },
       "main/logic/chunk_sink.hpp": {
         "outcomes": 308,
         "taken": 162
       },
       "main/logic/config_model.hpp": {
-        "outcomes": 374,
-        "taken": 347
+        "outcomes": 330,
+        "taken": 315
       },
       "main/logic/config_store.hpp": {
-        "outcomes": 512,
-        "taken": 389
+        "outcomes": 466,
+        "taken": 381
       },
       "main/logic/config_transaction.hpp": {
-        "outcomes": 96,
-        "taken": 85
+        "outcomes": 88,
+        "taken": 78
       },
       "main/logic/conn_probe.hpp": {
         "outcomes": 70,
@@ -4737,26 +4457,6 @@
       "main/logic/crc.hpp": {
         "outcomes": 132,
         "taken": 127
-      },
-      "main/logic/cycling_persist.hpp": {
-        "outcomes": 104,
-        "taken": 72
-      },
-      "main/logic/cycling_run_context.hpp": {
-        "outcomes": 531,
-        "taken": 463
-      },
-      "main/logic/cycling_run_persist.hpp": {
-        "outcomes": 56,
-        "taken": 56
-      },
-      "main/logic/defrost_start.hpp": {
-        "outcomes": 94,
-        "taken": 94
-      },
-      "main/logic/defrost_start_persist.hpp": {
-        "outcomes": 58,
-        "taken": 49
       },
       "main/logic/detect.hpp": {
         "outcomes": 197,
@@ -4786,17 +4486,9 @@
         "outcomes": 14,
         "taken": 10
       },
-      "main/logic/fault_persist.hpp": {
-        "outcomes": 142,
-        "taken": 92
-      },
       "main/logic/fault_state.hpp": {
         "outcomes": 20,
         "taken": 20
-      },
-      "main/logic/fault_trace.hpp": {
-        "outcomes": 376,
-        "taken": 271
       },
       "main/logic/feature_gate.hpp": {
         "outcomes": 38,
@@ -4805,10 +4497,6 @@
       "main/logic/fixed_text.hpp": {
         "outcomes": 14,
         "taken": 11
-      },
-      "main/logic/gas_comparison.hpp": {
-        "outcomes": 16,
-        "taken": 16
       },
       "main/logic/ha_device.hpp": {
         "outcomes": 180,
@@ -4823,32 +4511,8 @@
         "taken": 24
       },
       "main/logic/heartbeat.hpp": {
-        "outcomes": 436,
-        "taken": 275
-      },
-      "main/logic/heater_context.hpp": {
-        "outcomes": 194,
-        "taken": 194
-      },
-      "main/logic/heater_context_cohort.hpp": {
-        "outcomes": 598,
-        "taken": 584
-      },
-      "main/logic/heater_context_hourly.hpp": {
-        "outcomes": 214,
-        "taken": 214
-      },
-      "main/logic/heater_context_input.hpp": {
-        "outcomes": 276,
-        "taken": 261
-      },
-      "main/logic/heater_context_payload.hpp": {
-        "outcomes": 300,
-        "taken": 200
-      },
-      "main/logic/heater_independent_hour.hpp": {
-        "outcomes": 76,
-        "taken": 74
+        "outcomes": 156,
+        "taken": 109
       },
       "main/logic/hexdump.hpp": {
         "outcomes": 16,
@@ -4859,8 +4523,8 @@
         "taken": 520
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 571,
-        "taken": 529
+        "outcomes": 565,
+        "taken": 533
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 94,
@@ -4912,7 +4576,7 @@
       },
       "main/logic/json_integer.hpp": {
         "outcomes": 188,
-        "taken": 120
+        "taken": 121
       },
       "main/logic/label_override.hpp": {
         "outcomes": 24,
@@ -4921,22 +4585,6 @@
       "main/logic/led_pattern.hpp": {
         "outcomes": 40,
         "taken": 38
-      },
-      "main/logic/limit_deficit.hpp": {
-        "outcomes": 152,
-        "taken": 115
-      },
-      "main/logic/limit_deficit_hourly.hpp": {
-        "outcomes": 496,
-        "taken": 280
-      },
-      "main/logic/limit_deficit_input.hpp": {
-        "outcomes": 240,
-        "taken": 171
-      },
-      "main/logic/limit_deficit_payload.hpp": {
-        "outcomes": 264,
-        "taken": 179
       },
       "main/logic/link_watch.hpp": {
         "outcomes": 28,
@@ -4963,8 +4611,8 @@
         "taken": 75
       },
       "main/logic/modbus_plan.hpp": {
-        "outcomes": 104,
-        "taken": 98
+        "outcomes": 72,
+        "taken": 69
       },
       "main/logic/modbus_profile.hpp": {
         "outcomes": 90,
@@ -5022,10 +4670,6 @@
         "outcomes": 79,
         "taken": 68
       },
-      "main/logic/observation_hourly.hpp": {
-        "outcomes": 158,
-        "taken": 157
-      },
       "main/logic/ota_changelog_range.hpp": {
         "outcomes": 82,
         "taken": 67
@@ -5062,10 +4706,6 @@
         "outcomes": 28,
         "taken": 28
       },
-      "main/logic/outdoor_evidence.hpp": {
-        "outcomes": 24,
-        "taken": 23
-      },
       "main/logic/payload_complete.hpp": {
         "outcomes": 154,
         "taken": 154
@@ -5090,10 +4730,6 @@
         "outcomes": 76,
         "taken": 64
       },
-      "main/logic/refrigerant_service.hpp": {
-        "outcomes": 406,
-        "taken": 348
-      },
       "main/logic/registers.hpp": {
         "outcomes": 12,
         "taken": 12
@@ -5105,14 +4741,6 @@
       "main/logic/state_dwell.hpp": {
         "outcomes": 134,
         "taken": 128
-      },
-      "main/logic/stop_context.hpp": {
-        "outcomes": 230,
-        "taken": 228
-      },
-      "main/logic/stop_context_input.hpp": {
-        "outcomes": 130,
-        "taken": 123
       },
       "main/logic/syslog_policy.hpp": {
         "outcomes": 10,
@@ -5149,14 +4777,6 @@
       "main/logic/wifi_rollback.hpp": {
         "outcomes": 16,
         "taken": 16
-      },
-      "main/logic/working_figure.hpp": {
-        "outcomes": 895,
-        "taken": 818
-      },
-      "main/logic/working_figure_payload.hpp": {
-        "outcomes": 134,
-        "taken": 84
       },
       "main/logic/x10a_snapshot.hpp": {
         "outcomes": 62,

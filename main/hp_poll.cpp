@@ -1,7 +1,6 @@
 // Heat-pump poll engine. One task owns the X10A UART; each cycle it queries the active
 // profile's registers, decodes the values, and publishes them to a thread-safe cache.
 #include "hp_poll.hpp"
-#include "checkup.hpp"
 #include "state_dwell.hpp"
 #include "config.hpp"
 #include "logic/task_failure.hpp"
@@ -30,7 +29,6 @@
 #include "logic/ou_stale.hpp"
 #include "logic/ota_quiesce.hpp"
 #include "logic/raw_capture.hpp"
-#include "logic/refrigerant_service.hpp"
 #include "logic/x10a_snapshot.hpp"
 #include "http_handlers.hpp"
 #include "ota_update.hpp"
@@ -60,16 +58,9 @@ static uint32_t                 s_cache_revision = 0; // every cache/reconfigure
 static uint32_t                          s_cache_source_generation = 0;
 static HpStats               s_stats;
 static int64_t               s_last_ok_us = -1;
-static logic::RefrigerantServiceTracker  s_refrigerant_service;
-static logic::RefrigerantServiceCoverage s_refrigerant_service_coverage;
-// Poll-task-only fixed scratch. Keeping these objects static is deliberate: the live task has
-// historically reached only ~520 B of stack headroom, so an observation feature must not spend
-// another ~100 B in poll_task's inlined poll_once frame every second. No other task reads them.
-static logic::RefrigerantServiceCoverage s_refrigerant_service_cycle_coverage;
-static logic::RefrigerantServiceSample   s_refrigerant_service_cycle_sample;
-static logic::HistoryDerivedCoverage     s_history_cycle_coverage;
-static CheckupProfileLayout              s_detection_checkup_layout;
-static uint8_t                           s_refrigerant_service_seen_registers[32];
+// Poll-task-only fixed scratch to avoid growing poll_once's stack frame.
+static logic::HistoryDerivedCoverage s_history_cycle_coverage;
+static uint8_t                       s_poll_seen_registers[32];
 
 // Auto-detect backoff state — poll-task-owned, RAM only (model/detection is never persisted: it is
 // re-derived every boot). s_next_detect_us gates the next silent-bus sweep on the monotonic clock;
@@ -188,133 +179,9 @@ namespace {
 using Lock = SemGuard;
 }  // namespace
 
-static const CachedValue* refrigerant_service_find(const CachedValue* values, size_t count,
-                                                   uint8_t reg, uint8_t off, int conv) {
-    if (!values) return nullptr;
-    for (size_t i = 0; i < count; i++)
-        if (values[i].reg == reg && values[i].off == off && values[i].conv == conv)
-            return &values[i];
-    return nullptr;
-}
-
-static bool refrigerant_service_reading(const CachedValue* values, size_t count,
-                                        uint8_t reg, uint8_t off, int conv, int& tenths) {
-    const CachedValue* v = refrigerant_service_find(values, count, reg, off, conv);
-    return v && !v->held && logic::history_parse_tenths(v->value.c_str(), tenths);
-}
-
-static bool refrigerant_service_unique_reading(const CachedValue* values, size_t count, uint8_t reg,
-                                               uint8_t off, int conv, int& tenths) {
-    if (!values) return false;
-    const CachedValue* match   = nullptr;
-    int                matches = 0;
-    for (size_t i = 0; i < count; i++) {
-        if (values[i].reg == reg && values[i].off == off && values[i].conv == conv) {
-            match = &values[i];
-            matches++;
-        }
-    }
-    return matches == 1 && match && !match->held && !match->held_unknown &&
-           logic::history_parse_tenths(match->value.c_str(), tenths);
-}
-
-static void refrigerant_service_flag(const CachedValue* values, size_t count,
-                                     uint8_t reg, uint8_t off, int conv,
-                                     bool& known, bool& on) {
-    int value = 0;
-    known = refrigerant_service_reading(values, count, reg, off, conv, value);
-    on = known && value > 0;
-}
-
-static void refrigerant_service_sample(
-    const CachedValue* values, size_t count, bool rps_known, bool rps_running,
-    const logic::RefrigerantServiceCoverage& coverage,
-    logic::RefrigerantServiceSample& s) {
-    s = logic::RefrigerantServiceSample{};
-    int value = 0;
-    s.rps_known = rps_known && refrigerant_service_reading(values, count, 0x30, 0, 152, value);
-    s.rps_running = s.rps_known && rps_running;
-    s.rps_tenths = value;
-
-    const CachedValue* mode = refrigerant_service_find(values, count, 0x60, 2, 315);
-    if (mode && !mode->held)
-        s.mode = logic::refrigerant_service_mode_from_text(mode->value.c_str());
-    refrigerant_service_flag(values, count, 0x60, 12, 306, s.valve_known, s.valve_dhw);
-    refrigerant_service_flag(values, count, 0x10, 1, 304, s.defrost_known, s.defrost_on);
-    refrigerant_service_flag(values, count, 0x10, 1, 306, s.restart_known, s.restart_on);
-    refrigerant_service_flag(values, count, 0x10, 1, 305, s.startup_known, s.startup_on);
-    refrigerant_service_flag(values, count, 0x10, 1, 303, s.oil_return_known, s.oil_return_on);
-    refrigerant_service_flag(values, count, 0x10, 1, 302,
-                             s.pressure_equalizing_known, s.pressure_equalizing_on);
-
-    uint8_t fault_rows_read = 0;
-    for (size_t i = 0; values && i < count; i++) {
-        if (values[i].conv != 203 || values[i].held) continue;
-        const FaultClass fault = fault_class_from_text(values[i].value.c_str());
-        if (fault == FaultClass::Unknown) continue;
-        if (fault_rows_read < UINT8_MAX) fault_rows_read++;
-        if (fault != FaultClass::Normal) s.fault_active = true;
-    }
-    s.fault_known = coverage.fault_rows > 0 && fault_rows_read == coverage.fault_rows;
-
-    s.discharge_ok = refrigerant_service_reading(values, count, 0x20, 4, 105,
-                                                  s.discharge_tenths);
-    s.suction_ok = refrigerant_service_reading(values, count, 0x20, 6, 105,
-                                                s.suction_tenths);
-    s.liquid_ok = refrigerant_service_reading(values, count, 0x20, 10, 105,
-                                               s.liquid_tenths);
-    s.eev_ok = refrigerant_service_reading(values, count, 0x30, 3, 151, s.eev_tenths);
-    // The profile's ONE high-side sensor, chosen by coverage rather than by which page answered:
-    // a lost page leaves the side missing instead of splicing in the other transducer. Water
-    // pressure is at 0x62/11 and can never be selected.
-    const auto high = logic::refrigerant_service_high_pressure_row(coverage);
-    s.high_pressure_ok =
-        high.available &&
-        refrigerant_service_reading(values, count, high.reg, high.off, 105, s.high_pressure_tenths);
-    // An unpaired 0x20/14 row has no established pressure side: never read as the low side.
-    s.low_pressure_ok =
-        coverage.low_pressure &&
-        refrigerant_service_reading(values, count, 0x20, 14, 105, s.low_pressure_tenths);
-    s.outdoor_air_ok = refrigerant_service_reading(values, count, 0x20, 0, 105,
-                                                    s.outdoor_air_tenths);
-    s.outdoor_hx_ok = refrigerant_service_reading(values, count, 0x20, 2, 105,
-                                                   s.outdoor_hx_tenths);
-    const auto high_sat = logic::refrigerant_service_high_sat_row(coverage);
-    s.high_sat_ok       = high_sat.available &&
-                    refrigerant_service_unique_reading(values, count, high_sat.reg, high_sat.off,
-                                                       405, s.high_sat_tenths);
-    const auto low_sat = logic::refrigerant_service_low_sat_row(coverage);
-    s.low_sat_ok = low_sat.available && refrigerant_service_unique_reading(values, count, 0x20, 14,
-                                                                           405, s.low_sat_tenths);
-    s.water_lwt_ok =
-        coverage.water_lwt_rows == 1 &&
-        refrigerant_service_unique_reading(values, count, 0x61, 2, 105, s.water_lwt_tenths);
-    s.liquid_indoor_ok =
-        coverage.liquid_indoor_rows == 1 &&
-        refrigerant_service_unique_reading(values, count, 0x61, 6, 105, s.liquid_indoor_tenths);
-}
-
-static void refrigerant_service_record_poll_gap(uint32_t generation) {
-    if (!s_mtx) return;
-    Lock lk(s_mtx);
-    if (s_target_generation.load(std::memory_order_acquire) != generation) return;
-    logic::refrigerant_service_record_poll_gap(s_refrigerant_service, esp_timer_get_time(),
-                                               generation);
-}
-
-static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed = false) {
-    static constexpr logic::CheckupCoverage kEmptyCoverage{};
-    checkup_record(nullptr, 0, false, false, kEmptyCoverage, generation, checkup_consent_epoch(),
-                   profile_confirmed);
-}
-
 // Overlay sweep locals with the task's other branches instead of stacking both frames. The
 // target stack gate rejects an outlined sweep, including optimizer-generated clones.
 [[gnu::always_inline]] inline static void poll_once() {
-    // Only the polling task owns this timestamp, including across its blocking register reads.
-    static int64_t sweep_started_us;
-    sweep_started_us                = esp_timer_get_time();
-    const uint32_t consent_epoch    = checkup_consent_epoch();
     const uint32_t cycle_generation = hp_poll_generation();
     const Config&  c                = config();
     // The task-level branch is advisory: /detect can switch a concrete profile to "auto" after
@@ -334,43 +201,34 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
     // conv-405 saturation curve, and the overlay blocks carry no pressure or conv-405 row —
     // static_asserts in def/overlay.hpp pin that, so this stays correct rather than merely true
     // today. Same reasoning for the table handed to hp_format() below.
-    const int              rtype = profile_refrigerant(prof.values, prof.count);
-    logic::CheckupCoverage checkup_coverage;
-    auto&                  service_coverage = s_refrigerant_service_cycle_coverage;
-    auto&                  history_coverage = s_history_cycle_coverage;
-    service_coverage                        = logic::RefrigerantServiceCoverage{};
-    history_coverage                        = logic::HistoryDerivedCoverage{};
-    for (uint8_t& value : s_refrigerant_service_seen_registers) value = 0;
-    uint32_t service_register_count = 0;
+    const int rtype            = profile_refrigerant(prof.values, prof.count);
+    auto&     history_coverage = s_history_cycle_coverage;
+    history_coverage           = logic::HistoryDerivedCoverage{};
+    for (uint8_t& value : s_poll_seen_registers) value = 0;
+    uint32_t poll_register_count = 0;
     for (size_t i = 0; i < view.count(); i++) {
         if (!row_publishable(view[i])) continue;
-        const ValueDef row                  = logic::adjudicated(view, i);
-        const uint8_t  service_register_bit = static_cast<uint8_t>(1U << (row.reg & 7U));
-        if (!(s_refrigerant_service_seen_registers[row.reg >> 3U] & service_register_bit)) {
-            s_refrigerant_service_seen_registers[row.reg >> 3U] |= service_register_bit;
-            service_register_count++;
+        const ValueDef row          = logic::adjudicated(view, i);
+        const uint8_t  register_bit = static_cast<uint8_t>(1U << (row.reg & 7U));
+        if (!(s_poll_seen_registers[row.reg >> 3U] & register_bit)) {
+            s_poll_seen_registers[row.reg >> 3U] |= register_bit;
+            poll_register_count++;
         }
-        logic::checkup_cover_row(checkup_coverage, row.reg, row.offset, row.conv, row.label);
-        logic::refrigerant_service_cover_row(service_coverage, row.reg, row.offset, row.conv,
-                                             row.label, logic::fg_is_refrigerant_pressure(view, i));
         logic::history_cover_derived_row(history_coverage, row.label, unit_for_row(row), row.reg,
                                          row.offset, row.conv);
     }
-    logic::refrigerant_service_cover_refrigerant(service_coverage, rtype);
     history_set_derived_coverage(history_coverage);
     // A healthy gap is the fixed sleep plus at most one transport timeout per queried page.  A
     // second poll interval is deliberate scheduling margin; unlike the former universal 3 s rule,
     // this scales with the actual profile and cannot punish a valid large sweep for having more pages.
-    const int64_t service_max_gap_us =
-        static_cast<int64_t>(2 * POLL_INTERVAL_S) * 1000000LL +
-        static_cast<int64_t>(service_register_count) * HP_QUERY_TIMEOUT_US;
+    const int64_t poll_max_gap_us = static_cast<int64_t>(2 * POLL_INTERVAL_S) * 1000000LL +
+                                    static_cast<int64_t>(poll_register_count) * HP_QUERY_TIMEOUT_US;
     // If the UART can't be brought up on these pins, do NOT sweep: every hp_query would then read an
     // uninstalled driver and report a missing reply per register. Name the real local cause once and
     // keep the last good cache. (validate()/config_load now reject
     // reserved pins, so this is a belt-and-braces guard rather than the common path.)
     if (!hp_uart_init(c.rx_pin, c.tx_pin)) {
         retire_saturation_witness();
-        checkup_record(nullptr, 0, false, false, checkup_coverage, cycle_generation, consent_epoch);
         dwell_record(nullptr, 0, cycle_generation); // a cycle went by unread: blind, not unchanged
         char eb[48];
         snprintf(eb, sizeof(eb), "UART init failed (rx=%d tx=%d)", c.rx_pin, c.tx_pin);
@@ -380,13 +238,6 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
             if (s_target_generation.load(std::memory_order_acquire) == cycle_generation) {
                 s_stats.connected = false;
                 s_stats.last_error.swap(err);              // noexcept — see the commit below
-                s_refrigerant_service_coverage = service_coverage;
-                s_refrigerant_service.max_gap_us = service_max_gap_us;
-                s_refrigerant_service.coverage_evaluated = true;
-                s_refrigerant_service.special_phases_known =
-                    logic::refrigerant_service_special_phases_known(service_coverage);
-                logic::refrigerant_service_record_poll_gap(
-                    s_refrigerant_service, esp_timer_get_time(), cycle_generation);
             }
         }
         return;
@@ -567,8 +418,6 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
         if (logic::ou_reading_dropped(cv.reg, rps_known, recently_stopped)) cv.value.clear();
     }
     const logic::OuFreshness ou_freshness = logic::ou_unit_freshness(rps_known, rps_running);
-    refrigerant_service_sample(fresh.data(), fresh.size(), rps_known, rps_running,
-                               service_coverage, s_refrigerant_service_cycle_sample);
 
     // ── RAW page bytes WHILE THE COMPRESSOR RUNS (legacy-194 evidence, added by legacy-209)
     // ─────────────────── This supplied the wire evidence that separated legacy-194's wrong
@@ -600,15 +449,6 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
     // `fresh` is still ours here — after the move below it is empty.
     history_record(fresh.data(), fresh.size(), cycle_generation);
 
-    // The rolling plant diagnosis, on the same terms and for the same reason it is here rather than derived
-    // later: compressor starts, defrosts and backup-heater minutes are EVENTS, and an event that
-    // happens between two samples of a 5-minute trend ring leaves no trace in it at all — which is
-    // precisely the short-run evidence the observation exists to preserve (logic/checkup.hpp). The compressor
-    // state is handed over rather than re-derived, so the checkup and the held-over marking above
-    // can never disagree about whether the unit was running.
-    checkup_record(fresh.data(), fresh.size(), rps_known, rps_running, checkup_coverage,
-                   cycle_generation, consent_epoch, true, true, sweep_started_us);
-
     // And how long each switched row has read what it reads (logic/state_dwell.hpp). Here for
     // the reasons above and one of its own: a row that did not answer is simply ABSENT from
     // `fresh`, which is exactly the evidence the dwell needs to book blind seconds rather than
@@ -624,7 +464,7 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
     // Publish the dwell fold as the SAME upcoming cache commit. A reader holding revision N
     // must refuse this N+1 table while the cache commit below is still pending.
     dwell_record(fresh.data(), fresh.size(), cycle_generation,
-                 static_cast<uint32_t>((service_max_gap_us + 999999) / 1000000),
+                 static_cast<uint32_t>((poll_max_gap_us + 999999) / 1000000),
                  &pending_cache_identity);
 
     // One commit, one lock site, and deliberately non-allocating: the vector move-assign steals
@@ -638,11 +478,6 @@ static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed 
         s_sat_witness = sat_out;
         s_sat_witness_generation = cycle_generation;
         s_sat_witness_us               = sat_out_us;
-        s_refrigerant_service_coverage = service_coverage;
-        logic::refrigerant_service_record(s_refrigerant_service, service_coverage,
-                                          s_refrigerant_service_cycle_sample,
-                                          esp_timer_get_time(), cycle_generation,
-                                          service_max_gap_us);
         logic::commit_cached_values_in_place(s_cache, fresh);
         s_cache_profile    = prof.id;
         s_cache_identity_fp = c.x10a_identity_fp;
@@ -720,7 +555,6 @@ static bool poll_detect() { // false only when an attempted sweep found no bus
         // agrees (detect_commit_no_match, logic/detect.hpp). Keeping "auto" means the next cycle
         // simply re-detects; the model is RAM-only either way, so nothing is persisted by waiting.
         std::string    detected_profile = d.best.empty() ? "generic" : d.best;
-        checkup_profile_layout(detected_profile.c_str(), s_detection_checkup_layout);
         const uint32_t identity_fp =
             history_x10a_identity(detected_profile.c_str(), d.rx, d.tx, static_cast<char>(d.proto));
         bool     first_no_match    = false;
@@ -782,7 +616,6 @@ static bool poll_detect() { // false only when an attempted sweep found no bus
                     // All observation resets are inside the same generation barrier as the detected
                     // config commit. An HTTP reconfigure therefore happens wholly before or after
                     // this block, never between the new identity and its reset boundary.
-                    checkup_reset_on_detect(s_detection_checkup_layout, identity_fp);
                     dwell_reset_on_detect(detected_profile.c_str());
                     history_reset_on_detect(identity_fp);
                     // Both strings are already owned before persistence. Move them through the
@@ -790,16 +623,6 @@ static bool poll_detect() { // false only when an attempted sweep found no bus
                     committed = config_commit_detected_model(
                         link_revision, std::move(detected_profile), d.page_mask, d.kw_tenths,
                         d.iu_kw_tenths, std::move(d.eeprom));
-                    if (committed) {
-                        // config.fp_valid becomes visible before the first full profile sweep.
-                        // Retire the unidentified-bus placeholder now so /status cannot call that
-                        // unevaluated interval an unsupported detected profile. poll_once() marks
-                        // coverage evaluated only when it commits the resolved profile's structural
-                        // coverage below.
-                        s_refrigerant_service            = logic::RefrigerantServiceTracker{};
-                        s_refrigerant_service.generation = cycle_generation;
-                        s_refrigerant_service_coverage   = logic::RefrigerantServiceCoverage{};
-                    }
                 }
             }
         }
@@ -950,9 +773,7 @@ static void poll_task(void*) {
             retire_saturation_witness();
             s_network_quiesced.store(true, std::memory_order_release);
             const uint32_t generation = hp_poll_generation();
-            checkup_record_poll_gap(generation);
             dwell_record(nullptr, 0, generation);
-            refrigerant_service_record_poll_gap(generation);
             esp_task_wdt_reset();  // explicit on the held path; keep this true if code moves above it
             if (!network_quiesce_logged) {
                 diag_printf("poll: holding off X10A sweeps during OTA\n");
@@ -987,30 +808,10 @@ static void poll_task(void*) {
             heap_guard_sample();
             if (config_profile() == "auto") {
                 retire_saturation_witness();
-                // Keep the CHECKUP's clock running while the bus is unidentified. Startup retires
-                // completed .noinit hours, and journal restoration requires this boot's confirmed
-                // source. An unidentified bus therefore cannot revive the previous window. Empty
-                // samples advance elapsed time without booking observed seconds; they also age any
-                // current-boot evidence if identification is withdrawn. Coverage is empty while no
-                // profile is resolved.
-                //
-                // Deliberately here rather than beside history_record_board() above — a resolved
-                // profile must be fed by poll_once() alone, or two samples would share one instant.
+                // Keep dwell state ages moving while the bus is unidentified: a board whose X10A
+                // stops answering across a reboot must not present frozen pre-reboot ages as live.
                 const uint32_t generation = hp_poll_generation();
-                checkup_record_poll_gap(generation, true);
-                // Same argument one feature over: a board whose X10A stops answering across a
-                // reboot would otherwise present the FROZEN pre-reboot state ages as current.
                 dwell_record(nullptr, 0, generation);
-                {
-                    Lock lk(s_mtx);
-                    if (s_target_generation.load(std::memory_order_acquire) == generation) {
-                        s_refrigerant_service_coverage = logic::RefrigerantServiceCoverage{};
-                        logic::refrigerant_service_record(
-                            s_refrigerant_service, s_refrigerant_service_coverage,
-                            logic::RefrigerantServiceSample{}, esp_timer_get_time(),
-                            generation);
-                    }
-                }
                 // Silent-bus detect backoff: sweep at the poll floor at first, then stretch toward the
                 // ceiling the longer the bus stays quiet (logic/detect_backoff.hpp). Applied by SKIPPING
                 // sweep ticks — the top-of-loop esp_task_wdt_reset() above still fires every second, so
@@ -1039,17 +840,13 @@ static void poll_task(void*) {
             // has already been logged. The bounded diagnostic ring does not allocate.
             s_cycles_skipped.fetch_add(1, std::memory_order_relaxed);
             const uint32_t generation = hp_poll_generation();
-            checkup_record_poll_gap(generation);
             dwell_record(nullptr, 0, generation);
-            refrigerant_service_record_poll_gap(generation);
             if (failures.first_failure()) diag_printf("poll: cycle skipped (%s)\n", e.what());
         } catch (...) {
             retire_saturation_witness();
             s_cycles_skipped.fetch_add(1, std::memory_order_relaxed);
             const uint32_t generation = hp_poll_generation();
-            checkup_record_poll_gap(generation);
             dwell_record(nullptr, 0, generation);
-            refrigerant_service_record_poll_gap(generation);
             if (failures.first_failure()) diag_printf("poll: cycle skipped (oom?)\n");
         }
         // Serve at most one free probe after the sweep. Its Config access is POD-only and normally
@@ -1245,13 +1042,6 @@ HpStats hp_stats() {
     return st;
 }
 
-logic::RefrigerantServiceSnapshot refrigerant_service_status() {
-    if (!s_mtx) return {};
-    Lock lk(s_mtx);
-    return logic::refrigerant_service_snapshot(s_refrigerant_service, esp_timer_get_time(),
-                                               s_refrigerant_service_coverage);
-}
-
 bool hp_link_connected() {
     if (!s_mtx) return false;
     Lock lk(s_mtx);
@@ -1372,9 +1162,6 @@ void hp_poll_reconfigure() {
     s_stats.ou_freshness = logic::OuFreshness::Unknown;
     s_stats.last_error.clear();
     s_last_ok_us = -1;
-    s_refrigerant_service = logic::RefrigerantServiceTracker{};
-    s_refrigerant_service.generation = next;
-    s_refrigerant_service_coverage = logic::RefrigerantServiceCoverage{};
 }
 
 } // namespace daik

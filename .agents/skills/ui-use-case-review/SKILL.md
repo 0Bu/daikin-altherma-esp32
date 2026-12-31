@@ -72,7 +72,7 @@ markup. Check:
 
 Compare typography, spacing, and alignment on rendered peer cards at each affected breakpoint,
 using the [shared layout rules](../../../docs/DESIGN.md#3-layout-tokens). Compare computed font sizes
-by role, such as diagnosis labels and values against their counterparts in Operation. Headings,
+by role, such as Model or Settings labels and values against their counterparts in Operation. Headings,
 labels, values, and units retain their distinct roles. Flag card-specific overrides that depart
 from the shared design. Solve space constraints with layout or compact summary content and verify
 that the full reading remains visible. Extend the existing browser assertions for a design

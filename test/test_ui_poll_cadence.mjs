@@ -255,7 +255,6 @@ assert.equal(explicitDrains, 2, "a failed render still releases the history queu
     renderApp: () => { bootOrder.push("renderApp"); },
     sysSet: (mode) => { bootOrder.push(`sysSet:${mode}`); },
     t: (k) => k,
-    markCheckupDhwStale: () => {},
     expireLiveHistoryPins: () => {},
   });
   vm.runInContext(`${stateSource}\nthis.__readStatusFrame = readStatusFrame;\nthis.__S = S;`, errCtx,

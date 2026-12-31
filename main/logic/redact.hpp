@@ -17,8 +17,7 @@
 //   * /diag leaks by LINE — a handful of log statements interpolate a host, an IP or an SSID into
 //     free text. That is the non-trivial half and the one the CHECKs are really about.
 //
-// The identifying-field substitutions below replace the value and keep its key. The status
-// serializer separately omits the optional compressor timeline in a redacted report.
+// The identifying-field substitutions below replace the value and keep its key.
 //
 // Deliberately NOT redacted, because they identify the FIRMWARE rather than the reporter:
 // version, app_elf_sha256, uptime, heap, the X10A pins, the detected model. And not wifi.rssi /

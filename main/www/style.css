@@ -442,24 +442,6 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 /* A source comparison belongs to the Modbus value immediately above it, not to the description.
    It therefore gets no divider of its own; the next reading supplies the next list line. */
 .inspect-rows > .mb-delta { margin: -1px 0 0; padding: 0 0 5px; }
-.checkup-diagnosis-brief { margin-top: 10px; }
-.checkup-diagnosis-brief:first-child { margin-top: 0; }
-.checkup-diagnosis-result {
-  display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px;
-  color: var(--muted);
-}
-.checkup-diagnosis-result span { min-width: 0; overflow-wrap: anywhere; }
-.checkup-diagnosis-result strong { white-space: nowrap; }
-.checkup-diagnosis-brief p, .vhist-pressure-explanation p { margin: 3px 0 0; }
-.checkup-heater-block + .checkup-heater-block { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
-.checkup-heater-title { font-weight: 600; color: var(--fg); margin-bottom: 3px; }
-.checkup-defrost-row {
-  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
-  padding: 5px 0; border-top: 1px solid var(--line); font-size: 12.5px;
-}
-.checkup-defrost-row:first-child { border-top: 0; }
-.checkup-defrost-row span:first-child { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-.checkup-defrost-row span:last-child { font-weight: 600; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Models without a DHW tank / room sensor: hide those schematic parts instead of dangling "—".
    The derived PHE pills are different: every supported profile can compute them at a valid working
@@ -715,15 +697,13 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 }
 .vrow-unit { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 3px; }
 /* A native select sitting at the right of a value row: the RX/TX pin pickers (Protokoll card, shown
-   until auto-detection locks the pins), plus update channel, language and plant diagnostics
+   until auto-detection locks the pins), plus update channel and language
    (Firmware card). `.input` is width:100%, which inside the label→value flex row would push the
    label off the card — so all are pinned compact here. The Firmware values are words, not two-digit
    pin numbers, hence the wider floor. */
-.vrow .pin-sel, .vrow .chan-sel, .vrow .lang-sel, .vrow .diagnostics-sel,
-.vrow .protocol-diagnostics-sel { width: auto; padding: 6px 8px; border-radius: 9px; appearance: auto; font-size: 14px; }
+.vrow .pin-sel, .vrow .chan-sel, .vrow .lang-sel { width: auto; padding: 6px 8px; border-radius: 9px; appearance: auto; font-size: 14px; }
 .vrow .pin-sel { min-width: 76px; }
-.vrow .chan-sel, .vrow .lang-sel, .vrow .diagnostics-sel,
-.vrow .protocol-diagnostics-sel { min-width: 124px; max-width: 60%; }
+.vrow .chan-sel, .vrow .lang-sel { min-width: 124px; max-width: 60%; }
 /* tappable value row (ESP32 card: Firmware → check for an OTA update) */
 .vrow-btn { width: 100%; font: inherit; background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; text-align: left; }
 .vrow-btn:hover .vrow-label, .vrow-btn:hover .vrow-val { color: var(--brand-strong); }
@@ -863,71 +843,6 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 .vdesc-p { margin-top: 11px; }
 .vdesc-p:first-child { margin-top: 0; }
 .vdesc-n { color: var(--fg); font-weight: 600; }
-.checkup-cycling-note { font-size: 12px; color: var(--muted); }
-.checkup-cycling-state { margin-top: 0; }
-.checkup-cycling-normal { margin-top: 13px; }
-.checkup-period-finding { margin: 0 0 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.checkup-period-finding .vdesc-n { color: var(--fg); font-weight: 600; }
-.checkup-run-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.checkup-run-table th, .checkup-run-table td {
-  padding: 4px 4px 4px 0; border-top: 1px solid var(--line); text-align: start; vertical-align: top;
-}
-.checkup-run-table.has-cause { table-layout: fixed; }
-.checkup-run-table.has-cause th:nth-child(1) { width: 26%; }
-.checkup-run-table.has-cause th:nth-child(2) { width: 22%; }
-.checkup-run-table.has-cause th:nth-child(3) { width: 52%; }
-.checkup-run-table.has-cause th:nth-child(2),
-.checkup-run-table.has-cause .checkup-run-row td:nth-child(2) { padding-right: 8px; }
-.checkup-run-table.has-cause .checkup-run-row td:nth-child(2) { white-space: nowrap; }
-.is-burst-run .checkup-run-dur { color: var(--warn); font-weight: 600; }
-.checkup-run-row[data-run-row] { cursor: pointer; }
-.checkup-run-row:hover .checkup-run-chev { color: var(--brand-strong); }
-.checkup-run-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.checkup-run-start { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.checkup-run-span { overflow-wrap: anywhere; }
-.mode-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; background: var(--muted); }
-.mode-dot.space { background: var(--flow-hot); }
-.mode-dot.dhw { background: var(--brand); }
-.checkup-stop-cell { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--fg); }
-.checkup-stop-text { min-width: 0; }
-.checkup-run-chev { flex: none; color: var(--muted); font-size: 14px; line-height: 1; transition: transform .15s ease; }
-.checkup-run-row[aria-expanded="true"] .checkup-run-chev { transform: rotate(90deg); color: var(--brand-strong); }
-.checkup-run-sub td { border-top: 0; padding: 2px 0 11px 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.cycling-rail { display: grid; gap: 0; }
-.cycling-rail-step {
-  display: grid; grid-template-columns: 26% 22% minmax(0, 52%); align-items: stretch;
-}
-.cycling-rail-col1 {
-  display: flex; align-items: stretch; gap: 6px; padding: 0 6px 0 0; min-width: 0; box-sizing: border-box;
-}
-.cycling-rail-track { width: 7px; flex: none; display: flex; flex-direction: column; align-items: center; }
-.cycling-rail-node {
-  width: 7px; height: 7px; border-radius: 50%; flex: none; margin-top: 5px;
-  border: 1.5px solid var(--muted); background: var(--brand-tint); box-sizing: border-box;
-}
-.cycling-rail-node.solid { background: var(--fg); border-color: var(--fg); }
-.cycling-rail-line { width: 1px; flex: 1; background: var(--line); margin: 2px 0; min-height: 9px; }
-.cycling-rail-tm { font-size: 11.5px; color: var(--muted); white-space: nowrap; min-width: 0; padding-bottom: 7px; }
-.cycling-rail-dur {
-  padding: 0 8px 7px 0; box-sizing: border-box;
-  font-size: 11.5px; color: var(--muted); white-space: nowrap;
-}
-.cycling-rail-body { min-width: 0; padding-bottom: 7px; }
-.cycling-rail-step:last-child .cycling-rail-tm,
-.cycling-rail-step:last-child .cycling-rail-dur,
-.cycling-rail-step:last-child .cycling-rail-body { padding-bottom: 0; }
-.cycling-rail-event { font-size: 12px; font-weight: 600; color: var(--fg); line-height: 1.35; }
-.cycling-rail-pm { font-size: 11.5px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; margin-top: 1px; }
-@media (max-width: 480px) {
-  .checkup-run-table.has-cause th:nth-child(1) { width: 30%; }
-  .checkup-run-table.has-cause th:nth-child(2) { width: 23%; }
-  .checkup-run-table.has-cause th:nth-child(3) { width: 47%; }
-  .checkup-run-table.has-cause .checkup-run-row td:nth-child(2) { font-size: 12px; padding-right: 6px; }
-  .cycling-rail-step { grid-template-columns: 30% 23% minmax(0, 47%); }
-  .cycling-rail-col1 { gap: 5px; }
-  .cycling-rail-tm { font-size: 11px; }
-  .cycling-rail-dur { font-size: 11px; padding-right: 6px; }
-}
 
 /* HOW LONG THE ROW HAS READ WHAT IT READS needs no rule of its own. Its state word reuses .vdesc-n
    above — the panel's lead-in-in-stronger-ink token — and everything after it is plain .vdesc-body
@@ -959,7 +874,6 @@ svg .sc-hit:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px
 .vdesc-body > [data-chart]:first-child > .vhist { margin-top: 0; padding-top: 0; border-top: 0; }
 .vhist.vhist-flat { display: flex; align-items: center; min-height: 20px; }
 .vhist-note { color: var(--muted); font-size: 12.5px; }
-.vhist-pressure-explanation { margin-top: 7px; }
 .vhist-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
   font-size: 12px; margin-bottom: 7px; }
 .vhist-t { color: var(--fg); font-weight: 600; }
@@ -1139,41 +1053,10 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-line.env-pressure { stroke: var(--env-pressure); }
 .vhist-area.env-pressure { fill: var(--env-pressure); }
 .vhist-pt.env-pressure { fill: var(--env-pressure); }
-/* Threshold zones, dashed reference lines and segmented severity paint for water_pressure */
-.vhist-band { pointer-events: none; stroke: none; }
-.vhist-band-low { fill: var(--warn); opacity: .06; }
-.vhist-band-crit { fill: var(--err); opacity: .08; }
-.vhist-thresh { fill: none; stroke-width: 1px; stroke-dasharray: 3 3; pointer-events: none; }
-.vhist-thresh.low { stroke: var(--warn); opacity: .55; }
-.vhist-thresh.crit { stroke: var(--err); opacity: .65; }
-.vhist { --cycling-steps: color-mix(in srgb, var(--fg) 82%, transparent); }
-.vhist-cycling-hour-grid {
-  fill: none; stroke: color-mix(in srgb, var(--muted) 16%, transparent); stroke-width: 1px;
-  stroke-dasharray: 1 3; pointer-events: none;
-}
-.vhist-cycling-hour-col, .vhist-cycling-sel, .vhist-cycling-state-hour { --hc: var(--brand); cursor: pointer; }
-.vhist-cycling-hour-col, .vhist-cycling-sel { fill: transparent; }
-.vhist-cycling-sel { pointer-events: none; z-index: 4; }
-.vhist-cycling-hour-col.is-burst, .vhist-cycling-state-hour.is-burst, .vhist-cycling-sel.is-burst { --hc: var(--warn); }
-.vhist-cycling-hour-col:hover { fill: color-mix(in srgb, var(--hc) 9%, transparent); }
-.vhist-cycling-hour-col.selected, .vhist-cycling-sel.selected { fill: color-mix(in srgb, var(--hc) 15%, transparent); stroke: var(--hc); stroke-opacity: .65; stroke-width: 1px; }
-.vhist-cycling-state-hour, .vhist-state-plot .vhist-cycling-sel { position: absolute; top: 0; bottom: 0; box-sizing: border-box; z-index: 3; }
-.vhist-state-plot .vhist-cycling-sel { z-index: 4; fill: none; }
-.vhist-cycling-state-hour:hover { background: color-mix(in srgb, var(--hc) 10%, transparent); }
-.vhist-cycling-state-hour.selected, .vhist-state-plot .vhist-cycling-sel.selected { background: color-mix(in srgb, var(--hc) 17%, transparent); border-inline: 1px solid color-mix(in srgb, var(--hc) 68%, transparent); }
-.vhist-flow-readout { margin-top: 5px; padding: 6px 0;
-  color: var(--fg); font-size: 12px; line-height: 1.45; }
-.vhist-cycling-hint { margin-top: 7px; font-size: 11.5px; color: var(--muted); }
-.vhist-cycling-detail { margin-top: 6px; }
-.vhist-flow-readout > strong { display: block; }
 .vhist-mb-starts { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line);
   display: grid; gap: 2px; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .vhist-mb-starts-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px;
   color: var(--fg); font-weight: 600; }
-.vhist-thresh-label { position: absolute; right: 4px; transform: translateY(-100%);
-  font-size: 9.5px; line-height: 1.1; pointer-events: none; opacity: .78; padding: 0 2px; }
-.vhist-thresh-label.low { color: var(--warn); }
-.vhist-thresh-label.crit { color: var(--err); }
 .vhist-grid { fill: none; stroke: color-mix(in srgb, var(--muted) 26%, transparent); stroke-width: 1px;
   stroke-dasharray: 1 3; pointer-events: none; }
 .vhist-y-label { grid-area: 1 / 1; position: relative; transform: translateY(-50%);
@@ -1181,55 +1064,10 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-y-label.env-temperature { color: var(--flow-hot); }
 .vhist-y-label.env-humidity { color: var(--flow-cold); }
 .vhist-y-label.env-pressure { color: var(--env-pressure); }
-.vhist-line.warn { stroke: var(--warn); stroke-width: 1.8px; }
-.vhist-area.warn { fill: var(--warn); opacity: .20; }
-.vhist-pt.warn { fill: var(--warn); }
-.vhist-now.warn, .vhist-mark.warn { background: var(--warn); }
-.vhist-line.err { stroke: var(--err); stroke-width: 1.9px; }
-.vhist-area.err { fill: var(--err); opacity: .24; }
-.vhist-pt.err { fill: var(--err); }
-.vhist-now.err, .vhist-mark.err { background: var(--err); }
-.vhist-pressure-finding { position: absolute; bottom: 0; width: 1px; color: var(--warn);
-  background: currentColor; transform: translateX(-50%); pointer-events: none; }
-.vhist-pressure-finding.err { color: var(--err); }
-.vhist-pressure-finding::before { content: ""; position: absolute; left: 50%; width: 9px; height: 9px;
-  box-sizing: border-box; border: 2px solid currentColor; border-radius: 50%;
-  background: var(--brand-tint); transform: translate(-50%, -50%); }
-.vhist-source.vhist-legend-low { --vhist-colour: var(--warn); }
-.vhist-source.vhist-legend-crit { --vhist-colour: var(--err); }
-.vhist-graph.vhist-has-y.vhist-has-y2 { grid-template-columns: max-content minmax(0, 1fr) max-content; }
-.vhist-graph.vhist-has-y2:not(.vhist-has-y) { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 8px; }
-.vhist-y, .vhist-y2 { grid-area: 1 / 1; position: relative; height: 88px;
+.vhist-y { grid-area: 1 / 1; position: relative; height: 88px;
   display: grid; grid-template-rows: 100%; align-items: start; justify-items: end;
   pointer-events: none; }
-.vhist-y2 { grid-area: 1 / 3; justify-items: start; min-width: 16px; }
-.vhist-graph.vhist-has-y2:not(.vhist-has-y) .vhist-y2 { grid-area: 1 / 2; }
-.vhist-state-graph .vhist-y2 { height: 52px; }
-.vhist-y2 .vhist-y-label { font-size: 10.5px; color: var(--muted); }
-.vhist-cycling-step {
-  fill: none; stroke: var(--cycling-steps); stroke-width: 1.7px;
-  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
-}
-.vhist-cycling-step.is-burst { stroke: var(--warn); stroke-width: 2.2px; }
-.vhist-cycling-step-lane { height: 52px; pointer-events: none; }
-.vhist-plot svg, .vhist-cycling-step-lane svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.vhist-source.vhist-legend-cycling-steps {
-  --vhist-colour: var(--cycling-steps);
-  color: var(--cycling-steps); cursor: default; overflow-wrap: anywhere;
-}
-.vhist-source.vhist-legend-cycling-steps.is-burst {
-  --vhist-colour: var(--warn);
-  color: var(--fg);
-}
-.vhist-source.vhist-legend-cycling-steps i {
-  border: 0; background: none; width: 16px; height: 10px; border-radius: 0;
-  display: inline-flex; align-items: center; color: var(--cycling-steps);
-}
-.vhist-source.vhist-legend-cycling-steps.is-burst i { color: var(--warn); }
-.vhist-source.vhist-legend-cycling-steps i svg { width: 16px; height: 10px; overflow: visible; }
-.vhist-source.vhist-legend-low i,
-.vhist-source.vhist-legend-crit i { border: none; border-top: 1.5px dashed var(--vhist-colour);
-  border-radius: 0; background: transparent; height: 0; }
+.vhist-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
 /* Phase highlight bands for DHW tank (R5T) temperature chart */
 .vhist-phase { stroke: none; pointer-events: none; }
 .vhist-phase.vhist-phase-boost { fill: var(--src-mb); opacity: .14; }
@@ -1277,11 +1115,11 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-time.vhist-live { z-index: 4; background: var(--vhist-surface);
   box-shadow: 0 0 3px 1px var(--vhist-surface); }
 /* Keep the selected defrost state below its timeline. */
-:is(.inspect-defrost, .vitem:has(> [data-desc="model:health_defrost"])) .vhist-state-graph .vhist-time { display: none; }
-:is(.inspect-defrost, .vitem:has(> [data-desc="model:health_defrost"])) .vhist-state-graph .vhist-tips {
+.inspect-defrost .vhist-state-graph .vhist-time { display: none; }
+.inspect-defrost .vhist-state-graph .vhist-tips {
   grid-row: 3; position: relative; inset: auto;
 }
-:is(.inspect-defrost, .vitem:has(> [data-desc="model:health_defrost"])) .vhist-state-graph .vhist-tips:has(.vhist-tip:not([hidden])) { margin-top: 5px; }
+.inspect-defrost .vhist-state-graph .vhist-tips:has(.vhist-tip:not([hidden])) { margin-top: 5px; }
 /* The global reduced-motion rule (line ~127) kills `animation` only — these shared tongue and
    chevron movements are transitions, so they need their own explicit opt-out (DESIGN.md §9). */
 @media (prefers-reduced-motion: reduce) {
@@ -1611,100 +1449,6 @@ html.modal-open, body.modal-open { overflow: hidden; overscroll-behavior: none; 
 :root { --src-mb:#0E8A8A; --src-mb-soft:rgba(14,138,138,.10); }
 @media (prefers-color-scheme: dark) { :root { --src-mb:#3FB6B6; --src-mb-soft:rgba(63,182,182,.15); } }
 
-/* ── Unit fault 24 h timeline & progressive disclosure table ───────────────────────────── */
-.fault-tone-0 { --fc:#D23B3B; }
-.fault-tone-1 { --fc:#D97706; }
-.fault-tone-2 { --fc:#7C3AED; }
-.fault-tone-3 { --fc:#0891B2; }
-.fault-tone-4 { --fc:#DB2777; }
-.fault-tone-5 { --fc:#2563EB; }
-@media (prefers-color-scheme: dark) {
-  .fault-tone-0 { --fc:#F87171; }
-  .fault-tone-1 { --fc:#FBBF24; }
-  .fault-tone-2 { --fc:#A78BFA; }
-  .fault-tone-3 { --fc:#22D3EE; }
-  .fault-tone-4 { --fc:#F472B6; }
-  .fault-tone-5 { --fc:#60A5FA; }
-}
-.checkup-fault-panel { display: grid; gap: 10px; }
-.checkup-fault-hero { display: grid; gap: 5px; }
-.checkup-fault-hero-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; }
-.fault-code-badge {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 1px 8px; border-radius: 999px; font-family: var(--font-mono);
-  font-size: 12.5px; font-weight: 700; color: var(--fg);
-  background: color-mix(in srgb, var(--fc, var(--err)) 15%, var(--soft));
-  border: 1px solid color-mix(in srgb, var(--fc, var(--err)) 45%, var(--line));
-}
-.fault-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fc, var(--err)); flex: none; display: inline-block; }
-.checkup-fault-meaning { font-weight: 600; color: var(--fg); }
-.checkup-fault-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--muted); }
-.checkup-fault-chart { display: grid; gap: 5px; }
-.checkup-fault-track { cursor: pointer; touch-action: manipulation; }
-.checkup-fault-track:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.vhist-state-ok { position: absolute; inset-block: 0; background: var(--pipe); }
-.checkup-fault-track .vhist-state-seg[data-fault-seg] {
-  position: absolute; inset-block: 0; background: var(--fc, var(--err));
-  min-width: 3px; z-index: 1; border-radius: 2px;
-}
-.checkup-fault-chart.is-filtered .checkup-fault-track .vhist-state-seg[data-fault-seg]:not(.is-match) { opacity: .28; }
-.checkup-fault-track .vhist-state-seg[data-fault-seg].is-snapped {
-  box-shadow: 0 0 0 1.5px var(--card), 0 0 0 3px var(--fg); z-index: 2;
-}
-.checkup-fault-readout { font-size: 12px; color: var(--muted); min-height: 1.4em; overflow-wrap: anywhere; }
-.checkup-fault-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
-button.fault-chip {
-  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px;
-  border-radius: 999px; border: 1px solid var(--line); background: var(--soft);
-  color: var(--fg); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
-}
-button.fault-chip:hover { border-color: var(--fc, var(--brand)); }
-button.fault-chip:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
-button.fault-chip[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--fc, var(--err)) 16%, var(--card));
-  border-color: var(--fc, var(--err));
-}
-.checkup-fault-table-wrap { width: 100%; overflow-x: hidden; border-top: 1px solid var(--line); padding-top: 8px; }
-.checkup-fault-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
-.checkup-fault-table th, .checkup-fault-table td {
-  padding: 5px 4px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-.checkup-fault-table th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
-.checkup-fault-table th:nth-child(1) { width: 17%; }
-.checkup-fault-table th:nth-child(2) { width: 32%; }
-.checkup-fault-table th:nth-child(3) { width: 19%; }
-.checkup-fault-table th:nth-child(4) { width: 18%; }
-.checkup-fault-table th:nth-child(5) { width: 14%; }
-.checkup-fault-table td.num, .checkup-fault-table th.num { white-space: normal; }
-.checkup-fault-table tr.is-snapped td { background: color-mix(in srgb, var(--brand-sky) 14%, transparent); }
-.checkup-fault-sub { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
-.checkup-fault-boundary { margin: 2px 0 0; }
-.checkup-retries-panel { display: grid; gap: 10px; }
-.checkup-retries-rows {
-  display: grid; background: var(--card); border: 1px solid var(--line);
-  border-radius: var(--r-tile); padding: 2px 12px;
-}
-.checkup-retries-row {
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px;
-  padding: 7px 0; border-top: 1px solid var(--line); font-size: 12.5px;
-}
-.checkup-retries-row:first-child { border-top: 0; }
-.checkup-retries-row-label { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-.checkup-retries-row-val {
-  font-weight: 600; color: var(--fg); text-align: right; margin-left: auto;
-  min-width: 0; overflow-wrap: anywhere;
-}
-.checkup-retries-row-val.is-warn { color: var(--warn); }
-.checkup-retries-row-val.is-dim { color: var(--muted); font-weight: 500; }
-.checkup-retries-meta { font-size: 12.5px; color: var(--muted); }
-.checkup-retries-boundary { margin: 2px 0 0; }
-@media (max-width: 440px) {
-  .checkup-fault-table { font-size: 11px; }
-  .checkup-fault-table th, .checkup-fault-table td { padding: 4px 2px; }
-  .checkup-fault-table th { font-size: 10px; letter-spacing: 0; }
-}
-
 /* The second source inside a value-row accordion is one plain line at the end of its explainer.
    Schematic inspectors instead put the same reading in their divided values section after the
    chart, alongside every other component reading. */
@@ -1754,180 +1498,4 @@ svg .sc-val.sc-mb .vrow-unit, svg .sc-sub.sc-mb .vrow-unit { fill: var(--src-mb)
    names the mode from the gateway's flags and says the readings are Modbus, which is the same
    statement one line higher and in the place a reader is already looking. Its rules are deleted
    rather than left dormant: unreferenced CSS reads as a feature that is merely switched off.) */
-
-/* ── Performance factor (working figure) & Break-Even scale ──────────────────────────────────── */
-.wf-wrap { display: grid; gap: 10px; }
-.wf-status {
-  display: grid; gap: 8px; padding: 9px 11px; border: 1px solid var(--line);
-  border-radius: var(--r-input); background: var(--card);
-}
-.wf-status-text { font-size: 13px; color: var(--fg); line-height: 1.4; }
-.wf-prog {
-  height: 5px; border-radius: var(--r-pill); overflow: hidden;
-  background: var(--soft); border: 1px solid var(--line);
-}
-.wf-prog-fill { display: block; height: 100%; border-radius: var(--r-pill); background: var(--brand-strong); }
-.wf-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.wf-kpi {
-  min-width: 0; padding: 9px 11px; border: 1px solid var(--line);
-  border-radius: var(--r-input); background: var(--card);
-}
-.wf-kpi-label { font-size: 11.5px; color: var(--muted); line-height: 1.25; overflow-wrap: anywhere; }
-.wf-kpi-val { margin-top: 2px; font-size: 16px; font-weight: 700; color: var(--fg); line-height: 1.25; }
-.wf-kpi-val.ok { color: var(--ok); }
-.wf-kpi-val.warn { color: var(--warn); }
-.wf-kpi-sub { margin-top: 2px; font-size: 11.5px; color: var(--muted); line-height: 1.25; overflow-wrap: anywhere; }
-.wf-scale {
-  padding: 10px 12px; border: 1px solid var(--line);
-  border-radius: var(--r-input); background: var(--card);
-}
-.wf-scale-head {
-  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
-  gap: 8px; margin-bottom: 6px; font-size: 12px;
-}
-.wf-scale-title { font-weight: 600; color: var(--fg); }
-.wf-scale-band { color: var(--muted); font-size: 11.5px; }
-.wf-scale-stage { position: relative; padding: 24px 0 22px; }
-.wf-tag {
-  position: absolute; top: 0; padding: 1px 6px; border-radius: 6px;
-  font-size: 11.5px; font-weight: 700; white-space: nowrap; color: #fff; background: var(--brand-strong);
-}
-.wf-tag.ok { background: var(--ok); }
-.wf-tag.warn { background: var(--warn); }
-.wf-track {
-  position: relative; height: 10px; border-radius: var(--r-pill); overflow: hidden;
-  background: var(--soft); border: 1px solid var(--line);
-}
-.wf-zone { position: absolute; inset-block: 0; }
-.wf-zone-exp { background: color-mix(in srgb, var(--warn) 24%, transparent); }
-.wf-zone-mid { background: var(--line); }
-.wf-zone-ok { background: color-mix(in srgb, var(--ok) 26%, transparent); }
-.wf-be-tick {
-  position: absolute; top: 21px; width: 2px; height: 16px;
-  transform: translateX(-50%); background: var(--fg);
-}
-.wf-be-lbl {
-  position: absolute; bottom: 0; transform: translateX(-50%);
-  font-size: 11px; font-weight: 600; white-space: nowrap; color: var(--fg);
-}
-.wf-pin {
-  position: absolute; top: 22px; width: 14px; height: 14px; border-radius: 50%;
-  transform: translateX(-50%); border: 2px solid var(--card); background: var(--brand-strong);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .22);
-}
-.wf-pin.ok { background: var(--ok); }
-.wf-pin.warn { background: var(--warn); }
-.wf-scale-ends {
-  display: flex; justify-content: space-between; gap: 8px;
-  margin-top: 2px; font-size: 11px; color: var(--muted);
-}
-.wf-banner {
-  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-input);
-  background: var(--soft); font-size: 12.5px; color: var(--fg); line-height: 1.4;
-}
-.wf-banner.warn {
-  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
-  background: color-mix(in srgb, var(--warn) 10%, var(--card));
-}
-.wf-facts {
-  display: grid; gap: 6px; padding: 9px 11px; border: 1px solid var(--line);
-  border-radius: var(--r-input); background: var(--card);
-}
-.wf-fact {
-  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
-  gap: 4px 12px; font-size: 12.5px; line-height: 1.35;
-}
-.wf-fact-k { color: var(--muted); }
-.wf-fact-v { color: var(--muted); font-weight: 600; text-align: right; }
-.wf-subhead { font-size: 11.5px; font-weight: 600; color: var(--fg); margin-bottom: 2px; }
-.wf-foot { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
-.wf-preview {
-  margin: 4px 0 10px; padding: 9px 11px; border: 1px solid var(--line);
-  border-radius: var(--r-input); background: var(--soft);
-  font-size: 12.5px; color: var(--fg); line-height: 1.4;
-}
-@media (min-width: 600px) {
-  .wf-kpis.wf-kpis-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-
-/* ── Refrigerant service process chain (heating observation) ───────────────────────────────── */
-.ref-wrap { display: grid; gap: 10px; }
-.ref-head { display: grid; gap: 3px; }
-.ref-head-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; line-height: 1.35; }
-.ref-dot {
-  width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block;
-  background: var(--muted);
-}
-.ref-dot.is-live { background: var(--brand-strong); }
-.ref-win { color: var(--muted); font-size: 12.5px; }
-.ref-sub { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
-.ref-status {
-  display: grid; gap: 4px; padding: 9px 11px; border: 1px solid var(--line);
-  border-radius: var(--r-input); background: var(--card);
-}
-.ref-status-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13px; }
-.ref-status-text { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
-.ref-flow { width: 100%; height: auto; display: block; }
-.ref-flow-box { fill: var(--card); stroke: var(--line); stroke-width: 1.25; }
-.ref-flow-box.is-dim { fill: var(--soft); stroke-dasharray: 4 3; }
-.ref-flow-lbl { fill: var(--fg); font-family: var(--font-sans); font-size: 11px; font-weight: 600; }
-.ref-flow-lbl.is-dim { fill: var(--muted); }
-.ref-flow-arrow { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.ref-stages { display: grid; gap: 8px; }
-.ref-stage {
-  min-width: 0; display: grid; gap: 5px; padding: 9px 11px;
-  border: 1px solid var(--line); border-radius: var(--r-input); background: var(--card);
-}
-.ref-stage.dim { background: var(--soft); border-style: dashed; }
-.ref-stage-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; }
-.ref-stage-title { font-size: 11.5px; font-weight: 700; color: var(--muted); letter-spacing: .01em; }
-.ref-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.ref-metric { min-width: 0; display: grid; gap: 2px; align-content: start; }
-.ref-pair .ref-metric + .ref-metric { padding-left: 8px; border-left: 1px solid var(--line); }
-.ref-metric-label { font-size: 11.5px; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
-.ref-metric-mean { font-size: 15px; font-weight: 700; color: var(--fg); line-height: 1.25; overflow-wrap: anywhere; }
-.ref-metric-mean.dim { color: var(--muted); font-weight: 600; }
-.ref-metric-sub { font-size: 11.5px; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
-.ref-metric-note { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
-.ref-diffs {
-  min-width: 0; display: grid; gap: 6px; padding: 9px 11px;
-  border: 1px solid var(--line); border-radius: var(--r-input); background: var(--card);
-}
-.ref-diffs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
-.ref-diffs-note {
-  font-size: 11.5px; color: var(--muted); line-height: 1.35;
-  border-top: 1px solid var(--line); padding-top: 6px;
-}
-.ref-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-.ref-badge {
-  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: var(--r-pill);
-  border: 1px solid var(--line); background: var(--soft); color: var(--muted);
-  font-size: 11px; font-weight: 600; line-height: 1.4;
-}
-.ref-banner {
-  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-input);
-  background: var(--soft); font-size: 12.5px; color: var(--fg); line-height: 1.4;
-}
-.ref-disclosure {
-  border-top: 1px solid var(--line); padding-top: 8px; font-size: 12px; color: var(--muted);
-}
-.ref-disclosure > summary {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  cursor: pointer; list-style: none; font-weight: 600; color: var(--fg); padding: 2px 0;
-}
-.ref-disclosure > summary::-webkit-details-marker { display: none; }
-.ref-disclosure > summary .vrow-chev { transition: transform .2s ease; }
-.ref-disclosure[open] > summary .vrow-chev { transform: rotate(90deg); }
-.ref-disclosure > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
-.ref-disclosure-body { display: grid; gap: 6px; padding-top: 6px; }
-.ref-disclosure-limit { font-size: 12px; color: var(--muted); line-height: 1.4; }
-.ref-disclosure-counts {
-  margin: 0; padding-left: 16px; display: grid; gap: 2px;
-  font-size: 12px; color: var(--muted); line-height: 1.4;
-}
-@media (max-width: 359px) {
-  .ref-pair { grid-template-columns: minmax(0, 1fr); gap: 7px; }
-  .ref-pair .ref-metric + .ref-metric { padding-left: 0; padding-top: 7px; border-left: 0; border-top: 1px solid var(--line); }
-  .ref-diffs-grid { grid-template-columns: minmax(0, 1fr); gap: 7px; }
-}
 

@@ -363,7 +363,6 @@ int main(int argc, char** argv) {
                                                                 {"/crash/dismiss", 1},
                                                                 {"/set_wifi", 1},
                                                                 {"/set_mqtt", 1},
-                                                                {"/set_gas_comparison", 1},
                                                                 {"/set_syslog", 1},
                                                                 {"/set_ntp", 1},
                                                                 {"/set_hp", 1},
@@ -372,7 +371,6 @@ int main(int argc, char** argv) {
                                                                 {"/set_env3", 1},
                                                                 {"/set_ota", 1},
                                                                 {"/set_lang", 1},
-                                                                {"/set_diagnostics", 1},
                                                                 {"/detect", 1},
                                                                 {"/hp/query", 1},
                                                                 {"/ota/check", 0},
@@ -389,7 +387,7 @@ int main(int argc, char** argv) {
             reset();
             start(ap_mode);
             const auto& expected = ap_mode ? setup : lan;
-            check(sdk::routes.size() == expected.size(), "AP5/LAN37 exact route count changed");
+            check(sdk::routes.size() == expected.size(), "AP5/LAN35 exact route count changed");
             for (size_t i = 0; i < expected.size(); ++i) {
                 check(sdk::routes[i].uri == std::string(expected[i].first) &&
                           sdk::routes[i].method == expected[i].second,
@@ -398,7 +396,7 @@ int main(int argc, char** argv) {
                           sdk::routes[i].user_ctx != nullptr,
                       "route bypassed production trampoline");
             }
-            check(sdk::config.max_uri_handlers == 37 && sdk::config.stack_size == 10240 &&
+            check(sdk::config.max_uri_handlers == 35 && sdk::config.stack_size == 10240 &&
                       sdk::config.lru_purge_enable &&
                       sdk::config.uri_match_fn == httpd_uri_match_wildcard,
                   "server capacity/stack/LRU/wildcard configuration changed");
@@ -412,18 +410,18 @@ int main(int argc, char** argv) {
                   sdk::log.find("server start failed") != std::string::npos,
               "server failure must log and stop registration");
         reset();
-        sdk::fail_registration = 36;
+        sdk::fail_registration = 34;
         start();
-        check(sdk::routes.size() == 36 &&
+        check(sdk::routes.size() == 34 &&
                   sdk::log.find("route /* not registered: ESP_ERR_HTTPD_HANDLERS_FULL") !=
                       std::string::npos,
               "catch-all capacity failure went silent");
         reset();
         start();
-        sdk::config.max_uri_handlers = 37;
+        sdk::config.max_uri_handlers = 35;
         daik::http_register(daik::http_server_handle(), "/overflow", HTTP_GET,
                             [](httpd_req_t*) { return ESP_OK; });
-        check(sdk::routes.size() == 37 &&
+        check(sdk::routes.size() == 35 &&
                   sdk::log.find("route /overflow not registered") != std::string::npos,
               "capacity failure changed registration or went silent");
     });
@@ -506,7 +504,7 @@ int main(int argc, char** argv) {
               "http_stop must clear handle, readiness and routes");
         ap = false;
         daik::http_start();
-        check(sdk::routes.size() == 37 && daik::http_server_handle() != nullptr &&
+        check(sdk::routes.size() == 35 && daik::http_server_handle() != nullptr &&
                   daik::http_recovery_ready(daik::HttpSurface::TrustedLan) &&
                   !daik::http_recovery_ready(daik::HttpSurface::SetupAp),
               "restarted server did not promote to full TrustedLan route set");

@@ -53,9 +53,7 @@ vm.runInContext(`${readAppSource().replace(/\nboot\(\);\s*$/, "\n")}
   applyStaticI18n();
   labelSchematicHits();
   wire();
-  this.__ui = { S, t, esp32CardHtml, diagnosticsSettingsCardHtml,
-                refrigerantServiceRowHtml, workingFigureRowHtml, checkupCardHtml, checkupDetailHtml,
-                checkupHeaterReport, checkupHeaterBriefHtml,
+  this.__ui = { S, t, esp32CardHtml,
                 connLinks, liveData,
                 renderApp, renderCards, histHtml, INSPECT };`, context,
   { filename: "main/www/app.sources" });
@@ -77,8 +75,6 @@ const HEALTHY = () => ({
     mac: "02:00:00:00:01:70", std: "Wi-Fi 4", rolled_back: false },
   mqtt: { configured: true, connected: true, tls: false, has_creds: false, broker: "192.0.2.27:1883",
           base: "daikin-altherma-esp32", base_custom: false },
-  gas_comparison: { configured: true, elec_price: 0.32, gas_price: 0.105,
-    gas_efficiency_pct: 88, currency: "EUR", break_even_az: 2.68 },
   syslog: { configured: true, resolved: true, reachable: true, host: "192.0.2.5", port: 514 },
   hp: { proto: "I", rx: 1, tx: 2, connected: true, last_ok_s: 0, registers: 12, values: 99,
     crc_err: 0, timeout_err: 0 },
@@ -93,20 +89,6 @@ const HEALTHY = () => ({
            { id: "max_alloc", label: "Largest free block" }],
     modbus_rows: [{ id: "dhw_tank", label: "Domestic Hot Water temperature" }],
     env3_rows: [{ id: "env3_temperature", label: "Outdoor temperature" }] },
-  health: { covered_s: 86400, full_span: true, available: 7, assessable: 7, evaluated: 7,
-    status: "ok", checks: [] },
-  refrigerant_service: { kind: "observation", state: "waiting", continuous_s: 0, samples: 0,
-    mode: "heating", blocker: "compressor_not_running", special_phases_known: true,
-    load_proven: false, eev_feedback: false, limitations: [], metrics: {} },
-  working_figure: { kind: "observation", supported: true, state: "cheaper",
-    tariffs_configured: true, full_window: true, source_fresh: true, is_estimate: true,
-    is_compressor_only: false, pel_source: "x10a_ct", span_s: 86400, observed_s: 86400,
-    unpairable_s: 0, defrost_s: 0, buh_s: 0, bsh_excluded_s: 0, cooling_excluded_s: 0,
-    coverage_pct: 100, neutral_band_pct: 20, heat_kwh: 41.0, elec_kwh: 10.0, az: 4.10,
-    gas_efficiency_pct: 88, currency: "EUR", elec_price: 0.32, gas_price: 0.105,
-    break_even_az: 2.68, gas_equiv_kwh: 46.6, cost_wp: 3.20, cost_gas: 4.89,
-    cost_delta: -1.69, cost_delta_pct: -34.6, outdoor_mean_c: 4.2, outdoor_min_c: 1.1,
-    limited_buh: false, unpaired_buh: false, ct_unwired: false },
   sys: { free_heap: 120000, min_free_heap: 90000, max_alloc: 60000, reset_reason: "power_on",
     safe_mode: false },
   ntp: { server: "pool.ntp.org", synced: true, time: "2026-08-07T10:00:00Z" },
@@ -158,8 +140,6 @@ const REMOVE = {
     s.profile = { id: "auto" };
     s.detect = { ...s.detect, valid: false, capacity_kw: null, capacity_kw_iu: null, ou_eeprom: "",
       candidates: [], families: [], ambiguous: false, model: null };
-    delete s.refrigerant_service;
-    delete s.working_figure;
     // Only the BOARD's own trends survive an unresolved profile — history_record_board() owns them
     // and the poll task calls it before it decides whether to detect or to sweep.
     s.history.rows = s.history.rows.filter((r) => r.id === "free_heap" || r.id === "max_alloc");
@@ -186,8 +166,6 @@ const REMOVE = {
     s.hp = { ...s.hp, connected: false, last_ok_s: -1, values: 0 };
     s.detect = { ...s.detect, valid: false, capacity_kw: null, capacity_kw_iu: null, ou_eeprom: "",
       candidates: [], families: [], ambiguous: false, model: null };
-    delete s.refrigerant_service;
-    delete s.working_figure;
     // mb_start() is never called, so the stack's own `enabled` flag is false even though an address
     // IS saved — the one place /status reports a task fact where its siblings report a config fact.
     s.modbus = { ...s.modbus, enabled: false, connected: false, plant_gate_known: false,
@@ -230,9 +208,6 @@ const RENDERERS = {
   // to a string here so the same artefact/setup-copy rules apply to them unchanged.
   connLinks: () => JSON.stringify(ui.connLinks()),
   esp32CardHtml: () => ui.esp32CardHtml(),
-  diagnosticsSettingsCardHtml: () => ui.diagnosticsSettingsCardHtml(),
-  refrigerantServiceRowHtml: () => ui.refrigerantServiceRowHtml(),
-  workingFigureRowHtml: () => ui.workingFigureRowHtml(),
 };
 
 const SETUP_COPY = [];
@@ -275,22 +250,6 @@ for (const scenario of SCENARIOS) {
   }
   checks++;
 
-  // The service object has no truthful state until this boot detects an X10A profile. Safe mode
-  // never starts the poll task and an initially silent bus never resolves one, so both API fixture
-  // shapes omit the object and the browser must omit the row rather than blaming profile coverage.
-  if (!status.detect.valid) {
-    assert.equal(rendered.refrigerantServiceRowHtml, "",
-      `${scenario.name}: no detected X10A profile must render no refrigerant-service row`);
-    assert.equal(rendered.workingFigureRowHtml, "",
-      `${scenario.name}: no detected X10A profile must render no working-figure row`);
-    checks += 2;
-  }
-  if (status.gas_comparison.configured) {
-    assert.match(rendered.diagnosticsSettingsCardHtml, /data-act="gas-comparison"[\s\S]*?>2[.,]68<\/span>/,
-      `${scenario.name}: Settings gas-comparison row must keep reading gas_comparison regardless of working_figure`);
-    checks++;
-  }
-
   // RULE 3b — a pill whose SOURCE depends on which systems exist must never describe one that does
   // not. The Smart-Grid request is the only pill with two possible instruments (the HomeHub register
   // and the X10A SG-Ready contacts), so it is the only one that can name the wrong one — and it did:
@@ -314,14 +273,6 @@ for (const scenario of SCENARIOS) {
   for (const copy of SETUP_COPY) {
     if (!copy.falseWhen(status)) continue;
     assert.ok(!rendered[copy.card].includes(copy.text()), `${scenario.name}: ${copy.why}`);
-    checks++;
-  }
-
-  if (status.working_figure) {
-    assert.ok(["x10a_ct", "x10a_inv", "modbus"].includes(status.working_figure.pel_source)
-      && status.working_figure.is_estimate === true
-      && status.working_figure.neutral_band_pct === 20,
-      `${scenario.name}: working_figure must use an onboard estimated electrical source with +-20% band`);
     checks++;
   }
 
@@ -359,8 +310,7 @@ for (const scenario of SCENARIOS) {
     checks++;
   }
 
-  // Full unstubbed bundle render: verify renderApp() + renderCards() succeed cleanly with strict DOM,
-  // including when health.checks is populated for scenarios with an active health block.
+  // Full unstubbed bundle render: verify renderApp() + renderCards() succeed cleanly with strict DOM.
   assert.doesNotThrow(() => {
     ui.renderApp();
     ui.renderCards(false);
@@ -368,28 +318,6 @@ for (const scenario of SCENARIOS) {
   for (const hostId of ["valueGroups", "settingsCards", "connTile"]) {
     assert.doesNotMatch(strictDoc.getElementById(hostId).innerHTML, /undefined|NaN|\[object Object\]/,
       `${scenario.name}: #${hostId} rendered a JavaScript artefact during full renderApp`);
-  }
-  if (status.health) {
-    const withChecks = JSON.parse(JSON.stringify(status));
-    withChecks.diagnostics = { enabled: true, source: withChecks.health.source || "x10a",
-      effective_source: withChecks.health.source || "x10a",
-      available_sources: [withChecks.health.source || "x10a"] };
-    withChecks.health.covered_s = withChecks.health.covered_s || 3600;
-    withChecks.health.checks = [
-      { id: "cycling", verdict: "ok", evidence: "measured", starts: 1, observed_s: 3600, required_s: 3600 },
-      { id: "defrost", verdict: "collecting", evidence: "measured", count: 0, paired_count: 0,
-        observed_s: 600, required_s: 3600, outdoor_source: "none", outdoor_samples: 0 },
-      { id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 3600 },
-    ];
-    ui.S.status = withChecks;
-    assert.doesNotThrow(() => {
-      ui.renderApp();
-      ui.renderCards(false);
-    }, `${scenario.name}: renderApp/renderCards with populated health.checks threw`);
-    assert.equal(strictDoc.getElementById("cardBrowser").hidden, false,
-      `${scenario.name}: active diagnostics with health.checks must reveal #cardBrowser`);
-    assert.ok(strictDoc.getElementById("valueGroups").innerHTML.length > 0,
-      `${scenario.name}: active diagnostics with health.checks must populate #valueGroups`);
   }
   checks++;
 }
@@ -442,96 +370,6 @@ for (const c of WIRED) {
 }
 assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
   "no cable and no address are different problems and must read differently");
-
-// When X10A is absent while HomeHub Modbus carries the working_figure observation, the UI must
-// keep the refrigerant-service row hidden while rendering the Modbus estimate.
-{
-  const modbusOnly = REMOVE.x10a(JSON.parse(JSON.stringify(HEALTHY())));
-  modbusOnly.working_figure = {
-    ...HEALTHY().working_figure,
-    pel_source: "modbus",
-    is_estimate: true,
-    neutral_band_pct: 20,
-  };
-  ui.S.status = modbusOnly;
-  assert.equal(ui.refrigerantServiceRowHtml(), "",
-    "no detected X10A profile must keep the refrigerant-service row hidden even when Modbus answers");
-  const wfHtml = ui.workingFigureRowHtml();
-  assert.match(wfHtml, /~4[.,]10/, "HomeHub Modbus working_figure must keep rendering estimated AZ");
-  assert.doesNotMatch(wfHtml, /<span class="wf-fact-k">Power<\/span>/,
-    "HomeHub Modbus working_figure must omit duplicate Power row when card header states Modbus");
-  assert.match(wfHtml, /class="wf-foot"/);
-  checks += 2;
-}
-// Modbus-only diagnostics keep unavailable checks hidden and do not invent a flow row.
-{
-  const modbusOnly = build(["x10a"]);
-  modbusOnly.diagnostics = { enabled: true, source: "modbus", effective_source: "modbus",
-    available_sources: ["modbus"] };
-  modbusOnly.health = { source: "modbus", status: "ok", persist: "no_record", source_fresh: true,
-    covered_s: 3600, span_s: 3600, full_span: false, available: 4, assessable: 4, evaluated: 4,
-    checks: [] };
-  ui.S.status = modbusOnly;
-  assert.ok(!ui.checkupCardHtml(true).includes("health_flow"),
-    "Modbus diagnostics must not expose removed flow row");
-  assert.equal(ui.checkupCardHtml(false), "",
-    "offline Modbus card must not expose empty checkup card");
-  const modbusHeater = { id: "heater", verdict: "ok", evidence: "observation", buh_s: 120, bsh_s: 180,
-    context: { confirmed: true, dated: true, archive_incomplete: true,
-      buh: { supported: true, on_s: 120, quiet_mild_notice: true,
-        categories: { emergency: { supported: true, positive_s: 60, positive_samples: 2 } } },
-      bsh: { supported: true, on_s: 180, quiet_mild_notice: true,
-        categories: { emergency: { supported: true, positive_s: 60, positive_samples: 2 } } } } };
-  modbusOnly.health.checks = [modbusHeater];
-  const modbusCard = ui.checkupCardHtml(true);
-  assert.ok(modbusCard.includes("health_heater"),
-    "Modbus diagnostics card must include health_heater");
-  assert.ok(modbusCard.includes("BSH 3 min") && !modbusCard.includes("BUH 2 min"),
-    "Modbus heater row must report BSH runtime without BUH");
-  const modbusBuhReport = ui.checkupHeaterReport("buh");
-  assert.equal(modbusBuhReport?.unsupported, true,
-    "Modbus heater report must mark BUH unavailable");
-  assert.equal(ui.checkupHeaterBriefHtml(modbusBuhReport),
-    `<p>${ui.t("check.heater_insp.unavailable")}</p>`,
-    "Modbus BUH section must render unavailable message");
-  const modbusBshReport = ui.checkupHeaterReport("bsh");
-  assert.deepEqual(Array.from(modbusBshReport?.activeContexts || []), [],
-    "Modbus BSH report must omit X10A heater contexts");
-  assert.equal(modbusBshReport?.archiveIncomplete, false);
-  assert.equal(modbusBshReport?.quietMildNotice, false);
-  assert.equal(modbusBshReport?.hasOnNoCategory, false);
-  const modbusBshBrief = ui.checkupHeaterBriefHtml(modbusBshReport);
-  assert.ok(modbusBshBrief.includes("Modbus") && modbusBshBrief.includes("3 min"),
-    "Modbus BSH section must render Modbus ON duration");
-  const escapeHtml = s => String(s).replace(/[&<>"]/g,
-    c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  for (const label of ui.t("check.heater_context.categories").split("|")) {
-    assert.ok(!modbusBshBrief.includes(escapeHtml(label)),
-      `Modbus BSH section must not leak X10A context category ${label}`);
-  }
-  assert.ok(!modbusBshBrief.includes(escapeHtml(ui.t("check.heater_context.notice"))),
-    "Modbus BSH section must not leak X10A quiet-mild notice");
-  assert.ok(!modbusBshBrief.includes(escapeHtml(ui.t("check.heater_insp.archive_incomplete"))),
-    "Modbus BSH section must not leak X10A archive state");
-  const x10aHealthy = HEALTHY();
-  x10aHealthy.diagnostics = { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] };
-  x10aHealthy.health = { source: "x10a", status: "ok", persist: "fresh", source_fresh: true,
-    checks: [{ id: "fault", verdict: "ok", active: 0 }, modbusHeater] };
-  ui.S.status = x10aHealthy;
-  const x10aCard = ui.checkupCardHtml(true);
-  assert.ok(x10aCard.includes("health_heater"),
-    "X10A diagnostics card must include health_heater");
-  assert.ok(x10aCard.includes("BUH 2 min") && x10aCard.includes("BSH 3 min"),
-    "X10A heater row must report BUH and BSH runtimes separately");
-  const modbusRetries = { id: "retries", verdict: "unavailable", seen: null,
-    limit_deficit: { confirmed: true, dated: true, deficit_supported: true, space_heating_s: 1200,
-      channels: { silent_mode: { supported: true, active_s: 60 } } } };
-  const modbusRetriesDetail = ui.checkupDetailHtml(modbusRetries, false, modbusOnly.health);
-  assert.ok(!modbusRetriesDetail.includes('data-limit-row=') &&
-      !modbusRetriesDetail.includes("Silent Mode"),
-    "Modbus retries detail must omit X10A limit_deficit");
-  checks++;
-}
 
 // Standalone observed Modbus compressor start counter across presence/absence states and X10A isolation.
 {

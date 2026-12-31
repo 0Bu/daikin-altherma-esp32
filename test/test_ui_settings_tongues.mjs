@@ -113,7 +113,6 @@ const labels = {
   "card.firmware": "Version",
   "card.channel": "Update-Kanal",
   "card.language": "Sprache",
-  "card.diagnostics": "Anlagendiagnose",
   "card.hplink_help": "Verbindungs-Erklärung",
   "card.protocol_help": "Protokoll-Erklärung",
   "card.rxpin_help": "RX-Erklärung",
@@ -121,7 +120,6 @@ const labels = {
   "card.firmware_help": "Firmware-Erklärung",
   "card.channel_help": "Kanal-Erklärung",
   "card.language_help": "Sprach-Erklärung",
-  "card.diagnostics_help": "Diagnose-Erklärung",
   "card.hardware": "Hardware",
   "card.uptime": "Laufzeit",
   "card.freeheap": "Freier Speicher",
@@ -131,44 +129,9 @@ const labels = {
   "lang.auto": "Browser",
   "lang.de": "Deutsch",
   "lang.en": "English",
-  "diagnostics.off": "Aus",
-  "diagnostics.on": "Ein",
-
-
-
-
-
-
-
-
-
-
   "aria.ota": "Nach Firmware-Updates suchen",
   "ota.title_check": "Nach Updates suchen",
-  "settings.diagnostics": "Anlagendiagnose",
-  "circ.title": "Quelle der Zirkulationspumpe",
-  "circ.row": "Warmwasser-Zirkulationspumpe",
-  "circ.not_configured": "Nicht konfiguriert",
-  "circ.unavailable": "Nicht verfügbar",
-  "circ.running": "Läuft",
-  "circ.stopped": "Steht",
-  "circ.checking": "Prüft",
-  "circ.stale": "Veraltet",
-  "circ.waiting": "Warte auf Nachricht",
-  "circ.detail.source": "Quelle",
-  "circ.detail.power": "Wirkleistung",
-  "circ.detail.state": "Erkannter Zustand",
-  "circ.detail.age": "Alter des Messwerts",
-  "circ.settings_help": "Nur lesende Pumpendiagnose.",
-  "circ.broker_off": "MQTT-Broker deaktiviert",
   "env.live": "Live",
-  "wf.not_configured": "Keine Tarife",
-  "wf.gas.title": "Gaspreis-Vergleich",
-  "wf.gas.row": "Gaspreis-Vergleich (Tarife)",
-  "wf.gas.detail.elec": "Strompreis",
-  "wf.gas.detail.gas": "Gaspreis",
-  "wf.gas.detail.breakeven": "Break-even-AZ",
-  "wf.gas.settings_help": "Nur lokale Tarifwerte für die Arbeitszahl-Auswertung (88 % Hs).",
 };
 const t = (key, ...args) => (labels[key] || key).replace(/\{(\d+)\}/g, (_, i) => args[Number(i)]);
 const esc = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -179,62 +142,23 @@ const descNoteHtml = (lead, text) =>
 const sandbox = vm.createContext({
   S, LANG: "de", t, esc, descNoteHtml, setTimeout, clearTimeout,
   uiLangSupported: (lang) => ["en", "de", "es", "fr", "it", "pl", "cs", "uk", "zh", "ja", "nb", "sv", "fi"].includes(lang),
-  MODEL_DESCRIPTIONS: {}, hasHist: () => false, checkupDuration: (seconds) => `${seconds} s`,
+  MODEL_DESCRIPTIONS: {}, hasHist: () => false,
   histHtml: () => `<div class="vhist vhist-state">TIMELINE</div>`,
 });
-vm.runInContext(`${source}\nthis.__renderEsp32 = esp32CardHtml; this.__renderDiagnostics = diagnosticsSettingsCardHtml;`, sandbox,
+vm.runInContext(`${source}\nthis.__renderEsp32 = esp32CardHtml;`, sandbox,
   { filename: "main/www/js/dashboard.js" });
-
-S.status = {
-  diagnostics: { enabled: true },
-  mqtt: { configured: true },
-  modbus: { enabled: true, connected: true },
-  env3: {
-    supported: true, enabled: true, fresh: true,
-    temperature_c: 20.2, humidity_pct: 46, pressure_hpa: 1009,
-  },
-};
-let diagnosticsHtml = sandbox.__renderDiagnostics();
-
-// Gas-comparison settings row shares the diagnostics card and split-tongue pattern.
-let gasButton = diagnosticsHtml.match(/<button[^>]*data-act="gas-comparison"[\s\S]*?<\/button>/)?.[0] || "";
-let gasTongue = diagnosticsHtml.match(/id="diagnostics-gas-comparison-detail">([\s\S]*?)<\/div><\/div><\/div><\/div>/)?.[1] || "";
-assert.match(gasButton, /<span>Keine Tarife<\/span>/,
-  "an unconfigured gas comparison must show its compact setup label");
-assert.match(gasButton, /\bdim\b/, "unconfigured tariffs stay subdued");
-assert.match(gasTongue, /Nur lokale Tarifwerte/,
-  "collapsed/unconfigured gas comparison still keeps its settings explanation in the tongue");
-
-S.status.gas_comparison = {
-  configured: true, elec_price: 0.32, gas_price: 0.11, gas_efficiency_pct: 88,
-  break_even_az: 2.56, currency: "EUR",
-};
-diagnosticsHtml = sandbox.__renderDiagnostics();
-gasButton = diagnosticsHtml.match(/<button[^>]*data-act="gas-comparison"[\s\S]*?<\/button>/)?.[0] || "";
-gasTongue = diagnosticsHtml.match(/id="diagnostics-gas-comparison-detail">([\s\S]*?)<\/div><\/div><\/div><\/div>/)?.[1] || "";
-assert.match(gasButton, /<span>2,56<\/span>/,
-  "configured tariffs summarize break-even AZ without repeating 88% Hs");
-assert.match(gasButton, /\bok\b/, "configured tariffs carry ok tone");
-assert.doesNotMatch(gasTongue, /Wirkungsgrad/, "Settings tongue omits fixed efficiency note field");
-assert.match(gasTongue, /<span class="vdesc-n">Strompreis<\/span> 0,3200 EUR\/kWh/);
-assert.match(gasTongue, /<span class="vdesc-n">Gaspreis<\/span> 0,1100 EUR\/kWh/);
-assert.match(gasTongue, /<span class="vdesc-n">Break-even-AZ<\/span> 2,56/);
-assert.doesNotMatch(diagnosticsHtml, /data-act="power-meter"/,
-  "power-meter row must no longer render in the diagnostics settings card");
 
 // Protocol and Firmware use the same info-tongue contract while keeping their independent controls.
 S.status = {
   version: "1.0.0-dev.317", pins_avail: [1, 2, 4, 5],
   hp: { connected: true, proto: "I", rx: 2, tx: 1, last_ok_s: 0 },
-  diagnostics: { enabled: true },
   ota: { channel: "dev" }, ui: { lang: "auto" },
   board: {}, env3: {}, sys: {}, mqtt: {},
 };
 S.descOpen.clear();
 let html = sandbox.__renderEsp32();
 for (const key of ["protocol:link", "protocol:framing", "protocol:rx", "protocol:tx",
-                   "firmware:version", "firmware:channel", "firmware:language",
-                   "firmware:diagnostics"]) {
+                   "firmware:version", "firmware:channel", "firmware:language"]) {
   assert.match(html, new RegExp(`data-desc="${key}"`), `${key} must expose an information tongue`);
 }
 for (const key of ["link", "framing", "rx", "tx"]) {
@@ -287,33 +211,8 @@ assert.match(html, /id="e32Chan"[^]*<option value="dev" selected>Development<\/o
   "the update selector must survive the split explanation row");
 assert.match(html, /id="e32Lang"[^]*<option value="auto" selected>Browser<\/option>/,
   "the language selector must survive the split explanation row");
-assert.doesNotMatch(html, /e32DynamicLwt|role="switch"/,
-  "the retired heating-curve mode switch must stay absent");
-assert.match(html, /id="e32Diagnostics"[^]*<option value="x10a" selected>X10A<\/option>/,
-  "the Firmware card must show the enabled master diagnostics source selection");
-S.status.diagnostics = { enabled: true, source: "modbus", effective_source: "modbus", available_sources: ["modbus"] };
-html = sandbox.__renderEsp32();
-const diagSelect = html.match(/<select[^>]*id="e32Diagnostics"[\s\S]*?<\/select>/)?.[0] || "";
-assert.match(diagSelect, /<option value="off">Aus<\/option>/,
-  "Modbus-only diagnostics selector must retain Off");
-assert.match(diagSelect, /<option value="modbus" selected>Modbus<\/option>/,
-  "Modbus-only diagnostics selector must select Modbus");
-assert.doesNotMatch(diagSelect, /value="x10a"/,
-  "unavailable X10A option must stay absent when only Modbus is available");
-S.status.diagnostics = { enabled: true, source: "modbus", effective_source: "x10a", available_sources: [] };
-html = sandbox.__renderEsp32();
-const fallbackDiagSelect = html.match(/<select[^>]*id="e32Diagnostics"[\s\S]*?<\/select>/)?.[0] || "";
-assert.match(fallbackDiagSelect, /<option value="x10a" selected>X10A<\/option>/,
-  "empty available_sources must fall back to X10A instead of unconfigured Modbus");
-assert.doesNotMatch(fallbackDiagSelect, /value="modbus"/,
-  "unconfigured Modbus must not reappear when available_sources is empty");
-S.status.diagnostics = { enabled: true };
+assert.doesNotMatch(html, /e32DynamicLwt|e32Diagnostics|data-act="gas-comparison"|role="switch"/,
+  "retired heating-curve and plant-diagnostics controls must stay absent");
 assert.ok(html.indexOf("card.fw_title") < 0, "translated card titles must be resolved");
-S.status.diagnostics.enabled = false;
-html = sandbox.__renderEsp32();
-assert.match(html, /id="e32Diagnostics"[^]*<option value="off" selected>Aus<\/option>/,
-  "off must be a visible persisted Firmware setting");
-assert.doesNotMatch(html, /<div class="section-label">Anlagendiagnose/,
-  "dependent diagnostic cards must be absent while the master setting is off");
 
 console.log("settings source tongue use-cases: ok");

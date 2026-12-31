@@ -152,22 +152,22 @@ inline constexpr size_t   HISTORY_FLASH_TOTAL_RINGS =
 inline constexpr size_t HISTORY_JOURNAL_SOURCE_COUNT = 5;
 
 enum class HistoryJournalSource : uint8_t {
-    X10a        = 0,
-    Modbus      = 1,
-    Env3        = 2,
-    Checkup     = 3,
-    RetiredRoom = 4
+    X10a           = 0,
+    Modbus         = 1,
+    Env3           = 2,
+    RetiredCheckup = 3,
+    RetiredRoom    = 4
 };
+
+inline constexpr uint32_t HISTORY_JOURNAL_RETIRED_CHECKUP_DT_S = 3600;
 
 inline constexpr size_t history_journal_source_rings(HistoryJournalSource src) {
     switch (src) {
         case HistoryJournalSource::X10a:   return TREND_COUNT;
         case HistoryJournalSource::Modbus: return HOMEHUB_HISTORY_COUNT;
         case HistoryJournalSource::Env3:   return ENV3_HISTORY_COUNT;
-        // The diagnostic payload is a byte-for-byte CheckupJournalPayload rather than a dense
-        // HistorySample vector.  Its word count is supplied by checkup.cpp's wire contract at the
-        // generic header matcher below, avoiding a dependency cycle between the two persist headers.
-        case HistoryJournalSource::Checkup:
+        // Retired diagnostic and room streams stay recognized for physical head discovery only.
+        case HistoryJournalSource::RetiredCheckup:
         case HistoryJournalSource::RetiredRoom:
             return 0;
     }
@@ -252,12 +252,14 @@ inline bool history_journal_header_matches(const HistoryJournalHeader& h, uint32
                HISTORY_JOURNAL_SLOT_BYTES - HISTORY_JOURNAL_HEADER_BYTES;
 }
 
-// Physical head discovery must retain sequence numbers of intact diagnostic records from a
-// previous payload generation. Interpretation separately requires the current fingerprint/width.
-inline bool history_journal_checkup_header_structural_matches(const HistoryJournalHeader& h,
-                                                              uint32_t                    dt_s) {
-    return h.source == static_cast<uint8_t>(HistoryJournalSource::Checkup) && h.catalog_fp != 0 &&
-           history_journal_header_matches(h, h.catalog_fp, h.value_count, dt_s);
+// Physical head discovery must retain sequence numbers of intact legacy diagnostic records from
+// older builds so normal 24h sensor trend appends never reuse their sequence numbers or overwrite
+// the physical head. Restore skips them cleanly.
+inline bool history_journal_retired_checkup_header_matches(const HistoryJournalHeader& h) {
+    return h.source == static_cast<uint8_t>(HistoryJournalSource::RetiredCheckup) &&
+           h.catalog_fp != 0 &&
+           history_journal_header_matches(h, h.catalog_fp, h.value_count,
+                                          HISTORY_JOURNAL_RETIRED_CHECKUP_DT_S);
 }
 
 inline bool history_journal_rings_match_current(const HistoryJournalHeader& h) {
@@ -265,11 +267,9 @@ inline bool history_journal_rings_match_current(const HistoryJournalHeader& h) {
            h.rings[2] == ENV3_HISTORY_COUNT;
 }
 
-// Compatibility wrapper for the three original dense trend sources.  Existing host tests and old
-// v1 records keep exactly their former contract; the fourth source must state its own payload width
-// and one-hour raster explicitly through the overload above.
+// Compatibility wrapper for the three original dense trend sources.
 inline bool history_journal_header_matches(const HistoryJournalHeader& h, uint32_t catalog_fp) {
-    if (h.source >= static_cast<uint8_t>(HistoryJournalSource::Checkup) ||
+    if (h.source >= static_cast<uint8_t>(HistoryJournalSource::RetiredCheckup) ||
         h.source == static_cast<uint8_t>(HistoryJournalSource::Modbus))
         return false;  // HomeHub records additionally require the configured-target fingerprint
     return history_journal_rings_match_current(h) && history_journal_header_matches(
@@ -310,9 +310,9 @@ inline uint32_t history_journal_schema_fingerprint(const HistoryJournalHeader& h
 inline bool history_journal_trend_header_structural_matches(const HistoryJournalHeader& h) {
     if (h.magic != HISTORY_JOURNAL_MAGIC || h.version != HISTORY_JOURNAL_VERSION ||
         h.commit != HISTORY_JOURNAL_COMMITTED || h.catalog_fp == 0 ||
-        h.slot_bytes != HISTORY_JOURNAL_SLOT_BYTES || h.dt_s != HISTORY_DT_S ||
-        h.sequence == 0 || h.bucket == INT64_MIN ||
-        h.source >= static_cast<uint8_t>(HistoryJournalSource::Checkup) ||
+        h.slot_bytes != HISTORY_JOURNAL_SLOT_BYTES || h.dt_s != HISTORY_DT_S || h.sequence == 0 ||
+        h.bucket == INT64_MIN ||
+        h.source >= static_cast<uint8_t>(HistoryJournalSource::RetiredCheckup) ||
         (h.flags & ~HISTORY_JOURNAL_FLAG_TARGET_SCOPED) != 0)
         return false;
     const auto src = static_cast<HistoryJournalSource>(h.source);
@@ -344,9 +344,9 @@ inline bool history_journal_trend_layout_matches(const HistoryJournalHeader& h,
 inline bool history_journal_manifest_header_matches(const HistoryJournalHeader& h) {
     if (h.magic != HISTORY_JOURNAL_MAGIC || h.version != HISTORY_JOURNAL_VERSION ||
         h.commit != HISTORY_JOURNAL_COMMITTED || h.flags != HISTORY_JOURNAL_FLAG_CATALOG_MANIFEST ||
-        h.catalog_fp == 0 || h.slot_bytes != HISTORY_JOURNAL_SLOT_BYTES ||
-        h.dt_s != HISTORY_DT_S || h.sequence == 0 || h.bucket == INT64_MIN ||
-        h.source >= static_cast<uint8_t>(HistoryJournalSource::Checkup) ||
+        h.catalog_fp == 0 || h.slot_bytes != HISTORY_JOURNAL_SLOT_BYTES || h.dt_s != HISTORY_DT_S ||
+        h.sequence == 0 || h.bucket == INT64_MIN ||
+        h.source >= static_cast<uint8_t>(HistoryJournalSource::RetiredCheckup) ||
         h.value_count == 0 || h.value_count > HISTORY_MANIFEST_MAX_IDS ||
         history_journal_schema_fingerprint(h) == 0)
         return false;
@@ -516,29 +516,13 @@ inline constexpr bool history_journal_retry_due(bool paused, int64_t now_us,
            static_cast<int64_t>(HISTORY_JOURNAL_PAUSED_RETRY_S) * 1000000;
 }
 
-// A capacity guard for the CURRENT catalog. The journal retains at least 72 hours even if all four
-// trend sources close every five-minute bucket and both X10A and Modbus checkups write two records
-// per hour: each hour once when it completes, and at most once more in a late-completion replay.
-// The independent stop-context logical source adds four records/hour: close, seam coverage, late
-// stop revision, and one reset barrier. Both cycling traces add up to four slots per four-minute
-// checkpoint, finalized X10A run details add one slot per four-minute batch, and both fault traces
-// add one slot per fifteen-minute checkpoint. Heater context adds two full two-heater cohorts
-// (close plus seam revision, three slots each) and one coalesced fence per hour. Defrost start
-// context
-// (`DFS1`/`DFR1`) reserves one slot per hour. Repeated resets or shutdowns can shorten retention.
-inline constexpr size_t HISTORY_FLASH_CYCLING_MAX_PARTS         = 4;
-inline constexpr size_t HISTORY_FLASH_CYCLING_INTERVAL_S        = 240;
-inline constexpr size_t HISTORY_FLASH_CYCLING_RUN_INTERVAL_S    = 240;
-inline constexpr size_t HISTORY_FLASH_FAULT_INTERVAL_S          = 900;
-inline constexpr size_t HISTORY_FLASH_FUTURE_HOURS              = 72;
+// A capacity guard for the CURRENT catalog. The journal retains at least 72 hours even if all three
+// active trend sources (X10A, HomeHub Modbus, ENV III) close every five-minute bucket. Repeated
+// resets or shutdowns can shorten retention.
+inline constexpr size_t HISTORY_FLASH_FUTURE_HOURS = 72;
 inline constexpr size_t HISTORY_FLASH_FUTURE_SAMPLES =
     HISTORY_FLASH_FUTURE_HOURS * 60u * 60u / HISTORY_DT_S;
-inline constexpr size_t HISTORY_FLASH_FUTURE_RECORDS =
-    HISTORY_FLASH_FUTURE_SAMPLES * 4u +
-    (2u + 2u + 4u + 7u + 1u +
-     2u * (3600u / HISTORY_FLASH_CYCLING_INTERVAL_S * HISTORY_FLASH_CYCLING_MAX_PARTS) +
-     3600u / HISTORY_FLASH_CYCLING_RUN_INTERVAL_S + 2u * (3600u / HISTORY_FLASH_FAULT_INTERVAL_S)) *
-        HISTORY_FLASH_FUTURE_HOURS;
+inline constexpr size_t HISTORY_FLASH_FUTURE_RECORDS = HISTORY_FLASH_FUTURE_SAMPLES * 3u;
 static_assert(HISTORY_FLASH_FUTURE_SAMPLES == 864,
               "72 hours at the five-minute raster must contain 864 samples per ring");
 static_assert(HISTORY_JOURNAL_SLOT_BYTES <= HISTORY_FLASH_ERASE_BYTES &&
@@ -940,7 +924,7 @@ inline uint32_t history_series_id(HistoryJournalSource src, size_t index) {
                                              : 0;
     case HistoryJournalSource::Env3:
         return index < ENV3_HISTORY_COUNT ? history_env3_series_id(ENV3_HISTORIES[index]) : 0;
-    case HistoryJournalSource::Checkup:
+    case HistoryJournalSource::RetiredCheckup:
     case HistoryJournalSource::RetiredRoom:
         return 0;
     }
@@ -1166,7 +1150,7 @@ inline const uint32_t* history_legacy_disinfection_id_list(HistoryJournalSource 
         case HistoryJournalSource::Env3:
             count = sizeof(HISTORY_LEGACY_DISINFECTION_ENV3_IDS) / sizeof(uint32_t);
             return HISTORY_LEGACY_DISINFECTION_ENV3_IDS;
-        case HistoryJournalSource::Checkup:
+        case HistoryJournalSource::RetiredCheckup:
         case HistoryJournalSource::RetiredRoom:
             count = 0;
             return nullptr;

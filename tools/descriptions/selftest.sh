@@ -127,7 +127,7 @@ old = 'return LANG === "en" ? null : MODEL_DESCRIPTION_I18N[LANG]?.[id] || null;
 assert s.count(old) == 1
 open(p, 'w').write(s.replace(old, 'return null;', 1))
 PY
-run_case "unreachable external German model copy is caught" 1 "D004" "MODEL_DESCRIPTIONS.health_fault"
+run_case "unreachable external German model copy is caught" 1 "D004" "MODEL_DESCRIPTIONS.free_heap"
 
 echo "== 5. a ledger line that no longer suppresses anything =="
 reset

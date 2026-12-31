@@ -12,7 +12,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 CASES = [
-    'oom_raii', 'heater_auto_gap', 'detect_adjacent', 'detect_silent', 'detect_no_match', 'detect_changed',
+    'oom_raii', 'detect_adjacent', 'detect_silent', 'detect_no_match', 'detect_changed',
     'detect_generation', 'detect_throw', 'detect_no_match_silent', 'detect_staging_oom',
     'detect_model_arguments', 'detect_silent_page_boot',
     'saturation_recent', 'saturation_quiesce', 'saturation_oom',
@@ -21,14 +21,12 @@ CASES = [
     'saturation_wire_gap', 'saturation_commit_gap',
     'probe_no_task', 'probe_busy', 'probe_drain', 'probe_deadline', 'probe_late', 'probe_wrap',
     'raw_recovery', 'raw_empty', 'raw_stopped_recovery', 'raw_one_page', 'raw_budget',
-    'mqtt_scalar_source', 'refrigerant_one_sensor', 'refrigerant_unidentified_row',
-    'refrigerant_unpaired_pressure',
+    'mqtt_scalar_source',
     'outdoor_hx_scale',
     'held_witness_lost', 'held_witness_lost_while_running', 'held_witness_unreadable',
     'held_standing_unknown',
     'held_new_generation', 'held_expired_verdict', 'held_link_lost',
     'held_no_witness_profile',
-    'consent_before_config', 'consent_during_uart', 'consent_after_history', 'consent_uart_failure',
     'timeout_classification',
 ]
 REGRESSION_ORACLES = {
@@ -47,12 +45,7 @@ REGRESSION_ORACLES = {
     'probe_wrap': 'probe_wrap_b_rejects_duplicate_a_ticket',
     'raw_recovery': 'raw_absent_pages_do_not_consume_round',
     'raw_empty': 'raw_empty_payloads_do_not_consume_round',
-    'refrigerant_one_sensor': 'refrigerant_lost_page_never_substitutes_other_sensor',
-    'refrigerant_unidentified_row': 'refrigerant_unidentified_row_never_high_side',
-    'refrigerant_unpaired_pressure': 'refrigerant_unpaired_pressure_never_low_side',
     'outdoor_hx_scale': 'outdoor_hx_profile_scale_reaches_cache',
-    'consent_before_config': 'poll_consent_token_precedes_config',
-    'consent_after_history': 'poll_consent_forwards_original_token',
 }
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--root', type=Path, default=HERE.parents[1], help='Repository root; defaults to installed test directory parent')
@@ -116,13 +109,13 @@ command([COMPILER, *FLAGS, '-MMD', '-MF', str(OUT / 'format.d'),
          '-c', str(FORMAT), '-o', str(OUT / 'format.o')])
 binary = build(SOURCE, 'baseline')
 vacuity_controls = []
-unknown_args = [str(binary), 'consent_unknown_case']
+unknown_args = [str(binary), 'unknown_runtime_case']
 commands.append(shlex.join(unknown_args))
 unknown = subprocess.run(unknown_args, cwd=HERE, capture_output=True, text=True, timeout=15)
 unknown_output = unknown.stdout + unknown.stderr
-if unknown.returncode != 1 or 'FAIL oracle=known_consent_case' not in unknown_output:
-    raise RuntimeError('Unknown consent case was not rejected: ' + unknown_output)
-vacuity_controls.append({'case': 'consent_unknown_case', 'exit_code': unknown.returncode,
+if unknown.returncode != 1 or 'FAIL oracle=known_runtime_case' not in unknown_output:
+    raise RuntimeError('Unknown runtime case was not rejected: ' + unknown_output)
+vacuity_controls.append({'case': 'unknown_runtime_case', 'exit_code': unknown.returncode,
                          'output': unknown_output})
 case_results = []
 selected_cases = args.case or CASES
@@ -142,36 +135,6 @@ for case in selected_cases:
     print(('EXPECTED REGRESSION ' + case + ': ' if expected else '') + output, end='')
 source_text = SOURCE.read_text()
 mutations = {
-    'omit_completed_sweep_fact': (
-        'cycle_generation, consent_epoch, true, true, sweep_started_us);',
-        'cycle_generation, consent_epoch, true, false, sweep_started_us);',
-        'poll_consent_actual_sweep_precedes_submission', 'consent_after_history'),
-    'promote_gap_to_completed_sweep': (
-        'checkup_consent_epoch(),\n                   profile_confirmed);',
-        'checkup_consent_epoch(),\n                   profile_confirmed, true);',
-        'oom_gap_is_not_a_completed_heater_sweep', 'oom_raii'),
-    'promote_auto_gap_to_completed_sweep': (
-        'checkup_consent_epoch(),\n                   profile_confirmed);',
-        'checkup_consent_epoch(),\n                   profile_confirmed, true);',
-        'auto_detection_is_not_a_completed_heater_sweep', 'heater_auto_gap'),
-    'promote_uart_failure_to_completed_sweep': (
-        'checkup_record(nullptr, 0, false, false, checkup_coverage, cycle_generation, consent_epoch);',
-        'checkup_record(nullptr, 0, false, false, checkup_coverage, cycle_generation, consent_epoch, true, true);',
-        'poll_consent_unread_uart_path_preserves_token', 'consent_uart_failure'),
-    'replace_empty_gap_capability': (
-        'static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed = false) {',
-        'static void checkup_record_poll_gap(uint32_t generation, bool profile_confirmed = true) {',
-        'empty_gap_preserves_profile_capability', 'oom_raii'),
-    'capture_consent_after_config': (
-        ['const uint32_t consent_epoch = checkup_consent_epoch();', 'const Config& c = config();'],
-        ['', 'const Config& c = config(); const uint32_t consent_epoch = checkup_consent_epoch();'],
-        'poll_consent_token_precedes_config', 'consent_before_config'),
-    'recapture_consent_at_submission': (
-        ['checkup_record(fresh.data(), fresh.size(), rps_known, rps_running, checkup_coverage,\n                   cycle_generation, consent_epoch, true, true, sweep_started_us);',
-         'checkup_record(nullptr, 0, false, false, checkup_coverage, cycle_generation, consent_epoch);'],
-        ['checkup_record(fresh.data(), fresh.size(), rps_known, rps_running, checkup_coverage,\n                   cycle_generation, checkup_consent_epoch(), true, true, sweep_started_us);',
-         'checkup_record(nullptr, 0, false, false, checkup_coverage, cycle_generation, checkup_consent_epoch());'],
-        'poll_consent_forwards_original_token', 'consent_after_history'),
     'omit_outdoor_hx_profile_context': (
         'const ValueDef def = logic::adjudicated(view, k);',
         'const ValueDef def = logic::adjudicated(view[k]);',
@@ -327,18 +290,6 @@ mutations = {
          '} catch (...) { Lock lk(s_mtx); if (s_target_generation.load(std::memory_order_acquire) == cycle_generation) reset_detect_confirmation(); throw; }\n// Commit ONLY the fields detection owns',
          'DetectResult d;\n    try {\n        d = hp_detect_run();'],
         'detect_post_return_staging_oom_breaks_confirmation', 'detect_staging_oom'),
-    'fall_back_to_other_high_pressure_sensor': (
-        'const auto high = logic::refrigerant_service_high_pressure_row(coverage);\n    s.high_pressure_ok =\n        high.available &&\n        refrigerant_service_reading(values, count, high.reg, high.off, 105, s.high_pressure_tenths);',
-        's.high_pressure_ok = refrigerant_service_reading(values, count, 0x62, 15, 105, s.high_pressure_tenths) ||\n                         refrigerant_service_reading(values, count, 0x20, 12, 105, s.high_pressure_tenths);',
-        'refrigerant_lost_page_never_substitutes_other_sensor', 'refrigerant_one_sensor'),
-    'read_outdoor_high_pressure_without_coverage': (
-        'const auto high = logic::refrigerant_service_high_pressure_row(coverage);\n    s.high_pressure_ok =\n        high.available &&\n        refrigerant_service_reading(values, count, high.reg, high.off, 105, s.high_pressure_tenths);',
-        's.high_pressure_ok = refrigerant_service_reading(values, count, 0x20, 12, 105, s.high_pressure_tenths);',
-        'refrigerant_unidentified_row_never_high_side', 'refrigerant_unidentified_row'),
-    'read_unpaired_pressure_as_low_side': (
-        's.low_pressure_ok =\n        coverage.low_pressure &&\n        refrigerant_service_reading(values, count, 0x20, 14, 105, s.low_pressure_tenths);',
-        's.low_pressure_ok = refrigerant_service_reading(values, count, 0x20, 14, 105, s.low_pressure_tenths);',
-        'refrigerant_unpaired_pressure_never_low_side', 'refrigerant_unpaired_pressure'),
     'copy_model_arguments_after_link_commit': (
         'link_revision, std::move(detected_profile), d.page_mask, d.kw_tenths, d.iu_kw_tenths, std::move(d.eeprom)',
         'link_revision, detected_profile, d.page_mask, d.kw_tenths, d.iu_kw_tenths, d.eeprom',
@@ -465,10 +416,9 @@ record = {'compiler': version.strip(), 'sanitizers': SANITIZERS, 'commands': com
           'harness_vacuity_controls': vacuity_controls,
           'negative_controls': results, 'input_sha256': manifest,
           'production_head': git_head.stdout.strip() if git_head.returncode == 0 else None,
-          'claim_limits': ['Host adapters replace RTOS scheduling, mutex implementation, UART transport, config store, diag ring, history/checkup/dwell stores, heap/watchdog samplers and OTA request flags.',
+          'claim_limits': ['Host adapters replace RTOS scheduling, mutex implementation, UART transport, config store, diag ring, history/dwell stores, heap/watchdog samplers and OTA request flags.',
                            'Real complete hp_poll.cpp task, detection commit, probe submit/service and poll/readers, hp_convert.cpp, production profile tables and logic/RAII headers execute.',
                            'A joined host thread pauses the actual old probe service at its UART adapter; deterministic semaphore callbacks model timeout, a later submitter and late completion. This is not RTOS timing or a complete concurrency proof.',
-                           'Consent cases exercise actual poll_once capture and forwarding across config/UART/history callbacks; checkup service is an external token-recording adapter, not the production checkup TU or proof of cross-TU physical timing.',
                            'No ESP32 heap/stack timing, physical source truth, NVS persistence, live HTTP or board behavior is proven.']}
 (OUT / 'evidence.json').write_text(json.dumps(record, indent=2) + '\n')
 (OUT / 'inputs.sha256').write_text(''.join(sha + '  ' + path + '\n' for path, sha in manifest.items()))

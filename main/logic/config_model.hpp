@@ -11,7 +11,6 @@
 #include "led_pattern.hpp"  // LedType — the indicator back-end, now a runtime choice not a Kconfig one
 #include "ota_channel.hpp"  // OtaChannel — which published feed this device follows
 #include "modbus.hpp"       // MODBUS_TCP_PORT / MODBUS_DEFAULT_UNIT — the mb_* field defaults
-#include "gas_comparison.hpp"
 #include "ui_lang.hpp"      // UiLang — the web UI's manual language override (else browser-detected)
 
 namespace daik {
@@ -65,44 +64,6 @@ inline const char* modbus_profile_basis_name(ModbusProfileBasis b) {
     return "unknown";
 }
 
-// Which source feeds the active 24h plant-diagnostics card display when diagnostics consent is
-// enabled. Recording still tracks both X10A and configured HomeHub Modbus in parallel; switching
-// views never resets either store, and when only one source is available the display falls back
-// to it without overwriting the persisted preference.
-enum class DiagnosticsSource : uint8_t {
-    X10a   = 0,
-    Modbus = 1,
-};
-
-inline constexpr const char* diagnostics_source_name(DiagnosticsSource s) noexcept {
-    return s == DiagnosticsSource::Modbus ? "modbus" : "x10a";
-}
-
-inline constexpr DiagnosticsSource diagnostics_source_from_int(int v) noexcept {
-    return v == static_cast<int>(DiagnosticsSource::Modbus) ? DiagnosticsSource::Modbus
-                                                            : DiagnosticsSource::X10a;
-}
-
-inline bool parse_diagnostics_source(std::string_view sv, DiagnosticsSource& out) noexcept {
-    if (sv == "x10a") {
-        out = DiagnosticsSource::X10a;
-        return true;
-    }
-    if (sv == "modbus") {
-        out = DiagnosticsSource::Modbus;
-        return true;
-    }
-    return false;
-}
-
-inline constexpr DiagnosticsSource diagnostics_effective_source(DiagnosticsSource preferred,
-                                                                bool              x10a_available,
-                                                                bool modbus_available) noexcept {
-    if (!modbus_available) return DiagnosticsSource::X10a;
-    if (!x10a_available) return DiagnosticsSource::Modbus;
-    return preferred;
-}
-
 // Fixed poll cadence: the heat pump is queried every second (near-real-time; the MQTT bridge
 // publishes only changes, so a fast poll is cheap). Not runtime-configurable.
 inline constexpr int POLL_INTERVAL_S = 1;
@@ -119,19 +80,6 @@ struct Config {
     // fact: two boards sharing it share their retained topics, their metrics series and their Home
     // Assistant device — silently, since every individual value stays plausible (legacy-215).
     std::string mqtt_base;
-    // One explicit, device-wide consent boundary for optional plant diagnostics. OFF is both the
-    // first-boot and every pre-v19 migration default: ordinary X10A/HomeHub values keep running,
-    // but the 24 h checkup does not record or publish.
-    // A runtime consent epoch rejects in-flight samples across transitions. Pause and resume keep
-    // the persisted generation, so eligible history can be restored after re-enabling.
-    bool              diagnostics_enabled    = false;
-    uint32_t    diagnostics_generation = 0;
-    DiagnosticsSource diagnostics_source     = DiagnosticsSource::X10a;
-    // Gas-cost comparison tariffs. Price units are 1e-4 currency/kWh (`tenth_mill`); 0 disables
-    // cost comparison while keeping the measured 24 h working figure active.
-    uint32_t    elec_price_tenth_mill = 0;
-    uint32_t    gas_price_tenth_mill  = 0;
-    std::string tariff_currency       = "EUR";
     std::string syslog_host; // "" = Syslog disabled
     int         syslog_port = 514;
     // SNTP server (main/sntp_time.cpp). Unlike syslog_host, "" is not "off" — SNTP has no disabled
@@ -251,16 +199,6 @@ struct Config {
     bool        fp_valid = false;
     bool profile_manual  = false; // explicit /set_hp profile selection (distinct from fp_valid)
 };
-
-// Zero is the migration/default-off generation. Once the owner makes an explicit choice, use a
-// non-zero value and never wrap back to zero; this keeps old anonymous diagnostic journal entries
-// outside every future consent interval. Zero is also where a rejected or unreadable config blob
-// falls back while the diagnostic journal survives, so leaving it takes the caller's random
-// `entropy` instead of 1: a counter restarted at 1 could re-admit an older interval's records.
-inline constexpr uint32_t diagnostics_next_generation(uint32_t current, uint32_t entropy) {
-    if (!current) return entropy ? entropy : 1u;
-    return current == UINT32_MAX ? 1u : current + 1u;
-}
 
 // ── Field-owned patches (config.cpp applies these to the live config under its mutex) ────────────
 // Two tasks write the config: the httpd task (/set_*) and the poll task (auto-detection). A writer
@@ -724,12 +662,6 @@ inline bool validate(const Config& c, std::string& reason, int max_gpio = 48, bo
     if (c.mb_host.size() > CONFIG_BLOB_MAX_STR) { reason = "mb_host is too long"; return false; }
     if (c.mb_port < 1 || c.mb_port > 65535)   { reason = "mb_port out of range"; return false; }
     if (c.mb_unit_id < 1 || c.mb_unit_id > 247) { reason = "mb_unit_id out of range"; return false; }
-    const char* gas_why = nullptr;
-    if (!gas_comparison_config_valid(c.elec_price_tenth_mill, c.gas_price_tenth_mill,
-                                     c.tariff_currency, &gas_why)) {
-        reason = gas_why ? gas_why : "invalid gas comparison config";
-        return false;
-    }
     return true;
 }
 

@@ -98,7 +98,7 @@ const mutations = [
   { name: "oom-response-regression", file: "common", scenario: "exception_boundary",
     before: 'httpd_resp_sendstr(req, "out of memory")', after: 'httpd_resp_sendstr(req, "handler error")' },
   { name: "route-capacity-regression", file: "server", scenario: "registration_oracle",
-    before: "cfg.max_uri_handlers = 37;", after: "cfg.max_uri_handlers = 36;" },
+    before: "cfg.max_uri_handlers = 35;", after: "cfg.max_uri_handlers = 34;" },
   { name: "stop-clears-handle-on-error", file: "server", scenario: "ap_to_lan_surface_promotion",
     before: 'if (stop_err != ESP_OK) {\n        diag_printf("http: server stop failed (%s)\\n", esp_err_to_name(stop_err));\n        return false;\n    }',
     after: "if (stop_err != ESP_OK) { s_server = nullptr; return false; }" },

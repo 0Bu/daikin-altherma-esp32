@@ -42,7 +42,7 @@ const httpStatus = fs.readFileSync(new URL("../main/http_status.cpp", import.met
 const boardPresets = fs.readFileSync(new URL("../main/logic/board_presets.hpp", import.meta.url), "utf8");
 const mqttHa = fs.readFileSync(new URL("../main/mqtt_ha.cpp", import.meta.url), "utf8");
 const dialogs = [...html.matchAll(/<[^>]+class="[^"]*\bmodal-card\b[^"]*"[^>]+role="dialog"[^>]*>/g)].map((m) => m[0]);
-assert.equal(dialogs.length, 9, "every custom popup must remain identifiable as a dialog");
+assert.equal(dialogs.length, 8, "every custom popup must remain identifiable as a dialog");
 for (const dialog of dialogs)
   assert.match(dialog, /tabindex="-1"/, "popup focus must land on the dialog container, not an input");
 assert.match(app, /function openOverlay\(id\)[\s\S]*modal\.hidden = false;[\s\S]*querySelector\?\.\('\[role="dialog"\]'\)[\s\S]*focus\?\.\(\{ preventScroll: true \}\)/,
@@ -53,20 +53,11 @@ assert.match(app, /function closeOverlay\(id\)[\s\S]*hidden = true;[\s\S]*syncMo
   "all overlay close paths must also release the shared scroll lock");
 assert.doesNotMatch(app, /\b(?:confirm|alert)\s*\(/,
   "the shipped UI must use its accessible in-app decisions instead of native browser dialogs");
-for (const opener of ["openWifi", "openMqtt", "openGasComparison", "openSyslog", "openNtp", "openHomehub", "openBoard", "openBug"])
+for (const opener of ["openWifi", "openMqtt", "openSyslog", "openNtp", "openHomehub", "openBoard", "openBug"])
   assert.match(app, new RegExp(`function ${opener}\\(\\)[\\s\\S]*?openPopup\\(\\"[^\\"]+\\"\\);`),
     `${opener} must use the no-field-autofocus popup path`);
-const gasComparisonHtml = html.slice(html.indexOf('id="gasComparisonModal"'), html.indexOf('id="syslogModal"'));
-assert.match(gasComparisonHtml, /id="gcElecPrice"[\s\S]*id="gcGasPrice"[\s\S]*<select[^>]*id="gcCurrency"[\s\S]*id="gcDeleteBtn"/,
-  "the gas-comparison modal must expose electricity/gas price, currency select and Clear controls");
-assert.doesNotMatch(gasComparisonHtml, /gcGasEff|fluid|glycol/i,
-  "the gas-comparison modal must not offer an efficiency input or a fluid/glycol selector");
-assert.doesNotMatch(html, /id="powerMeterModal"/,
-  "the external MQTT power-meter modal must be removed");
-assert.match(app, /const rows = healthRows \+ \(isModbus \? "" : refrigerantServiceRowHtml\(\)\) \+ workingFigureRowHtml\(\);/,
-  "refrigerant service stays X10A-only while working_figure renders when status carries it");
-assert.match(app, /function workingFigureRowHtml\(\)[\s\S]*descAccordion\("observation:working_figure"/,
-  "the working-figure row must render through the shared observation accordion");
+assert.doesNotMatch(html, /id="gasComparisonModal"|id="powerMeterModal"/,
+  "retired tariff and power-meter modals must stay absent");
 assert.match(html, /id="gPth"[\s\S]*id="svPth"[\s\S]*id="svCop"/,
   "the PHE must keep heat-output and COP placeholders in the schematic");
 assert.doesNotMatch(style, /\.no-pth\s+#gPth/,
@@ -87,22 +78,14 @@ assert.match(app, /applyLive\(\{ mb_host: host, mb_port: port, mb_unit_id: unit 
 assert.doesNotMatch(app, /mb_mode|config_modbus_should_search/,
   "the browser bundle must carry no hidden Auto-mode contract");
 
-assert.doesNotMatch(app + html, /refTempModal|weatherModal|dynamicControlCardHtml|\/set_ref_temp|\/set_weather/,
+assert.doesNotMatch(app + html, /refTempModal|weatherModal|dynamicControlCardHtml|\/set_ref_temp|\/set_weather|\/set_diagnostics|\/set_tariff/,
   "retired features must be absent from both startup and document markup");
 
-// Never resurrect the retired dynamic-LWT mode. The new control is a distinct master diagnostics
-// consent and therefore has its own id/handler/route and no actuator semantics.
-assert.doesNotMatch(app, /e32DynamicLwt|onDynamicLwtPick|set_dynamic_lwt/,
-  "the retired heating-curve controller mode must stay absent");
-assert.match(app, /function diagnosticsRow\(diag\)[\s\S]*id="e32Diagnostics"[\s\S]*function onDiagnosticsPick\(\)[\s\S]*post\("\/set_diagnostics", payload\)/,
-  "Firmware must own the persistent master diagnostics opt-in");
-assert.doesNotMatch(app,
-  /Aus ist der Standard|unvollständig oder irreführend|Off is the default|incomplete or misleading/,
-  "the diagnostics explainer must stay focused on what the feature enables");
-assert.match(httpConfig, /static esp_err_t set_diagnostics[\s\S]*diagnostics_next_generation[\s\S]*checkup_set_diagnostics/,
-  "the master route must start a fresh generation and reconfigure every dependent producer live");
-assert.match(app, /if \(S\.status\?\.diagnostics\?\.enabled === true\)\s*\{\s*try\s*\{\s*checkup = checkupCardHtml\(checkupSourceReady\);/,
-  "the whole dashboard diagnosis card must share the Firmware master opt-in");
+// Retired controller and plant-diagnostics controls stay absent from both the bundle and config route.
+assert.doesNotMatch(app, /e32DynamicLwt|onDynamicLwtPick|set_dynamic_lwt|e32Diagnostics|onDiagnosticsPick|checkupCardHtml|diagnosticsSettingsCardHtml/,
+  "retired controller and plant-diagnostics controls must stay absent");
+assert.doesNotMatch(httpConfig, /set_diagnostics|set_gas_comparison/,
+  "retired plant-diagnostics and tariff routes must stay absent");
 assert.doesNotMatch(app, /function statusCardsHtml\(\)[\s\S]*vcard\(t\("env\.card"\)/,
   "ENV III must not retain a standalone outdoor-climate dashboard card");
 assert.match(html, /id="gEnv3"[^>]*data-insp="env3"[\s\S]*id="svEnv3Temp"[\s\S]*id="gSgRequest"/,

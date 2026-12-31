@@ -224,7 +224,7 @@ try {
   const originalApi = fs.readFileSync(apiFile, "utf8");
   fs.writeFileSync(
     apiFile,
-    originalApi.replace("trusted-LAN route count of 37", "trusted-LAN route count of 36"),
+    originalApi.replace("trusted-LAN route count of 35", "trusted-LAN route count of 34"),
   );
   let seeded = spawnSync("/bin/bash", ["scripts/run-public-readiness-audit.sh"], {
     cwd: seededRoot,

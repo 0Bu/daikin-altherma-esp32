@@ -6,8 +6,6 @@ import { fileURLToPath } from "node:url";
 import { launchBrowser } from "../tools/browser/cdp_browser.mjs";
 import { startFixtureServer } from "../tools/browser/fixture_server.mjs";
 import { assertHistoryMotion, HISTORY_MOTION_MUTATIONS } from "./test_browser_history_motion.mjs";
-import { assertCyclingChart } from "./test_browser_cycling.mjs";
-import { assertFaultChart } from "./test_browser_fault.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pageFile = process.env.DAIKIN_BROWSER_PAGE;
@@ -105,8 +103,6 @@ const layoutAudit = `(() => {
   for (const el of candidates) {
     if (!shown(el)) continue;
     const style = getComputedStyle(el);
-    if (el.matches('[data-dashboard-card="diagnosis"] .vrow-label') &&
-        style.textOverflow === "ellipsis" && el.title === el.textContent.trim()) continue;
     const clipsX = ["hidden", "clip"].includes(style.overflowX);
     const clipsY = ["hidden", "clip"].includes(style.overflowY);
     if ((clipsX && el.scrollWidth > el.clientWidth + 1) ||
@@ -324,19 +320,6 @@ async function assertLivePollFullDashboard(page, server, context) {
   }; true`);
   try {
     const baseStatus = server.defaultStatus();
-    const fullChecks = [
-      { id: "cycling", verdict: "ok", evidence: "measured", starts: 2, observed_s: 86400, required_s: 86400 },
-      {
-        id: "defrost", verdict: "info", evidence: "measured", count: 3, paired_count: 3, share_pct: 15,
-        defrost_s: 151, run_s: 1000, observed_s: 86400, required_s: 86400,
-        outdoor_source: "x10a", outdoor_min_c: -4.5, outdoor_mean_c: -2.0, outdoor_samples: 10,
-        last_observed_start: { unix_s: 2000000000, route: "space_heating", outdoor_c: -2.5 },
-      },
-      { id: "pressure", verdict: "ok", evidence: "measured", current_bar: 1.8, min_bar: 1.7, observed_s: 86400, required_s: 86400 },
-      { id: "heater", verdict: "ok", evidence: "measured", buh_s: 0, bsh_s: 0, observed_s: 86400, required_s: 86400 },
-      { id: "retries", verdict: "ok", evidence: "measured", seen: false, observed_s: 86400, required_s: 86400 },
-      { id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 86400 },
-    ];
     const x10aStatus = {
       ...baseStatus,
       wifi: { ...baseStatus.wifi, connected: false, ip: "" },
@@ -345,26 +328,17 @@ async function assertLivePollFullDashboard(page, server, context) {
         transport: "eth",
         eth: { present: true, link: true, lease: true, speed_mbps: 100, full_duplex: true },
       },
-      diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] },
-      health: {
-        status: "info", source: "x10a", source_fresh: true, full_span: true,
-        span_s: 86400, covered_s: 86400, persist: "fresh", checks: fullChecks,
-      },
-      refrigerant_service: {
-        state: "limited", continuous_s: 3600, samples: 120, blocker: "compressor_not_running",
-      },
     };
     server.setTelemetry({ status: x10aStatus, values: server.defaultValues(), histories: {} });
     await page.evaluate(`(() => {
       pollStop();
       pollSchedule = window.__browserPollSchedule;
       S.descOpen.clear();
-      S.descOpen.add("service:refrigerant");
-      S.dashboardCard = "diagnosis";
+      S.dashboardCard = "model";
       pollNow();
       return true;
     })()`);
-    await page.waitFor("S.status?.net?.ip === '192.0.2.99' && S.status?.diagnostics?.effective_source === 'x10a' && !_pollBusy");
+    await page.waitFor("S.status?.net?.ip === '192.0.2.99' && !_pollBusy");
     await page.evaluate("pollStop(); pollSchedule = () => {}; true");
     await page.frame();
     const x10aObserved = await page.evaluate(`(() => ({
@@ -373,31 +347,18 @@ async function assertLivePollFullDashboard(page, server, context) {
       navButtons: document.querySelectorAll("#cardNav [data-card]").length,
       valueRows: document.querySelectorAll("#valueGroups .vrow, #valueGroups .vdesc").length,
       hdrIp: document.getElementById("hdrIp").textContent,
-      defrostNotice: !!document.querySelector('button[data-defrost-inspect]'),
-      defrostAlert: document.getElementById("gDefrostState").classList.contains("sc-defrost-alert"),
-      defrostRow: !!document.querySelector('[data-desc="model:health_defrost"]'),
-      serviceText: document.querySelector('[data-desc="service:refrigerant"]')?.closest(".vitem")?.textContent || "",
     }))()`);
     assert.equal(x10aObserved.pollFails, 0, `${context}/x10a: real poll must reset _pollFails`);
     assert.equal(x10aObserved.browserHidden, false, `${context}/x10a: #cardBrowser must be visible`);
     assert.ok(x10aObserved.navButtons >= 2, `${context}/x10a: #cardNav must be populated`);
     assert.ok(x10aObserved.valueRows > 0, `${context}/x10a: #valueGroups must render live rows`);
     assert.equal(x10aObserved.hdrIp, "192.0.2.99", `${context}/x10a: #hdrIp must show Ethernet net.ip`);
-    assert.ok(x10aObserved.defrostRow && !x10aObserved.defrostNotice && !x10aObserved.defrostAlert,
-      `${context}/x10a: live polling must render the defrost diagnosis row without SVG alert or jump button`);
-    assert.ok(x10aObserved.serviceText.includes(await page.evaluate(`t("service.help.limited")`)),
-      `${context}/x10a: refrigerant service state=limited must render help text`);
     assert.deepEqual(page.diagnostics, [], `${context}/x10a: live poll must emit no browser errors`);
 
     const modbusStatus = {
       ...baseStatus,
       hp: { ...baseStatus.hp, connected: false },
       modbus: { host: "192.0.2.50", port: 502, unit_id: 1, enabled: true, connected: true },
-      diagnostics: { enabled: true, source: "modbus", effective_source: "modbus", available_sources: ["x10a", "modbus"] },
-      health: {
-        status: "ok", source: "modbus", source_fresh: true, full_span: true,
-        span_s: 86400, covered_s: 86400, persist: "fresh", checks: fullChecks,
-      },
     };
     const modbusValues = {
       values: [],
@@ -412,18 +373,18 @@ async function assertLivePollFullDashboard(page, server, context) {
       pollNow();
       return true;
     })()`);
-    await page.waitFor("S.status?.diagnostics?.effective_source === 'modbus' && S._modbus?.length === 2 && !_pollBusy");
+    await page.waitFor("S.status?.modbus?.connected === true && S._modbus?.length === 2 && !_pollBusy");
     await page.evaluate("pollStop(); pollSchedule = () => {}; true");
     await page.frame();
     const modbusObserved = await page.evaluate(`(() => ({
       pollFails: _pollFails,
       browserHidden: document.getElementById("cardBrowser").hidden,
-      diagHeading: document.querySelector('[data-dashboard-card="diagnosis"] .section-label')?.textContent || "",
+      modbusCard: !!document.querySelector('[data-dashboard-card="modbus"]'),
       valueRows: document.querySelectorAll("#valueGroups .vrow").length,
     }))()`);
     assert.equal(modbusObserved.pollFails, 0, `${context}/modbus: real poll must reset _pollFails`);
     assert.equal(modbusObserved.browserHidden, false, `${context}/modbus: #cardBrowser must remain visible`);
-    assert.ok(modbusObserved.diagHeading.includes("Modbus"), `${context}/modbus: diagnosis card must label Modbus`);
+    assert.equal(modbusObserved.modbusCard, true, `${context}/modbus: Modbus card must render`);
     assert.ok(modbusObserved.valueRows > 0, `${context}/modbus: Modbus values must render in #valueGroups`);
     assert.deepEqual(page.diagnostics, [], `${context}/modbus: live poll must emit no browser errors`);
     console.log(`browser live-poll checked: ${context}; X10A + Modbus HTTP poll -> full dashboard & header IP`);
@@ -958,7 +919,7 @@ async function assertDashboardCardAppearance(page, context, viewport) {
 }
 
 async function assertMobileCardScroller(page, context, current) {
-  const first = '#cardNav button[data-card="diagnosis"]';
+  const first = '#cardNav button[data-card="model"]';
   const last = '#cardNav button[data-card="modbus"]';
   const visible = selector => `(() => {
     const nav = document.getElementById("cardNav").getBoundingClientRect();
@@ -1092,7 +1053,7 @@ async function assertMobileCardScroller(page, context, current) {
     if (backgroundTarget) await page.send("Target.closeTarget", { targetId: backgroundTarget });
   }
   await swipe(-1);
-  assert.equal((await current()).key, "diagnosis", `${context}: swiping names does not select a different card`);
+  assert.equal((await current()).key, "model", `${context}: swiping names does not select a different card`);
   const swipeBudget = Math.ceil(dimensions.overflow / Math.max(1, dimensions.width - 50)) + 2;
   for (let count = 0; count < swipeBudget && !await page.evaluate(visible(last)); count++) await swipe(1);
   await page.waitFor(visible(last));
@@ -1190,7 +1151,7 @@ async function assertDashboardCardNavigation(page, context, viewport) {
   const customGroup = 'Installer "A&B" <view>';
   const groups = ["Operation", "Domestic hot water", "Water circuit", "Refrigerant / outdoor",
     "Protection", "Electrical", "Device", "Other values", customGroup];
-  const expected = ["diagnosis", "model", ...groups.map(group => `group:${group}`), "modbus"];
+  const expected = ["model", ...groups.map(group => `group:${group}`), "modbus"];
   const mobile = viewport.width < 650;
   await page.send("Emulation.setTouchEmulationEnabled", { enabled: mobile, maxTouchPoints: 1 });
   await page.evaluate(`(() => {
@@ -1203,15 +1164,12 @@ async function assertDashboardCardNavigation(page, context, viewport) {
     };
     S.status = structuredClone(S.status);
     S.status.hp.connected = true;
-    S.status.diagnostics.enabled = true;
-    S.status.health = { status: "ok", full_span: true, source_fresh: true, source_age_s: 1,
-      span_s: 86400, checks: [{ id: "fault", verdict: "ok", evidence: "manufacturer", active: 0 }] };
     S.status.modbus = { ...S.status.modbus, host: "card.fixture.invalid", enabled: true, connected: true };
     S._values = ${JSON.stringify(groups)}.map((group, index) => ({
       group, label: "Fixture reading " + index, value: "12", unit: "°C", reg: 0x61, off: index,
     }));
     S._modbus = [{ off: 49, label: "Flow rate", value: 2.6, unit: "L/min", profile: "altherma4" }];
-    S.dashboardCard = "diagnosis";
+    S.dashboardCard = "model";
     S.descOpen = new Set(); S.scrub = null; S.clickHold = false;
     renderApp();
     return true;
@@ -1237,11 +1195,11 @@ async function assertDashboardCardNavigation(page, context, viewport) {
         labelled: selected.length === 1 && document.getElementById("valueGroups")
           .getAttribute("aria-labelledby") === selected[0].id };
     })()`);
-    assert.deepEqual(await current(), { key: "diagnosis", selected: ["diagnosis"],
-      visible: ["diagnosis"], labelled: true }, `${context}: diagnosis opens by default`);
+    assert.deepEqual(await current(), { key: "model", selected: ["model"],
+      visible: ["model"], labelled: true }, `${context}: model opens by default`);
     await assertDashboardCardAppearance(page, context, viewport);
     await page.evaluate("document.activeElement?.blur?.(); true");
-    await captureNativeEvidence(page, `${context}/diagnosis`, "cardBrowser");
+    await captureNativeEvidence(page, `${context}/model`, "cardBrowser");
     const placement = await page.evaluate(`(() => {
       const nav = document.getElementById("cardNav").getBoundingClientRect();
       const content = document.getElementById("valueGroups").getBoundingClientRect();
@@ -1284,7 +1242,6 @@ async function assertDashboardCardNavigation(page, context, viewport) {
       model.addEventListener("pointerdown", () => {
         S.clickHold = true;
         S.status.hp.connected = false;
-        S.status.diagnostics.enabled = false;
         S._values = [];
         renderCards();
       }, { once: true });
@@ -1296,7 +1253,6 @@ async function assertDashboardCardNavigation(page, context, viewport) {
     await page.evaluate(`(() => {
       S.clickHold = false;
       S.status.hp.connected = true;
-      S.status.diagnostics.enabled = true;
       S._values = ${JSON.stringify(groups)}.map((group, index) => ({
         group, label: "Fixture reading " + index, value: "12", unit: "°C", reg: 0x61, off: index,
       }));
@@ -1305,53 +1261,18 @@ async function assertDashboardCardNavigation(page, context, viewport) {
     })()`);
 
     await page.evaluate(`(() => {
-      const button = document.querySelector('#cardNav button[data-card="diagnosis"]');
+      const button = document.querySelector('#cardNav button[data-card="group:Operation"]');
       button.scrollIntoView({ block: "center", behavior: "instant" }); button.focus();
       return true;
     })()`);
     await page.key("Enter", { code: "Enter", keyCode: 13 });
-    assert.equal((await current()).key, "diagnosis", `${context}: Enter activates a focused card name`);
+    assert.equal((await current()).key, "group:Operation", `${context}: Enter activates a focused card name`);
     await page.evaluate('document.querySelector(\'#cardNav button[data-card="model"]\').focus(); true');
     await page.key(" ", { code: "Space", keyCode: 32 });
     assert.equal((await current()).key, "model", `${context}: Space activates a focused card name`);
     await page.evaluate("showStage('settings'); showStage('dashboard'); renderApp(); true");
     assert.equal((await current()).key, "model", `${context}: Settings round trip preserves card choice`);
 
-    // A passive service observation used to keep Diagnostics visible despite the master setting.
-    // Keep that real payload and the health rows present while changing only the saved opt-in.
-    await page.evaluate(`(() => {
-      S.status.refrigerant_service = { kind: "observation", state: "waiting",
-        continuous_s: 0, samples: 0, blocker: "compressor_not_running" };
-      renderApp(); return true;
-    })()`);
-    await clickElement(page, '#cardNav button[data-card="diagnosis"]');
-    await page.waitFor("!S.clickHold");
-    await page.evaluate(`(() => {
-      document.querySelector('#cardNav button[data-card="diagnosis"]').focus();
-      S.status.diagnostics.enabled = false; renderApp(); return true;
-    })()`);
-    assert.equal(await page.evaluate(`!!document.querySelector(
-      '#cardNav [data-card="diagnosis"], #valueGroups [data-dashboard-card="diagnosis"]')`), false,
-      `${context}: disabled diagnostics removes its name and whole card, including passive observations`);
-    assert.deepEqual(await current(), { key: "model", selected: ["model"], visible: ["model"], labelled: true },
-      `${context}: disabling the selected diagnosis opens Model with correct accessible naming`);
-    assert.equal(await page.evaluate('document.activeElement?.dataset.card'), "model",
-      `${context}: removing the focused diagnosis restores focus to Model`);
-    assertLayout(await page.evaluate(layoutAudit), `${context}/diagnostics-disabled`);
-    await page.evaluate("document.activeElement?.blur?.(); true");
-    await captureNativeEvidence(page, `${context}/diagnostics-disabled`, "cardBrowser");
-    await clickElement(page, '#cardNav button[data-card="group:Water circuit"]');
-    await page.waitFor("!S.clickHold");
-    await page.evaluate("renderApp(); true");
-    assert.equal((await current()).key, "group:Water circuit",
-      `${context}: polling with diagnostics disabled preserves another selected card`);
-    await page.evaluate("S.status.diagnostics.enabled = true; renderApp(); true");
-    assert.equal((await current()).key, "group:Water circuit",
-      `${context}: enabling diagnostics preserves a valid current selection`);
-    assert.equal(await page.evaluate('!!document.querySelector(\'#cardNav [data-card="diagnosis"]\')'), true,
-      `${context}: enabling diagnostics restores its navigation entry`);
-    await page.evaluate('S.status.diagnostics.enabled = false; S.dashboardCard = "diagnosis"; renderApp(); true');
-    assert.equal((await current()).key, "model", `${context}: a fresh disabled dashboard defaults to Model`);
     await assertAccessibility(page, context, { nativeTree: true });
     assert.deepEqual(await page.evaluate("window.__browserCardsRequests"), [],
       `${context}: switching cards performs no requests or configuration writes`);
@@ -1373,9 +1294,7 @@ async function assertDashboardCardNavigation(page, context, viewport) {
 
 async function captureNativeEvidence(page, context, target = "valueGroups", ancestor = null) {
   const directory = process.env.DAIKIN_BROWSER_EVIDENCE_DIR;
-  if (!directory || (!/^(desktop\/en|phone\/de)(\/|$)/.test(context) &&
-      !context.endsWith("/diagnosis/cycling") && !context.endsWith("/diagnosis/heater") &&
-      !context.endsWith("/diagnosis/heater-partial"))) return;
+  if (!directory || !/^(desktop\/en|phone\/de)(\/|$)/.test(context)) return;
   assert.ok(path.isAbsolute(directory), "browser evidence directory must be absolute");
   fs.mkdirSync(directory, { recursive: true });
   const elementQuery = ancestor
@@ -1408,55 +1327,16 @@ async function captureNativeEvidence(page, context, target = "valueGroups", ance
   }
 }
 
-async function assertDiagnosisSummaryRows(page, context) {
-  const layout = await page.evaluate(`(() => {
-    const card = document.querySelector('[data-dashboard-card="diagnosis"]');
-    const reference = document.querySelector('[data-dashboard-card="group:Operation"]');
-    const labelSize = getComputedStyle(reference.querySelector('.vrow-label')).fontSize;
-    const valueSize = getComputedStyle(reference.querySelector('.vrow-val')).fontSize;
-    const rows = Array.from(card.querySelectorAll('button.vrow-desc'));
-    const mismatchedFonts = rows.flatMap(row => {
-      const label = getComputedStyle(row.querySelector('.vrow-label')).fontSize;
-      const value = getComputedStyle(row.querySelector('.vrow-val')).fontSize;
-      return label === labelSize && value === valueSize ? [] : [{ id: row.dataset.desc, label, value }];
-    });
-    const invalid = rows.flatMap(row => {
-      const bounds = row.getBoundingClientRect();
-      const label = row.querySelector('.vrow-label').getBoundingClientRect();
-      const end = row.querySelector('.vrow-end').getBoundingClientRect();
-      const value = row.querySelector('.vrow-val');
-      const box = value.getBoundingClientRect();
-      if (value.textContent === '') {
-        const hiddenVal = getComputedStyle(value).display === 'none';
-        const aria = (row.getAttribute('aria-label') || '').trim();
-        const separateLine = label.bottom <= end.top || end.bottom <= label.top;
-        const overflow = end.right > bounds.right + 1 || label.left < bounds.left - 1;
-        return !hiddenVal || !aria || separateLine || overflow
-          ? [{ id: row.dataset.desc, value: '', hiddenVal, aria, separateLine, overflow }] : [];
-      }
-      const range = document.createRange();
-      range.selectNodeContents(value);
-      const fragments = Array.from(range.getClientRects()).filter(rect => rect.width && rect.height);
-      const wrapped = fragments.some(rect => Math.abs(rect.top - fragments[0].top) > 2);
-      const clipped = fragments.some(rect => rect.left < box.left - 1 || rect.right > box.right + 1);
-      const separateLine = label.bottom <= end.top || end.bottom <= label.top;
-      const overflow = end.right > bounds.right + 1 || label.left < bounds.left - 1;
-      return !fragments.length || wrapped || clipped || separateLine || overflow
-        ? [{ id: row.dataset.desc, value: value.innerText, wrapped, clipped, separateLine, overflow }] : [];
-    });
-    return { count: rows.length, labelSize, valueSize, mismatchedFonts, invalid };
-  })()`);
-  assert.ok(layout.count > 0, `${context}: diagnosis summary must render`);
-  assert.deepEqual(layout.mismatchedFonts, [],
-    `${context}: diagnosis must use the same label (${layout.labelSize}) and value (${layout.valueSize}) sizes as Operation`);
-  assert.deepEqual(layout.invalid, [], `${context}: complete diagnosis readings must fit beside their labels`);
-}
-
 async function assertFlowInspector(page, context) {
   const hour = Math.floor(1791868800 / 3600) * 3600;
   const chartStart = hour + 150;
   await page.evaluate(`(() => {
-    S.status.health.source = "x10a";
+    window.__browserFlowOriginal = {
+      status: S.status, open: new Set(S.descOpen), card: S.dashboardCard,
+      values: S._values, modbus: S._modbus, insp: S.insp,
+      hist: new Map(S.hist), histPin: new Map(S.histPin), histHidden: new Map(S.histHidden),
+    };
+    S.status = structuredClone(S.status);
     S.status.hp.connected = true;
     S.status.modbus = { ...S.status.modbus, enabled: true, connected: true,
       host: "flow.fixture.invalid", profile: "homehub", profile_basis: "affirmative" };
@@ -1465,9 +1345,12 @@ async function assertFlowInspector(page, context) {
       { label: "Water pressure", value: "1.4", unit: "bar", reg: 0x60 },
       { label: "Water pump signal (0:max-100:stop)", value: "4", unit: "", reg: 0x60 }];
     S._modbus = [{ off: 49, label: "Flow rate", value: 14.6, unit: "L/min", concept: "flow" }];
-    S.status.history.rows = [...S.status.history.rows.filter(row => row.id !== "flow"),
-      { id: "flow", label: "Flow sensor" }];
-    S.status.history.modbus_rows = [{ id: "flow", label: "Flow rate" }];
+    S.status.history = {
+      ...(S.status.history || {}),
+      rows: [...(S.status.history?.rows || []).filter(row => row.id !== "flow"),
+        { id: "flow", label: "Flow sensor" }],
+      modbus_rows: [{ id: "flow", label: "Flow rate" }],
+    };
     syncHistSources();
     S.histHidden.delete("flow");
     S.histPin.delete("flow");
@@ -1480,1329 +1363,35 @@ async function assertFlowInspector(page, context) {
     renderApp();
     return true;
   })()`);
-  // Verify the Flow schematic inspector stays free of diagnosis overlays/briefs.
-  await page.waitFor(`document.getElementById("inspect").getAnimations({subtree: true})
-    .every(animation => animation.playState !== "running")`);
-  await clickElement(page, '#schem [data-insp="flow"]');
-  await page.waitFor(`S.insp === "flow" && document.querySelector("#inspHist [data-hist=flow]") &&
-    document.getElementById("inspect").getAnimations({subtree: true})
-      .every(animation => animation.playState !== "running")`);
-  assert.deepEqual(await page.evaluate(`(() => {
-    const rows = document.getElementById("inspRows");
-    return {
-      diagBoxes: Boolean(document.getElementById("inspFlowDiagnosis") || document.getElementById("inspPressure")),
-      visibleRows: /Modbus/i.test(rows.textContent) && !rows.innerText.includes(t("check.pressure")) &&
-        !/water pressure|water pump signal/i.test(rows.innerText),
-      disclosure: Boolean(document.querySelector("#inspCard details")),
-    };
-  })()`), { diagBoxes: false, visibleRows: true, disclosure: false },
-  `${context}: flow schematic inspector shows clean readings without diagnosis boxes`);
-  await clickElement(page, "#inspClose");
-  await page.waitFor(`!S.insp && !S.clickHold &&
-    document.getElementById("inspect").getAnimations({subtree: true})
-      .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-}
-
-async function assertPlantDiagnosis(page, context) {
-  // Exercise the shipped renderer with independently scoped observations, including a real zero,
-  // an absent heater channel and stale-source evidence. These fixtures do not certify a plant.
-  await page.evaluate(`(() => {
-    window.__browserDiagnosisOriginal = {
-      status: S.status, open: new Set(S.descOpen), card: S.dashboardCard,
-      values: S._values, modbus: S._modbus, insp: S.insp,
-      hist: new Map(S.hist), histPin: new Map(S.histPin),
-      histHidden: new Map(S.histHidden), histEpoch: S.histEpoch,
-      histIdentity: S.histIdentity, histUptime: S.histUptime,
-    };
-    S.status = structuredClone(S.status);
-    S.status.hp = { ...S.status.hp, connected: true };
-    S.status.modbus = { ...S.status.modbus, enabled: true, connected: true };
-    S._values = S._values.filter(row => !/^water pressure$|flow (sensor|rate)/i.test(row.label) &&
-      row.concept !== "flow" && row.label !== "Defrost Operation");
-    S._values.push({ label: "Water Pressure", value: "1.5", unit: "bar", reg: 0x62, off: 11, conv: 105,
-      group: "Water circuit", concept: "water_pressure" },
-    { label: "Flow Rate (l/min)", value: "16.1", unit: "L/min", reg: 0x61, group: "Water circuit", concept: "flow" },
-    { label: "Defrost Operation", value: "0", binary: true, concept: "defrost_state", group: "Operation" });
-    S._modbus = [...(S._modbus || []).filter(row => row.concept !== "flow" && row.concept !== "water_pressure"),
-      { label: "Volume flow", value: "19.8", unit: "L/min", concept: "flow", off: 49 }];
-    S.insp = null;
-    const heaterCategories = ["emergency", "error", "defrost_recovery", "dhw_route", "silent",
-      "cold_outdoor", "mild_outdoor", "compressor_off", "quiet_mild_heating"];
-    const heaterChannel = supported => ({ supported,
-      on_s: supported ? 30 : null, union_s: supported ? 0 : null,
-      overlap_s: supported ? 0 : null, unknown_context_s: supported ? 30 : null,
-      unclassified_s: supported ? 30 : null, readable_s: supported ? 7200 : null,
-      saturated: false, quiet_mild_notice: false,
-      categories: Object.fromEntries(heaterCategories.map(id => [id, {
-        supported: supported ? true : null,
-        positive_s: null, evaluable_on_s: null, positive_samples: null }])) });
-    const heaterContext = { confirmed: true, dated: true, coverage_partial: true,
-      restore_pending: false, persistence_pending: true, archive_incomplete: false,
-      clock_uncertain: false, storage_loss: false, dropped: 0,
-      buh: heaterChannel(true), bsh: heaterChannel(false) };
-    heaterContext.buh.categories.emergency = { supported: true,
-      positive_s: 0, evaluable_on_s: 0, positive_samples: 1 };
-    S.status.history = {
-      ...(S.status.history || {}),
-      rows: [
-        ...((S.status.history?.rows || []).filter(row => !["water_pressure", "defrost_state"].includes(row.id))),
-        { id: "water_pressure", label: "Water Pressure" },
-        { id: "defrost_state", label: "Defrost Operation" },
-      ],
-    };
-    S.status.refrigerant_service = {
-      kind: 'observation', mode: 'heating', state: 'limited', continuous_s: 15,
-      samples: 4, source_generation: 71, blocker: null,
-      special_phases_known: true, limitations: ['pressure_sides_incomplete'],
-      metrics: { compressor_rps: { min: 20, mean: 27.5, max: 40 },
-        discharge_c: { min: 46.5, mean: 60.5, max: 81.4 },
-        eev_command_pls: { min: 200, mean: 230.5, max: 250 },
-        high_pressure_bar: { min: 7.3, mean: 14.6, max: 21.9 },
-        low_pressure_bar: { min: 3.2, mean: 4.1, max: 5 },
-        sat_to_water_gap_k: { min: -3.5, mean: -1.2, max: 1.5 },
-        sat_minus_liquid_k: { min: -2, mean: 0.5, max: 3 },
-        suction_minus_low_sat_k: { min: 2.1, mean: 4.5, max: 6.8 },
-        discharge_minus_high_sat_k: { min: 15, mean: 21.4, max: 28.1 } },
-      metric_meta: {
-        compressor_rps: { samples: 4, source: { kind: 'x10a', reg: 48, offset: 0, conv: 152 } },
-        discharge_c: { samples: 4, source: { kind: 'x10a', reg: 32, offset: 4, conv: 105 } },
-        eev_command_pls: { samples: 4, source: { kind: 'x10a', reg: 48, offset: 3, conv: 151 } },
-        high_pressure_bar: { samples: 2, source: { kind: 'x10a', reg: 98, offset: 15, conv: 105 } },
-        low_pressure_bar: { samples: 4, source: { kind: 'x10a', reg: 32, offset: 14, conv: 105 } },
-        sat_to_water_gap_k: { samples: 4, source: { kind: 'x10a_pair', a: { reg: 98, offset: 15, conv: 405 }, b: { reg: 97, offset: 2, conv: 105 } } },
-        sat_minus_liquid_k: { samples: 3, source: { kind: 'x10a_pair', a: { reg: 98, offset: 15, conv: 405 }, b: { reg: 97, offset: 6, conv: 105 } } },
-        suction_minus_low_sat_k: { samples: 4, source: { kind: 'x10a_pair', a: { reg: 32, offset: 6, conv: 105 }, b: { reg: 32, offset: 14, conv: 405 } } },
-        discharge_minus_high_sat_k: { samples: 4, source: { kind: 'x10a_pair', a: { reg: 32, offset: 4, conv: 105 }, b: { reg: 98, offset: 15, conv: 405 } } }
-      }
-    };
-    S.status.health = {
-      status: "warn", source: "x10a", full_span: true, span_s: 86400, source_fresh: true, source_age_s: 1,
-      available: 6, assessable: 2, evaluated: 2,
-      checks: [
-        { id: "fault", verdict: "info", evidence: "manufacturer", active: 0 },
-        { id: "cycling", verdict: "ok", evidence: "observation", reason: "class_population_incomplete",
-          starts: 17, mean_run_s: null, space_runs: 12, space_mean_run_s: 960,
-          dhw_runs: 2, dhw_mean_run_s: 900, censored_runs: 3,
-          observed_s: 77760, required_s: 77760, classified_runtime_s: 5400, censored_runtime_s: 600,
-          hours_epoch: 1,
-          hours: [
-            { bucket: 0, starts: 2, run_s: 1800, observed_s: 3600, space_s: 0, dhw_s: 0 },
-            { bucket: 1, starts: 1, run_s: 900, observed_s: 1800, elapsed_s: 1800,
-              space_s: 900, dhw_s: 0 }
-          ],
-          stop_context: {
-            confirmed: true, readable_s: 3600, observed_hours: 2, dated: false,
-            coverage_partial: true, restore_pending: true, persistence_pending: true,
-            pending: true, dropped: 1, witnessed_stops_recent_heating: 4,
-            unclassified_stops: 1, unknown_stops: 2, partial_stops: 3, censored_stops: 1,
-            target_changed: 2, time_overflow: 0, saturated: false,
-            categories: {
-              low_rps_above_main_target: { supported: true, positive: 3, evaluable: 4, complete: 2 },
-              request_withdrawal: { supported: true, positive: 3, evaluable: 4, complete: 2 },
-              defrost: { supported: false, positive: null, evaluable: null, complete: null },
-              dhw_transition: { supported: true, positive: 0, evaluable: 0, complete: 0 },
-              route_mode_transition: { supported: true, positive: 1, evaluable: 4, complete: 4 }
-            }
-          } },
-        { id: "defrost", verdict: "ok", evidence: "observation",
-          reason: "defrost_events_insufficient", count: 1, paired_count: 1,
-          share_pct: null, defrost_s: 30, run_s: 7200,
-          outdoor_source: "x10a", outdoor_min_c: 2, outdoor_mean_c: 3, outdoor_samples: 10,
-          last_observed_start: { unix_s: null, route: "dhw_route", outdoor_c: 0 } },
-        { id: "pressure", verdict: "warn", evidence: "heuristic", min_bar: 0.4,
-          current_bar: 1.5, min_unix_s: 1791869910, confirmed_low: true,
-          confirmed_critical: true, observed_s: 77760, required_s: 77760 },
-        { id: "heater", verdict: "ok", evidence: "observation", buh_s: 43200,
-          bsh_s: 64800, buh_observed_s: 72000, bsh_observed_s: 72000,
-          observed_s: 72000, required_s: 0, context: heaterContext },
-        { id: "retries", verdict: "info", evidence: "experimental", seen: 1,
-          counters: ["high_pressure"], observed_s: 7200, required_s: 0 }
-      ]
-    };
-    S.status.diagnostics = { ...(S.status.diagnostics || {}), enabled: true, effective_source: "x10a" };
-    S.status.uptime_s = 86400;
-    S.status.ntp = { ...S.status.ntp, synced: true, time: new Date(1791870900 * 1000).toISOString() };
-    syncHistSources();
-    S.hist.set("water_pressure", {
-      at: Date.now(), receivedAt: Date.now(), gen: 1, dt: 300, unit: "bar", b0: 280,
-      t0: 1791868800, held: [], v: [15, 15, 12, 9, 4, 8, 3, 15],
-    });
-    S.hist.set("defrost_state", {
-      at: Date.now(), receivedAt: Date.now(), gen: 1, dt: 300, unit: "", b0: 280,
-      t0: 1791868800, held: [], v: [0, 10, 0, null, 0, 10, 0, 0],
-    });
-    S.insp = null;
-    S.descOpen.clear();
-    renderApp();
-    return true;
-  })()`);
   try {
-    assert.equal(await page.evaluate(`!document.getElementById('cardBrowser').hidden &&
-      !!document.querySelector('#valueGroups [data-dashboard-card="group:Operation"] .vrow-val')`), true,
-    `${context}: live value cards render below the schematic with X10A defrost outdoor samples`);
-    const selector = "[data-desc^='model:health_']";
-    const defrostBtn = "#valueGroups [data-desc='model:health_defrost']";
-    const defrostItem = "#valueGroups .vitem:has(> [data-desc='model:health_defrost'])";
-    const defrostHint = "button[data-defrost-inspect]";
-    const defrostPlot = `${defrostItem} [data-hist='defrost_state']`;
-    const defrostWait = () => page.waitFor(`S.descOpen.has('model:health_defrost') &&
-      Boolean(document.querySelector(${JSON.stringify(defrostPlot)}))`);
-    const hasElement = selector => page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`);
-    const expectDefrostPill = async (state) => {
-      const actual = await page.evaluate(`(() => {
-        const pill = document.getElementById('gDefrostState');
-        const label = pill.querySelector('[data-i18n="schem.defrost_pill"]');
-        const shape = pill.querySelector('rect.sc-pill');
-        const frame = shape.getBoundingClientRect();
-        const text = label.getBoundingClientRect();
-        const center = frame.left + frame.width / 2;
-        const labelCenter = text.left + text.width / 2;
-        return {
-          plainLabel: label.textContent.trim() === t('schem.defrost_pill') && !/[❄❅❆⚠]/.test(pill.textContent),
-          noWarningEl: !pill.querySelector('.sc-defrost-warning'),
-          activeClass: pill.classList.contains('sc-defrost-alert'),
-          accessibleNotice: pill.getAttribute('aria-label').includes(t('check.defrost.notice')),
-          centered: Math.abs(labelCenter - center) <= 1,
-          fit: text.left >= frame.left - 0.5 && text.right <= frame.right + 0.5,
-        };
-      })()`);
-      assert.deepEqual(actual, { plainLabel: true, noWarningEl: true, activeClass: false,
-        accessibleNotice: false, centered: true, fit: true },
-      `${context}/${state}: the defrost schematic pill stays clean and centered`);
-    };
-    const defrostRows = () => page.evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(defrostItem + " .checkup-defrost-row")}), row => ({
-      cells: Array.from(row.children, cell => [cell.tagName, cell.childElementCount, cell.innerText]),
-    }))`);
-    const expectDefrostRows = async (count, share) => {
-      const labels = await page.evaluate(`[t('check.defrost.starts_label'), t('check.defrost.share')]`);
-      assert.deepEqual(await defrostRows(), labels.map((label, i) => ({
-        cells: [["SPAN", 0, label], ["SPAN", 0, [count, share][i]]],
-      })), `${context}: the defrost disclosure shows the two standard defrost measurement rows`);
-    };
-    assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`), 6,
-      `${context}: render all 6 diagnosis disclosures under Diagnosis`);
-    assert.equal(await page.evaluate(`Boolean(
-      document.querySelector("[data-desc='model:health_pressure']") &&
-      document.querySelector("[data-desc='model:health_heater']") &&
-      document.querySelector("[data-desc='model:health_defrost']"))`), true,
-      `${context}: pressure, heater, and defrost diagnoses live in the Diagnosis card`);
-    assert.equal(await hasElement(defrostHint), false, `${context}: no defrost inspector jump button`);
-    await expectDefrostPill("observation");
-    await activateDashboardCardForSelector(page, "[data-desc='model:health_fault']");
-    await assertDiagnosisSummaryRows(page, `${context}/compact-summary`);
-    await captureNativeEvidence(page, `${context}/overview`,
-      "[data-desc='model:health_fault']", ".card");
-    await page.evaluate(`(() => {
-      window.__browserDiagnosisSummaryOriginal = S.status.health.checks;
-      S.status.health.checks = structuredClone(S.status.health.checks);
-      S.status.health.checks[0].active = null;
-      Object.assign(S.status.health.checks[3], { verdict: "warn", min_bar: 0.4, confirmed_critical: true });
-      Object.assign(S.status.health.checks[4], { buh_s: 59, bsh_s: null, bsh_observed_s: 0 });
-      Object.assign(S.status.health.checks[5], { verdict: "ok", seen: 0, counters: [] });
-      renderApp();
-      return true;
-    })()`);
-    try {
-      await assertDiagnosisSummaryRows(page, `${context}/compact-unconfirmed`);
-    } finally {
-      await page.evaluate(`S.status.health.checks = window.__browserDiagnosisSummaryOriginal;
-        delete window.__browserDiagnosisSummaryOriginal; renderApp(); true`);
-    }
-    const selectors = await page.evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}),
-      el => '[data-desc="' + el.dataset.desc + '"]')`);
-    selectors.push("[data-desc='service:refrigerant']");
-    for (const row of selectors) await clickDisclosure(page, row);
-    // The real pointer lifecycle protects the accordion for 600ms after release. Polling is
-    // stopped in this fixture, so wait for that protection before explicitly repainting new data.
-    await page.waitFor("S.clickHold === false");
-    await page.frame();
-    assertLayout(await page.evaluate(layoutAudit), `${context}/expanded`);
-    await assertAccessibility(page, `${context}/expanded`, { nativeTree: true });
-    const blocks = await page.evaluate(`Array.from(document.querySelectorAll(
-      "[data-desc^='model:health_'], [data-desc='service:refrigerant']"), row => {
-      const body = row.closest('.vitem').querySelector('.vdesc-body');
-      return { id: row.dataset.desc, count: body.children.length,
-        firstValue: body.children[0]?.firstElementChild?.className,
-        normal: body.children[2]?.querySelector('.vdesc-n')?.innerText,
-        lastNormal: body.lastElementChild?.querySelector('.vdesc-n')?.innerText,
-        text: Array.from(body.children, block => block.innerText) };
-    })`);
-    assert.equal(blocks.length, 7, `${context}: include all 6 health rows plus the independent refrigerant observation`);
-    const normalLabel = await page.evaluate("t('normal.label')");
-    for (const block of blocks) {
-      if (block.id === "model:health_cycling") continue;
-      if (block.id === "model:health_fault") {
-        assert.ok(block.text.every(text => text.trim()), `${context}/${block.id}: no empty block`);
-        assert.ok(!block.text.some(text => text.includes(normalLabel)),
-          `${context}/${block.id}: unit fault must not render a generic Normal block`);
-        continue;
-      }
-      if (block.id === "model:health_retries") {
-        assert.ok(block.text.every(text => text.trim()), `${context}/${block.id}: no empty block`);
-        assert.ok(!block.text.some(text => text.includes(normalLabel)),
-          `${context}/${block.id}: retries must not render a generic Normal block`);
-        const retriesState = await page.evaluate(`(() => {
-          const panel = document.querySelector("[data-desc='model:health_retries']")?.closest('.vitem')
-            ?.querySelector('.checkup-retries-panel');
-          const countersRow = panel?.querySelector('[data-retry-row="counters"]');
-          return {
-            hasPanel: !!panel,
-            hasRows: !!panel?.querySelector('.checkup-retries-rows'),
-            countersText: countersRow?.querySelector('.checkup-retries-row-val')?.innerText?.trim() || '',
-            expectedCounter: t('check.retry_counter.high_pressure') + ' ↑',
-            countersWarn: countersRow?.querySelector('.checkup-retries-row-val')?.classList.contains('is-warn') === true,
-            hasTable: !!panel?.querySelector('table'),
-            hasChips: !!panel?.querySelector('.retry-chip'),
-          };
-        })()`);
-        assert.equal(retriesState.hasPanel, true, `${context}/${block.id}: dedicated retries panel renders`);
-        assert.equal(retriesState.hasRows, true, `${context}/${block.id}: compact rows render`);
-        assert.ok(retriesState.countersText.includes(retriesState.expectedCounter),
-          `${context}/${block.id}: increased counter named (${retriesState.countersText})`);
-        assert.equal(retriesState.countersWarn, true, `${context}/${block.id}: increased counter highlighted`);
-        assert.equal(retriesState.hasTable, false, `${context}/${block.id}: no debug table rendered`);
-        assert.equal(retriesState.hasChips, false, `${context}/${block.id}: no chip cloud rendered`);
-        continue;
-      }
-      if (block.id === "service:refrigerant") {
-        assert.equal(block.count, 1, `${context}/${block.id}: wrapped inside .ref-wrap`);
-        assert.ok(!block.text.some(text => text.includes(normalLabel)),
-          `${context}/${block.id}: refrigerant observation must not render a generic Normal block`);
-        const refState = await page.evaluate(`(() => {
-          const item = document.querySelector("[data-desc='service:refrigerant']")?.closest('.vitem');
-          const wrap = item?.querySelector('.vdesc-body > .ref-wrap');
-          const rowVal = item?.querySelector('.vrow-val')?.innerText?.trim() || "";
-          const flowBoxes = [...(wrap?.querySelectorAll('.ref-flow .ref-flow-box') || [])];
-          const stages = [...(wrap?.querySelectorAll('.ref-stages > .ref-stage') || [])];
-          const stageBadges = [...(wrap?.querySelectorAll('.ref-stages .ref-badge') || [])].map(el => el.innerText.trim());
-          const diffBadges = [...(wrap?.querySelectorAll('.ref-diffs .ref-badge') || [])].map(el => el.innerText.trim());
-          const details = wrap?.querySelector('details[data-ref-disclosure="limits"]');
-          return {
-            hasWrap: !!wrap,
-            rowVal,
-            expectedRowVal: t('service.short.limited', checkupDuration(15)),
-            hasHead: !!wrap?.querySelector('.ref-head .ref-dot'),
-            hasFlow: wrap?.querySelector('.ref-flow')?.getAttribute('aria-hidden') === 'true',
-            flowBoxCount: flowBoxes.length,
-            stageCount: stages.length,
-            hasPair: !!wrap?.querySelector('.ref-stage .ref-pair'),
-            eevNote: wrap?.querySelector('.ref-metric-note')?.innerText?.includes(t('service.eev.note')) === true,
-            lowDim: stages[3]?.classList.contains('dim') === true,
-            stageBadges,
-            diffBadges,
-            hasBanner: !!wrap?.querySelector('.ref-banner'),
-            hasFoot: wrap?.querySelector('.wf-foot')?.innerText?.includes(t('service.common')) === true,
-            hasDetails: !!details,
-            detailsOpen: details?.open === true,
-          };
-        })()`);
-        assert.equal(refState.hasWrap, true, `${context}/${block.id}: .ref-wrap rendered`);
-        assert.equal(refState.rowVal, refState.expectedRowVal, `${context}/${block.id}: collapsed summary shows limited duration`);
-        assert.equal(refState.hasHead, true, `${context}/${block.id}: neutral run header rendered`);
-        assert.equal(refState.hasFlow, true, `${context}/${block.id}: aria-hidden SVG flow rendered`);
-        assert.equal(refState.flowBoxCount, 4, `${context}/${block.id}: 4 flow boxes rendered`);
-        assert.equal(refState.stageCount, 4, `${context}/${block.id}: 4 stage cards rendered`);
-        assert.equal(refState.hasPair, true, `${context}/${block.id}: stage 2 pairs discharge + high pressure`);
-        assert.equal(refState.eevNote, true, `${context}/${block.id}: stage 3 shows command-only note`);
-        assert.equal(refState.lowDim, false, `${context}/${block.id}: populated low pressure is not dimmed`);
-        assert.deepEqual(refState.stageBadges, [await page.evaluate("t('service.metric.samples', 2)")],
-          `${context}/${block.id}: inline stage sample badge appears only for mismatching count`);
-        assert.deepEqual(refState.diffBadges, [
-          await page.evaluate("t('service.metric.samples', 3)"),
-        ], `${context}/${block.id}: diff badges show mismatching derived inputs only`);
-        assert.equal(refState.hasBanner, true, `${context}/${block.id}: neutral context banner rendered`);
-        assert.equal(refState.hasFoot, true, `${context}/${block.id}: concise scope footer rendered`);
-        assert.equal(refState.hasDetails, true, `${context}/${block.id}: limits disclosure rendered`);
-        assert.equal(refState.detailsOpen, false, `${context}/${block.id}: limits disclosure starts collapsed`);
-        continue;
-      }
-      if (block.id === "model:health_pressure") {
-        assert.ok(block.text.every(text => text.trim()), `${context}/${block.id}: no empty block`);
-        continue;
-      }
-      if (["model:health_defrost", "model:health_heater"].includes(block.id)) {
-        assert.ok(block.text.every(text => text.trim()), `${context}/${block.id}: no empty block`);
-        assert.equal(block.lastNormal, normalLabel, `${context}/${block.id}: Normal last`);
-        continue;
-      }
-      assert.equal(block.count, 3, `${context}/${block.id}: exactly three blocks`);
-      assert.equal(block.firstValue, 'vdesc-n', `${context}/${block.id}: value first`);
-      assert.equal(block.normal, normalLabel, `${context}/${block.id}: Normal last`);
-      assert.ok(block.text.every(text => text.trim()), `${context}/${block.id}: no empty block`);
-    }
-    const refrigerantText = () => page.evaluate(`document.querySelector("[data-desc='service:refrigerant']")
-      .closest('.vitem').innerText`);
-    assert.ok(!(await refrigerantText()).includes(await page.evaluate("t('service.metric.meta_limit')")),
-      `${context}: meta_limit stays tucked inside closed limits disclosure`);
-    assert.doesNotMatch(await refrigerantText(), /0x62|0x20|source_generation|"conv"/,
-      `${context}: raw source coordinates stay outside the owner-facing explanation`);
-    await clickElement(page, "[data-desc='service:refrigerant'] ~ .vdesc [data-ref-disclosure='limits'] > summary");
-    await page.waitFor("S.descOpen.has('ref:limits') && document.querySelector('[data-ref-disclosure=\"limits\"]')?.open === true && S.clickHold === false");
-    await page.evaluate("renderApp(); true");
-    await page.frame();
-    assert.equal(await page.evaluate("document.querySelector('[data-ref-disclosure=\"limits\"]')?.open === true"), true,
-      `${context}: limits disclosure stays open across renderApp()`);
-    for (const [key, args] of [["samples", [2]], ["samples", [4]], ["meta_limit", []]]) {
-      const expected = await page.evaluate(`t(${JSON.stringify("service.metric." + key)},
-        ...${JSON.stringify(args)})`);
-      assert.ok((await refrigerantText()).includes(expected),
-        `${context}: actual expanded service retains localized metadata ${key}/${args.join()}`);
-    }
-    assert.doesNotMatch(await refrigerantText(), /0x62|0x20|source_generation|"conv"/,
-      `${context}: raw source coordinates stay outside the owner-facing explanation`);
-    assert.equal(await page.evaluate(`(document.querySelector("[data-desc='service:refrigerant']")?.closest('.vitem')?.querySelector('.ref-stages')?.innerText || '').includes(t('service.metric.input_none'))`), false,
-      `${context}: populated selected stage metrics do not add a generic source sentence`);
-    await clickElement(page, "[data-desc='service:refrigerant'] ~ .vdesc [data-ref-disclosure='limits'] > summary");
-    await page.waitFor("!S.descOpen.has('ref:limits') && document.querySelector('[data-ref-disclosure=\"limits\"]')?.open === false && S.clickHold === false");
-    const heaterItem = "#valueGroups .vitem:has(> [data-desc='model:health_heater'])";
-    const heaterBriefState = (index) => page.evaluate(`(() => {
-      const item = document.querySelector(${JSON.stringify(heaterItem)});
-      const blocks = item ? [...item.querySelectorAll(".checkup-heater-block")] : [];
-      const block = blocks[${index}];
-      const result = block?.querySelector(".checkup-diagnosis-result");
-      return {
-        exists: Boolean(block),
-        count: blocks.length,
-        title: block?.querySelector(".checkup-heater-title")?.textContent || "",
-        label: result?.firstElementChild?.textContent || "",
-        value: result?.querySelector("strong.num")?.textContent || "",
-        text: block?.innerText || "",
-      };
-    })()`);
-    await page.evaluate("window.__heaterOrigHealth = structuredClone(S.status.health); window.__heaterOrigDiag = structuredClone(S.status.diagnostics); true");
-    const buhInitial = await heaterBriefState(0);
-    assert.equal(buhInitial.count, 2, `${context}: heater disclosure shows BUH and BSH sections`);
-    assert.equal(buhInitial.label, `${await page.evaluate("t('check.heater_insp.runtime')")} · X10A`);
-    assert.equal(buhInitial.value, await page.evaluate("checkupDuration(43200)"));
-    const sampleLabel = await page.evaluate("t('service.metric.samples', 1)");
-    assert.ok(buhInitial.text.includes(sampleLabel), `${context}: BUH retains early flag sample`);
-    assert.ok(!buhInitial.text.includes("<1 s"), `${context}: isolated reading cannot bound duration`);
-    assert.ok(buhInitial.text.includes(await page.evaluate("t('check.heater_insp.limit')")));
-    assertLayout(await page.evaluate(layoutAudit), `${context}/heater-buh`);
-    await captureNativeEvidence(page, `${context}/heater`, heaterItem, "#valueGroups");
-
-    // Reactive poll update: legacy-null runtime with active independent BSH context + saturated/archive_incomplete.
-    await page.evaluate(`(() => {
-      const row = S.status.health.checks.find(c => c.id === 'heater');
-      row.buh_s = row.bsh_s = null;
-      row.context.bsh = structuredClone(row.context.buh);
-      Object.assign(row.context.bsh, { on_s: 120, union_s: 3, unclassified_s: 117,
-        unknown_context_s: 120, quiet_mild_notice: true });
-      row.context.bsh.categories.emergency = { supported: true,
-        positive_s: 3, evaluable_on_s: 10, positive_samples: 2 };
-      Object.assign(row.context, { archive_incomplete: true, restore_pending: true });
-      row.context.bsh.saturated = true;
-      renderApp();
-      return true;
-    })()`);
-    await page.frame();
-    const buhReactive = await heaterBriefState(0);
-    assert.equal(buhReactive.exists, true);
-    assert.equal(buhReactive.value, "", `${context}: reactive poll clears legacy runtime on BUH`);
-    assert.ok(buhReactive.text.includes(sampleLabel), `${context}: reactive poll retains BUH flag sample`);
-    assert.ok(buhReactive.text.includes(await page.evaluate("t('check.heater_insp.archive_incomplete')")),
-      `${context}: reactive poll reveals incomplete archive on open heater disclosure`);
-
-    const bshPartial = await heaterBriefState(1);
-    assert.equal(bshPartial.exists, true, `${context}: BSH section shows 24 h heater diagnosis`);
-    assert.ok(bshPartial.text.includes(await page.evaluate("t('val.since_min', t('hist.duration_sec', 3))")),
-      `${context}: saturated BSH category retains lower bound in the real DOM`);
-    assert.ok(bshPartial.text.includes(await page.evaluate("t('check.heater_context.notice')")));
-    assert.ok(bshPartial.text.includes(await page.evaluate("t('check.heater_insp.archive_incomplete')")));
-    assert.ok(bshPartial.text.includes(await page.evaluate("t('check.heater_insp.limit')")));
-    assertLayout(await page.evaluate(layoutAudit), `${context}/heater-bsh`);
-    await captureNativeEvidence(page, `${context}/heater-partial`, heaterItem, "#valueGroups");
-
-    // Verify BUH and BSH schematic inspectors remain clean of diagnosis blocks.
-    for (const [which, hit] of [["buh", '#schem [data-insp="buh"]'], ["bsh", '#schem #gBshState[data-insp="bsh"]']]) {
-      await clickElement(page, hit);
-      await page.waitFor(`S.insp === ${JSON.stringify(which)} && document.getElementById("inspect").classList.contains("open") &&
-        document.getElementById("inspect").getAnimations({subtree: true}).every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-      assert.equal(await page.evaluate('Boolean(document.getElementById("inspFlowDiagnosis") || document.querySelector("#inspCard .checkup-diagnosis-brief"))'),
-        false, `${context}: ${which} schematic inspector has no diagnosis section`);
-      await clickElement(page, "#inspClose");
-      await page.waitFor("!S.insp && !S.clickHold");
-    }
-
-    // Modbus mode & disabled diagnostics transitions: check in EN and DE to avoid redundant transitions across all 13 locales.
-    if (["en", "de"].includes(context.split("/")[1])) {
-      await page.evaluate(`(() => {
-        S.status.diagnostics.effective_source = "modbus";
-        S.status.health.source = "modbus";
-        const row = S.status.health.checks.find(c => c.id === "heater");
-        row.bsh_s = 180;
-        renderApp();
-        return true;
-      })()`);
-      await page.frame();
-      const buhModbus = await heaterBriefState(0);
-      const bshModbus = await heaterBriefState(1);
-      assert.equal(bshModbus.exists, true);
-      assert.equal(bshModbus.label, `${await page.evaluate("t('check.heater_insp.runtime')")} · Modbus`);
-      assert.equal(bshModbus.value, await page.evaluate("checkupDuration(180)"));
-      assert.ok(!bshModbus.text.includes(await page.evaluate("t('check.heater_context.notice')")),
-        `${context}: Modbus BSH must omit X10A quiet-mild notice`);
-      assert.ok(!bshModbus.text.includes(await page.evaluate("t('check.heater_insp.archive_incomplete')")),
-        `${context}: Modbus BSH must omit X10A archive state`);
-      assert.equal(buhModbus.exists, true);
-      assert.ok(buhModbus.text.includes(await page.evaluate("t('check.heater_insp.unavailable')")),
-        `${context}: Modbus BUH reports unavailable`);
-
-      // Diagnostics disabled hides the Diagnosis card and heater disclosure.
-      await page.evaluate("S.status.diagnostics.enabled = false; renderApp(); true");
-      assert.equal(await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(heaterItem)}))`), false,
-        `${context}: disabling diagnostics hides Diagnosis card and heater disclosure`);
-    }
-    await page.evaluate(`(() => {
-      S.status.health = window.__heaterOrigHealth;
-      S.status.diagnostics = window.__heaterOrigDiag;
-      delete window.__heaterOrigHealth;
-      delete window.__heaterOrigDiag;
-      S.dashboardCard = "diagnosis";
-      renderApp();
-      return true;
-    })()`);
-    if (context.split("/")[1] === "en") {
-      const serviceRow = "[data-desc='service:refrigerant']";
-      await page.evaluate(`(() => {
-        const fetchLive = window.fetch;
-        const live = S.status;
-        const values = { values: S._values, modbus: S._modbus };
-        window.__servicePoll = { fetchLive, live, phase: "recording", requests: [],
-          valuesRequest: S.valuesRequest, statusRequest: S.statusRequest,
-          statusAcceptedRequest: S.statusAcceptedRequest, transportUnavailable: S.transportUnavailable,
-          transportBusy: S.transportBusy, values: S._values, modbus: S._modbus,
-          statusDue: _statusDue, pollFails: _pollFails, otaCached: S.otaCached };
-        const fixture = window.__servicePoll;
-        window.fetch = (url, options) => {
-          if (url === "/status") {
-            fixture.requests.push(url);
-            if (fixture.phase === "unreachable") return Promise.resolve(new Response(null, { status: 500 }));
-            const interrupted = fixture.phase === "interrupted";
-            return Promise.resolve(Response.json({ ...live, hp: { ...live.hp, connected: !interrupted },
-              refrigerant_service: interrupted
-                ? { kind: "observation", state: "interrupted", blocker: "poll_gap",
-                    continuous_s: 0, samples: 0 }
-                : { ...live.refrigerant_service, state: "observing" } }));
-          }
-          if (url === "/values") {
-            fixture.requests.push(url);
-            return Promise.resolve(Response.json(fixture.phase === "interrupted" ? { values: [] } : values));
-          }
-          return fetchLive(url, options);
-        };
-        return true;
-      })()`);
-      const poll = (phase) => page.evaluate(`(async () => {
-        window.__servicePoll.phase = ${JSON.stringify(phase)};
-        _statusDue = 0;
-        await pollTick();
-        return window.__servicePoll.requests.slice();
-      })()`);
-      try {
-        assert.deepEqual(await poll("recording"), ["/status", "/values"]);
-        assert.match(await refrigerantText(), /RECORDING.*4 readings/s);
-        assert.deepEqual(await page.evaluate(`(() => {
-          const item = document.querySelector(${JSON.stringify(serviceRow)}).closest(".vitem");
-          return {
-            stages: item.querySelectorAll(".ref-stage").length,
-            diffs: item.querySelectorAll(".ref-diffs").length,
-            diffCards: item.querySelectorAll(".ref-diffs-grid .ref-metric").length,
-            hasNote: !!item.querySelector(".ref-diffs-note"),
-            text: item.textContent || "",
-          };
-        })()`).then(({ stages, diffs, diffCards, hasNote, text }) => {
-          assert.equal(stages, 4);
-          assert.equal(diffs, 1);
-          assert.equal(diffCards, 4);
-          assert.equal(hasNote, true);
-          assert.match(text, /mean -1\.2 K/);
-          assert.match(text, /mean 4\.5 K/);
-          assert.match(text, /No normal band or charge verdict/);
-          return true;
-        }), true);
-        assertLayout(await page.evaluate(layoutAudit), `${context}/service-diffs`);
-        const expanded = await page.evaluate(`(() => {
-          const row = document.querySelector(${JSON.stringify(serviceRow)});
-          row.focus();
-          S.clickHold = true;
-          return row === document.activeElement && row.getAttribute("aria-expanded") === "true";
-        })()`);
-        assert.equal(expanded, true);
-        assert.deepEqual(await poll("unreachable"), ["/status", "/values", "/status"]);
-        assert.equal(await page.evaluate(`(() => {
-          const row = document.querySelector(${JSON.stringify(serviceRow)});
-          return S.status.refrigerant_service.state === "observing" &&
-            S.transportUnavailable === "status" && row.closest(".card").hidden &&
-            row.getClientRects().length === 0 &&
-            [...row.closest(".card").querySelectorAll(".vitem")].every(item => !item.getClientRects().length) &&
-            document.activeElement?.dataset.card === "diagnosis";
-        })()`), true, `${context}: a failed status retires the expanded and focused recording immediately`);
-        await page.evaluate("S.clickHold = false; renderApp(); true");
-        assert.equal(await page.evaluate(`!!document.querySelector(${JSON.stringify(serviceRow)})`), false);
-        assert.deepEqual(await poll("interrupted"), ["/status", "/values", "/status", "/status", "/values"]);
-        assert.deepEqual(await page.evaluate(`(() => {
-          const row = document.querySelector(${JSON.stringify(serviceRow)});
-          return {
-            value: row.querySelector(".vrow-val").innerText,
-            aria: row.getAttribute("aria-label") || "",
-            open: row.getAttribute("aria-expanded"),
-          };
-        })()`), { value: "", aria: "Refrigerant (heating): PAUSED", open: "false" },
-          `${context}: current HTTP status reports X10A interruption without reopening stale content`);
-        await clickDisclosure(page, serviceRow);
-        await page.waitFor("!S.clickHold");
-        assert.match(await refrigerantText(), /0 readings/);
-        assert.doesNotMatch(await refrigerantText(), /4 readings|27\.5/);
-        await page.evaluate("S.otaCached = true; renderApp(); true");
-        assert.equal(await page.evaluate(`!!document.querySelector(${JSON.stringify(serviceRow)})`), false,
-          `${context}: an OTA snapshot cannot show a current refrigerant row`);
-      } finally {
-        await page.evaluate(`(() => {
-          const saved = window.__servicePoll;
-          window.fetch = saved.fetchLive;
-          _statusDue = saved.statusDue; _pollFails = saved.pollFails;
-          Object.assign(S, { status: saved.live, _values: saved.values, _modbus: saved.modbus,
-            valuesRequest: saved.valuesRequest, statusRequest: saved.statusRequest,
-            statusAcceptedRequest: saved.statusAcceptedRequest, otaCached: saved.otaCached,
-            transportUnavailable: saved.transportUnavailable, transportBusy: saved.transportBusy,
-            clickHold: false });
-          S.descOpen.add("service:refrigerant");
-          delete window.__servicePoll;
-          renderApp();
-          return true;
-        })()`);
-      }
-    }
-    // Pressure schematic inspector & pill remain clean; full diagnosis + pinned marker live under model:health_pressure.
-    await page.evaluate('S.histPin.delete("water_pressure"); true');
-    await clickElement(page, "#gWaterPressure .sc-pill");
-    await page.waitFor(`S.insp === 'wp' && !S.clickHold &&
-      document.getElementById("inspect").getAnimations({subtree:true})
-        .every(animation => !(animation instanceof CSSTransition) || animation.playState !== "running")`);
+    // Verify the Flow schematic inspector stays free of diagnosis overlays/briefs.
+    await page.waitFor(`document.getElementById("inspect").getAnimations({subtree: true})
+      .every(animation => animation.playState !== "running")`);
+    await clickElement(page, '#schem [data-insp="flow"]');
+    await page.waitFor(`S.insp === "flow" && document.querySelector("#inspHist [data-hist=flow]") &&
+      document.getElementById("inspect").getAnimations({subtree: true})
+        .every(animation => animation.playState !== "running")`);
     assert.deepEqual(await page.evaluate(`(() => {
-      const pill = document.getElementById("gWaterPressure");
       const rows = document.getElementById("inspRows");
       return {
-        current: document.getElementById("inspNow").textContent.replace(/\\u00a0/g, " ") === histFmt1(1.5) + " bar",
-        hasWarningPill: Boolean(pill.querySelector(".sc-pressure-warning") || document.getElementById("svWpSignal")),
-        hasFindingInInsp: Boolean(document.getElementById("inspPressure") || document.getElementById("inspPressureFinding")),
-        relatedRowsEmpty: rows.childElementCount === 0,
+        diagBoxes: Boolean(document.getElementById("inspFlowDiagnosis") || document.getElementById("inspPressure")),
+        visibleRows: /Modbus/i.test(rows.textContent) && !/water pressure|water pump signal/i.test(rows.innerText),
+        disclosure: Boolean(document.querySelector("#inspCard details")),
       };
-    })()`), {
-      current: true,
-      hasWarningPill: false, hasFindingInInsp: false, relatedRowsEmpty: true,
-    }, `${context}: Water pressure schematic pill and inspector remain free of diagnosis overlays`);
-    const pressureTwin = nativeAltherma4Rows.find(row => row.off === 79);
-    const flowTwin = nativeAltherma4Rows.find(row => row.off === 49);
-    const showsOnlyPressureTwin = await page.evaluate(`(() => {
-      const oldStatus = S.status.modbus;
-      const oldRows = S._modbus;
-      const twin = { ...${JSON.stringify(pressureTwin)}, concept: "water_pressure", profile: "altherma4" };
-      S.status.modbus = { ...oldStatus, profile: "altherma4" };
-      S._modbus = [twin, { ...${JSON.stringify(flowTwin)}, concept: "flow", profile: "altherma4" }];
-      try {
-        renderInspect();
-        const rows = Array.from(document.querySelectorAll("#inspRows .inspect-row"));
-        return rows.length === 1 && rows[0].matches(".mb-row") &&
-          rows[0].querySelector(".mb-tag")?.textContent === t("src.modbus_tag") &&
-          rows[0].lastElementChild.textContent === displayValue(twin) + " " + displayUnit(twin);
-      } finally {
-        S.status.modbus = oldStatus;
-        S._modbus = oldRows;
-        renderInspect();
-      }
-    })()`);
-    assert.equal(showsOnlyPressureTwin, true,
-      `${context}: the matching Altherma 4 pressure reading is the only table row in schematic wp inspector`);
+    })()`), { diagBoxes: false, visibleRows: true, disclosure: false },
+    `${context}: flow schematic inspector shows clean readings without diagnosis boxes`);
     await clickElement(page, "#inspClose");
     await page.waitFor(`!S.insp && !S.clickHold &&
       document.getElementById("inspect").getAnimations({subtree: true})
         .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-
-    const pressureItem = "#valueGroups .vitem:has(> [data-desc='model:health_pressure'])";
-    const pressureHost = `${pressureItem} [data-chart]`;
-    const expandedPressure = await page.evaluate(`(() => {
-      const item = document.querySelector(${JSON.stringify(pressureItem)});
-      const trend = item.querySelector(".vhist");
-      const marker = trend.querySelector(".vhist-pressure-finding");
-      const plotRect = trend.querySelector(".vhist-plot").getBoundingClientRect();
-      const yRects = Array.from(trend.querySelectorAll(".vhist-y-label"), label => label.getBoundingClientRect());
-      const thresholdRects = Array.from(trend.querySelectorAll(".vhist-thresh-label"),
-        label => label.getBoundingClientRect());
-      const finding = item.querySelector(".checkup-diagnosis-brief");
-      const result = finding.querySelector(".checkup-diagnosis-result");
-      const value = result.querySelector("strong.num");
-      const valueRange = document.createRange();
-      valueRange.selectNodeContents(value);
-      const valueBox = valueRange.getBoundingClientRect();
-      return {
-        chartFirst: item.querySelector(".vdesc-body").firstElementChild?.hasAttribute("data-chart") &&
-          Boolean(item.querySelector(".vdesc-body").firstElementChild.querySelector("[data-hist='water_pressure']")),
-        noHeading: !trend.querySelector(".vhist-head, .vhist-range"),
-        hasGrid: trend.querySelectorAll(".vhist-grid").length >= 1,
-        hasYLabels: trend.querySelectorAll(".vhist-y .vhist-y-label").length >= 1,
-        plotHasNoYLabels: trend.querySelectorAll(".vhist-plot .vhist-y-label").length === 0,
-        yLeftOfPlot: yRects.length >= 1 && yRects.every(rect => rect.right <= plotRect.left - 2),
-        noThreshOverlap: yRects.every(label => thresholdRects.every(threshold =>
-          label.bottom <= threshold.top || label.top >= threshold.bottom)),
-        hasLowThresh: !!trend.querySelector(".vhist-thresh.low"),
-        hasCritThresh: !!trend.querySelector(".vhist-thresh.crit"),
-        hasWarnCurve: !!trend.querySelector(".vhist-line.warn"),
-        hasErrCurve: !!trend.querySelector(".vhist-line.err"),
-        hasLowLegend: !!trend.querySelector(".vhist-legend-low"),
-        hasCritLegend: !!trend.querySelector(".vhist-legend-crit"),
-        marker: marker && [marker.style.left, marker.classList.contains("err"), getComputedStyle(marker).pointerEvents],
-        findingLabel: result.querySelector("span").textContent === t("check.pressure.finding") + " · X10A",
-        findingValue: value.textContent === histFmt1(0.4) + "\\u00a0bar",
-        findingSeverity: finding.querySelector("p").textContent.split(" · ")[0] === t("check.detail.pressure.warn"),
-        findingTime: finding.querySelector("p").textContent.split(" · ").slice(1).join(" · ") ===
-          new Date(1791869910 * 1000).toLocaleString(LANG, { dateStyle: "short", timeStyle: "short" }),
-        findingValueFits: valueRange.getClientRects().length === 1 &&
-          valueBox.right <= result.getBoundingClientRect().right + 1 &&
-          valueBox.left >= result.querySelector("span").getBoundingClientRect().right,
-        explanationClosed: !document.querySelector("#checkupPressureExplanation"),
-      };
-    })()`);
-    assert.deepEqual(expandedPressure, {
-      chartFirst: true,
-      noHeading: true, hasGrid: true, hasYLabels: true, plotHasNoYLabels: true,
-      yLeftOfPlot: true, noThreshOverlap: true, hasLowThresh: true, hasCritThresh: true,
-      hasWarnCurve: true, hasErrCurve: true, hasLowLegend: true, hasCritLegend: true,
-      marker: ["57.14%", true, "none"],
-      findingLabel: true, findingValue: true, findingSeverity: true, findingTime: true,
-      findingValueFits: true, explanationClosed: true,
-    }, `${context}: Diagnosis pressure row retains the critical X10A finding and 24 h chart`);
-    const pressurePlot = `${pressureHost} [data-pressure-assessment]`;
-    await clickElement(page, pressurePlot);
-    await page.waitFor('!!document.getElementById("checkupPressureExplanation")');
-    const explanation = await page.evaluate(`(() => {
-      const plot = document.querySelector(${JSON.stringify(pressurePlot)});
-      const detail = document.getElementById("checkupPressureExplanation");
-      return detail.previousElementSibling.matches(".vhist-graph") &&
-        !!detail.previousElementSibling.querySelector(".vhist-axis") &&
-        plot.getAttribute("aria-describedby") === detail.id &&
-        detail.firstElementChild.matches(".vdesc-n") &&
-        detail.firstElementChild.textContent === "X10A · " + t("check.pressure.rules") &&
-        detail.lastElementChild.matches("p") &&
-        detail.lastElementChild.textContent === t("check.pressure.sustained", histFmt1(0.5) + "\\u00a0bar");
-    })()`);
-    assert.equal(explanation, true, `${context}: tapping the pressure plot reveals the rule below the chart`);
-    await captureNativeEvidence(page, `${context}/schematic-pressure`, pressureItem, "#valueGroups");
-    if (/\/(en|de)\//.test(context)) {
-      const lifecycle = await page.evaluate(`(() => {
-        const plot = document.querySelector(${JSON.stringify(pressureHost + " [data-hist='water_pressure']")});
-        const explanation = document.getElementById("checkupPressureExplanation");
-        const findingSel = ${JSON.stringify(pressureItem + " .checkup-diagnosis-brief")};
-        const reading = S._values.find(row => row.concept === "water_pressure");
-        const c = S.status.health.checks.find(c => c.id === "pressure");
-        const original = { ...c };
-        reading.value = "1.6"; c.current_bar = 1.6;
-        renderApp();
-        const retained = plot === document.querySelector(${JSON.stringify(pressureHost + " [data-hist='water_pressure']")}) &&
-          explanation === document.getElementById("checkupPressureExplanation");
-        c.min_unix_s = null;
-        renderApp();
-        const undated = !document.querySelector(${JSON.stringify(pressureHost + " .vhist-pressure-finding")}) &&
-          !!document.getElementById("checkupPressureExplanation");
-        Object.assign(c, { verdict: "collecting", current_bar: 0.4, confirmed_critical: false, confirmed_low: false });
-        reading.value = "0.4";
-        renderApp();
-        const pending = document.querySelector(findingSel).textContent === t("check.pressure.pending");
-        S.status.diagnostics.effective_source = "modbus";
-        S.status.health.source = "modbus";
-        renderApp();
-        const modbus = !document.querySelector(${JSON.stringify(pressureItem)}) &&
-          !document.getElementById("checkupPressureExplanation");
-        S.status.diagnostics.effective_source = "x10a";
-        S.status.health.source = "x10a";
-        Object.assign(c, original); reading.value = "1.5";
-        renderApp();
-        return { retained, undated, pending, modbus };
-      })()`);
-      assert.deepEqual(lifecycle, { retained: true, undated: true, pending: true, modbus: true },
-        `${context}: the pressure plot survives scalar updates and hides cleanly in Modbus mode`);
-    }
-    await clickElement(page, pressurePlot);
-    await page.waitFor('!document.getElementById("checkupPressureExplanation")');
-    assert.equal(await page.evaluate(`Boolean(document.querySelector(${JSON.stringify(pressureItem + " .checkup-diagnosis-brief")}))`), true,
-      `${context}: clearing the selected sample keeps the finding visible`);
-    const cyclingDetail = () => page.evaluate(`(() => {
-      const row = document.querySelector("[data-desc='model:health_cycling']").closest(".vitem");
-      const body = row.querySelector(".vdesc-body");
-      const state = body.querySelector(".checkup-cycling-state");
-      const normalEl = body.querySelector(".checkup-cycling-normal");
-      return {
-        hasLegacyGridOrExplain: !!body.querySelector(".checkup-cycling-grid, .checkup-cycling-explain"),
-        total: body.querySelector(".checkup-cycling-total")?.textContent,
-        assessment: body.querySelector(".checkup-cycling-assessment")?.textContent,
-        order: Array.from(body.children, node => node.hasAttribute("data-chart") ? "data-chart" : node.className),
-        stateOrder: state ? Array.from(state.children, node => node.className) : [],
-        normalLabel: normalEl?.querySelector(".vdesc-n")?.textContent,
-        normalText: normalEl?.textContent,
-        hasLegacyChart: !!body.querySelector(".checkup-cycling-chart, [data-checkup-hours]"),
-        hasChartSlot: !!body.querySelector("[data-chart]"),
-        hasTrendPlot: !!body.querySelector("[data-chart] .vhist-plot"),
-        oldStopBox: !!body.querySelector(".checkup-stop-box"),
-      };
-    })()`);
-    const cycling = await cyclingDetail();
-    assert.equal(cycling.hasLegacyChart, false,
-      `${context}: legacy hourly cycling chart and slot must be gone`);
-    assert.equal(cycling.hasLegacyGridOrExplain, false,
-      `${context}: completed-runs grid and standalone explain block must be omitted`);
-    const cyclingCopy = await page.evaluate(`[
-      t("check.cycling.total_24h", "≥" + t("check.starts", 17)),
-      t("check.cycling.waiting"),
-      t("normal.label"),
-      modelDescriptionCopy("health_cycling")?.[1] ?? MODEL_DESCRIPTIONS.health_cycling.normal
-    ]`);
-    assert.equal(cycling.total, cyclingCopy[0], `${context}: headline shows total starts in 24h`);
-    assert.equal(cycling.assessment, cyclingCopy[1], `${context}: brief assessment without explain preamble`);
-    assert.deepEqual(cycling.order, cycling.hasChartSlot ? [
-      "checkup-diagnosis-brief checkup-cycling-state",
-      "data-chart",
-      "vdesc-p checkup-cycling-normal",
-    ] : [
-      "checkup-diagnosis-brief checkup-cycling-state",
-      "vdesc-p checkup-cycling-normal",
-    ], `${context}: cycling disclosure renders ordered layout`);
-    assert.ok(cycling.stateOrder.indexOf("vdesc-p checkup-cycling-total") < cycling.stateOrder.indexOf("vdesc-p checkup-cycling-assessment"),
-      `${context}: cycling summary places total before assessment`);
-    assert.equal(cycling.normalLabel, cyclingCopy[2], `${context}: Normal block renders localized label`);
-    assert.ok(cycling.normalText?.includes(cyclingCopy[3]), `${context}: Normal block renders normal guidance`);
-    assert.equal(cycling.oldStopBox, false, `${context}: cycling detail omits the technical stop table`);
-    await captureNativeEvidence(page, `${context}/cycling-with-starts`,
-      "[data-desc='model:health_cycling']", ".vitem");
-    // The same disclosure separates unavailable cycling data from a genuine observed zero.
-    await page.evaluate(`(() => {
-      Object.assign(S.status.health.checks[1], { starts: null, verdict: 'unavailable', split: false,
-        space_runs: null, dhw_runs: null, censored_runs: null, hours: [] });
-      renderApp(); return true;
-    })()`);
-    await page.frame();
-    assertLayout(await page.evaluate(layoutAudit), `${context}/cycling-unavailable`);
-    assert.equal(await page.evaluate(`document.querySelector("[data-desc='model:health_cycling'] .vrow-val").innerText`),
-      "", `${context}: unavailable cycling keeps collapsed value blank`);
-    assert.match(await page.evaluate(`document.querySelector("[data-desc='model:health_cycling']").getAttribute("aria-label") || ""`),
-      new RegExp(await page.evaluate("t('check.status.unavailable')")), `${context}: preserve core cycling verdict in aria-label`);
-    const unavailable = await cyclingDetail();
-    assert.equal(unavailable.total, undefined,
-      `${context}: omit uppercase N/A headline when prose explains unavailability`);
-    assert.equal(unavailable.hasLegacyGridOrExplain, false, `${context}: no invented completed runs or explain block`);
-    assert.equal(unavailable.assessment,
-      await page.evaluate(`t("check.cycling.unavailable")`),
-      `${context}: state unavailable concisely without redundant copy`);
-    assert.equal(unavailable.normalLabel, cyclingCopy[2], `${context}: unavailable keeps Normal label`);
-    assert.equal(unavailable.hasChartSlot, false,
-      `${context}: unavailable cycling check omits chart slot`);
-    assert.equal(unavailable.hasTrendPlot, false,
-      `${context}: unavailable cycling check omits chart`);
-    assert.deepEqual(unavailable.order, [
-      "checkup-diagnosis-brief checkup-cycling-state",
-      "vdesc-p checkup-cycling-normal",
-    ], `${context}: unavailable cycling disclosure keeps ordered layout without chart`);
-    assert.equal(unavailable.oldStopBox, false);
-    const diagnosisBadge = () => page.evaluate(`document.querySelector("[data-desc='model:health_fault']")
-      .closest('.card').querySelector('.section-badge')`);
-    assert.equal(await diagnosisBadge(), null,
-      `${context}: diagnosis card renders no header summary badge`);
-    await captureNativeEvidence(page, `${context}/expanded`);
-    await captureNativeEvidence(page, `${context}/cycling`,
-      "[data-desc='model:health_cycling']", ".vitem");
-    // A finding stays in the defrost disclosure row inside Diagnosis; the schematic pill stays clean.
-    await page.evaluate(`(() => {
-      const check = S.status.health.checks[2];
-      Object.assign(check, { verdict: 'info', evidence: 'heuristic', reason: null,
-        count: 6, paired_count: 6, defrost_s: 1440, share_pct: 20 });
-      renderApp(); return true;
-    })()`);
-    assert.equal(await diagnosisBadge(), null,
-      `${context}: raised defrost finding stays on its row without adding a card header badge`);
-    await expectDefrostPill("fresh-X10A-info");
-    await defrostWait();
-    assert.equal(await hasElement(`${defrostPlot} .vhist-state-on.defrost-on`), true,
-      `${context}: the defrost disclosure embeds the defrost timeline with active samples`);
-    assert.equal(await hasElement(`${defrostPlot} .vhist-state-gap`), true,
-      `${context}: the defrost timeline retains missing samples`);
-    await expectDefrostRows("6", "20 %");
-    const activeBlocks = await page.evaluate(`(() => {
-      const range = document.querySelector(${JSON.stringify(defrostItem + " .vhist-state .vhist-range")});
-      return { text: range.innerText, visible: range.getBoundingClientRect().height > 0 };
-    })()`);
-    assert.deepEqual(activeBlocks, {
-      text: await page.evaluate("t('hist.defrost_total', (2).toLocaleString(LANG))"), visible: true,
-    },
-      `${context}: the chart shows observed five-minute blocks independently of the start count`);
-    assertLayout(await page.evaluate(layoutAudit), `${context}/defrost-hint`);
-    await assertAccessibility(page, `${context}/defrost-hint`, { nativeTree: true });
-    await captureNativeEvidence(page, `${context}/defrost-hint`, defrostItem, "#valueGroups");
-
-    const { activeSample, gapSample } = await page.evaluate(`(() => {
-      const plot = document.querySelector(${JSON.stringify(defrostPlot)});
-      plot.focus();
-      const values = scrubView(plot).v;
-      return { activeSample: values.indexOf(10), gapSample: values.indexOf(null) };
-    })()`);
-    assert.ok(activeSample > 0 && gapSample > 0, `${context}: the fixture contains an active sample and a gap`);
-    await page.key("Home", { code: "Home", keyCode: 36 });
-    for (let step = 0; step < activeSample; step++)
-      await page.key("ArrowRight", { code: "ArrowRight", keyCode: 39 });
-    await page.key("Enter", { code: "Enter", keyCode: 13 });
-    assert.deepEqual(await page.evaluate(`(() => {
-      const plot = document.querySelector(${JSON.stringify(defrostPlot)});
-      const graph = plot.parentElement;
-      const axis = graph.querySelector('.vhist-axis').getBoundingClientRect();
-      const time = graph.querySelector('.vhist-time.vhist-pinned');
-      const tip = graph.querySelector('.vhist-tip.vhist-pinned');
-      const tipBox = tip?.getBoundingClientRect();
-      const view = scrubView(plot);
-      const interval = scrubTime(view, ${activeSample}) + '–' + scrubTime(view, ${activeSample + 1});
-      return {
-        selectedTime: tip?.textContent.includes(interval),
-        selectedState: tip?.textContent.endsWith(t('hist.defrost_active')),
-        singleReadout: time && getComputedStyle(time).display === 'none',
-        belowScale: !!tipBox?.height && axis.height > 0 &&
-          tipBox.top >= Math.max(plot.getBoundingClientRect().bottom, axis.bottom) - 1,
-      };
-    })()`), { selectedTime: true, selectedState: true, singleReadout: true, belowScale: true },
-    `${context}: a native keyboard selection pins the active state and interval below the time scale`);
-    await captureNativeEvidence(page, `${context}/defrost-selected`, defrostItem, "#valueGroups");
-    await page.evaluate(`document.querySelector(${JSON.stringify(defrostPlot)}).focus({ preventScroll: true }); true`);
-    await page.key("Home", { code: "Home", keyCode: 36 });
-    for (let step = 0; step < gapSample; step++)
-      await page.key("ArrowRight", { code: "ArrowRight", keyCode: 39 });
-    assert.equal(await page.evaluate(`(() => {
-      const plot = document.querySelector(${JSON.stringify(defrostPlot)});
-      const tip = plot.parentElement.querySelector('.vhist-tip.vhist-live');
-      return !tip.hidden && tip.textContent === scrubTime(scrubView(plot), ${gapSample}) + ' · ' + t('hist.nm');
-    })()`), true, `${context}: a gap shows its selected time and no measurement`);
-
-    // Updating the daily defrost assessment keeps the existing plot mounted.
-    await page.evaluate(`(() => {
-      window.__browserDefrostPlot = document.querySelector(${JSON.stringify(defrostPlot)});
-      Object.assign(S.status.health.checks[2], { verdict: 'ok', defrost_s: 360, share_pct: 5 });
-      renderApp(); return true;
-    })()`);
-    await defrostWait();
-    await expectDefrostRows("6", "5 %");
-    assert.equal(await page.evaluate(`window.__browserDefrostPlot === document.querySelector(${JSON.stringify(defrostPlot)})`),
-      true, `${context}: updating the diagnosis keeps the existing plot mounted`);
-    await page.evaluate("S.clickHold = false; renderApp(); true");
-    await expectDefrostPill("completed-OK");
-    await captureNativeEvidence(page, `${context}/defrost-ok`, defrostItem, "#valueGroups");
-    await captureNativeEvidence(page, `${context}/refrigerant`,
-      "[data-desc='service:refrigerant']", ".vitem");
-    // An optional input may contribute no readings while the other pressure side admits the
-    // window. Its selected source is retained, but zero accepted samples cannot create a range.
-    await page.evaluate(`(() => {
-      const service = S.status.refrigerant_service;
-      service.source_generation = 72;
-      service.metrics.high_pressure_bar = null;
-      service.metric_meta.high_pressure_bar.samples = 0;
-      renderApp(); return true;
-    })()`);
-    await page.frame();
-    assertLayout(await page.evaluate(layoutAudit), `${context}/refrigerant-zero`);
-    await assertAccessibility(page, `${context}/refrigerant-zero`, { nativeTree: true });
-    for (const [key, args] of [["samples", [0]]]) {
-      const expected = await page.evaluate(`t(${JSON.stringify("service.metric." + key)},
-        ...${JSON.stringify(args)})`);
-      assert.ok((await refrigerantText()).includes(expected),
-        `${context}: zero-count service retains localized inline badge ${key}`);
-    }
-    await clickElement(page, "[data-desc='service:refrigerant'] ~ .vdesc [data-ref-disclosure='limits'] > summary");
-    await page.waitFor("S.descOpen.has('ref:limits') && document.querySelector('[data-ref-disclosure=\"limits\"]')?.open === true && S.clickHold === false");
-    assertLayout(await page.evaluate(layoutAudit), `${context}/refrigerant-zero-disclosure`);
-    assert.ok((await refrigerantText()).includes(await page.evaluate("t('service.metric.meta_limit')")),
-      `${context}: zero-count service retains localized meta_limit inside disclosure`);
-    assert.ok(!(await refrigerantText()).includes(await page.evaluate("t('service.metric.input_none')")),
-      `${context}: a selected zero-count input is not described as unselected`);
-    const unavailableInputCount = await page.evaluate(`(() => {
-      const text = document.querySelector("[data-desc='service:refrigerant']").closest('.vitem').innerText;
-      return text.split(t('sys.nodata')).length - 1;
-    })()`);
-    assert.ok(unavailableInputCount >= 1,
-      `${context}: the selected zero-count pressure input stays unavailable rather than displaying measured zero`);
-    await captureNativeEvidence(page, `${context}/refrigerant-zero`,
-      "[data-desc='service:refrigerant']", ".vitem");
-    // A different profile has a selected high side and no assigned low side. This is distinct
-    // from the selected-but-unread input above, without inventing a low-side measurement.
-    await page.evaluate(`(() => {
-      const service = S.status.refrigerant_service;
-      service.source_generation = 73;
-      service.metrics.high_pressure_bar = { min: 7.3, mean: 14.6, max: 21.9 };
-      service.metric_meta.high_pressure_bar = { samples: 4,
-        source: { kind: 'x10a', reg: 32, offset: 12, conv: 105 } };
-      service.metrics.low_pressure_bar = null;
-      service.metric_meta.low_pressure_bar = { samples: 0, source: null };
-      service.metrics.suction_minus_low_sat_k = null;
-      service.metric_meta.suction_minus_low_sat_k = { samples: 0, source: null };
-      renderApp(); return true;
-    })()`);
-    await page.frame();
-    assertLayout(await page.evaluate(layoutAudit), `${context}/refrigerant-unselected`);
-    assert.ok((await refrigerantText()).includes(await page.evaluate("t('service.metric.input_none')")),
-      `${context}: an unselected low side is explicitly distinguished from a selected unread input`);
-    assert.equal(await page.evaluate(`(() => {
-      const wrap = document.querySelector("[data-desc='service:refrigerant']")?.closest('.vitem')?.querySelector('.ref-wrap');
-      const stages = [...(wrap?.querySelectorAll('.ref-stages > .ref-stage') || [])];
-      const flowBoxes = [...(wrap?.querySelectorAll('.ref-flow .ref-flow-box') || [])];
-      return stages[3]?.classList.contains('dim') === true && flowBoxes[3]?.classList.contains('is-dim') === true;
-    })()`), true, `${context}: unselected low pressure dims stage 4 card and flow box`);
-    assert.doesNotMatch(await refrigerantText(), /0x62|0x20|source_generation|"conv"/,
-      `${context}: unselected view leaks no raw register coordinates`);
-    await captureNativeEvidence(page, `${context}/refrigerant-unselected`,
-      "[data-desc='service:refrigerant']", ".vitem");
-    await page.evaluate(`(() => {
-      const h = S.status.health;
-      h.source_fresh = false;
-      h.source_age_s = 120;
-      h.checks[0] = { id: 'fault', verdict: 'collecting', evidence: 'manufacturer',
-        reason: 'source_stale', active: null };
-      h.checks[3].current_bar = null;
-      renderApp();
-      return true;
-    })()`);
-    await page.frame();
-    assertLayout(await page.evaluate(layoutAudit), `${context}/stale`);
-    await assertDiagnosisSummaryRows(page, `${context}/compact-stale`);
-    assert.equal(await page.evaluate(`document.querySelector("[data-desc='model:health_fault'] .vrow-val").innerText`),
-      "",
-      `${context}: stale current fault state cannot render an all-clear`);
-    assert.match(await page.evaluate(`document.querySelector("[data-desc='model:health_fault']").getAttribute("aria-label") || ""`),
-      new RegExp(await page.evaluate("t('check.status.collecting')")),
-      `${context}: stale current fault state retains collecting aria-label`);
-    await captureNativeEvidence(page, `${context}/stale`);
-    // Partial-day defrost and pressure collection keeps incomplete-day checks waiting cleanly.
-    await page.evaluate(`(() => {
-      S.status.health = {
-        source: 'x10a', status: 'collecting', full_span: false, span_s: 900,
-        source_fresh: true, source_age_s: 1, available: 2, assessable: 1, evaluated: 0,
-        checks: [
-          { id: 'defrost', verdict: 'collecting', evidence: 'heuristic', reason: 'day_incomplete',
-            count: 3, paired_count: 3, share_pct: 2, defrost_s: 18, run_s: 900,
-            observed_s: 900, required_s: 77760 },
-          { id: 'pressure', verdict: 'collecting', evidence: 'heuristic', reason: 'input_coverage',
-            min_bar: 1.5, current_bar: 1.5, min_unix_s: 1791871200, confirmed_low: false,
-            confirmed_critical: false, observed_s: 900, required_s: 77760 }
-        ]
-      };
-      renderApp();
-      return true;
-    })()`);
-    await page.frame();
-    assertLayout(await page.evaluate(layoutAudit), `${context}/partial-waiting`);
-    await assertAccessibility(page, `${context}/partial-waiting`, { nativeTree: true });
-    const waitingStatus = await page.evaluate("S.status");
-    if (!(await page.evaluate("S.descOpen.has('model:health_defrost')"))) {
-      await clickDisclosure(page, defrostBtn);
-    }
-    await defrostWait();
-    await expectDefrostRows("3", "2 %");
-    assert.equal(await hasElement(defrostHint), false, `${context}: collecting has no hint shortcut`);
-    assertLayout(await page.evaluate(layoutAudit), `${context}/defrost-collecting`);
-    await captureNativeEvidence(page, `${context}/defrost-collecting`, defrostItem, "#valueGroups");
-    await page.evaluate(`S.clickHold = false; Object.assign(S.status.health.checks[0], { share_pct: null, defrost_s: null, run_s: null });
-      renderApp(); true`);
-    await expectDefrostRows("3", "—");
-    await page.evaluate("S.status.health.checks[0].count = null; renderApp(); true");
-    assert.deepEqual(await defrostRows(), [], `${context}: two missing readings leave the defrost chart and text without measurement rows`);
-    await page.evaluate(`S.clickHold = false; window.__browserDefrostRing = S.hist.get('defrost_state');
-      Object.assign(S.status.health.checks[0], {
-      count: 6, paired_count: 6, defrost_s: 180, run_s: 900, share_pct: 20, verdict: 'info', reason: null,
-    }); S.status.diagnostics.enabled = false; renderApp(); true`);
-    assert.equal(await hasElement(defrostItem), false, `${context}: opting out hides Diagnosis card and defrost disclosure`);
-    await clickElement(page, '#gDefrostState');
-    await page.waitFor(`S.insp === 'defrost' && !S.clickHold && !!document.querySelector("#inspHist [data-hist='defrost_state']") &&
-      document.getElementById("inspect").classList.contains("open") &&
-      document.getElementById("inspect").getAnimations({subtree: true})
-        .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-    assert.equal(await hasElement("#inspHist [data-hist='defrost_state']"), true,
-      `${context}: opting out keeps the independent defrost history in schematic inspector`);
-    assert.equal(await page.evaluate("document.getElementById('inspRows').childElementCount"), 0,
-      `${context}: schematic defrost inspector has no diagnosis measurement rows`);
-    await expectDefrostPill("diagnostics-off-with-X10A-note");
-    await clickElement(page, "#inspClose");
-    await page.waitFor(`!S.insp && !S.clickHold &&
-      document.getElementById("inspect").getAnimations({subtree: true})
-        .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-
-    await page.evaluate(`(() => {
-      const x10a = window.__browserDefrostRing || S.hist.get('defrost_state');
-      delete window.__browserDefrostRing;
-      S.status.diagnostics.enabled = true;
-      S.dashboardCard = 'diagnosis';
-      S.descOpen.add('model:health_defrost');
-      Object.assign(S.status.health, { status: 'info', full_span: true, span_s: 86400, source_fresh: false });
-      Object.assign(S.status.health.checks[0], { verdict: 'info', reason: 'source_stale',
-        count: 6, paired_count: 6, share_pct: 20, defrost_s: 180, run_s: 900 });
-      S.status.hp.connected = false;
-      S.status.modbus = { ...S.status.modbus, enabled: true, connected: true };
-      S._modbus = [{ off: 35, label: 'Defrost / Restart', history: 'modbus_defrost_state', value: '1', binary: true }];
-      S.status.history.modbus_rows = [
-        ...(S.status.history.modbus_rows || []).filter(row => row.id !== 'modbus_defrost_state'),
-        { id: 'modbus_defrost_state', label: 'Defrost / Restart' },
-      ];
-      syncHistSources();
-      S.hist.set('defrost_state', { ...x10a, at: Date.now(), receivedAt: Date.now(), refreshFailed: true });
-      S.hist.set(histCacheKey('modbus_defrost_state', 'modbus'), {
-        at: Date.now(), receivedAt: Date.now(), gen: 1, dt: 300, unit: '', b0: 280,
-        t0: 1791868800, held: [], v: [0, 10, null, 0, 0, 10, 0, 0],
-      });
-      renderApp(); return true;
-    })()`);
-    assert.deepEqual(await defrostRows(), [], `${context}: a stale report supplies no current diagnosis values`);
-    assert.equal(await hasElement(`${defrostPlot} .vhist-state-track.x10a .vhist-retained`),
-      true, `${context}: retained X10A history stays in defrost disclosure while Modbus is live`);
-    const diagModbusDefrostPlot = `${defrostItem} [data-hist='modbus_defrost_state'][data-source='modbus']`;
-    assert.equal(await hasElement(diagModbusDefrostPlot), false,
-      `${context}: retained X10A diagnosis disclosure never borrows live Modbus history`);
-    await page.evaluate("recoverOpenHistory(); true");
-    assert.equal(await hasElement(defrostPlot), true,
-      `${context}: refreshing an open disclosure preserves the X10A source`);
-    assert.equal(await hasElement(diagModbusDefrostPlot), false,
-      `${context}: recovery cannot replace retained X10A with the Modbus chart`);
-
-    await page.evaluate(`S.status.diagnostics.effective_source = 'modbus';
-      S.status.health.source = 'modbus'; renderApp(); true`);
-    assert.equal(await hasElement(defrostItem), false,
-      `${context}: Modbus mode hides X10A defrost diagnosis disclosure`);
-    await clickElement(page, '#gDefrostState');
-    const modbusDefrostPlot = "#inspHist [data-hist='modbus_defrost_state'][data-source='modbus']";
-    await page.waitFor(`S.insp === 'defrost' && !S.clickHold && !!document.querySelector(${JSON.stringify(modbusDefrostPlot)}) &&
-      document.getElementById("inspect").classList.contains("open") &&
-      document.getElementById("inspect").getAnimations({subtree: true})
-        .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-    assert.equal(await page.evaluate("document.getElementById('inspRows').childElementCount"), 0,
-      `${context}: combined Modbus inspector has no X10A measurement rows`);
-    assert.deepEqual(await page.evaluate(`(() => {
-      const text = document.getElementById('inspBody').innerText;
-      return [text.includes(t('check.defrost.modbus.about')), text.includes(t('check.defrost.modbus.normal')),
-        document.getElementById('inspNow').innerText];
-    })()`), [true, true, "—"], `${context}: fallback explains the combined flag and keeps the live X10A value unknown`);
-    await clickElement(page, "#inspClose");
-    await page.waitFor(`!S.insp && !S.clickHold &&
-      document.getElementById("inspect").getAnimations({subtree: true})
-        .every(a => !(a instanceof CSSTransition) || a.playState !== "running")`);
-    await page.evaluate(`S.status = ${JSON.stringify(waitingStatus)}; S.dashboardCard = "diagnosis"; renderApp(); true`);
-    await assertFlowInspector(page, `${context}/flow-inspector`);
   } finally {
     await page.evaluate(`(() => {
-      S.status = window.__browserDiagnosisOriginal.status;
-      S.descOpen = window.__browserDiagnosisOriginal.open;
-      S.dashboardCard = window.__browserDiagnosisOriginal.card;
-      S._values = window.__browserDiagnosisOriginal.values;
-      S._modbus = window.__browserDiagnosisOriginal.modbus;
-      S.insp = window.__browserDiagnosisOriginal.insp;
+      const saved = window.__browserFlowOriginal;
+      S.status = saved.status; S.descOpen = saved.open; S.dashboardCard = saved.card;
+      S._values = saved.values; S._modbus = saved.modbus; S.insp = saved.insp;
+      S.hist = saved.hist; S.histPin = saved.histPin; S.histHidden = saved.histHidden;
       S.inspSig = S.inspHistSig = null;
-      S.hist = window.__browserDiagnosisOriginal.hist;
-      S.histPin = window.__browserDiagnosisOriginal.histPin;
-      S.histHidden = window.__browserDiagnosisOriginal.histHidden;
-      S.histEpoch = window.__browserDiagnosisOriginal.histEpoch;
-      S.histIdentity = window.__browserDiagnosisOriginal.histIdentity;
-      S.histUptime = window.__browserDiagnosisOriginal.histUptime;
-      delete window.__browserDiagnosisOriginal;
-      delete window.__browserDefrostPlot;
-      renderApp();
-      return true;
-    })()`);
-    await page.frame();
-  }
-}
-
-async function assertWorkingFigure(page, context) {
-  await page.evaluate(`(() => {
-    window.__browserWorkingFigureOriginal = {
-      status: S.status, open: new Set(S.descOpen), card: S.dashboardCard,
-      clickHold: S.clickHold,
-    };
-    S.status = structuredClone(S.status);
-    S.status.diagnostics = { ...(S.status.diagnostics || {}), enabled: true, effective_source: "x10a" };
-    S.status.health = {
-      status: "warn", full_span: true, span_s: 86400, source_fresh: true, source_age_s: 2,
-      available: 8, assessable: 1, evaluated: 1,
-      checks: [{ id: "fault", verdict: "warn", evidence: "manufacturer", active: 1, code: "E5" }],
-    };
-    S.status.gas_comparison = {
-      configured: true, elec_price: 0.30, gas_price: 0.10, gas_efficiency_pct: 88,
-      break_even_az: 2.64, currency: "EUR",
-    };
-    S.status.working_figure = {
-      supported: true, state: "cheaper", pel_source: "x10a_ct", source_fresh: true,
-      is_estimate: true, is_compressor_only: false, az: 3.45, break_even_az: 2.64,
-      neutral_band_pct: 20, tariffs_configured: true, currency: "EUR", gas_efficiency_pct: 88,
-      heat_kwh: 34.5, elec_kwh: 10.0, gas_equiv_kwh: 39.2, cost_wp: 3.00, cost_gas: 3.92,
-      cost_delta: -0.92, cost_delta_pct: -23.5, full_window: true, coverage_pct: 99,
-      observed_s: 85500, outdoor_mean_c: 4.5, outdoor_min_c: 1.2, defrost_s: 0, buh_s: 0,
-      bsh_excluded_s: 0, idle_unknown_s: 0, limited_buh: false, unpaired_buh: false, ct_unwired: false,
-      routes: {
-        space: { s: 43200, heat_kwh: 28.0, elec_kwh: 7.8, az: 3.59 },
-        dhw: { s: 7200, heat_kwh: 6.5, elec_kwh: 2.1, az: 3.10 },
-        defrost: { s: 0, heat_kwh: 0.0, elec_kwh: 0.0 },
-        idle: { s: 3600, unknown_s: 0, elec_kwh: 0.1 },
-      },
-      lift_source: "air", lift_observed_s: 50400, lift_coverage_pct: 100, lift_mean_k: 34.2,
-      sink_hx_offset_k: 2.0, source_hx_offset_k: -5.0,
-      carnot_cop_raw: 9.0, carnot_cop_hx: 7.4, carnot_ratio_raw_pct: 38.3, carnot_ratio_hx_pct: 46.6,
-    };
-    renderApp();
-    return true;
-  })()`);
-  try {
-    await activateDashboardCardForSelector(page, "[data-desc='observation:working_figure']");
-    await assertDiagnosisSummaryRows(page, `${context}/summary`);
-    await clickDisclosure(page, "[data-desc='observation:working_figure']");
-    await page.waitFor("S.clickHold === false");
-    await page.frame();
-    const cheaperState = await page.evaluate(`(() => {
-      const row = document.querySelector("[data-desc='observation:working_figure']");
-      const body = row?.closest(".vitem")?.querySelector(".vdesc-body");
-      const badge = document.querySelector("[data-dashboard-card='diagnosis'] .section-badge");
-      return {
-        kpis: body ? body.querySelectorAll(".wf-kpis-4 .wf-kpi").length : 0,
-        subheads: body ? body.querySelectorAll(".wf-subhead").length : 0,
-        hasScale: !!body?.querySelector(".wf-scale"),
-        hasTariffCta: !!body?.querySelector(".wf-actions, [data-act='gas-comparison']"),
-        badge,
-      };
-    })()`);
-    assert.equal(cheaperState.kpis, 4, `${context}: tariffs-configured working figure renders 4 KPI tiles`);
-    assert.equal(cheaperState.subheads, 2, `${context}: Stage A route & Stage B Carnot subheads render`);
-    assert.equal(cheaperState.hasScale, true, `${context}: Break-Even scale bar renders when tariffs configured`);
-    assert.equal(cheaperState.hasTariffCta, false, `${context}: configured working figure must omit inline tariff CTA`);
-    assert.equal(cheaperState.badge, null,
-      `${context}: diagnosis card renders no header summary badge`);
-    assertLayout(await page.evaluate(layoutAudit), `${context}/cheaper`);
-    await assertAccessibility(page, `${context}/cheaper`, { nativeTree: true });
-
-    await page.evaluate(`(() => {
-      S.status.gas_comparison = { configured: false };
-      S.status.working_figure = {
-        ...S.status.working_figure,
-        state: "measured", pel_source: "x10a_inv", is_estimate: true, is_compressor_only: true,
-        az: 3.20, break_even_az: null, tariffs_configured: false,
-        cost_wp: null, cost_gas: null, cost_delta: null, cost_delta_pct: null,
-      };
-      renderApp();
-      return true;
-    })()`);
-    await page.frame();
-    const measuredState = await page.evaluate(`(() => {
-      const row = document.querySelector("[data-desc='observation:working_figure']");
-      const body = row?.closest(".vitem")?.querySelector(".vdesc-body");
-      return {
-        val: row?.querySelector(".vrow-val")?.innerText || "",
-        kpis: body ? body.querySelectorAll(".wf-kpis .wf-kpi").length : 0,
-        hasScale: !!body?.querySelector(".wf-scale"),
-        hasTariffCta: !!body?.querySelector(".wf-actions, [data-act='gas-comparison']"),
-      };
-    })()`);
-    assert.ok(measuredState.val.startsWith("~"), `${context}: estimated inverter mode retains ~ prefix`);
-    assert.equal(measuredState.kpis, 2, `${context}: unconfigured tariffs render 2 KPI tiles`);
-    assert.equal(measuredState.hasScale, false, `${context}: scale bar omitted when tariffs unconfigured`);
-    assert.equal(measuredState.hasTariffCta, false, `${context}: unconfigured working figure must omit inline tariff CTA`);
-    assertLayout(await page.evaluate(layoutAudit), `${context}/measured`);
-
-    await page.evaluate(`(() => {
-      S.status.working_figure = {
-        ...S.status.working_figure,
-        state: "limited", pel_source: "x10a_ct", is_estimate: true, is_compressor_only: false,
-        limited_buh: true, buh_s: 3600,
-      };
-      renderApp();
-      return true;
-    })()`);
-    await page.frame();
-    const limitedState = await page.evaluate(`(() => {
-      const row = document.querySelector("[data-desc='observation:working_figure']");
-      const text = row?.closest(".vitem")?.querySelector(".vdesc-body")?.innerText || "";
-      return {
-        val: row?.querySelector(".vrow-val")?.innerText || "",
-        hasBuhLimitedWarning: text.includes(t("wf.banner.buh_limited")),
-      };
-    })()`);
-    assert.equal(limitedState.val.includes("·"), false, `${context}: limited working figure renders only AZ without suffix`);
-    assert.equal(limitedState.hasBuhLimitedWarning, true,
-      `${context}: limited BUH warning must appear on backup heater operation`);
-    assertLayout(await page.evaluate(layoutAudit), `${context}/limited`);
-
-    await page.evaluate(`(() => {
-      S.status.health = { ...S.status.health, source: "modbus" };
-      S.status.working_figure = {
-        ...S.status.working_figure,
-        pel_source: "modbus", is_estimate: true, is_compressor_only: false,
-        neutral_band_pct: 20, limited_buh: false, buh_s: 0,
-      };
-      renderApp();
-      return true;
-    })()`);
-    await page.frame();
-    const modbusState = await page.evaluate(`(() => {
-      const row = document.querySelector("[data-desc='observation:working_figure']");
-      const body = row?.closest(".vitem")?.querySelector(".vdesc-body");
-      const factKeys = [...(body?.querySelectorAll(".wf-fact-k") || [])].map((el) => el.textContent);
-      const foot = body?.querySelector(".wf-foot")?.innerText || "";
-      return {
-        present: !!row,
-        hasRefrigerant: !!document.querySelector("[data-desc='observation:refrigerant_service']"),
-        hasPowerFact: factKeys.includes(t("wf.ctx.power")),
-        hasBaseFoot: foot.includes(t("wf.foot.base")),
-      };
-    })()`);
-    assert.equal(modbusState.present, true,
-      `${context}: working figure must render on HomeHub Modbus when /status.working_figure is present`);
-    assert.equal(modbusState.hasRefrigerant, false,
-      `${context}: refrigerant service stays hidden on Modbus`);
-    assert.equal(modbusState.hasPowerFact, false,
-      `${context}: HomeHub Modbus omits redundant Power fact row`);
-    assert.equal(modbusState.hasBaseFoot, true,
-      `${context}: working figure renders simplified basis footer on modbus`);
-    assertLayout(await page.evaluate(layoutAudit), `${context}/modbus`);
-
-    await page.evaluate(`(() => {
-      S.status.working_figure = {
-        ...S.status.working_figure,
-        state: "collecting", az: null, observed_s: 3600, coverage_pct: 4,
-      };
-      renderApp();
-      return true;
-    })()`);
-    await page.frame();
-    const collectingState = await page.evaluate(`(() => {
-      const row = document.querySelector("[data-desc='observation:working_figure']");
-      const body = row?.closest(".vitem")?.querySelector(".vdesc-body");
-      const factKeys = [...(body?.querySelectorAll(".wf-fact-k") || [])].map((el) => el.textContent);
-      return {
-        val: row?.querySelector(".vrow-val")?.textContent || "",
-        aria: row?.getAttribute("aria-label") || "",
-        expectedAria: t("wf.label") + ": " + t("wf.state.collecting"),
-        hasProg: !!body?.querySelector(".wf-prog-fill"),
-        hasPeriodFact: factKeys.includes(t("wf.ctx.window")),
-      };
-    })()`);
-    assert.equal(collectingState.val, "", `${context}: collecting state leaves collapsed value blank`);
-    assert.equal(collectingState.aria, collectingState.expectedAria,
-      `${context}: collecting state preserves accessible aria-label`);
-    assert.equal(collectingState.hasProg, true, `${context}: collecting state renders progress bar`);
-    assert.equal(collectingState.hasPeriodFact, false, `${context}: collecting state omits duplicate Period row`);
-    assertLayout(await page.evaluate(layoutAudit), `${context}/collecting`);
-
-    await page.evaluate(`(() => {
-      delete S.status.working_figure;
-      renderApp();
-      return true;
-    })()`);
-    await page.frame();
-    assert.equal(await page.evaluate(`document.querySelector("[data-desc='observation:working_figure']")`), null,
-      `${context}: working figure stays hidden when omitted from /status`);
-  } finally {
-    await page.evaluate(`(() => {
-      S.status = window.__browserWorkingFigureOriginal.status;
-      S.descOpen = window.__browserWorkingFigureOriginal.open;
-      S.dashboardCard = window.__browserWorkingFigureOriginal.card;
-      S.clickHold = window.__browserWorkingFigureOriginal.clickHold;
-      delete window.__browserWorkingFigureOriginal;
+      delete window.__browserFlowOriginal;
       renderApp();
       return true;
     })()`);
@@ -2826,30 +1415,9 @@ async function assertCardValueColorConsistency(page, context) {
     S.status = structuredClone(S.status);
     S.status.hp = { ...(S.status.hp || {}), connected: true };
     S.status.detect = { ...(S.status.detect || {}), valid: true, capacity_kw: 8 };
-    S.status.diagnostics = { ...(S.status.diagnostics || {}), enabled: true, effective_source: "x10a" };
     S.status.mqtt = { ...(S.status.mqtt || {}), configured: false, connected: false };
     S.status.wifi = { ...(S.status.wifi || {}), connected: true, rssi: -55, ssid: "ExampleNet" };
     S.status.modbus = { ...(S.status.modbus || {}), host: "homehub.fixture.invalid", enabled: true, connected: true, profile: "homehub" };
-    S.status.health = {
-      full_span: true, span_s: 86400, source_fresh: true, source_age_s: 2,
-      available: 8, assessable: 3, evaluated: 3,
-      checks: [
-        { id: "fault", verdict: "warn", evidence: "manufacturer", active: 1, code: "E5" },
-        { id: "cycling", verdict: "info", evidence: "project", starts: 20, mean_s: 360 },
-        { id: "retries", verdict: "ok", evidence: "experimental", seen: 0 },
-      ],
-    };
-    S.status.refrigerant_service = {
-      state: "observing", continuous_s: 900, samples: 15,
-      metrics: { compressor_rps: { min: 25, mean: 30, max: 35 } },
-    };
-    S.status.working_figure = {
-      supported: true, state: "measured", pel_source: "x10a_inv", source_fresh: true,
-      is_estimate: true, is_compressor_only: true, az: 2.21, break_even_az: null,
-      tariffs_configured: false, full_window: true, coverage_pct: 99, observed_s: 85500,
-      heat_kwh: 22.1, elec_kwh: 10.0, outdoor_mean_c: 4.5, outdoor_min_c: 1.2,
-      defrost_s: 0, buh_s: 0, bsh_excluded_s: 0, limited_buh: false, unpaired_buh: false, ct_unwired: false,
-    };
     S._values = [
       { label: "Operation Mode", value: "Heating", unit: "", reg: 0x60 },
       { label: "DHW Tank Temp. (R5T)", value: "45.0", unit: "°C", reg: 0x61 },
@@ -2859,7 +1427,7 @@ async function assertCardValueColorConsistency(page, context) {
       { off: 33, label: "DHW reheat", value: 0, unit: "" },
       { off: 50, label: "Outdoor temperature", value: 4.5, unit: "°C", concept: "outdoor_temp" },
     ];
-    S.descOpen = new Set(["observation:working_figure"]);
+    S.descOpen = new Set();
     S.insp = "tank";
     S.inspSig = null;
     S.inspHistSig = null;
@@ -2893,13 +1461,6 @@ async function assertCardValueColorConsistency(page, context) {
           err: resolveVar("var(--err)"),
           mb: resolveVar("var(--src-mb)"),
         },
-        wfMeasured: colorOf("[data-desc='observation:working_figure'] .vrow-val"),
-        refrigerantObserving: colorOf("[data-desc='service:refrigerant'] .vrow-val"),
-        checkFaultErr: colorOf("[data-desc='model:health_fault'] .vrow-val.err"),
-        checkCyclingWarn: colorOf("[data-desc='model:health_cycling'] .vrow-val.warn"),
-        checkRetriesDim: colorOf("[data-desc='model:health_retries'] .vrow-val.dim"),
-        wfFactVal: colorOf("[data-desc='observation:working_figure'] + .vdesc .wf-fact-v"),
-        wfKpiVal: colorOf("[data-desc='observation:working_figure'] + .vdesc .wf-kpi-val"),
         operationVal: colorOf("[data-dashboard-card='group:Operation'] .vrow-val"),
         modbusOnlyVal: colorOf("[data-dashboard-card='modbus'] .vrow-val.src-val-mb"),
         modelHeading: colorOf("[data-dashboard-card='model'] .vname"),
@@ -2909,25 +1470,14 @@ async function assertCardValueColorConsistency(page, context) {
       };
     })()`);
     const t = dashColors.tokens;
-    assert.equal(dashColors.wfMeasured, t.muted, `${context}: neutral working figure must be muted`);
-    assert.equal(dashColors.refrigerantObserving, t.muted, `${context}: neutral refrigerant service row must be muted`);
-    assert.equal(dashColors.wfFactVal, t.muted, `${context}: working figure fact values must be muted`);
     assert.equal(dashColors.operationVal, t.muted, `${context}: neutral Operation card row value must be muted`);
     assert.equal(dashColors.inspectRowX10a, t.muted, `${context}: neutral schematic inspector row value must be muted`);
-    assert.equal(dashColors.checkFaultErr, t.err, `${context}: fault verdict must keep error colour`);
-    assert.equal(dashColors.checkCyclingWarn, t.warn, `${context}: info verdict must keep warn colour`);
-    assert.equal(dashColors.checkRetriesDim, t.muted, `${context}: experimental retries observation must remain muted`);
     assert.equal(dashColors.modbusOnlyVal, t.mb, `${context}: Modbus card row value must keep petrol colour`);
     assert.equal(dashColors.inspectRowMb, t.mb, `${context}: Modbus inspector row must keep petrol colour`);
     assert.equal(dashColors.modelHeading, t.fg, `${context}: model heading must stay foreground ink`);
     assert.equal(dashColors.inspectNow, t.fg, `${context}: inspector headline reading must stay foreground ink`);
-    assert.equal(dashColors.wfKpiVal, t.fg, `${context}: working figure KPI tile must stay foreground ink`);
 
     await page.evaluate(`(() => {
-      S.status.working_figure = {
-        ...S.status.working_figure,
-        state: "partial", full_window: false,
-      };
       renderApp();
       showStage("settings");
       return true;
@@ -2939,14 +1489,12 @@ async function assertCardValueColorConsistency(page, context) {
         return el ? getComputedStyle(el).color : null;
       };
       return {
-        wfPartial: colorOf("[data-desc='observation:working_figure'] .vrow-val"),
         connDisabled: colorOf("#connTile [data-edit='mqtt'] .conn-val"),
         connOk: colorOf("#connTile [data-edit='wifi'] .conn-val.ok"),
         boardVal: colorOf("#settingsCards .hardware-config-open.settings-split-action.vrow-val"),
         protocolLinkOk: colorOf("[data-desc='protocol:link'] .vrow-val.ok"),
       };
     })()`);
-    assert.equal(settingsColors.wfPartial, t.muted, `${context}: provisional working figure must be muted`);
     assert.equal(settingsColors.connDisabled, t.muted, `${context}: disabled connection row value must be muted`);
     assert.equal(settingsColors.connOk, t.ok, `${context}: connected WiFi row value must keep ok colour`);
     assert.equal(settingsColors.boardVal, t.muted, `${context}: Settings hardware split value must be muted`);
@@ -3888,13 +2436,11 @@ try {
   assert.deepEqual([...browserLocales].sort(), ["en", ...fileLocales].sort(),
     "browser coverage must follow every shipped locale catalog");
 
-  // Exercise the complete Settings entry surface, including diagnostics-dependent rows, through
-  // the same production rendering path as a device with that explicitly enabled feature.
-  await page.evaluate("S.status.diagnostics.enabled = true; renderApp(); true");
+  // Exercise the complete Settings entry surface through the production rendering path.
+  await page.evaluate("renderApp(); true");
   const modalTriggers = Object.freeze({
     wifiModal: "#connTile [data-edit='wifi']",
     mqttModal: "#connTile [data-edit='mqtt']",
-    gasComparisonModal: "#settingsCards [data-act='gas-comparison']",
     syslogModal: "#connTile [data-edit='syslog']",
     ntpModal: "#connTile [data-edit='ntp']",
     homehubModal: "#connTile [data-edit='homehub']",
@@ -3951,9 +2497,9 @@ try {
       };
       return true;
     })()`);
-    await openModalWithKeyboard(page, "gasComparisonModal", modalTriggers.gasComparisonModal,
-      "selftest/desktop/pl/gasComparisonModal");
-    await assertModalKeyboard(page, "gasComparisonModal", "selftest/desktop/pl/gasComparisonModal");
+    await openModalWithKeyboard(page, "boardModal", modalTriggers.boardModal,
+      "selftest/desktop/pl/boardModal");
+    await assertModalKeyboard(page, "boardModal", "selftest/desktop/pl/boardModal");
     console.log("browser modal-focus selftest passed: delayed focus and scroll lock were awaited");
   } else if (mutation === "route-hashchange-manual") {
     await page.viewport(viewports[1].width, viewports[1].height);
@@ -3963,9 +2509,9 @@ try {
       writeRoute("settings", null, { replace: true, parent: null });
       return true;
     })()`);
-    await openModalWithKeyboard(page, "gasComparisonModal", modalTriggers.gasComparisonModal,
-      "selftest/desktop/en/gasComparisonModal");
-    await assertModalKeyboard(page, "gasComparisonModal", "selftest/desktop/en/gasComparisonModal");
+    await openModalWithKeyboard(page, "boardModal", modalTriggers.boardModal,
+      "selftest/desktop/en/boardModal");
+    await assertModalKeyboard(page, "boardModal", "selftest/desktop/en/boardModal");
     await page.evaluate(`(() => {
       window.__browserOtaDecision = askOtaInstall({
         current: "1.0.3-dev.14", available: "1.0.3-dev.20", available_channel: "dev"
@@ -3991,8 +2537,8 @@ try {
       writeRoute("settings", null, { replace: true, parent: null });
       return true;
     })()`);
-    await openModalWithKeyboard(page, "gasComparisonModal", modalTriggers.gasComparisonModal,
-      "selftest/desktop/de/gasComparisonModal", { route: false });
+    await openModalWithKeyboard(page, "boardModal", modalTriggers.boardModal,
+      "selftest/desktop/de/boardModal", { route: false });
     throw new Error("route-isolation-bypass mutation unexpectedly survived the route gate");
   } else if (process.argv.includes("--history-only")) {
     for (const viewport of viewports) {
@@ -4057,30 +2603,6 @@ try {
     }
     assert.deepEqual(page.diagnostics, [], "status observations must emit no browser errors");
     console.log(`focused status rendering passed: ${browserLocales.length} locales; ${viewports.length} viewports`);
-  } else if (process.argv.includes("--diagnosis-only") || process.argv.includes("--diagnosis-layout-only")) {
-    // A focused rendering pass for diagnosis-copy iterations. The default full matrix below and
-    // the supervisor's independent mutation controls remain unchanged.
-    for (const viewport of viewports) {
-      await page.viewport(viewport.width, viewport.height);
-      if (!process.argv.includes("--diagnosis-layout-only")) {
-        await activateLocale(page, "en");
-        await assertCyclingChart(page, server, `${viewport.name}/diagnosis/cycling`);
-        await assertFaultChart(page, `${viewport.name}/diagnosis/fault/en`, viewport.name);
-        await activateLocale(page, "de");
-        await assertFaultChart(page, `${viewport.name}/diagnosis/fault/de`, viewport.name);
-        await activateLocale(page, "en");
-        await assertLivePollFullDashboard(page, server, `${viewport.name}/diagnosis/live-poll`);
-      }
-      for (const locale of browserLocales) {
-        await activateLocale(page, locale);
-        await page.evaluate("showStage('dashboard'); window.scrollTo(0, 0); true");
-        await page.frame();
-        await assertPlantDiagnosis(page, `${viewport.name}/${locale}/diagnosis`);
-        console.log(`diagnosis render checked: ${viewport.name}/${locale}`);
-      }
-    }
-    assert.deepEqual(page.diagnostics, [], "diagnosis states must emit no browser errors");
-    console.log(`focused diagnosis rendering passed: ${browserLocales.length} locales; ${viewports.length} viewports`);
   } else {
 
   // Full semantic matrix: every shipped locale, both supported viewport classes, both views and
@@ -4121,13 +2643,9 @@ try {
       await assertAccessibility(page, `${viewport.name}/${locale}/dashboard`, { nativeTree: true });
       await assertDashboardCardNavigation(page, `${viewport.name}/${locale}/card-navigation`, viewport);
       await assertFlowSwitchWords(page, `${viewport.name}/${locale}/flow-switch`);
-      await assertPlantDiagnosis(page, `${viewport.name}/${locale}/diagnosis`);
-      await assertWorkingFigure(page, `${viewport.name}/${locale}/working-figure`);
+      await assertFlowInspector(page, `${viewport.name}/${locale}/flow-inspector`);
       if (locale === browserLocales[0]) {
         await assertCardValueColorConsistency(page, `${viewport.name}/${locale}/value-colors`);
-      }
-      if (!mutation && (locale === "en" || locale === "de")) {
-        await assertFaultChart(page, `${viewport.name}/${locale}/fault`, viewport.name);
       }
       await assertStatusTruth(page, `${viewport.name}/${locale}/status-truth`);
       await assertNativeAltherma4(page, `${viewport.name}/${locale}/native-altherma4`, locale);
@@ -4258,17 +2776,6 @@ try {
         }
         await openModalWithKeyboard(page, modalId, modalTriggers[modalId],
           `${viewport.name}/${locale}/${modalId}`, { route: exerciseRoute });
-        if (modalId === "gasComparisonModal" && exerciseRoute) {
-          assert.deepEqual(await page.evaluate(`({
-            hasEff: document.getElementById("gcGasEff") !== null,
-            tag: document.getElementById("gcCurrency")?.tagName,
-            options: Array.from(document.querySelectorAll("#gcCurrency option"), (o) => o.value),
-          })`), {
-            hasEff: false,
-            tag: "SELECT",
-            options: ["EUR", "CHF", "GBP", "USD", "PLN", "CZK", "SEK", "NOK", "DKK", "UAH", "JPY", "CNY"],
-          }, `${viewport.name}/${locale}/gasComparisonModal: currency must be a 12-option select without efficiency input`);
-        }
         assertLayout(await page.evaluate(layoutAudit), `${viewport.name}/${locale}/${modalId}`);
         await assertAccessibility(page, `${viewport.name}/${locale}/${modalId}`, { nativeTree: true });
         await assertModalKeyboard(page, modalId, `${viewport.name}/${locale}/${modalId}`,

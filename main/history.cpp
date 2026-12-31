@@ -2,14 +2,6 @@
 // encoding) lives in logic/history.hpp and is host-tested; this file is the plumbing: static
 // storage, one mutex, and the fold from the poll cycle's values into a bucket.
 #include "history.hpp"
-#include "checkup.hpp"                // fourth journal source: exact hourly diagnostic buckets
-#include "stop_observation_store.hpp" // independent logical hourly source, same physical envelope
-#include "heater_context_store.hpp" // separate committed BUH/BSH cohorts, same physical slots
-#include "limit_deficit_store.hpp"  // independent 24h limiter & settled deficit store, same slots
-#include "logic/cycling_persist.hpp"
-#include "logic/cycling_run_persist.hpp"
-#include "logic/defrost_start_persist.hpp"
-#include "logic/fault_persist.hpp"
 #include "config.hpp"
 #include "diag_log.hpp"
 #include "def/homehub.hpp"
@@ -844,10 +836,9 @@ int64_t source_anchor_bucket_locked(HistorySource src) {
 // preceding slot remains the head.
 struct FlashJournalRecord {
     logic::HistoryJournalHeader header;
-    // Raw because ordinary trend records carry dense int16 samples, source four carries one
-    // CheckupJournalPayload, and the manifest flag changes the payload to uint32 ids. For ordinary
-    // and checkup records value_count remains a count of 16-bit words, so old v1 trend records stay
-    // byte-for-byte readable.
+    // Raw because ordinary trend records carry dense int16 samples and the manifest flag changes
+    // the payload to uint32 ids. For ordinary records value_count remains a count of 16-bit words,
+    // so old v1 trend records stay byte-for-byte readable.
     alignas(
         8) uint8_t payload[logic::HISTORY_JOURNAL_SLOT_BYTES - logic::HISTORY_JOURNAL_HEADER_BYTES];
 };
@@ -855,13 +846,6 @@ static_assert(sizeof(FlashJournalRecord) == logic::HISTORY_JOURNAL_SLOT_BYTES,
               "one journal record is exactly one physical slot");
 static_assert(std::is_trivially_copyable<FlashJournalRecord>::value,
               "sector scratch records must not retain resources or references");
-static_assert(logic::CHECKUP_JOURNAL_PAYLOAD_BYTES <= sizeof(FlashJournalRecord::payload),
-              "one diagnostic hour must fit the shared journal slot");
-static_assert(sizeof(logic::DefrostStartPage) <= sizeof(FlashJournalRecord::payload) &&
-                  sizeof(logic::DefrostStartPage) % sizeof(logic::HistorySample) == 0 &&
-                  alignof(FlashJournalRecord) % alignof(logic::DefrostStartPage) == 0 &&
-                  offsetof(FlashJournalRecord, payload) % alignof(logic::DefrostStartPage) == 0,
-              "record scratch and payload must align defrost start pages");
 
 const esp_partition_t* s_flash_part = nullptr;
 SemaphoreHandle_t      s_flash_mtx = nullptr; // serialises poll service, shutdown and factory erase
@@ -869,246 +853,26 @@ std::atomic<bool>      s_flash_shutdown_started{false};
 // claim the shutdown drain once
 std::atomic<bool> s_flash_forgotten{false};
 // factory reset crosses button/poll/shutdown tasks
-bool s_flash_restore_done         = false;
-bool s_flash_checkup_restore_done = false;
-bool s_flash_scan_ok              = false;
+bool s_flash_restore_done = false;
+bool s_flash_scan_ok      = false;
 // Release-publish the partition and both locks after the scan.
 std::atomic<bool> s_flash_forget_ready{false};
 
-constexpr size_t kTotalRings     = logic::HISTORY_FLASH_TOTAL_RINGS;
-constexpr size_t kJournalSources = static_cast<size_t>(logic::HistoryJournalSource::RetiredRoom);
-// Logical only: never put these values in the persisted source byte or trend-raster arrays.
-constexpr size_t kStopObservationSource     = kJournalSources;
-constexpr size_t kCyclingTraceSource        = kJournalSources + 1;
-constexpr size_t kCheckupModbusSource       = kJournalSources + 2;
-constexpr size_t kCyclingModbusTraceSource  = kJournalSources + 3;
-constexpr size_t kFaultTraceSource          = kJournalSources + 4;
-constexpr size_t kFaultModbusTraceSource    = kJournalSources + 5;
-constexpr size_t kCyclingRunSource          = kJournalSources + 6;
-constexpr size_t kHeaterContextSource       = kJournalSources + 7;
-constexpr size_t kDefrostStartSource        = kJournalSources + 8;
-constexpr size_t kLimitDeficitSource        = kJournalSources + 9;
-constexpr size_t kJournalServiceSources     = kJournalSources + 10;
-constexpr size_t kRestoreRingsPerTick       = 4;
-
-// Flash-lock owned. Restore and append staging are mutually exclusive per source stream.
-template <size_t N> struct FlashPageIndex {
-    struct Entry {
-        uint64_t sequence;
-        uint16_t slot;
-    };
-    uint64_t sequence[N]{};
-    uint16_t slot[N]{};
-    Entry    operator[](size_t i) const noexcept { return {sequence[i], slot[i]}; }
-    void     reset() { *this = {}; }
-};
-static_assert(sizeof(FlashPageIndex<logic::CYCLING_RUN_CONTEXT_CAP>) ==
-                  logic::CYCLING_RUN_CONTEXT_CAP * (sizeof(uint64_t) + sizeof(uint16_t)),
-              "FlashPageIndex must avoid per-entry tail padding");
-constexpr size_t kCyclingFinalPages = 8;
-
-enum class FlashTraceScratchOwner : uint8_t {
-    None,
-    CyclingX10a,
-    CyclingModbus,
-    FaultX10a,
-    FaultModbus,
-    DefrostStart,
-};
-constexpr FlashTraceScratchOwner cycling_trace_owner_for(bool is_modbus) {
-    return is_modbus ? FlashTraceScratchOwner::CyclingModbus : FlashTraceScratchOwner::CyclingX10a;
-}
-constexpr FlashTraceScratchOwner fault_trace_owner_for(bool is_modbus) {
-    return is_modbus ? FlashTraceScratchOwner::FaultModbus : FlashTraceScratchOwner::FaultX10a;
-}
-
-// Shared staging/decode scratch under s_flash_mtx. Only one diagnostic trace or single-page
-// stream may hold an in-flight offer/decode at a time, saving static internal DIRAM.
-union FlashTraceScratch {
-    logic::CheckupCyclingTrace   cycling;
-    logic::CheckupFaultTrace     fault;
-    logic::DefrostStartPage      defrost_start;
-    FlashTraceScratch() : cycling{} {}
-};
-static_assert(std::is_trivially_destructible<logic::CheckupCyclingTrace>::value &&
-                  std::is_trivially_destructible<logic::CheckupFaultTrace>::value &&
-                  std::is_trivially_destructible<logic::DefrostStartPage>::value,
-              "FlashTraceScratch union members must be trivially destructible");
-static_assert(sizeof(FlashTraceScratch) == sizeof(logic::CheckupCyclingTrace),
-              "FlashTraceScratch must fit within the cycling trace footprint");
-FlashTraceScratch      s_flash_trace_scratch{};
-FlashTraceScratchOwner s_flash_trace_owner = FlashTraceScratchOwner::None;
-
-struct CyclingFlashStream {
-    FlashPageIndex<kCyclingFinalPages> finals{};
-    logic::CyclingTraceIdentity        identity{};
-    uint64_t                           fence          = 0;
-    uint64_t                           first_sequence = 0;
-    int64_t                            last_offer_us  = 0;
-    uint32_t                           reset_token    = 0;
-    uint16_t                           slots[logic::HISTORY_FLASH_CYCLING_MAX_PARTS - 1]{};
-    uint16_t                           trace_count      = 0;
-    size_t                             restore_index    = 0;
-    uint8_t                            part             = 0;
-    bool                               has_offer        = false;
-    bool                               restore_done     = false;
-    bool                               decoded          = false;
-    bool                               pending          = false;
-    bool                               shutdown_offered = false;
-
-    void reset_for_scan() {
-        finals.reset();
-        fence = 0;
-    }
-
-    void reset_after_forget() {
-        *this        = {};
-        restore_done = true;
-    }
-};
-
-CyclingFlashStream s_flash_cycling{};
-CyclingFlashStream s_flash_cycling_modbus{};
-
-// Keep one candidate page per retained run even when each page held only one run.
-constexpr size_t kCyclingRunPages = logic::CYCLING_RUN_CONTEXT_CAP;
-struct CyclingRunFlashStream {
-    FlashPageIndex<kCyclingRunPages> pages{};
-    size_t                           restore_index = 0;
-    uint32_t trace_through_boot_s                  = 0; // verified X10A trace, this boot only
-    uint32_t trace_boot_unix_s                     = 0;
-    uint32_t committed_stop_s     = 0; // monotonic seconds of the last verified run
-    uint32_t offered_stop_s       = 0;
-    int64_t  last_commit_us       = 0;
-    bool     restore_read_retried = false;
-
-    void reset_for_scan() { *this = {}; }
-};
-CyclingRunFlashStream s_flash_cycling_runs{};
-
-constexpr size_t kFaultTracePages = 8;
-
-struct FaultFlashStream {
-    FlashPageIndex<kFaultTracePages> pages{};
-    logic::CyclingTraceIdentity      identity{};
-    uint64_t                         fence            = 0;
-    int64_t                          last_offer_us    = 0;
-    uint32_t                         reset_token      = 0;
-    size_t                           restore_index    = 0;
-    bool                             has_offer        = false;
-    bool                             restore_done     = false;
-    bool                             decoded          = false;
-    bool                             pending          = false;
-    bool                             shutdown_offered = false;
-
-    void reset_for_scan() {
-        pages.reset();
-        fence = 0;
-    }
-
-    void reset_after_forget() {
-        *this        = {};
-        restore_done = true;
-    }
-};
-
-FaultFlashStream s_flash_fault{};
-FaultFlashStream s_flash_fault_modbus{};
-
-constexpr size_t kDefrostStartPages = 4;
-struct DefrostStartFlashStream {
-    FlashPageIndex<kDefrostStartPages> pages{};
-    uint64_t                           fence            = 0;
-    int64_t                            restore_retry_us = 0;
-    uint32_t                           reset_token      = 0;
-    size_t                             restore_index    = 0;
-    bool                               restore_done     = false;
-    bool                               pending          = false;
-
-    void reset_for_scan() { *this = {}; }
-
-    void reset_after_forget() {
-        *this        = {};
-        restore_done = true;
-    }
-};
-DefrostStartFlashStream s_flash_defrost_start{};
-
-inline bool flash_trace_scratch_pending_other(FlashTraceScratchOwner want) noexcept {
-    return (want != FlashTraceScratchOwner::CyclingX10a && s_flash_cycling.pending) ||
-           (want != FlashTraceScratchOwner::CyclingModbus && s_flash_cycling_modbus.pending) ||
-           (want != FlashTraceScratchOwner::FaultX10a && s_flash_fault.pending) ||
-           (want != FlashTraceScratchOwner::FaultModbus && s_flash_fault_modbus.pending) ||
-           (want != FlashTraceScratchOwner::DefrostStart && s_flash_defrost_start.pending);
-}
-
-inline void flash_trace_scratch_release(FlashTraceScratchOwner owner) noexcept {
-    if (s_flash_trace_owner == owner) s_flash_trace_owner = FlashTraceScratchOwner::None;
-}
-
-inline logic::CheckupCyclingTrace& flash_scratch_begin_cycling() noexcept {
-    s_flash_trace_owner = FlashTraceScratchOwner::None;
-    return *::new (&s_flash_trace_scratch.cycling) logic::CheckupCyclingTrace{};
-}
-
-inline logic::CheckupFaultTrace& flash_scratch_begin_fault() noexcept {
-    s_flash_trace_owner = FlashTraceScratchOwner::None;
-    return *::new (&s_flash_trace_scratch.fault) logic::CheckupFaultTrace{};
-}
-
-inline logic::DefrostStartPage& flash_scratch_begin_defrost_start() noexcept {
-    s_flash_trace_owner = FlashTraceScratchOwner::None;
-    return *::new (&s_flash_trace_scratch.defrost_start) logic::DefrostStartPage{};
-}
-
-struct CheckupModbusFlashState {
-    int64_t                    last_bucket                                     = INT64_MIN;
-    int64_t                    newest_bucket                                   = INT64_MIN;
-    int64_t                    oldest_bucket                                   = INT64_MIN;
-    uint16_t                   restore_slots[logic::CHECKUP_JOURNAL_INDEX_CAP] = {};
-    uint16_t                   restore_slot_count                              = 0;
-    logic::CheckupJournalIndex index{};
-    uint64_t                   newest_sequence = 0;
-    bool                       index_done      = false;
-    bool                       restore_done    = false;
-
-    void reset_scan() {
-        last_bucket        = INT64_MIN;
-        newest_bucket      = INT64_MIN;
-        oldest_bucket      = INT64_MIN;
-        restore_slot_count = 0;
-        index              = logic::CheckupJournalIndex{};
-        newest_sequence    = 0;
-        index_done         = false;
-    }
-};
-
-CheckupModbusFlashState s_flash_mb_checkup;
+constexpr size_t kTotalRings          = logic::HISTORY_FLASH_TOTAL_RINGS;
+constexpr size_t kJournalSources      = 3; // X10a, Modbus, Env3
+constexpr size_t kRestoreRingsPerTick = 4;
 
 size_t   s_flash_next_slot                      = 0;
 uint64_t s_flash_next_sequence                  = 1;
-int64_t  s_flash_last_bucket[kJournalSources]   = {INT64_MIN, INT64_MIN, INT64_MIN, INT64_MIN};
-int64_t  s_flash_newest_bucket[kJournalSources] = {INT64_MIN, INT64_MIN, INT64_MIN, INT64_MIN};
-int64_t  s_flash_oldest_bucket[kJournalSources] = {INT64_MIN, INT64_MIN, INT64_MIN, INT64_MIN};
-
-constexpr size_t kTrendJournalSources                                         = kJournalSources - 1;
-uint16_t         s_flash_restore_slots[kTrendJournalSources][HISTORY_SAMPLES] = {};
-uint16_t         s_flash_checkup_restore_slots[logic::CHECKUP_JOURNAL_INDEX_CAP] = {};
-uint16_t         s_flash_restore_slot_count[kJournalSources]                     = {};
-// Boot index of the checkup source: up to CHECKUP_JOURNAL_INDEX_CAP candidate hours before the
-// window is clipped to the CHECKUP_COMPLETED_BUCKETS restorable hours.
-logic::CheckupJournalIndex s_flash_checkup_index;
-static_assert(logic::CHECKUP_JOURNAL_INDEX_CAP <= HISTORY_SAMPLES,
-              "checkup index candidates share the per-source restore slot list");
-size_t                  s_flash_restore_ring   = 0;
-size_t                  s_flash_restored_rings = 0;
-size_t                  s_flash_service_source = 0;
-HeaterContextFlashPiece s_flash_heater_piece;
-bool                    s_flash_heater_pinned = false;
-LimitDeficitFlashPiece  s_flash_limit_deficit_piece;
-bool                    s_flash_limit_deficit_pinned = false;
-bool                    s_flash_retention_yield      = false;
-bool                    s_flash_seq_rejected         = false;
+int64_t  s_flash_last_bucket[kJournalSources]   = {INT64_MIN, INT64_MIN, INT64_MIN};
+int64_t  s_flash_newest_bucket[kJournalSources] = {INT64_MIN, INT64_MIN, INT64_MIN};
+int64_t  s_flash_oldest_bucket[kJournalSources] = {INT64_MIN, INT64_MIN, INT64_MIN};
+uint16_t s_flash_restore_slots[kJournalSources][HISTORY_SAMPLES] = {};
+uint16_t s_flash_restore_slot_count[kJournalSources]             = {};
+size_t   s_flash_restore_ring                                    = 0;
+size_t   s_flash_restored_rings                                  = 0;
+size_t   s_flash_service_source                                  = 0;
+bool     s_flash_seq_rejected                                    = false;
 
 struct FlashManifestCache {
     bool     valid;
@@ -1142,20 +906,15 @@ int64_t  s_flash_fail_last_us = INT64_MIN; // esp_timer time of the latest faile
 // from the future" in logic/history_persist.hpp). The writer's line is logged once per source and
 // episode: the latch is set by the report and cleared ONLY by that source's next successful data
 // append — not by a "cursor is no longer ahead" observation, because the anchor jitters by one
-// bucket and the line must not flap with it. The restore's line is once per source and boot (the
-// checkup restore is retried every tick until it settles, so it needs the latch as much as the
-// trend sources do). All of it is owned by s_flash_mtx.
-bool s_flash_ahead_logged[kJournalServiceSources]         = {};
-bool s_flash_restore_ahead_logged[kJournalServiceSources] = {};
+// bucket and the line must not flap with it. The restore's line is once per source and boot.
+// All of it is owned by s_flash_mtx.
+bool s_flash_ahead_logged[kJournalSources]         = {};
+bool s_flash_restore_ahead_logged[kJournalSources] = {};
 
 // Static scratch avoids adding a 4 KiB scan buffer or four 576-byte restore blocks to the poll
 // task's measured 8 KiB stack. All access is serialised on the poll task or s_flash_mtx.
-// Sector scans and restores are mutually exclusive. Reserve enough space for every dated
-// Checkup record even under heap pressure. Physical NOR I/O still uses exactly one sector.
-using CheckupRestoreRecords = CheckupFlashRecord[logic::CHECKUP_COMPLETED_BUCKETS];
-constexpr size_t kFlashScratchBytes =
-    std::max<size_t>(logic::HISTORY_FLASH_ERASE_BYTES, sizeof(CheckupRestoreRecords));
-alignas(FlashJournalRecord) alignas(CheckupFlashRecord) uint8_t s_flash_sector[kFlashScratchBytes];
+// Sector scans and restores are mutually exclusive. Physical NOR I/O uses one 4 KiB erase sector.
+alignas(FlashJournalRecord) uint8_t s_flash_sector[logic::HISTORY_FLASH_ERASE_BYTES];
 struct FlashTrendRestoreScratch {
     HistorySample blocks[kRestoreRingsPerTick][HISTORY_SAMPLES];
     HistorySample splice_live[HISTORY_SAMPLES];
@@ -1167,9 +926,6 @@ static_assert(alignof(FlashTrendRestoreScratch) <= alignof(FlashJournalRecord),
               "trend/splice scratch alignment must not exceed s_flash_sector");
 static_assert(std::is_trivially_copyable_v<FlashTrendRestoreScratch>,
               "trend/splice scratch must be trivially copyable for sector reuse");
-static_assert(sizeof(FlashJournalRecord) + sizeof(logic::DefrostStartPage) <=
-                  sizeof(s_flash_sector),
-              "defrost start restore scratch must fit in s_flash_sector");
 
 HistorySource source_of_slot(size_t slot, size_t& idx) {
     if (slot < TREND_COUNT) {
@@ -1188,8 +944,7 @@ HistorySource source_of_slot(size_t slot, size_t& idx) {
 
 // Declared here rather than in the header: only history_start() calls them, and only once.
 static void   history_flash_start();
-static size_t history_flash_service_journal(size_t max_records, TickType_t wait_ticks,
-                                            bool shutdown = false);
+static size_t history_flash_service_journal(size_t max_records, TickType_t wait_ticks);
 
 [[gnu::noinline]] static void log_liveness_unmeasured(const char*               what,
                                                       logic::HistoryRasterState state) {
@@ -1341,22 +1096,6 @@ void history_start() {
                     esp_err_to_name(shutdown_err));
 }
 
-bool history_checkup_flash_pending() {
-    // Main calls after history_start and before producers, but the recovery button can
-    // already be forgetting the journal. Snapshot both flags under their owner lock.
-    if (s_flash_forgotten.load()) return false;
-    Lock flash_lk(s_flash_mtx, 0);
-    return flash_lk.acquired() && !s_flash_forgotten.load() && s_flash_scan_ok &&
-           !s_flash_checkup_restore_done;
-}
-
-bool history_modbus_checkup_flash_pending() {
-    if (s_flash_forgotten.load()) return false;
-    Lock flash_lk(s_flash_mtx, 0);
-    return flash_lk.acquired() && !s_flash_forgotten.load() && s_flash_scan_ok &&
-           !s_flash_mb_checkup.restore_done;
-}
-
 const char* history_persist_state() {
     return logic::history_restore_slug(s_persist_verdict.load(std::memory_order_relaxed));
 }
@@ -1379,27 +1118,6 @@ uint32_t history_epoch() noexcept { return s_history_epoch.load(std::memory_orde
 
 uint32_t history_x10a_identity(const char* profile, int32_t rx_pin, int32_t tx_pin, char proto) {
     return logic::history_x10a_target_fingerprint(profile, rx_pin, tx_pin, proto);
-}
-
-[[gnu::noinline]] void reset_heater_flash_state() {
-    s_flash_heater_piece         = {};
-    s_flash_heater_pinned        = false;
-    s_flash_limit_deficit_piece  = {};
-    s_flash_limit_deficit_pinned = false;
-    s_flash_retention_yield      = false;
-    s_flash_seq_rejected         = false;
-}
-
-[[gnu::noinline]] void apply_checkup_index_step(logic::CheckupJournalIndexStep step,
-                                                uint16_t* slots, uint16_t& count, bool& done_flag,
-                                                size_t& remaining, uint16_t slot) {
-    if (step == logic::CheckupJournalIndexStep::Stop) {
-        done_flag = true;
-        remaining--;
-    } else if (step == logic::CheckupJournalIndexStep::Keep &&
-               count < logic::CHECKUP_JOURNAL_INDEX_CAP) {
-        slots[count++] = slot;
-    }
 }
 
 void history_reset() {
@@ -1510,30 +1228,6 @@ void history_modbus_reset(uint32_t target_fp) noexcept {
 }
 
 uint32_t history_modbus_generation() { return s_mb_identity_generation.load(); }
-
-void history_checkup_reset() {
-    // The caller already retired the diagnostic producer generation. That remains a browser
-    // lifecycle change even when this board has no compatible flash journal/index to clear.
-    if (!s_flash_mtx) {
-        bump_history_epoch();
-        return;
-    }
-    Lock lk(s_flash_mtx);
-    if (!lk.acquired()) {
-        bump_history_epoch();
-        return;
-    }
-    const size_t src = static_cast<size_t>(logic::HistoryJournalSource::Checkup);
-    // The generation embedded in each payload is the durable identity. Resetting the cursor also
-    // permits the first completed hour of the new generation to replace a same-hour predecessor.
-    s_flash_last_bucket[src]              = INT64_MIN;
-    s_flash_restore_slot_count[src]       = 0;
-    s_flash_checkup_restore_done          = true;
-    s_flash_mb_checkup.last_bucket        = INT64_MIN;
-    s_flash_mb_checkup.restore_slot_count = 0;
-    s_flash_mb_checkup.restore_done       = true;
-    bump_history_epoch();
-}
 
 // The BOARD's own 24-hour trends (free heap, largest contiguous block) — their ONE producer.
 //
@@ -2105,7 +1799,7 @@ logic::HistoryJournalSource journal_source(HistorySource src) {
 
 bool flash_is_manifest(const logic::HistoryJournalHeader& h) {
     return h.flags == logic::HISTORY_JOURNAL_FLAG_CATALOG_MANIFEST &&
-           h.source < static_cast<uint8_t>(logic::HistoryJournalSource::Checkup);
+           h.source < static_cast<uint8_t>(logic::HistoryJournalSource::RetiredCheckup);
 }
 
 void flash_manifest_cache_reset() {
@@ -2207,14 +1901,15 @@ bool flash_current_layout_matches(const logic::HistoryJournalHeader& h) {
 
 bool flash_record_physically_valid(const FlashJournalRecord& r) {
     const auto& h       = r.header;
-    const bool  checkup = h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup);
-    const bool  room = h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredRoom);
-    const bool  header_ok =
+    const bool  checkup =
+        h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredCheckup);
+    const bool room = h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredRoom);
+    const bool header_ok =
         room ? logic::history_journal_retired_room_header_matches(h)
-         : checkup
-             ? logic::history_journal_checkup_header_structural_matches(h, logic::CHECKUP_DT_S)
-             : (flash_is_manifest(h) ? logic::history_journal_manifest_header_matches(h)
-                                     : logic::history_journal_trend_header_structural_matches(h));
+        : checkup
+            ? logic::history_journal_retired_checkup_header_matches(h)
+            : (flash_is_manifest(h) ? logic::history_journal_manifest_header_matches(h)
+                                    : logic::history_journal_trend_header_structural_matches(h));
     const size_t payload_bytes = logic::history_journal_payload_bytes(h);
     if (!header_ok || payload_bytes > sizeof(r.payload)) return false;
     if (flash_is_manifest(h) && !logic::history_journal_manifest_payload_matches(
@@ -2223,83 +1918,13 @@ bool flash_record_physically_valid(const FlashJournalRecord& r) {
     return header_ok && h.crc == logic::history_journal_crc_bytes(h, r.payload, payload_bytes);
 }
 
-inline bool flash_checkup_schema_matches(const logic::HistoryJournalHeader& h, uint32_t a,
-                                         uint32_t b) noexcept {
-    return h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup) &&
-           (h.catalog_fp == a || h.catalog_fp == b);
-}
-
-bool flash_x10a_cycling_owned(const logic::HistoryJournalHeader& h) {
-    return flash_checkup_schema_matches(h, logic::CYCLING_TRACE_SCHEMA,
-                                        logic::CYCLING_TRACE_BARRIER_SCHEMA);
-}
-
-bool flash_modbus_cycling_owned(const logic::HistoryJournalHeader& h) {
-    return flash_checkup_schema_matches(h, logic::CYCLING_MODBUS_TRACE_SCHEMA,
-                                        logic::CYCLING_MODBUS_TRACE_BARRIER_SCHEMA);
-}
-
-bool flash_cycling_run_owned(const logic::HistoryJournalHeader& h) {
-    return h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup) &&
-           h.catalog_fp == logic::CYCLING_RUN_JOURNAL_SCHEMA;
-}
-
-bool flash_cycling_owned(const logic::HistoryJournalHeader& h) {
-    return flash_x10a_cycling_owned(h) || flash_modbus_cycling_owned(h) ||
-           flash_cycling_run_owned(h);
-}
-
-bool flash_x10a_fault_owned(const logic::HistoryJournalHeader& h) {
-    return flash_checkup_schema_matches(h, logic::FAULT_TRACE_SCHEMA,
-                                        logic::FAULT_TRACE_BARRIER_SCHEMA);
-}
-
-bool flash_modbus_fault_owned(const logic::HistoryJournalHeader& h) {
-    return flash_checkup_schema_matches(h, logic::FAULT_MODBUS_TRACE_SCHEMA,
-                                        logic::FAULT_MODBUS_TRACE_BARRIER_SCHEMA);
-}
-
-[[gnu::noinline]] bool flash_note_barrier_fence(const logic::HistoryJournalHeader& h,
-                                                uint32_t barrier_schema, uint64_t& fence) noexcept {
-    if (h.catalog_fp != barrier_schema) return false;
-    if (h.magic == logic::HISTORY_JOURNAL_MAGIC && h.commit == logic::HISTORY_JOURNAL_COMMITTED &&
-        h.sequence > fence)
-        fence = h.sequence;
-    return true;
-}
-
-bool flash_fault_owned(const logic::HistoryJournalHeader& h) {
-    return flash_x10a_fault_owned(h) || flash_modbus_fault_owned(h);
-}
-
-bool flash_defrost_start_owned(const logic::HistoryJournalHeader& h) {
-    return flash_checkup_schema_matches(h, logic::DEFROST_START_SCHEMA,
-                                        logic::DEFROST_START_BARRIER_SCHEMA);
-}
-
-bool flash_modbus_checkup_owned(const logic::HistoryJournalHeader& h) {
-    return h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup) &&
-           logic::checkup_journal_header_matches(h, logic::checkup_modbus_journal_fingerprint(),
-                                                 true);
-}
-
 bool flash_record_valid(const FlashJournalRecord& r) {
     if (!flash_record_physically_valid(r)) return false;
     const auto& h = r.header;
     if (flash_is_manifest(h)) return false;
-    // Its physical envelope remains visible to older head discovery, but these bytes can never
-    // reach core Checkup restore/append handlers or share their cursor.
-    if (logic::observation_header_matches(h) ||
-        logic::heater_cohort::kind(h) != logic::heater_cohort::Kind::Unknown ||
-        logic::heater_independent::kind(h) != logic::heater_cohort::Kind::Unknown ||
-        logic::limit_deficit_hourly::kind(h) != logic::limit_deficit_hourly::Kind::Unknown ||
-        flash_cycling_owned(h) || flash_fault_owned(h) || flash_defrost_start_owned(h) ||
-        flash_modbus_checkup_owned(h))
+    if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredCheckup) ||
+        h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredRoom))
         return false;
-    if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::Checkup))
-        return logic::checkup_journal_header_matches(h, logic::checkup_journal_fingerprint(),
-                                                     false);
-    if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredRoom)) return false;
     if (!flash_trend_scope_matches(h)) return false;
     return flash_current_layout_matches(h) ||
            logic::history_legacy_disinfection_layout_matches(h) ||
@@ -2323,198 +1948,11 @@ esp_err_t flash_read_record(size_t slot, FlashJournalRecord& out) {
                               sizeof(out));
 }
 
-bool flash_cycling_page_for(const FlashJournalRecord& r, logic::CyclingTracePageInfo& page,
-                            bool is_modbus) {
-    if (!logic::cycling_trace_header_matches(r.header, is_modbus) ||
-        r.header.crc !=
-            logic::history_journal_crc_bytes(r.header, r.payload, logic::CYCLING_TRACE_PAGE_BYTES))
-        return false;
-    std::memcpy(&page, r.payload, sizeof(page));
-    return logic::cycling_trace_page_valid(r.header, page, is_modbus);
-}
-
-[[gnu::noinline]] void flash_insert_ranked_slot(uint64_t* sequences, uint16_t* slots, size_t count,
-                                                uint64_t seq, uint16_t slot) noexcept {
-    for (size_t i = 0; i < count; ++i) {
-        if (seq < sequences[i]) continue;
-        if (seq == sequences[i]) return;
-        for (size_t j = count - 1; j > i; --j) {
-            sequences[j] = sequences[j - 1];
-            slots[j]     = slots[j - 1];
-        }
-        sequences[i] = seq;
-        slots[i]     = slot;
-        return;
-    }
-}
-
-void flash_index_cycling_page(const FlashJournalRecord& r, uint16_t slot) {
-    const auto& h         = r.header;
-    const bool  is_modbus = flash_modbus_cycling_owned(h);
-    if (!is_modbus && !flash_x10a_cycling_owned(h)) return;
-    CyclingFlashStream& cs             = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
-    const uint32_t      barrier_schema = is_modbus ? logic::CYCLING_MODBUS_TRACE_BARRIER_SCHEMA
-                                                   : logic::CYCLING_TRACE_BARRIER_SCHEMA;
-    if (flash_note_barrier_fence(h, barrier_schema, cs.fence)) return;
-    logic::CyclingTracePageInfo page;
-    if (!flash_cycling_page_for(r, page, is_modbus) ||
-        page.part + 1u != logic::cycling_trace_part_count(page.count))
-        return;
-    flash_insert_ranked_slot(cs.finals.sequence, cs.finals.slot, kCyclingFinalPages, h.sequence,
-                             slot);
-}
-
-bool flash_decode_cycling_group(CyclingFlashStream& cs, uint64_t indexed_sequence,
-                                uint16_t indexed_slot, bool is_modbus) {
-    const uint32_t schema =
-        is_modbus ? logic::CYCLING_MODBUS_TRACE_SCHEMA : logic::CYCLING_TRACE_SCHEMA;
-    auto&                       r = *new (s_flash_sector) FlashJournalRecord;
-    logic::CyclingTracePageInfo final;
-    if (flash_read_record(indexed_slot, r) != ESP_OK || r.header.sequence != indexed_sequence ||
-        r.header.catalog_fp != schema || !flash_cycling_page_for(r, final, is_modbus) ||
-        final.first_sequence <= cs.fence ||
-        final.part + 1u != logic::cycling_trace_part_count(final.count))
-        return false;
-
-    auto&    trace     = flash_scratch_begin_cycling();
-    uint64_t preceding = 0;
-    for (uint8_t i = 0; i <= final.part; ++i) {
-        logic::CyclingTracePageInfo page;
-        const uint16_t              slot = i == final.part ? indexed_slot : final.previous[i];
-        if (final.part && (flash_read_record(slot, r) != ESP_OK || r.header.catalog_fp != schema ||
-                           !flash_cycling_page_for(r, page, is_modbus)))
-            return false;
-        if (!final.part) page = final;
-        if (page.part != i || !logic::cycling_trace_group_matches(final, page) ||
-            r.header.sequence <= preceding ||
-            (i == final.part ? r.header.sequence != indexed_sequence
-                             : r.header.sequence >= indexed_sequence) ||
-            !logic::cycling_trace_decode_part(trace, page, r.payload + sizeof(page)))
-            return false;
-        preceding = r.header.sequence;
-    }
-    trace.end_s         = final.end_s;
-    trace.window_end_s  = logic::CHECKUP_WINDOW_S;
-    trace.unix_s        = final.unix_s;
-    cs.identity         = final.identity;
-    cs.trace_count      = trace.count;
-    s_flash_trace_owner = cycling_trace_owner_for(is_modbus);
-    return true;
-}
-
-bool flash_fault_page_for(const FlashJournalRecord& r, logic::FaultTracePageInfo& page,
-                          bool is_modbus) {
-    if (!logic::fault_trace_header_matches(r.header, is_modbus) ||
-        r.header.crc !=
-            logic::history_journal_crc_bytes(r.header, r.payload, logic::FAULT_TRACE_PAGE_BYTES))
-        return false;
-    std::memcpy(&page, r.payload, sizeof(page));
-    return logic::fault_trace_page_valid(r.header, page, is_modbus);
-}
-
-void flash_index_fault_page(const FlashJournalRecord& r, uint16_t slot) {
-    const auto& h         = r.header;
-    const bool  is_modbus = flash_modbus_fault_owned(h);
-    if (!is_modbus && !flash_x10a_fault_owned(h)) return;
-    FaultFlashStream& cs = is_modbus ? s_flash_fault_modbus : s_flash_fault;
-    const uint32_t    barrier_schema =
-        is_modbus ? logic::FAULT_MODBUS_TRACE_BARRIER_SCHEMA : logic::FAULT_TRACE_BARRIER_SCHEMA;
-    if (flash_note_barrier_fence(h, barrier_schema, cs.fence)) return;
-    logic::FaultTracePageInfo page;
-    if (!flash_fault_page_for(r, page, is_modbus)) return;
-    flash_insert_ranked_slot(cs.pages.sequence, cs.pages.slot, kFaultTracePages, h.sequence, slot);
-}
-
-bool flash_decode_fault_page(FaultFlashStream& cs, uint64_t indexed_sequence, uint16_t indexed_slot,
-                             bool is_modbus) {
-    const uint32_t schema =
-        is_modbus ? logic::FAULT_MODBUS_TRACE_SCHEMA : logic::FAULT_TRACE_SCHEMA;
-    auto&                     r = *new (s_flash_sector) FlashJournalRecord;
-    logic::FaultTracePageInfo page;
-    if (indexed_sequence <= cs.fence || flash_read_record(indexed_slot, r) != ESP_OK ||
-        r.header.sequence != indexed_sequence || r.header.catalog_fp != schema ||
-        !flash_fault_page_for(r, page, is_modbus))
-        return false;
-    auto& trace = flash_scratch_begin_fault();
-    if (!logic::fault_trace_decode_page(trace, page, r.payload + sizeof(page))) return false;
-    cs.identity         = page.identity;
-    s_flash_trace_owner = fault_trace_owner_for(is_modbus);
-    return true;
-}
-
-[[gnu::noinline]] void flash_index_defrost_start_page(const FlashJournalRecord& r, uint16_t slot) {
-    const auto& h = r.header;
-    if (!logic::defrost_start_header_matches(h)) return;
-    auto& ds = s_flash_defrost_start;
-    if (flash_note_barrier_fence(h, logic::DEFROST_START_BARRIER_SCHEMA, ds.fence)) return;
-    logic::DefrostStartPage page;
-    std::memcpy(&page, r.payload, sizeof(page));
-    if (h.bucket != page.unix_s / logic::CHECKUP_DT_S ||
-        !logic::defrost_start_page_valid(page, false))
-        return;
-    flash_insert_ranked_slot(ds.pages.sequence, ds.pages.slot, kDefrostStartPages, h.sequence,
-                             slot);
-}
-
-bool flash_read_stop_observation(uint16_t slot, int64_t& bucket, uint64_t& sequence,
-                                 logic::ObservationHourlyPayload& payload) {
-    // Flash-owner only: this scratch has no live scan/restore view while an observation reader
-    // runs. Start the trivial object's lifetime explicitly; no 256-byte record is put on a small
-    // shutdown task's stack. Exact observation headers cannot be catalog manifests.
-    auto& record = *new (s_flash_sector) FlashJournalRecord;
-    if (flash_read_record(slot, record) != ESP_OK ||
-        !logic::observation_header_matches(record.header) ||
-        record.header.crc != logic::history_journal_crc_bytes(record.header, record.payload,
-                                                              logic::OBSERVATION_PAYLOAD_BYTES))
-        return false;
-    std::memcpy(&payload, record.payload, sizeof(payload));
-    bucket   = record.header.bucket;
-    sequence = record.header.sequence;
-    return logic::observation_payload_valid(payload, bucket);
-}
-
-void flash_index_stop_observation_record(const FlashJournalRecord& record, uint16_t slot) {
-    const auto& h = record.header;
-    if (h.magic != logic::HISTORY_JOURNAL_MAGIC || h.commit != logic::HISTORY_JOURNAL_COMMITTED ||
-        h.source != static_cast<uint8_t>(logic::HistoryJournalSource::Checkup) ||
-        h.catalog_fp != logic::observation_fingerprint())
-        return;
-    // A committed current-format record might have been a reset. Refusing its damaged bytes
-    // cannot establish that no reset occurred; keep completed restoration unavailable instead.
-    if (!logic::observation_header_matches(h) ||
-        h.crc !=
-            logic::history_journal_crc_bytes(h, record.payload, logic::OBSERVATION_PAYLOAD_BYTES)) {
-        stop_observation_flash_index_incomplete();
-        return;
-    }
-    logic::ObservationHourlyPayload payload;
-    std::memcpy(&payload, record.payload, sizeof(payload));
-    stop_observation_flash_index(h.bucket, h.sequence, slot, payload);
-}
-
-[[gnu::noinline]] void clip_checkup_index(const logic::CheckupJournalIndex& ix, uint16_t* slots,
-                                          uint16_t& count, int64_t& oldest_bucket,
-                                          int64_t& newest_bucket, int64_t& last_bucket) {
-    if (!count) return;
-    uint16_t kept = 0;
-    for (size_t i = 0; i < count; ++i) {
-        if (!logic::checkup_journal_index_retained(ix, i)) continue;
-        const int64_t bucket = ix.anchor + ix.offset[i];
-        if (oldest_bucket == INT64_MIN || bucket < oldest_bucket) oldest_bucket = bucket;
-        slots[kept++] = slots[i];
-    }
-    count         = kept;
-    newest_bucket = logic::checkup_journal_index_newest(ix);
-    last_bucket   = newest_bucket;
-}
-
-// Pass 1 finds the newest committed record and each source's latest bucket. Pass 2 walks backwards
-// from that physical head and remembers only slots inside the source's last 24-hour window; the
-// checkup source keeps up to CHECKUP_JOURNAL_INDEX_CAP candidate hours, because a revision
-// re-appends an older hour, and is clipped to the newest copy of each hour afterwards. The restore
-// index holds one uint16_t slot per source and raster sample, and the bounded manifest cache stays
-// below 1.2 KiB; retaining a second ~30 KiB matrix beside the live rings would defeat the static
-// memory budget this feature was designed around.
+// Pass 1 finds the newest committed record (including intact retired diagnostic/room records so
+// global sequence numbers and physical head placement stay monotonic across firmware upgrades).
+// Pass 2 walks backwards from that physical head and remembers only slots inside each active
+// trend source's last 24-hour window. The restore index holds one uint16_t slot per source and
+// raster sample, and the bounded manifest cache stays below 1.2 KiB.
 bool flash_journal_scan() {
     uint64_t highest_sequence                 = 0;
     uint64_t newest_sequence[kJournalSources] = {};
@@ -2522,15 +1960,6 @@ bool flash_journal_scan() {
     size_t   valid_records                    = 0;
     size_t   bad_records                      = 0;
     flash_manifest_cache_reset();
-    stop_observation_flash_index_reset();
-    reset_heater_flash_state();
-    s_flash_cycling.reset_for_scan();
-    s_flash_cycling_modbus.reset_for_scan();
-    s_flash_cycling_runs.reset_for_scan();
-    s_flash_fault.reset_for_scan();
-    s_flash_fault_modbus.reset_for_scan();
-    s_flash_defrost_start.reset_for_scan();
-    s_flash_mb_checkup.reset_scan();
     for (size_t src = 0; src < kJournalSources; src++) {
         s_flash_last_bucket[src]        = INT64_MIN;
         s_flash_newest_bucket[src]      = INT64_MIN;
@@ -2552,9 +1981,6 @@ bool flash_journal_scan() {
             const uint8_t*     raw  = s_flash_sector + local * logic::HISTORY_JOURNAL_SLOT_BYTES;
             FlashJournalRecord r;
             std::memcpy(&r, raw, sizeof(r));
-            flash_index_stop_observation_record(r, static_cast<uint16_t>(slot));
-            flash_index_cycling_page(r, static_cast<uint16_t>(slot));
-            flash_index_fault_page(r, static_cast<uint16_t>(slot));
             const bool valid = flash_record_physically_valid(r);
             if (!valid) {
                 if (r.header.magic == logic::HISTORY_JOURNAL_MAGIC &&
@@ -2564,11 +1990,6 @@ bool flash_journal_scan() {
                 continue;
             }
             valid_records++;
-            flash_index_defrost_start_page(r, static_cast<uint16_t>(slot));
-            if (logic::cycling_run_journal_header_matches(r.header))
-                flash_insert_ranked_slot(s_flash_cycling_runs.pages.sequence,
-                                         s_flash_cycling_runs.pages.slot, kCyclingRunPages,
-                                         r.header.sequence, static_cast<uint16_t>(slot));
             if (flash_is_manifest(r.header)) (void)flash_manifest_cache_add(r);
             if (r.header.sequence > highest_sequence) {
                 highest_sequence = r.header.sequence;
@@ -2581,12 +2002,10 @@ bool flash_journal_scan() {
     s_flash_next_slot = highest_sequence ? (head_slot + 1) % logic::HISTORY_JOURNAL_SLOT_COUNT : 0;
 
     bool   done[kJournalSources] = {};
-    size_t remaining             = kJournalSources + 1;
+    size_t remaining             = kJournalSources;
     for (size_t src = 0; src < kJournalSources; src++) {
         newest_sequence[src] = 0;
     }
-    const size_t checkup_src = static_cast<size_t>(logic::HistoryJournalSource::Checkup);
-    s_flash_checkup_index    = logic::CheckupJournalIndex{};
     if (highest_sequence) {
         size_t slot       = head_slot;
         size_t seen_valid = 0;
@@ -2599,24 +2018,7 @@ bool flash_journal_scan() {
                             static_cast<unsigned>(slot), esp_err_to_name(e));
                 return false;
             }
-            if (flash_record_physically_valid(r)) {
-                seen_valid++;
-                if (flash_modbus_checkup_owned(r.header)) {
-                    if (s_flash_mb_checkup.newest_sequence == 0) {
-                        s_flash_mb_checkup.newest_sequence = r.header.sequence;
-                        s_flash_mb_checkup.newest_bucket   = r.header.bucket;
-                        s_flash_mb_checkup.last_bucket     = r.header.bucket;
-                    }
-                    if (!s_flash_mb_checkup.index_done) {
-                        const auto step = logic::checkup_journal_index_step(
-                            s_flash_mb_checkup.index, r.header.bucket);
-                        apply_checkup_index_step(step, s_flash_mb_checkup.restore_slots,
-                                                 s_flash_mb_checkup.restore_slot_count,
-                                                 s_flash_mb_checkup.index_done, remaining,
-                                                 static_cast<uint16_t>(slot));
-                    }
-                }
-            }
+            if (flash_record_physically_valid(r)) seen_valid++;
             if (flash_record_valid(r)) {
                 const size_t src = r.header.source;
                 if (newest_sequence[src] == 0) {
@@ -2624,17 +2026,7 @@ bool flash_journal_scan() {
                     s_flash_newest_bucket[src] = r.header.bucket;
                     s_flash_last_bucket[src]   = r.header.bucket;
                 }
-                if (src == checkup_src) {
-                    // Re-appended hours make checkup buckets non-monotonic in sequence order;
-                    // the pure index keeps each hour's newest copy (see checkup_persist.hpp).
-                    if (!done[src]) {
-                        const auto step = logic::checkup_journal_index_step(s_flash_checkup_index,
-                                                                            r.header.bucket);
-                        apply_checkup_index_step(step, s_flash_checkup_restore_slots,
-                                                 s_flash_restore_slot_count[src], done[src],
-                                                 remaining, static_cast<uint16_t>(slot));
-                    }
-                } else if (!done[src]) {
+                if (!done[src]) {
                     const int64_t oldest =
                         s_flash_newest_bucket[src] - static_cast<int64_t>(HISTORY_SAMPLES - 1);
                     if (r.header.bucket < oldest) {
@@ -2655,19 +2047,6 @@ bool flash_journal_scan() {
         }
     }
 
-    for (size_t src = 0; src < kJournalSources; ++src)
-        if (newest_sequence[src] == 0) done[src] = true;
-
-    // Clip the checkup candidates to the newest copy of each hour in the 23-hour window ending at
-    // the newest indexed hour. That hour, not the newest-sequence copy, is the append cursor.
-    clip_checkup_index(s_flash_checkup_index, s_flash_checkup_restore_slots,
-                       s_flash_restore_slot_count[checkup_src], s_flash_oldest_bucket[checkup_src],
-                       s_flash_newest_bucket[checkup_src], s_flash_last_bucket[checkup_src]);
-    clip_checkup_index(s_flash_mb_checkup.index, s_flash_mb_checkup.restore_slots,
-                       s_flash_mb_checkup.restore_slot_count, s_flash_mb_checkup.oldest_bucket,
-                       s_flash_mb_checkup.newest_bucket, s_flash_mb_checkup.last_bucket);
-    s_flash_checkup_restore_done    = newest_sequence[checkup_src] == 0;
-    s_flash_mb_checkup.restore_done = s_flash_mb_checkup.newest_sequence == 0;
     if (!highest_sequence) s_flash_restore_done = true;
     diag_printf(
         "history: journal ready (%u valid, %u torn/invalid, next slot %u, %u-byte records)\n",
@@ -2691,45 +2070,10 @@ bool flash_journal_scan() {
     return ESP_OK;
 }
 
-bool flash_read_heater_context(uint16_t slot, logic::heater_cohort::View& view) {
-    // The same exclusive physical reader scratch, distinct from the Store's decode/claim staging.
-    // A borrowed view ends before the next Reader call. No nested read retains this record.
-    auto& record = *new (s_flash_sector) FlashJournalRecord;
-    if (flash_read_record(slot, record) != ESP_OK) {
-        view = {};
-        return false;
-    }
-    view = {&record.header, record.payload, sizeof(record.payload),
-            flash_record_physically_valid(record)};
-    return true;
-}
-
-void flash_progress_heater_context() {
-    // Exactly one positive-budget call from the unconditional board tick. Writer/shutdown
-    // service calls settle receipts only, so a tick cannot multiply an archive scan or replay.
-    heater_context_flash_service(flash_read_heater_context, HEATER_CONTEXT_FLASH_MAX_READS);
-}
-
-bool flash_read_limit_deficit(uint16_t slot, logic::limit_deficit_hourly::View& view) {
-    auto& record = *new (s_flash_sector) FlashJournalRecord;
-    if (flash_read_record(slot, record) != ESP_OK) {
-        view = {};
-        return false;
-    }
-    view = {&record.header, record.payload, sizeof(record.payload),
-            flash_record_physically_valid(record)};
-    return true;
-}
-
-void flash_progress_limit_deficit() {
-    limit_deficit_flash_service(flash_read_limit_deficit, LIMIT_DEFICIT_FLASH_MAX_READS);
-}
-
 esp_err_t flash_prepare_next_slot(size_t& slot) {
-    s_flash_retention_yield = false;
-    slot                    = s_flash_next_slot;
-    bool      erased        = false;
-    esp_err_t e             = ESP_OK;
+    slot             = s_flash_next_slot;
+    bool      erased = false;
+    esp_err_t e      = ESP_OK;
     if (slot % logic::HISTORY_JOURNAL_SLOTS_PER_SECTOR != 0) {
         e = flash_region_erased(logic::history_journal_slot_offset(slot),
                                 logic::HISTORY_JOURNAL_SLOT_BYTES, erased);
@@ -2744,30 +2088,7 @@ esp_err_t flash_prepare_next_slot(size_t& slot) {
     e = flash_region_erased(sector_offset, logic::HISTORY_FLASH_ERASE_BYTES, erased);
     if (e != ESP_OK) return e;
     if (erased) return ESP_OK;
-    const auto permission = heater_context_flash_erase_permission(flash_read_heater_context,
-                                                                  static_cast<uint16_t>(slot));
-    const auto ld_permission =
-        limit_deficit_flash_erase_permission(flash_read_limit_deficit, static_cast<uint16_t>(slot));
-    if (permission != HeaterContextErasePermission::Allowed ||
-        ld_permission != LimitDeficitErasePermission::Allowed) {
-        // A pending bounded proof keeps the cursor; a proven protected sector is skipped once.
-        // No program was attempted, and neither path spends the I/O-abandon failure budget.
-        if (permission == HeaterContextErasePermission::Protected ||
-            ld_permission == LimitDeficitErasePermission::Protected)
-            s_flash_next_slot = logic::history_journal_next_sector_slot(slot);
-        s_flash_retention_yield = true;
-        return ESP_ERR_NOT_FINISHED;
-    }
-    e = esp_partition_erase_range(s_flash_part, sector_offset, logic::HISTORY_FLASH_ERASE_BYTES);
-    // Retire only confirmed erased references; a partial failure still invalidates proof.
-    if (e == ESP_OK) {
-        heater_context_flash_sector_erased(static_cast<uint16_t>(slot));
-        limit_deficit_flash_sector_erased(static_cast<uint16_t>(slot));
-    } else {
-        heater_context_flash_index_invalidate();
-        limit_deficit_flash_index_invalidate();
-    }
-    return e;
+    return esp_partition_erase_range(s_flash_part, sector_offset, logic::HISTORY_FLASH_ERASE_BYTES);
 }
 
 // What a builder found out about a cursor that is ahead of its clock. A builder only REPORTS it: it
@@ -2918,430 +2239,11 @@ bool flash_build_manifest_record(HistorySource src, int64_t bucket, FlashJournal
     return true;
 }
 
-[[gnu::noinline]] void flash_init_checkup_header(FlashJournalRecord& out, uint32_t catalog_fp,
-                                                 size_t payload_bytes, int64_t bucket,
-                                                 uint64_t sequence, bool clear_record) {
-    if (clear_record) std::memset(&out, 0xff, sizeof(out));
-    auto& h       = out.header;
-    h.magic       = logic::HISTORY_JOURNAL_MAGIC;
-    h.version     = logic::HISTORY_JOURNAL_VERSION;
-    h.source      = static_cast<uint8_t>(logic::HistoryJournalSource::Checkup);
-    h.flags       = 0;
-    h.catalog_fp  = catalog_fp;
-    h.crc         = 0;
-    h.commit      = logic::HISTORY_JOURNAL_ERASED;
-    h.value_count = static_cast<uint16_t>(payload_bytes / sizeof(logic::HistorySample));
-    h.slot_bytes  = static_cast<uint16_t>(logic::HISTORY_JOURNAL_SLOT_BYTES);
-    h.sequence    = sequence;
-    h.bucket      = bucket;
-    h.dt_s        = logic::CHECKUP_DT_S;
-    h.rings[0]    = static_cast<uint16_t>(TREND_COUNT);
-    h.rings[1]    = static_cast<uint16_t>(HOMEHUB_HISTORY_COUNT);
-    h.rings[2]    = static_cast<uint16_t>(ENV3_HISTORY_COUNT);
-}
-
-[[gnu::noinline]] void flash_seal_checkup_header(FlashJournalRecord& out, uint32_t catalog_fp,
-                                                 size_t payload_bytes, int64_t bucket,
-                                                 uint64_t sequence, bool clear_record) {
-    flash_init_checkup_header(out, catalog_fp, payload_bytes, bucket, sequence, clear_record);
-    out.header.reserved = 0xffff;
-    out.header.crc      = logic::history_journal_crc_bytes(out.header, out.payload, payload_bytes);
-}
-
-bool flash_build_next_checkup_record(FlashJournalRecord& out, TickType_t wait_ticks,
-                                     FutureCursorNote& note, bool is_modbus = false) {
-    (void)wait_ticks; // checkup_flash_next uses the non-blocking independent owner lock
-    std::memset(&out, 0xff, sizeof(out));
-    int64_t unix_s = -1;
-    int32_t ms     = 0;
-    time_now(unix_s, ms);
-    if (unix_s < 0) return false;
-
-    const int64_t last_bucket =
-        is_modbus ? s_flash_mb_checkup.last_bucket
-                  : s_flash_last_bucket[static_cast<size_t>(logic::HistoryJournalSource::Checkup)];
-    const int64_t wall_bucket = logic::checkup_journal_bucket(unix_s);
-    if (logic::history_cursor_in_future(last_bucket, wall_bucket,
-                                        logic::HISTORY_CURSOR_FUTURE_SLACK_BUCKETS)) {
-        note.future = true;
-        note.cursor = last_bucket;
-        note.bound  = wall_bucket;
-        return false;
-    }
-    int64_t                      bucket = INT64_MIN;
-    logic::CheckupJournalPayload payload;
-    if (!checkup_flash_next(unix_s, last_bucket, bucket, payload,
-                            is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a))
-        return false;
-
-    std::memcpy(out.payload, &payload, sizeof(payload));
-    if (logic::CHECKUP_JOURNAL_PAYLOAD_BYTES > sizeof(payload))
-        std::memset(out.payload + sizeof(payload), 0,
-                    logic::CHECKUP_JOURNAL_PAYLOAD_BYTES - sizeof(payload));
-    flash_seal_checkup_header(out,
-                              is_modbus ? logic::checkup_modbus_journal_fingerprint()
-                                        : logic::checkup_journal_fingerprint(),
-                              logic::CHECKUP_JOURNAL_PAYLOAD_BYTES, bucket, s_flash_next_sequence,
-                              false);
-    return true;
-}
-
-bool flash_build_next_stop_observation(FlashJournalRecord& out) {
-    logic::ObservationHourlyPayload payload;
-    int64_t                         bucket = INT64_MIN;
-    if (!stop_observation_flash_next(flash_read_stop_observation, bucket, payload)) return false;
-    flash_init_checkup_header(out, logic::observation_fingerprint(),
-                              logic::OBSERVATION_PAYLOAD_BYTES, bucket, s_flash_next_sequence,
-                              true);
-    out.header.reserved = 0xffff;
-    logic::observation_encode(payload, out.payload);
-    out.header.crc =
-        logic::history_journal_crc_bytes(out.header, out.payload, logic::OBSERVATION_PAYLOAD_BYTES);
-    return true;
-}
-
-[[gnu::noinline]] bool flash_build_next_cycling(FlashJournalRecord& out, TickType_t wait_ticks,
-                                                bool shutdown, bool is_modbus = false) {
-    CyclingFlashStream&     cs = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
-    const DiagnosticsSource diag_src =
-        is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a;
-    const bool reset_pending = checkup_cycling_reset_pending(diag_src);
-    const bool restore_done  = s_flash_restore_done && cs.restore_done;
-    if (!restore_done && !reset_pending) return false;
-    const FlashTraceScratchOwner want_owner                  = cycling_trace_owner_for(is_modbus);
-    auto&                        s_flash_cycling_reset_token = cs.reset_token;
-    // An unfinished data group has no final page. Drop it before offering a reset marker.
-    if (cs.pending && !s_flash_cycling_reset_token && reset_pending) {
-        cs.pending = false;
-        flash_trace_scratch_release(want_owner);
-    }
-    if (flash_trace_scratch_pending_other(want_owner)) return false;
-    if (cs.pending && s_flash_trace_owner != want_owner) cs.pending = false;
-    if (!cs.pending) {
-        const int64_t now_us = esp_timer_get_time();
-        int64_t       wall_unix_s = -1;
-        int32_t       wall_ms     = 0;
-        time_now(wall_unix_s, wall_ms);
-        const int64_t checkup_last =
-            is_modbus
-                ? s_flash_mb_checkup.last_bucket
-                : s_flash_last_bucket[static_cast<size_t>(logic::HistoryJournalSource::Checkup)];
-        const bool checkup_ahead =
-            wall_unix_s >= 0 && logic::history_cursor_in_future(
-                                    checkup_last, logic::checkup_journal_bucket(wall_unix_s),
-                                    logic::HISTORY_CURSOR_FUTURE_SLACK_BUCKETS);
-        const bool due =
-            !cs.has_offer ||
-            now_us - cs.last_offer_us >=
-                static_cast<int64_t>(logic::HISTORY_FLASH_CYCLING_INTERVAL_S) * 1000000;
-        const bool allow_data =
-            restore_done && !checkup_ahead && (shutdown ? !cs.shutdown_offered : due);
-        s_flash_cycling_reset_token = 0;
-        auto& trace                 = flash_scratch_begin_cycling();
-        if (!checkup_cycling_checkpoint(trace, cs.identity, s_flash_cycling_reset_token, wait_ticks,
-                                        allow_data, diag_src))
-            return false;
-        if (!s_flash_cycling_reset_token) {
-            cs.last_offer_us    = now_us;
-            cs.has_offer        = true;
-            cs.shutdown_offered = shutdown;
-        }
-        cs.trace_count      = trace.count;
-        cs.part             = 0;
-        cs.pending          = true;
-        s_flash_trace_owner = want_owner;
-    }
-    const auto& trace = s_flash_trace_scratch.cycling;
-
-    const uint32_t cycling_fp =
-        s_flash_cycling_reset_token
-            ? (is_modbus ? logic::CYCLING_MODBUS_TRACE_BARRIER_SCHEMA
-                         : logic::CYCLING_TRACE_BARRIER_SCHEMA)
-            : (is_modbus ? logic::CYCLING_MODBUS_TRACE_SCHEMA : logic::CYCLING_TRACE_SCHEMA);
-    flash_init_checkup_header(out, cycling_fp, logic::CYCLING_TRACE_PAGE_BYTES,
-                              trace.unix_s / logic::CHECKUP_DT_S, s_flash_next_sequence, true);
-    auto& h = out.header;
-
-    auto& page          = *new (out.payload) logic::CyclingTracePageInfo{};
-    page.first_sequence = cs.part ? cs.first_sequence : h.sequence;
-    page.identity       = cs.identity;
-    page.unix_s         = trace.unix_s;
-    page.end_s          = trace.end_s;
-    page.count          = trace.count;
-    page.part           = cs.part;
-    const bool final    = page.part + 1u == logic::cycling_trace_part_count(page.count);
-    for (size_t i = 0; i < logic::HISTORY_FLASH_CYCLING_MAX_PARTS - 1; ++i)
-        page.previous[i] = final && i < page.part ? cs.slots[i] : logic::CYCLING_TRACE_NO_SLOT;
-    if (!logic::cycling_trace_page_valid(h, page, is_modbus) ||
-        !logic::cycling_trace_encode_part(trace, page, out.payload + sizeof(page))) {
-        cs.pending = false;
-        flash_trace_scratch_release(want_owner);
-        return false;
-    }
-    h.crc = logic::history_journal_crc_bytes(h, out.payload, logic::CYCLING_TRACE_PAGE_BYTES);
-    return true;
-}
-
-void flash_cycling_appended(uint16_t slot, uint64_t sequence, bool is_modbus) {
-    CyclingFlashStream& cs = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
-    if (cs.part == 0) cs.first_sequence = sequence;
-    if (cs.part + 1u < logic::cycling_trace_part_count(cs.trace_count)) {
-        cs.slots[cs.part++] = slot;
-        return;
-    }
-    if (!is_modbus) {
-        auto& runs = s_flash_cycling_runs;
-        if (cs.reset_token) {
-            runs.trace_through_boot_s = 0;
-            runs.trace_boot_unix_s    = 0;
-        } else if (cs.pending && s_flash_trace_owner == FlashTraceScratchOwner::CyclingX10a) {
-            // The verified final page makes the captured group's coverage and date mapping durable.
-            // The plotted end is in rolling-window seconds, so remove its lag from uptime.
-            const auto& trace         = s_flash_trace_scratch.cycling;
-            runs.trace_through_boot_s = 0;
-            runs.trace_boot_unix_s    = 0;
-            if (trace.live && trace.end_s <= trace.window_end_s && trace.unix_s > trace.boot_s) {
-                const uint32_t lag = trace.window_end_s - trace.end_s;
-                if (trace.boot_s > lag) {
-                    runs.trace_through_boot_s = trace.boot_s - lag;
-                    runs.trace_boot_unix_s    = trace.unix_s - trace.boot_s;
-                }
-            }
-        }
-    }
-    cs.pending = false;
-    flash_trace_scratch_release(cycling_trace_owner_for(is_modbus));
-    if (cs.reset_token) {
-        cs.fence = sequence;
-        checkup_cycling_checkpoint_appended(cs.reset_token, is_modbus ? DiagnosticsSource::Modbus
-                                                                      : DiagnosticsSource::X10a);
-    }
-}
-
-[[gnu::noinline]] bool flash_build_next_cycling_runs(FlashJournalRecord& out, TickType_t wait_ticks,
-                                                     bool shutdown) {
-    auto&         stream = s_flash_cycling_runs;
-    const int64_t now_us = esp_timer_get_time();
-    const int64_t min_gap =
-        static_cast<int64_t>(logic::HISTORY_FLASH_CYCLING_RUN_INTERVAL_S) * 1000000;
-    if (!s_flash_restore_done || !s_flash_cycling.restore_done || checkup_cycling_reset_pending() ||
-        stream.trace_through_boot_s <= stream.committed_stop_s ||
-        (!shutdown && stream.committed_stop_s && now_us - stream.last_commit_us < min_gap))
-        return false;
-
-    std::memset(&out, 0xff, sizeof(out));
-    auto&    page        = *new (out.payload) logic::CyclingRunJournalPage{};
-    uint32_t last_stop_s = 0;
-    if (!checkup_cycling_runs_checkpoint(page, stream.committed_stop_s, last_stop_s, wait_ticks,
-                                         stream.trace_through_boot_s, stream.trace_boot_unix_s) ||
-        last_stop_s <= stream.committed_stop_s || last_stop_s > stream.trace_through_boot_s)
-        return false;
-    const size_t count = logic::cycling_run_journal_count(page);
-    if (!count) return false;
-
-    flash_init_checkup_header(out, logic::CYCLING_RUN_JOURNAL_SCHEMA, sizeof(page),
-                              logic::checkup_journal_bucket(page.entries[count - 1].stop_s),
-                              s_flash_next_sequence, false);
-    auto& h = out.header;
-    if (!logic::cycling_run_journal_page_valid(h, page)) return false;
-    h.crc                 = logic::history_journal_crc_bytes(h, out.payload, sizeof(page));
-    stream.offered_stop_s = last_stop_s;
-    return true;
-}
-
-[[gnu::noinline]] bool flash_build_next_fault(FlashJournalRecord& out, TickType_t wait_ticks,
-                                              bool shutdown, bool is_modbus = false) {
-    FaultFlashStream&       cs = is_modbus ? s_flash_fault_modbus : s_flash_fault;
-    const DiagnosticsSource diag_src =
-        is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a;
-    const bool reset_pending = checkup_fault_reset_pending(diag_src);
-    const bool restore_done  = s_flash_restore_done && cs.restore_done;
-    if (!restore_done && !reset_pending) return false;
-    const FlashTraceScratchOwner want_owner = fault_trace_owner_for(is_modbus);
-    if (cs.pending && !cs.reset_token && reset_pending) {
-        cs.pending = false;
-        flash_trace_scratch_release(want_owner);
-    }
-    if (flash_trace_scratch_pending_other(want_owner)) return false;
-    if (cs.pending && s_flash_trace_owner != want_owner) cs.pending = false;
-    if (!cs.pending) {
-        const int64_t now_us = esp_timer_get_time();
-        const bool    periodic_due =
-            restore_done &&
-            (shutdown
-                 ? !cs.shutdown_offered
-                 : (!cs.has_offer ||
-                    now_us - cs.last_offer_us >=
-                        static_cast<int64_t>(logic::HISTORY_FLASH_FAULT_INTERVAL_S) * 1000000LL));
-        const bool dirty_due = restore_done && !shutdown &&
-                               (!cs.has_offer || now_us - cs.last_offer_us >= 60LL * 1000000LL);
-        cs.reset_token = 0;
-        auto& trace    = flash_scratch_begin_fault();
-        if (!checkup_fault_checkpoint(trace, cs.identity, cs.reset_token, wait_ticks, periodic_due,
-                                      dirty_due, diag_src))
-            return false;
-        if (!cs.reset_token) {
-            cs.last_offer_us    = now_us;
-            cs.has_offer        = true;
-            cs.shutdown_offered = shutdown;
-        }
-        cs.pending          = true;
-        s_flash_trace_owner = want_owner;
-    }
-    const auto& trace = s_flash_trace_scratch.fault;
-
-    const uint32_t fault_fp =
-        cs.reset_token ? (is_modbus ? logic::FAULT_MODBUS_TRACE_BARRIER_SCHEMA
-                                    : logic::FAULT_TRACE_BARRIER_SCHEMA)
-                       : (is_modbus ? logic::FAULT_MODBUS_TRACE_SCHEMA : logic::FAULT_TRACE_SCHEMA);
-    flash_init_checkup_header(out, fault_fp, logic::FAULT_TRACE_PAGE_BYTES,
-                              trace.unix_s / logic::CHECKUP_DT_S, s_flash_next_sequence, true);
-    auto& h = out.header;
-
-    auto& page    = *new (out.payload) logic::FaultTracePageInfo{};
-    page.identity = cs.identity;
-    page.unix_s   = trace.unix_s;
-    page.end_s    = trace.end_s;
-    page.count    = 0;
-    page.reserved = 0;
-    if (!cs.reset_token) {
-        if (!logic::fault_trace_encode_page(trace, page, out.payload + sizeof(page))) {
-            cs.pending = false;
-            flash_trace_scratch_release(want_owner);
-            return false;
-        }
-    }
-    if (!logic::fault_trace_page_valid(h, page, is_modbus)) {
-        cs.pending = false;
-        flash_trace_scratch_release(want_owner);
-        return false;
-    }
-    h.crc = logic::history_journal_crc_bytes(h, out.payload, logic::FAULT_TRACE_PAGE_BYTES);
-    return true;
-}
-
-void flash_fault_appended(bool is_modbus) {
-    FaultFlashStream& cs = is_modbus ? s_flash_fault_modbus : s_flash_fault;
-    cs.pending           = false;
-    flash_trace_scratch_release(fault_trace_owner_for(is_modbus));
-    if (cs.reset_token)
-        checkup_fault_checkpoint_appended(cs.reset_token, is_modbus ? DiagnosticsSource::Modbus
-                                                                    : DiagnosticsSource::X10a);
-}
-
-[[gnu::noinline]] bool flash_build_next_defrost_start(FlashJournalRecord& out,
-                                                      TickType_t wait_ticks, bool shutdown) {
-    auto&      ds            = s_flash_defrost_start;
-    const bool reset_pending = checkup_defrost_start_reset_pending();
-    const bool restore_done  = s_flash_restore_done && ds.restore_done && time_synced();
-    if (!restore_done && !reset_pending) return false;
-    constexpr FlashTraceScratchOwner want_owner = FlashTraceScratchOwner::DefrostStart;
-    if (ds.pending && !ds.reset_token && reset_pending) {
-        ds.pending = false;
-        flash_trace_scratch_release(want_owner);
-    }
-    if (flash_trace_scratch_pending_other(want_owner)) return false;
-    if (ds.pending && s_flash_trace_owner != want_owner) ds.pending = false;
-    if (!ds.pending) {
-        ds.reset_token = 0;
-        auto& page     = flash_scratch_begin_defrost_start();
-        if (!checkup_defrost_start_checkpoint(page, ds.reset_token, wait_ticks, shutdown))
-            return false;
-        ds.pending          = true;
-        s_flash_trace_owner = want_owner;
-    }
-    const auto& page    = s_flash_trace_scratch.defrost_start;
-    const bool  barrier = ds.reset_token != 0;
-    if ((!barrier && !restore_done) || !logic::defrost_start_page_valid(page, barrier)) {
-        ds.pending = false;
-        flash_trace_scratch_release(want_owner);
-        return false;
-    }
-    std::memset(&out, 0xff, sizeof(out));
-    std::memcpy(out.payload, &page, sizeof(page));
-    flash_seal_checkup_header(
-        out, barrier ? logic::DEFROST_START_BARRIER_SCHEMA : logic::DEFROST_START_SCHEMA,
-        sizeof(page), page.unix_s / logic::CHECKUP_DT_S, s_flash_next_sequence, false);
-    return true;
-}
-
-void flash_defrost_start_appended(const logic::HistoryJournalHeader& h) {
-    auto& ds = s_flash_defrost_start;
-    if (flash_note_barrier_fence(h, logic::DEFROST_START_BARRIER_SCHEMA, ds.fence))
-        ds.restore_done = true;
-    ds.pending = false;
-    flash_trace_scratch_release(FlashTraceScratchOwner::DefrostStart);
-    if (ds.reset_token) checkup_defrost_start_checkpoint_appended(ds.reset_token);
-}
-
-[[gnu::noinline]] bool flash_build_next_heater_context(FlashJournalRecord& out) {
-    std::memset(&out, 0xff, sizeof(out));
-    if (!heater_context_flash_next(flash_read_heater_context, s_flash_next_sequence,
-                                   s_flash_heater_piece, out.payload, sizeof(out.payload))) {
-        // A pending proof can temporarily hide an immutable reserved claim.
-        s_flash_heater_pinned = heater_context_flash_claim_pending();
-        return false;
-    }
-    const auto&    piece      = s_flash_heater_piece;
-    const uint32_t catalog_fp = logic::heater_independent::fingerprint(piece.kind);
-    if (!catalog_fp ||
-        !logic::history_journal_sequence_reservable(s_flash_next_sequence, piece.remaining) ||
-        piece.sequence != s_flash_next_sequence || !piece.bytes || piece.bytes % 2 ||
-        piece.bytes > sizeof(out.payload)) {
-        heater_context_flash_failed(piece);
-        s_flash_heater_pinned = false;
-        return false;
-    }
-    auto& h               = out.header;
-    h.magic               = logic::HISTORY_JOURNAL_MAGIC;
-    h.version             = logic::HISTORY_JOURNAL_VERSION;
-    h.source              = static_cast<uint8_t>(logic::HistoryJournalSource::Checkup);
-    h.flags               = 0;
-    h.catalog_fp          = catalog_fp;
-    h.crc                 = 0;
-    h.commit              = logic::HISTORY_JOURNAL_ERASED;
-    h.value_count         = static_cast<uint16_t>(piece.bytes / sizeof(logic::HistorySample));
-    h.slot_bytes          = static_cast<uint16_t>(logic::HISTORY_JOURNAL_SLOT_BYTES);
-    h.sequence            = piece.sequence;
-    h.bucket              = piece.bucket;
-    h.dt_s                = logic::CHECKUP_DT_S;
-    h.rings[0]            = static_cast<uint16_t>(TREND_COUNT);
-    h.rings[1]            = static_cast<uint16_t>(HOMEHUB_HISTORY_COUNT);
-    h.rings[2]            = static_cast<uint16_t>(ENV3_HISTORY_COUNT);
-    h.reserved            = 0xffff;
-    h.crc                 = logic::history_journal_crc_bytes(h, out.payload, piece.bytes);
-    s_flash_heater_pinned = piece.remaining > 1;
-    return true;
-}
-
-[[gnu::noinline]] bool flash_build_next_limit_deficit(FlashJournalRecord& out) {
-    std::memset(&out, 0xff, sizeof(out));
-    if (!limit_deficit_flash_next(flash_read_limit_deficit, s_flash_next_sequence,
-                                  s_flash_limit_deficit_piece, out.payload, sizeof(out.payload))) {
-        s_flash_limit_deficit_pinned = limit_deficit_flash_claim_pending();
-        return false;
-    }
-    const auto&    piece      = s_flash_limit_deficit_piece;
-    const uint32_t catalog_fp = logic::limit_deficit_hourly::fingerprint(piece.kind);
-    if (!catalog_fp ||
-        !logic::history_journal_sequence_reservable(s_flash_next_sequence, piece.remaining) ||
-        piece.sequence != s_flash_next_sequence || !piece.bytes || piece.bytes % 2 ||
-        piece.bytes > sizeof(out.payload)) {
-        limit_deficit_flash_failed(piece);
-        s_flash_limit_deficit_pinned = false;
-        return false;
-    }
-    flash_seal_checkup_header(out, catalog_fp, piece.bytes, piece.bucket, piece.sequence, false);
-    s_flash_limit_deficit_pinned = piece.remaining > 1;
-    return true;
-}
-
 // One attempt to append `r`. After sequence admission, `slot` identifies the targeted slot even
 // on failure, so the caller can account for it. Invalid or exhausted sequences perform no I/O.
 esp_err_t flash_append_record_at(FlashJournalRecord& r, size_t& slot) {
-    slot                    = 0;
-    s_flash_retention_yield = false;
-    s_flash_seq_rejected    = false;
+    slot                 = 0;
+    s_flash_seq_rejected = false;
     if (!logic::history_journal_sequence_reservable(s_flash_next_sequence, 1)) {
         s_flash_seq_rejected = true;
         return ESP_ERR_INVALID_STATE;
@@ -3351,10 +2253,7 @@ esp_err_t flash_append_record_at(FlashJournalRecord& r, size_t& slot) {
         return ESP_ERR_INVALID_ARG;
     }
     esp_err_t e = flash_prepare_next_slot(slot);
-    if (e != ESP_OK) {
-        if (s_flash_retention_yield) --s_flash_next_sequence;
-        return e;
-    }
+    if (e != ESP_OK) return e;
     const size_t offset     = logic::history_journal_slot_offset(slot);
     const size_t body_bytes = sizeof(r.header) + logic::history_journal_payload_bytes(r.header);
     e                       = esp_partition_write(s_flash_part, offset, &r, body_bytes);
@@ -3378,44 +2277,9 @@ esp_err_t flash_append_record_at(FlashJournalRecord& r, size_t& slot) {
     const size_t src = r.header.source;
     if (flash_is_manifest(r.header)) {
         if (!flash_manifest_cache_add(verify)) return ESP_ERR_INVALID_RESPONSE;
-    } else if (logic::observation_header_matches(verify.header)) {
-        logic::ObservationHourlyPayload payload;
-        std::memcpy(&payload, verify.payload, sizeof(payload));
-        stop_observation_flash_appended(verify.header.bucket, verify.header.sequence,
-                                        static_cast<uint16_t>(slot), payload);
-    } else if (flash_cycling_run_owned(verify.header)) {
-        s_flash_cycling_runs.committed_stop_s = s_flash_cycling_runs.offered_stop_s;
-        s_flash_cycling_runs.last_commit_us   = esp_timer_get_time();
-    } else if (flash_cycling_owned(verify.header)) {
-        flash_cycling_appended(static_cast<uint16_t>(slot), verify.header.sequence,
-                               flash_modbus_cycling_owned(verify.header));
-    } else if (flash_fault_owned(verify.header)) {
-        flash_fault_appended(flash_modbus_fault_owned(verify.header));
-    } else if (flash_defrost_start_owned(verify.header)) {
-        flash_defrost_start_appended(verify.header);
-    } else if (logic::heater_cohort::kind(verify.header) != logic::heater_cohort::Kind::Unknown ||
-               logic::heater_independent::kind(verify.header) !=
-                   logic::heater_cohort::Kind::Unknown) {
-        const logic::heater_cohort::View view{&verify.header, verify.payload,
-                                              sizeof(verify.payload), true};
-        heater_context_flash_appended(s_flash_heater_piece, static_cast<uint16_t>(slot), view);
-    } else if (logic::limit_deficit_hourly::kind(verify.header) !=
-               logic::limit_deficit_hourly::Kind::Unknown) {
-        const logic::limit_deficit_hourly::View view{&verify.header, verify.payload,
-                                                     sizeof(verify.payload), true};
-        limit_deficit_flash_appended(s_flash_limit_deficit_piece, static_cast<uint16_t>(slot),
-                                     view);
-    } else if (flash_modbus_checkup_owned(verify.header)) {
-        s_flash_mb_checkup.last_bucket   = r.header.bucket;
-        s_flash_mb_checkup.newest_bucket = r.header.bucket;
-        checkup_flash_appended(r.header.bucket, DiagnosticsSource::Modbus);
-    } else {
-        // A re-appended checkup hour moves the cursor back on purpose: the later live hours are
-        // appended again after it, so their newest copies stay in non-decreasing order.
+    } else if (src < kJournalSources) {
         s_flash_last_bucket[src]   = r.header.bucket;
         s_flash_newest_bucket[src] = r.header.bucket;
-        if (src == static_cast<size_t>(logic::HistoryJournalSource::Checkup))
-            checkup_flash_appended(r.header.bucket);
     }
     s_flash_next_slot = (slot + 1) % logic::HISTORY_JOURNAL_SLOT_COUNT;
     return ESP_OK;
@@ -3495,66 +2359,17 @@ void flash_note_append_success(size_t slot) {
     s_flash_fail_last_us = INT64_MIN;
 }
 
-[[gnu::noinline]] bool flash_is_heater_owned(const logic::HistoryJournalHeader& h) noexcept {
-    return logic::heater_cohort::kind(h) != logic::heater_cohort::Kind::Unknown ||
-           logic::heater_independent::kind(h) != logic::heater_cohort::Kind::Unknown;
-}
-
-[[gnu::noinline]] void flash_heater_append_outcome(bool deferred) {
-    if (deferred) {
-        heater_context_flash_deferred(s_flash_heater_piece);
-        s_flash_heater_pinned = true;
-    } else {
-        heater_context_flash_failed(s_flash_heater_piece);
-        s_flash_heater_pinned = false;
-    }
-}
-
-[[gnu::noinline]] bool flash_is_limit_deficit_owned(const logic::HistoryJournalHeader& h) noexcept {
-    return logic::limit_deficit_hourly::kind(h) != logic::limit_deficit_hourly::Kind::Unknown;
-}
-
-[[gnu::noinline]] void flash_limit_deficit_append_outcome(bool deferred) {
-    if (deferred) {
-        limit_deficit_flash_deferred(s_flash_limit_deficit_piece);
-        s_flash_limit_deficit_pinned = true;
-    } else {
-        limit_deficit_flash_failed(s_flash_limit_deficit_piece);
-        s_flash_limit_deficit_pinned = false;
-    }
-}
-
 esp_err_t flash_append_record(FlashJournalRecord& r) {
     size_t          slot = 0;
     const esp_err_t e    = flash_append_record_at(r, slot);
-    // `flash_append_record_at` only updates `r.header.sequence`; evaluating source ownership after
-    // it finishes keeps the flags out of caller-saved spills across the write/verify path.
-    const bool stop_owned     = logic::observation_append_owned(r.header);
-    const bool ld_owned       = flash_is_limit_deficit_owned(r.header);
-    if (s_flash_retention_yield) {
-        if (flash_is_heater_owned(r.header)) flash_heater_append_outcome(true);
-        if (ld_owned) flash_limit_deficit_append_outcome(true);
-        if (stop_owned) stop_observation_flash_failed();
-        return e;
-    }
     if (e == ESP_OK) {
         flash_note_append_success(slot);
-        if (flash_defrost_start_owned(r.header)) return e;
         // The ONLY place an ahead-of-the-clock episode ends: the source appended data again. A
         // manifest says nothing about the cursor, and a "no longer ahead" observation must not
         // end it either (see s_flash_ahead_logged).
-        if (!flash_is_heater_owned(r.header) && !ld_owned) {
-            if (!flash_is_manifest(r.header) && !stop_owned && !flash_cycling_owned(r.header)) {
-                if (!flash_fault_owned(r.header))
-                    s_flash_ahead_logged[flash_modbus_checkup_owned(r.header) ? kCheckupModbusSource
-                                                                              : r.header.source] =
-                        false;
-            }
-        }
+        if (!flash_is_manifest(r.header) && r.header.source < kJournalSources)
+            s_flash_ahead_logged[r.header.source] = false;
     } else {
-        if (stop_owned) stop_observation_flash_failed();
-        if (flash_is_heater_owned(r.header)) flash_heater_append_outcome(false);
-        if (ld_owned) flash_limit_deficit_append_outcome(false);
         if (!s_flash_seq_rejected) flash_note_append_failure(slot, e, r.header);
     }
     return e;
@@ -3593,25 +2408,10 @@ void flash_note_restore_ahead(size_t src_i, int64_t newest, int64_t wall_bucket)
 // The next record of source `src_i` for the journal service, or false. A cursor that is ahead of
 // the source's clock yields false and one report (flash_note_cursor_ahead) — no rewind, no walk.
 [[gnu::always_inline]] inline bool flash_build_for_service(size_t src_i, FlashJournalRecord& r,
-                                                           TickType_t wait_ticks,
-                                                           bool       shutdown = false) {
-    if (src_i == kStopObservationSource) return flash_build_next_stop_observation(r);
-    if (src_i == kHeaterContextSource) return flash_build_next_heater_context(r);
-    if (src_i == kLimitDeficitSource) return flash_build_next_limit_deficit(r);
-    if (src_i == kCyclingRunSource) return flash_build_next_cycling_runs(r, wait_ticks, shutdown);
-    if (src_i == kCyclingTraceSource || src_i == kCyclingModbusTraceSource)
-        return flash_build_next_cycling(r, wait_ticks, shutdown,
-                                        src_i == kCyclingModbusTraceSource);
-    if (src_i == kFaultTraceSource || src_i == kFaultModbusTraceSource)
-        return flash_build_next_fault(r, wait_ticks, shutdown, src_i == kFaultModbusTraceSource);
-    if (src_i == kDefrostStartSource)
-        return flash_build_next_defrost_start(r, wait_ticks, shutdown);
+                                                           TickType_t wait_ticks) {
     FutureCursorNote note;
     const bool       built =
-        (src_i == static_cast<size_t>(logic::HistoryJournalSource::Checkup) ||
-         src_i == kCheckupModbusSource)
-                  ? flash_build_next_checkup_record(r, wait_ticks, note, src_i == kCheckupModbusSource)
-                  : flash_build_next_record(static_cast<HistorySource>(src_i), r, wait_ticks, note);
+        flash_build_next_record(static_cast<HistorySource>(src_i), r, wait_ticks, note);
     if (note.future) flash_note_cursor_ahead(src_i, note);
     return built;
 }
@@ -3627,300 +2427,17 @@ static void flash_restore_advance_to(size_t ring) {
                 static_cast<unsigned>(s_flash_restored_rings), static_cast<unsigned>(kTotalRings));
 }
 
-// Caller owns s_flash_mtx; the checkup and trend phases share one bounded restore transaction.
-static void history_restore_checkup_flash() {
-    const size_t src = static_cast<size_t>(logic::HistoryJournalSource::Checkup);
-    for (bool is_modbus : {false, true}) {
-        bool& restore_done =
-            is_modbus ? s_flash_mb_checkup.restore_done : s_flash_checkup_restore_done;
-        if (restore_done) continue;
-        auto*          records = new (s_flash_sector) CheckupRestoreRecords;
-        const uint16_t slot_count =
-            is_modbus ? s_flash_mb_checkup.restore_slot_count : s_flash_restore_slot_count[src];
-        const size_t n_slots = std::min<size_t>(slot_count, logic::CHECKUP_COMPLETED_BUCKETS);
-        const uint16_t*     slots =
-            is_modbus ? s_flash_mb_checkup.restore_slots : s_flash_checkup_restore_slots;
-        size_t count   = 0;
-        bool   read_ok = true;
-        // The index holds the newest copy of each hour, newest-first (flash_journal_scan). Replay
-        // oldest-first so checkup_flash_restore would still resolve a duplicate by the later entry.
-        for (size_t k = n_slots; k > 0; k--) {
-            FlashJournalRecord r;
-            const esp_err_t    e = flash_read_record(slots[k - 1], r);
-            if (e != ESP_OK) {
-                diag_printf("checkup%s: flash restore stopped (%s)\n", is_modbus ? "_mb" : "",
-                            esp_err_to_name(e));
-                restore_done = true;
-                read_ok      = false;
-                break;
-            }
-            const bool match =
-                is_modbus ? (flash_record_physically_valid(r) && !flash_is_manifest(r.header) &&
-                             flash_modbus_checkup_owned(r.header))
-                          : (flash_record_valid(r) && r.header.source == src);
-            if (!match) continue;
-            CheckupFlashRecord& out = records[count++];
-            out.bucket              = r.header.bucket;
-            // The header check binds the word count to the physical schema. Start with a
-            // zero tail before copying a historical 168-byte prefix from the flash slot.
-            out.payload = {};
-            std::memcpy(&out.payload, r.payload, r.header.value_count * sizeof(uint16_t));
-            if (r.header.catalog_fp == logic::checkup_v2_journal_fingerprint(is_modbus)) {
-                out.payload.pel_source_fp = 0;
-                out.payload.energy        = logic::EnergyBucket{};
-            } else if (r.header.catalog_fp == logic::checkup_v3_journal_fingerprint(false)) {
-                out.payload.energy.legacy_x10a_routes = 1;
-            }
-        }
-        if (read_ok) {
-            int64_t unix_s = -1;
-            int32_t ms     = 0;
-            time_now(unix_s, ms);
-            // Hours stamped beyond the wall hour are refused by checkup_flash_restore exactly as
-            // before; the journal is not touched. Only say so, once.
-            if (unix_s >= 0) {
-                const int64_t newest_bucket =
-                    is_modbus ? s_flash_mb_checkup.newest_bucket : s_flash_newest_bucket[src];
-                const size_t note_src = is_modbus ? kCheckupModbusSource : src;
-                flash_note_restore_ahead(note_src, newest_bucket,
-                                         logic::checkup_journal_bucket(unix_s));
-            }
-            const CheckupFlashRestoreResult result = checkup_flash_restore(
-                records, count, unix_s,
-                is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a);
-            if (result != CheckupFlashRestoreResult::Deferred) restore_done = true;
-        }
-    }
-}
-
-void history_restore_cycling_flash(TickType_t wait_ticks) {
-    if (s_flash_cycling.restore_done && s_flash_cycling_modbus.restore_done) return;
-    int64_t unix_s = -1;
-    int32_t ms     = 0;
-    time_now(unix_s, ms);
-    if (unix_s < 0) return;
-    for (bool is_modbus : {false, true}) {
-        CyclingFlashStream&          cs = is_modbus ? s_flash_cycling_modbus : s_flash_cycling;
-        const FlashTraceScratchOwner want_owner = cycling_trace_owner_for(is_modbus);
-        if (cs.restore_done || flash_trace_scratch_pending_other(want_owner)) continue;
-        const int64_t checkup_newest =
-            is_modbus
-                ? s_flash_mb_checkup.newest_bucket
-                : s_flash_newest_bucket[static_cast<size_t>(logic::HistoryJournalSource::Checkup)];
-        if (logic::history_cursor_in_future(checkup_newest,
-                                            logic::checkup_journal_bucket(unix_s))) {
-            cs.restore_done = true;
-            if (!is_modbus) s_flash_cycling_runs.restore_index = kCyclingRunPages;
-            continue;
-        }
-        if (!cs.decoded || s_flash_trace_owner != want_owner) {
-            cs.decoded = false;
-            if (cs.restore_index < kCyclingFinalPages &&
-                cs.finals.sequence[cs.restore_index] > cs.fence) {
-                if (!flash_decode_cycling_group(cs, cs.finals.sequence[cs.restore_index],
-                                                cs.finals.slot[cs.restore_index], is_modbus)) {
-                    // Bound flash work to one candidate per poll. A broken group does not displace
-                    // the previous complete group.
-                    ++cs.restore_index;
-                    continue;
-                }
-            } else {
-                auto& trace         = flash_scratch_begin_cycling();
-                trace.unix_s        = 0;
-                cs.identity         = {};
-                cs.trace_count      = 0;
-                s_flash_trace_owner = want_owner;
-            }
-            cs.decoded = true;
-        }
-        const auto result = checkup_cycling_restore(
-            s_flash_trace_scratch.cycling, cs.identity, unix_s, wait_ticks,
-            is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a);
-        if (result == CheckupFlashRestoreResult::TryOlder) {
-            // The same lineage can have a newer group dated beyond the current clock. Try its
-            // predecessor on the next tick. A different lineage still ends restore immediately.
-            ++cs.restore_index;
-            cs.decoded = false;
-            flash_trace_scratch_release(want_owner);
-            continue;
-        }
-        cs.restore_done = result != CheckupFlashRestoreResult::Deferred;
-        if (!is_modbus && result == CheckupFlashRestoreResult::Ignored)
-            s_flash_cycling_runs.restore_index = kCyclingRunPages;
-        if (cs.restore_done) flash_trace_scratch_release(want_owner);
-    }
-}
-
-// A run detail can only join a complete compatible X10A trace. Read at most one indexed page
-// per tick, newest first, and recheck its original sequence on the circular flash.
-[[gnu::noinline]] static void history_restore_cycling_runs_flash() {
-    auto& stream = s_flash_cycling_runs;
-    if (!s_flash_cycling.restore_done || stream.restore_index == kCyclingRunPages) return;
-    const uint64_t indexed_sequence = stream.pages.sequence[stream.restore_index];
-    const uint16_t indexed_slot     = stream.pages.slot[stream.restore_index];
-    if (indexed_sequence <= s_flash_cycling.fence || checkup_cycling_reset_pending()) {
-        stream.restore_index = kCyclingRunPages;
-        return;
-    }
-
-    int64_t unix_s = -1;
-    int32_t ms     = 0;
-    time_now(unix_s, ms);
-    if (unix_s <= 0 || unix_s > UINT32_MAX) return;
-    struct RestoreScratch {
-        FlashJournalRecord           record;
-        logic::CyclingRunJournalPage page;
-    };
-    static_assert(sizeof(RestoreScratch) <= sizeof(s_flash_sector) &&
-                      alignof(RestoreScratch) <= alignof(FlashJournalRecord),
-                  "cycling run restore reuses the flash scratch");
-    auto&           scratch     = *new (s_flash_sector) RestoreScratch;
-    const esp_err_t read_result = flash_read_record(indexed_slot, scratch.record);
-    if (read_result != ESP_OK && !stream.restore_read_retried) {
-        // Keep this candidate for one subsequent tick. A persistently unreadable page must not
-        // block older valid pages, and each tick still issues at most one read.
-        stream.restore_read_retried = true;
-        return;
-    }
-    stream.restore_read_retried = false;
-    if (read_result == ESP_OK && scratch.record.header.sequence == indexed_sequence &&
-        logic::cycling_run_journal_header_matches(scratch.record.header) &&
-        flash_record_physically_valid(scratch.record)) {
-        std::memcpy(&scratch.page, scratch.record.payload, sizeof(scratch.page));
-        if (logic::cycling_run_journal_page_valid(scratch.record.header, scratch.page) &&
-            checkup_cycling_runs_restore(scratch.page, static_cast<uint32_t>(unix_s), 0) ==
-                CheckupFlashRestoreResult::Deferred)
-            return;
-    }
-    ++stream.restore_index;
-}
-
-void history_restore_fault_flash(TickType_t wait_ticks) {
-    if (s_flash_fault.restore_done && s_flash_fault_modbus.restore_done) return;
-    int64_t unix_s = -1;
-    int32_t ms     = 0;
-    time_now(unix_s, ms);
-    if (unix_s < 0) return;
-    for (bool is_modbus : {false, true}) {
-        FaultFlashStream&            cs         = is_modbus ? s_flash_fault_modbus : s_flash_fault;
-        const FlashTraceScratchOwner want_owner = fault_trace_owner_for(is_modbus);
-        if (cs.restore_done || flash_trace_scratch_pending_other(want_owner)) continue;
-        if (!cs.decoded || s_flash_trace_owner != want_owner) {
-            cs.decoded = false;
-            if (cs.restore_index < kFaultTracePages &&
-                cs.pages.sequence[cs.restore_index] > cs.fence) {
-                if (!flash_decode_fault_page(cs, cs.pages.sequence[cs.restore_index],
-                                             cs.pages.slot[cs.restore_index], is_modbus)) {
-                    ++cs.restore_index;
-                    continue;
-                }
-            } else {
-                auto& trace         = flash_scratch_begin_fault();
-                trace.unix_s        = 0;
-                cs.identity         = {};
-                s_flash_trace_owner = want_owner;
-            }
-            cs.decoded = true;
-        }
-        const auto result =
-            checkup_fault_restore(s_flash_trace_scratch.fault, cs.identity, unix_s, wait_ticks,
-                                  is_modbus ? DiagnosticsSource::Modbus : DiagnosticsSource::X10a);
-        if (result == CheckupFlashRestoreResult::TryOlder) {
-            ++cs.restore_index;
-            cs.decoded = false;
-            flash_trace_scratch_release(want_owner);
-            continue;
-        }
-        cs.restore_done = result != CheckupFlashRestoreResult::Deferred;
-        if (cs.restore_done) flash_trace_scratch_release(want_owner);
-    }
-}
-
-// Returns true when `r` holds a physically valid indexed page for `schema`.
-[[gnu::noinline]] static bool
-flash_read_indexed_checkup_page(uint64_t indexed_sequence, uint16_t indexed_slot, uint32_t schema,
-                                const char* label, FlashJournalRecord*& out_r, bool& restore_done,
-                                size_t& restore_index,
-                                bool (*header_ok)(const logic::HistoryJournalHeader&)) {
-    auto&           r = *new (s_flash_sector) FlashJournalRecord;
-    const esp_err_t e = flash_read_record(indexed_slot, r);
-    if (e != ESP_OK) {
-        diag_printf("history: %s restore stopped (%s)\n", label, esp_err_to_name(e));
-        restore_done = true;
-        return false;
-    }
-    if (r.header.sequence != indexed_sequence || r.header.catalog_fp != schema ||
-        !header_ok(r.header) || !flash_record_physically_valid(r)) {
-        ++restore_index;
-        return false;
-    }
-    out_r = &r;
-    return true;
-}
-
-[[gnu::noinline]] void history_restore_defrost_start_flash(TickType_t wait_ticks) {
-    constexpr int64_t retry_us = 10 * 1000000;
-    bool&             done     = s_flash_defrost_start.restore_done;
-    size_t&           idx      = s_flash_defrost_start.restore_index;
-    int64_t&          retry    = s_flash_defrost_start.restore_retry_us;
-    const uint64_t    fence    = s_flash_defrost_start.fence;
-    while (!done) {
-        if (idx >= kDefrostStartPages || s_flash_defrost_start.pages.sequence[idx] <= fence) {
-            done = true;
-            return;
-        }
-        if (!wait_ticks && (esp_timer_get_time() < retry || !checkup_defrost_start_restore_ready()))
-            return;
-
-        FlashJournalRecord* r = nullptr;
-        if (!flash_read_indexed_checkup_page(s_flash_defrost_start.pages.sequence[idx],
-                                             s_flash_defrost_start.pages.slot[idx],
-                                             logic::DEFROST_START_SCHEMA, "defrost start", r, done,
-                                             idx, logic::defrost_start_header_matches)) {
-            if (done || !wait_ticks) return;
-            continue;
-        }
-        auto& page = *new (s_flash_sector + sizeof(*r)) logic::DefrostStartPage;
-        std::memcpy(&page, r->payload, sizeof(page));
-        const bool valid = r->header.bucket == page.unix_s / logic::CHECKUP_DT_S &&
-                           logic::defrost_start_page_valid(page, false);
-        const CheckupFlashRestoreResult result =
-            valid ? checkup_defrost_start_restore(page, wait_ticks)
-                  : CheckupFlashRestoreResult::TryOlder;
-        if (!valid || result == CheckupFlashRestoreResult::TryOlder) {
-            ++idx;
-            if (!wait_ticks) return;
-            continue;
-        }
-        done = result != CheckupFlashRestoreResult::Deferred;
-        if (!done) retry = esp_timer_get_time() + retry_us;
-        return;
-    }
-}
-
 // Restore at most four rings per poll tick. Each batch reads a source's indexed records once and
 // transposes four values into ring-shaped blocks: at most HISTORY_SAMPLES slot reads of
 // HISTORY_JOURNAL_SLOT_BYTES (~74 KiB), reused sector scratch and no heap allocation. A source
 // whose indexed window lies beyond the wall bucket is restored from nothing (the splice refuses it)
 // and reported once; it is never re-indexed or rewritten.
 void history_service_flash_restore() {
-    // Expiration belongs to the reducer owner and must precede flash -> observation locking.
-    checkup_stop_context_expire(esp_timer_get_time());
-    checkup_heater_context_expire();
-    checkup_limit_deficit_expire();
     if (!s_flash_mtx || !time_synced()) return;
     // Resets and factory forget mutate the same endpoints/index. Keep their snapshot, record
     // selection and final splice in one nonblocking flash transaction (flash -> history).
     Lock flash_lk(s_flash_mtx, 0);
     if (!flash_lk.acquired() || s_flash_forgotten.load() || !s_flash_scan_ok) return;
-    stop_observation_flash_service(flash_read_stop_observation);
-    flash_progress_heater_context();
-    flash_progress_limit_deficit();
-    history_restore_checkup_flash();
-    history_restore_cycling_flash(0);
-    history_restore_cycling_runs_flash();
-    history_restore_fault_flash(0);
-    history_restore_defrost_start_flash(0);
     if (s_flash_restore_done) return;
     if (s_flash_restore_ring >= kTotalRings) {
         s_flash_restore_done = true;
@@ -4012,35 +2529,13 @@ void history_service_flash_restore() {
     flash_restore_advance_to(s_flash_restore_ring + batch);
 }
 
-static size_t history_flash_service_journal(size_t max_records, TickType_t wait_ticks,
-                                            bool shutdown) {
+static size_t history_flash_service_journal(size_t max_records, TickType_t wait_ticks) {
     if (!s_flash_part || !s_flash_mtx || s_flash_forgotten.load()) return 0;
     Lock flash_lk(s_flash_mtx, wait_ticks);
     if (!flash_lk.acquired()) return 0;
     // Read all mutable restore state under its owner lock, including a concurrent factory forget.
     if (s_flash_forgotten.load() || !s_flash_scan_ok) return 0;
-    if (!s_flash_restore_done || !time_synced()) {
-        // Once the scan establishes the cursor, a shutdown can commit an undated fence
-        // without publishing observations before time sync or trend restoration.
-        const bool extra_barrier =
-            shutdown && (checkup_cycling_reset_pending(DiagnosticsSource::Modbus) ||
-                         checkup_fault_reset_pending(DiagnosticsSource::X10a) ||
-                         checkup_fault_reset_pending(DiagnosticsSource::Modbus) ||
-                         checkup_defrost_start_reset_pending());
-        if (!extra_barrier) {
-            if (!shutdown || !checkup_cycling_reset_pending()) return 0;
-        }
-        max_records = 0;
-    } else {
-        // The drain can be the first service after source confirmation/seal. Settle the
-        // independent archives before asking their producers for records.
-        stop_observation_flash_service(flash_read_stop_observation);
-        if (!s_flash_heater_pinned) heater_context_flash_service(flash_read_heater_context, 0);
-        if (!s_flash_limit_deficit_pinned) limit_deficit_flash_service(flash_read_limit_deficit, 0);
-        if (shutdown) history_restore_cycling_flash(wait_ticks);
-        if (shutdown) history_restore_fault_flash(wait_ticks);
-        if (shutdown) history_restore_defrost_start_flash(wait_ticks);
-    }
+    if (!s_flash_restore_done || !time_synced()) return 0;
     // A failure episode that spent its abandon budget pauses the whole journal (the cursor is one
     // shared position): one attempt per HISTORY_JOURNAL_PAUSED_RETRY_S, none in between.
     if (!logic::history_journal_retry_due(s_flash_fail_paused, esp_timer_get_time(),
@@ -4048,137 +2543,14 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         return 0;
     if (!logic::history_journal_sequence_reservable(s_flash_next_sequence, 1)) return 0;
 
-    const bool         flush_cycling_runs = shutdown && max_records > 0;
-    size_t             written            = 0;
+    size_t             written = 0;
     FlashJournalRecord r;
-    if (shutdown) {
-        // Finish an in-flight/deferred heater claim before shutdown pre-loops reserve new
-        // sequences for cycling or fault records.
-        while (max_records > 0 && s_flash_heater_pinned) {
-            if (!flash_build_for_service(kHeaterContextSource, r, wait_ticks)) {
-                if (s_flash_heater_pinned) return written;
-                break;
-            }
-            if (flash_append_record(r) != ESP_OK) return written;
-            ++written;
-            --max_records;
-        }
-        if (written > 0 && !s_flash_heater_pinned)
-            heater_context_flash_service(flash_read_heater_context, 0);
-        while (max_records > 0 && s_flash_limit_deficit_pinned) {
-            if (!flash_build_for_service(kLimitDeficitSource, r, wait_ticks)) {
-                if (s_flash_limit_deficit_pinned) return written;
-                break;
-            }
-            if (flash_append_record(r) != ESP_OK) return written;
-            ++written;
-            --max_records;
-        }
-        if (written > 0 && !s_flash_limit_deficit_pinned)
-            limit_deficit_flash_service(flash_read_limit_deficit, 0);
-        // Finish any group already in flight, then offer a final checkpoint. Leave all of the
-        // ordinary write budget available to trends and the other diagnosis records.
-        if (s_flash_cycling.part == 0 && !s_flash_cycling.reset_token) {
-            s_flash_cycling.pending = false;
-            flash_trace_scratch_release(FlashTraceScratchOwner::CyclingX10a);
-        }
-        if (s_flash_cycling_modbus.part == 0 && !s_flash_cycling_modbus.reset_token) {
-            s_flash_cycling_modbus.pending = false;
-            flash_trace_scratch_release(FlashTraceScratchOwner::CyclingModbus);
-        }
-        if (!s_flash_fault.reset_token) {
-            s_flash_fault.pending = false;
-            flash_trace_scratch_release(FlashTraceScratchOwner::FaultX10a);
-        }
-        if (!s_flash_fault_modbus.reset_token) {
-            s_flash_fault_modbus.pending = false;
-            flash_trace_scratch_release(FlashTraceScratchOwner::FaultModbus);
-        }
-        if (!s_flash_defrost_start.reset_token) {
-            s_flash_defrost_start.pending = false;
-            flash_trace_scratch_release(FlashTraceScratchOwner::DefrostStart);
-        }
-        // Flush any already-staged single-page reset barrier so it cannot block cycling's shared
-        // FlashTraceScratch during shutdown.
-        struct PendingBarrierStream {
-            size_t      src;
-            const bool& pending;
-        };
-        for (const auto& staged : {
-                 PendingBarrierStream{kFaultTraceSource, s_flash_fault.pending},
-                 PendingBarrierStream{kFaultModbusTraceSource, s_flash_fault_modbus.pending},
-                 PendingBarrierStream{kDefrostStartSource, s_flash_defrost_start.pending},
-             }) {
-            if (!staged.pending) continue;
-            if (!flash_build_for_service(staged.src, r, wait_ticks, true)) continue;
-            if (flash_append_record(r) != ESP_OK) return written;
-            ++written;
-        }
-        const size_t cycling_budget = max_records ? 2 * logic::HISTORY_FLASH_CYCLING_MAX_PARTS : 1;
-        const size_t order[2]       = {
-            s_flash_cycling_modbus.pending ? kCyclingModbusTraceSource : kCyclingTraceSource,
-            s_flash_cycling_modbus.pending ? kCyclingTraceSource : kCyclingModbusTraceSource};
-        for (size_t cyc_src : order) {
-            for (size_t cyc_written = 0; cyc_written < cycling_budget; ++cyc_written) {
-                if (!flash_build_for_service(cyc_src, r, wait_ticks, true)) break;
-                if (flash_append_record(r) != ESP_OK) return written;
-                ++written;
-            }
-        }
-        const size_t fault_order[2] = {
-            s_flash_fault_modbus.pending ? kFaultModbusTraceSource : kFaultTraceSource,
-            s_flash_fault_modbus.pending ? kFaultTraceSource : kFaultModbusTraceSource};
-        for (size_t fault_src : fault_order) {
-            if (!flash_build_for_service(fault_src, r, wait_ticks, true)) continue;
-            if (flash_append_record(r) != ESP_OK) return written;
-            ++written;
-        }
-        // A barrier can withdraw old windows while allowing a new checkpoint from this boot.
-        // Reserve one offer for each without spending any of the ordinary shutdown slots.
-        const size_t leaf_budget = max_records ? 2 : 1;
-        struct LeafOffer {
-            size_t   src;
-            uint32_t barrier_schema;
-        };
-        for (const auto& leaf : {
-                 LeafOffer{kDefrostStartSource, logic::DEFROST_START_BARRIER_SCHEMA},
-             }) {
-            for (size_t offer = 0; offer < leaf_budget; ++offer) {
-                if (!flash_build_for_service(leaf.src, r, wait_ticks, true)) break;
-                const bool barrier = r.header.catalog_fp == leaf.barrier_schema;
-                if (offer && barrier) break;
-                if (flash_append_record(r) != ESP_OK) return written;
-                ++written;
-                if (!barrier) break;
-            }
-        }
-    }
     while (max_records) {
-        bool         appended   = false;
-        const bool   any_pinned = s_flash_heater_pinned || s_flash_limit_deficit_pinned;
-        const size_t attempts   = any_pinned ? 1 : kJournalServiceSources;
-        for (size_t try_src = 0; try_src < attempts; ++try_src) {
-            const size_t src_i =
-                s_flash_heater_pinned
-                    ? kHeaterContextSource
-                    : (s_flash_limit_deficit_pinned
-                           ? kLimitDeficitSource
-                           : (s_flash_service_source + try_src) % kJournalServiceSources);
-            if ((src_i == kCyclingTraceSource || src_i == kCyclingModbusTraceSource ||
-                 src_i == kFaultTraceSource || src_i == kFaultModbusTraceSource ||
-                 src_i == kDefrostStartSource || src_i == kCyclingRunSource) &&
-                shutdown)
-                continue;
-            // Profile detection can legitimately take minutes while X10A is unavailable. Keep the
-            // independent trend sources durable during that wait, but never append a diagnostic
-            // record ahead of its one-shot restore or it could become the apparent journal head.
-            if (src_i == static_cast<size_t>(logic::HistoryJournalSource::Checkup) &&
-                !s_flash_checkup_restore_done)
-                continue;
-            if (src_i == kCheckupModbusSource && !s_flash_mb_checkup.restore_done) continue;
+        bool appended = false;
+        for (size_t try_src = 0; try_src < kJournalSources; ++try_src) {
+            const size_t src_i = (s_flash_service_source + try_src) % kJournalSources;
             if (!flash_build_for_service(src_i, r, wait_ticks)) continue;
-            if (src_i < 3 &&
-                flash_manifest_due(static_cast<HistorySource>(src_i), r.header.bucket)) {
+            if (flash_manifest_due(static_cast<HistorySource>(src_i), r.header.bucket)) {
                 const int64_t manifest_bucket = r.header.bucket;
                 // Reuse the one 256-byte stack record. Keeping the already-built data record beside
                 // a manifest would consume another 256 bytes on poll's measured tight stack; the
@@ -4202,34 +2574,13 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
                 break;
             }
             if (flash_append_record(r) != ESP_OK) return written;
-            // Rebuild after the append/readback frames have returned. Nesting flash reads inside
-            // the append transaction would spend the small shutdown tasks' stack reserve twice.
-            if (src_i == kStopObservationSource)
-                stop_observation_flash_service(flash_read_stop_observation);
-            if (src_i == kHeaterContextSource && !s_flash_heater_pinned)
-                heater_context_flash_service(flash_read_heater_context, 0);
-            if (src_i == kLimitDeficitSource && !s_flash_limit_deficit_pinned)
-                limit_deficit_flash_service(flash_read_limit_deficit, 0);
             written++;
             appended = true;
             --max_records;
-            s_flash_service_source =
-                s_flash_heater_pinned
-                    ? kHeaterContextSource
-                    : (s_flash_limit_deficit_pinned ? kLimitDeficitSource
-                                                    : (src_i + 1) % kJournalServiceSources);
+            s_flash_service_source = (src_i + 1) % kJournalSources;
             break;
         }
         if (!appended) break;
-    }
-    // Runs use their own allowance after the timeline and all existing shutdown writes. A
-    // failed detail append must not leave an older diagnosis or observation fence unwritten.
-    for (size_t run_pages = 0; flush_cycling_runs && !s_flash_heater_pinned &&
-                               !s_flash_limit_deficit_pinned && run_pages < 2;
-         ++run_pages) {
-        if (!flash_build_for_service(kCyclingRunSource, r, wait_ticks, true)) break;
-        if (flash_append_record(r) != ESP_OK) break;
-        ++written;
     }
     return written;
 }
@@ -4250,8 +2601,7 @@ void history_flash_save() {
     }
     if (!s_flash_part || s_flash_forgotten.load() || s_flash_shutdown_started.exchange(true))
         return;
-    const size_t written = history_flash_service_journal(/*max_records=*/12, pdMS_TO_TICKS(200),
-                                                         /*shutdown=*/true);
+    const size_t written = history_flash_service_journal(/*max_records=*/12, pdMS_TO_TICKS(200));
     if (written)
         diag_printf("history: journal flushed %u record(s) before reboot\n",
                     static_cast<unsigned>(written));
@@ -4264,11 +2614,6 @@ bool history_flash_forget_ready() { return s_flash_forget_ready.load(std::memory
 // action.
 bool history_flash_forget() {
     s_flash_forgotten.store(true);
-    stop_observation_forget();
-    checkup_cycling_forget();
-    checkup_defrost_start_forget();
-    heater_context_forget();
-    limit_deficit_forget();
     // Readers are suppressed immediately, even if the subsequent physical erase fails. Retire
     // browser leases at that privacy boundary rather than letting them display the forgotten data.
     bump_history_epoch();
@@ -4303,19 +2648,9 @@ bool history_flash_forget() {
             s_flash_restore_slot_count[src] = 0;
             forget_adopt_floor(src);
         }
-        s_flash_mb_checkup.reset_scan();
-        s_flash_mb_checkup.restore_done = true;
-        s_flash_cycling.reset_after_forget();
-        s_flash_cycling_modbus.reset_after_forget();
-        s_flash_cycling_runs.reset_for_scan();
-        s_flash_fault.reset_after_forget();
-        s_flash_fault_modbus.reset_after_forget();
-        (void)flash_scratch_begin_cycling();
-        s_flash_defrost_start.reset_after_forget();
         flash_manifest_cache_reset();
-        s_flash_restore_done         = true;
-        s_flash_checkup_restore_done = true;
-        s_flash_scan_ok              = false;
+        s_flash_restore_done = true;
+        s_flash_scan_ok      = false;
         return true;
     };
 
@@ -4332,7 +2667,7 @@ bool history_flash_forget() {
                         esp_err_to_name(e));
     }
     if (e != ESP_OK) return false; // remain forgotten; never append on the way out
-    reset_heater_flash_state();
+    s_flash_seq_rejected = false;
     return wipe_ram_and_index();
 }
 

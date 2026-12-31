@@ -11,7 +11,7 @@ requests; selecting a non-English language loads its device-local locale pack be
 |---|---|
 | `i18n.js` | shared browser/API helpers, language selection and the embedded English fallback catalog |
 | `app_state.js` | application state, hash/history navigation, status rendering, banners and bug reports |
-| `dashboard.js` | value/status cards, the observation card, connections and Settings layout |
+| `dashboard.js` | value/status cards, connections and Settings layout |
 | `descriptions.js` | Daikin error meanings, value explanations and X10A/HomeHub source semantics |
 | `history.js` | device/derived trends, scrubbing, display labels and value-group rendering |
 | `schematic.js` | live-value derivation, SVG painting and the schematic inspector |

@@ -422,8 +422,8 @@ controller never shifts data to obtain a match). Device wall time across bootstr
 cold snapshots must track elapsed host monotonic time within 12 seconds; clock discontinuities or
 persistent ambiguity fail immediately without retry, and each canary requires variation or an existing
 gap. The receipt records clock tolerance, exclusion and counts for the two trends without raw
-timestamps or measurements; it proves neither all trends, completed diagnostic hours, physical sensor
-truth nor (in host fixtures) a physical cold cycle.
+timestamps or measurements; it proves neither all trends, physical sensor truth nor (in host
+fixtures) a physical cold cycle.
 
 Next, exercise the candidate's own writer through a verified bootstrap downgrade under another
 watchdog, capture pre-reboot evidence, prove pending bootstrap, force rollback to the valid candidate,

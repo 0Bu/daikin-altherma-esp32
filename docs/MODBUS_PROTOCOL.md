@@ -12,9 +12,8 @@
 >
 > **X10A remains primary.** Once a Modbus target is configured, both stacks run independently: X10A
 > leads where both provide the same quantity, and Modbus remains visible as the labelled second
-> reading (supplying live fallback when X10A is offline). **Settings → Firmware** selects `X10A` or
-> `Modbus` (`POST /set_diagnostics`) for which 24 h history `/status.health` displays while both
-> keep recording. See [`X10A_PROTOCOL.md`](X10A_PROTOCOL.md) for X10A.
+> reading (supplying live fallback when X10A is offline). See [`X10A_PROTOCOL.md`](X10A_PROTOCOL.md)
+> for X10A.
 
 ## Why a second SOURCE at all
 
@@ -179,8 +178,7 @@ exposes only the requested inputs, excluding any padding in the last byte.
 
 **The HomeHub is a second SOURCE, not an alternative transport, and there is no selector between
 live telemetry streams.** X10A and Modbus run at the same time, as separate FreeRTOS tasks with separate caches and
-separate link states. Neither notices the other failing. Only the 24-hour Plant diagnostics card
-offers an `X10A`/`Modbus` display selector while both diagnostic stores keep recording.
+separate link states. Neither notices the other failing.
 
 That is a deliberate correction of an earlier design in which `transport` chose one *or* the other.
 Modelling them as interchangeable was wrong about the hardware: a UART tap on the pump's service port
@@ -228,28 +226,24 @@ whatever the first cycle read.
   spaces (extending the 54–58 holding batch to 53–58), so a full cycle is ten requests. The per-request cap is 16 registers, far below the
   protocol's 125: a batch is the unit of *loss* as much as of saving, and the longest run here is six.
 * **Two cadences.** A **full** cycle runs every fifth poll tick. The four intervening cycles read
-  three standard fast batches, including inputs 53 (normal space operation), 37 (space or DHW
-  routing), 38 (operating mode) and 44 (outdoor temperature). Inputs 53 and 38 can refresh
-  `/status.modbus`. With Plant diagnostics enabled on an affirmatively identified EKRHH map, fast
-  cycles also read the contiguous input batch 30–33 for the pump and compressor witnesses (30 and
-  31). Neighbouring registers ride these batches because leaving them out saves no request. Only
-  eligible full polls supply measurements to the plant checkup, including input 44 for outdoor
-  context and input 49 for the heating flow minimum. Fast polls check the operating state between
-  those flow measurements.
+  two standard fast batches covering inputs 53 (normal space operation), 37 (space or DHW routing),
+  and 38 (operating mode) to refresh `/status.modbus`. Neighbouring registers ride these batches
+  because leaving them out saves no request. Full polls read the complete register map, including
+  input 44 (outdoor temperature) and input 49 (flow), while fast polls refresh the operating-state
+  gates between full sweeps.
 * **Five poll ticks.** Chosen from the *dashboard*, not from how fast the values move: the
   browser polls `/values` every two seconds, and a HomeHub reading up to ten seconds old beside a
   one-second X10A reading of the same quantity invites exactly the "which of these is current?"
   question the two-array `/values` shape exists to make answerable. This is nominal cadence with
   short replies; bounded network waits add time and are included in the separate cache-age bound.
 * **A fast cycle commits no value cache.** `/values` and the trend rings stay with the last full
-  cycle. The fast registers only update their status and diagnostic witnesses. Network waits add
+  cycle. The fast registers only update their status gate witnesses. Network waits add
   to the intervening poll delays. `connected` reports this cycle's transport state, while reply age
   detects stalled progress independently of the larger full-cache allowance.
 * **An exception splits its batch.** A Modbus exception is a valid reply about **one** register, and
   a batched request cannot say which — so a batch that excepts is re-read register by register, and
   stays split for the session (the usual cause, a register this hub does not implement, does not go
-  away). For the additional fast heating batch, the split fast read retries just the pump and
-  compressor inputs. A reconnect forgets the split, and the full batch can be tried again.
+  away). A reconnect forgets the split, and the full batch can be tried again.
   Every read request, including each fallback single read and profile probe, feeds the task watchdog
   before transport begins; feeding once per batch does not bound a slow split batch.
 * **Only a full cycle proves recovery.** `/status.modbus` carries one current error for the whole
@@ -257,17 +251,17 @@ whatever the first cycle read.
   otherwise `/status`, `/diag` and Syslog would oscillate between failure and recovery every five
   seconds without evidence that the row recovered.
 
-Transport progress does not renew an earlier measurement. Gate53, space-route37, heating-mode38 and outdoor44
+Transport progress does not renew an earlier measurement. Gate53, space-route37 and heating-mode38
 each retain the successful response's monotonic observation time and expire individually after the
-existing seven-second project bound. The full cache retains its separate 798-second bound, including
+existing seven-second project bound. The full cache retains its separate 672-second bound, including
 bounded slow fallback requests; `/status.modbus.values` stops counting it when it expires, even if
 fast-cycle replies continue. These bounds are liveness filters, not proof of simultaneous measurements.
 A target change immediately resets `/status.modbus.profile` to `auto` and `profile_basis` to
 `probing` before name resolution; only work for that target generation can publish a new
 classification.
 
-The EKRHH plan averages **4.4 requests per nominal one-second tick** (~380,000 a day), or **5.2**
-(~449,000 a day) with the additional heating-diagnostics batch. This count covers ordinary cycles.
+The EKRHH plan averages **3.6 requests per nominal one-second tick** (~311,000 a day). This count
+covers ordinary cycles.
 The plan is resolved at compile time and lives in flash. Compile-time assertions in `hp_modbus.cpp`
 guard the batch plans.
 
@@ -275,8 +269,7 @@ guard the batch plans.
 
 Neither the EKRHH HomeHub map nor the native Altherma 4 subset exposes a manufacturer
 compressor-start counter. [`main/logic/modbus_comp_starts.hpp`](../main/logic/modbus_comp_starts.hpp)
-counts observed `0 -> 1` rising edges on FC04 Input `31` (*Compressor running*) without requiring
-Plant Diagnostics:
+counts observed `0 -> 1` rising edges on FC04 Input `31` (*Compressor running*):
 
 * **Edge and sentinel filtering.** Special return values (`32765`–`32767`) and unread or
   disconnected cycles are rejected; no start is synthesized at boot, on reconnect, across gaps, or
@@ -289,13 +282,9 @@ Plant Diagnostics:
   exposed at [`/status.modbus.comp_starts`](API.md#device-links-and-configuration), on
   [`<base>/heartbeat`](MQTT.md#heartbeat), and in the standalone `compressor_state` (`31`) UI view
   ([DESIGN.md](DESIGN.md)).
-* **Sub-sweep cadence limit.** When Plant Diagnostics is disabled (or on Altherma 4 /
-  non-affirmative HomeHub), Input `31` is sampled on the full-cycle sweep (`cadence_s = 5` s
-  nominal), so compressor starts or off-gaps shorter than `5` s between sweeps can be missed; when
-  EKRHH Plant Diagnostics heating observation is active, fast cycles poll Input `31` every `1` s
-  (`cadence_s = 1`).
-* **Separate from diagnostics and X10A.** This counter stays distinct from Plant Diagnostics
-  `checkup` `cycling` (`modbus_cycling_*`) and X10A `comp_rps` observation.
+* **Sub-sweep cadence limit.** Input `31` is sampled on the full-cycle sweep (`cadence_s = 5` s
+  nominal), so compressor starts or off-gaps shorter than `5` s between sweeps can be missed.
+* **Separate from X10A.** This counter stays distinct from X10A `comp_rps` observation.
 
 ## Daikin Altherma 4 Modbus TCP support
 
@@ -459,7 +448,7 @@ X10A pairing.
 
 The `modbus` array is emitted **only while the link is live at the moment the snapshot is taken** —
 not merely while the stack is configured, and not merely while it was connected when the request
-arrived. Its rows belong to that live session's latest **full** cycle, subject to the 798-second
+arrived. Its rows belong to that live session's latest **full** cycle, subject to the 672-second
 full-cache and seven-second reply-age bounds described above; bounded network reads add to the
 four intervening fast polls. At native promotion, the answered pressure probe alone is exposed
 until the following full native sweep. Fast cycles update the link and the separate status
@@ -491,11 +480,7 @@ row stays available in Settings.
 `kW`. The [Daikin EKRHH guide, 4P744838-1E (English PDF 4PEN744838-1E), §9.2.2, p. 43][homehub-ekrhh-guide]
 leaves the measurement point and heater inclusion unspecified. The dashboard displays that input and
 withholds COP in the HomeHub-only view because the electrical and heat-exchanger boundaries
-cannot be matched. Separately, when Plant diagnostics is enabled, HomeHub (`EKRHH`) runs the
-rolling 24-hour [Performance factor](DIAGNOSTICS.md#working-figure-observation) (`working_figure`)
-estimate from `LWT PHE (40) − RWT (42)` and Input `51` (`±20%` band, excluding BSH `32` and flagging
-a `> 1.5 K` BUH rise `41 − 40` as limited), while native Altherma 4 remains unsupported until
-Input `49` flow scaling is verified ([evidence boundary](DIAGNOSTIC_EVIDENCE.md#working-figure-observation)).
+cannot be matched.
 
 **MQTT preserves the two sources instead of merging them.** X10A is retained as grouped JSON on
 `<base>/x10a`; an enabled HomeHub publishes its separate flat map on `<base>/modbus`. A disconnected
@@ -516,7 +501,7 @@ Everything is runtime — no reflash, and no reboot.
 
 | Field | Meaning |
 |---|---|
-| `mb_host` | HomeHub IP or `.local`/DNS hostname, at most 512 bytes; longer input returns 400 before persistence. An explicitly saved empty value disables automatic discovery, task, requests and dependent diagnosis. |
+| `mb_host` | HomeHub IP or `.local`/DNS hostname, at most 512 bytes; longer input returns 400 before persistence. An explicitly saved empty value disables automatic discovery, task, and requests. |
 | `mb_discovery_done` | Internal v18 latch. Fresh=false triggers the one initial networked search; a hit, a clean miss, or an explicit `mb_host` save sets true (service errors, unresolved responders, and inconclusive capped searches keep discovery pending). Exposed read-only as `/status.modbus.searched` |
 | `mb_port` | Modbus TCP port, default `502` (validated 1–65535) |
 | `mb_unit_id` | Modbus unit id, default `1` (validated 1–247) |

@@ -13,8 +13,7 @@ const temporary=fs.mkdtempSync(path.join(os.tmpdir(),"daikin-http-stream-runtime
 const commands=[];
 const paths={ common:"main/http_common.cpp",status:"main/http_status.cpp",dwell:"main/state_dwell.cpp",
   chunks:"main/logic/chunk_sink.hpp",json:"main/logic/json.hpp",identity:"main/logic/values_identity.hpp",
-  dwellLogic:"main/logic/state_dwell.hpp",heartbeat:"main/logic/heartbeat.hpp",
-  heater:"main/logic/heater_context_payload.hpp",jsonOutput:"main/logic/json_output.hpp" };
+  dwellLogic:"main/logic/state_dwell.hpp",heartbeat:"main/logic/heartbeat.hpp" };
 const sources=Object.fromEntries(Object.entries(paths).map(([key,file])=>[key,fs.readFileSync(path.join(root,file),"utf8")]));
 const fixtureSource=fs.readFileSync(path.join(fixture,"fixture.cpp"),"utf8");
 const frozen=JSON.parse(fs.readFileSync(path.join(fixture,"legacy_handlers.json"),"utf8"));
@@ -80,32 +79,12 @@ function compile(tag,mutation) {
       assert.notEqual(before,after,"scan boundary mutation must bind production handler");
       assert.doesNotMatch(after,/finish_bounded_stream/);
       effective.status=effective.status.replace(before,after);
-    } else if(mutation.special==="refrigerant-total-count") {
-      const metaFnRegex=/template <typename JsonOut>\s*\n(?:\[\[gnu::noinline\]\]\s*)?static void\s+append_status_service_meta\([^]*?\n\}/;
-      const metaMatches=[...effective.status.matchAll(new RegExp(metaFnRegex.source,"g"))];
-      assert.equal(metaMatches.length,1,"refrigerant count control must bind append_status_service_meta");
-      let metaBody=metaMatches[0][0];
-      const signature=/const logic::RefrigerantServiceSource&\s+source\)\s*\{/;
-      assert.equal([...metaBody.matchAll(new RegExp(signature.source,"g"))].length,1,
-        "refrigerant count control must bind append_status_service_meta signature");
-      metaBody=metaBody.replace(signature,
-        "const logic::RefrigerantServiceSource& source, uint32_t total_samples) {");
-      const before="append_json_uint(j, metric.samples);";
-      assert.equal(metaBody.split(before).length-1,1,
-        "refrigerant count control must bind the per-metric counter");
-      metaBody=metaBody.replace(before,"append_json_uint(j, total_samples);");
-      effective.status=effective.status.replace(metaFnRegex,metaBody);
-      const call=/append_status_service_meta\(\s*j,\s*([^;]+?)\);/g;
-      assert.equal([...effective.status.matchAll(call)].length,1,
-        "refrigerant count control must bind the metadata loop call");
-      effective.status=effective.status.replace(call,
-        "append_status_service_meta(j, $1, refrigerant_service.samples);");
     } else {
-    const before=mutation.before;
-    const count=typeof before==="string"?effective[mutation.file].split(before).length-1:
-      [...effective[mutation.file].matchAll(new RegExp(before.source,before.flags+"g"))].length;
-    assert.equal(count,1,`${mutation.name}: mutation must bind unique production anchor`);
-    effective[mutation.file]=effective[mutation.file].replace(before,mutation.after);
+      const before=mutation.before;
+      const count=typeof before==="string"?effective[mutation.file].split(before).length-1:
+        [...effective[mutation.file].matchAll(new RegExp(before.source,before.flags+"g"))].length;
+      assert.equal(count,1,`${mutation.name}: mutation must bind unique production anchor`);
+      effective[mutation.file]=effective[mutation.file].replace(before,mutation.after);
     }
   }
   for(const [key,file] of Object.entries(paths)) fs.writeFileSync(path.join(directory,file),effective[key]);
@@ -135,9 +114,6 @@ const mutations=[
     before:"failed_ = true;\n            return;",after:"buffer_.clear(); return;"},
   {name:"omitted-final-send",file:"chunks",scenario:"completed_oracles",
     before:"if (!failed_ && !emit_(std::string_view(), true)) failed_ = true;",after:"/* omitted final send */"},
-  {name:"defrost-start-zero-is-missing",file:"status",scenario:"defrost_start_wire",
-    before:"start.outdoor_tenths != logic::CHECKUP_ABSENT",
-    after:"start.outdoor_tenths != logic::CHECKUP_ABSENT && start.outdoor_tenths != 0"},
   {name:"history-epoch-bypass",file:"status",scenario:"history_epoch_refusal",
     before:"if (history_snapshot_epoch != history_epoch())",after:"if (false)"},
   {name:"history-separately-rounded-clocks",file:"status",scenario:"restored_history_boot_raster",
@@ -165,66 +141,17 @@ const mutations=[
   {name:"inverted-config-unreadable",file:"status",scenario:"config_unreadable_status",
     before:'if (config_stored_blob_unreadable()) j += ",\\\"config_unreadable\\\":true";',
     after:'if (!config_stored_blob_unreadable()) j += ",\\\"config_unreadable\\\":true";'},
-  {name:"fabricated-unreadable-stop-counts",file:"heartbeat",scenario:"stop_context_absent",
-    before:/const bool\s+known = f\.confirmed && f\.has_readable;/,
-    after:"const bool known = true;"},
-  {name:"lost-covered-zero-stop-population",file:"heartbeat",scenario:"stop_context_covered_zero",
-    before:/const bool\s+known = f\.confirmed && f\.has_readable;/,
-    after:"const bool known = f.confirmed && f.has_readable && f.counters.witnessed_stops_recent_heating > 0;"},
-  {name:"omitted-stop-context",file:"status",scenario:"stop_context_populated",
-    before:/append_stop_context_json\(\s*j,\s*diag_effective == DiagnosticsSource::Modbus\s*\?\s*StopContextPayloadFields\{\}\s*:\s*stop_context_payload_fields\(checkup_stop_context_report\(\)\)\);/,
-    after:'j += "null";'},
-  {name:"unsupported-stop-count-leak",file:"heartbeat",scenario:"stop_context_populated",
-    before:"number(c.positive[k], known && supported);",after:"number(c.positive[k], known);"},
-  {name:"elapsed-on-closed-hour",file:"status",scenario:"cycling_hours_wire",
-    before:"if (hi + 1 == hrs.count) {",after:"if (hrs.count) {"},
-  {name:"late-checkup-persist-read",file:"status",scenario:"checkup_persist_snapshot",
-    before:'qfield(",\\"persist\\":", logic::checkup_restore_slug(persist));',
-    after:'qfield(",\\"persist\\":", checkup_persist_state());'},
   {name:"incorrect-status-schema-version",file:"status",scenario:"retired_sources_status_and_history",
     before:'ufield("{\\"status_schema_version\\":", 2);',after:'ufield("{\\"status_schema_version\\":", 1);'},
   {name:"truncated-history-source-falls-back",file:"status",scenario:"retired_sources_status_and_history",
     before:"source_err != ESP_ERR_NOT_FOUND && !modbus && !env3_source",
     after:"has_source && !modbus && !env3_source"},
-  {name:"refrigerant-total-as-input-count",special:"refrigerant-total-count",scenario:"refrigerant_metadata"},
-  {name:"refrigerant-coordinate-swap",file:"status",scenario:"refrigerant_metadata",
-    before:"append_json_uint(j, source.reg);",after:"append_json_uint(j, source.off);"},
-  {name:"refrigerant-selection-from-availability",file:"status",scenario:"refrigerant_selected_unread",
-    before:'    if (source.selected) {\n        j += "{\\"kind\\":\\"x10a\\",',
-    after:'    if (source.selected && metric.available) {\n        j += "{\\"kind\\":\\"x10a\\",'},
-  {name:"omitted-heater-context",file:"status",scenario:"heater_context_populated",
-    before:"append_heater_context_status(j, diag_effective);",after:'j += ",\\"context\\":null";'},
-  {name:"leaked-x10a-heater-on-modbus",file:"status",scenario:"status_modbus_diagnostics",
-    before:"if (diag_effective != DiagnosticsSource::Modbus) {\n        checkup_heater_context_expire();\n        heater_context_payload(fields);\n    }",
-    after:"checkup_heater_context_expire();\n    heater_context_payload(fields);"},
-  {name:"heater-snapshot-refetched",file:"status",scenario:"heater_context_atomic",
-    before:"heater_context_payload(fields);",after:"heater_context_payload(fields); heater_context_payload(fields);"},
-  {name:"heater-expiry-omitted",file:"status",scenario:"heater_context_failures",
-    before:"checkup_heater_context_expire();",after:"/* mutation: no expiry */"},
-  {name:"heater-time-only-observation-lost",file:"heater",scenario:"heater_context_seams",
-    before:/const bool\s+observed\s*= f\.confirmed && supported && c\.has_observed;/,
-    after:"const bool observed = f.confirmed && supported && c.samples > 0;"},
-  {name:"heater-time-only-readable-lost",file:"heater",scenario:"heater_context_seams",
-    before:/const bool\s+readable\s*= observed && c\.has_readable;/,
-    after:"const bool readable = observed && c.readable_samples > 0;"},
-  {name:"heater-unsupported-category-leaked",file:"heater",scenario:"heater_context_populated",
-    before:/const bool\s+known\s*= readable && capable && \(c\.evaluable_mask & \(1u << k\)\);/,
-    after:"const bool known = readable && (c.evaluable_mask & (1u << k));"},
-  {name:"heater-legacy-buh-clock-replaced",file:"status",scenario:"heater_context_populated",
-    before:'num("buh_s", ck.a);',after:'num("buh_s", 0);'},
-  {name:"heater-legacy-bsh-clock-coupled",file:"status",scenario:"heater_context_populated",
-    before:'num("bsh_s", ck.b);',after:'num("bsh_s", ck.a);'},
-  {name:"heater-shared-engine-forces-flat-sink",file:"heater",scenario:"heater_context_populated",
-    before:"detail::append_heater_context_json_impl(sink, f, flat, selected_heater);",
-    after:"detail::append_heater_context_json_impl(sink, f, true, selected_heater);"},
-  {name:"stop-shared-engine-flips-flat",file:"heartbeat",scenario:"stop_context_populated",
-    before:'if (flat) j += "stop_context_";',after:'if (!flat) j += "stop_context_";'},
 ];
 try {
   const compiler=execute(cxx,["--version"]).stdout.trim();
   const baseline=execute(compile("production"),[]);
   const caseCount=Number(baseline.stdout.match(/^PASS total=(\d+)$/m)?.[1]);
-  assert.equal(caseCount,42);
+  assert.equal(caseCount,21);
   assert.equal(caseCount,[...baseline.stdout.matchAll(/^PASS (?!total=)\S+$/gm)].length);
   const wires=[]; const decoder=new TextDecoder("utf-8",{fatal:true});
   const wifiCases=new Map([["wifi-station-stopped",false],["wifi-station-starting",true]]);
@@ -239,53 +166,6 @@ try {
   const retirementWires=new Set(["retired-status-plain","retired-status-redacted",
     "retired-room-history","invalid-mqtt-history","truncated-history-source",
     "retained-env3-history","retained-homehub-room-history"]);
-  const stopWires=new Set(["stop-unconfirmed","stop-unreadable","stop-covered-zero",
-    "stop-populated","stop-populated-redacted"]);
-  const cyclingWires=new Map([
-    ["cycling-partial",{bucket:0,elapsed_s:450,starts:1,run_s:180,observed_s:420,space_s:0,dhw_s:60}],
-    ["cycling-edge",{bucket:0,elapsed_s:0,starts:1,run_s:0,observed_s:0}],
-    ["cycling-trace-oom",{bucket:0,elapsed_s:0,starts:1,run_s:0,observed_s:0}],
-    ["cycling-expired",{bucket:0,elapsed_s:0,starts:1,run_s:0,observed_s:0}],
-  ]);
-  const persistWires=new Set(["checkup-persist-plain","checkup-persist-redacted",
-    "checkup-persist-framed"]);
-  let persistUnknownSeen=false;
-  let defrostOutdoorSeen=false;
-  const stopIds=["low_rps_above_main_target","request_withdrawal","defrost",
-    "dhw_transition","route_mode_transition"];
-  const stopCountKeys=["witnessed_stops_recent_heating","unclassified_stops","unknown_stops",
-    "partial_stops","censored_stops","target_changed","time_overflow","saturated"];
-  const heaterWires=new Set(["heater-unconfirmed","heater-unreadable","heater-unsupported",
-    "heater-populated","heater-time-only","heater-unknown-only","heater-subsecond",
-    "heater-atomic","heater-maximum","heater-expired","heater-recovered"]);
-  const heaterIds=["emergency","error","defrost_recovery","dhw_route","silent",
-    "cold_outdoor","mild_outdoor","compressor_off","quiet_mild_heating"];
-  const refrigerantWires=new Set(["refrigerant-populated","refrigerant-populated-redacted",
-    "refrigerant-selected-unread","refrigerant-selected-unread-redacted",
-    "refrigerant-missing","refrigerant-gap","refrigerant-new-source",
-    "refrigerant-unevaluated","refrigerant-undetected"]);
-  const refrigerantMetrics={
-    compressor_rps:{min:20,mean:25,max:30},
-    discharge_c:{min:60.1,mean:65.2,max:70.3},
-    eev_command_pls:{min:100,mean:120,max:140},
-    high_pressure_bar:{min:12.1,mean:14.2,max:16.3},
-    low_pressure_bar:{min:1.1,mean:2.2,max:3.3},
-    sat_to_water_gap_k:{min:-3.4,mean:1.2,max:4.5},
-    sat_minus_liquid_k:null,
-    suction_minus_low_sat_k:null,
-    discharge_minus_high_sat_k:{min:18,mean:21.5,max:25},
-  };
-  const refrigerantSources={
-    compressor_rps:{kind:"x10a",reg:48,offset:0,conv:152},
-    discharge_c:{kind:"x10a",reg:32,offset:4,conv:105},
-    eev_command_pls:{kind:"x10a",reg:48,offset:3,conv:151},
-    high_pressure_bar:{kind:"x10a",reg:98,offset:15,conv:105},
-    low_pressure_bar:{kind:"x10a",reg:32,offset:14,conv:105},
-    sat_to_water_gap_k:{kind:"x10a_pair",a:{reg:98,offset:15,conv:405},b:{reg:97,offset:2,conv:105}},
-    sat_minus_liquid_k:{kind:"x10a_pair",a:{reg:98,offset:15,conv:405},b:{reg:97,offset:6,conv:105}},
-    suction_minus_low_sat_k:null,
-    discharge_minus_high_sat_k:{kind:"x10a_pair",a:{reg:32,offset:4,conv:105},b:{reg:98,offset:15,conv:405}},
-  };
   for(const line of baseline.stdout.trim().split("\n")) {
     if(!line.startsWith("WIRE ")) {console.log(line);continue;}
     const [,name,type,hex]=line.match(/^WIRE (\S+) (json|text) ([0-9a-f]*)$/)||[];
@@ -298,7 +178,9 @@ try {
       assert.equal(doc.wifi.ssid,'Café "quoted"\\line\n'); assert.equal(doc.wifi.rssi,-42);
       assert.equal(doc.sys.stack_min_free_bytes.httpd,null);
       assert.equal(Object.hasOwn(doc.sys,"config_unreadable"),false);
-      assert.equal(Object.hasOwn(doc,"refrigerant_service"),false);
+      for(const removed of ["health","refrigerant_service","working_figure","diagnostics","gas_comparison"])
+        assert.equal(Object.hasOwn(doc,removed),false,`/status must omit removed ${removed}`);
+      console.log(`/status JSON payload size: ${Buffer.byteLength(text)} bytes`);
     }
     if(wifiCases.has(name)) {
       assert.equal(doc.wifi.running,wifiCases.get(name),name);
@@ -306,210 +188,6 @@ try {
       assert.equal(doc.wifi.ssid,"ExampleNet");
       assert.equal(doc.wifi.rssi,null);
       wifiCases.delete(name);
-    }
-    if(refrigerantWires.has(name)) {
-      assert.equal(doc.health.checks.length,6,`${name}: service remains outside the six checks`);
-      if(name==="refrigerant-unevaluated"||name==="refrigerant-undetected") {
-        assert.equal(Object.hasOwn(doc,"refrigerant_service"),false,
-          `${name}: no fabricated observation before detection and coverage`);
-      } else {
-        const missing=name==="refrigerant-missing";
-        const selectedUnread=name==="refrigerant-selected-unread"||
-          name==="refrigerant-selected-unread-redacted";
-        const reset=name==="refrigerant-gap"||name==="refrigerant-new-source";
-        const metrics=structuredClone(refrigerantMetrics);
-        const sources=structuredClone(refrigerantSources);
-        if(name==="refrigerant-new-source") {
-          sources.high_pressure_bar={kind:"x10a",reg:32,offset:12,conv:105};
-          sources.sat_to_water_gap_k={kind:"x10a_pair",a:{reg:32,offset:12,conv:405},b:{reg:97,offset:2,conv:105}};
-          sources.sat_minus_liquid_k={kind:"x10a_pair",a:{reg:32,offset:12,conv:405},b:{reg:97,offset:6,conv:105}};
-          sources.discharge_minus_high_sat_k={kind:"x10a_pair",a:{reg:32,offset:4,conv:105},b:{reg:32,offset:12,conv:405}};
-        }
-        if(missing) sources.low_pressure_bar=null;
-        const counts={compressor_rps:7,discharge_c:7,eev_command_pls:7,
-          high_pressure_bar:missing?7:6,low_pressure_bar:selectedUnread?7:4,
-          sat_to_water_gap_k:3,sat_minus_liquid_k:0,suction_minus_low_sat_k:0,
-          discharge_minus_high_sat_k:6};
-        for(const key of Object.keys(metrics)) {
-          if(reset||(missing&&key==="low_pressure_bar")||
-             (selectedUnread&&(key==="high_pressure_bar"||key==="sat_to_water_gap_k"||
-               key==="discharge_minus_high_sat_k"))) {
-            counts[key]=0; metrics[key]=null;
-          }
-        }
-        const meta=Object.fromEntries(Object.keys(metrics).map(key=>[key,{samples:counts[key],source:sources[key]}]));
-        assert.deepEqual(doc.refrigerant_service,{
-          kind:"observation",state:name==="refrigerant-gap"?"interrupted":
-            name==="refrigerant-new-source"?"waiting":"limited",
-          continuous_s:reset?0:30,samples:reset?0:7,
-          source_generation:name==="refrigerant-new-source"?32:31,mode:"heating",
-          blocker:name==="refrigerant-gap"?"poll_gap":
-            name==="refrigerant-new-source"?"missing_fresh_signal":null,
-          special_phases_known:true,load_proven:false,eev_feedback:false,
-          limitations:reset?[]:["pressure_sides_incomplete"],metrics,metric_meta:meta,
-        },`${name}: complete independent legacy-value and metadata wire oracle`);
-      }
-      refrigerantWires.delete(name);
-    }
-    if(cyclingWires.has(name)) {
-      const cycling=doc.health.checks.find(check=>check.id==="cycling");
-      assert.equal(cycling?.hours_epoch,17,name);
-      const closed=name==="cycling-expired"
-        ? {bucket:-1,expired:true,starts:0,run_s:0,observed_s:0}
-        : {bucket:-1,end_unix_s:1999998000,restored:true,starts:2,run_s:1200,observed_s:2700,space_s:600,dhw_s:300};
-      assert.deepEqual(cycling.hours,[closed,cyclingWires.get(name)],name);
-      if (["cycling-expired", "cycling-trace-oom"].includes(name))
-        assert.equal(cycling.timeline, undefined);
-      else assert.deepEqual(cycling.timeline, {
-        unix_s: 2000000000, window_end_s: 86400, observed_end_s: 86399,
-        boot_s: 451, live: true, run_edges: true,
-        records: [[86359, 1], [86369, 5], [86369, 3], [86389, 1], [86390, 6]]
-          .map(([time, kind]) => time * 8 + kind),
-      });
-      cyclingWires.delete(name);
-    }
-    if(persistWires.delete(name)) {
-      const health=(name==="checkup-persist-framed"?doc.result:doc).health;
-      assert.equal(health.persist,"flash",name);
-      assert.equal(health.covered_s,1200,name);
-      const cycling=health.checks.find(check=>check.id==="cycling");
-      assert.equal(cycling.hours_epoch,17,name);
-      assert.deepEqual(cycling.hours,[
-        {bucket:-1,end_unix_s:1999998000,restored:true,starts:2,run_s:600,observed_s:1200,space_s:600,dhw_s:0},
-        {bucket:0,elapsed_s:0,starts:0,run_s:0,observed_s:0},
-      ],name);
-    }
-    if(name==="checkup-persist-unknown") {
-      assert.equal(doc.health.persist,"unknown",name);
-      assert.equal(doc.health.covered_s,0,name);
-      assert.equal(doc.health.source_fresh,false,name);
-      const cycling=doc.health.checks.find(check=>check.id==="cycling");
-      assert.deepEqual(cycling.hours,[],name);
-      assert.equal(cycling.timeline,undefined,name);
-      persistUnknownSeen=true;
-    }
-    if(name==="status-x10a-defrost-outdoor") {
-      assert.equal(doc.health.source_fresh,true,name);
-      const defrost=doc.health.checks.find(check=>check.id==="defrost");
-      assert.equal(defrost?.verdict,"info",name);
-      assert.equal(defrost?.outdoor_source,"x10a",name);
-      assert.equal(defrost?.outdoor_min_c,-4.5,name);
-      assert.equal(defrost?.outdoor_mean_c,-2,name);
-      assert.equal(defrost?.outdoor_samples,12,name);
-      assert.deepEqual(defrost?.last_observed_start,{unix_s:2000000000,route:"space_heating",outdoor_c:-2.5},name);
-      defrostOutdoorSeen=true;
-    }
-    if(stopWires.has(name)) {
-      const cycling=doc.health.checks.find(check=>check.id==="cycling");
-      assert.ok(cycling,`${name}: retain the existing cycling row`);
-      assert.equal(doc.health.checks.length,6,`${name}: no seventh check row`);
-      assert.equal(cycling.verdict,"unavailable");
-      for(const key of ["starts","mean_run_s","space_runs","space_mean_run_s"])
-        assert.equal(cycling[key],null,`${name}: stop observations cannot fabricate ${key}`);
-      const s=cycling.stop_context;
-      assert.equal(s.denominator,"witnessed_stops_recent_heating");
-      assert.equal(s.window_s,30);assert.equal(s.max_gap_s,15);
-      assert.equal(s.low_rps,22);assert.equal(s.above_main_target_k,2);
-      assert.deepEqual(Object.keys(s.categories),stopIds);
-      assert.ok(Buffer.byteLength(JSON.stringify(s))<=2048,`${name}: stop object must stay bounded`);
-      assert.ok(text.includes('"stop_context":'+JSON.stringify(s)),`${name}: stop JSON must be compact`);
-      if(name==="stop-unconfirmed"||name==="stop-unreadable") {
-        const confirmed=name==="stop-unreadable";
-        assert.equal(s.confirmed,confirmed);
-        assert.equal(s.capability_mask,confirmed?31:null);
-        assert.equal(s.readable_s,confirmed?0:null);
-        assert.equal(s.observed_hours,confirmed?0:null);
-        assert.equal(s.dropped,confirmed?0:null);
-        for(const key of stopCountKeys) assert.equal(s[key],null,`${name}/${key}`);
-        for(const category of Object.values(s.categories))
-          assert.deepEqual(category,{supported:confirmed?true:null,positive:null,evaluable:null,complete:null});
-        assert.equal(s.pending,false);assert.equal(s.dated,false);assert.equal(s.coverage_partial,true);
-        assert.equal(s.restore_pending,true);assert.equal(s.persistence_pending,false);
-      } else if(name==="stop-covered-zero") {
-        assert.equal(s.confirmed,true);assert.equal(s.capability_mask,31);
-        assert.equal(s.readable_s,37);assert.equal(s.observed_hours,1);assert.equal(s.dropped,0);
-        for(const key of stopCountKeys) assert.equal(s[key],key==="saturated"?false:0,`${name}/${key}`);
-        for(const category of Object.values(s.categories))
-          assert.deepEqual(category,{supported:true,positive:0,evaluable:0,complete:0});
-        assert.equal(s.pending,false);assert.equal(s.dated,true);assert.equal(s.coverage_partial,false);
-        assert.equal(s.restore_pending,false);assert.equal(s.persistence_pending,false);
-      } else {
-        assert.deepEqual(cycling.hours,[
-          {bucket:-1,starts:2,run_s:1800,observed_s:3600,space_s:900,dhw_s:900},
-          {bucket:0,elapsed_s:3600,starts:1,run_s:600,observed_s:3600,space_s:0,dhw_s:0},
-        ],`${name}: witnessed and unassigned runtime survive alongside stop context`);
-        assert.equal(s.confirmed,true);assert.equal(s.capability_mask,27);
-        assert.equal(s.readable_s,3600);assert.equal(s.observed_hours,2);assert.equal(s.dropped,9);
-        assert.deepEqual(stopCountKeys.map(key=>s[key]),[7,1,2,3,2,1,0,true]);
-        assert.deepEqual(s.categories,{
-          low_rps_above_main_target:{supported:true,positive:3,evaluable:6,complete:4},
-          request_withdrawal:{supported:true,positive:4,evaluable:7,complete:5},
-          defrost:{supported:false,positive:null,evaluable:null,complete:null},
-          dhw_transition:{supported:true,positive:2,evaluable:5,complete:3},
-          route_mode_transition:{supported:true,positive:3,evaluable:6,complete:4},
-        });
-        assert.ok(Object.values(s.categories).reduce((n,c)=>n+(c.positive??0),0)>
-          s.witnessed_stops_recent_heating,"positive observations overlap without normalization");
-        assert.equal(s.pending,true);assert.equal(s.dated,false);assert.equal(s.coverage_partial,true);
-        assert.equal(s.restore_pending,false);assert.equal(s.persistence_pending,true);
-      }
-      stopWires.delete(name);
-    }
-    if(heaterWires.has(name)) {
-      heaterWires.delete(name);
-      assert.equal(doc.health.checks.length,6,"heater context remains within its existing check row");
-      const row=doc.health.checks.find(check=>check.id==="heater"),s=row.context;
-      assert.ok(s,`${name}: actual status must include the independent typed context`);
-      assert.equal(s.max_gap_s,15);assert.equal(s.recovery_s,300);assert.equal(s.notice_s,900);
-      assert.equal(s.mild_boundary_tenths_c,20);assert.equal(s.categories_overlap,true);
-      for(const h of [s.buh,s.bsh]) {
-        assert.deepEqual(Object.keys(h.categories),heaterIds);
-        assert.ok(Buffer.byteLength(JSON.stringify(h))<=2048,`${name}: per-heater wire object bound`);
-      }
-      if(name==="heater-populated") {
-        assert.deepEqual([row.buh_s,row.bsh_s,row.buh_observed_s,row.bsh_observed_s],[17,29,111,222]);
-      } else assert.deepEqual([row.buh_s,row.bsh_s,row.buh_observed_s,row.bsh_observed_s],[null,null,null,null],
-        `${name}: independent context must never backfill legacy BUH/BSH clocks`);
-      if(name==="heater-unconfirmed"||name==="heater-expired") {
-        assert.equal(s.confirmed,false);assert.equal(s.epoch,null);assert.equal(s.capability_mask,null);
-        for(const h of [s.buh,s.bsh]) {
-          assert.equal(h.supported,null);assert.equal(h.on_s,null);assert.equal(h.samples,null);
-          for(const category of Object.values(h.categories)) assert.deepEqual(category,
-            {supported:null,positive_s:null,evaluable_on_s:null,positive_samples:null});
-        }
-      } else if(name==="heater-unreadable"||name==="heater-unsupported") {
-        assert.equal(s.confirmed,true);
-        for(const h of [s.buh,s.bsh]) {
-          assert.equal(h.supported,name==="heater-unreadable");
-          assert.equal(h.readable_s,null);assert.equal(h.on_s,null);
-          assert.equal(h.samples,name==="heater-unreadable"?0:null);
-        }
-      } else if(name==="heater-time-only") {
-        assert.equal(s.epoch,73);
-        for(const [h,wanted] of [[s.buh,2],[s.bsh,3]]) {
-          assert.equal(h.on_s,wanted);assert.equal(h.readable_s,wanted);assert.equal(h.samples,0);
-          assert.deepEqual(h.categories.emergency,{supported:true,positive_s:wanted,evaluable_on_s:wanted,positive_samples:0});
-        }
-      } else if(name==="heater-unknown-only") {
-        for(const h of [s.buh,s.bsh]) {
-          assert.equal(h.unreadable_s,2);assert.equal(h.samples,0);assert.equal(h.readable_s,0);
-          assert.equal(h.on_s,null);assert.equal(h.categories.emergency.positive_s,null);
-        }
-      } else if(name==="heater-subsecond") {
-        assert.equal(s.buh.on_s,0);assert.equal(s.buh.samples,2);
-        assert.deepEqual(s.buh.categories.emergency,{supported:true,positive_s:0,evaluable_on_s:0,positive_samples:1});
-      } else if(name==="heater-maximum") {
-        assert.equal(s.epoch,4294967295);
-        for(const h of [s.buh,s.bsh]) {
-          assert.equal(h.on_s,4294967295);assert.equal(h.samples,4294967295);assert.equal(h.saturated,true);
-        }
-      } else {
-        assert.equal(s.epoch,73);assert.equal(s.dropped,3);assert.equal(s.persistence_pending,true);
-        assert.equal(s.buh.on_s,3);assert.equal(s.bsh.on_s,7);
-        assert.deepEqual(s.bsh.categories.silent,{supported:true,positive_s:0,evaluable_on_s:7,positive_samples:0});
-        for(const h of [s.buh,s.bsh]) assert.deepEqual(h.categories.cold_outdoor,
-          {supported:false,positive_s:null,evaluable_on_s:null,positive_samples:null});
-      }
     }
     if(configCases.has(name)) {
       const expected=configCases.get(name);
@@ -547,7 +225,8 @@ try {
     }
     if(name==="retired-status-plain"||name==="retired-status-redacted") {
       assert.equal(doc.status_schema_version,2);
-      for(const field of ["heating_curve","weather_forecast","reference_temperature"])
+      for(const field of ["heating_curve","weather_forecast","reference_temperature",
+        "health","refrigerant_service","working_figure","diagnostics","gas_comparison"])
         assert.equal(Object.hasOwn(doc,field),false,field);
       assert.equal(Object.hasOwn(doc.history,"room_rows"),false);
       assert.equal(Object.hasOwn(doc.sys.stack_min_free_bytes,"weather"),false);
@@ -558,8 +237,6 @@ try {
       assert.equal(doc.env3.fresh,true);
       assert.deepEqual([doc.env3.temperature_c,doc.env3.humidity_pct,doc.env3.pressure_hpa],[8.5,71.25,1016.75]);
       assert.deepEqual(doc.history.env3_rows.map(row=>row.id),["env3_temperature","env3_humidity","env3_pressure"]);
-      assert.ok(doc.health.checks.some(row=>row.id==="fault"),"ordinary plant diagnostics remain available");
-      assert.equal(Object.hasOwn(doc.health,"status"),false,"Schema 2 omits removed health.status");
     }
     if(name==="retired-room-history"||name==="invalid-mqtt-history"||name==="truncated-history-source")
       assert.deepEqual(doc,{ok:false,error:"unknown source"},name);
@@ -575,7 +252,7 @@ try {
       assert.deepEqual(doc.held,[]);
     }
     retirementWires.delete(name);
-    if(name==="invalid-ssid") assert.equal(doc.wifi.ssid,"bad"+"�".repeat(5));
+    if(name==="invalid-ssid") assert.equal(doc.wifi.ssid,"bad"+"\uFFFD".repeat(5));
     if(name==="dwell-mismatch") assert.equal(Object.hasOwn(doc.values[0],"dwell_s"),false);
     if(name==="dwell-match") assert.equal(doc.values[0].dwell_s,5);
     if(name==="epoch-refusal") assert.deepEqual(doc,{ok:false,error:"history changed; retry"});
@@ -605,32 +282,11 @@ try {
       }
     }
     if(name==="scan-unicode-escape") assert.deepEqual(doc,{networks:[{ssid:"Café \"quoted\"\\line\n",rssi:-42}]});
-    if(name==="status-modbus-diagnostics") {
-      assert.equal(doc.gas_comparison.configured,true);
-      assert.equal(doc.gas_comparison.currency,"CHF");
-      assert.equal(doc.gas_comparison.gas_efficiency_pct,88);
-      assert.equal(doc.working_figure.pel_source,"modbus");
-      assert.equal(doc.working_figure.state,"limited");
-      assert.equal(doc.working_figure.limited_buh,true);
-      assert.equal(doc.working_figure.routes.space.s,12000);
-      assert.equal(doc.working_figure.routes.dhw.s,1800);
-      assert.equal(doc.working_figure.routes.idle.s,3600);
-      assert.equal(doc.working_figure.lift_source,"air");
-      assert.equal(doc.working_figure.carnot_cop_raw,8.95);
-      assert.equal(doc.working_figure.carnot_cop_hx,7.42);
-    }
     wires.push({name,type,hex});
   }
   assert.equal(configCases.size,0,"all plain/redacted stored and absent configuration cases must run");
   assert.equal(wifiCases.size,0,"stopped and started stations without a connection must both run");
   assert.equal(retirementWires.size,0,"all retirement and retained-source wire oracles must run");
-  assert.equal(stopWires.size,0,"all unknown, covered-zero and populated stop-context wire oracles must run");
-  assert.equal(heaterWires.size,0,"all independent heater population/seam/lifecycle wire oracles must run");
-  assert.equal(cyclingWires.size,0,"both partially elapsed and start-edge cycling frames must run");
-  assert.equal(persistWires.size,0,"plain, redacted and framed diagnosis snapshots must run");
-  assert.ok(persistUnknownSeen,"unreadable diagnosis snapshot must run");
-  assert.ok(defrostOutdoorSeen,"X10A defrost outdoor status snapshot must run");
-  assert.equal(refrigerantWires.size,0,"all populated, missing, reset and omitted refrigerant wire oracles must run");
   const wireUiCount=renderWireSnapshots(wires);
   console.log(`WIRE->UI contract bridge: ${wireUiCount} C++ snapshot scenarios rendered through strict DOM`);
   const controls=[];
@@ -667,8 +323,7 @@ try {
       hashes[path.relative(root,original)]=hash;
     }
   }
-  for(const file of ["main/logic/mcp.hpp","main/logic/heater_context_payload.hpp","main/logic/json_output.hpp"])
-    assert.ok(Object.hasOwn(hashes,file),`new framing/heater input must appear in compiler dependency hashes: ${file}`);
+  assert.ok(Object.hasOwn(hashes,"main/logic/mcp.hpp"),"MCP framing input must appear in compiler dependency hashes");
   for(const file of ["main/hp_poll.cpp","test/http_stream_runtime/legacy_handlers.json","test/test_http_stream_runtime.mjs"])
     hashes[file]=createHash("sha256").update(fs.readFileSync(path.join(root,file))).digest("hex");
   const record={compiler,sanitizer:sanitizer?"undefined-no-recover":"none",sanitizerControl,commands,hashes,compiledInputs,wires,controls,
@@ -677,7 +332,6 @@ try {
       "Snapshots and SDK transports use shaped adapters; every observed C++ new position and stream chunk/final failure is injected independently. Adapter transport allocations are excluded.",
       "Dwell producer and batch-reader execute; UART poll/cache provider is a controlled immutable-snapshot adapter.",
       "Production HTTP serialization and MCP framing helpers execute with controlled snapshot adapters.",
-      "Refrigerant metadata uses controlled typed snapshots, with independent full JSON field oracles. Producer eligibility, source selection and resets are tested separately; these wires do not prove them or physical sensor pairing.",
       "Source/header hashes bind local evidence. Hardware scheduling, target heap/stack and source truth are separate."]};
   if(process.env.HTTP_STREAM_RECORD) fs.writeFileSync(process.env.HTTP_STREAM_RECORD,JSON.stringify(record,null,2)+"\n");
   console.log(`production HTTP stream runtime: ${caseCount} cases, ${controls.length} compiling negative controls`);
