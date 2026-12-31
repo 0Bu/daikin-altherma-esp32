@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -346,6 +346,7 @@ I18N.uk = localeValues([
   /* hist.valve_none */ ukNo("положення ГВП"),
   /* hist.valve_dhw */ "ГВП",
   /* hist.valve_space */ "Контур дому",
+  /* hist.valve_dhw_phase */ "Триходовий клапан: ГВП",
   /* hist.valve_aria */ ukAria("триходового клапана"),
   /* hist.valve2_on_total */ (d) => `Вихід 2WV УВІМК. · ${d}`,
   /* hist.valve2_off_total */ (d) => `Вихід 2WV ВИМК. · ${d}`,

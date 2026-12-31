@@ -1335,6 +1335,7 @@ async function assertFlowInspector(page, context) {
       status: S.status, open: new Set(S.descOpen), card: S.dashboardCard,
       values: S._values, modbus: S._modbus, insp: S.insp,
       hist: new Map(S.hist), histPin: new Map(S.histPin), histHidden: new Map(S.histHidden),
+      histPhaseHidden: new Map(S.histPhaseHidden || []),
     };
     S.status = structuredClone(S.status);
     S.status.hp.connected = true;
@@ -1352,7 +1353,7 @@ async function assertFlowInspector(page, context) {
       modbus_rows: [{ id: "flow", label: "Flow rate" }],
     };
     syncHistSources();
-    S.histHidden.delete("flow");
+    S.histHidden.delete("flow"); S.histHidden.delete("*");
     S.histPin.delete("flow");
     S.descOpen.clear();
     S.status.ntp = { ...S.status.ntp, synced: true, time: new Date(${hour + 3600} * 1000).toISOString() };
@@ -1390,6 +1391,7 @@ async function assertFlowInspector(page, context) {
       S.status = saved.status; S.descOpen = saved.open; S.dashboardCard = saved.card;
       S._values = saved.values; S._modbus = saved.modbus; S.insp = saved.insp;
       S.hist = saved.hist; S.histPin = saved.histPin; S.histHidden = saved.histHidden;
+      S.histPhaseHidden = saved.histPhaseHidden;
       S.inspSig = S.inspHistSig = null;
       delete window.__browserFlowOriginal;
       renderApp();
@@ -1963,7 +1965,7 @@ async function assertHistoryReadouts(page, context) {
     window.__browserHistoryOriginal = { status:S.status, hist:S.hist, histPin:S.histPin,
       histHidden:S.histHidden,scrub:S.scrub,live:S.live,values:S._values,modbus:S._modbus };
     S.status = structuredClone(S.status);
-    S.hist = new Map(); S.histPin = new Map(); S.histHidden = new Map(); S.scrub = null; S.live = null;
+    S.hist = new Map(); S.histPin = new Map(); S.histHidden = new Map(); S.histPhaseHidden = new Map(); S.scrub = null; S.live = null;
     S._values = []; S._modbus = [];
     const host = document.createElement("div");
     host.id = "browserHistoryFixture"; host.className = "vdesc-inner";
@@ -1994,7 +1996,7 @@ async function assertHistoryReadouts(page, context) {
         const id = ${JSON.stringify(id)}, end = Date.parse("2026-08-12T10:00:00Z") / 1000;
         const ring = (v, unit = "°C") => ({at:Date.now(),gen:1,dt:300,b0:100,
           t0:end - 5700,unit,held:[],v});
-        S.hist.clear(); S.histPin.clear(); S.histHidden.clear(); S.scrub = null;
+        S.hist.clear(); S.histPin.clear(); S.histHidden.clear(); S.histPhaseHidden.clear(); S.scrub = null;
         S.status.hp = { ...(S.status.hp || {}), connected:true };
         S.status.modbus = { ...(S.status.modbus || {}), enabled:true, connected:true, host:"192.0.2.10", port:502, unit_id:1 };
         S.status.history = {rows:[{id,label:id}],modbus_rows:[{id,label:id}],env3_rows:[]};
@@ -2302,10 +2304,11 @@ async function assertHistoryReadouts(page, context) {
               !host.querySelector(".vhist-tip.vhist-pinned").textContent.includes(source === "modbus" ? "Modbus" : name) &&
               Array.from(host.querySelectorAll('.vhist-mark.vhist-live[data-source="' + source + '"]')).every(mark=>mark.hidden));
           }
-          const last=sources[0],hidden=JSON.stringify(Array.from(S.histHidden.get(id)));
+          const hiddenKey=id === "dhw_tank" ? "*" : id;
+          const last=sources[0],hidden=JSON.stringify(Array.from(S.histHidden.get(hiddenKey)));
           const protectedLast=button(last).disabled && button(last).getAttribute("aria-pressed") === "true";
           button(last).click(); window.__browserHistoryRender();
-          const unchanged=JSON.stringify(Array.from(S.histHidden.get(id))) === hidden;
+          const unchanged=JSON.stringify(Array.from(S.histHidden.get(hiddenKey))) === hidden;
           for (const source of sources.slice(1)) {button(source).click();window.__browserHistoryRender();}
           const beforePoll=button(sources[1]);
           beforePoll.focus(); S.clickHold=false;

@@ -63,6 +63,14 @@ _RAW_NAMES.update({
         '_ZZN4daikL18append_status_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_bENKUlPKcbE_clES7_b',
     'daik::h_history(httpd_req*)':
         '_ZN4daikL9h_historyEP9httpd_req',
+    'daik::(anonymous namespace)::button_task(void*)':
+        '_ZN4daik12_GLOBAL__N_1L11button_taskEPv',
+    'daik::(anonymous namespace)::status_led_task(void*)':
+        '_ZN4daik12_GLOBAL__N_1L15status_led_taskEPv',
+})
+_CALL_TARGET_RESOLVED_SYMBOLS = frozenset({
+    "daik::do_detect(httpd_req*)",
+    "daik::(anonymous namespace)::button_task(void*)",
 })
 CONFIG_PACKED_SYMBOLS = frozenset(_RAW_NAMES)
 _FUNCTION = re.compile(r"^\s*([0-9a-fA-F]+)\s+<(.+)>:\s*$")
@@ -278,7 +286,7 @@ def restore_packed_config(disassembly: str, data: bytes, elf: Path, objdump: str
                        for line in body.splitlines() if (instruction := _INSTRUCTION.match(line))):
                     raise error("unreviewed dynamic stack adjustment (movsp a1)")
 
-                if name == "daik::do_detect(httpd_req*)":
+                if name in _CALL_TARGET_RESOLVED_SYMBOLS:
                     def resolve(match: re.Match[str]) -> str:
                         target = int(match.group(2), 16)
                         if address <= target < address + len(code):

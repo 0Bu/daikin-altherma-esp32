@@ -110,7 +110,14 @@ bool ota_download_active() { return adapter::ota_hook ? adapter::ota_hook() : ad
 void stack_watch_sample(StackWatch) noexcept { ++adapter::stack_samples; }
 uint32_t history_modbus_generation() { return adapter::history_generation; }
 void     history_modbus_reset(uint32_t) noexcept { ++adapter::history_generation; }
-void     history_record_modbus(const CachedValue* v, size_t n, uint32_t gen) {
+void     history_comp_starts_update(const daik::logic::CompStartsFlashPayload&, uint32_t,
+                                    bool) noexcept {}
+bool     history_comp_starts_restore_pending() noexcept { return false; }
+bool     history_comp_starts_consume_restore(uint32_t, daik::logic::CompStartsFlashPayload&,
+                                             uint32_t&) noexcept {
+    return false;
+}
+void history_record_modbus(const CachedValue* v, size_t n, uint32_t gen) {
     ++adapter::history_calls;
     if (!v || !n || gen != adapter::history_generation) ++adapter::history_gaps;
     adapter::history_rows.clear();

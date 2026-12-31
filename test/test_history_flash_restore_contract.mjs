@@ -128,6 +128,9 @@ int flash_record_stored_index(const HistoryJournalHeader&,size_t index) {
  return index == kHomeHubColumn ? static_cast<int>(index) : -1;
 }
 void flash_note_restore_ahead(size_t,int64_t,int64_t){need(flash_depth==1,"restore note without owner");}
+void comp_starts_clear_locked(uint32_t) noexcept { need(history_depth == 1, "comp_starts clear without history lock"); }
+void comp_starts_clear_flash_locked() noexcept { need(flash_depth == 1, "comp_starts flash clear without flash lock"); }
+void flash_service_comp_starts_restore_locked() noexcept { need(flash_depth == 1, "comp_starts restore without flash lock"); }
 ` + restoreFunctions + String.raw`
 void prepare_restore(){
  need(flash_depth==0&&history_depth==0,"fixture leaked owner");

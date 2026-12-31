@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -342,6 +342,7 @@ I18N.fi = localeValues([
   /* hist.valve_none */ "Tallennusjaksolla ei käyttövesiasentoa.",
   /* hist.valve_dhw */ "Käyttövesi",
   /* hist.valve_space */ "Tilapiiri",
+  /* hist.valve_dhw_phase */ "3-tieventtiili: Käyttövesi",
   /* hist.valve_aria */ fiAria("3-tieventtiilin aikajana"),
   /* hist.valve2_on_total */ (d) => `2WV-lähtö PÄÄLLÄ · ${d}`,
   /* hist.valve2_off_total */ (d) => `2WV-lähtö POIS · ${d}`,

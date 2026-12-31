@@ -55,6 +55,7 @@
 // retained ("Aufzeichnung · 11 h" until the first full day).
 #include "hp_poll.hpp" // CachedValue
 #include "logic/history.hpp"
+#include "logic/modbus_comp_starts.hpp"
 
 #include <cstddef>
 
@@ -141,6 +142,15 @@ uint32_t history_x10a_identity(const char* profile, int32_t rx_pin, int32_t tx_p
 // caller supplies the already-staged target fingerprint so this remains allocation-free after a
 // durable /set_hp save.
 void history_modbus_reset(uint32_t target_fp) noexcept;
+
+// Persist/restore the standalone observed Modbus compressor-start counter across soft resets
+// (.noinit DRAM) and OTA/power loss (the upper-flash `history` journal). All calls are
+// allocation-free POD transfers scoped by the configured HomeHub target fingerprint.
+void history_comp_starts_update(const logic::CompStartsFlashPayload& state, uint32_t target_fp,
+                                bool mark_flash_dirty = true) noexcept;
+bool history_comp_starts_restore_pending() noexcept;
+bool history_comp_starts_consume_restore(uint32_t target_fp, logic::CompStartsFlashPayload& out,
+                                         uint32_t& age_hours) noexcept;
 
 // Copy trend `t`'s samples OLDEST-FIRST into `out`. Returns the count written (0 ..
 // HISTORY_SAMPLES, and 0 when the profile carries no such row or nothing has been recorded yet).

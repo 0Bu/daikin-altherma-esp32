@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -342,6 +342,7 @@ I18N.nb = localeValues([
   /* hist.valve_none */ "Ingen tappevannsstilling i perioden.",
   /* hist.valve_dhw */ "Tappevann",
   /* hist.valve_space */ "Romkrets",
+  /* hist.valve_dhw_phase */ "3-veisventil: Tappevann",
   /* hist.valve_aria */ nbAria("historikk for 3-veisventil"),
   /* hist.valve2_on_total */ (d) => `2WV-utgang PÅ · ${d}`,
   /* hist.valve2_off_total */ (d) => `2WV-utgang AV · ${d}`,

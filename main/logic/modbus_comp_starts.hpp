@@ -9,9 +9,61 @@
 
 namespace daik::logic {
 
-inline constexpr int64_t MB_COMP_STARTS_MAX_GAP_MS   = 15000;
-inline constexpr int64_t MB_COMP_STARTS_HOUR_MS      = 3600000;
-inline constexpr size_t  MB_COMP_STARTS_WINDOW_HOURS = 24;
+inline constexpr int64_t  MB_COMP_STARTS_MAX_GAP_MS      = 15000;
+inline constexpr int64_t  MB_COMP_STARTS_HOUR_MS         = 3600000;
+inline constexpr size_t   MB_COMP_STARTS_WINDOW_HOURS    = 24;
+inline constexpr uint32_t MB_COMP_STARTS_PERSIST_MAGIC   = 0x5343424du; // "MBCS" little-endian
+inline constexpr uint16_t MB_COMP_STARTS_PERSIST_VERSION = 1;
+inline constexpr uint32_t MB_COMP_STARTS_JOURNAL_DT_S    = 3600;
+
+struct CompStartsPackedBin {
+    uint16_t starts;     // saturating hourly rising edges
+    uint16_t gaps;       // saturating hourly continuity breaks
+    uint16_t observed_s; // 0..3600 observed seconds in this hour
+};
+static_assert(sizeof(CompStartsPackedBin) == 6, "packed comp-starts hour bin must be 6 bytes");
+
+// Wire/RAM persistence payload for ModbusCompStartsTracker. Trivially copyable with zero padding
+// so it can sit in a .noinit union and in one 256-byte history flash journal record (160 <= 192).
+// bins[0] is the newest (head) hour; bins[age] is `age` hours earlier.
+struct CompStartsFlashPayload {
+    uint32_t            magic;
+    uint16_t            version;
+    uint8_t             observed;
+    uint8_t             reserved;
+    uint32_t            starts_session;
+    uint32_t            gaps_session;
+    CompStartsPackedBin bins[MB_COMP_STARTS_WINDOW_HOURS];
+};
+static_assert(sizeof(CompStartsFlashPayload) == 160,
+              "CompStartsFlashPayload must stay 160 bytes with no padding");
+
+constexpr bool mb_comp_starts_payload_valid(const CompStartsFlashPayload& p) noexcept {
+    if (p.magic != MB_COMP_STARTS_PERSIST_MAGIC || p.version != MB_COMP_STARTS_PERSIST_VERSION ||
+        p.reserved != 0 || p.observed > 1)
+        return false;
+    for (size_t i = 0; i < MB_COMP_STARTS_WINDOW_HOURS; ++i) {
+        if (p.bins[i].observed_s > 3600u) return false;
+    }
+    return true;
+}
+
+// Validate wire/flash bytes without copying a 160-byte payload onto tight task stacks.
+constexpr bool mb_comp_starts_payload_valid_bytes(const uint8_t* raw, size_t len) noexcept {
+    if (!raw || len < sizeof(CompStartsFlashPayload)) return false;
+    const auto u16 = [&](size_t off) noexcept -> uint16_t {
+        return static_cast<uint16_t>(static_cast<uint16_t>(raw[off]) |
+                                     (static_cast<uint16_t>(raw[off + 1]) << 8));
+    };
+    const uint32_t magic = static_cast<uint32_t>(u16(0)) | (static_cast<uint32_t>(u16(2)) << 16);
+    if (magic != MB_COMP_STARTS_PERSIST_MAGIC || u16(4) != MB_COMP_STARTS_PERSIST_VERSION ||
+        raw[6] > 1 || raw[7] != 0)
+        return false;
+    for (size_t i = 0; i < MB_COMP_STARTS_WINDOW_HOURS; ++i) {
+        if (u16(16 + i * 6 + 4) > 3600u) return false;
+    }
+    return true;
+}
 
 constexpr bool mb_comp_state_from_raw(uint16_t raw, bool& out_running) noexcept {
     // Rejects mb_is_special(raw) (32765..32767) and any non-binary raw value > 1.
@@ -146,6 +198,96 @@ public:
             s.observed_s_24h     = obs_s > 86400u ? 86400u : obs_s;
         }
         return s;
+    }
+
+    void export_payload(int64_t now_ms, CompStartsFlashPayload& p) const noexcept {
+        p          = CompStartsFlashPayload{};
+        p.magic    = MB_COMP_STARTS_PERSIST_MAGIC;
+        p.version  = MB_COMP_STARTS_PERSIST_VERSION;
+        p.observed = observed_ ? 1 : 0;
+        p.reserved = 0;
+        if (!observed_) return;
+
+        p.starts_session = starts_session_;
+        p.gaps_session   = gaps_session_;
+
+        const int64_t curr_hour = now_ms >= 0 ? (now_ms / MB_COMP_STARTS_HOUR_MS) : head_hour_;
+        const int64_t shift     = curr_hour > head_hour_ ? (curr_hour - head_hour_) : 0;
+        if (shift < static_cast<int64_t>(MB_COMP_STARTS_WINDOW_HOURS)) {
+            const size_t active_bins = MB_COMP_STARTS_WINDOW_HOURS - static_cast<size_t>(shift);
+            for (size_t age = 0; age < active_bins; ++age) {
+                const size_t src_idx =
+                    (head_idx_ + MB_COMP_STARTS_WINDOW_HOURS - age) % MB_COMP_STARTS_WINDOW_HOURS;
+                const size_t dst_age = age + static_cast<size_t>(shift);
+                const auto&  b       = bins_[src_idx];
+                p.bins[dst_age].starts =
+                    b.starts > UINT16_MAX ? UINT16_MAX : static_cast<uint16_t>(b.starts);
+                p.bins[dst_age].gaps =
+                    b.gaps > UINT16_MAX ? UINT16_MAX : static_cast<uint16_t>(b.gaps);
+                p.bins[dst_age].observed_s = static_cast<uint16_t>(b.observed_ms / 1000u);
+            }
+        }
+    }
+
+    // Adopt or merge a persisted snapshot across a reboot or OTA update. Always books the reboot
+    // blind interval as one continuity gap and never synthesizes a compressor start. If this boot
+    // already observed live samples before flash restore completed (e.g. while awaiting SNTP),
+    // merges the persisted counts underneath without disturbing live continuity.
+    bool restore_persisted(uint32_t target_gen, const CompStartsFlashPayload& saved,
+                           uint32_t age_hours, int64_t now_ms) noexcept {
+        if (target_gen == 0 || now_ms < 0 || !mb_comp_starts_payload_valid(saved) ||
+            !saved.observed)
+            return false;
+
+        const int64_t curr_hour = now_ms / MB_COMP_STARTS_HOUR_MS;
+        if (!observed_ || target_gen != tracked_target_gen_) {
+            reset();
+            tracked_target_gen_ = target_gen;
+            tracked_link_gen_   = 0;
+            last_valid_ms_      = now_ms;
+            head_hour_          = curr_hour;
+            head_idx_           = 0;
+            observed_           = true;
+            prev_known_         = false;
+            prev_running_       = false;
+            starts_session_     = saved.starts_session;
+            gaps_session_       = sat_add_u32_(saved.gaps_session, 1u);
+            for (size_t age = 0; age < MB_COMP_STARTS_WINDOW_HOURS; ++age) {
+                const uint64_t dst_age = static_cast<uint64_t>(age) + age_hours;
+                if (dst_age >= MB_COMP_STARTS_WINDOW_HOURS) continue;
+                const size_t idx =
+                    (head_idx_ + MB_COMP_STARTS_WINDOW_HOURS - static_cast<size_t>(dst_age)) %
+                    MB_COMP_STARTS_WINDOW_HOURS;
+                bins_[idx].starts      = saved.bins[age].starts;
+                bins_[idx].gaps        = saved.bins[age].gaps;
+                bins_[idx].observed_ms = static_cast<uint32_t>(saved.bins[age].observed_s) * 1000u;
+            }
+            sat_inc_(bins_[head_idx_].gaps);
+            return true;
+        }
+
+        // Merge underneath already-live samples collected on this boot before flash restore ran.
+        advance_hours_(curr_hour);
+        starts_session_ = sat_add_u32_(starts_session_, saved.starts_session);
+        gaps_session_   = sat_add_u32_(gaps_session_, sat_add_u32_(saved.gaps_session, 1u));
+        for (size_t age = 0; age < MB_COMP_STARTS_WINDOW_HOURS; ++age) {
+            const uint64_t dst_age = static_cast<uint64_t>(age) + age_hours;
+            if (dst_age >= MB_COMP_STARTS_WINDOW_HOURS) continue;
+            const size_t idx =
+                (head_idx_ + MB_COMP_STARTS_WINDOW_HOURS - static_cast<size_t>(dst_age)) %
+                MB_COMP_STARTS_WINDOW_HOURS;
+            bins_[idx].starts = sat_add_u32_(bins_[idx].starts, saved.bins[age].starts);
+            bins_[idx].gaps   = sat_add_u32_(bins_[idx].gaps, saved.bins[age].gaps);
+            add_observed_ms_(bins_[idx], static_cast<int64_t>(saved.bins[age].observed_s) * 1000);
+        }
+        // Attribute the reboot blind gap to the hour this boot started (if still within 24 h).
+        if (static_cast<uint64_t>(head_hour_) < MB_COMP_STARTS_WINDOW_HOURS) {
+            const size_t boot_idx =
+                (head_idx_ + MB_COMP_STARTS_WINDOW_HOURS - static_cast<size_t>(head_hour_)) %
+                MB_COMP_STARTS_WINDOW_HOURS;
+            sat_inc_(bins_[boot_idx].gaps);
+        }
+        return true;
     }
 
 private:

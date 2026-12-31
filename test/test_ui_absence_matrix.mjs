@@ -55,7 +55,7 @@ vm.runInContext(`${readAppSource().replace(/\nboot\(\);\s*$/, "\n")}
   wire();
   this.__ui = { S, t, esp32CardHtml,
                 connLinks, liveData,
-                renderApp, renderCards, histHtml, INSPECT };`, context,
+                renderApp, renderCards, renderInspect, histHtml, INSPECT, el: $ };`, context,
   { filename: "main/www/app.sources" });
 const ui = context.__ui;
 
@@ -416,17 +416,64 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
   assert.match(mbWaiting, /vhist-mb-starts/);
   assert.match(mbWaiting, /Waiting for continuous Input 31 readings/);
 
-  // X10A comp_rps isolation (never shows Modbus starts)
+  // X10A comp_rps isolation (never shows Modbus starts inside the X10A chart itself)
   const x10aComp = ui.histHtml("comp_rps", "rps", "Compressor");
   assert.match(x10aComp, /data-hist="comp_rps"/);
   assert.doesNotMatch(x10aComp, /vhist-mb-starts/);
 
-  // Disabled Modbus (comp_starts omitted) renders nothing
+  // Compressor schematic inspector shows observed Modbus starts directly beneath the Modbus
+  // Compressor running row when X10A is online, avoids duplication in Modbus-only fallback, and
+  // hides it when Modbus is disabled.
+  ui.S.status = {
+    ...base,
+    modbus: {
+      ...base.modbus,
+      comp_starts: {
+        observed: true, continuity_ok: true, session: 5, last_24h: 3,
+        gaps_session: 1, gaps_24h: 1, observed_s_24h: 10800, cadence_s: 5,
+      },
+    },
+  };
+  ui.S._values = [{ label: "INV frequency (rps)", value: "12", unit: "rps", reg: 0x30, off: 0 }];
+  ui.S._modbus = [{ off: 31, space: "input", history: "compressor_state", label: "Compressor running", value: "1", binary: true }];
+  ui.S.live = ui.liveData();
+  ui.S.insp = "comp";
+  ui.S.inspSig = "";
+  ui.S.inspHistSig = "";
+  ui.renderInspect("open");
+  const compRowsHtml = ui.el("inspRows").innerHTML;
+  const mbRowIdx = compRowsHtml.indexOf("inspect-row mb-row");
+  const startsIdx = compRowsHtml.indexOf("vhist-mb-starts");
+  assert.ok(mbRowIdx >= 0 && startsIdx > mbRowIdx && /Verdichter aktiv|Compressor running/.test(compRowsHtml),
+    "Compressor inspector places observed Modbus starts directly under Compressor running [Modbus]");
+  assert.match(compRowsHtml, /5 session · 3 \(24 h\)/);
+
+  // Modbus-only fallback (X10A down): compressor_state chart owns comp_starts; inspRows must not duplicate it.
+  ui.S.status = { ...ui.S.status, hp: { ...ui.S.status.hp, connected: false } };
+  ui.S._values = [];
+  ui.S.live = ui.liveData();
+  ui.S.inspSig = "";
+  ui.S.inspHistSig = "";
+  ui.renderInspect("open");
+  assert.match(ui.el("inspHist").innerHTML, /vhist-mb-starts/,
+    "Modbus-only Compressor inspector renders comp_starts in compressor_state chart");
+  assert.doesNotMatch(ui.el("inspRows").innerHTML, /vhist-mb-starts/,
+    "Modbus-only Compressor inspector must not duplicate comp_starts in inspRows");
+
+  // Disabled Modbus (comp_starts omitted) renders nothing in either chart or inspector rows
   const mbDisabled = REMOVE.homehub(JSON.parse(JSON.stringify(base)));
   ui.S.status = mbDisabled;
+  ui.S._values = [{ label: "INV frequency (rps)", value: "12", unit: "rps", reg: 0x30, off: 0 }];
+  ui.S._modbus = [];
+  ui.S.live = ui.liveData();
+  ui.S.inspSig = "";
+  ui.S.inspHistSig = "";
+  ui.renderInspect("open");
+  assert.doesNotMatch(ui.el("inspRows").innerHTML, /vhist-mb-starts/,
+    "disabled Modbus must not show comp_starts in Compressor inspector");
   assert.equal(ui.histHtml("compressor_state", "", "Compressor running", "modbus"), "",
     "disabled Modbus must render nothing for compressor_state");
-  checks += 5;
+  checks += 8;
 }
 
 console.log(`UI absence matrix: ${SCENARIOS.length} source combinations, ${checks} rules held`);

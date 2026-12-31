@@ -274,13 +274,20 @@ counts observed `0 -> 1` rising edges on FC04 Input `31` (*Compressor running*):
 * **Edge and sentinel filtering.** Special return values (`32765`–`32767`) and unread or
   disconnected cycles are rejected; no start is synthesized at boot, on reconnect, across gaps, or
   across target changes.
-* **Continuity and resets.** Continuity holds while inter-sample spacing stays `<= 15 s` without a
-  link or socket break (`continuity_ok`); longer gaps or link drops increment `gaps_session` and
-  `gaps_24h`. `session` and `gaps_session` span the configured HomeHub target lifecycle across TCP
-  reconnects and reset only on reboot, disabling Modbus, or changing `mb_host`/`mb_port`/`mb_unit_id`.
-  `last_24h`, `gaps_24h`, and `observed_s_24h` sum `24` monotonic 1-hour buckets (`<= 86400` s),
-  exposed at [`/status.modbus.comp_starts`](API.md#device-links-and-configuration), on
-  [`<base>/heartbeat`](MQTT.md#heartbeat), and in the standalone `compressor_state` (`31`) UI view
+* **Continuity, persistence, and resets.** Continuity holds while inter-sample spacing stays
+  `<= 15 s` without a link or socket break (`continuity_ok`); longer gaps, link drops, or reboots
+  increment `gaps_session` and `gaps_24h`. `session`, `gaps_session`, and the `24` 1-hour buckets
+  (`last_24h`, `gaps_24h`, `observed_s_24h`, `<= 86400` s) span the configured HomeHub target
+  lifecycle across TCP reconnects, power-preserving soft restarts (`.noinit` DRAM, skipped in safe
+  mode), and OTA firmware updates or power loss via target-scoped checkpoints in the upper-flash
+  `history` journal (requiring the official 8 MiB `history` partition and SNTP wall-clock sync;
+  aged by wall-clock hours on restore, with a clean shutdown drain and periodic 5-minute/hourly
+  checkpoints so an unplanned power loss can still discard the uncheckpointed tail; see
+  [ARCHITECTURE.md](ARCHITECTURE.md#history-persistence)). Disabling Modbus or changing
+  `mb_host`/`mb_port`/`mb_unit_id` resets live and `.noinit` state; factory reset additionally
+  erases the flash journal. Exposed at [`/status.modbus.comp_starts`](API.md#device-links-and-configuration),
+  on [`<base>/heartbeat`](MQTT.md#heartbeat), in the standalone `compressor_state` (`31`) UI view,
+  and beneath the Modbus *Compressor running* row in the Compressor schematic inspector
   ([DESIGN.md](DESIGN.md)).
 * **Sub-sweep cadence limit.** Input `31` is sampled on the full-cycle sweep (`cadence_s = 5` s
   nominal), so compressor starts or off-gaps shorter than `5` s between sweeps can be missed.
