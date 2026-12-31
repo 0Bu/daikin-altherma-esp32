@@ -337,9 +337,11 @@ current-transformer phases and inverter current retain their own histories, whil
 independent 24-hour rings across its 35 buffered registers — including `modbus_power` (`51`),
 `compressor_state` (`31`, including contiguous active-phase count across the 24-hour five-minute
 raster; standalone `compressor_state` views — the Modbus Input `31` value expander and Compressor schematic
-fallback inspector, including empty history — also show the standalone observed Modbus compressor-start
-counter readout with `session` / `last_24h` counts, observed duration, gaps, poll cadence, continuity
-status, and the explicit sub-sweep/not-a-unit-total limit as an independent counter), `modbus_defrost_state` (`35`), setpoints/offsets/power limits, and mode, abnormality and
+fallback inspector, including empty history — as well as the Compressor schematic inspector directly
+beneath the live Modbus *Compressor running* row when X10A is active, show the standalone observed
+Modbus compressor-start counter readout with `session` / `last_24h` counts, observed duration, gaps,
+poll cadence, continuity status, and the explicit sub-sweep/not-a-unit-total limit as an independent
+counter persisted across reboots and OTA updates), `modbus_defrost_state` (`35`), setpoints/offsets/power limits, and mode, abnormality and
 binary timelines ([MODBUS_PROTOCOL.md](MODBUS_PROTOCOL.md)) — without splicing into X10A series;
 `pump_state` (`30`) and `modbus_space_state` (`53`) serve as standalone Modbus fallback timelines
 for X10A `x10a_pump_state` and `x10a_space_state` when X10A is unavailable. Because a five-minute
@@ -370,7 +372,11 @@ sweeps may be missed.
 The tank-temperature chart distinguishes the Smart Grid “Recommended on” request from observed
 booster-heater operation. Phase bands, sampled-duration legend swatches, and readouts appear only
 for active intervals, identify X10A and Modbus separately, and follow visible source selection when
-paired.
+paired. The leaving-water (`R1T`, `R2T`), return-water (`R4T`), and `ΔT` charts similarly overlay
+3-way-valve DHW phases as full-height amber background bands (following the single visible source,
+or preferring X10A with Modbus fallback when both are shown, never merging instruments) with a
+per-chart toggleable legend button (`DHW (duration)`, shown when non-zero, on by default) and
+matching scrub/pin tooltip note while enabled.
 
 Rings use five-minute slots on an elapsed or rolling-day axis showing the domain bounds without gap or
 idle counters. A newly resolved row or changed source
@@ -404,8 +410,10 @@ pinned bubble when they overlap. Both selected times share the single time axis 
 plot, gliding over domain bounds with a surface-matched backdrop so uncovered bounds stay visible
 and moving over the pinned time. Comparisons do not add height or move the plot or pinned time.
 Phase intervals remain in categorical readouts.
-Source legends toggle numeric series by source and retain at least one visible series. Choices
-survive polling within the page and apply to both views of the same chart.
+Source legends toggle numeric series by source and retain at least one visible series. X10A/Modbus
+legend choices apply centrally across all multi-source charts within the page session (while
+single-source charts keep their sole available source visible) and apply to both views of each chart;
+auxiliary 3-way-valve DHW phase toggles remain per chart.
 Pointer-loss and a watchdog always release suspended rendering.
 
 **Model and values**

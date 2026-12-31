@@ -35,8 +35,12 @@ const S = {
   // as the ring rolls, rather than selecting whatever now occupies that slot
   // (logic/history.hpp's history_pin_index).
   histPin: new Map(),
-  // Browser-only legend choices survive renders and are shared by both views of a chart.
+  // Browser-only legend choices survive renders and are shared across chart views.
+  // X10A/Modbus toggles apply centrally across all multi-source charts under key "*";
+  // single-chart multi-series legends (ENV III) stay keyed by chart id.
   histHidden: new Map(),
+  // Per-chart visibility toggles for auxiliary phase overlays (e.g. 3-way valve DHW bands).
+  histPhaseHidden: new Map(),
   // The label of the row whose trend is being scrubbed right now (mouse hover or finger down), or
   // null. Freeze trend-host updates during a scrub: a structural or history change could otherwise
   // replace the captured plot and interrupt the gesture. scrubEnd resumes the affected hosts.

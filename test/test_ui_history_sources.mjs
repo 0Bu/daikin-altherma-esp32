@@ -91,7 +91,7 @@ const S = {
     ],
     env3_rows: [{ id: "temperature", label: "Temperature" }],
   }, ntp: { synced: true } },
-  hist: new Map(), histBusy: new Set(), histPin: new Map(), histHidden: new Map(), clickHold: false, scrub: null,
+  hist: new Map(), histBusy: new Set(), histPin: new Map(), histHidden: new Map(), histPhaseHidden: new Map(), clickHold: false, scrub: null,
 };
 let fetched = "";
 let fetchedUrls = [];
@@ -180,6 +180,7 @@ const context = {
     if (key === "hist.valve_none") return "Keine Warmwasserstellung erfasst.";
     if (key === "hist.valve_dhw") return "Warmwasser";
     if (key === "hist.valve_space") return "Raumkreis";
+    if (key === "hist.valve_dhw_phase") return "3-Wege-Ventil: Warmwasser";
     if (key === "hist.valve_aria") return `${arg} — 3-Wege-Ventil-Verlauf. ${arg2}`;
     if (key === "hist.circ_total") return `Pumpe laufend erfasst · ${arg} im 5-Minuten-Raster`;
     if (key === "hist.circ_none") return "Kein Pumpenlauf erfasst.";
@@ -231,7 +232,7 @@ const lifecycleSource = appState.slice(appState.indexOf("// ── History sourc
   appState.indexOf("// ── Navigation (dashboard ⇄ Settings)"));
 vm.runInContext(lifecycleSource + readAppFragments(["history.js"]) +
   "\nthis.__api = { t, hasHist, hasModbusHist, histCacheKey, historyView, histHtml, modbusHistoryHtml, env3HistHtml, scrubText, histReadout, histVisibleSeries," +
-  " histTipsHtml, scrubMove, scrubIndex, histPinToggle, histPinIndex, expireLiveHistoryPins, expiredHistSlots, readHistoryJson, histViewRevision, histSeriesToggle, ensureHist, ensureHistPair, ensureDerived, DERIVED, syncHistSources, invalidateHistSources };", context,
+  " histTipsHtml, scrubMove, scrubIndex, histPinToggle, histPinIndex, expireLiveHistoryPins, expiredHistSlots, readHistoryJson, histViewRevision, histSeriesToggle, histPhaseToggle, ensureHist, ensureHistPair, ensureDerived, DERIVED, syncHistSources, invalidateHistSources };", context,
   { filename: "main/www/js/history.js" });
 const h = context.__api;
 {
@@ -358,7 +359,7 @@ S.hist.set("modbus:dhw_tank", modbus);
     "hiding the pinned instrument cannot leave a pin on its peer's measurement");
   assert.equal(S.histPin.has("dhw_tank"), false);
 
-  S.histHidden.delete("dhw_tank");
+  S.histHidden.clear();
   S.hist.set("modbus:dhw_tank", { ...modbus, ...dated, v: [null, 455, 456] });
   h.histPinToggle("dhw_tank", 0);
   S.hist.set("modbus:dhw_tank", { ...modbus, ...dated });
@@ -435,7 +436,7 @@ S.hist.set("modbus:dhw_tank", modbus);
     "the last slot cannot borrow freshness from a hidden curve");
   assert.equal(h.histReadout(retainedView, 2), "",
     "an empty retained slot hides the tooltip bubble instead of showing missing prose");
-  S.histHidden.delete("dhw_tank");
+  S.histHidden.clear();
   const recentStatus = S.status.uptime_s;
   S.hist.set("dhw_tank", { ...S.hist.get("dhw_tank"), t0: 1768720000 });
   h.histPinToggle("dhw_tank", 0, "x10a");
@@ -489,7 +490,7 @@ S.hist.set("modbus:dhw_tank", modbus);
   assert.match(h.histHtml("dhw_tank", "", "Tank", "x10a"), /nicht gemessen/,
     "old successful replies still age out when automatic refresh stops before a fetch fails");
   historyFetchError = false;
-  S.histHidden.delete("dhw_tank");
+  S.histHidden.clear();
   S.hist.set("dhw_tank", x10a);
 }
 
@@ -734,7 +735,7 @@ assert.doesNotMatch(initialHtml, /data-hist-series="(?:x10a|modbus)" aria-presse
   assert.match(h.histHtml("dhw_tank", "°C", "Tank"), /class="vhist-line mb"/);
   assert.equal(S.hist.get("modbus:dhw_tank"), modbus,
     "legend choices never discard the recorded source history");
-  S.histHidden.delete("dhw_tank");
+  S.histHidden.clear();
 }
 
 const html = h.histHtml("dhw_tank", "°C", "Warmwasserspeichertemperatur");
@@ -749,7 +750,7 @@ assert.match(html, /45,2 – 45,6 °C/,
 
 {
   // When X10A is down (not connected), Modbus is displayed by default and X10A is deactivated
-  S.histHidden.delete("dhw_tank");
+  S.histHidden.clear();
   S.status.hp = { connected: false };
   const downView = h.historyView("dhw_tank");
   assert.equal(h.histVisibleSeries(downView).length, 1);
@@ -781,7 +782,7 @@ assert.match(html, /45,2 – 45,6 °C/,
 
   // Restore
   x10a.v = origV;
-  S.histHidden.delete("dhw_tank");
+  S.histHidden.clear();
 }
 
 // Every numeric chart uses the same light-area/dark-upper-edge grammar. A single series keeps the
@@ -1544,7 +1545,7 @@ assert.equal(h.histReadout(view, 1), "46,0 °C · Empfehlung ein · Modbus",
   assert.match(h.histReadout(pairedView, 1), /<span class="vhist-tip-note">Empfehlung ein · Modbus<\/span>/,
     "active auxiliary phase renders as note row below tabular values when multiple series are shown");
   S.hist.delete("modbus:dhw_tank");
-  S.histHidden.delete("dhw_tank");
+  S.histHidden.clear();
 }
 assert.doesNotMatch(h.scrubText(view, 3), /Boost|Heizstab/, "Sample 3 without active phases");
 {
@@ -1600,7 +1601,7 @@ assert.doesNotMatch(h.scrubText(view, 3), /Boost|Heizstab/, "Sample 3 without ac
   assert.match(restoredHtml, /Empfehlung ein · Modbus <small[^>]+>\(10 min\)/);
   assert.match(restoredHtml, /Heizstab aktiv · Modbus <small[^>]+>\(5 min\)/);
 
-  S.histHidden.delete("dhw_tank");
+  S.histHidden.clear();
   S.hist.delete("modbus:dhw_tank");
   S.hist.delete("smart_grid_mode");
   S.hist.delete("bsh_state");
@@ -2375,6 +2376,142 @@ try {
   h.syncHistSources();
   S.hist = prevHist;
   S._modbus = prevModbus;
+}
+
+// 3-way valve DHW phase overlay on R1T (leaving_water), R2T (leaving_water_post_buh), R4T
+// (return_water) and ΔT (dt), plus central X10A/Modbus source toggle across charts.
+{
+  const prevStatus = S.status;
+  const prevHist = S.hist;
+  const prevHidden = S.histHidden;
+  const prevPhaseHidden = S.histPhaseHidden;
+  S.status = {
+    boot_id: "valve-phase-boot",
+    hp: { connected: true },
+    modbus: { enabled: true, connected: true, host: "hub-1", port: 502, unit_id: 1 },
+    history: {
+      epoch: 42,
+      rows: [
+        { id: "leaving_water", label: "Leaving water temp. before BUH (R1T)" },
+        { id: "leaving_water_post_buh", label: "Leaving water temp. after BUH (R2T)" },
+        { id: "return_water", label: "Inlet water temp. (R4T)" },
+        { id: "dhw_tank", label: "DHW tank temp. (R5T)" },
+        { id: "valve_dhw", label: "3way valve(On:DHW_Off:Space)" },
+      ],
+      modbus_rows: [
+        { id: "leaving_water", label: "Leaving water temperature PHE" },
+        { id: "leaving_water_post_buh", label: "Leaving water temperature BUH" },
+        { id: "return_water", label: "Return water temperature" },
+        { id: "dhw_tank", label: "Domestic Hot Water temperature" },
+        { id: "valve_dhw", label: "3-way valve" },
+      ],
+      env3_rows: [],
+    },
+    ntp: { synced: true },
+  };
+  S.hist = new Map();
+  S.histHidden = new Map();
+  S.histPhaseHidden = new Map();
+  h.syncHistSources();
+
+  const now = Date.now();
+  const baseRing = (v, unit = "°C") => ({ at: now, gen: 1, dt: 300, unit, b0: 100, t0: 1700000000, held: [], v });
+  S.hist.set("leaving_water", baseRing([350, 480, 550, 400]));
+  S.hist.set(h.histCacheKey("leaving_water", "modbus"), baseRing([348, 478, 548, 398]));
+  S.hist.set("leaving_water_post_buh", baseRing([355, 485, 555, 405]));
+  S.hist.set("return_water", baseRing([310, 420, 490, 360]));
+  S.hist.set(h.histCacheKey("return_water", "modbus"), baseRing([308, 418, 488, 358]));
+  S.hist.set("dt", baseRing([40, 60, 60, 40], "K"));
+  S.hist.set("dhw_tank", baseRing([450, 470, 510, 505]));
+  S.hist.set(h.histCacheKey("dhw_tank", "modbus"), baseRing([449, 469, 509, 504]));
+  // X10A valve reports DHW on indices 1..2 (10 min); Modbus valve reports DHW on index 2 only (5 min).
+  S.hist.set("valve_dhw", baseRing([0, 10, 10, 0], ""));
+  S.hist.set(h.histCacheKey("valve_dhw", "modbus"), baseRing([0, 0, 10, 0], ""));
+
+  // 1. All four target charts render the DHW phase band and toggleable legend button.
+  for (const [id, unit, label] of [
+    ["leaving_water", "°C", "R1T"],
+    ["leaving_water_post_buh", "°C", "R2T"],
+    ["return_water", "°C", "R4T"],
+    ["dt", "K", "ΔT"],
+  ]) {
+    const html = h.histHtml(id, unit, label);
+    assert.match(html, /class="vhist-phase vhist-phase-valve-dhw"/, `${id} renders DHW band`);
+    assert.match(html, /data-hist-id="[^"]+" data-hist-phase="valve_dhw" aria-pressed="true"/,
+      `${id} renders active DHW phase legend button`);
+    assert.match(html, /Warmwasser.*\(10 min\)/, `${id} shows sampled X10A DHW duration`);
+  }
+
+  // 2. Tooltip includes 3-way valve DHW note only on active DHW indices while toggled ON.
+  const r1View = h.historyView("leaving_water");
+  assert.match(h.scrubText(r1View, 1, false), /3-Wege-Ventil: Warmwasser/);
+  assert.doesNotMatch(h.scrubText(r1View, 0, false), /3-Wege-Ventil: Warmwasser/);
+
+  // 3. Per-chart phase toggle hides band + tooltip note on R1T while keeping R4T active.
+  h.histPhaseToggle("leaving_water", "valve_dhw");
+  const r1Off = h.histHtml("leaving_water", "°C", "R1T");
+  assert.doesNotMatch(r1Off, /class="vhist-phase vhist-phase-valve-dhw"/);
+  assert.match(r1Off, /data-hist-id="leaving_water" data-hist-phase="valve_dhw" aria-pressed="false"/);
+  assert.doesNotMatch(h.scrubText(h.historyView("leaving_water"), 1, false), /3-Wege-Ventil: Warmwasser/);
+  assert.match(h.histHtml("return_water", "°C", "R4T"), /class="vhist-phase vhist-phase-valve-dhw"/,
+    "phase toggle stays per chart");
+  h.histPhaseToggle("leaving_water", "valve_dhw");
+
+  // 4. Central X10A/Modbus source toggle applies across all multi-source charts, and switches the
+  // 3-way valve overlay to Modbus when only Modbus is visible (without merging instruments).
+  h.histSeriesToggle("leaving_water", "x10a");
+  const r1MbOnly = h.histHtml("leaving_water", "°C", "R1T");
+  assert.match(r1MbOnly, /data-hist-series="x10a" aria-pressed="false"/);
+  assert.match(r1MbOnly, /data-hist-series="modbus" aria-pressed="true" disabled/);
+  assert.match(r1MbOnly, /Warmwasser.*\(5 min\)/, "uses Modbus valve_dhw when only Modbus is visible");
+  assert.doesNotMatch(h.scrubText(h.historyView("leaving_water"), 1, false), /3-Wege-Ventil: Warmwasser/);
+  assert.match(h.scrubText(h.historyView("leaving_water"), 2, false), /3-Wege-Ventil: Warmwasser/);
+  // Also hides X10A centrally in R4T and R5T!
+  assert.match(h.histHtml("return_water", "°C", "R4T"), /data-hist-series="x10a" aria-pressed="false"/,
+    "hiding X10A applies centrally to R4T");
+  assert.match(h.histHtml("dhw_tank", "°C", "R5T"), /data-hist-series="x10a" aria-pressed="false"/,
+    "hiding X10A applies centrally to R5T");
+  // Single-source X10A-only chart (R2T has no Modbus ring populated) still keeps X10A visible as fallback.
+  assert.match(h.histHtml("leaving_water_post_buh", "°C", "R2T"), /class="vhist-line"/,
+    "single-source chart never goes empty under a global source toggle");
+  // Restore X10A globally.
+  h.histSeriesToggle("dhw_tank", "x10a");
+  assert.match(h.histHtml("leaving_water", "°C", "R1T"), /data-hist-series="x10a" aria-pressed="true"/);
+
+  // 5. Fallback to Modbus valve_dhw when X10A is down/missing, and suppress legend when 0 DHW slots.
+  S.hist.set("valve_dhw", baseRing([0, 0, 0, 0], ""));
+  assert.doesNotMatch(h.histHtml("leaving_water", "°C", "R1T"), /data-hist-phase="valve_dhw"/,
+    "zero DHW minutes omits the valve legend toggle");
+  S.status.hp = { connected: false };
+  const r1Fallback = h.histHtml("leaving_water", "°C", "R1T");
+  assert.match(r1Fallback, /class="vhist-phase vhist-phase-valve-dhw"/,
+    "X10A offline falls back to Modbus valve_dhw");
+  assert.match(r1Fallback, /Warmwasser.*\(5 min\)/);
+
+  // 6. ensureHistPair queues valve_dhw for R1T/R2T/R4T/dt.
+  S.status.hp = { connected: true };
+  S.hist.clear();
+  fetchedUrls = [];
+  const prevFetchValve = context.fetch;
+  context.fetch = async (url) => {
+    fetchedUrls.push(url);
+    return historyReply(url, { dt: 300, unit: "", label: "Valve", b0: undefined, boot_b0: -1, v: [10] });
+  };
+  try {
+    await h.ensureHistPair("leaving_water", "open");
+  } finally {
+    context.fetch = prevFetchValve;
+  }
+  assert.ok(fetchedUrls.some((u) => u.includes("row=valve_dhw") && !u.includes("source=modbus")),
+    "ensureHistPair(leaving_water) fetches X10A valve_dhw");
+  assert.ok(fetchedUrls.some((u) => u.includes("row=valve_dhw") && u.includes("source=modbus")),
+    "ensureHistPair(leaving_water) fetches Modbus valve_dhw");
+
+  S.status = prevStatus;
+  S.hist = prevHist;
+  S.histHidden = prevHidden;
+  S.histPhaseHidden = prevPhaseHidden;
+  h.syncHistSources();
 }
 
 console.log("UI history sources: X10A, Modbus and ENV III rings align, gap, render and fetch independently");

@@ -126,6 +126,12 @@ function trendPlotFromTarget(target) {
 
 function wireTrendScrub(gv) {
   gv.addEventListener("click", (e) => {
+    const phaseButton = e.target.closest("[data-hist-phase]");
+    if (phaseButton) {
+      e.stopPropagation();
+      histPhaseToggle(phaseButton.dataset.histId, phaseButton.dataset.histPhase);
+      return;
+    }
     const button = e.target.closest("[data-hist-series]");
     if (!button) return;
     e.stopPropagation();

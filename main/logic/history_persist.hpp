@@ -107,11 +107,12 @@
 // unchanged series survive additions/reordering, new series start empty, and a changed semantic id
 // invalidates only that series. One known pre-manifest catalog has an explicit, equally fail-closed
 // mapping. The five-minute data records stay dense, small and byte-for-byte rollback-readable.
-#include "logic/config_store.hpp"   // config_crc32_update — the firmware's ONE CRC implementation
-#include "logic/crashinfo.hpp"      // CrashReason — the reset vocabulary, not a second copy of it
+#include "logic/config_store.hpp" // config_crc32_update — the firmware's ONE CRC implementation
+#include "logic/crashinfo.hpp"    // CrashReason — the reset vocabulary, not a second copy of it
 #include "logic/env3.hpp"
 #include "logic/history.hpp"
 #include "logic/homehub_map.hpp"
+#include "logic/modbus_comp_starts.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -122,7 +123,7 @@ namespace daik::logic {
 // The magic is a spelled-out ASCII tag so a hex dump of the region says what it is. The version
 // covers the RECORD LAYOUT alone; anything about the trend catalog is the fingerprint's job, which
 // is why this number has not had to move for a trend addition and should not be bumped for one.
-inline constexpr uint32_t HISTORY_PERSIST_MAGIC   = 0x54534948u;   // "HIST" little-endian
+inline constexpr uint32_t HISTORY_PERSIST_MAGIC = 0x54534948u; // "HIST" little-endian
 // v4 seals boot adoption/commit counts, ENV III liveness, and booking residuals. v5 retires the
 // circulation-witness identity field from the `.noinit` Persist seal.
 inline constexpr uint16_t HISTORY_PERSIST_VERSION = 5;
@@ -140,36 +141,41 @@ inline constexpr uint16_t HISTORY_PERSIST_VERSION = 5;
 // moves the format to 512 bytes automatically; the checked 72-hour capacity below then fails before
 // a catalog can silently outgrow the reservation.
 inline constexpr uint32_t HISTORY_FLASH_PARTITION_OFFSET = 0x400000u;
-inline constexpr size_t   HISTORY_FLASH_PARTITION_BYTES = 4u * 1024u * 1024u;
-inline constexpr size_t   HISTORY_FLASH_ERASE_BYTES = 4096;
-inline constexpr size_t   HISTORY_FLASH_PAGE_BYTES = 256;
-inline constexpr size_t   HISTORY_JOURNAL_HEADER_BYTES = 64;
+inline constexpr size_t   HISTORY_FLASH_PARTITION_BYTES  = 4u * 1024u * 1024u;
+inline constexpr size_t   HISTORY_FLASH_ERASE_BYTES      = 4096;
+inline constexpr size_t   HISTORY_FLASH_PAGE_BYTES       = 256;
+inline constexpr size_t   HISTORY_JOURNAL_HEADER_BYTES   = 64;
 inline constexpr size_t   HISTORY_FLASH_TOTAL_RINGS =
     TREND_COUNT + HOMEHUB_HISTORY_COUNT + ENV3_HISTORY_COUNT;
 // The first three ids are the original v1 trend sources.  Checkup extends the SAME append stream
 // with one hourly diagnostic bucket; keeping the old ids and wire version intact means an update
 // can still restore every existing trend record instead of invalidating the journal it is fixing.
-inline constexpr size_t HISTORY_JOURNAL_SOURCE_COUNT = 5;
+inline constexpr size_t HISTORY_JOURNAL_SOURCE_COUNT = 6;
 
 enum class HistoryJournalSource : uint8_t {
-    X10a           = 0,
-    Modbus         = 1,
-    Env3           = 2,
-    RetiredCheckup = 3,
-    RetiredRoom    = 4
+    X10a             = 0,
+    Modbus           = 1,
+    Env3             = 2,
+    RetiredCheckup   = 3,
+    RetiredRoom      = 4,
+    ModbusCompStarts = 5
 };
 
 inline constexpr uint32_t HISTORY_JOURNAL_RETIRED_CHECKUP_DT_S = 3600;
 
 inline constexpr size_t history_journal_source_rings(HistoryJournalSource src) {
     switch (src) {
-        case HistoryJournalSource::X10a:   return TREND_COUNT;
-        case HistoryJournalSource::Modbus: return HOMEHUB_HISTORY_COUNT;
-        case HistoryJournalSource::Env3:   return ENV3_HISTORY_COUNT;
-        // Retired diagnostic and room streams stay recognized for physical head discovery only.
-        case HistoryJournalSource::RetiredCheckup:
-        case HistoryJournalSource::RetiredRoom:
-            return 0;
+    case HistoryJournalSource::X10a:
+        return TREND_COUNT;
+    case HistoryJournalSource::Modbus:
+        return HOMEHUB_HISTORY_COUNT;
+    case HistoryJournalSource::Env3:
+        return ENV3_HISTORY_COUNT;
+    // Retired diagnostic/room streams and standalone comp-starts checkpoints carry no trend rings.
+    case HistoryJournalSource::RetiredCheckup:
+    case HistoryJournalSource::RetiredRoom:
+    case HistoryJournalSource::ModbusCompStarts:
+        return 0;
     }
     return 0;
 }
@@ -188,17 +194,17 @@ inline constexpr size_t history_journal_slot_bytes(size_t body_bytes) {
 }
 
 inline constexpr size_t HISTORY_JOURNAL_MAX_SOURCE_RINGS = history_journal_max_source_rings();
-inline constexpr size_t HISTORY_JOURNAL_SLOT_BYTES = history_journal_slot_bytes(
+inline constexpr size_t HISTORY_JOURNAL_SLOT_BYTES       = history_journal_slot_bytes(
     HISTORY_JOURNAL_HEADER_BYTES + HISTORY_JOURNAL_MAX_SOURCE_RINGS * sizeof(uint32_t));
 inline constexpr size_t HISTORY_JOURNAL_SLOTS_PER_SECTOR =
     HISTORY_FLASH_ERASE_BYTES / HISTORY_JOURNAL_SLOT_BYTES;
 inline constexpr size_t HISTORY_JOURNAL_SLOT_COUNT =
     HISTORY_FLASH_PARTITION_BYTES / HISTORY_JOURNAL_SLOT_BYTES;
 
-inline constexpr uint32_t HISTORY_JOURNAL_MAGIC = 0x4c4e4a48u;       // "HJNL" little-endian
-inline constexpr uint16_t HISTORY_JOURNAL_VERSION = 1;
-inline constexpr uint32_t HISTORY_JOURNAL_ERASED = 0xffffffffu;
-inline constexpr uint32_t HISTORY_JOURNAL_COMMITTED = 0x54494d43u;   // "CMIT" little-endian
+inline constexpr uint32_t HISTORY_JOURNAL_MAGIC              = 0x4c4e4a48u; // "HJNL" little-endian
+inline constexpr uint16_t HISTORY_JOURNAL_VERSION            = 1;
+inline constexpr uint32_t HISTORY_JOURNAL_ERASED             = 0xffffffffu;
+inline constexpr uint32_t HISTORY_JOURNAL_COMMITTED          = 0x54494d43u; // "CMIT" little-endian
 inline constexpr uint8_t  HISTORY_JOURNAL_FLAG_TARGET_SCOPED = 0x01u;
 inline constexpr uint8_t  HISTORY_JOURNAL_FLAG_CATALOG_MANIFEST = 0x02u;
 
@@ -206,29 +212,28 @@ inline constexpr uint8_t  HISTORY_JOURNAL_FLAG_CATALOG_MANIFEST = 0x02u;
 // so adding a trend cannot silently overflow the manifest even when the dense vector still fits.
 inline constexpr size_t HISTORY_JOURNAL_PAYLOAD_BYTES =
     HISTORY_JOURNAL_SLOT_BYTES - HISTORY_JOURNAL_HEADER_BYTES;
-inline constexpr size_t HISTORY_MANIFEST_MAX_IDS =
-    HISTORY_JOURNAL_PAYLOAD_BYTES / sizeof(uint32_t);
+inline constexpr size_t HISTORY_MANIFEST_MAX_IDS = HISTORY_JOURNAL_PAYLOAD_BYTES / sizeof(uint32_t);
 inline constexpr size_t HISTORY_MANIFEST_CACHE_PER_SOURCE = 4;
-inline constexpr size_t HISTORY_MANIFEST_REFRESH_BUCKETS = HISTORY_SAMPLES;  // at least daily
+inline constexpr size_t HISTORY_MANIFEST_REFRESH_BUCKETS  = HISTORY_SAMPLES; // at least daily
 
 // Wire format. `commit` remains erased while the body is programmed and is changed to CMIT in one
 // final 1->0 write. A torn body or torn commit is therefore never mistaken for a valid record.
 struct HistoryJournalHeader {
-    uint32_t magic;          //  0
-    uint16_t version;        //  4
-    uint8_t  source;         //  6 — HistoryJournalSource
-    uint8_t  flags;          //  7 — zero in v1
-    uint32_t catalog_fp;     //  8
-    uint32_t crc;            // 12 — normalised header + `value_count` payload elements
-    uint32_t commit;         // 16 — written LAST
-    uint16_t value_count;    // 20
-    uint16_t slot_bytes;     // 22
-    uint64_t sequence;       // 24 — global append order, starts at one
-    int64_t  bucket;         // 32 — absolute bucket of these values
-    uint32_t dt_s;           // 40
-    uint16_t rings[3];       // 44 — all source widths pin dense-vector addressing
-    uint16_t reserved;       // 50
-    uint8_t  pad[12];        // 52
+    uint32_t magic;       //  0
+    uint16_t version;     //  4
+    uint8_t  source;      //  6 — HistoryJournalSource
+    uint8_t  flags;       //  7 — zero in v1
+    uint32_t catalog_fp;  //  8
+    uint32_t crc;         // 12 — normalised header + `value_count` payload elements
+    uint32_t commit;      // 16 — written LAST
+    uint16_t value_count; // 20
+    uint16_t slot_bytes;  // 22
+    uint64_t sequence;    // 24 — global append order, starts at one
+    int64_t  bucket;      // 32 — absolute bucket of these values
+    uint32_t dt_s;        // 40
+    uint16_t rings[3];    // 44 — all source widths pin dense-vector addressing
+    uint16_t reserved;    // 50
+    uint8_t  pad[12];     // 52
 };
 static_assert(sizeof(HistoryJournalHeader) == HISTORY_JOURNAL_HEADER_BYTES,
               "history journal header is a 64-byte wire format");
@@ -271,11 +276,12 @@ inline bool history_journal_rings_match_current(const HistoryJournalHeader& h) {
 inline bool history_journal_header_matches(const HistoryJournalHeader& h, uint32_t catalog_fp) {
     if (h.source >= static_cast<uint8_t>(HistoryJournalSource::RetiredCheckup) ||
         h.source == static_cast<uint8_t>(HistoryJournalSource::Modbus))
-        return false;  // HomeHub records additionally require the configured-target fingerprint
-    return history_journal_rings_match_current(h) && history_journal_header_matches(
-        h, catalog_fp,
-        static_cast<uint16_t>(history_journal_source_rings(
-            static_cast<HistoryJournalSource>(h.source))), HISTORY_DT_S);
+        return false; // HomeHub records additionally require the configured-target fingerprint
+    return history_journal_rings_match_current(h) &&
+           history_journal_header_matches(h, catalog_fp,
+                                          static_cast<uint16_t>(history_journal_source_rings(
+                                              static_cast<HistoryJournalSource>(h.source))),
+                                          HISTORY_DT_S);
 }
 
 inline void history_journal_set_scope(HistoryJournalHeader& h, uint32_t scope_fp) {
@@ -287,8 +293,7 @@ inline void history_journal_set_scope(HistoryJournalHeader& h, uint32_t scope_fp
 
 inline uint32_t history_journal_scope(const HistoryJournalHeader& h) {
     return static_cast<uint32_t>(h.pad[0]) | (static_cast<uint32_t>(h.pad[1]) << 8) |
-           (static_cast<uint32_t>(h.pad[2]) << 16) |
-           (static_cast<uint32_t>(h.pad[3]) << 24);
+           (static_cast<uint32_t>(h.pad[2]) << 16) | (static_cast<uint32_t>(h.pad[3]) << 24);
 }
 
 inline void history_journal_set_schema_fingerprint(HistoryJournalHeader& h, uint32_t fp) {
@@ -300,8 +305,7 @@ inline void history_journal_set_schema_fingerprint(HistoryJournalHeader& h, uint
 
 inline uint32_t history_journal_schema_fingerprint(const HistoryJournalHeader& h) {
     return static_cast<uint32_t>(h.pad[4]) | (static_cast<uint32_t>(h.pad[5]) << 8) |
-           (static_cast<uint32_t>(h.pad[6]) << 16) |
-           (static_cast<uint32_t>(h.pad[7]) << 24);
+           (static_cast<uint32_t>(h.pad[6]) << 16) | (static_cast<uint32_t>(h.pad[7]) << 24);
 }
 
 // Structural validity which is deliberately independent of THIS build's catalog. It lets the scan
@@ -329,12 +333,11 @@ inline bool history_journal_trend_header_structural_matches(const HistoryJournal
     return h.value_count == h.rings[h.source];
 }
 
-inline bool history_journal_trend_layout_matches(const HistoryJournalHeader& h,
-                                                 uint32_t catalog_fp,
-                                                 uint16_t x10a_rings,
-                                                 uint16_t modbus_rings,
+inline bool history_journal_trend_layout_matches(const HistoryJournalHeader& h, uint32_t catalog_fp,
+                                                 uint16_t x10a_rings, uint16_t modbus_rings,
                                                  uint16_t env3_rings) {
-    if (!history_journal_trend_header_structural_matches(h) || h.catalog_fp != catalog_fp) return false;
+    if (!history_journal_trend_header_structural_matches(h) || h.catalog_fp != catalog_fp)
+        return false;
     const uint16_t rings[3] = {x10a_rings, modbus_rings, env3_rings};
     for (size_t i = 0; i < 3; ++i)
         if (h.rings[i] != rings[i]) return false;
@@ -356,8 +359,8 @@ inline bool history_journal_manifest_header_matches(const HistoryJournalHeader& 
 }
 
 inline size_t history_journal_payload_bytes(const HistoryJournalHeader& h) {
-    const size_t width = h.flags == HISTORY_JOURNAL_FLAG_CATALOG_MANIFEST
-        ? sizeof(uint32_t) : sizeof(HistorySample);
+    const size_t width =
+        h.flags == HISTORY_JOURNAL_FLAG_CATALOG_MANIFEST ? sizeof(uint32_t) : sizeof(HistorySample);
     return static_cast<size_t>(h.value_count) * width;
 }
 
@@ -365,24 +368,25 @@ inline size_t history_journal_payload_bytes(const HistoryJournalHeader& h) {
 // configured target. Journal head discovery must see records from old targets too; otherwise it can
 // reuse their global sequence numbers. Scope equality belongs only to restore/index selection.
 inline bool history_journal_header_matches_scoped_layout(const HistoryJournalHeader& h,
-                                                         uint32_t catalog_fp,
-                                                         HistoryJournalSource source) {
+                                                         uint32_t                    catalog_fp,
+                                                         HistoryJournalSource        source) {
     if ((source != HistoryJournalSource::X10a && source != HistoryJournalSource::Modbus) ||
-        h.source != static_cast<uint8_t>(source) ||
-        h.flags != HISTORY_JOURNAL_FLAG_TARGET_SCOPED || history_journal_scope(h) == 0)
+        h.source != static_cast<uint8_t>(source) || h.flags != HISTORY_JOURNAL_FLAG_TARGET_SCOPED ||
+        history_journal_scope(h) == 0)
         return false;
     HistoryJournalHeader structural = h;
-    structural.flags = 0;
-    return history_journal_rings_match_current(structural) && history_journal_header_matches(
-        structural, catalog_fp,
-        static_cast<uint16_t>(history_journal_source_rings(source)), HISTORY_DT_S);
+    structural.flags                = 0;
+    return history_journal_rings_match_current(structural) &&
+           history_journal_header_matches(
+               structural, catalog_fp, static_cast<uint16_t>(history_journal_source_rings(source)),
+               HISTORY_DT_S);
 }
 
 inline bool history_journal_header_matches_scoped(const HistoryJournalHeader& h,
                                                   uint32_t catalog_fp, uint32_t scope_fp) {
     return scope_fp != 0 && history_journal_scope(h) == scope_fp &&
-           history_journal_header_matches_scoped_layout(
-               h, catalog_fp, HistoryJournalSource::Modbus);
+           history_journal_header_matches_scoped_layout(h, catalog_fp,
+                                                        HistoryJournalSource::Modbus);
 }
 
 inline bool history_journal_header_matches_x10a_scoped(const HistoryJournalHeader& h,
@@ -401,14 +405,29 @@ inline bool history_journal_retired_room_header_matches(const HistoryJournalHead
                                           HISTORY_JOURNAL_FLAG_TARGET_SCOPED);
 }
 
+inline constexpr uint16_t HISTORY_JOURNAL_COMP_STARTS_VALUES =
+    static_cast<uint16_t>(sizeof(CompStartsFlashPayload) / sizeof(HistorySample));
+static_assert(sizeof(CompStartsFlashPayload) % sizeof(HistorySample) == 0 &&
+                  sizeof(CompStartsFlashPayload) <= HISTORY_JOURNAL_PAYLOAD_BYTES,
+              "CompStartsFlashPayload must fit one history journal slot");
+
+inline bool history_journal_comp_starts_header_matches(const HistoryJournalHeader& h) {
+    if (h.source != static_cast<uint8_t>(HistoryJournalSource::ModbusCompStarts) ||
+        history_journal_scope(h) == 0 || h.rings[0] != 1 || h.rings[1] != 1 || h.rings[2] != 1)
+        return false;
+    return history_journal_header_matches(
+        h, MB_COMP_STARTS_PERSIST_MAGIC, HISTORY_JOURNAL_COMP_STARTS_VALUES,
+        MB_COMP_STARTS_JOURNAL_DT_S, HISTORY_JOURNAL_FLAG_TARGET_SCOPED);
+}
+
 // CRC normalises the two fields changed after the body was assembled. This makes the exact same
 // helper usable before the commit write and after reading the committed header back.
 inline uint32_t history_journal_crc_bytes(HistoryJournalHeader h, const void* payload,
                                           size_t payload_bytes) {
-    h.crc = 0;
+    h.crc    = 0;
     h.commit = HISTORY_JOURNAL_ERASED;
-    uint32_t crc = config_crc32_update(CONFIG_CRC32_INIT,
-                                       reinterpret_cast<const uint8_t*>(&h), sizeof(h));
+    uint32_t crc =
+        config_crc32_update(CONFIG_CRC32_INIT, reinterpret_cast<const uint8_t*>(&h), sizeof(h));
     if (payload && payload_bytes)
         crc = config_crc32_update(crc, reinterpret_cast<const uint8_t*>(payload), payload_bytes);
     return config_crc32_final(crc);
@@ -459,7 +478,8 @@ inline constexpr bool history_journal_sequence_reservable(uint64_t first, size_t
 // skips forward. Kept pure so the power-loss branch is host-tested rather than device-only.
 inline constexpr size_t history_journal_write_slot(size_t next_slot, bool candidate_erased) {
     return candidate_erased || next_slot % HISTORY_JOURNAL_SLOTS_PER_SECTOR == 0
-        ? next_slot : history_journal_next_sector_slot(next_slot);
+               ? next_slot
+               : history_journal_next_sector_slot(next_slot);
 }
 
 // A slot whose erase, program or readback fails is retried once — a transient SPI-flash error is
@@ -526,32 +546,34 @@ inline constexpr size_t HISTORY_FLASH_FUTURE_RECORDS = HISTORY_FLASH_FUTURE_SAMP
 static_assert(HISTORY_FLASH_FUTURE_SAMPLES == 864,
               "72 hours at the five-minute raster must contain 864 samples per ring");
 static_assert(HISTORY_JOURNAL_SLOT_BYTES <= HISTORY_FLASH_ERASE_BYTES &&
-              HISTORY_FLASH_ERASE_BYTES % HISTORY_JOURNAL_SLOT_BYTES == 0,
+                  HISTORY_FLASH_ERASE_BYTES % HISTORY_JOURNAL_SLOT_BYTES == 0,
               "journal slots must divide one independently erasable sector");
 static_assert(HISTORY_JOURNAL_HEADER_BYTES +
-                  HISTORY_JOURNAL_MAX_SOURCE_RINGS * sizeof(HistorySample) <=
-              HISTORY_JOURNAL_SLOT_BYTES,
+                      HISTORY_JOURNAL_MAX_SOURCE_RINGS * sizeof(HistorySample) <=
+                  HISTORY_JOURNAL_SLOT_BYTES,
               "the largest dense source vector must fit one journal slot");
 static_assert(TREND_COUNT <= HISTORY_MANIFEST_MAX_IDS &&
-              HOMEHUB_HISTORY_COUNT <= HISTORY_MANIFEST_MAX_IDS &&
-              ENV3_HISTORY_COUNT <= HISTORY_MANIFEST_MAX_IDS,
+                  HOMEHUB_HISTORY_COUNT <= HISTORY_MANIFEST_MAX_IDS &&
+                  ENV3_HISTORY_COUNT <= HISTORY_MANIFEST_MAX_IDS,
               "each source catalog must fit one manifest slot");
 static_assert(HISTORY_JOURNAL_SLOT_COUNT <= UINT16_MAX,
               "restore indexes store physical slot numbers as uint16_t");
-static_assert(HISTORY_JOURNAL_SLOT_COUNT >= HISTORY_FLASH_FUTURE_RECORDS +
-                  3 * (HISTORY_FLASH_FUTURE_SAMPLES / HISTORY_MANIFEST_REFRESH_BUCKETS + 1),
+static_assert(HISTORY_JOURNAL_SLOT_COUNT >=
+                  HISTORY_FLASH_FUTURE_RECORDS +
+                      3 * (HISTORY_FLASH_FUTURE_SAMPLES / HISTORY_MANIFEST_REFRESH_BUCKETS + 1),
               "the history partition must retain 72 h with every source active");
 
 // ── Which resets leave DRAM intact ──────────────────────────────────────────────────────────────
 // An ALLOW list, and everything unrecognised is refused. The direction matters: a wrongly-refused
-// restore costs an empty chart, while a wrongly-accepted one adopts whatever bytes happened to be in
-// RAM as a day of plant readings. The CRC would catch nearly all of that — "nearly" is the reason
-// this check exists in front of it.
+// restore costs an empty chart, while a wrongly-accepted one adopts whatever bytes happened to be
+// in RAM as a day of plant readings. The CRC would catch nearly all of that — "nearly" is the
+// reason this check exists in front of it.
 //
-// POWERON is the obvious no. BROWNOUT and PWR_GLITCH are the interesting ones: the supply dipped, so
-// the contents are not proven intact even though the chip never lost power outright — refused rather
-// than trusted to the CRC. DEEPSLEEP powers DRAM down; this firmware never sleeps, so it cannot
-// occur, and it is listed as refused rather than left to the default so the reasoning is on record.
+// POWERON is the obvious no. BROWNOUT and PWR_GLITCH are the interesting ones: the supply dipped,
+// so the contents are not proven intact even though the chip never lost power outright — refused
+// rather than trusted to the CRC. DEEPSLEEP powers DRAM down; this firmware never sleeps, so it
+// cannot occur, and it is listed as refused rather than left to the default so the reasoning is on
+// record.
 inline constexpr bool history_reset_preserves_ram(uint32_t reason) {
     switch (static_cast<CrashReason>(reason)) {
     case CrashReason::SW:    // esp_restart(); the later seal decides build compatibility
@@ -596,18 +618,24 @@ enum class HistoryRestore : uint8_t {
 
 inline constexpr const char* history_restore_slug(HistoryRestore r) {
     switch (r) {
-        case HistoryRestore::Accept:       return "accept";
-        case HistoryRestore::NoRecord:     return "no_record";
-        case HistoryRestore::PowerCycle:   return "power_cycle";
-        case HistoryRestore::WrongVersion: return "wrong_version";
-        case HistoryRestore::WrongCatalog: return "wrong_catalog";
-        case HistoryRestore::BadCrc:       return "bad_crc";
-        case HistoryRestore::SafeMode:
-            return "safe_mode";
-        case HistoryRestore::NotCommitted:
-            return "not_committed";
-        case HistoryRestore::StaleCommit:
-            return "stale_commit";
+    case HistoryRestore::Accept:
+        return "accept";
+    case HistoryRestore::NoRecord:
+        return "no_record";
+    case HistoryRestore::PowerCycle:
+        return "power_cycle";
+    case HistoryRestore::WrongVersion:
+        return "wrong_version";
+    case HistoryRestore::WrongCatalog:
+        return "wrong_catalog";
+    case HistoryRestore::BadCrc:
+        return "bad_crc";
+    case HistoryRestore::SafeMode:
+        return "safe_mode";
+    case HistoryRestore::NotCommitted:
+        return "not_committed";
+    case HistoryRestore::StaleCommit:
+        return "stale_commit";
     }
     return "unknown";
 }
@@ -635,10 +663,10 @@ history_restore_verdict(uint32_t reset_reason, uint32_t magic, uint16_t version,
                         uint32_t boots_since_commit = 0, bool bookable = true) {
     if (safe_mode) return HistoryRestore::SafeMode;
     if (!history_reset_preserves_ram(reset_reason)) return HistoryRestore::PowerCycle;
-    if (magic != HISTORY_PERSIST_MAGIC)             return HistoryRestore::NoRecord;
-    if (version != HISTORY_PERSIST_VERSION)         return HistoryRestore::WrongVersion;
-    if (catalog_fp != want_catalog_fp)              return HistoryRestore::WrongCatalog;
-    if (stored_crc != actual_crc)                   return HistoryRestore::BadCrc;
+    if (magic != HISTORY_PERSIST_MAGIC) return HistoryRestore::NoRecord;
+    if (version != HISTORY_PERSIST_VERSION) return HistoryRestore::WrongVersion;
+    if (catalog_fp != want_catalog_fp) return HistoryRestore::WrongCatalog;
+    if (stored_crc != actual_crc) return HistoryRestore::BadCrc;
     if (boots_since_commit != 0) return HistoryRestore::NotCommitted;
     if (!bookable) return HistoryRestore::StaleCommit;
     return HistoryRestore::Accept;
@@ -665,8 +693,8 @@ inline uint32_t history_fp_str(uint32_t crc, const char* s) {
 }
 
 inline uint32_t history_fp_u32(uint32_t crc, uint32_t v) {
-    const uint8_t b[4] = { static_cast<uint8_t>(v), static_cast<uint8_t>(v >> 8),
-                           static_cast<uint8_t>(v >> 16), static_cast<uint8_t>(v >> 24) };
+    const uint8_t b[4] = {static_cast<uint8_t>(v), static_cast<uint8_t>(v >> 8),
+                          static_cast<uint8_t>(v >> 16), static_cast<uint8_t>(v >> 24)};
     return config_crc32_update(crc, b, 4);
 }
 
@@ -866,7 +894,7 @@ inline constexpr bool history_env3_append_allowed(bool live_now, bool fed_this_b
 // entry.
 inline uint32_t history_series_id_begin(HistoryJournalSource src) {
     uint32_t crc = CONFIG_CRC32_INIT;
-    crc = history_fp_u32(crc, 0x53455231u);  // "SER1" semantic-id contract
+    crc          = history_fp_u32(crc, 0x53455231u); // "SER1" semantic-id contract
     return history_fp_u32(crc, static_cast<uint32_t>(src));
 }
 
@@ -926,6 +954,7 @@ inline uint32_t history_series_id(HistoryJournalSource src, size_t index) {
         return index < ENV3_HISTORY_COUNT ? history_env3_series_id(ENV3_HISTORIES[index]) : 0;
     case HistoryJournalSource::RetiredCheckup:
     case HistoryJournalSource::RetiredRoom:
+    case HistoryJournalSource::ModbusCompStarts:
         return 0;
     }
     return 0;
@@ -935,11 +964,11 @@ inline uint32_t history_series_list_fingerprint(HistoryJournalSource src, const 
                                                 size_t count) {
     if (!ids || !count || count > HISTORY_MANIFEST_MAX_IDS) return 0;
     uint32_t crc = CONFIG_CRC32_INIT;
-    crc = history_fp_u32(crc, 0x4d414e31u);  // "MAN1" manifest payload contract
-    crc = history_fp_u32(crc, HISTORY_DT_S);
-    crc = history_fp_u32(crc, HISTORY_SAMPLES);
-    crc = history_fp_u32(crc, static_cast<uint32_t>(src));
-    crc = history_fp_u32(crc, static_cast<uint32_t>(count));
+    crc          = history_fp_u32(crc, 0x4d414e31u); // "MAN1" manifest payload contract
+    crc          = history_fp_u32(crc, HISTORY_DT_S);
+    crc          = history_fp_u32(crc, HISTORY_SAMPLES);
+    crc          = history_fp_u32(crc, static_cast<uint32_t>(src));
+    crc          = history_fp_u32(crc, static_cast<uint32_t>(count));
     for (size_t i = 0; i < count; ++i) crc = history_fp_u32(crc, ids[i]);
     const uint32_t out = config_crc32_final(crc);
     return out ? out : 1u;
@@ -950,7 +979,7 @@ inline bool history_series_ids_valid(const uint32_t* ids, size_t count) {
     for (size_t i = 0; i < count; ++i) {
         if (ids[i] == 0) return false;
         for (size_t j = i + 1; j < count; ++j)
-            if (ids[i] == ids[j]) return false;  // a collision makes mapping ambiguous: fail closed
+            if (ids[i] == ids[j]) return false; // a collision makes mapping ambiguous: fail closed
     }
     return true;
 }
@@ -974,23 +1003,22 @@ inline uint32_t history_current_series_list_fingerprint(HistoryJournalSource src
     const size_t count = history_journal_source_rings(src);
     if (!count || count > HISTORY_MANIFEST_MAX_IDS) return 0;
     uint32_t crc = CONFIG_CRC32_INIT;
-    crc = history_fp_u32(crc, 0x4d414e31u);
-    crc = history_fp_u32(crc, HISTORY_DT_S);
-    crc = history_fp_u32(crc, HISTORY_SAMPLES);
-    crc = history_fp_u32(crc, static_cast<uint32_t>(src));
-    crc = history_fp_u32(crc, static_cast<uint32_t>(count));
+    crc          = history_fp_u32(crc, 0x4d414e31u);
+    crc          = history_fp_u32(crc, HISTORY_DT_S);
+    crc          = history_fp_u32(crc, HISTORY_SAMPLES);
+    crc          = history_fp_u32(crc, static_cast<uint32_t>(src));
+    crc          = history_fp_u32(crc, static_cast<uint32_t>(count));
     for (size_t i = 0; i < count; ++i) crc = history_fp_u32(crc, history_series_id(src, i));
     const uint32_t out = config_crc32_final(crc);
     return out ? out : 1u;
 }
 
 inline bool history_journal_manifest_payload_matches(const HistoryJournalHeader& h,
-                                                     const uint32_t* ids) {
+                                                     const uint32_t*             ids) {
     return history_journal_manifest_header_matches(h) &&
            history_series_ids_valid(ids, h.value_count) &&
-           history_series_list_fingerprint(
-               static_cast<HistoryJournalSource>(h.source), ids, h.value_count) ==
-               history_journal_schema_fingerprint(h);
+           history_series_list_fingerprint(static_cast<HistoryJournalSource>(h.source), ids,
+                                           h.value_count) == history_journal_schema_fingerprint(h);
 }
 
 // ── Which manifest is the CURRENT one ───────────────────────────────────────────────────────────
@@ -1040,12 +1068,13 @@ inline bool history_manifest_adopt(HistoryManifestCurrent& cur, bool current_gen
 }
 
 // The physical HomeHub observation identity. Flash and .noinit history must never cross this
-// boundary: a new host, port or unit id is a different plant even when the register catalog matches.
+// boundary: a new host, port or unit id is a different plant even when the register catalog
+// matches.
 inline uint32_t history_homehub_target_fingerprint(const char* host, uint32_t port, uint32_t unit) {
     uint32_t crc = CONFIG_CRC32_INIT;
-    crc = history_fp_str(crc, host);
-    crc = history_fp_u32(crc, port);
-    crc = history_fp_u32(crc, unit);
+    crc          = history_fp_str(crc, host);
+    crc          = history_fp_u32(crc, port);
+    crc          = history_fp_u32(crc, unit);
     return config_crc32_final(crc);
 }
 
@@ -1068,12 +1097,12 @@ inline uint32_t history_homehub_target_fingerprint(const char* host, uint32_t po
 inline uint32_t history_x10a_target_fingerprint(const char* profile, int32_t rx_pin, int32_t tx_pin,
                                                 char proto) {
     uint32_t crc = CONFIG_CRC32_INIT;
-    crc = history_fp_str(crc, profile);
-    crc = history_fp_u32(crc, static_cast<uint32_t>(rx_pin));
-    crc = history_fp_u32(crc, static_cast<uint32_t>(tx_pin));
-    crc = history_fp_u32(crc, static_cast<uint8_t>(proto));
+    crc          = history_fp_str(crc, profile);
+    crc          = history_fp_u32(crc, static_cast<uint32_t>(rx_pin));
+    crc          = history_fp_u32(crc, static_cast<uint32_t>(tx_pin));
+    crc          = history_fp_u32(crc, static_cast<uint8_t>(proto));
     uint32_t out = config_crc32_final(crc);
-    return out ? out : 1u;  // zero remains the explicit "identity not detected" sentinel
+    return out ? out : 1u; // zero remains the explicit "identity not detected" sentinel
 }
 
 // Every fact that decides WHICH physical quantity ring index i holds, plus the geometry that
@@ -1093,11 +1122,11 @@ inline uint32_t history_x10a_target_fingerprint(const char* profile, int32_t rx_
 // while the manifest ids carried them. Add a field to history_series_id() and this follows.
 inline uint32_t history_catalog_fingerprint() {
     uint32_t crc = CONFIG_CRC32_INIT;
-    crc = history_fp_u32(crc, HISTORY_DT_S);
-    crc = history_fp_u32(crc, HISTORY_SAMPLES);
-    crc = history_fp_u32(crc, static_cast<uint32_t>(TREND_COUNT));
-    crc = history_fp_u32(crc, static_cast<uint32_t>(HOMEHUB_HISTORY_COUNT));
-    crc = history_fp_u32(crc, static_cast<uint32_t>(ENV3_HISTORY_COUNT));
+    crc          = history_fp_u32(crc, HISTORY_DT_S);
+    crc          = history_fp_u32(crc, HISTORY_SAMPLES);
+    crc          = history_fp_u32(crc, static_cast<uint32_t>(TREND_COUNT));
+    crc          = history_fp_u32(crc, static_cast<uint32_t>(HOMEHUB_HISTORY_COUNT));
+    crc          = history_fp_u32(crc, static_cast<uint32_t>(ENV3_HISTORY_COUNT));
     for (const HistoryJournalSource src :
          {HistoryJournalSource::X10a, HistoryJournalSource::Modbus, HistoryJournalSource::Env3})
         for (size_t i = 0, n = history_journal_source_rings(src); i < n; i++)
@@ -1112,26 +1141,24 @@ inline uint32_t history_catalog_fingerprint() {
 // fingerprint remains unreadable rather than guessed.
 inline constexpr uint32_t HISTORY_LEGACY_DISINFECTION_CATALOG_FP = 0x63ec0a62u;
 inline constexpr uint32_t HISTORY_LEGACY_DISINFECTION_X10A_IDS[] = {
-    0x675148b7u, 0xda1ce8ceu, 0x8569d7c4u, 0x3e4b2950u,
-    0x9c4c3108u, 0x49e93d56u, 0xa7a62607u, 0x6d08f527u,
-    0x713475b0u, 0x637974cau, 0x93587f76u, 0x5fb1e088u,
-    0x0caab8acu, 0x22811bf0u, 0x18efe2bfu, 0xdb699cbeu,
-    0x26dd146cu, 0x92f08686u, 0x366b8b7eu, 0x4c2a31b0u,
-    0x63511b32u, 0xa66efda8u, 0xca3a725eu, 0x6116b33eu,
-    0x0c16f578u, 0xa2732bb5u, 0x09af8c11u, 0xeeea5107u,
+    0x675148b7u, 0xda1ce8ceu, 0x8569d7c4u, 0x3e4b2950u, 0x9c4c3108u, 0x49e93d56u, 0xa7a62607u,
+    0x6d08f527u, 0x713475b0u, 0x637974cau, 0x93587f76u, 0x5fb1e088u, 0x0caab8acu, 0x22811bf0u,
+    0x18efe2bfu, 0xdb699cbeu, 0x26dd146cu, 0x92f08686u, 0x366b8b7eu, 0x4c2a31b0u, 0x63511b32u,
+    0xa66efda8u, 0xca3a725eu, 0x6116b33eu, 0x0c16f578u, 0xa2732bb5u, 0x09af8c11u, 0xeeea5107u,
     0xa342c80cu, 0xefbedd67u, 0xa6e93395u,
 };
 inline constexpr uint32_t HISTORY_LEGACY_DISINFECTION_MODBUS_IDS[] = {
-    0x0eaa4cfbu, 0x89b9fdb1u, 0x1ee1ca38u, 0x9f716983u,
-    0x44543af9u, 0x5653ffb8u, 0x8a1edca3u, 0xd422946eu,
-    0x9799e234u, 0x7ef69fa2u, 0x4fa15cb6u, 0xadc0c041u,
+    0x0eaa4cfbu, 0x89b9fdb1u, 0x1ee1ca38u, 0x9f716983u, 0x44543af9u, 0x5653ffb8u,
+    0x8a1edca3u, 0xd422946eu, 0x9799e234u, 0x7ef69fa2u, 0x4fa15cb6u, 0xadc0c041u,
 };
 inline constexpr uint32_t HISTORY_LEGACY_DISINFECTION_ENV3_IDS[] = {
-    0xbf2d4bb5u, 0xf5aa0790u, 0x337a9c00u,
+    0xbf2d4bb5u,
+    0xf5aa0790u,
+    0x337a9c00u,
 };
 static_assert(sizeof(HISTORY_LEGACY_DISINFECTION_X10A_IDS) / sizeof(uint32_t) == 31 &&
-              sizeof(HISTORY_LEGACY_DISINFECTION_MODBUS_IDS) / sizeof(uint32_t) == 12 &&
-              sizeof(HISTORY_LEGACY_DISINFECTION_ENV3_IDS) / sizeof(uint32_t) == 3,
+                  sizeof(HISTORY_LEGACY_DISINFECTION_MODBUS_IDS) / sizeof(uint32_t) == 12 &&
+                  sizeof(HISTORY_LEGACY_DISINFECTION_ENV3_IDS) / sizeof(uint32_t) == 3,
               "the pre-manifest adapter is an exact 31/12/3 wire contract");
 
 inline constexpr uint32_t history_legacy_disinfection_catalog_fingerprint() {
@@ -1139,21 +1166,22 @@ inline constexpr uint32_t history_legacy_disinfection_catalog_fingerprint() {
 }
 
 inline const uint32_t* history_legacy_disinfection_id_list(HistoryJournalSource src,
-                                                           size_t& count) {
+                                                           size_t&              count) {
     switch (src) {
-        case HistoryJournalSource::X10a:
-            count = sizeof(HISTORY_LEGACY_DISINFECTION_X10A_IDS) / sizeof(uint32_t);
-            return HISTORY_LEGACY_DISINFECTION_X10A_IDS;
-        case HistoryJournalSource::Modbus:
-            count = sizeof(HISTORY_LEGACY_DISINFECTION_MODBUS_IDS) / sizeof(uint32_t);
-            return HISTORY_LEGACY_DISINFECTION_MODBUS_IDS;
-        case HistoryJournalSource::Env3:
-            count = sizeof(HISTORY_LEGACY_DISINFECTION_ENV3_IDS) / sizeof(uint32_t);
-            return HISTORY_LEGACY_DISINFECTION_ENV3_IDS;
-        case HistoryJournalSource::RetiredCheckup:
-        case HistoryJournalSource::RetiredRoom:
-            count = 0;
-            return nullptr;
+    case HistoryJournalSource::X10a:
+        count = sizeof(HISTORY_LEGACY_DISINFECTION_X10A_IDS) / sizeof(uint32_t);
+        return HISTORY_LEGACY_DISINFECTION_X10A_IDS;
+    case HistoryJournalSource::Modbus:
+        count = sizeof(HISTORY_LEGACY_DISINFECTION_MODBUS_IDS) / sizeof(uint32_t);
+        return HISTORY_LEGACY_DISINFECTION_MODBUS_IDS;
+    case HistoryJournalSource::Env3:
+        count = sizeof(HISTORY_LEGACY_DISINFECTION_ENV3_IDS) / sizeof(uint32_t);
+        return HISTORY_LEGACY_DISINFECTION_ENV3_IDS;
+    case HistoryJournalSource::RetiredCheckup:
+    case HistoryJournalSource::RetiredRoom:
+    case HistoryJournalSource::ModbusCompStarts:
+        count = 0;
+        return nullptr;
     }
     count = 0;
     return nullptr;
@@ -1161,32 +1189,34 @@ inline const uint32_t* history_legacy_disinfection_id_list(HistoryJournalSource 
 
 inline size_t history_legacy_disinfection_series_ids(HistoryJournalSource src, uint32_t* out,
                                                      size_t max) {
-    size_t count = 0;
-    const uint32_t* ids = history_legacy_disinfection_id_list(src, count);
+    size_t          count = 0;
+    const uint32_t* ids   = history_legacy_disinfection_id_list(src, count);
     if (!out || !ids || !count || count > max || !history_series_ids_valid(ids, count)) return 0;
     for (size_t i = 0; i < count; ++i) out[i] = ids[i];
     return count;
 }
 
-inline uint32_t history_legacy_disinfection_series_id(HistoryJournalSource src, size_t legacy_index) {
-    size_t count = 0;
-    const uint32_t* ids = history_legacy_disinfection_id_list(src, count);
+inline uint32_t history_legacy_disinfection_series_id(HistoryJournalSource src,
+                                                      size_t               legacy_index) {
+    size_t          count = 0;
+    const uint32_t* ids   = history_legacy_disinfection_id_list(src, count);
     return ids && legacy_index < count ? ids[legacy_index] : 0;
 }
 
 inline int history_legacy_disinfection_stored_index(HistoryJournalSource src,
-                                                    size_t current_index) {
+                                                    size_t               current_index) {
     const uint32_t id = history_series_id(src, current_index);
     if (!id) return -1;
-    size_t count = 0;
-    const uint32_t* ids = history_legacy_disinfection_id_list(src, count);
+    size_t          count = 0;
+    const uint32_t* ids   = history_legacy_disinfection_id_list(src, count);
     return history_series_index(ids, count, id);
 }
 
 inline bool history_legacy_disinfection_layout_matches(const HistoryJournalHeader& h) {
     static constexpr uint16_t rings[3] = {31, 12, 3};
     if (!history_journal_trend_header_structural_matches(h) ||
-        h.catalog_fp != history_legacy_disinfection_catalog_fingerprint()) return false;
+        h.catalog_fp != history_legacy_disinfection_catalog_fingerprint())
+        return false;
     for (size_t i = 0; i < 3; ++i)
         if (h.rings[i] != rings[i]) return false;
     return h.value_count == rings[h.source];
@@ -1194,17 +1224,17 @@ inline bool history_legacy_disinfection_layout_matches(const HistoryJournalHeade
 
 // ── Absolute buckets ────────────────────────────────────────────────────────────────────────────
 // The ring's own bucket index is monotonic-since-boot and therefore meaningless to anyone else. A
-// snapshot that has to outlive the boot is anchored on the WALL CLOCK instead: bucket = floor(unix /
-// dt), which is the same grid on every device and every boot, so two snapshots taken years apart
+// snapshot that has to outlive the boot is anchored on the WALL CLOCK instead: bucket = floor(unix
+// / dt), which is the same grid on every device and every boot, so two snapshots taken years apart
 // still line up sample-for-sample.
 //
 // Negative instants floor toward minus infinity rather than truncating toward zero — C++ integer
 // division truncates, which would make the grid one bucket wider around the epoch. Unreachable in
-// practice (the clock is either unset or after 2020) and handled anyway, because a grid with one odd
-// cell in it is the kind of thing that surfaces as an off-by-one chart three weeks later.
+// practice (the clock is either unset or after 2020) and handled anyway, because a grid with one
+// odd cell in it is the kind of thing that surfaces as an off-by-one chart three weeks later.
 inline constexpr int64_t history_bucket_from_unix(int64_t unix_s, uint32_t dt = HISTORY_DT_S) {
     if (dt == 0) return 0;
-    const int64_t d = static_cast<int64_t>(dt);
+    const int64_t d        = static_cast<int64_t>(dt);
     const int64_t quotient = unix_s / d;
     return quotient - (unix_s % d < 0 ? 1 : 0);
 }
@@ -1407,15 +1437,14 @@ inline constexpr bool history_cursor_in_future(int64_t cursor, int64_t anchor, u
 // unwritten leading scratch from recorded gaps. The oldest and newest journal record buckets can.
 inline size_t history_flash_restore_start(int64_t oldest_record_bucket,
                                           int64_t newest_record_bucket,
-                                          size_t width = HISTORY_SAMPLES) {
+                                          size_t  width = HISTORY_SAMPLES) {
     if (width == 0) return 0;
-    if (oldest_record_bucket == INT64_MIN ||
-        newest_record_bucket == INT64_MIN ||
+    if (oldest_record_bucket == INT64_MIN || newest_record_bucket == INT64_MIN ||
         oldest_record_bucket > newest_record_bucket)
         return width;
 
-    const uint64_t span = static_cast<uint64_t>(newest_record_bucket) -
-                          static_cast<uint64_t>(oldest_record_bucket);
+    const uint64_t span =
+        static_cast<uint64_t>(newest_record_bucket) - static_cast<uint64_t>(oldest_record_bucket);
     if (span >= width) return 0;
     return width - 1U - static_cast<size_t>(span);
 }
@@ -1443,36 +1472,38 @@ inline constexpr size_t history_restore_next_source_ring(size_t ring) {
 // samples ending there — the same relationship history.cpp already maintains (a commit pushes the
 // bucket that just closed, so the newest sample is always the bucket before the open one).
 struct HistorySnapshotView {
-    const HistorySample* v = nullptr;
-    size_t   n = 0;
-    uint32_t stride = 1;
-    int64_t  newest_bucket = 0;
+    const HistorySample* v             = nullptr;
+    size_t               n             = 0;
+    uint32_t             stride        = 1;
+    int64_t              newest_bucket = 0;
 };
 
 // Writes oldest-first into `out`, ending at live_newest_bucket, and returns the count.
 //
 // THE LIVE SAMPLE ALWAYS WINS where the two overlap, including when it is an absence. An overlap
-// means the two disagree about a bucket this boot personally observed, and the observation this boot
-// made itself is the one to keep — the alternative is letting a stale broker payload overwrite a
-// measurement with a reading from a previous life of the same five minutes.
+// means the two disagree about a bucket this boot personally observed, and the observation this
+// boot made itself is the one to keep — the alternative is letting a stale broker payload overwrite
+// a measurement with a reading from a previous life of the same five minutes.
 //
 // A snapshot entirely older than the window contributes nothing and is not an error: a board that
-// was off for two days has a perfectly valid snapshot describing a day that has since scrolled away.
-inline size_t history_splice(const HistorySnapshotView& old, const HistorySample* live, size_t live_n,
-                             int64_t live_newest_bucket, HistorySample* out, size_t max) {
+// was off for two days has a perfectly valid snapshot describing a day that has since scrolled
+// away.
+inline size_t history_splice(const HistorySnapshotView& old, const HistorySample* live,
+                             size_t live_n, int64_t live_newest_bucket, HistorySample* out,
+                             size_t max) {
     if (!out || !max) return 0;
-    const size_t cap = max < HISTORY_SAMPLES ? max : HISTORY_SAMPLES;
+    const size_t  cap          = max < HISTORY_SAMPLES ? max : HISTORY_SAMPLES;
     const int64_t window_start = live_newest_bucket - static_cast<int64_t>(cap) + 1;
 
-    // A snapshot claiming to be NEWER than the live ring is refused outright rather than clamped. It
-    // means the two anchors disagree about the present — a clock that moved backwards, or a payload
-    // from a device whose time was wrong — and there is no position for it that is not a guess.
-    bool have_old = old.v && old.n && old.stride &&
-                    old.newest_bucket <= live_newest_bucket &&
+    // A snapshot claiming to be NEWER than the live ring is refused outright rather than clamped.
+    // It means the two anchors disagree about the present — a clock that moved backwards, or a
+    // payload from a device whose time was wrong — and there is no position for it that is not a
+    // guess.
+    bool have_old = old.v && old.n && old.stride && old.newest_bucket <= live_newest_bucket &&
                     old.newest_bucket >= window_start;
 
     const int64_t live_oldest = live_newest_bucket - static_cast<int64_t>(live_n ? live_n - 1 : 0);
-    int64_t oldest = live_n ? live_oldest : live_newest_bucket + 1;   // empty live ring: nothing yet
+    int64_t oldest = live_n ? live_oldest : live_newest_bucket + 1; // empty live ring: nothing yet
     if (have_old) {
         const int64_t old_oldest =
             old.newest_bucket - static_cast<int64_t>(old.n - 1) * static_cast<int64_t>(old.stride);
@@ -1488,7 +1519,8 @@ inline size_t history_splice(const HistorySnapshotView& old, const HistorySample
         if (have_old) {
             const int64_t d = old.newest_bucket - b;
             if (d >= 0 && d % static_cast<int64_t>(old.stride) == 0) {
-                const int64_t k = static_cast<int64_t>(old.n) - 1 - d / static_cast<int64_t>(old.stride);
+                const int64_t k =
+                    static_cast<int64_t>(old.n) - 1 - d / static_cast<int64_t>(old.stride);
                 if (k >= 0) s = old.v[static_cast<size_t>(k)];
             }
         }

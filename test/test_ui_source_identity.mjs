@@ -310,7 +310,7 @@ ui.histSeriesToggle("dhw_tank", "modbus");
 assert.equal(ui.histPinIndex("dhw_tank", ui.historyView("dhw_tank")), -1, "legend round trip cannot restore a retired pin");
 
 const bootOnly = { ...undated, b0: 100 };
-ui.S.histHidden.delete("dhw_tank");
+ui.S.histHidden.clear();
 ui.S.hist.set("dhw_tank", bootOnly);
 ui.S.hist.set(ui.histCacheKey("dhw_tank", "modbus"), { ...bootOnly, v: [431, null] });
 ui.histPinToggle("dhw_tank", 1);

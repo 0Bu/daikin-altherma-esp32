@@ -210,7 +210,7 @@ power-of-two slot geometry (currently `256`-byte slots, 16 per sector, `HISTORY_
 = `192` bytes after the `64`-byte header) sized for at least 72 hours across active sources. During
 initial scan, legacy retired diagnostic (`RetiredCheckup`) and room (`RetiredRoom`) journal records
 advance the physical sequence and slot cursors and are cleanly skipped so existing 24-hour sensor
-trends survive firmware upgrades. Writes permit one slot retry and two abandoned sectors per episode,
+trends survive firmware upgrades. Standalone observed Modbus compressor-start checkpoints use two separate persistence layers: `PersistedCompStarts` sits in a CRC-sealed `.noinit` slot (restoring immediately at boot across power-preserving resets, skipped in safe mode, independent of the trend `catalog_fp`), while `HistoryJournalSource::ModbusCompStarts` writes target-scoped, hour-bucketed checkpoints in `history` using the same journal CRC/commit framing and ages them by wall-clock hours on SNTP-synced restore; both paths book each reboot as a continuity gap ([MODBUS_PROTOCOL.md](MODBUS_PROTOCOL.md#standalone-observed-compressor-starts)). Writes permit one slot retry and two abandoned sectors per episode,
 then retry after 60 seconds; future journal cursors are reported and never rewound (waiting for clock
 catch-up).
 

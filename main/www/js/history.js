@@ -207,13 +207,24 @@ function stateHistModbusAvailable(id) {
   return hasRecorded || !!(live.present && live.value != null);
 }
 
+const HIST_GLOBAL_KEY = "*";
+const histIsGlobalSource = (source) => source === "x10a" || source === "modbus";
+const histUsesGlobalSources = (h) =>
+  !!h?.series && h.series.length > 1 && h.series.some((s) => s.source === "modbus");
+
 function histHiddenSet(h) {
-  if (S.histHidden?.has(h.id)) return S.histHidden.get(h.id);
-  if (!h.series || h.series.length <= 1 || !h.series.some((s) => s.source === "modbus")) {
-    return new Set();
+  if (histUsesGlobalSources(h)) {
+    if (S.histHidden?.has(HIST_GLOBAL_KEY)) return S.histHidden.get(HIST_GLOBAL_KEY);
+    if (S.histHidden?.has(h.id)) return S.histHidden.get(h.id);
+    return h.series.some((s) => s.source === "x10a") && !histX10aAvailable(h)
+      ? new Set(["x10a"]) : new Set();
   }
-  return h.series.some((s) => s.source === "x10a") && !histX10aAvailable(h)
-    ? new Set(["x10a"]) : new Set();
+  if (S.histHidden?.has(h.id)) return S.histHidden.get(h.id);
+  return new Set();
+}
+
+function histPhaseHidden(id, phase) {
+  return !!S.histPhaseHidden?.get(id)?.has(phase);
 }
 
 function histVisibleSeries(h) {
@@ -230,7 +241,9 @@ function histVisibleSeries(h) {
 
 // Include the lifetime and time anchor even when a new flat ring draws identical SVG geometry.
 const histViewRevision = view =>
-  [S.histEpoch, view.gen, view.t0, view.refreshFailed || view.aged, tankAuxRevision(view.tankAux),
+  [S.histEpoch, view.gen, view.t0, view.refreshFailed || view.aged,
+    tankAuxRevision(view.tankAux), tankAuxRevision(view.valveAux),
+    view.valveAux ? (histPhaseHidden(view.id, "valve_dhw") ? "voff" : "von") : "",
     histVisibleSeries(view).map(series => `${series.source}:${histRetained(series.raw) ? "retained" : "fresh"}`).join(",")].join("/");
 function histRevision(view) {
   return ` data-rev="${esc(histViewRevision(view))}"`;
@@ -278,9 +291,35 @@ function histSeriesToggle(id, source) {
   const hidden = new Set(histHiddenSet(h));
   if (shown) hidden.add(source); else hidden.delete(source);
   cancelHistoryGesture();
-  S.histHidden.set(id, hidden);
-  const pin = S.histPin.get(id);
-  if (pin && !pin.source && histPinIndex(id, h) < 0) S.histPin.delete(id);
+  if (histUsesGlobalSources(h) && histIsGlobalSource(source)) {
+    const globalHidden = new Set([...hidden].filter(histIsGlobalSource));
+    S.histHidden.set(HIST_GLOBAL_KEY, globalHidden);
+    for (const key of [...S.histHidden.keys()]) {
+      if (key !== HIST_GLOBAL_KEY && key !== ENV3_COMBINED_ID) S.histHidden.delete(key);
+    }
+    for (const [pid, pin] of [...S.histPin.entries()]) {
+      if (!pin || pin.source) continue;
+      const pv = historyView(pid);
+      if (pv && histPinIndex(pid, pv) < 0) S.histPin.delete(pid);
+    }
+  } else {
+    S.histHidden.set(id, hidden);
+    const pin = S.histPin.get(id);
+    if (pin && !pin.source && histPinIndex(id, h) < 0) S.histPin.delete(id);
+  }
+  S.clickHold = false;
+  S.inspHistSig = null;
+  renderTrendHosts();
+}
+
+function histPhaseToggle(id, phase) {
+  if (!id || !phase) return;
+  if (!S.histPhaseHidden) S.histPhaseHidden = new Map();
+  const hidden = new Set(S.histPhaseHidden.get(id) || []);
+  if (hidden.has(phase)) hidden.delete(phase); else hidden.add(phase);
+  cancelHistoryGesture();
+  if (hidden.size) S.histPhaseHidden.set(id, hidden);
+  else S.histPhaseHidden.delete(id);
   S.clickHold = false;
   S.inspHistSig = null;
   renderTrendHosts();
@@ -552,6 +591,10 @@ function ensureHistPair(id, mode = "open", source = "") {
       request(row, "x10a", (!source || source === "x10a") && hasHist(row));
       request(row, "modbus", (!source || source === "modbus") && hasModbusHist(row));
     }
+  }
+  if (hasValvePhaseOverlay(id)) {
+    request("valve_dhw", "x10a", (!source || source === "x10a") && hasHist("valve_dhw"));
+    request("valve_dhw", "modbus", (!source || source === "modbus") && hasModbusHist("valve_dhw"));
   }
   if (requests.length) return Promise.all(requests);
 }
@@ -949,6 +992,7 @@ function historyView(id, source = "") {
   let view = alignedHistoryView(id, offered);
   if (view) view.scope = source;
   if (view && id === "dhw_tank") view.tankAux = tankAuxHistories();
+  if (view && hasValvePhaseOverlay(id)) view.valveAux = valveAuxHistories();
   if (!STATE_HIST[id]) return view;
   if (!view?.v.some(v => v != null)) {
     const live = offered.filter(s => (s.source === "x10a" ? hasHist(id) : hasModbusHist(id)) &&
@@ -1412,8 +1456,18 @@ const DHW_PHASE_SERIES = [
   { id: "bsh_state", source: "modbus", kind: "bsh", label: "hist.heater_active", active: 10 },
 ];
 
+const VALVE_PHASE_CHARTS = new Set(["leaving_water", "leaving_water_post_buh", "return_water", "dt"]);
+const hasValvePhaseOverlay = (id) => VALVE_PHASE_CHARTS.has(id);
+
 function tankAuxHistories() {
   return DHW_PHASE_SERIES.map(({ id, source }) => expireHistSamples(S.hist.get(histCacheKey(id, source))));
+}
+
+function valveAuxHistories() {
+  return [
+    expireHistSamples(S.hist.get("valve_dhw")),
+    expireHistSamples(S.hist.get(histCacheKey("valve_dhw", "modbus"))),
+  ];
 }
 
 const tankAuxRevision = histories => histories?.map(h =>
@@ -1434,6 +1488,55 @@ function dhwAuxPhases(view) {
     const flags = view.v.map((_, j) => alignAuxSample(view, h, j, phase.source) === phase.active);
     return [{ ...phase, flags, count: flags.filter(Boolean).length }];
   });
+}
+
+// Select one authoritative 3-way-valve history for R1T/R2T/R4T/ΔT without merging instruments:
+// follow an explicit/single visible source, or prefer X10A with Modbus fallback when both curves
+// are shown.
+function valveAuxPhase(view) {
+  if (!view?.valveAux) return null;
+  const [xRing, mbRing] = view.valveAux;
+  const xOk = !!xRing && !xRing.err && Array.isArray(xRing.v) && xRing.v.some((v) => v != null);
+  const mbOk = !!mbRing && !mbRing.err && Array.isArray(mbRing.v) && mbRing.v.some((v) => v != null);
+  let source = "";
+  let ring = null;
+  if (view.scope) {
+    source = view.scope;
+    ring = source === "modbus" ? (mbOk ? mbRing : null) : source === "x10a" ? (xOk ? xRing : null) : null;
+  } else {
+    const visible = histVisibleSeries(view);
+    const showX = visible.some((s) => s.source === "x10a");
+    const showM = visible.some((s) => s.source === "modbus");
+    if (showM && !showX) {
+      if (mbOk) { source = "modbus"; ring = mbRing; }
+    } else if (showX && !showM) {
+      if (xOk) { source = "x10a"; ring = xRing; }
+    } else if (!histX10aDown() && xOk) {
+      source = "x10a"; ring = xRing;
+    } else if (mbOk) {
+      source = "modbus"; ring = mbRing;
+    }
+  }
+  if (!ring) return null;
+  const flags = view.v.map((_, j) => alignAuxSample(view, ring, j) === 10);
+  const count = flags.filter(Boolean).length;
+  if (!count) return null;
+  return {
+    kind: "valve-dhw",
+    key: "valve_dhw",
+    source,
+    flags,
+    count,
+    shown: !histPhaseHidden(view.id, "valve_dhw"),
+  };
+}
+
+function valvePhaseTipLabel(view, phase) {
+  const base = t("hist.valve_dhw_phase");
+  const visible = histVisibleSeries(view);
+  const modbusFallback = phase.source === "modbus" &&
+    !view.scope && visible.some((s) => s.source === "x10a");
+  return modbusFallback ? `${base} · Modbus` : base;
 }
 
 function histEmptyHtml(cached, wrap, extra = "") {
@@ -1536,25 +1639,27 @@ function histHtml(id, unit, name, source = "", identifySource = false) {
     }).join("");
   }
   const aux = id === "dhw_tank" ? dhwAuxPhases(view) : [];
+  const valvePhase = hasValvePhaseOverlay(id) ? valveAuxPhase(view) : null;
+  const tipAux = valvePhase ? { tank: aux, valve: valvePhase } : aux;
   let phaseBands = "";
   const grid = histYGridHtml(scale, shownUnit);
   const legendItems = (identifySource || view.series.length > 1 ||
     view.series[0].source === "modbus")
     ? view.series.map((s) => histLegendHtml(view, s, histSourceClass(s.source)))
     : [];
+  const step = n > 1 ? HIST_W / (n - 1) : HIST_W;
+  const renderRuns = (runs, cls, y, height) => {
+    let out = "";
+    for (const [from, count] of runs) {
+      const x0 = n > 1 ? Math.max(0, X(from) - step / 2) : 0;
+      const x1 = n > 1 ? Math.min(HIST_W, X(from + count - 1) + step / 2) : HIST_W;
+      const x = Math.round(x0 * 10);
+      const w = (Math.round(x1 * 10) - x) / 10;
+      out += `<rect class="vhist-phase ${cls}" x="${(x / 10).toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${height}"/>`;
+    }
+    return out;
+  };
   if (aux.length) {
-    const step = n > 1 ? HIST_W / (n - 1) : HIST_W;
-    const renderRuns = (runs, cls, y, height) => {
-      let out = "";
-      for (const [from, count] of runs) {
-        const x0 = n > 1 ? Math.max(0, X(from) - step / 2) : 0;
-        const x1 = n > 1 ? Math.min(HIST_W, X(from + count - 1) + step / 2) : HIST_W;
-        const x = Math.round(x0 * 10);
-        const w = (Math.round(x1 * 10) - x) / 10;
-        out += `<rect class="vhist-phase ${cls}" x="${(x / 10).toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${height}"/>`;
-      }
-      return out;
-    };
     for (const phase of aux) {
       if (phase.count) {
         const paired = aux.some(peer => peer.kind === phase.kind && peer !== phase && peer.count > 0);
@@ -1570,6 +1675,16 @@ function histHtml(id, unit, name, source = "", identifySource = false) {
       }
     }
   }
+  if (valvePhase) {
+    if (valvePhase.shown) {
+      phaseBands += renderRuns(boolRuns(valvePhase.flags), "vhist-phase-valve-dhw", 0, HIST_H);
+    }
+    legendItems.push(
+      `<button type="button" class="vhist-source vhist-legend-valve-dhw" data-hist-id="${esc(view.id)}" ` +
+      `data-hist-phase="valve_dhw" aria-pressed="${valvePhase.shown}">` +
+      `<i></i>${esc(t("hist.valve_dhw"))} <small class="mono num">(${histDuration(valvePhase.count * view.dt)})</small></button>`
+    );
+  }
   const legend = legendItems.length
     ? `<div class="vhist-legend">${legendItems.join("")}</div>`
     : "";
@@ -1580,9 +1695,9 @@ function histHtml(id, unit, name, source = "", identifySource = false) {
     `<span class="vhist-range mono num">${esc(rng)}</span></div>`;
   return wrap(heading + legend +
     `<div class="vhist-graph${grid.yAxis ? " vhist-has-y" : ""}">` + grid.yAxis +
-      histTipsHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0, aux) +
+      histTipsHtml(view, pi, pi >= 0 ? scrubFrac(pi, n) : 0, tipAux) +
       `<div class="vhist-plot" data-hist="${esc(id)}"${sourceAttr}${histRevision(view)} data-n="${n}" tabindex="0" role="img"` +
-        ` aria-label="${esc(t(pi >= 0 ? "hist.aria_pinned" : "hist.aria", chartName || id, pi >= 0 ? scrubText(view, pi, true, aux) : ""))}">` +
+        ` aria-label="${esc(t(pi >= 0 ? "hist.aria_pinned" : "hist.aria", chartName || id, pi >= 0 ? scrubText(view, pi, true, tipAux) : ""))}">` +
         `<svg viewBox="0 0 ${HIST_W} ${HIST_H}" preserveAspectRatio="none" aria-hidden="true">${grid.svg}${phaseBands}${area}${line}${dots}</svg>` +
         nowDots + pinCross + pinMarks +
         `<span class="vhist-cross vhist-live" hidden></span>` +
@@ -1911,11 +2026,16 @@ function numericTipEntries(h, i, aux) {
     }
     rows.push({ source: s.source, label: s.source === "modbus" ? "Modbus" : s.name, text });
   }
+  const tankAux = Array.isArray(aux) ? aux : aux?.tank;
   const active = h.tankAux
-    ? (aux ? aux.filter((phase) => phase.flags[i]) : DHW_PHASE_SERIES.filter((phase, j) =>
+    ? (tankAux ? tankAux.filter((phase) => phase.flags[i]) : DHW_PHASE_SERIES.filter((phase, j) =>
         dhwPhaseVisible(h, phase.source) &&
         alignAuxSample(h, h.tankAux[j], i, phase.source) === phase.active)).map(dhwPhaseLabel)
     : [];
+  if (h.valveAux) {
+    const vp = aux && !Array.isArray(aux) ? aux.valve : valveAuxPhase(h);
+    if (vp?.shown && vp.flags[i]) active.push(valvePhaseTipLabel(h, vp));
+  }
   return { multi: visible.length > 1, rows, note: active.join(" + ") };
 }
 
@@ -2080,7 +2200,7 @@ function historyRowOwner(node, host) {
 // active control in either path so keyboard users can continue exploring the same series.
 function replaceHistoryHtml(host, html) {
   const active = globalThis.document?.activeElement;
-  const { histId, histSeries, hist, source = "" } = active?.dataset || {};
+  const { histId, histSeries, histPhase, hist, source = "" } = active?.dataset || {};
   const owner = node => historyRowOwner(node, host);
   const signature = node => JSON.stringify([owner(node), node.outerHTML]);
   const focusedOwner = owner(active);
@@ -2158,11 +2278,13 @@ function replaceHistoryHtml(host, html) {
     } finally { S.trendRebuilding = rebuilding; }
   }
   if (focused && active.isConnected) active.focus({ preventScroll: true });
-  else if (focused && (hist || histSeries))
-    [...host.querySelectorAll(hist ? "[data-hist]" : "[data-hist-series]")].find(node =>
+  else if (focused && (hist || histSeries || histPhase))
+    [...host.querySelectorAll(hist ? "[data-hist]" : histPhase ? "[data-hist-phase]" : "[data-hist-series]")].find(node =>
       owner(node) === focusedOwner && (hist
         ? node.dataset.hist === hist && (node.dataset.source || "") === source
-        : node.dataset.histId === histId && node.dataset.histSeries === histSeries))
+        : histPhase
+          ? node.dataset.histId === histId && node.dataset.histPhase === histPhase
+          : node.dataset.histId === histId && node.dataset.histSeries === histSeries))
       ?.focus({ preventScroll: true });
   else if (focused && active?.dataset?.desc)
     ([...host.querySelectorAll("[data-desc]")].find(button => button.dataset.desc === focusedOwner) ||

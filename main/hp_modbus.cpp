@@ -148,6 +148,10 @@ static std::atomic<bool>     s_mb_task_running{false};
 static std::atomic<bool>     s_ota_quiesced{false};
 static std::atomic<uint32_t> s_mb_cache_revision{1};
 static std::atomic<uint32_t> s_target_generation{1};
+static std::atomic<uint32_t> s_comp_starts_target_fp{0};
+// Task-local scratch owned solely by mb_task (mb_poll_once / mb_record_poll_gap) so exporting the
+// 160 B persistence payload adds zero bytes to mb_poll_once's 704 B stack budget or the OOM path.
+static logic::CompStartsFlashPayload s_mb_comp_starts_scratch;
 // Mirrors the persisted HomeHub enable decision. /set_hp stages this bool before its durable write,
 // then mb_reconfigure() installs it without copying the string-owning Config after that boundary.
 static std::atomic<bool> s_target_enabled{false};
@@ -1018,8 +1022,34 @@ ModbusStatus mb_status() {
     return s;
 }
 
+[[gnu::noinline]] static void mb_comp_starts_apply_restore(uint32_t target_fp) noexcept {
+    // One 160 B local reused across consume + merged export; out-of-line so steady-state /status,
+    // /mcp, and mb_poll_once pay zero stack bytes for this rare boot/SNTP restore path.
+    logic::CompStartsFlashPayload buf{};
+    uint32_t                      age_hours = 0;
+    if (!history_comp_starts_consume_restore(target_fp, buf, age_hours)) return;
+    bool ok = false;
+    {
+        Lock lk(s_mtx);
+        if (!lk.acquired()) return;
+        if (s_comp_starts_target_fp.load(std::memory_order_acquire) != target_fp) return;
+        const uint32_t target_gen = s_target_generation.load(std::memory_order_acquire);
+        const int64_t  now_ms     = esp_timer_get_time() / 1000;
+        ok = s_comp_starts.restore_persisted(target_gen, buf, age_hours, now_ms);
+        if (ok) s_comp_starts.export_payload(now_ms, buf);
+    }
+    if (ok) history_comp_starts_update(buf, target_fp, /*mark_flash_dirty=*/false);
+}
+
+static void mb_comp_starts_maybe_restore() noexcept {
+    if (!s_mtx || !history_comp_starts_restore_pending()) return;
+    const uint32_t target_fp = s_comp_starts_target_fp.load(std::memory_order_acquire);
+    if (target_fp != 0) mb_comp_starts_apply_restore(target_fp);
+}
+
 logic::ModbusCompStartsSnapshot mb_comp_starts_snapshot() noexcept {
     if (!s_mtx) return logic::ModbusCompStartsSnapshot{};
+    mb_comp_starts_maybe_restore();
     Lock lk(s_mtx);
     if (!s_status.enabled) return logic::ModbusCompStartsSnapshot{};
     const int64_t now_ms    = esp_timer_get_time() / 1000;
@@ -1027,12 +1057,13 @@ logic::ModbusCompStartsSnapshot mb_comp_starts_snapshot() noexcept {
     return s_comp_starts.snapshot(now_ms, s_status.connected, s_link_generation, cadence_s);
 }
 
-static void commit_comp_starts_locked(uint32_t cycle_target_generation, uint32_t cycle_generation,
+static bool commit_comp_starts_locked(uint32_t cycle_target_generation, uint32_t cycle_generation,
                                       bool final_current_session, bool link_broken,
                                       bool comp_state_attempted, bool comp_state_valid,
                                       bool comp_state_running, int64_t comp_state_ms,
-                                      int64_t commit_now_ms) noexcept {
-    if (!mb_target_generation_matches(cycle_target_generation)) return;
+                                      int64_t                        commit_now_ms,
+                                      logic::CompStartsFlashPayload& out_payload) noexcept {
+    if (!mb_target_generation_matches(cycle_target_generation)) return false;
     if (!final_current_session || link_broken) {
         s_comp_starts.on_link_break(cycle_target_generation, commit_now_ms);
     } else if (comp_state_attempted) {
@@ -1043,7 +1074,11 @@ static void commit_comp_starts_locked(uint32_t cycle_target_generation, uint32_t
         } else {
             s_comp_starts.observe_missing(cycle_target_generation, cycle_generation, commit_now_ms);
         }
+    } else {
+        return false;
     }
+    s_comp_starts.export_payload(commit_now_ms, out_payload);
+    return out_payload.observed != 0;
 }
 
 // ── One poll cycle ───────────────────────────────────────────────────────────────────────────────
@@ -1069,6 +1104,8 @@ static void mb_poll_once() {
         c.mb_unit_id = cfg.mb_unit_id;
     });
 
+    const uint32_t cycle_target_fp = logic::history_homehub_target_fingerprint(
+        target.c_str(), static_cast<uint32_t>(c.mb_port), static_cast<uint32_t>(c.mb_unit_id));
     // The poll task owns the socket identity, so it is the final race-free authority for a target
     // change. /set_hp also requests this reset immediately to hide the old series from readers;
     // this second request covers an old cycle that happened to consume that flag before noticing
@@ -1080,6 +1117,8 @@ static void mb_poll_once() {
         Lock lk(s_mtx);
         s_comp_starts.reset();
     }
+    s_comp_starts_target_fp.store(cycle_target_fp, std::memory_order_release);
+    mb_comp_starts_maybe_restore();
     // Capture after the task-owned target correction above. Capturing before it made the first full
     // cycle for every new HomeHub self-reject as stale and left an avoidable full-cadence gap.
     const uint32_t history_generation = history_modbus_generation();
@@ -1102,13 +1141,19 @@ static void mb_poll_once() {
             s_cache_commit_ms         = -1;
             s_mb_cache_revision.fetch_add(1, std::memory_order_release);
         }
+        bool cs_persist = false;
         {
             Lock lk(s_mtx);
             s_status.values = 0;
             if (mb_target_generation_matches(cycle_target_generation)) {
-                s_comp_starts.on_link_break(cycle_target_generation, esp_timer_get_time() / 1000);
+                const int64_t now_ms = esp_timer_get_time() / 1000;
+                s_comp_starts.on_link_break(cycle_target_generation, now_ms);
+                s_comp_starts.export_payload(now_ms, s_mb_comp_starts_scratch);
+                cs_persist = s_mb_comp_starts_scratch.observed != 0;
             }
         }
+        if (cs_persist && cycle_target_fp != 0)
+            history_comp_starts_update(s_mb_comp_starts_scratch, cycle_target_fp, true);
         history_record_modbus(nullptr, 0, history_generation); // advance this identity with a gap
         // Back off before retrying — see s_backoff. Applied by SKIPPING cycles, never by
         // lengthening the delay, so the top-of-loop watchdog reset keeps its cadence.
@@ -1267,8 +1312,8 @@ static void mb_poll_once() {
         // only overwrite the original cause with "not connected".
         const auto read_singly = [&](const logic::MbBatch& b) {
             for (uint8_t k = 0; k < b.count; k++) {
-                const def::HomeHubReg& r = active_regs[plan_orders[b.row_first + k]];
-                uint16_t pdu = 0;
+                const def::HomeHubReg& r   = active_regs[plan_orders[b.row_first + k]];
+                uint16_t               pdu = 0;
                 if (!mb_pdu_address(r.offset, pdu)) continue;
                 MbFailure failure;
                 if (!mb_read(r.space, pdu, 1, io, failure)) {
@@ -1460,6 +1505,7 @@ static void mb_poll_once() {
     // cadence.
     if (!full) {
         bool final_current_session = false;
+        bool cs_persist            = false;
         {
             Lock lk(s_mtx);
             final_current_session =
@@ -1488,11 +1534,13 @@ static void mb_poll_once() {
             s_plant_gate_ms              = final_current_session ? gates.plant_gate_ms : -1;
             s_space_route_ms             = final_current_session ? gates.space_route_ms : -1;
             s_heating_mode_ms            = final_current_session ? gates.heating_mode_ms : -1;
-            commit_comp_starts_locked(cycle_target_generation, cycle_generation,
-                                      final_current_session, link_broken, comp_state_attempted,
-                                      comp_state_valid, comp_state_running, comp_state_ms,
-                                      esp_timer_get_time() / 1000);
+            cs_persist                   = commit_comp_starts_locked(
+                cycle_target_generation, cycle_generation, final_current_session, link_broken,
+                comp_state_attempted, comp_state_valid, comp_state_running, comp_state_ms,
+                esp_timer_get_time() / 1000, s_mb_comp_starts_scratch);
         }
+        if (cs_persist && cycle_target_fp != 0)
+            history_comp_starts_update(s_mb_comp_starts_scratch, cycle_target_fp, true);
         // A failed status allocation cannot repeat this tick after its data were committed.
         s_cycle_tick++;
         report_cycle_result(final_current_session);
@@ -1530,6 +1578,7 @@ static void mb_poll_once() {
         }
     }
     bool final_current_session = false;
+    bool cs_persist            = false;
     {
         Lock lk(s_mtx);
         // rx_ok/rx_fail are NOT touched here: mb_read already counts every read as it happens, and
@@ -1562,14 +1611,17 @@ static void mb_poll_once() {
         s_status.space_route_active  = final_current_session && gates.space_route_active;
         s_status.heating_mode_known  = final_current_session && gates.heating_mode_known;
         s_status.heating_mode_active = final_current_session && gates.heating_mode_active;
-        s_full_cache_status_ms = final_current_session ? cache_commit_ms : -1;
-        s_plant_gate_ms        = final_current_session ? gates.plant_gate_ms : -1;
-        s_space_route_ms       = final_current_session ? gates.space_route_ms : -1;
-        s_heating_mode_ms      = final_current_session ? gates.heating_mode_ms : -1;
-        commit_comp_starts_locked(cycle_target_generation, cycle_generation, final_current_session,
-                                  link_broken, comp_state_attempted, comp_state_valid,
-                                  comp_state_running, comp_state_ms, cache_commit_ms);
+        s_full_cache_status_ms       = final_current_session ? cache_commit_ms : -1;
+        s_plant_gate_ms              = final_current_session ? gates.plant_gate_ms : -1;
+        s_space_route_ms             = final_current_session ? gates.space_route_ms : -1;
+        s_heating_mode_ms            = final_current_session ? gates.heating_mode_ms : -1;
+        cs_persist                   = commit_comp_starts_locked(
+            cycle_target_generation, cycle_generation, final_current_session, link_broken,
+            comp_state_attempted, comp_state_valid, comp_state_running, comp_state_ms,
+            cache_commit_ms, s_mb_comp_starts_scratch);
     }
+    if (cs_persist && cycle_target_fp != 0)
+        history_comp_starts_update(s_mb_comp_starts_scratch, cycle_target_fp, true);
     s_cycle_tick = profile_promoted ? 0 : s_cycle_tick + 1;
     report_cycle_result(final_current_session);
 }
@@ -1579,13 +1631,20 @@ static void mb_task_start_if_enabled() noexcept;
 static void mb_record_poll_gap(uint32_t target_generation) {
     // No Config or formatted error allocation on an OOM path. An incomplete full sweep can have
     // received replies before it threw; those replies prove a socket, not a refreshed value map.
+    bool cs_persist = false;
     {
         Lock lk(s_mtx);
         s_poll_observed = false;
         if (mb_target_generation_matches(target_generation)) {
-            s_comp_starts.on_link_break(target_generation, esp_timer_get_time() / 1000);
+            const int64_t now_ms = esp_timer_get_time() / 1000;
+            s_comp_starts.on_link_break(target_generation, now_ms);
+            s_comp_starts.export_payload(now_ms, s_mb_comp_starts_scratch);
+            cs_persist = s_mb_comp_starts_scratch.observed != 0;
         }
     }
+    const uint32_t target_fp = s_comp_starts_target_fp.load(std::memory_order_acquire);
+    if (cs_persist && target_fp != 0)
+        history_comp_starts_update(s_mb_comp_starts_scratch, target_fp, true);
 }
 
 // The task. Self-guarded like every other allocating FreeRTOS loop here (AGENTS.md → Memory,
@@ -1763,12 +1822,22 @@ void mb_start() {
     // after a request has crossed its durable save boundary; mb_reconfigure() receives POD there.
     const Config c = config();
     s_target_enabled.store(config_modbus_enabled(c), std::memory_order_release);
+    if (config_modbus_enabled(c)) {
+        const std::string host = config_modbus_host(c);
+        const uint32_t    fp   = logic::history_homehub_target_fingerprint(
+            host.c_str(), static_cast<uint32_t>(c.mb_port), static_cast<uint32_t>(c.mb_unit_id));
+        s_comp_starts_target_fp.store(fp, std::memory_order_release);
+        mb_comp_starts_maybe_restore();
+    } else {
+        s_comp_starts_target_fp.store(0, std::memory_order_release);
+    }
     mb_task_start_if_enabled();
 }
 
 void mb_reconfigure(bool enabled) noexcept {
     if (!s_mtx || !s_cache_mtx) return;
     s_target_enabled.store(enabled, std::memory_order_release);
+    s_comp_starts_target_fp.store(0, std::memory_order_release);
     s_reconfigure_reset.store(true, std::memory_order_release);
     s_next_try_us.store(0, std::memory_order_release);
     {

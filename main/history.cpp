@@ -257,6 +257,74 @@ static_assert(std::is_trivially_default_constructible<logic::HistoryLiveness>::v
               "an initialiser on the liveness record would be dropped from .noinit silently");
 __NOINIT_ATTR logic::HistoryLiveness s_liveness;
 
+// Standalone observed Modbus compressor-start counter persisted in its own .noinit slot so
+// soft resets keep both cumulative and 24-hour counts immediately (independent of the trend
+// catalog fingerprint), while the flash history journal covers OTA updates and power loss.
+struct PersistedCompStarts {
+    uint32_t                      magic;
+    uint16_t                      version;
+    uint16_t                      reserved;
+    uint32_t                      target_fp;
+    uint32_t                      crc;
+    logic::CompStartsFlashPayload payload;
+};
+static_assert(sizeof(PersistedCompStarts) == 176,
+              "PersistedCompStarts must stay 176 bytes with no padding");
+union CompStartsPersistStore {
+    PersistedCompStarts v;
+    CompStartsPersistStore() {} // deliberately leaves v untouched
+    ~CompStartsPersistStore() {}
+};
+__NOINIT_ATTR CompStartsPersistStore s_comp_starts_store;
+
+inline PersistedCompStarts& CS() { return s_comp_starts_store.v; }
+
+uint32_t comp_starts_persist_crc(const PersistedCompStarts& r) noexcept {
+    uint32_t crc = CONFIG_CRC32_INIT;
+    crc          = config_crc32_update(crc, reinterpret_cast<const uint8_t*>(&r.target_fp),
+                                       sizeof(r.target_fp));
+    crc = config_crc32_update(crc, reinterpret_cast<const uint8_t*>(&r.payload), sizeof(r.payload));
+    return config_crc32_final(crc);
+}
+
+void comp_starts_persist_seal_locked(const logic::CompStartsFlashPayload& payload,
+                                     uint32_t                             target_fp) noexcept {
+    CS().magic     = logic::MB_COMP_STARTS_PERSIST_MAGIC;
+    CS().version   = logic::MB_COMP_STARTS_PERSIST_VERSION;
+    CS().reserved  = 0;
+    CS().target_fp = target_fp;
+    CS().payload   = payload;
+    CS().crc       = comp_starts_persist_crc(CS());
+}
+
+void comp_starts_persist_wipe_locked(uint32_t target_fp) noexcept {
+    CS().magic     = logic::MB_COMP_STARTS_PERSIST_MAGIC;
+    CS().version   = logic::MB_COMP_STARTS_PERSIST_VERSION;
+    CS().reserved  = 0;
+    CS().target_fp = target_fp;
+    std::memset(&CS().payload, 0, sizeof(CS().payload));
+    CS().payload.magic   = logic::MB_COMP_STARTS_PERSIST_MAGIC;
+    CS().payload.version = logic::MB_COMP_STARTS_PERSIST_VERSION;
+    CS().crc             = comp_starts_persist_crc(CS());
+}
+
+std::atomic<bool>             s_comp_starts_restore_ready{false};
+logic::CompStartsFlashPayload s_comp_starts_restore_payload{};
+uint32_t                      s_comp_starts_restore_target_fp = 0;
+uint32_t                      s_comp_starts_restore_age_hours = 0;
+bool                          s_comp_starts_noinit_adopted    = false;
+bool                          s_comp_starts_flash_dirty       = false;
+uint32_t                      s_comp_starts_update_seq        = 0;
+
+void comp_starts_clear_locked(uint32_t target_fp) noexcept {
+    comp_starts_persist_wipe_locked(target_fp);
+    s_comp_starts_noinit_adopted    = false;
+    s_comp_starts_flash_dirty       = false;
+    s_comp_starts_restore_target_fp = 0;
+    s_comp_starts_restore_age_hours = 0;
+    s_comp_starts_restore_ready.store(false, std::memory_order_release);
+}
+
 // Why the raster metadata below is NOT in the persisted region: every one of these is a MONOTONIC
 // bucket index, and the monotonic clock restarts at zero on the next boot. Carrying them across
 // would place the restored samples in a time frame that no longer exists — the restore path
@@ -862,17 +930,35 @@ constexpr size_t kTotalRings          = logic::HISTORY_FLASH_TOTAL_RINGS;
 constexpr size_t kJournalSources      = 3; // X10a, Modbus, Env3
 constexpr size_t kRestoreRingsPerTick = 4;
 
-size_t   s_flash_next_slot                      = 0;
-uint64_t s_flash_next_sequence                  = 1;
-int64_t  s_flash_last_bucket[kJournalSources]   = {INT64_MIN, INT64_MIN, INT64_MIN};
-int64_t  s_flash_newest_bucket[kJournalSources] = {INT64_MIN, INT64_MIN, INT64_MIN};
-int64_t  s_flash_oldest_bucket[kJournalSources] = {INT64_MIN, INT64_MIN, INT64_MIN};
-uint16_t s_flash_restore_slots[kJournalSources][HISTORY_SAMPLES] = {};
-uint16_t s_flash_restore_slot_count[kJournalSources]             = {};
-size_t   s_flash_restore_ring                                    = 0;
-size_t   s_flash_restored_rings                                  = 0;
-size_t   s_flash_service_source                                  = 0;
-bool     s_flash_seq_rejected                                    = false;
+size_t           s_flash_next_slot                      = 0;
+uint64_t         s_flash_next_sequence                  = 1;
+int64_t          s_flash_last_bucket[kJournalSources]   = {INT64_MIN, INT64_MIN, INT64_MIN};
+int64_t          s_flash_newest_bucket[kJournalSources] = {INT64_MIN, INT64_MIN, INT64_MIN};
+int64_t          s_flash_oldest_bucket[kJournalSources] = {INT64_MIN, INT64_MIN, INT64_MIN};
+uint16_t         s_flash_restore_slots[kJournalSources][HISTORY_SAMPLES] = {};
+uint16_t         s_flash_restore_slot_count[kJournalSources]             = {};
+size_t           s_flash_restore_ring                                    = 0;
+size_t           s_flash_restored_rings                                  = 0;
+size_t           s_flash_service_source                                  = 0;
+bool             s_flash_seq_rejected                                    = false;
+constexpr size_t kNoCompStartsSlot                                       = SIZE_MAX;
+size_t           s_flash_comp_starts_slot                                = kNoCompStartsSlot;
+uint64_t         s_flash_comp_starts_seq                                 = 0;
+int64_t          s_flash_comp_starts_bucket                              = INT64_MIN;
+bool             s_flash_comp_starts_restored                            = false;
+int64_t          s_flash_comp_starts_last_written_us                     = INT64_MIN;
+uint32_t         s_flash_comp_starts_last_written_starts                 = 0;
+int64_t          s_flash_comp_starts_last_written_hour                   = INT64_MIN;
+
+void comp_starts_clear_flash_locked() noexcept {
+    s_flash_comp_starts_slot                = kNoCompStartsSlot;
+    s_flash_comp_starts_seq                 = 0;
+    s_flash_comp_starts_bucket              = INT64_MIN;
+    s_flash_comp_starts_restored            = true;
+    s_flash_comp_starts_last_written_us     = INT64_MIN;
+    s_flash_comp_starts_last_written_starts = 0;
+    s_flash_comp_starts_last_written_hour   = INT64_MIN;
+}
 
 struct FlashManifestCache {
     bool     valid;
@@ -1087,6 +1173,29 @@ void history_start() {
         diag_printf("history: rings start empty (%s)\n",
                     logic::history_restore_slug(persist_verdict));
     }
+    const bool cs_ram_ok =
+        !safe && logic::history_reset_preserves_ram(reason) && want_mb_target_fp != 0 &&
+        CS().magic == logic::MB_COMP_STARTS_PERSIST_MAGIC &&
+        CS().version == logic::MB_COMP_STARTS_PERSIST_VERSION && CS().reserved == 0 &&
+        CS().target_fp == want_mb_target_fp && CS().crc == comp_starts_persist_crc(CS()) &&
+        logic::mb_comp_starts_payload_valid(CS().payload) && CS().payload.observed == 1;
+    s_comp_starts_flash_dirty = false;
+    s_comp_starts_update_seq  = 0;
+    if (cs_ram_ok) {
+        s_comp_starts_noinit_adopted    = true;
+        s_comp_starts_restore_payload   = CS().payload;
+        s_comp_starts_restore_target_fp = want_mb_target_fp;
+        s_comp_starts_restore_age_hours = 0;
+        s_comp_starts_restore_ready.store(true, std::memory_order_release);
+        diag_printf("history: modbus comp_starts kept across %s reset (RAM survived: %u session)\n",
+                    crash_reason_slug(reason), static_cast<unsigned>(CS().payload.starts_session));
+    } else {
+        s_comp_starts_noinit_adopted    = false;
+        s_comp_starts_restore_target_fp = 0;
+        s_comp_starts_restore_age_hours = 0;
+        s_comp_starts_restore_ready.store(false, std::memory_order_release);
+        comp_starts_persist_wipe_locked(want_mb_target_fp);
+    }
     history_flash_start();
     // Registered whether or not a journal exists: the sign of life it records is independent of it
     // (history_flash_save drains only a journal that was found and scanned).
@@ -1216,6 +1325,7 @@ void history_modbus_reset(uint32_t target_fp) noexcept {
     s_mb_identity_generation.store(next);
     s_mb_target_fp.store(target_fp);
     s_mb_reset_requested.store(true);
+    comp_starts_clear_locked(target_fp);
     const size_t src = static_cast<size_t>(logic::HistoryJournalSource::Modbus);
     forget_adopt_floor(src);
     if (s_flash_mtx) {
@@ -1223,11 +1333,48 @@ void history_modbus_reset(uint32_t target_fp) noexcept {
         s_flash_newest_bucket[src]      = INT64_MIN;
         s_flash_oldest_bucket[src]      = INT64_MIN;
         s_flash_restore_slot_count[src] = 0;
+        comp_starts_clear_flash_locked();
     }
     bump_history_epoch();
 }
 
 uint32_t history_modbus_generation() { return s_mb_identity_generation.load(); }
+
+void history_comp_starts_update(const logic::CompStartsFlashPayload& state, uint32_t target_fp,
+                                bool mark_flash_dirty) noexcept {
+    if (!s_mtx || target_fp == 0 || !logic::mb_comp_starts_payload_valid(state)) return;
+    Lock lk(s_mtx);
+    if (!lk.acquired()) return;
+    if (s_mb_target_fp.load() != target_fp || s_mb_reset_requested.load()) return;
+    comp_starts_persist_seal_locked(state, target_fp);
+    if (mark_flash_dirty && state.observed) {
+        s_comp_starts_flash_dirty = true;
+        ++s_comp_starts_update_seq;
+    }
+}
+
+bool history_comp_starts_restore_pending() noexcept {
+    return s_comp_starts_restore_ready.load(std::memory_order_acquire);
+}
+
+bool history_comp_starts_consume_restore(uint32_t target_fp, logic::CompStartsFlashPayload& out,
+                                         uint32_t& age_hours) noexcept {
+    if (!s_comp_starts_restore_ready.load(std::memory_order_acquire) || !s_mtx || target_fp == 0)
+        return false;
+    Lock lk(s_mtx);
+    if (!lk.acquired() || !s_comp_starts_restore_ready.load(std::memory_order_relaxed))
+        return false;
+    if (s_comp_starts_restore_target_fp != target_fp ||
+        !logic::mb_comp_starts_payload_valid(s_comp_starts_restore_payload) ||
+        !s_comp_starts_restore_payload.observed) {
+        s_comp_starts_restore_ready.store(false, std::memory_order_release);
+        return false;
+    }
+    out       = s_comp_starts_restore_payload;
+    age_hours = s_comp_starts_restore_age_hours;
+    s_comp_starts_restore_ready.store(false, std::memory_order_release);
+    return true;
+}
 
 // The BOARD's own 24-hour trends (free heap, largest contiguous block) — their ONE producer.
 //
@@ -1900,18 +2047,27 @@ bool flash_current_layout_matches(const logic::HistoryJournalHeader& h) {
 }
 
 bool flash_record_physically_valid(const FlashJournalRecord& r) {
-    const auto& h       = r.header;
+    const auto& h = r.header;
     const bool  checkup =
         h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredCheckup);
     const bool room = h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredRoom);
+    const bool comp_starts =
+        h.source == static_cast<uint8_t>(logic::HistoryJournalSource::ModbusCompStarts);
     const bool header_ok =
-        room ? logic::history_journal_retired_room_header_matches(h)
+        comp_starts ? logic::history_journal_comp_starts_header_matches(h)
+        : room      ? logic::history_journal_retired_room_header_matches(h)
         : checkup
             ? logic::history_journal_retired_checkup_header_matches(h)
             : (flash_is_manifest(h) ? logic::history_journal_manifest_header_matches(h)
                                     : logic::history_journal_trend_header_structural_matches(h));
     const size_t payload_bytes = logic::history_journal_payload_bytes(h);
     if (!header_ok || payload_bytes > sizeof(r.payload)) return false;
+    if (comp_starts) {
+        if (!logic::mb_comp_starts_payload_valid_bytes(r.payload,
+                                                       sizeof(logic::CompStartsFlashPayload)) ||
+            r.payload[offsetof(logic::CompStartsFlashPayload, observed)] != 1)
+            return false;
+    }
     if (flash_is_manifest(h) && !logic::history_journal_manifest_payload_matches(
                                     h, reinterpret_cast<const uint32_t*>(r.payload)))
         return false;
@@ -1923,7 +2079,8 @@ bool flash_record_valid(const FlashJournalRecord& r) {
     const auto& h = r.header;
     if (flash_is_manifest(h)) return false;
     if (h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredCheckup) ||
-        h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredRoom))
+        h.source == static_cast<uint8_t>(logic::HistoryJournalSource::RetiredRoom) ||
+        h.source == static_cast<uint8_t>(logic::HistoryJournalSource::ModbusCompStarts))
         return false;
     if (!flash_trend_scope_matches(h)) return false;
     return flash_current_layout_matches(h) ||
@@ -1966,6 +2123,13 @@ bool flash_journal_scan() {
         s_flash_oldest_bucket[src]      = INT64_MIN;
         s_flash_restore_slot_count[src] = 0;
     }
+    s_flash_comp_starts_slot                = kNoCompStartsSlot;
+    s_flash_comp_starts_seq                 = 0;
+    s_flash_comp_starts_bucket              = INT64_MIN;
+    s_flash_comp_starts_restored            = false;
+    s_flash_comp_starts_last_written_us     = INT64_MIN;
+    s_flash_comp_starts_last_written_starts = 0;
+    s_flash_comp_starts_last_written_hour   = INT64_MIN;
 
     for (size_t sector = 0; sector < logic::HISTORY_FLASH_PARTITION_BYTES;
          sector += logic::HISTORY_FLASH_ERASE_BYTES) {
@@ -1991,6 +2155,14 @@ bool flash_journal_scan() {
             }
             valid_records++;
             if (flash_is_manifest(r.header)) (void)flash_manifest_cache_add(r);
+            if (r.header.source ==
+                    static_cast<uint8_t>(logic::HistoryJournalSource::ModbusCompStarts) &&
+                logic::history_journal_scope(r.header) == s_mb_target_fp.load() &&
+                r.header.sequence > s_flash_comp_starts_seq) {
+                s_flash_comp_starts_seq    = r.header.sequence;
+                s_flash_comp_starts_slot   = slot;
+                s_flash_comp_starts_bucket = r.header.bucket;
+            }
             if (r.header.sequence > highest_sequence) {
                 highest_sequence = r.header.sequence;
                 head_slot        = slot;
@@ -2047,7 +2219,10 @@ bool flash_journal_scan() {
         }
     }
 
-    if (!highest_sequence) s_flash_restore_done = true;
+    if (!highest_sequence) {
+        s_flash_restore_done         = true;
+        s_flash_comp_starts_restored = true;
+    }
     diag_printf(
         "history: journal ready (%u valid, %u torn/invalid, next slot %u, %u-byte records)\n",
         static_cast<unsigned>(valid_records), static_cast<unsigned>(bad_records),
@@ -2432,12 +2607,66 @@ static void flash_restore_advance_to(size_t ring) {
 // HISTORY_JOURNAL_SLOT_BYTES (~74 KiB), reused sector scratch and no heap allocation. A source
 // whose indexed window lies beyond the wall bucket is restored from nothing (the splice refuses it)
 // and reported once; it is never re-indexed or rewritten.
+[[gnu::noinline]] void flash_service_comp_starts_restore_locked() noexcept {
+    if (s_flash_comp_starts_restored) return;
+    bool     done          = true;
+    bool     logged        = false;
+    uint32_t logged_starts = 0;
+    uint32_t logged_age_h  = 0;
+    if (!s_comp_starts_noinit_adopted && s_flash_comp_starts_slot != kNoCompStartsSlot &&
+        !s_mb_reset_requested.load()) {
+        const uint32_t want_scope = s_mb_target_fp.load();
+        auto&          r          = *new (s_flash_sector) FlashJournalRecord;
+        int64_t        unix_s     = -1;
+        int32_t        ms         = 0;
+        time_now(unix_s, ms);
+        const int64_t curr_hour =
+            unix_s >= 0
+                ? logic::history_bucket_from_unix(unix_s, logic::MB_COMP_STARTS_JOURNAL_DT_S)
+                : INT64_MIN;
+        if (want_scope != 0 && curr_hour != INT64_MIN &&
+            flash_read_record(s_flash_comp_starts_slot, r) == ESP_OK &&
+            flash_record_physically_valid(r) &&
+            r.header.source ==
+                static_cast<uint8_t>(logic::HistoryJournalSource::ModbusCompStarts) &&
+            logic::history_journal_scope(r.header) == want_scope && r.header.bucket <= curr_hour) {
+            const uint64_t diff_h = static_cast<uint64_t>(curr_hour - r.header.bucket);
+            const uint32_t age_h = diff_h > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(diff_h);
+            {
+                Lock lk(s_mtx, 0);
+                if (!lk.acquired()) {
+                    done = false;
+                } else if (s_mb_target_fp.load() == want_scope && !s_mb_reset_requested.load()) {
+                    std::memcpy(&s_comp_starts_restore_payload, r.payload,
+                                sizeof(s_comp_starts_restore_payload));
+                    s_comp_starts_restore_target_fp = want_scope;
+                    s_comp_starts_restore_age_hours = age_h;
+                    s_comp_starts_restore_ready.store(true, std::memory_order_release);
+                    s_flash_comp_starts_last_written_starts =
+                        s_comp_starts_restore_payload.starts_session;
+                    s_flash_comp_starts_last_written_hour = r.header.bucket;
+                    s_flash_comp_starts_last_written_us   = esp_timer_get_time();
+                    logged                                = true;
+                    logged_starts = s_comp_starts_restore_payload.starts_session;
+                    logged_age_h  = age_h;
+                }
+            }
+        }
+    }
+    s_flash_comp_starts_restored = done;
+    if (logged) {
+        diag_printf("history: restored modbus comp_starts from flash (%u session, age %u h)\n",
+                    static_cast<unsigned>(logged_starts), static_cast<unsigned>(logged_age_h));
+    }
+}
+
 void history_service_flash_restore() {
     if (!s_flash_mtx || !time_synced()) return;
     // Resets and factory forget mutate the same endpoints/index. Keep their snapshot, record
     // selection and final splice in one nonblocking flash transaction (flash -> history).
     Lock flash_lk(s_flash_mtx, 0);
     if (!flash_lk.acquired() || s_flash_forgotten.load() || !s_flash_scan_ok) return;
+    flash_service_comp_starts_restore_locked();
     if (s_flash_restore_done) return;
     if (s_flash_restore_ring >= kTotalRings) {
         s_flash_restore_done = true;
@@ -2529,8 +2758,77 @@ void history_service_flash_restore() {
     flash_restore_advance_to(s_flash_restore_ring + batch);
 }
 
+[[gnu::noinline]] bool flash_build_comp_starts_record(FlashJournalRecord& out,
+                                                      TickType_t wait_ticks, bool force_flush,
+                                                      uint32_t& out_seq, uint32_t& out_starts,
+                                                      int64_t& out_hour) {
+    const uint32_t scope_fp = s_mb_target_fp.load();
+    if (scope_fp == 0 || s_mb_reset_requested.load() || !time_synced() ||
+        !s_flash_comp_starts_restored)
+        return false;
+    int64_t unix_s = -1;
+    int32_t ms     = 0;
+    time_now(unix_s, ms);
+    if (unix_s < 0) return false;
+    const int64_t curr_hour =
+        logic::history_bucket_from_unix(unix_s, logic::MB_COMP_STARTS_JOURNAL_DT_S);
+    if (s_flash_comp_starts_last_written_hour != INT64_MIN &&
+        curr_hour < s_flash_comp_starts_last_written_hour)
+        return false;
+
+    std::memset(&out, 0xff, sizeof(out));
+    {
+        Lock lk(s_mtx, wait_ticks);
+        if (!lk.acquired()) return false;
+        if (!s_comp_starts_flash_dirty || s_mb_target_fp.load() != scope_fp ||
+            s_mb_reset_requested.load())
+            return false;
+        if (CS().target_fp != scope_fp || !logic::mb_comp_starts_payload_valid(CS().payload) ||
+            !CS().payload.observed)
+            return false;
+        const int64_t now_us        = esp_timer_get_time();
+        const bool    never_written = s_flash_comp_starts_last_written_us == INT64_MIN;
+        const int64_t elapsed_us =
+            never_written ? INT64_MAX : (now_us - s_flash_comp_starts_last_written_us);
+        const bool starts_changed =
+            CS().payload.starts_session != s_flash_comp_starts_last_written_starts;
+        if (!force_flush) {
+            const bool due = (starts_changed && elapsed_us >= 300LL * 1000000LL) ||
+                             elapsed_us >= 3600LL * 1000000LL ||
+                             (never_written && CS().payload.bins[0].observed_s >= 60u);
+            if (!due) return false;
+        }
+        std::memcpy(out.payload, &CS().payload, sizeof(logic::CompStartsFlashPayload));
+        out_seq    = s_comp_starts_update_seq;
+        out_starts = CS().payload.starts_session;
+        out_hour   = curr_hour;
+    }
+
+    auto& h       = out.header;
+    h.magic       = logic::HISTORY_JOURNAL_MAGIC;
+    h.version     = logic::HISTORY_JOURNAL_VERSION;
+    h.source      = static_cast<uint8_t>(logic::HistoryJournalSource::ModbusCompStarts);
+    h.flags       = logic::HISTORY_JOURNAL_FLAG_TARGET_SCOPED;
+    h.catalog_fp  = logic::MB_COMP_STARTS_PERSIST_MAGIC;
+    h.crc         = 0;
+    h.commit      = logic::HISTORY_JOURNAL_ERASED;
+    h.value_count = logic::HISTORY_JOURNAL_COMP_STARTS_VALUES;
+    h.slot_bytes  = static_cast<uint16_t>(logic::HISTORY_JOURNAL_SLOT_BYTES);
+    h.sequence    = s_flash_next_sequence;
+    h.bucket      = curr_hour;
+    h.dt_s        = logic::MB_COMP_STARTS_JOURNAL_DT_S;
+    h.rings[0]    = 1;
+    h.rings[1]    = 1;
+    h.rings[2]    = 1;
+    h.reserved    = 0xffff;
+    logic::history_journal_set_scope(h, scope_fp);
+    h.crc = logic::history_journal_crc_bytes(h, out.payload, sizeof(logic::CompStartsFlashPayload));
+    return true;
+}
+
 static size_t history_flash_service_journal(size_t max_records, TickType_t wait_ticks) {
     if (!s_flash_part || !s_flash_mtx || s_flash_forgotten.load()) return 0;
+    const bool force_flush = s_flash_shutdown_started.load();
     Lock flash_lk(s_flash_mtx, wait_ticks);
     if (!flash_lk.acquired()) return 0;
     // Read all mutable restore state under its owner lock, including a concurrent factory forget.
@@ -2545,6 +2843,25 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
 
     size_t             written = 0;
     FlashJournalRecord r;
+    auto               flush_comp_starts = [&]() -> bool {
+        if (!max_records || !logic::history_journal_sequence_reservable(s_flash_next_sequence, 1))
+            return true;
+        uint32_t seq    = 0;
+        uint32_t starts = 0;
+        int64_t  hour   = INT64_MIN;
+        if (!flash_build_comp_starts_record(r, wait_ticks, force_flush, seq, starts, hour))
+            return true;
+        if (flash_append_record(r) != ESP_OK) return false;
+        written++;
+        --max_records;
+        s_flash_comp_starts_last_written_us     = esp_timer_get_time();
+        s_flash_comp_starts_last_written_starts = starts;
+        s_flash_comp_starts_last_written_hour   = hour;
+        Lock lk(s_mtx, wait_ticks);
+        if (lk.acquired() && s_comp_starts_update_seq == seq) s_comp_starts_flash_dirty = false;
+        return true;
+    };
+    if (force_flush && !flush_comp_starts()) return written;
     while (max_records) {
         bool appended = false;
         for (size_t try_src = 0; try_src < kJournalSources; ++try_src) {
@@ -2582,6 +2899,7 @@ static size_t history_flash_service_journal(size_t max_records, TickType_t wait_
         }
         if (!appended) break;
     }
+    if (!force_flush) (void)flush_comp_starts();
     return written;
 }
 
@@ -2628,6 +2946,8 @@ bool history_flash_forget() {
         if (!history_lk.acquired()) return false;
         persist_wipe(logic::history_catalog_fingerprint(), s_x10a_target_fp.load(),
                      s_mb_target_fp.load(), s_env3_enabled);
+        comp_starts_clear_locked(s_mb_target_fp.load());
+        comp_starts_clear_flash_locked();
         s_bucket = s_mb_bucket = s_env3_bucket = 0;
         s_have_bucket = s_mb_have_bucket = s_env3_have_bucket = false;
         s_last_commit_us = s_mb_last_commit_us = s_env3_last_commit_us = kNoCommitUs;

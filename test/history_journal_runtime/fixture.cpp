@@ -409,6 +409,81 @@ void legacy_checkup_skip() {
     require(s_flash_next_sequence >= 52 && s_flash_next_slot >= 6,
             "live_append_uses_monotonic_sequence_past_retired_checkup");
 }
+
+void comp_starts_persist_across_ota() {
+    boot();
+    const uint32_t target_fp = current_mb_target_fp(daik::detail::cfg);
+    require(target_fp != 0, "comp_starts_target_fp_nonzero");
+
+    // 1. Record observed compressor starts and flush via the shutdown/OTA handler.
+    ModbusCompStartsTracker tr;
+    tr.observe_sample(1, 1, false, 10000);
+    tr.observe_sample(1, 1, true, 15000);
+    tr.observe_sample(1, 1, false, 20000);
+    tr.observe_sample(1, 1, true, 25000);
+    CompStartsFlashPayload saved{};
+    tr.export_payload(25000, saved);
+    history_comp_starts_update(saved, target_fp, true);
+    history_flash_save();
+    require(journal_sdk::writes > 0, "comp_starts_shutdown_writes_flash");
+
+    // 2. Simulate an OTA reboot where .noinit did NOT survive and wall clock moved forward by 2 h.
+    std::memset(&s_comp_starts_store, 0, sizeof(s_comp_starts_store));
+    sdk::mutex_count         = 0;
+    sdk::reset_reason        = 1;
+    s_mtx                    = nullptr;
+    s_flash_mtx              = nullptr;
+    s_flash_shutdown_started = false;
+    s_flash_forgotten        = false;
+    s_flash_restore_done     = false;
+    s_flash_scan_ok          = false;
+    s_flash_restore_ring     = 0;
+    journal_sdk::unix_origin += 2 * 3600;
+    sdk::now_us = 1000000;
+    boot(/*clear_flash=*/false);
+    CompStartsFlashPayload restored{};
+    uint32_t               age_hours = 99;
+    require(!history_comp_starts_consume_restore(target_fp, restored, age_hours),
+            "no_noinit_restore_when_ram_cleared");
+    history_service_flash_restore();
+    require(history_comp_starts_consume_restore(target_fp, restored, age_hours),
+            "flash_restore_delivers_comp_starts_after_ota");
+    require(age_hours == 2u && restored.observed == 1 && restored.starts_session == 2u &&
+                restored.bins[0].starts == 2u && restored.bins[0].observed_s == 15u,
+            "flash_restore_preserves_counts_and_wall_age");
+    require(!history_comp_starts_consume_restore(target_fp, restored, age_hours),
+            "flash_restore_consumed_once");
+
+    // 3. Seal .noinit and simulate a power-preserving soft reboot (RAM survives immediately).
+    history_comp_starts_update(restored, target_fp, false);
+    sdk::mutex_count         = 0;
+    sdk::reset_reason        = 3; // ESP_RST_SW (power-preserving reset)
+    s_mtx                    = nullptr;
+    s_flash_mtx              = nullptr;
+    s_flash_shutdown_started = false;
+    s_flash_forgotten        = false;
+    s_flash_restore_done     = false;
+    s_flash_scan_ok          = false;
+    s_flash_restore_ring     = 0;
+    journal_sdk::synced      = false; // .noinit must adopt even before SNTP sync
+    boot(/*clear_flash=*/false);
+    require(history_comp_starts_consume_restore(target_fp, restored, age_hours),
+            "noinit_restores_comp_starts_before_sntp");
+    require(age_hours == 0u && restored.starts_session == 2u,
+            "noinit_restore_has_zero_age_and_counts");
+    // Once SNTP syncs later, flash must not re-deliver a duplicate restore over .noinit.
+    journal_sdk::synced = true;
+    history_service_flash_restore();
+    require(!history_comp_starts_consume_restore(target_fp, restored, age_hours),
+            "noinit_adoption_suppresses_duplicate_flash_restore");
+
+    // 4. Changing target / factory forget clears persisted state cleanly.
+    const uint32_t other_fp = history_homehub_target_fingerprint("other.local", 502, 1);
+    history_modbus_reset(other_fp);
+    require(!history_comp_starts_consume_restore(target_fp, restored, age_hours),
+            "target_reset_clears_old_comp_starts");
+    require(history_flash_forget(), "factory_forget_erases_comp_starts");
+}
 } // namespace
 } // namespace daik
 
@@ -419,6 +494,8 @@ int main(int argc, char** argv) {
     try {
         if (name == "legacy_checkup_skip" && argc == 2)
             daik::legacy_checkup_skip();
+        else if (name == "comp_starts_persist_across_ota" && argc == 2)
+            daik::comp_starts_persist_across_ota();
         else if (name == "nor_contract" && argc == 2)
             daik::nor_contract();
         else if (name == "restore_before_pending_bucket" && argc == 2)

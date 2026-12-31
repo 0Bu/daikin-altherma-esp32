@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -347,6 +347,7 @@ I18N.pl = localeValues([
   /* hist.valve_none */ "Brak pozycji CWU w zarejestrowanym okresie.",
   /* hist.valve_dhw */ "CWU",
   /* hist.valve_space */ "Obieg pomieszczeń",
+  /* hist.valve_dhw_phase */ "Zawór 3-drogowy: CWU",
   /* hist.valve_aria */ plAria("zaworu 3-drogowego"),
   /* hist.valve2_on_total */ (d) => `Wyjście 2WV WŁ. · ${d}`,
   /* hist.valve2_off_total */ (d) => `Wyjście 2WV WYŁ. · ${d}`,

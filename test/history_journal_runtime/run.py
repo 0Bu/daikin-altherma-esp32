@@ -147,7 +147,8 @@ def oracle_failed(result, case, oracle):
 
 baseline = build(SOURCE, "baseline")
 cases = [
-    "legacy_checkup_skip", "nor_contract", "restore_before_pending_bucket",
+    "legacy_checkup_skip", "comp_starts_persist_across_ota", "nor_contract",
+    "restore_before_pending_bucket",
     "sequence_rejections", "trend_sequence_prepare", "trend_sequence_readback",
     "trend_sequence_commit_error",
     "forget_before_start", "forget_during_lookup", "forget_during_scan",

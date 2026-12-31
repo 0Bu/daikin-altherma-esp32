@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -342,6 +342,7 @@ I18N.cs = localeValues([
   /* hist.valve_none */ "V zaznamenaném období nebyla zaznamenána poloha TUV.",
   /* hist.valve_dhw */ "TUV",
   /* hist.valve_space */ "Prostorový okruh",
+  /* hist.valve_dhw_phase */ "Trojcestný ventil: TUV",
   /* hist.valve_aria */ csAria("trojcestného ventilu"),
   /* hist.valve2_on_total */ (d) => `Výstup 2WV ZAP · ${d}`,
   /* hist.valve2_off_total */ (d) => `Výstup 2WV VYP · ${d}`,

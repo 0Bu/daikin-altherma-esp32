@@ -3204,6 +3204,26 @@
       },
       "test_source_sha256": "5b297cbc5a601787c282ef4793fa2ec6142ce3e231e9a93e60dc520e73118268",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17, macOS host",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "date": "2026-12-31",
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Persist standalone observed Modbus compressor starts across soft resets (.noinit) and OTA/power cycles (HistoryJournalSource::ModbusCompStarts = 5 in the upper-flash history journal), adding export_payload/restore_persisted/mb_comp_starts_payload_valid/mb_comp_starts_payload_valid_bytes in main/logic/modbus_comp_starts.hpp and history_journal_comp_starts_header_matches in main/logic/history_persist.hpp with branch tests in test/test_logic.cpp.",
+      "sources": {
+        "main/logic/history_persist.hpp": "ea92c2ddbe7590978a1d4a364c40786b4b89a0886d3257e0a8d6996678fcdbd8",
+        "main/logic/modbus_comp_starts.hpp": "d29cd46166392e80eeef29b8ecadbd1ca848a091ffec33a78c963fc3824c0d8a"
+      },
+      "test_source_sha256": "de35d2f531e6158dcf673908de5bef88df55e2311dabc435f9c2297e75cf5f81",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -3346,8 +3366,8 @@
         "taken": 436
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 492,
-        "taken": 463
+        "outcomes": 502,
+        "taken": 474
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 82,
@@ -3430,8 +3450,8 @@
         "taken": 26
       },
       "main/logic/modbus_comp_starts.hpp": {
-        "outcomes": 76,
-        "taken": 71
+        "outcomes": 140,
+        "taken": 135
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 52,
@@ -3744,8 +3764,8 @@
         "taken": 522
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 567,
-        "taken": 535
+        "outcomes": 579,
+        "taken": 548
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 94,
@@ -3828,8 +3848,8 @@
         "taken": 47
       },
       "main/logic/modbus_comp_starts.hpp": {
-        "outcomes": 78,
-        "taken": 75
+        "outcomes": 148,
+        "taken": 145
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 72,
@@ -4142,8 +4162,8 @@
         "taken": 520
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 565,
-        "taken": 533
+        "outcomes": 577,
+        "taken": 546
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 94,
@@ -4226,8 +4246,8 @@
         "taken": 47
       },
       "main/logic/modbus_comp_starts.hpp": {
-        "outcomes": 78,
-        "taken": 75
+        "outcomes": 148,
+        "taken": 145
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 72,
@@ -4540,8 +4560,8 @@
         "taken": 520
       },
       "main/logic/history_persist.hpp": {
-        "outcomes": 565,
-        "taken": 533
+        "outcomes": 577,
+        "taken": 546
       },
       "main/logic/homehub_map.hpp": {
         "outcomes": 94,
@@ -4624,8 +4644,8 @@
         "taken": 47
       },
       "main/logic/modbus_comp_starts.hpp": {
-        "outcomes": 78,
-        "taken": 75
+        "outcomes": 148,
+        "taken": 145
       },
       "main/logic/modbus_plan.hpp": {
         "outcomes": 72,

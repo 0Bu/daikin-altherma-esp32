@@ -1633,13 +1633,15 @@ function inspectSig(e, modbusDefrost = false) {
     return inspVal(m.x10a, d) + (m.mb ? "/" + inspectModbusSignature(m.mb) : "")
       + (m.compare ? "/" + m.compare.value : "");
   }) : []).join(",");
+  const compStartsSig = S.insp === "comp" && S.inspHistId !== "compressor_state" &&
+    S.status?.modbus?.enabled ? JSON.stringify(S.status.modbus.comp_starts ?? null) : "";
   // LANG guarantees the full body is redrawn even when this particular entry's title/live sentence
   // happens to be spelled identically in both dictionaries.
   return [LANG, S.insp, inspTitleText(e, d), inspVal(row, d), inspectModbusSignature(fb),
           d && e.head ? e.head(d) : "",
           inspFieldText(e, "what", d) || "",
           inspNowText(e, d) || "", inspHeld(e, d) ? "held" : "",
-          inspUnknownAge(e, d) ? "unknown_age" : "", rows, modbusDefrost].join("|");
+          inspUnknownAge(e, d) ? "unknown_age" : "", rows, modbusDefrost, compStartsSig].join("|");
 }
 
 // The trend under the inspector: the same chart the value list draws. A resolved X10A row chooses
@@ -1722,6 +1724,10 @@ function renderInspectHist(e, row, mode = "") {
       request("bsh_state");
       request("bsh_state", "modbus");
     }
+    if (trendSource && typeof hasValvePhaseOverlay === "function" && hasValvePhaseOverlay(id)) {
+      if (trendSource === "x10a") request("valve_dhw");
+      else if (trendSource === "modbus") request("valve_dhw", "modbus");
+    }
   }
   const h = id && trendSource !== "modbus" ? S.hist.get(id) : null;
   const mh = id && trendSource !== "x10a" ? S.hist.get(histCacheKey(id, "modbus")) : null;
@@ -1732,16 +1738,23 @@ function renderInspectHist(e, row, mode = "") {
   const state = id && typeof STATE_HIST !== "undefined" && STATE_HIST[id]
     ? historyView(id, trendSource) : null;
   const liveGen = state?.gen || "";
-  const auxGen = id === "dhw_tank" ? tankAuxRevision(tankAuxHistories()) : "";
-  const sourceDefault = h && mh && !S.histHidden?.has(id) ? histX10aDown() : "";
+  const auxGen = id === "dhw_tank" ? tankAuxRevision(tankAuxHistories())
+    : (typeof hasValvePhaseOverlay === "function" && hasValvePhaseOverlay(id))
+      ? `${tankAuxRevision(valveAuxHistories())}:${histPhaseHidden(id, "valve_dhw") ? "voff" : "von"}`
+      : "";
+  const globalHidden = S.histHidden?.has("*") ? [...S.histHidden.get("*")].sort().join(",") : "";
+  const hasExplicitHidden = !!S.histHidden?.has("*") || !!S.histHidden?.has(id);
+  const sourceDefault = h && mh && !hasExplicitHidden ? histX10aDown() : "";
   const flowScaleKey = id === "flow" || id === "pth"
     ? [typeof modbusFlowScaleUnverified === "function" && modbusFlowScaleUnverified(),
-       !!S.histHidden?.has(id)].join(":")
+       hasExplicitHidden, globalHidden].join(":")
     : "";
+  const compStartsHistSig = id === "compressor_state" && S.status?.modbus?.enabled
+    ? JSON.stringify(S.status.modbus.comp_starts ?? null) : "";
   // histHtml carries localised axis/readout copy. A language switch must therefore invalidate the
   // inspector chart even when the series generation and pinned sample are unchanged.
   const sig = [LANG, id, trendSource, historyRingRevision(h), historyRingRevision(mh),
-               liveGen, auxGen, sourceDefault, flowScaleKey,
+               liveGen, auxGen, globalHidden, sourceDefault, flowScaleKey, compStartsHistSig,
                JSON.stringify(pin ?? null)].join("|");
   if (sig === S.inspHistSig) return started;
   S.inspHistSig = sig;
@@ -1889,7 +1902,10 @@ function renderInspect(mode = "") {
   // The inspector records its signature immediately, so its writes cannot wait for clickHold.
   // setHtml still preserves identical prose while a values poll changes the headline number.
   setHtml("inspBody", what + (sentence ? descParaHtml(esc(sentence)) : "") + inspHeldHtml(e, d), false);
-  const rows = !d ? "" : inspValues(e, row, fb)
+  let compStartsPlaced = false;
+  const showCompStartsInRows = S.insp === "comp" && S.inspHistId !== "compressor_state" &&
+    typeof modbusCompStartsHtml === "function";
+  let rows = !d ? "" : inspValues(e, row, fb)
     // A member reading with a twin gets the gateway's value as its OWN row, labelled "(Modbus)" and
     // petrol throughout — never appended to the X10A value in the same cell, which is what this did
     // first and which rendered as "46.2 °C 46.0 °C": two numbers of equal weight, jammed together,
@@ -1902,6 +1918,11 @@ function renderInspect(mode = "") {
         : "";
       if (!m.mb) return row;
       const mbUnit = displayUnit(m.mb);
+      let afterMb = inspComparisonHtml(m, d);
+      if (showCompStartsInRows && m.mb.off === 31 && (m.mb.space || "input") === "input") {
+        afterMb += modbusCompStartsHtml();
+        compStartsPlaced = true;
+      }
       // The gateway's OWN label, like the explainer line — it names the register the number came
       // from, which is what someone checking the pairing against real hardware needs to read.
       return row +
@@ -1909,9 +1930,10 @@ function renderInspect(mode = "") {
           `<span>${esc(displayHomeHubLabel(m.mb))} ` +
             `<span class="mb-tag">${esc(t("src.modbus_tag"))}</span></span>` +
           `<span>${esc(displayValue(m.mb))}${mbUnit ? " " + esc(mbUnit) : ""}</span></div>` +
-        inspComparisonHtml(m, d);
+        afterMb;
     })
     .join("");
+  if (showCompStartsInRows && !compStartsPlaced) rows += modbusCompStartsHtml();
   setHtml("inspRows", rows, false);
 }
 

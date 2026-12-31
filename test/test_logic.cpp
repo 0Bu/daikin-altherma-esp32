@@ -2229,36 +2229,36 @@ static void test_config_transaction() {
     // would be silently dropped by every service save.
     {
         Config c;
-        c.wifi_ssid                = "ExampleNet";
-        c.wifi_pass                = "pass";
-        c.wifi_ssid_backup         = "ssid-bak";
-        c.wifi_pass_backup         = "pass-bak";
-        c.wifi_rollback_active     = true;
-        c.wifi_rolled_back         = true;
-        c.mqtt_uri                 = "mqtt://u";
-        c.mqtt_user                = "mu";
-        c.mqtt_pass                = "mp";
-        c.mqtt_base                = "base/topic";
-        c.env3_enabled             = true;
-        c.env3_sda                 = 7;
-        c.env3_scl                 = 8;
-        c.board_preset_id          = BoardPresetId::M5StackAtomS3Lite;
-        c.board_user_set           = true;
-        c.syslog_host              = "sl";
-        c.syslog_port              = 1514;
-        c.ntp_server               = "ntp";
-        c.led_gpio                 = 21;
-        c.led_type                 = 1;
-        c.led_inverted             = true;
-        c.btn_gpio                 = 41;
-        c.btn_active_low           = false;
-        c.ota_channel              = OtaChannel::Dev;
-        c.ui_lang                  = UiLang::De;
-        c.mb_host                  = "hub";
-        c.mb_port                  = 1502;
-        c.mb_unit_id               = 9;
-        c.mb_discovery_done        = true;
-        const ConfigBlob b         = config_blob_from(c);
+        c.wifi_ssid            = "ExampleNet";
+        c.wifi_pass            = "pass";
+        c.wifi_ssid_backup     = "ssid-bak";
+        c.wifi_pass_backup     = "pass-bak";
+        c.wifi_rollback_active = true;
+        c.wifi_rolled_back     = true;
+        c.mqtt_uri             = "mqtt://u";
+        c.mqtt_user            = "mu";
+        c.mqtt_pass            = "mp";
+        c.mqtt_base            = "base/topic";
+        c.env3_enabled         = true;
+        c.env3_sda             = 7;
+        c.env3_scl             = 8;
+        c.board_preset_id      = BoardPresetId::M5StackAtomS3Lite;
+        c.board_user_set       = true;
+        c.syslog_host          = "sl";
+        c.syslog_port          = 1514;
+        c.ntp_server           = "ntp";
+        c.led_gpio             = 21;
+        c.led_type             = 1;
+        c.led_inverted         = true;
+        c.btn_gpio             = 41;
+        c.btn_active_low       = false;
+        c.ota_channel          = OtaChannel::Dev;
+        c.ui_lang              = UiLang::De;
+        c.mb_host              = "hub";
+        c.mb_port              = 1502;
+        c.mb_unit_id           = 9;
+        c.mb_discovery_done    = true;
+        const ConfigBlob b     = config_blob_from(c);
         CHECK(b.wifi_ssid == "ExampleNet" && b.wifi_pass == "pass");
         CHECK(b.wifi_ssid_backup == "ssid-bak" && b.wifi_pass_backup == "pass-bak");
         CHECK(b.wifi_rollback_active && b.wifi_rolled_back);
@@ -2896,20 +2896,20 @@ static void test_config_load_verdict() {
 // the service-blob serializer every save uses; this pins the pure half of that pipeline.
 static void test_config_factory_seed() {
     // An installation with every carried-or-not setting away from its default.
-    Config current                 = config_tx_live();
-    current.wifi_ssid_backup       = "fallback";
-    current.wifi_pass_backup       = "old-pass";
-    current.wifi_rollback_active   = true;
-    current.wifi_rolled_back       = true;
-    current.mqtt_user              = "mqtt-user";
-    current.mqtt_pass              = "mqtt-pass";
-    current.mqtt_base              = "daikin-altherma-esp32/plant";
-    current.syslog_port            = 1514;
-    current.ui_lang                = UiLang::De;
-    current.ota_channel            = OtaChannel::Dev;
-    current.mb_discovery_done      = true;
-    current.env3_sda               = 5;
-    current.env3_scl               = 6;
+    Config current               = config_tx_live();
+    current.wifi_ssid_backup     = "fallback";
+    current.wifi_pass_backup     = "old-pass";
+    current.wifi_rollback_active = true;
+    current.wifi_rolled_back     = true;
+    current.mqtt_user            = "mqtt-user";
+    current.mqtt_pass            = "mqtt-pass";
+    current.mqtt_base            = "daikin-altherma-esp32/plant";
+    current.syslog_port          = 1514;
+    current.ui_lang              = UiLang::De;
+    current.ota_channel          = OtaChannel::Dev;
+    current.mb_discovery_done    = true;
+    current.env3_sda             = 5;
+    current.env3_scl             = 6;
 
     const Config               factory; // the fresh device's non-Kconfig defaults
     const std::vector<uint8_t> factory_raw = config_blob_serialize(config_blob_from(factory));
@@ -12627,11 +12627,11 @@ static void test_config_store() {
         diagnostics_suffix_bytes + room_generation_suffix_bytes + diagnostics_source_suffix_bytes;
     constexpr size_t kV15SlotBytes = 24; // 4 empty strings (8 B) + 4 zero u32s (16 B)
     ConfigBlob       net_only;
-    net_only.wifi_ssid              = "net";
-    net_only.mqtt_base              = "daikin-legacy";
-    net_only.mb_host                = "hub.local";
-    std::vector<uint8_t> v14        = config_blob_serialize(net_only);
-    const size_t         v14_tail   = v14.size() - 4;
+    net_only.wifi_ssid            = "net";
+    net_only.mqtt_base            = "daikin-legacy";
+    net_only.mb_host              = "hub.local";
+    std::vector<uint8_t> v14      = config_blob_serialize(net_only);
+    const size_t         v14_tail = v14.size() - 4;
     v14.erase(v14.begin() +
                   static_cast<std::ptrdiff_t>(
                       v14_tail -
@@ -19067,10 +19067,12 @@ static void test_history_persist() {
     CHECK(history_journal_source_rings(HistoryJournalSource::Modbus) == 35);
     CHECK(history_journal_source_rings(HistoryJournalSource::Env3) == 3);
     CHECK(history_journal_source_rings(HistoryJournalSource::RetiredCheckup) == 0);
-    CHECK(HISTORY_JOURNAL_SOURCE_COUNT == 5);
+    CHECK(HISTORY_JOURNAL_SOURCE_COUNT == 6);
     CHECK(history_journal_source_rings(HistoryJournalSource::RetiredRoom) == 0);
+    CHECK(history_journal_source_rings(HistoryJournalSource::ModbusCompStarts) == 0);
     CHECK(static_cast<unsigned>(HistoryJournalSource::RetiredCheckup) == 3);
     CHECK(static_cast<unsigned>(HistoryJournalSource::RetiredRoom) == 4);
+    CHECK(static_cast<unsigned>(HistoryJournalSource::ModbusCompStarts) == 5);
     CHECK(history_journal_slot_offset(17) == 17 * 256);
     CHECK(history_journal_sector_first_slot(17) == 16);
     CHECK(history_journal_next_sector_slot(15) == 16);
@@ -19866,8 +19868,8 @@ static void test_history_identity() {
         prev34_crc                  = history_fp_u32(prev34_crc, kPrev34);
         prev34_crc                  = history_fp_u32(prev34_crc, kPrevMb17);
         prev34_crc = history_fp_u32(prev34_crc, static_cast<uint32_t>(ENV3_HISTORY_COUNT));
-        uint32_t x10a_prev34[kPrev34] = {};
-        uint32_t mb_prev17[kPrevMb17] = {};
+        uint32_t         x10a_prev34[kPrev34] = {};
+        uint32_t         mb_prev17[kPrevMb17] = {};
         constexpr size_t kCircSlot            = 31;
         const TrendDef   kRetiredCirc{"circulation_state",   static_cast<TrendKind>(6), 0, 0, "",
                                     "DHW circulation pump"};
@@ -19958,8 +19960,8 @@ static void test_history_identity() {
         prev32_crc                  = history_fp_u32(prev32_crc, kPrev32);
         prev32_crc                  = history_fp_u32(prev32_crc, kPrevMb17);
         prev32_crc = history_fp_u32(prev32_crc, static_cast<uint32_t>(ENV3_HISTORY_COUNT));
-        uint32_t x10a_prev32[kPrev32] = {};
-        uint32_t mb_prev17[kPrevMb17] = {};
+        uint32_t         x10a_prev32[kPrev32] = {};
+        uint32_t         mb_prev17[kPrevMb17] = {};
         constexpr size_t kCircSlot            = 31;
         const TrendDef   kRetiredCirc{"circulation_state",   static_cast<TrendKind>(6), 0, 0, "",
                                     "DHW circulation pump"};
@@ -24327,6 +24329,190 @@ void test_modbus_comp_starts() {
         const auto s = tr.snapshot(50 * MB_COMP_STARTS_HOUR_MS + 5000, true, 1, 5);
         CHECK(s.observed && s.continuity_ok && s.starts_session == 0 && s.starts_24h == 0 &&
               s.gaps_session == 0 && s.gaps_24h == 0 && s.observed_s_24h == 0);
+    }
+
+    // Export + restore across a reboot/OTA: keeps both session and 24h counts, books exactly one
+    // continuity gap across the blind reboot window, never synthesizes a start on the first sample
+    // after boot, and shifts/expires hourly bins by elapsed wall hours.
+    ModbusCompStartsTracker pre;
+    pre.observe_sample(1, 1, false, 10000);
+    pre.observe_sample(1, 1, true, 15000);  // start 1 in hour 0 (+5 s)
+    pre.observe_sample(1, 1, false, 20000); // (+5 s)
+    pre.observe_sample(1, 1, true, 25000);  // start 2 in hour 0 (+5 s -> 15 s)
+    CompStartsFlashPayload saved{};
+    pre.export_payload(25000, saved);
+    CHECK(mb_comp_starts_payload_valid(saved));
+    CHECK(mb_comp_starts_payload_valid_bytes(reinterpret_cast<const uint8_t*>(&saved),
+                                             rt(sizeof(saved))));
+    CHECK(!mb_comp_starts_payload_valid_bytes(rt<const uint8_t*>(nullptr), rt(sizeof(saved))));
+    CHECK(!mb_comp_starts_payload_valid_bytes(reinterpret_cast<const uint8_t*>(&saved),
+                                              rt(sizeof(saved) - 1)));
+    CHECK(saved.observed == 1 && saved.starts_session == 2 && saved.gaps_session == 0);
+    CHECK(saved.bins[0].starts == 2 && saved.bins[0].gaps == 0 && saved.bins[0].observed_s == 15);
+
+    // Case 1: immediate .noinit adopt at boot (age_hours == 0).
+    ModbusCompStartsTracker post_ram;
+    CHECK(post_ram.restore_persisted(1, saved, 0, 0));
+    {
+        const auto s = post_ram.snapshot(0, false, 0, 5);
+        CHECK(s.observed && !s.continuity_ok && s.starts_session == 2 && s.starts_24h == 2 &&
+              s.gaps_session == 1 && s.gaps_24h == 1 && s.observed_s_24h == 15);
+    }
+    // First post-reboot sample sees running=true: must NOT synthesize a start or double-count gap.
+    post_ram.observe_sample(1, 2, true, 5000);
+    {
+        const auto s = post_ram.snapshot(5000, true, 2, 5);
+        CHECK(s.observed && s.continuity_ok && s.starts_session == 2 && s.starts_24h == 2 &&
+              s.gaps_session == 1 && s.gaps_24h == 1 && s.observed_s_24h == 15);
+    }
+    // Subsequent 0 -> 1 edge counts normally on top of restored counts.
+    post_ram.observe_sample(1, 2, false, 10000);
+    post_ram.observe_sample(1, 2, true, 15000);
+    {
+        const auto s = post_ram.snapshot(15000, true, 2, 5);
+        CHECK(s.starts_session == 3 && s.starts_24h == 3 && s.gaps_session == 1 &&
+              s.gaps_24h == 1 && s.observed_s_24h == 25);
+    }
+
+    // Case 2: delayed flash restore after SNTP sync merges under already-live boot observations.
+    ModbusCompStartsTracker post_ota;
+    post_ota.observe_sample(1, 1, false, 10000);
+    post_ota.observe_sample(1, 1, true, 15000); // 1 new start + 5 s observed before SNTP synced
+    CHECK(post_ota.restore_persisted(1, saved, 2, 20000)); // 2 wall hours elapsed
+    {
+        const auto s = post_ota.snapshot(20000, true, 1, 5);
+        CHECK(s.observed && s.continuity_ok && s.starts_session == 3 && s.starts_24h == 3 &&
+              s.gaps_session == 1 && s.gaps_24h == 1 && s.observed_s_24h == 20);
+    }
+
+    // Case 3: flash restore older than 24 h retains cumulative session count while expiring 24 h
+    // bins cleanly.
+    ModbusCompStartsTracker post_old;
+    CHECK(post_old.restore_persisted(1, saved, 25, 0));
+    {
+        const auto s = post_old.snapshot(0, false, 0, 5);
+        CHECK(s.observed && s.starts_session == 2 && s.starts_24h == 0 && s.gaps_session == 1 &&
+              s.gaps_24h == 1 && s.observed_s_24h == 0);
+    }
+
+    // Corrupt / invalid payloads and invalid restore arguments are rejected fail-closed.
+    {
+        CompStartsFlashPayload bad = saved;
+        bad.magic                  = 0;
+        CHECK(!mb_comp_starts_payload_valid(bad));
+        CHECK(!mb_comp_starts_payload_valid_bytes(reinterpret_cast<const uint8_t*>(&bad),
+                                                  sizeof(bad)));
+        bad         = saved;
+        bad.version = 99;
+        CHECK(!mb_comp_starts_payload_valid(bad));
+        CHECK(!mb_comp_starts_payload_valid_bytes(reinterpret_cast<const uint8_t*>(&bad),
+                                                  sizeof(bad)));
+        bad          = saved;
+        bad.reserved = 1;
+        CHECK(!mb_comp_starts_payload_valid(bad));
+        CHECK(!mb_comp_starts_payload_valid_bytes(reinterpret_cast<const uint8_t*>(&bad),
+                                                  sizeof(bad)));
+        bad          = saved;
+        bad.observed = 2;
+        CHECK(!mb_comp_starts_payload_valid(bad));
+        CHECK(!mb_comp_starts_payload_valid_bytes(reinterpret_cast<const uint8_t*>(&bad),
+                                                  sizeof(bad)));
+        bad                    = saved;
+        bad.bins[0].observed_s = 3601;
+        CHECK(!mb_comp_starts_payload_valid(bad));
+        CHECK(!mb_comp_starts_payload_valid_bytes(reinterpret_cast<const uint8_t*>(&bad),
+                                                  sizeof(bad)));
+        CHECK(!post_old.restore_persisted(1, bad, 0, 0));
+        CHECK(!post_old.restore_persisted(0, saved, 0, 0));
+        CHECK(!post_old.restore_persisted(1, saved, 0, -1));
+        CompStartsFlashPayload unobs = saved;
+        unobs.observed               = 0;
+        CHECK(!post_old.restore_persisted(1, unobs, 0, 0));
+    }
+
+    // Export edge cases: unobserved tracker, negative now_ms, and >= 24h idle shift.
+    {
+        ModbusCompStartsTracker empty;
+        CompStartsFlashPayload  ep{};
+        empty.export_payload(1000, ep);
+        CHECK(mb_comp_starts_payload_valid(ep) && ep.observed == 0 && ep.starts_session == 0);
+        CompStartsFlashPayload neg{};
+        pre.export_payload(-1, neg);
+        CHECK(mb_comp_starts_payload_valid(neg) && neg.observed == 1 && neg.bins[0].starts == 2);
+        CompStartsFlashPayload shifted{};
+        pre.export_payload(25 * MB_COMP_STARTS_HOUR_MS, shifted);
+        CHECK(mb_comp_starts_payload_valid(shifted) && shifted.starts_session == 2 &&
+              shifted.bins[0].starts == 0);
+    }
+
+    // Delayed flash merge when uptime has already passed 24h and saved age >= 24h, plus target-gen
+    // replacement and uint16 export saturation.
+    {
+        ModbusCompStartsTracker late;
+        late.observe_sample(1, 1, false, 1000);
+        late.observe_sample(1, 1, true, 6000);
+        CHECK(late.restore_persisted(1, saved, 25, 25 * MB_COMP_STARTS_HOUR_MS));
+        const auto s = late.snapshot(25 * MB_COMP_STARTS_HOUR_MS, true, 1, 5);
+        CHECK(s.starts_session == 3 && s.gaps_session == 1);
+        // Different target generation replaces rather than merges.
+        CHECK(late.restore_persisted(2, saved, 0, 25 * MB_COMP_STARTS_HOUR_MS));
+        const auto rep = late.snapshot(25 * MB_COMP_STARTS_HOUR_MS, false, 0, 5);
+        CHECK(rep.starts_session == 2 && rep.gaps_session == 1);
+        // Saturating uint16 export when a bin exceeds 65535 starts/gaps.
+        CompStartsFlashPayload maxbin = saved;
+        maxbin.bins[0].starts         = UINT16_MAX;
+        maxbin.bins[0].gaps           = UINT16_MAX;
+        ModbusCompStartsTracker sat;
+        CHECK(sat.restore_persisted(1, maxbin, 0, 0));
+        sat.observe_sample(1, 1, false, 5000);
+        sat.observe_sample(1, 1, true, 10000);
+        CompStartsFlashPayload sat_out{};
+        sat.export_payload(10000, sat_out);
+        CHECK(sat_out.bins[0].starts == UINT16_MAX && sat_out.bins[0].gaps == UINT16_MAX);
+    }
+
+    // Journal header contract and series-id guards for ModbusCompStarts checkpoints.
+    CHECK(history_series_id(HistoryJournalSource::ModbusCompStarts, 0) == 0);
+    {
+        size_t cnt = 99;
+        CHECK(history_legacy_disinfection_id_list(HistoryJournalSource::ModbusCompStarts, cnt) ==
+                  nullptr &&
+              cnt == 0);
+    }
+    HistoryJournalHeader cs_h{};
+    cs_h.magic       = HISTORY_JOURNAL_MAGIC;
+    cs_h.version     = HISTORY_JOURNAL_VERSION;
+    cs_h.source      = static_cast<uint8_t>(HistoryJournalSource::ModbusCompStarts);
+    cs_h.flags       = HISTORY_JOURNAL_FLAG_TARGET_SCOPED;
+    cs_h.catalog_fp  = MB_COMP_STARTS_PERSIST_MAGIC;
+    cs_h.commit      = HISTORY_JOURNAL_COMMITTED;
+    cs_h.value_count = HISTORY_JOURNAL_COMP_STARTS_VALUES;
+    cs_h.slot_bytes  = static_cast<uint16_t>(HISTORY_JOURNAL_SLOT_BYTES);
+    cs_h.sequence    = 9;
+    cs_h.bucket      = 490000;
+    cs_h.dt_s        = MB_COMP_STARTS_JOURNAL_DT_S;
+    cs_h.rings[0] = cs_h.rings[1] = cs_h.rings[2] = 1;
+    history_journal_set_scope(cs_h, 0x12345678u);
+    CHECK(history_journal_comp_starts_header_matches(cs_h));
+    {
+        HistoryJournalHeader h2 = cs_h;
+        h2.source               = static_cast<uint8_t>(HistoryJournalSource::Modbus);
+        CHECK(!history_journal_comp_starts_header_matches(h2));
+        h2 = cs_h;
+        history_journal_set_scope(h2, 0);
+        CHECK(!history_journal_comp_starts_header_matches(h2));
+        h2          = cs_h;
+        h2.rings[0] = 2;
+        CHECK(!history_journal_comp_starts_header_matches(h2));
+        h2          = cs_h;
+        h2.rings[1] = 2;
+        CHECK(!history_journal_comp_starts_header_matches(h2));
+        h2          = cs_h;
+        h2.rings[2] = 2;
+        CHECK(!history_journal_comp_starts_header_matches(h2));
+        h2      = cs_h;
+        h2.dt_s = HISTORY_DT_S;
+        CHECK(!history_journal_comp_starts_header_matches(h2));
     }
 }
 

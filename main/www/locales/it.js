@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
 const itAria = (x) => (l, d) => `${l} — cronologia ${x}. ${d}. I tasti freccia leggono i singoli campioni.`;
 const itMb = (a, p = "al") => (r) => `${a}${r ? ` ${p} registro ${r}` : ""}.`;
 I18N.it = localeValues([
@@ -342,6 +342,7 @@ I18N.it = localeValues([
   /* hist.valve_none */ "Nessuna posizione ACS nel periodo registrato.",
   /* hist.valve_dhw */ "ACS",
   /* hist.valve_space */ "Ambienti",
+  /* hist.valve_dhw_phase */ "Valvola a 3 vie: ACS",
   /* hist.valve_aria */ itAria("della valvola a 3 vie"),
   /* hist.valve2_on_total */ (d) => `2WV attiva · ${d}`,
   /* hist.valve2_off_total */ (d) => `2WV inattiva · ${d}`,
