@@ -390,7 +390,7 @@ files and each production header's comments. The main concerns are:
 | Concern | Representative assertions |
 |---|---|
 | Wire decoding and detection | CRC/framing, signed/scaled values, bounded extraction, register layout, page fingerprints, order-independent ties and stable IDs |
-| Configuration and hardware | Field-owned atomic commits, failed persistence, safe/reserved GPIOs, explicit presets, source deletion and consent generations |
+| Configuration and hardware | Field-owned atomic commits, failed persistence, safe/reserved GPIOs, explicit presets and source deletion |
 | Source truth | Availability/held rules, separate instruments, stale/retained input and working-point eligibility |
 | MQTT/Home Assistant | Typed payloads, injective identities, reconnect/availability, ACK-bound retained cleanup and private-data redaction |
 | HTTP/MCP/OTA | Host/origin/media-type boundaries, bounded bodies/chunks, OOM stages, read-only tools, versions/URLs/leases and deadline/heap policies |

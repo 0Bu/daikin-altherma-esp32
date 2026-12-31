@@ -74,6 +74,7 @@ PACKED_ENTRY_SYMBOLS = frozenset({
     'daik::discovery_owner_block()',
     'daik::do_detect(httpd_req*)',
     'daik::dwell_forget()',
+    'daik::hp_format(daik::ValueDef const&, unsigned char const*, int, int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&, daik::ValueDef const*, unsigned int, daik::SaturationWitness)',
     'daik::http_send_values_json(httpd_req*, std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >)',
     'daik::dns_task(void*)',
     'daik::dwell_forget()',

@@ -24,6 +24,8 @@
 // decodes through — the inverse of that one lookup, not a second opinion about what the labels
 // mean.
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 
 #include "convert.hpp"   // ERR_TYPE — the one table conv 203 decodes through
 
@@ -85,6 +87,70 @@ inline const char* fault_companion_state(size_t i, FaultClass c) {
     return on ? "1" : "0";
 }
 
-inline constexpr bool fault_companions_publishable(FaultClass c) { return c != FaultClass::Unknown; }
+inline constexpr bool fault_companions_publishable(FaultClass c) {
+    return c != FaultClass::Unknown;
+}
+
+// ── Textual fault-code transition tracker (syslog / diag log) ───────────────────────────────────
+// Numeric metrics stores (Telegraf → VictoriaMetrics) preserve `error_active` / `warning_active`
+// but drop alphanumeric `error_code` strings (`"U4"`, `"7H"`). Tracking per-slot transitions in
+// tiny fixed RAM lets the poll task emit one syslog/diag line whenever a unit raises, changes, or
+// clears a textual code without spamming on steady-state cycles or claiming clears on bus timeouts.
+inline constexpr size_t FAULT_LOG_MAX_SLOTS = 4;
+
+struct FaultCodeLogSlot {
+    uint8_t reg    = 0;
+    uint8_t off    = 0;
+    bool    active = false;
+    char    code[8]{};
+};
+
+struct FaultCodeLogState {
+    FaultCodeLogSlot slots[FAULT_LOG_MAX_SLOTS]{};
+    uint8_t          count = 0;
+};
+
+enum class FaultCodeTransition : uint8_t { None, Active, Changed, Cleared };
+
+inline bool fault_code_is_clear(const char* code) noexcept {
+    return std::strcmp(code, "0") == 0 || std::strcmp(code, "00") == 0 ||
+           std::strcmp(code, "--") == 0;
+}
+
+inline FaultCodeTransition fault_code_observe(FaultCodeLogState& st, uint8_t reg, uint8_t off,
+                                              const char* code, char (&prev_out)[8]) noexcept {
+    prev_out[0] = '\0';
+    if (!code) return FaultCodeTransition::None;
+
+    char   norm[8]{};
+    size_t n = 0;
+    while (code[n] != '\0' && code[n] != ':' && n < sizeof(norm) - 1) {
+        norm[n] = code[n];
+        ++n;
+    }
+    if (n == 0) return FaultCodeTransition::None;
+    const bool is_active = !fault_code_is_clear(norm);
+
+    for (uint8_t i = 0; i < st.count; ++i) {
+        FaultCodeLogSlot& s = st.slots[i];
+        if (s.reg != reg || s.off != off) continue;
+        if (std::strcmp(s.code, norm) == 0) return FaultCodeTransition::None;
+        std::memcpy(prev_out, s.code, sizeof(prev_out));
+        const bool was_active = s.active;
+        std::memcpy(s.code, norm, sizeof(s.code));
+        s.active = is_active;
+        if (was_active)
+            return is_active ? FaultCodeTransition::Changed : FaultCodeTransition::Cleared;
+        return is_active ? FaultCodeTransition::Active : FaultCodeTransition::None;
+    }
+
+    if (st.count >= FAULT_LOG_MAX_SLOTS) return FaultCodeTransition::None;
+    FaultCodeLogSlot& s = st.slots[st.count++];
+    s.reg               = reg;
+    s.off               = off;
+    s.active            = is_active;
+    std::memcpy(s.code, norm, sizeof(s.code));
+    return is_active ? FaultCodeTransition::Active : FaultCodeTransition::None;
+}
 
 } // namespace daik
