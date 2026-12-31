@@ -56,8 +56,7 @@ class Element {
     if (selector === ".vgroup[data-dashboard-card]")
       return this.children.filter(child => child.dataset.dashboardCard != null);
     if (selector === "[data-card]") return this.children.filter(child => child.dataset.card != null);
-    if (selector === "[data-chart][inert], [data-checkup-fault][inert]" ||
-        selector === "[data-chart], [data-checkup-fault]") return [];
+    if (selector === "[data-chart][inert]" || selector === "[data-chart]") return [];
     throw new Error(`unhandled card-navigation selector: ${selector}`);
   }
 }
@@ -93,8 +92,7 @@ vm.runInContext(readAppFragments(["i18n.js", "app_state.js", "dashboard.js"]) +
     lang: code => { LANG = code; }, text: key => t(key),
     poll: busy => { _pollBusy = busy; },
     recover: recoverOpenHistory,
-    render: (diagnosis, model, values) => {
-      checkupCardHtml = () => diagnosis;
+    render: (model, values) => {
       statusCardsHtml = () => model;
       valueGroupsHtml = typeof values === "function" ? values : () => values;
       renderCards();
@@ -132,11 +130,11 @@ ui.recover();
 assert.deepEqual(attempts, ["free_heap"], "an open Settings chart can recover while admitting one request");
 ui.S.stage = "dashboard";
 
-assert.equal(ui.S.dashboardCard, "diagnosis", "a new dashboard starts with diagnosis selected");
-ui.S.status = { diagnostics: { enabled: true }, hp: { connected: true } };
-ui.render(card("diagnosis"), card("model"), card("group:Operation") + card("modbus"));
-expectSelection("diagnosis", "initial available diagnosis");
-assert.deepEqual(keys(), ["diagnosis", "model", "group:Operation", "modbus"]);
+assert.equal(ui.S.dashboardCard, "model", "a new dashboard starts with model selected");
+ui.S.status = { hp: { connected: true } };
+ui.render(card("model"), card("group:Operation") + card("modbus"));
+expectSelection("model", "initial available model");
+assert.deepEqual(keys(), ["model", "group:Operation", "modbus"]);
 const stableElements = [browser, nav, host, ...host.children, ...nav.children];
 const attributeWrites = stableElements.map(element => element.attributeWrites);
 ui.sync();
@@ -145,10 +143,10 @@ assert.deepEqual(stableElements.map(element => element.attributeWrites), attribu
 assert.ok(nav.children.every(button => button.getAttribute("type") === "button" &&
   button.getAttribute("aria-controls") === "valueGroups"), "navigation uses native content-control buttons");
 for (const className of ["dashboard-card-icon", "dashboard-card-label"])
-  assert.equal(Array.from(nav.innerHTML.matchAll(new RegExp(`class="${className}"`, "g"))).length, 4,
+  assert.equal(Array.from(nav.innerHTML.matchAll(new RegExp(`class="${className}"`, "g"))).length, 3,
     `every rendered button has its ${className} element`);
 assert.doesNotMatch(nav.innerHTML, /dashboard-card-chevron/, "card names have no trailing navigation arrow");
-const knownKeys = ["diagnosis", "model", "group:Operation", "group:Domestic hot water", "group:Water circuit",
+const knownKeys = ["model", "group:Operation", "group:Domestic hot water", "group:Water circuit",
   "group:Refrigerant / outdoor", "group:Protection", "group:Electrical", "group:Device", "group:Other values", "modbus"];
 const knownIcons = knownKeys.map(key => ui.icon(key));
 assert.equal(new Set(knownIcons).size, knownKeys.length, "each standard card has its own recognizable icon");
@@ -184,7 +182,7 @@ ui.select("model");
 for (const code of locales) {
   ui.lang(code);
   selected()[0].focus();
-  ui.render(card("diagnosis", ui.text("nav.diagnosis")), card("model", ui.text("card.model")),
+  ui.render(card("model", ui.text("card.model")),
     card("group:Operation", ui.text("group.Operation")));
   expectSelection("model", `${code} locale repaint`);
   assert.equal(selected()[0].textContent, ui.text("card.model"), `${code} translated model navigation`);
@@ -195,7 +193,7 @@ ui.lang("en");
 
 const custom = 'group:Installer "A&B" <view>';
 const label = 'Installer "A&B" <view>';
-ui.render(card("diagnosis"), card("model"), card(custom, label));
+ui.render(card("model"), card(custom, label));
 ui.select(custom);
 expectSelection(custom, "escaped firmware custom group");
 assert.equal(selected()[0].textContent, label, "custom labels are text rather than markup");
@@ -205,107 +203,65 @@ assert.doesNotMatch(ui.vcard("Settings", "<p>Existing settings row</p>"), /data-
   "ordinary Settings cards stay outside dashboard navigation");
 
 // Changes in independently available sources must reconcile against the actual installed cards.
-ui.render(card("diagnosis"), card("model"), "");
-expectSelection("diagnosis", "custom source removed");
+ui.render(card("model"), "");
+expectSelection("model", "custom source removed");
+ui.render("", card("group:Operation"));
+expectSelection("group:Operation", "model disappears");
+ui.render(card("model"), card("group:Operation"));
+expectSelection("group:Operation", "restored model preserves current selection");
 ui.select("model");
-ui.render(card("diagnosis"), "", card("group:Operation"));
-expectSelection("diagnosis", "model disappears");
-ui.render("", card("model"), card("group:Operation"));
-expectSelection("model", "diagnosis unavailable");
-ui.render("", "", card("modbus"));
+ui.render("", card("modbus"));
 expectSelection("modbus", "HomeHub is the sole source");
-ui.render("", "", "");
+ui.render("", "");
 assert.equal(browser.hidden, true, "the complete navigation hides when there are no available cards");
 assert.deepEqual(keys(), [], "removed sources leave no dead navigation entries");
 assert.equal(host.getAttribute("aria-labelledby"), null, "empty content does not refer to a removed button");
-ui.render("", "", card("values", ui.text("group.Values")));
+ui.render("", card("values", ui.text("group.Values")));
 assert.equal(browser.hidden, false, "the waiting-values card can make navigation available again");
 expectSelection("values", "waiting values fallback");
 
-ui.render(card("diagnosis"), card("model"), "");
-ui.select("model");
+ui.render(card("model"), card("group:Operation"));
+ui.select("group:Operation");
 ui.S.clickHold = true;
-ui.render(card("diagnosis"), "", "");
-expectSelection("model", "held newer data cannot reconcile against uninstalled markup");
-assert.deepEqual(keys(), ["diagnosis", "model"], "navigation describes the installed frame during the hold");
-ui.select("diagnosis");
-expectSelection("diagnosis", "selection remains immediate during a click hold");
+ui.render(card("model"), "");
+expectSelection("group:Operation", "held newer data cannot reconcile against uninstalled markup");
+assert.deepEqual(keys(), ["model", "group:Operation"], "navigation describes the installed frame during the hold");
+ui.select("model");
+expectSelection("model", "selection remains immediate during a click hold");
 ui.S.clickHold = false;
-ui.render(card("diagnosis"), "", "");
-expectSelection("diagnosis", "released hold installs the pending source change");
-assert.deepEqual(keys(), ["diagnosis"]);
+ui.render(card("model"), "");
+expectSelection("model", "released hold installs the pending source change");
+assert.deepEqual(keys(), ["model"]);
 
-ui.render(card("diagnosis"), card("model"), "");
-ui.select("diagnosis");
+ui.render(card("model"), "");
+ui.select("model");
 const paintStates = [];
-ui.render("", "", () => {
+ui.render("", () => {
   paintStates.push(ui.S.dashboardCard);
   return card("modbus");
 });
 expectSelection("modbus", "fallback installs a newly available card");
-assert.deepEqual(paintStates, ["diagnosis", "modbus"],
+assert.deepEqual(paintStates, ["model", "modbus"],
   "the selected fallback must render its open history in the same update");
 
-ui.render(card("diagnosis"), card("model"), card("modbus"));
+ui.render(card("model"), card("modbus"));
 ui.select("model");
 ui.S.clickHold = true;
 ui.poll(true);
-ui.render(card("diagnosis"), "", "");
+ui.render("", card("modbus"));
 ui.select("modbus");
 expectSelection("modbus", "selection during a pending values reply uses the mounted frame");
 ui.poll(false);
 ui.S.clickHold = false;
-ui.render(card("diagnosis"), "", "");
-expectSelection("diagnosis", "a completed frame reconciles source loss after selection");
-ui.render(card("diagnosis"), card("model"), "");
-ui.S.scrub = "fixture-trend";
-ui.render("", "", card("modbus"));
-assert.deepEqual(keys(), ["diagnosis", "model"], "scrub protects its installed values frame");
+ui.render(card("model"), "");
+expectSelection("model", "a completed frame reconciles source loss after selection");
+ui.render(card("model"), card("group:Operation"));
 ui.select("model");
+ui.S.scrub = "fixture-trend";
+ui.render("", card("modbus"));
+assert.deepEqual(keys(), ["model", "group:Operation"], "scrub protects its installed values frame");
+ui.select("group:Operation");
 assert.equal(ui.S.scrub, null, "card selection ends the previous scrub");
 expectSelection("modbus", "selection applies the pending source change and its fallback immediately");
-
-// The card-level opt-in must suppress even a nonempty renderer result (e.g. the independent
-// refrigerant observation), not just its 24-hour rows. Exercise the actual render/reconcile path.
-for (const diagnostics of [{ enabled: false }, undefined, { enabled: "true" }]) {
-  ui.S.status.diagnostics = diagnostics;
-  ui.S.dashboardCard = "diagnosis";
-  ui.render(card("diagnosis"), card("model"), card("group:Operation"));
-  assert.deepEqual(keys(), ["model", "group:Operation"], "disabled/absent opt-in removes diagnosis navigation");
-  assert.ok(!host.children.some(element => element.dataset.dashboardCard === "diagnosis"),
-    "disabled/absent opt-in removes diagnosis content rather than only hiding it");
-  expectSelection("model", "Model is the default when diagnosis is disabled");
-}
-ui.S.status.diagnostics = { enabled: true };
-ui.render(card("diagnosis"), card("model"), card("group:Operation"));
-expectSelection("model", "enabling diagnosis preserves an existing valid selection");
-ui.select("diagnosis");
-selected()[0].focus();
-ui.S.status.diagnostics.enabled = false;
-ui.render(card("diagnosis"), card("model"), card("group:Operation"));
-expectSelection("model", "disabling the selected diagnosis falls back to Model");
-assert.equal(document.activeElement.dataset.card, "model", "focus follows the removed diagnosis to Model");
-ui.select("group:Operation");
-ui.render(card("diagnosis"), card("model"), card("group:Operation"));
-expectSelection("group:Operation", "disabled diagnosis preserves other card choices");
-ui.S.dashboardCard = "diagnosis";
-ui.render(card("diagnosis"), "", card("modbus"));
-expectSelection("modbus", "without Model, disabled diagnosis falls back to an available source");
-
-// Part A.5: render resilience — a throwing checkupCardHtml() must log console.error and isolate
-// failure so model + live value cards below the schematic still render and navigate cleanly.
-consoleErrors.length = 0;
-ui.S.status.diagnostics = { enabled: true };
-ui.S.dashboardCard = "diagnosis";
-context.checkupCardHtml = () => { throw new Error("synthetic checkup defect"); };
-context.statusCardsHtml = () => card("model", "Model");
-context.valueGroupsHtml = () => card("group:Operation", "Operation");
-context.renderCards(false);
-assert.ok(consoleErrors.length >= 1 && consoleErrors.every((msg) => /Checkup card render failed/.test(msg)),
-  "checkupCardHtml exception must emit explicit Checkup card render failed console.error");
-assert.equal(browser.hidden, false, "surviving cards must keep #cardBrowser visible");
-assert.deepEqual(keys(), ["model", "group:Operation"],
-  "checkup isolation must still mount status and live value cards");
-expectSelection("model", "falling back after isolated checkup error selects surviving first card");
 
 console.log("dashboard card navigation: stable selection, localized labels, availability fallback and held-frame interactions passed");

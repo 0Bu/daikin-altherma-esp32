@@ -47,7 +47,6 @@ Follow [AGENTS.md](https://github.com/0Bu/daikin-altherma-esp32/blob/main/AGENTS
 - [ ] `$schematic-review` clean — merge gate @ <short-sha> (required if the dashboard schematic changed: the drawing still tells the truth about the plant, and every reading is on the part that measures it)
 - [ ] `$ui-use-case-review` clean — merge gate @ <short-sha> (required if UI behavior changed)
 - [ ] `$absence-review` clean — merge gate @ <short-sha> (required for changes to the broker, HomeHub, ENV III, X10A, safe mode, or anything that reports their availability)
-- [ ] `$diagnostic-evidence-review` clean — merge gate @ <short-sha> (required when diagnostic inputs, persistence, thresholds, cited evidence, or owner-visible status/diagnosis/help docs change)
 - [ ] `$ui-gif` clean — merge gate @ <short-sha> (required when this PR re-made `docs/media/dashboard.gif` or its stamp; a red `scripts/run-ui-gif-audit.sh` is a hard block that only a real re-record can clear)
 <!-- The stamp must be a BARE sha after the `@` — the gate matches `@[[:space:]]*[0-9a-f]{7,40}`
      (`tools/agent-hooks/pr-gate-lib.sh`), so wrapping it in backticks parses as no stamp at all and the

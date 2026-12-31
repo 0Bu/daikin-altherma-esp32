@@ -13,7 +13,7 @@ const S = {
   // its CSS transition and records the choice for subsequent renders.
   descOpen: new Set(),
   // Local presentation choice, retained across polling, language changes and Settings visits.
-  dashboardCard: "diagnosis",
+  dashboardCard: "model",
   // Defer guarded poll updates during a click so a structural replacement cannot detach the
   // pointer's target. Released by a timer so it cannot latch.
   clickHold: false,
@@ -35,11 +35,6 @@ const S = {
   // as the ring rolls, rather than selecting whatever now occupies that slot
   // (logic/history.hpp's history_pin_index).
   histPin: new Map(),
-  cyclingSelection: null,
-  cyclingExpandedRun: null,
-  faultCodes: new Set(),
-  faultSnapKeys: null,
-  faultHoverIdx: null,
   // Browser-only legend choices survive renders and are shared by both views of a chart.
   histHidden: new Map(),
   // The label of the row whose trend is being scrubbed right now (mouse hover or finger down), or
@@ -117,7 +112,6 @@ const S = {
 // Retire all chart/pin leases together; derived charts can depend on several source rings.
 function cancelHistoryGesture() {
   S.scrub = null;
-  S.faultHoverIdx = null;
   if (S.trendPointer) scrubEnd(S.trendPointer.plot);
 }
 
@@ -132,11 +126,6 @@ function invalidateHistSources() {
   S.histRequests?.clear();
   (S.histAwait ||= new Map()).clear();
   S.histPin.clear();
-  S.cyclingSelection = null;
-  S.cyclingExpandedRun = null;
-  S.faultCodes?.clear();
-  S.faultSnapKeys = null;
-  S.faultHoverIdx = null;
   cancelHistoryGesture();
   S.inspHistSig = "";
   S.inspHistId = "";
@@ -155,7 +144,7 @@ function syncHistSources() {
     detect.valid, detect.capacity_kw, detect.capacity_kw_iu, detect.ou_eeprom,
     mb.host, mb.port, mb.unit_id, mb.enabled, mb.profile,
     env.enabled, env.supported, env.sda, env.scl,
-    s.diagnostics?.enabled, s.mqtt?.broker,
+    s.mqtt?.broker,
   ]);
   const uptime = Number.isFinite(s.uptime_s) ? s.uptime_s : null;
   if ((S.histIdentity != null && identity !== S.histIdentity) ||
@@ -181,7 +170,6 @@ const TITLE = { settings: () => t("nav.settings") };
 const POPUP_ROUTES = Object.freeze({
   wifiModal: "wifi",
   mqttModal: "mqtt",
-  gasComparisonModal: "gas-comparison",
   syslogModal: "syslog",
   ntpModal: "ntp",
   homehubModal: "homehub",
@@ -362,7 +350,6 @@ function goBack() {
 function openPopupForRoute(id) {
   if (id === "wifiModal") openWifi();
   else if (id === "mqttModal") openMqtt();
-  else if (id === "gasComparisonModal") openGasComparison();
   else if (id === "syslogModal") openSyslog();
   else if (id === "ntpModal") openNtp();
   else if (id === "homehubModal") openHomehub();
@@ -373,7 +360,6 @@ function openPopupForRoute(id) {
 function closePopupForRoute(id) {
   if (id === "wifiModal") closeWifi();
   else if (id === "mqttModal") closeMqtt();
-  else if (id === "gasComparisonModal") closeGasComparison();
   else if (id === "syslogModal") closeSyslog();
   else if (id === "ntpModal") closeNtp();
   else if (id === "homehubModal") closeHomehub();

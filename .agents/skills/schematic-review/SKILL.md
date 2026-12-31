@@ -51,7 +51,7 @@ The audit knows where things are. It does not know what they **mean**. See
    pipe; only you can check it is *the* pipe. R1T is at the exchanger's water outlet **before** the
    backup heater — which is why its sub-label says "pre-BUH" and why `logic/lwt_select.hpp` exists.
    The high-pressure pill draws `d.circP` from the firmware's `circuit_pressure` row, the one the
-   chart and the refrigerant service read, so its headline must resolve **that** row and not one
+   chart reads, so its headline must resolve **that** row and not one
    found by label. A number under the wrong name is the failure this whole card is built to avoid.
 
 3. **Does it blank when it must?** `logic/ou_stale.hpp`: the outdoor unit stops refreshing its own

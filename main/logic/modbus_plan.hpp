@@ -6,11 +6,10 @@
 // round-trips a second, ~2.8 million requests a day, against a hub that also serves the Onecta app,
 // the unit's MMI, evcc and whatever else on the LAN speaks to it. Nothing about the map required
 // that. The EKRHH offsets fall into ten contiguous runs. Plant operation, space routing and current
-// mode are time-critical gates, and input 44 is time-critical event context that legacy-441
-// requires from the same poll cycle. Everything else is a water temperature, a flow rate or a
+// mode are time-critical status gates. Everything else is a water temperature, a flow rate or a
 // setpoint read-back, none of which moves meaningfully inside five seconds, and all of which folds
 // into a five-MINUTE history bucket. So: batch the runs, read the whole map on a slower cadence,
-// and keep only gates plus the named outdoor context at 1 Hz.
+// and keep only the gate batches at 1 Hz.
 //
 // WHY PURE. Both halves are the off-by-one a .cpp hides until it is in the field, and both fail
 // SILENTLY rather than loudly:
@@ -60,17 +59,11 @@ inline constexpr uint8_t MB_PLAN_MAX_REGS = 16;
 inline constexpr uint32_t MB_FULL_CYCLE_TICKS = 5;
 
 // The offsets that must stay current at the poll cadence: input register 53 (normal space
-// operation) and 37 (space rather than DHW routing), 38 (heating rather than cooling) are diagnosis
-// gates. Inputs 37 and 38 already share a batch. Input 44 is NOT a gate; it is the optional plant
-// outdoor context attached to an eligible event. Its 40..45 batch does not overlap either gate
-// batch, so naming it separately here deliberately spends one bundled read per gate cycle to make
-// "answered this cycle" true rather than borrowing the five-second value cache.
+// operation), 37 (space rather than DHW routing), and 38 (heating rather than cooling) refresh the
+// plant-gate status fields on /status.modbus. Inputs 37 and 38 already share a batch.
 inline constexpr uint16_t MB_GATE_OFFSETS[] = {37, 38, 53};
 inline constexpr size_t   MB_GATE_OFFSET_COUNT =
     sizeof(MB_GATE_OFFSETS) / sizeof(MB_GATE_OFFSETS[0]);
-inline constexpr uint16_t MB_CONTEXT_OFFSETS[] = {44};
-inline constexpr size_t   MB_CONTEXT_OFFSET_COUNT =
-    sizeof(MB_CONTEXT_OFFSETS) / sizeof(MB_CONTEXT_OFFSETS[0]);
 
 // Gates live in the INPUT space; a holding register that happens to share an offset number is a
 // different register entirely (offset 3 exists in both), so the space is half the key.
@@ -78,13 +71,6 @@ constexpr bool mb_offset_is_gate(MbFunc space, uint16_t offset) {
     if (space != MbFunc::ReadInput) return false;
     for (size_t i = 0; i < MB_GATE_OFFSET_COUNT; i++)
         if (MB_GATE_OFFSETS[i] == offset) return true;
-    return false;
-}
-
-constexpr bool mb_offset_is_fast_context(MbFunc space, uint16_t offset) {
-    if (space != MbFunc::ReadInput) return false;
-    for (size_t i = 0; i < MB_CONTEXT_OFFSET_COUNT; i++)
-        if (MB_CONTEXT_OFFSETS[i] == offset) return true;
     return false;
 }
 
@@ -175,20 +161,13 @@ constexpr int mb_plan_build(const MbFunc* spaces, const uint16_t* offsets, int n
     return nb;
 }
 
-constexpr bool mb_offset_is_heating_witness(MbFunc space, uint16_t offset) {
-    return space == MbFunc::ReadInput && (offset == 30 || offset == 31);
-}
-
 // Must this batch be read on a fast cycle? Derived from the offsets the batch covers, so a batch
-// containing a gate or the named event context carries its neighbours along at no extra cost. This
-// keeps the named witnesses fresh without committing a partial value cache. A confirmed HomeHub
-// heating observation also needs current pump and compressor state between full flow readings.
-constexpr bool mb_batch_is_fast(const MbBatch& b, bool heating_observation = false) {
+// containing a gate carries its neighbours along at no extra cost. This keeps the gate witnesses
+// fresh without committing a partial value cache.
+constexpr bool mb_batch_is_fast(const MbBatch& b) {
     for (uint16_t k = 0; k < b.count; k++) {
         const auto offset = static_cast<uint16_t>(b.first_offset + k);
-        if (mb_offset_is_gate(b.space, offset) || mb_offset_is_fast_context(b.space, offset) ||
-            (heating_observation && mb_offset_is_heating_witness(b.space, offset)))
-            return true;
+        if (mb_offset_is_gate(b.space, offset)) return true;
     }
     return false;
 }
@@ -196,19 +175,11 @@ constexpr bool mb_batch_is_fast(const MbBatch& b, bool heating_observation = fal
 // A batch may first return an exception and then be retried once per register. Bound that valid
 // fallback as well as the compact path; extended profile probing adds one request on full cycles.
 constexpr uint32_t mb_plan_max_requests(const MbBatch* batches, int count, bool full_cycle,
-                                        bool include_probe       = true,
-                                        bool heating_observation = false) {
+                                        bool include_probe = true) {
     uint32_t requests = full_cycle && include_probe ? 1 : 0;
     for (int i = 0; i < count; ++i) {
         const MbBatch& b = batches[i];
-        if (!full_cycle && !mb_batch_is_fast(b)) {
-            if (heating_observation && mb_batch_is_fast(b, true)) {
-                requests += b.count > 1 ? 1 : 0; // the failed batch attempt
-                for (uint16_t k = 0; k < b.count; ++k)
-                    if (mb_offset_is_heating_witness(b.space, b.first_offset + k)) ++requests;
-            }
-            continue;
-        }
+        if (!full_cycle && !mb_batch_is_fast(b)) continue;
         requests += b.count <= 1 ? 1 : static_cast<uint32_t>(b.count) + 1;
     }
     return requests;

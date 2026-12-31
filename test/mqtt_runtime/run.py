@@ -107,23 +107,16 @@ scenarios = ['discovery_guard_clean', 'discovery_guard_default', 'discovery_guar
              'retirement_after_gate_withdrawal', 'startup_failure_recovery',
              'startup_preserves_concurrent_pause', 'event_registration_failure',
              'failure_episodes',
-             'sdk_event_stack_owner', 'outgoing_heartbeat',
-             'outgoing_stop_context_output', 'outgoing_stop_task_recovery',
-             'outgoing_heater_context', 'outgoing_heater_populations', 'outgoing_heater_seams',
-             'outgoing_heater_maximum', 'outgoing_heater_failures',
-             'outgoing_heater_task_recovery', 'outgoing_working_figure', 'scalar_snapshot_helpers',
+             'sdk_event_stack_owner', 'outgoing_heartbeat', 'scalar_snapshot_helpers',
              'discovery_topic_roundtrip', 'transport_pause_ownership', 'broker_pause_refusal',
              'broker_pause_during_cleanup_recovery', 'tls_bare_port_8883']
 if args.scenario:
     assert set(args.scenario) <= set(scenarios), 'unknown requested scenario'
     scenarios = [scenario for scenario in scenarios if scenario in args.scenario]
 binary = compile('production-mqtt', frozen)
-header_source_path = ROOT/'main/logic/heater_context_payload.hpp'
 heartbeat_path = ROOT/'main/logic/heartbeat.hpp'
-json_output_path = ROOT/'main/logic/json_output.hpp'
-header_source = header_source_path.read_text()
 heartbeat_source = heartbeat_path.read_text()
-deps.update([source_path, header_source_path, heartbeat_path, json_output_path,
+deps.update([source_path, heartbeat_path,
              CJSON/'cJSON.c', CJSON/'cJSON.h', lock_path, HERE/'run.py'])
 inputs_before = {path: digest(path) for path in deps if path.is_file()}
 results = {}
@@ -133,44 +126,6 @@ for scenario in scenarios:
     print(result.stdout.strip())
 
 mutations = [
-    ('wrong-stop-heartbeat-emitter', 'outgoing_stop_context_output',
-     'f.stop_context = stop_context_payload_fields(checkup_stop_context_report());',
-     'f.stop_context = {};',
-     'PRODUCTION_HEARTBEAT_USES_ORIGINAL_STOP_EMITTER_BYTES', 1),
-    ('heater-snapshot-refetched-per-channel', 'outgoing_heater_context',
-     'append_heater_context_json(json, fields, true, h);',
-     'heater_context_payload(fields); append_heater_context_json(json, fields, true, h);',
-     'HEATER_ONE_ATOMIC_PAIR_SNAPSHOT_AFTER_EXPIRY', 1),
-    ('heater-bsh-published-on-buh-topic', 'outgoing_heater_context',
-     'mqtt_publish(h ? s_heater_bsh_topic : s_heater_buh_topic, json.c_str(),',
-     'mqtt_publish(s_heater_buh_topic, json.c_str(),',
-     'HEATER_OWN_TOPICS_QOS0_NONRETAINED', 1),
-    ('heater-retained-qos1', 'outgoing_heater_context',
-     'static_cast<int>(json.size()), 0, 0);', 'static_cast<int>(json.size()), 1, 1);',
-     'HEATER_OWN_TOPICS_QOS0_NONRETAINED', 1),
-    ('heater-expiry-omitted', 'outgoing_heater_failures',
-     'checkup_heater_context_expire();', '/* mutation: omit producerless expiry */',
-     'HEATER_ONE_ATOMIC_PAIR_SNAPSHOT_AFTER_EXPIRY', 1),
-    ('heater-combined-message-exceeds-bound', 'outgoing_heater_maximum',
-     'append_heater_context_json(json, fields, true, h);',
-     'append_heater_context_json(json, fields, false, h);',
-     'HEATER_MESSAGE_AT_MOST_2048_BYTES', 1),
-    ('heater-task-cadence-omitted', 'outgoing_heater_task_recovery',
-     'if (cycle_config.diagnostics_enabled) publish_heater_context();',
-     '/* mutation: omit heater task delivery */',
-     'HEATER_TASK_CADENCE_EXECUTES_PUBLISHER_BEFORE_OOM', 1),
-    ('wf-retained-qos1', 'outgoing_working_figure',
-     'mqtt_publish(s_wf_x10a_topic, wf_payload.c_str(), static_cast<int>(wf_payload.size()), 0, 0);',
-     'mqtt_publish(s_wf_x10a_topic, wf_payload.c_str(), static_cast<int>(wf_payload.size()), 1, 1);',
-     'WF_X10A_TOPIC_QOS0_NON_RETAINED', 1),
-    ('wf-modbus-source-leaks-x10a', 'outgoing_working_figure',
-     'checkup_working_figure_status(c, DiagnosticsSource::Modbus);',
-     'checkup_working_figure_status(c, DiagnosticsSource::X10a);',
-     'WF_MODBUS_TOPIC_ISOLATED_FROM_X10A', 1),
-    ('wf-diagnostics-gate-omitted', 'outgoing_working_figure',
-     'if (cycle_config.diagnostics_enabled) publish_working_figure(cycle_config);',
-     'publish_working_figure(cycle_config);',
-     'WF_DIAGNOSTICS_OFF_SUPPRESSES_BOTH_TOPICS', 1),
     ('periodic-rejected-delete-advance', 'periodic_discovery_delivery',
      'if (!retire_exact_topic(MqttRetirementOwner::PeriodicDiscovery, topic)) return;',
      '(void)retire_exact_topic(MqttRetirementOwner::PeriodicDiscovery, topic);',
@@ -413,10 +368,6 @@ mutations = [
      'mqtt_publish(s_heartbeat, js.c_str(), static_cast<int>(js.size()), 0, 0);',
      'mqtt_publish(s_heartbeat, js.c_str(), static_cast<int>(js.size()), 0, 1);',
      'HEARTBEAT_USES_OWN_TOPIC_AND_NONRETAINED_PUBLISH', 1),
-    ('heartbeat-missing-cycling-snapshot', 'outgoing_heartbeat',
-     'f.cycling = checkup_cycling_evidence();',
-     'f.cycling = logic::CheckupCyclingEvidence{};',
-     'CYCLING_TRANSITION_ON_WIRE', 1),
     ('heartbeat-missing-comp-starts-snapshot', 'outgoing_heartbeat',
      'if (f.modbus_enabled) f.modbus_comp_starts = mb_comp_starts_snapshot();',
      'if (f.modbus_enabled) f.modbus_comp_starts = logic::ModbusCompStartsSnapshot{};',
@@ -489,38 +440,7 @@ mutations.extend([
      'if (blocked) s_retirement_delivery.abandon_discovery_for_operator_migration(owner);',
      '(void)blocked;', 'DISCOVERY_BLOCKED_EXPIRED_LEGACY_FIXED_CURSOR_IS_MIGRATION_SKIPPED', 1),
 ])
-header_mutations = [
-    ('heater-time-only-observation-lost', 'outgoing_heater_seams',
-     'logic/heater_context_payload.hpp', header_source,
-     r'const bool\s+observed\s*= f\.confirmed && supported && c\.has_observed;',
-     'const bool observed = f.confirmed && supported && c.samples > 0;',
-     'HEATER_TIME_ONLY_SEAM_RETAINS_ON_TIME'),
-    ('heater-time-only-readable-lost', 'outgoing_heater_seams',
-     'logic/heater_context_payload.hpp', header_source,
-     r'const bool\s+readable\s*= observed && c\.has_readable;',
-     'const bool readable = observed && c.readable_samples > 0;',
-     'HEATER_TIME_ONLY_SEAM_RETAINS_ON_TIME'),
-    ('heater-unconfirmed-source-leak', 'outgoing_heater_populations',
-     'logic/heater_context_payload.hpp', header_source,
-     r'const bool\s+observed\s*= f\.confirmed && supported && c\.has_observed;',
-     'const bool observed = supported && c.has_observed;',
-     'HEATER_UNREAD_OR_UNSUPPORTED_ON_TIME_IS_NULL'),
-    ('heater-unsupported-channel-leak', 'outgoing_heater_populations',
-     'logic/heater_context_payload.hpp', header_source,
-     r'const bool\s+observed\s*= f\.confirmed && supported && c\.has_observed;',
-     'const bool observed = f.confirmed && c.has_observed;',
-     'HEATER_UNREAD_OR_UNSUPPORTED_ON_TIME_IS_NULL'),
-    ('stop-shared-dispatch-flips-flat', 'outgoing_stop_context_output',
-     'logic/heartbeat.hpp', heartbeat_source,
-     r'if\s*\(flat\)\s*j\s*\+=\s*"stop_context_";',
-     'if (!flat) j += "stop_context_";',
-     'STOP_FLAT_PREFIX_COMMA_AND_BOOLEAN_FORM_PRESERVED'),
-    ('heater-shared-dispatch-forces-buh', 'outgoing_heater_context',
-     'logic/heater_context_payload.hpp', header_source,
-     r'detail::append_heater_context_json_impl\(sink,\s*f,\s*flat,\s*selected_heater\);',
-     'detail::append_heater_context_json_impl(sink, f, flat, selected_heater == 1 ? 0 : selected_heater);',
-     'HEATER_CHANNEL_INDEX_MATCHES_TOPIC'),
-]
+header_mutations = []
 for name, scenario, rel_header, rel_source, before, after, assertion in header_mutations:
     if scenario not in scenarios:
         continue

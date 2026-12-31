@@ -25,7 +25,6 @@
 #include "diag_crash.hpp"
 #include "diag_log.hpp"
 #include "env3.hpp"
-#include "checkup.hpp"
 #include "history.hpp"
 #include "syslog.hpp"
 #include "hp_poll.hpp"
@@ -152,7 +151,6 @@ static void boot_sequence() {
     // tasks. Create their shared lock before either starts — and before HTTP can ask for a snapshot
     // — rather than racing two lazy creators on first boot.
     daik::history_start();
-    daik::checkup_start(cfg.diagnostics_enabled, cfg.diagnostics_generation);
     // same rule: judge .noinit before a producer task exists
     daik::dwell_start(); // and the per-row state ages, judged on the same terms
     daik::http_start();  // esp_http_server on :80 (web UI + config + OTA + MCP)

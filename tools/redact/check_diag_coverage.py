@@ -161,7 +161,7 @@ def status_unwrapped_config_sites():
     # wrapper below it; otherwise fields inside append_status_*_json or the real body fall outside
     # this audit and the never-wrapped mutation passes silently.
     start = next((i for i, line in enumerate(lines)
-                  if "static void append_status_gas_comparison_json(" in line), None)
+                  if "static void append_status_opt_uint(" in line), None)
     if start is None:
         raise RuntimeError("status_unwrapped_config_sites: start anchor missing in http_status.cpp")
     end = next((i for i, line in enumerate(lines[start + 1:], start + 1)

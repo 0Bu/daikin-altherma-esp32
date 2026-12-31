@@ -98,105 +98,6 @@ const validMqtt = (raw) => {
   return /^[A-Za-z0-9._-]+$/.test(host);
 };
 
-// ── Gas heating comparison tariffs ──────────────────────────────────────
-const WF_REG_CUR = Object.freeze({
-  CH: "CHF", LI: "CHF", GB: "GBP", UK: "GBP", US: "USD",
-  PL: "PLN", CZ: "CZK", SE: "SEK", NO: "NOK", SJ: "NOK",
-  DK: "DKK", FO: "DKK", GL: "DKK", UA: "UAH", JP: "JPY", CN: "CNY",
-});
-const WF_EUR_REG = /^(AD|AT|BE|CY|DE|EE|ES|FI|FR|GR|HR|IE|IT|LT|LU|LV|MC|MT|NL|PT|SI|SK|SM|VA|ME|XK)$/;
-const WF_LANG_CUR = Object.freeze({
-  pl: "PLN", cs: "CZK", nb: "NOK", no: "NOK", nn: "NOK",
-  sv: "SEK", uk: "UAH", ja: "JPY", zh: "CNY", da: "DKK",
-});
-function parseNavLocale(raw) {
-  const parts = String(raw || "").trim().replace(/_/g, "-").split("-").filter(Boolean);
-  const lang = (parts[0] || "").toLowerCase();
-  let region = "";
-  for (let i = 1; i < parts.length; i++) {
-    if (/^[a-zA-Z]{2}$/.test(parts[i])) {
-      region = parts[i].toUpperCase();
-      break;
-    }
-  }
-  return { lang, region };
-}
-function defaultTariffCurrency() {
-  const { lang: navLang, region: navRegion } =
-    parseNavLocale(typeof navigator !== "undefined" ? navigator.language : "");
-  const navPrimary = (navLang === "no" || navLang === "nn") ? "nb" : navLang;
-  const statusLang = S.status?.ui?.lang;
-  let manualLang = null;
-  if (uiLangSupported(statusLang)) {
-    manualLang = statusLang;
-  } else if (statusLang !== "auto") {
-    const storedMode = typeof lsGet === "function" ? lsGet("uiLangMode") : null;
-    if (uiLangSupported(storedMode)) {
-      manualLang = storedMode;
-    } else if (storedMode !== "auto") {
-      if (typeof UI_LANG_MODE !== "undefined" && uiLangSupported(UI_LANG_MODE)) {
-        manualLang = UI_LANG_MODE;
-      } else if (typeof LANG === "string" && uiLangSupported(LANG) &&
-                 typeof INITIAL_AUTO_LANG === "string" &&
-                 LANG !== INITIAL_AUTO_LANG && LANG !== autoLang()) {
-        manualLang = LANG;
-      }
-    }
-  }
-  if (manualLang) {
-    if (navPrimary === manualLang) {
-      if ((manualLang === "de" || manualLang === "fr" || manualLang === "it") &&
-          (navRegion === "CH" || navRegion === "LI")) return "CHF";
-      if (manualLang === "en" && (navRegion === "GB" || navRegion === "UK")) return "GBP";
-      if (manualLang === "en" && navRegion === "US") return "USD";
-    }
-    return WF_LANG_CUR[manualLang] || "EUR";
-  }
-  if (navRegion) {
-    if (WF_REG_CUR[navRegion]) return WF_REG_CUR[navRegion];
-    if (WF_EUR_REG.test(navRegion)) return "EUR";
-  }
-  return WF_LANG_CUR[navLang] || "EUR";
-}
-function updateGasComparisonPreview() {
-  const el = $("gcPreview");
-  if (!el) return;
-  const elec = Number($("gcElecPrice").value);
-  const gas = Number($("gcGasPrice").value);
-  if (Number.isFinite(elec) && elec > 0 && Number.isFinite(gas) && gas > 0) {
-    const be = (elec * 0.88) / gas;
-    el.textContent = t("wf.gas.preview", be.toLocaleString(LANG, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-  } else {
-    el.textContent = t("wf.gas.preview_empty");
-  }
-}
-function fillGasComparison() {
-  const g = S.status?.gas_comparison || {};
-  const configured = !!g.configured;
-  $("gcElecPrice").value = configured && typeof g.elec_price === "number" && Number.isFinite(g.elec_price) ? g.elec_price : "";
-  $("gcGasPrice").value = configured && typeof g.gas_price === "number" && Number.isFinite(g.gas_price) ? g.gas_price : "";
-  const cur = configured && typeof g.currency === "string" && WF_CURRENCIES.includes(g.currency)
-    ? g.currency
-    : defaultTariffCurrency();
-  $("gcCurrency").value = cur;
-  $("gcDeleteBtn").disabled = !configured;
-  updateGasComparisonPreview();
-}
-function openGasComparison() {
-  fillGasComparison();
-  for (const id of ["gcElecPrice", "gcGasPrice", "gcCurrency"])
-    $(id).classList.remove("invalid");
-  $("gcError").hidden = true;
-  openPopup("gasComparisonModal");
-}
-function closeGasComparison() { closePopup("gasComparisonModal"); }
-function gasComparisonFormPayload() {
-  return {
-    elec_price: Number($("gcElecPrice").value),
-    gas_price: Number($("gcGasPrice").value),
-    currency: $("gcCurrency").value.trim().toUpperCase(),
-  };
-}
 // Popup editing contract: activating an INACTIVE text field selects its complete value, so replacing
 // a long topic, host, JSON path or generated report is one paste. A click in the ALREADY ACTIVE field
 // must keep native caret placement. Checkboxes/radios/selects keep their native interaction;
@@ -629,30 +530,6 @@ async function onLangPick() {
   } catch { toast(t("toast.unreachable"), "err"); return; }
   await refreshStatus();
   toast(t("lang.saved"), "ok");
-}
-
-// Optional plant diagnostics are explicit opt-in and apply live. The status refresh both confirms
-// persistence and reveals/hides the dependent source cards; switching sources keeps both stores.
-async function onDiagnosticsPick() {
-  const sel = $("e32Diagnostics");
-  const val = sel.value;
-  const enabled = val !== "off";
-  const wasEnabled = S.status?.diagnostics?.enabled === true;
-  const payload = enabled
-    ? { enabled: true, source: val === "on" ? "x10a" : val }
-    : { enabled: false };
-  sel.blur();
-  try {
-    const r = await post("/set_diagnostics", payload);
-    if (!r.ok) {
-      toast(await errorOf(r, t("toast.rejected")), "err");
-      await refreshStatus();
-      return;
-    }
-  } catch { toast(t("toast.unreachable"), "err"); return; }
-  await refreshStatus();
-  toast(t(!enabled ? "diagnostics.saved_off"
-                   : (wasEnabled ? "toast.saved" : "diagnostics.saved_on")), "ok");
 }
 
 function hpProbeSelectionMatches(row, request = hpProbeDraftRequest()) {

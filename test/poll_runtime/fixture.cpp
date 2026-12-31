@@ -52,18 +52,6 @@ void (*on_query)(uint8_t) = nullptr;
 void (*on_config)()       = nullptr;
 void (*on_uart_init)()    = nullptr;
 void (*on_history)()      = nullptr;
-uint32_t consent_epoch    = 1;
-unsigned consent_reads    = 0;
-struct CheckupCall {
-    size_t   count;
-    uint32_t source_generation;
-    uint32_t consent_epoch;
-    bool     completed_sweep;
-};
-CheckupCall checkup_calls[4]{};
-size_t      checkup_call_count              = 0;
-unsigned    checkup_gaps_preserving_profile = 0;
-unsigned    checkup_completed_sweeps = 0, checkup_completed_gaps = 0;
 } // namespace adapter
 namespace daik {
 Config config() {
@@ -193,31 +181,7 @@ void     history_reset_on_detect(uint32_t) {}
 uint32_t history_x10a_identity(const char* profile, int32_t, int32_t, char) {
     return (profile && std::strstr(profile, "geo3")) ? 0x24204u : 0x13103u;
 }
-void     checkup_profile_layout(const char*, CheckupProfileLayout& out) { out = {}; }
-void     checkup_reset_on_detect(const CheckupProfileLayout&, uint32_t) {}
-void     dwell_reset_on_detect(const char*) {}
-uint32_t checkup_consent_epoch() {
-    ++adapter::consent_reads;
-    return adapter::consent_epoch;
-}
-void checkup_set_diagnostics(bool, uint32_t) {
-    // External service boundary only: record the live epoch change, no admission implementation.
-    ++adapter::consent_epoch;
-}
-void checkup_record(const CachedValue* values, size_t       count, bool, bool,
-                    const logic::CheckupCoverage&, uint32_t generation, uint32_t consent_epoch,
-                    bool profile_confirmed, bool completed_sweep, int64_t) {
-    if (adapter::checkup_call_count < 4)
-        adapter::checkup_calls[adapter::checkup_call_count] = {count, generation, consent_epoch,
-                                                               completed_sweep};
-    ++adapter::checkup_call_count;
-    if (completed_sweep) ++adapter::checkup_completed_sweeps;
-    if (!values && !count) {
-        ++sdk::checkup_unread;
-        if (completed_sweep) ++adapter::checkup_completed_gaps;
-        if (!profile_confirmed) ++adapter::checkup_gaps_preserving_profile;
-    }
-}
+void dwell_reset_on_detect(const char*) {}
 void dwell_record(const CachedValue* values, size_t count, uint32_t, uint32_t,
                   const HpValuesIdentity*) {
     if (!values && !count) ++sdk::dwell_unread;
@@ -282,12 +246,7 @@ static void after_delay(TickType_t ticks) {
         oracle(sdk::queries == good_queries && hp_link_connected() &&
                    hp_stats().values == static_cast<int>(good_rows),
                "recent_last_good_source_preserved");
-        oracle(sdk::checkup_unread == 1 && sdk::dwell_unread == 1,
-               "oom_records_unread_observation");
-        oracle(adapter::checkup_gaps_preserving_profile == sdk::checkup_unread,
-               "empty_gap_preserves_profile_capability");
-        oracle(!adapter::checkup_calls[1].completed_sweep,
-               "oom_gap_is_not_a_completed_heater_sweep");
+        oracle(sdk::dwell_unread == 1, "oom_records_unread_observation");
         sdk::now_us = good_time + 16000000;
     } else if (sdk::delay_count == 3) {
         oracle(hp_skipped_cycles() == 2 && sdk::failures == 2, "repeated_failure_survived");
@@ -345,10 +304,6 @@ static void after_delay(TickType_t ticks) {
         oracle(hp_skipped_cycles() == 3 && sdk::skipped_logs == 2 && sdk::history_commits == 3 &&
                    sdk::takes == sdk::gives && sdk::stack_samples == 7,
                "episodes_have_balanced_completion");
-        oracle(sdk::checkup_unread == 4 && adapter::checkup_gaps_preserving_profile == 4,
-               "all_oom_and_tls_gaps_preserve_profile_capability");
-        oracle(adapter::checkup_completed_sweeps == 3 && adapter::checkup_completed_gaps == 0,
-               "only_successful_sweeps_complete_heater_admission");
         throw sdk::Stop{};
     } else
         oracle(false, "bounded_task_execution");
@@ -377,22 +332,6 @@ static void setup(const char* profile = "auto") {
     adapter::cfg.tx_pin           = 43;
     adapter::cfg.x10a_identity_fp = 0x13103;
     daik::hp_poll_start();
-}
-
-static void heater_auto_gap_delay(TickType_t) {
-    oracle(adapter::checkup_call_count == 1 && sdk::checkup_unread == 1 &&
-               !adapter::checkup_calls[0].completed_sweep,
-           "auto_detection_is_not_a_completed_heater_sweep");
-    throw sdk::Stop{};
-}
-
-static void run_heater_auto_gap() {
-    setup();
-    sdk::on_delay = heater_auto_gap_delay;
-    try {
-        sdk::task_fn(nullptr);
-    } catch (const sdk::Stop&) {}
-    oracle(sdk::delay_count == 1, "bounded_auto_heater_gap");
 }
 
 static daik::DetectResult incomplete(const char* profile) {
@@ -1028,62 +967,6 @@ static bool cached_tenths(uint8_t reg, uint8_t off, int& tenths) {
     return false;
 }
 
-// The refrigerant service reads ONE high-side sensor per profile through the real sampler: a lost
-// hydronic page leaves the side missing rather than splicing in the outdoor transducer, and a
-// temperature at 0x20/12 never stands in for a pressure. An unpaired 0x20/14 transducer is read as
-// neither side. Synthetic bytes, not physical readings.
-static void run_refrigerant(const char* name) {
-    using namespace daik;
-    const auto& sample = s_refrigerant_service_cycle_sample;
-    if (!std::strcmp(name, "refrigerant_one_sensor")) {
-        setup_populated(); // both structural high-side rows: 0x62/15 and 0x20/12
-        put16(0x62, 15, 200);
-        put16(0x20, 12, 230);
-        poll_once();
-        int hydronic = 0, outdoor = 0;
-        oracle(cached_tenths(0x62, 15, hydronic) && cached_tenths(0x20, 12, outdoor) &&
-                   hydronic != outdoor,
-               "refrigerant_two_distinct_fresh_high_side_rows");
-        oracle(sample.high_pressure_ok && sample.high_pressure_tenths == hydronic,
-               "refrigerant_high_side_reads_selected_sensor");
-        adapter::available[0x62] = false;
-        sdk::now_us += 1000000;
-        poll_once();
-        oracle(cached_tenths(0x20, 12, outdoor), "refrigerant_outdoor_sensor_fresh_in_same_sweep");
-        oracle(!sample.high_pressure_ok, "refrigerant_lost_page_never_substitutes_other_sensor");
-    } else if (!std::strcmp(name, "refrigerant_unidentified_row")) {
-        setup("altherma_lt_da_pair_bml"); // 0x20/12 conv 105 is a heat-sink temperature here
-        adapter::populated = true;
-        for (unsigned reg = 0; reg < 256; ++reg) {
-            adapter::available[reg]    = true;
-            adapter::page_lengths[reg] = 40;
-        }
-        adapter::pages[0x30][0] = 42;
-        put16(0x20, 12, 450);
-        poll_once();
-        int heat_sink = 0;
-        oracle(cached_tenths(0x20, 12, heat_sink) && heat_sink == 450,
-               "refrigerant_unidentified_row_fresh_in_sweep");
-        oracle(!sample.high_pressure_ok, "refrigerant_unidentified_row_never_high_side");
-    } else if (!std::strcmp(name, "refrigerant_unpaired_pressure")) {
-        setup("altherma_lt_ca_cb_11_16kw"); // 0x20/14 "Pressure" is the only outdoor pressure row
-        adapter::populated = true;
-        for (unsigned reg = 0; reg < 256; ++reg) {
-            adapter::available[reg]    = true;
-            adapter::page_lengths[reg] = 40;
-        }
-        adapter::pages[0x30][0] = 42;
-        put16(0x20, 14, 260);
-        poll_once();
-        int unpaired = 0;
-        oracle(cached_tenths(0x20, 14, unpaired) && unpaired > 0,
-               "refrigerant_unpaired_pressure_fresh_in_sweep");
-        oracle(!sample.low_pressure_ok && !sample.high_pressure_ok,
-               "refrigerant_unpaired_pressure_never_low_side");
-    } else
-        oracle(false, "known_refrigerant_case");
-}
-
 static const daik::CachedValue& cached_row(uint8_t reg) {
     for (const auto& row : daik::s_cache)
         if (row.reg == reg) return row;
@@ -1244,60 +1127,6 @@ static void run_held(const char* name) {
         oracle(false, "known_held_case");
 }
 
-static void consent_off_on() {
-    daik::checkup_set_diagnostics(false, 24);
-    daik::checkup_set_diagnostics(true, 25);
-}
-
-static void run_consent(const char* name) {
-    const bool config  = !std::strcmp(name, "consent_before_config");
-    const bool uart    = !std::strcmp(name, "consent_during_uart");
-    const bool history = !std::strcmp(name, "consent_after_history");
-    const bool unread  = !std::strcmp(name, "consent_uart_failure");
-    oracle(config || uart || history || unread, "known_consent_case");
-    setup_populated();
-    const uint32_t consent_before = adapter::consent_epoch;
-    const uint32_t generation     = daik::hp_poll_generation();
-    const unsigned queries_before = sdk::queries;
-    const unsigned history_before = sdk::history_commits;
-    const unsigned reads_before   = adapter::consent_reads;
-    if (config)
-        adapter::on_config = consent_off_on;
-    else if (history)
-        adapter::on_history = consent_off_on;
-    else
-        adapter::on_uart_init = consent_off_on;
-    adapter::uart_ok = !unread;
-    daik::poll_once();
-    oracle(adapter::consent_epoch == consent_before + 2 && daik::hp_poll_generation() == generation,
-           "poll_consent_changes_without_x10a_reconfigure");
-    oracle(adapter::checkup_call_count == 1, "poll_consent_one_observation");
-    const auto& old = adapter::checkup_calls[0];
-    oracle(old.consent_epoch == consent_before && old.source_generation == generation,
-           config ? "poll_consent_token_precedes_config" : "poll_consent_forwards_original_token");
-    oracle(adapter::consent_reads == reads_before + 1, "poll_consent_single_capture_per_sweep");
-    if (unread)
-        oracle(old.count == 0 && !old.completed_sweep && sdk::queries == queries_before &&
-                   sdk::history_commits == history_before && sdk::checkup_unread == 1,
-               "poll_consent_unread_uart_path_preserves_token");
-    else
-        oracle(old.count > 0 && old.completed_sweep && sdk::queries > queries_before &&
-                   sdk::history_commits == history_before + 1,
-               "poll_consent_actual_sweep_precedes_submission");
-
-    // The following real sweep takes the newly enabled interval's token and submits real rows.
-    adapter::uart_ok = true;
-    sdk::now_us += 1000000;
-    daik::poll_once();
-    oracle(adapter::checkup_call_count == 2 && adapter::checkup_calls[1].count > 0 &&
-               adapter::checkup_calls[1].completed_sweep &&
-               adapter::checkup_calls[1].consent_epoch == adapter::consent_epoch &&
-               adapter::checkup_calls[1].consent_epoch != consent_before &&
-               adapter::checkup_calls[1].source_generation == generation &&
-               adapter::consent_reads == reads_before + 2,
-           "poll_consent_new_sweep_positive_control");
-}
-
 static void run_timeout_classification() {
     using namespace daik;
     setup_populated();
@@ -1383,9 +1212,7 @@ static void run_timeout_classification() {
 
 int main(int argc, char** argv) {
     const char* name = argc > 1 ? argv[1] : "oom_raii";
-    if (!std::strcmp(name, "heater_auto_gap"))
-        run_heater_auto_gap();
-    else if (!std::strcmp(name, "oom_raii"))
+    if (!std::strcmp(name, "oom_raii"))
         run_oom();
     else if (!std::strcmp(name, "timeout_classification"))
         run_timeout_classification();
@@ -1401,12 +1228,8 @@ int main(int argc, char** argv) {
         run_outdoor_hx_scale();
     else if (!std::strncmp(name, "raw_", 4))
         run_raw(name);
-    else if (!std::strncmp(name, "refrigerant_", 12))
-        run_refrigerant(name);
     else if (!std::strncmp(name, "held_", 5))
         run_held(name);
-    else if (!std::strncmp(name, "consent_", 8))
-        run_consent(name);
     else
         oracle(false, "known_runtime_case");
     std::printf("PASS CASE %s\n", name);

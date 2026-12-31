@@ -3,8 +3,7 @@
 This document owns the observable behavior, information structure and visual truth of the device
 UI and browser installer. It describes the current implementation, not a backlog. Source files are
 [main/www/](../main/www/) and [docs/index.html](index.html). HTTP payloads belong in
-[API.md](API.md), diagnosis rules and evidence in [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md),
-and internal lifecycle/resource constraints in [ARCHITECTURE.md](ARCHITECTURE.md).
+[API.md](API.md) and internal lifecycle/resource constraints in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 1. Principles
 
@@ -40,15 +39,15 @@ is English-only, and the captive provisioning page is separate from the main UI 
 | `--ok`, `--warn`, `--err` | Connected/running, attention and fault states |
 | `--flow-hot`, `--flow-cold` | Thermal supply/return direction, independent of health |
 | `--src-mb` | HomeHub/Modbus provenance and `BOOST` `Recommended on` state (teal) |
-| `--env-pressure`, `--flow-observation` | ENV III pressure series and flow heating-minimum windows (violet) |
+| `--env-pressure` | ENV III pressure series (violet) |
 
 Brand colours identify actions; semantic colours identify states. Warm/cold pipe colours never
 claim a healthy or faulty plant. Theme follows `prefers-color-scheme`; light and dark are both
 supported. Text meets AA contrast on its actual surface, with visible keyboard focus. Neutral row
-values across cards, Settings connections, schematic inspector rows, and expanded working-figure
-facts share `--muted` (separated from labels by semibold weight), while `--fg` is reserved for
-headings, hero values, KPI tiles, and emphasized inline text; semantic and Modbus-sourced values
-keep `--ok`, `--warn`, `--err`, and `--src-mb`.
+values across cards, Settings connections, and schematic inspector rows share `--muted` (separated
+from labels by semibold weight), while `--fg` is reserved for headings, hero values, KPI tiles, and
+emphasized inline text; semantic and Modbus-sourced values keep `--ok`, `--warn`, `--err`, and
+`--src-mb`.
 
 ## 3. Layout tokens
 
@@ -64,7 +63,7 @@ The header is sticky with the brand rule.
 | Place | Entry | Content and exit |
 |---|---|---|
 | Provisioning | Open setup SoftAP | WiFi credentials; accepted Save reboots into the LAN |
-| Dashboard | `/` | Schematic, model, diagnostics and values; gear opens Settings |
+| Dashboard | `/` | Schematic, model and values; gear opens Settings |
 | Settings | `/#settings` | Flat stack of configuration/health cards; chevron or Escape returns |
 | Settings dialog | `/#settings/<popup>` | Addressable editor/report dialog; Save, Cancel, backdrop, Escape or Back returns |
 | OTA decision | Fresh completed update check | Transient confirmation; never restored from a bookmark |
@@ -338,10 +337,9 @@ current-transformer phases and inverter current retain their own histories, whil
 independent 24-hour rings across its 35 buffered registers — including `modbus_power` (`51`),
 `compressor_state` (`31`, including contiguous active-phase count across the 24-hour five-minute
 raster; standalone `compressor_state` views — the Modbus Input `31` value expander and Compressor schematic
-fallback inspector, including empty history, while omitted when Plant Diagnostics `cycling` context is
-supplied — also show the standalone observed Modbus compressor-start counter readout with `session` / `last_24h`
-counts, observed duration, gaps, poll cadence, continuity status, and the explicit sub-sweep/not-a-unit-total
-limit as an independent counter rather than a Plant Diagnostics verdict), `modbus_defrost_state` (`35`), setpoints/offsets/power limits, and mode, abnormality and
+fallback inspector, including empty history — also show the standalone observed Modbus compressor-start
+counter readout with `session` / `last_24h` counts, observed duration, gaps, poll cadence, continuity
+status, and the explicit sub-sweep/not-a-unit-total limit as an independent counter), `modbus_defrost_state` (`35`), setpoints/offsets/power limits, and mode, abnormality and
 binary timelines ([MODBUS_PROTOCOL.md](MODBUS_PROTOCOL.md)) — without splicing into X10A series;
 `pump_state` (`30`) and `modbus_space_state` (`53`) serve as standalone Modbus fallback timelines
 for X10A `x10a_pump_state` and `x10a_space_state` when X10A is unavailable. Because a five-minute
@@ -360,7 +358,7 @@ Categorical histories share one compact plot with distinct state colours, hatchi
 samples, rendering only the X10A track while X10A is available (keeping any paired live Modbus ON/OFF
 value row below) and displaying the standalone Modbus state track only when X10A is unavailable; the bubble states
 the phase range and state while the selected instant appears on the lower time scale. In the
-Defrost inspector and Defrost diagnosis row, the selected interval and state appear below the time scale. Valve, Quiet,
+Defrost inspector, the selected interval and state appear below the time scale. Valve, Quiet,
 Thermostat, Pump, Space/DHW-operation, enable/reheat and multi-state operation-mode (`ou_op_mode`,
 `iu_op_mode`, `modbus_current_op_mode`, `modbus_op_mode`) timelines use latest sampled state, hiding
 unused optional enum levels; BSH, BUH stages, Defrost, Hot-start, DHW powerful/booster and
@@ -410,7 +408,7 @@ Source legends toggle numeric series by source and retain at least one visible s
 survive polling within the page and apply to both views of the same chart.
 Pointer-loss and a watchdog always release suspended rendering.
 
-**Model, diagnoses and values**
+**Model and values**
 
 The Model card names only what current detection supports and is hidden while X10A is offline.
 Outdoor and indoor capacity are distinct, explicitly labelled quantities.
@@ -419,170 +417,6 @@ family remains without an established model/marketing name, the heading names th
 Ambiguous families and outdoor-unit ID explain an unresolved name without claiming detection failed
 or inventing an EEPROM-to-model mapping. Candidate choice can change decoded rows; ambiguity does
 not establish identical readings. Translated Model rows have stable explanation keys.
-
-The optional 24-hour Plant diagnostics rows appear only after Firmware opt-in and while the active
-source (`X10A` or `Modbus`) is live or has retained/confirmed window state. Firmware supplies verdict, evidence class, coverage and limits; the browser adds no thresholds.
-A failed `/status` poll or cached OTA page withdraws stale card content even while a chart or
-control holds focus. A current response can still present recorded evidence during a live-data gap.
-
-Card rows cover all six `/status.health` checks (`fault`, `cycling`, `defrost`, `pressure`, `heater`, `retries` — omitting X10A-only `defrost`, `pressure`, and `retries` in `Modbus` mode), plus the separate `refrigerant` and `working_figure` observations where applicable. Each diagnosis lives exclusively in the Plant diagnostics card; schematic inspectors and pills show only live readings, normal descriptions, and plain 24-hour sensor curves (plus standalone non-diagnostic counter readouts such as observed Modbus compressor starts on fallback `compressor_state`) without diagnosis summaries, alert triangles, or diagnostic overlays.
-
-Collapsed rows show a concrete measurement or notable event when available and otherwise stay visually blank while retaining an accessible `aria-label` (for collecting, unavailable, or quiet states).
-The collapsed `fault` row stays quiet when no active or retained fault exists, and otherwise shows `<code> · <duration>` or `<code> · Unknown` when stale.
-The collapsed `retries` row highlights counter increases or settled deficits. Its three detail
-rows separate protection counters, limiter activity and the flow target after at least 15 minutes
-of settled heating. Only supported channels participate. Single readings remain distinct from
-durations. A shortfall under 2 K leaves exact target attainment open. The two 30-minute notices
-separate a continuous episode from accumulated time with a limiter. The panel retains archive
-and clock caveats and the experimental boundary.
-
-The `cycling` diagnosis row uses a chart-first disclosure structure
-while leaving the schematic compressor inspector (`INSPECT.comp`) unchanged. Keep the observed start
-count available when classification inputs are unsupported and distinguish unsupported inputs from
-temporarily insufficient readings:
-
-- **Embedded 24-hour compressor history**: When `verdict !== "unavailable"` and the active
-  diagnostics source's history is offered, embed the real 24-hour `comp_rps` curve (`source="x10a"`)
-  or `compressor_state` categorical state track (`source="modbus"`) via the shared `histHtml` /
-  `stateHistHtml` chart host; omit the chart when `verdict === "unavailable"`.
-- **Starts step line & cycling bursts**: Extract runs, observed intervals, and short completed
-  space-heating runs (`< 600 s`) strictly from `cycling.timeline.records` (`run_edges: true`,
-  bridging `<= 15 s` intra-boot poll blips while severing longer gaps and reboots) merged with
-  `run_contexts`. Context can qualify a stop but cannot promote a mixed-mode trace to pure
-  heating or replace a missing stop point for burst detection. Plot cumulative starts as a high-contrast neutral SVG step line (`.vhist-cycling-step`,
-  broken across unobserved intervals, and omitted when zero starts fall inside the plotted chart window)
-  with a quiet right-hand Y-axis (`.vhist-y2`, always labeling the plotted peak count alongside spaced
-  integer ticks) and a static **Starts** legend item over `comp_rps` or in a compact step lane
-  (`.vhist-cycling-step-lane`) above `compressor_state`. Group consecutive short runs separated by pauses `<= 1800 s` into
-  bursts of `>= 2` runs only across observed pauses within a boot. Highlight those burst
-  intervals directly along the step line (`.vhist-cycling-step.is-burst`, amber) alongside a static
-  **Cycling bursts** step-line legend item whenever visible bursts are present, omitting separate
-  full-height burst overlay bands and `.vhist-head` (`Last 24 hours` / min-max) when cycling mode
-  is active while keeping chart alignment bound strictly to real wall-clock timestamps
-  (`view.t0` + `trace.unix_s`) or live relative ticks.
-- **Interaction & burst/hourly readout**: Keep the 24 1-hour grid lines (`.vhist-cycling-hour-grid`)
-  stepping backwards from `now`, and automatically group contiguous 1-hour slots transitively
-  touched by the same burst into one clickable selection block (`.vhist-cycling-hour-col.is-burst`
-  / `.vhist-cycling-state-hour.is-burst`; separate bursts in adjacent hours and non-burst hours
-  remain separate 1-hour columns). Nothing is pre-selected on open, showing a quiet hint
-  (`.vhist-cycling-hint`) beneath the chart. Hovering or tapping a block, dragging horizontally across
-  the 1-hour grid (`.vhist-cycling-sel` / `.vhist-state-plot .vhist-cycling-sel`), or navigating blocks with
-  keyboard arrow keys/`Home`/`End` highlights the selected blue or amber span (`.is-burst` when any
-  burst overlaps the range), updates `S.cyclingSelection`, and opens `.vhist-cycling-readout` flush
-  left without a vertical left border, showing the full selected time window, start and short-run
-  summary and a brief finding. Only runs overlapping the selection contribute to the finding and
-  chronological table. Cross-boundary runs retain their full recorded `Start–Stop` span and
-  duration. Highlight burst runs (`.is-burst-run`) alongside their neighbors via their amber
-  semibold duration cell (`.checkup-run-dur`) without per-row left border bars. With no timed starts, incomplete coverage or
-  restored totals alone cannot establish zero starts or an idle compressor. During a pointer
-  drag (`> 8 px` horizontal movement), only the chart highlight updates live while header/table
-  rendering waits until release (`pointercancel` restores the prior selection). Run tables use `Start`,
-  `Duration`, `Stop context` (`.checkup-run-table.has-cause`) on X10A with observed signals (or `Start`, `Stop`, `Duration` on Modbus or older runs without context). Expanding a
-  `[data-run-row]` row (preserved across 2 s polls on X10A) renders an open, borderless vertical
-  timeline rail (`.cycling-rail`) aligned directly to those same three columns (`26% / 22% / 52%`,
-  switching to `30% / 23% / 47%` at `<= 480 px` so timestamps and durations remain single-line):
-  Col 1 shows the dot/rail track aligned under `.mode-dot` and `HH:MM:SS`, Col 2 shows the
-  duration (`Pause` / `Start`, blank on `Stop`), and Col 3 shows the phase label (optional
-  `Pause` up to 2 hours, `Start`, `Stop` or `Running`) and recorded temperatures/flow without
-  repeating the stop summary except target-change deltas (`prev → tgt`) or unknown stop details.
-  A stale source or cached trace alone cannot establish `Running`.
-  Tapping inside an active selection (or pressing `Escape`) clears it, tapping outside switches to
-  the tapped block, and starting a new drag replaces the range; 5-minute scrubbing is disabled inside
-  cycling mode without affecting other schematic inspectors.
-- **Ordered cycling disclosure** starts with `≥N starts recorded in the last 24 hours.`
-  (`.checkup-cycling-total`) + concise assessment and restored-history note when applicable
-  (`.checkup-cycling-state`; omitting the completed-runs table and separate explanation
-  block), the 24-hour chart & hourly table (`<!--desc-chart-->`), and **Normal** context
-  (`.checkup-cycling-normal`, max. 2 sentences), separated calmly with whitespace.
-
-The `defrost` diagnosis row embeds the 24-hour `defrost_state` timeline above observed starts,
-the subset with readable compressor status when different or unknown, runtime share, status interpretation, and **Normal** context. The outdoor unit's **Defrost** inspector keeps
-the current X10A state when readable (or native Altherma 4 discrete input `17` when X10A is
-unavailable, without attaching retained X10A or EKRHH **Defrost / Restart** history), a description, **Normal**
-context, and the 24-hour trend (falling back to the combined **Defrost / Restart** Modbus trend only
-when neither X10A history/state nor native Altherma 4 discrete input `17` is available).
-
-The `pressure` diagnosis row embeds the 24-hour X10A `water_pressure` chart with threshold bands, a
-confirmed finding marker when identified, and pinned assessment criteria (`checkupPressureExplanation`),
-followed by the confirmed finding summary and rules below the chart. The current value requires
-fresh `current_bar`. A pending low sample can appear alongside a historical finding. The schematic **Water pressure**
-pill and inspector show only the live pressure reading, description, and normal 24-hour curve.
-
-The `heater` diagnosis row shows a compact summary of reported 24-hour BUH/BSH runtime on its collapsed
-row and expands (without an embedded chart; live charts remain in the **BUH** and **BSH** schematic
-inspectors) into two separate sections for **Backup heater (BUH)** and **Electric tank heater** (`BSH`).
-Each section shows that heater's separate 24-hour reported ON time (never merged between BUH and BSH),
-a separate sample count for isolated X10A activity without measurable ON time,
-an observation/coverage/co-occurrence summary—listing up to the top three active context categories
-prioritized by high-signal flags (`emergency`, `error`, `quiet_mild_heating`) then positive duration,
-an optional `≥ 15 min` Silent Mode + mild heating notice when triggered, and incomplete context archive
-or stale/missing current-reading notices when applicable—and a single-sentence evidence limit, followed
-by the **Normal** note. In `Modbus` diagnostics mode, **Electric tank heater** (`BSH`) shows its
-24-hour `Modbus` runtime brief while **Backup heater (BUH)** shows unavailable. Full per-category
-durations and audit counters (`union_s`, `overlap_s`, `positive_samples`, etc.) remain in `/status`,
-MQTT, and device reports rather than rendering a table in the UI.
-
-Observation-only/experimental results cannot become OK or fabricate an OK health verdict.
-`available`, `assessable` and `evaluated` count different facts; only completed bounded judgments
-belong in the evaluated headline.
-
-Evidence clocks are per signal. The elapsed horizon can include gaps in readable coverage.
-See [plant persistence](PLANT.md#reboot-and-persistence) for restore admission and status.
-Initial opt-in starts fresh; pausing (`Off`) preserves collected 24-hour histories while stopping new recording. X10A re-detection/profile/pin changes reset only X10A; HomeHub host/port/unit changes reset only Modbus.
-A pending identity reset hides
-old evidence and discards an in-flight sample. Missing capabilities stay unknown/unavailable.
-Pressure distinguishes an immediate low sample from sustained confirmation. BSH and BUH have
-separate clocks, and sub-minute activity remains visible. Source limitations and
-all rule details are maintained in [DIAGNOSTICS.md](DIAGNOSTICS.md) and its evidence reference.
-
-A separate neutral **Refrigerant (heating)** row uses passive fresh-sweep observation.
-Its collection needs no 24-hour opt-in and contributes no `/status.health` count or verdict. The whole diagnosis
-card is hidden when Plant diagnostics is off, and this X10A row is hidden when `Modbus` is the
-active display source. When `X10A` is displayed with opt-in, the row uses the current HTTP status
-after signal coverage is evaluated this boot. A failed status fetch or an OTA snapshot hides it.
-A current status can report waiting or interrupted with limits, including loss of X10A. Older
-firmware omits the row. Collapsed rows show the active recording duration (`<duration>`) or dimmed
-`<duration> · Partial` when duration is available, and stay visually blank while retaining an
-accessible `aria-label` when `WAITING`, `PAUSED`, or `N/A`. Expanded panels group the observation into four neutral zones:
-1. Run header (live indicator dot, state, window duration and sample count, and concise subtitle) or
-   a single status box with the active blocker when no window data is present.
-2. When readable metrics or counted window inputs exist: a compact neutral 4-stage refrigerant-loop
-   SVG and four numbered stage cards (`1. Compressor`, `2. High-pressure side` pairing discharge
-   temperature and high pressure, `3. Expansion valve` noting command rather than measured position,
-   and `4. Low-pressure side` styled dashed/dimmed when unavailable), showing the mean prominently
-   with a `min · max` subline, inline sample-count badges only when a metric differs from the window
-   count or is unreadable, and `No selected input` only when `source` is `null`.
-3. A neutral incomplete-context banner naming any missing optional context.
-4. One concise single-run scope footer (`service.common`, without a `Normal:` heading) and a
-   persistent collapsible `<details>` disclosure (`Reading counts & limits`) holding the
-   sample-coverage caveat and per-metric accepted-reading counts without raw register coordinates.
-Copy says ordinary polling cannot command full load, prove settling/charge, establish a universal
-range or confirm mechanical EEV motion. EEV pulses describe a command, not measured valve position.
-
-A separate neutral **Performance factor** (`Arbeitszahl` in German) observation row presents rolling
-24-hour heating/DHW energy and optional break-even gas comparison when `working_figure` is
-emitted (Plant diagnostics on, active display source either `X10A` with valid boot profile
-fingerprint or a configured `Modbus` target; omitted on older firmware). Like
-**Refrigerant (heating)**, it contributes no `/status.health` count or verdict. Collapsed rows
-leave the value blank while `Collecting` (retaining `Performance factor: Collecting` in `aria-label`
-for screen readers), show dimmed `Low energy` or `Not supported` (including native Altherma 4 or
-unconfirmed `Probing`/`Fallback` Modbus sweeps) without a figure, or show the computed working
-figure (`~` prefix for estimates, `ok`/`warn` tones, and a words-only
-`aria-label`). Expanded panels
-are grouped into three concise zones without repeating the active card bus or collecting time:
-1. Primary KPI tiles (`Performance factor`, `Heat pump`, `Gas · 88%`, `Delta`, the horizontal
-   `±20%` Break-Even scale bar, and `0`/`2`-decimal currency formatting
-   when tariffs are configured. The scale and cost tones require a fresh gas verdict.
-   Provisional, limited and stale figures retain their qualifications. Without tariffs, use deduplicated `Performance factor` + `24 h heat`
-   tiles. Use a single status line with a 2-hour progress bar during `Collecting`).
-2. Conditional warning banners (`stale` source, `limited`/`unpaired` BUH, excluded `BSH` intervals,
-   and unwired CT clamps when no inverter fallback is active) followed by structured `.wf-facts` key/value pairs showing only applicable items (`Period`
-   when a metric is present, X10A `Power` sensor omitted on `Modbus` because the card title already
-   names Modbus, `Outdoor` avg/min when available, and non-zero `Defrost`, `Backup heater`
-   `included` when safe, and excluded `Cooling`).
-3. One short basis footer (`24 h heating & hot water · pure water · estimate.`, adding `gas 88%
-   condensing boiler, no fixed fees` when tariffs are configured). Tariffs are edited solely in the
-   Settings → Diagnostics → Gas comparison row.
 
 Value groups show the exact supported profile rows, units and qualified values. Binary metadata
 renders flags as ON/OFF, known selector bits as Space heating/DHW and Smart Grid as its four-state
@@ -688,16 +522,14 @@ and preserve breaker-off wiring instructions. See [SETUP.md](SETUP.md) for the o
 
 ### 5.6 Settings — the screen behind the gear
 
-Settings is a flat single-column stack (§4): Connections, ESP32, Protocol, Firmware and, while
-enabled, Plant diagnostics.
+Settings is a flat single-column stack (§4): Connections, ESP32, Protocol and Firmware.
 
 | Card | Rows and behavior |
 |---|---|
 | Connections | Ethernet status on wired boards, plus WiFi, MQTT, Syslog, NTP and HomeHub. Editable rows show a pencil. |
 | ESP32 | Hardware editor, Uptime, Free memory and Largest free block; the two memory rows have recorded trends |
 | Protocol | X10A link, detected protocol, RX/TX and connection-gated Protocol diagnostics |
-| Firmware | Version/update check, channel, Language and default-off Plant diagnostics selector |
-| Plant diagnostics | **Gas comparison** (`Save`/`Clear`) row and modal under the master opt-in |
+| Firmware | Version/update check, channel and Language |
 
 Connections use green for connected, amber for transient attention, red for failure and neutral for
 disabled links. Each colour-coded indicator exposes its state in text or accessible name. Every
@@ -734,23 +566,6 @@ Manual input. Converter starts with automatic evaluation followed by implemented
 IDs and concise meaning. Query disables for the complete round trip; show status, full/partial frame,
 valid payload, selected bytes and grouped converter results. There is no duplicate JSON preview.
 
-Firmware opt-in applies live (`Off` / `X10A` / `Modbus`). First opt-in starts a fresh generation;
-switching to `Off` pauses the checkup. Existing X10A and Modbus histories continue aging out. Switching between `X10A` and `Modbus` selects which
-24-hour checkup store the dashboard card
-displays while both keep recording. Normal X10A/HomeHub bridging and passive refrigerant observation
-keep their separate lifecycle.
-
-Under **Plant diagnostics**, the **Gas comparison** row opens
-the **Gas tariffs** modal to configure electricity/gas unit prices
-and a curated 12-currency dropdown (`EUR`, `CHF`, `GBP`, `USD`, `PLN`, `CZK`, `SEK`, `NOK`, `DKK`,
-`UAH`, `JPY`, `CNY`) with **Save** and **Clear** actions that recalculate existing 24 h buckets
-immediately without clearing energy history. When unconfigured, `defaultTariffCurrency()` pre-selects
-a currency from the browser locale/region (`navigator.language`) when UI language is `auto`, and from
-the manual UI language (`ui.lang` when not `auto`) while still honoring matching regional pairs
-(`de`/`fr`/`it` + `CH`/`LI` → `CHF`, `en` + `GB`/`UK` → `GBP`, `en` + `US` → `USD`). No efficiency
-input is exposed; the UI explains the fixed `88%` (H<sub>s</sub>) modern condensing gas boiler baseline
-alongside pure water (`4.186 kJ/(L·K)`), Heating + DHW, excluding cooling and fixed utility fees.
-
 Report a bug is a muted footer action opening the device's two-step report modal; it is neither a
 board fact nor an automatic submission, and product/version text remains plain. The gear's red
 attention dot counts failed configured connections (including independent X10A/HomeHub/ENV III
@@ -759,9 +574,8 @@ name. Rebuilds preserve focus in selects and active pointer/scrub/OTA operations
 
 ## 6. Dashboard value grouping & order
 
-Below the schematic, card names select one detail card: Diagnostics first, then Model and the value
-groups below, followed by Modbus when available. Diagnostics is selected initially when enabled;
-when disabled, its name and card are absent and Model is the default. If the selected card is absent,
+Below the schematic, card names select one detail card: Model first, then the value groups below,
+followed by Modbus when available. Model is selected initially; if the selected card is absent,
 select the first available card. Selection stays local to the open page and survives
 polling, language changes and Settings visits. At widths of at least 650 px, a 202 px sidebar shows
 each name with its icon. The selected name uses cyan text on the
@@ -819,15 +633,9 @@ succeeded. Long-running failure reasons wrap and remain available until acknowle
 The schematic and Settings cards remain a centred single column; dashboard details use §6's
 selectable panel. The page never scrolls horizontally; the mobile card selector and wide schematic/table
 content scroll within their own containers. Keep value plus unit together, stack ordinary rows when
-label and value no longer fit, keep plant diagnosis headers on one line with full details in the
-disclosure, wrap inspector headings by content, keep value labels within their defined share, and
-ensure split Settings actions cannot overlap when stacked. Measure every shipped locale at 320 px.
-
-The cycling **Starts** and **Cycling bursts** step-line legend items are static indicators; the
-grouped hourly and multi-hour burst blocks respond to pointer taps, horizontal 1-hour-grid drags,
-and keyboard arrow/`Home`/`End`/`Enter`/`Space` navigation, expandable run-cause rows (`tr[data-run-row]`)
-toggle with Enter/Space, and Escape dismisses active block or expanded-run selections alongside plot
-scrubbing (§5.3) without leaving scrub locks active indefinitely.
+label and value no longer fit, wrap inspector headings by content, keep value labels within their
+defined share, and ensure split Settings actions cannot overlap when stacked. Measure every shipped
+locale at 320 px.
 
 Use logical keyboard order, visible focus, Enter/Space activation, Escape at the innermost layer,
 modal focus return and scroll lock. Background controls are unavailable while a dialog is open.

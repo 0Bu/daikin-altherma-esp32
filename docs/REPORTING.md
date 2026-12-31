@@ -50,11 +50,9 @@ characters. Intact raw X10A records and error details remain. The crash banner's
 diagnostics** uses the redacted log; **Could not be read from the device** means missing evidence,
 not an empty log or proof that nothing happened.
 
-Version/build fingerprint, model, readings, uptime, memory, error counters, and non-identifying
-observation/tariff summaries (`gas_comparison` and, when active on X10A or Modbus,
-`working_figure` 24-hour aggregates) remain so the issue can be diagnosed. Automatic redaction does
-not sanitize your description, screenshots or logs copied from an external server; review those
-separately.
+Version/build fingerprint, model, readings, uptime, memory, and error counters remain so the issue
+can be diagnosed. Automatic redaction does not sanitize your description, screenshots or logs copied
+from an external server; review those separately.
 
 <a id="the-one-exception-crash-dumps"></a>
 A **coredump contains raw task memory and can include credentials**. It is excluded from the report
@@ -83,8 +81,8 @@ no earlier restart occurred.
 | Crash/restart | Approximate time, banner/reset reason, pending fault status and report collected before dismissal. |
 | Intermittent fault | Durable external logs spanning the event, if available. |
 
-Model identity is established at boot. A deliberate API re-detection starts a new X10A diagnosis
-window, so preserve current evidence first. If raw register evidence is needed, **Settings →
+Model identity is established at boot. A deliberate API re-detection resets RAM X10A history and
+dwell lineage, so preserve current evidence first. If raw register evidence is needed, **Settings →
 Protocol → Protocol diagnostics** offers queries while X10A is connected. Their unfiltered decodes
 are not confirmed measurements; see [API.md](API.md).
 
@@ -98,5 +96,5 @@ a backward jump supports a restart after checking board identity. Separate boot 
 build/reset facts without that prefix. Missing records do not prove that no restart occurred.
 
 External syslog is not automatically redacted by the report workflow. Remove network/service
-identifiers before publication. Saved trends and diagnosis records can supply separate historical
-observations; they do not replace boot/event logs.
+identifiers before publication. Saved trend records can supply separate historical observations;
+they do not replace boot/event logs.

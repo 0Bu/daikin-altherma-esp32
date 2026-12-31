@@ -30,7 +30,7 @@ Record `git rev-parse HEAD`, comparison base, and `git status --short`; verify c
 
 - Trace changed claims to current code/evidence; resolve contradictions across docs, `AGENTS.md`, and skills.
 - Keep complete contracts in their [docs/README.md](../../../docs/README.md) owner; other pages link rather than copy. Always use full name `daikin-altherma-esp32`.
-- Remove obsolete behavior and defect chronology; preserve inputs, units, failure behavior, safety conditions, provenance, and claim limits. Check relative links/anchors and route owner-facing diagnosis/evidence copy through `$diagnostic-evidence-review`.
+- Remove obsolete behavior and defect chronology; preserve inputs, units, failure behavior, safety conditions, provenance, and claim limits. Check relative links/anchors across docs.
 
 Report findings grouped by section; contradictions, unjustified duplication, unbacked `✅`/`🧪` claims, and untested logic block a clean review.
 

@@ -95,13 +95,9 @@ bool                     mqtt_paused_on_init         = false;
 daik::MbDiscoveryResult  mb_discover_result          = daik::MbDiscoveryResult::Found;
 unsigned                 ota_calls                   = 0;
 bool                     ota_downgrade               = false;
-// esp_random() adapter: the value the next draw returns and how often the TU drew one, plus the
-// generation the handler handed to the live checkup producer.
-uint32_t random_value = 0x10203040U, runtime_generation = 0;
-unsigned random_calls = 0, runtime_generation_calls = 0;
-unsigned modbus_checkup_resets       = 0;
-unsigned profile_layout_preparations = 0, profile_layout_commits = 0;
-bool     verify_profile_layout_staging = false;
+// esp_random() adapter: the value the next draw returns and how often the TU drew one.
+uint32_t random_value = 0x10203040U;
+unsigned random_calls = 0;
 
 [[noreturn]] void fail(const char* reason) {
     std::fprintf(stderr, "FAIL oracle=%s: %s\n", oracle, reason);
@@ -115,28 +111,20 @@ uint32_t random_draw() {
     ++random_calls;
     return random_value;
 }
-void checkup_generation(uint32_t generation) {
-    ++runtime_changes;
-    ++runtime_generation_calls;
-    runtime_generation = generation;
-}
 struct Store {
     bool detection = false;
     int  write_blob(const char* key, const uint8_t* bytes, size_t size) {
         const bool is_service = std::strcmp(key, "cfg") == 0;
-        const bool is_gas     = std::strcmp(key, "gas") == 0;
         if (detection) {
-            if (is_service || is_gas) fail("detection wrote the HTTP service or gas domain");
+            if (is_service) fail("detection wrote the HTTP service domain");
             ++detection_writes;
         } else if (is_service)
             ++service_writes;
-        else if (is_gas)
-            ++gas_writes;
         else
             ++link_writes;
         if (reset_latched) return ESP_FAIL;
-        if (save_fault == (is_service ? 1U : is_gas ? 3U : 2U)) return ESP_FAIL;
-        auto& target = is_service ? service : is_gas ? gas : link;
+        if (save_fault == (is_service ? 1U : 2U)) return ESP_FAIL;
+        auto& target = is_service ? service : link;
         target.assign(bytes, bytes + size); // capacities were reserved before request execution
         // A detection cache commit is independent of the endpoint's first durable write. Its
         // transaction may publish while HTTP is still staging its own requested successor.
@@ -167,24 +155,14 @@ void reset() {
     current.mb_port                     = 502;
     current.mb_unit_id                  = 1;
     current.mb_discovery_done           = true;
-    current.diagnostics_enabled         = true;
-    current.diagnostics_generation      = 9;
     current.ota_channel                 = daik::OtaChannel::Release;
     current.ui_lang                     = daik::UiLang::Auto;
     service = daik::config_blob_serialize(daik::config_blob_from(current));
     link    = daik::link_blob_serialize({current.rx_pin, current.tx_pin,
                                          static_cast<char>(current.proto), current.x10a_identity_fp});
-#ifndef HTTP_CONFIG_ORIGINAL_CONTROL
-    gas = daik::gas_comparison_blob_serialize(
-        {current.elec_price_tenth_mill, current.gas_price_tenth_mill, current.tariff_currency});
-    gas.reserve(128);
-#else
-    gas.clear();
-#endif
     service.reserve(16384);
     link.reserve(128);
-    saves = service_writes = link_writes = gas_writes = config_reads = reboots = delays =
-        runtime_changes                                                        = 0;
+    saves = service_writes = link_writes = config_reads = reboots = delays = runtime_changes = 0;
     env_probes = body_reads = mqtt_inits = mqtt_starts = mqtt_stops = mqtt_destroys = 0;
     semaphore_deletes = dns_calls = socket_calls = socket_closes = 0;
     post_write_allocations = stale_attempts = save_fault = 0;
@@ -225,10 +203,7 @@ void reset() {
     ota_calls                               = 0;
     ota_downgrade                           = false;
     random_value                            = 0x10203040U;
-    random_calls = runtime_generation = runtime_generation_calls = 0;
-    modbus_checkup_resets                                        = 0;
-    profile_layout_preparations = profile_layout_commits = 0;
-    verify_profile_layout_staging                        = false;
+    random_calls                            = 0;
 }
 using Handler = esp_err_t (*)(httpd_req_t*);
 struct Route {
@@ -242,7 +217,6 @@ const Route routes[] = {
     {"mqtt", daik::set_mqtt,
      R"({"broker":"mqtts://fixture.invalid","user":"new-user","pass":"new-pass","base":"fixture-new-base"})",
      true},
-    {"diagnostics", daik::set_diagnostics, R"({"enabled":false})", false},
     {"hp", daik::set_hp, R"({"rx":9,"tx":10})", false},
     {"homehub", daik::set_hp, R"({"mb_host":"fixture-hh.invalid","mb_port":1502,"mb_unit_id":2})",
      false},
@@ -427,22 +401,12 @@ ConfigSaveResult config_save_link(const Config& requested) {
     fixture::Store store;
     return config_save_transaction(fixture::current, requested, true, store).result;
 }
-#ifndef HTTP_CONFIG_ORIGINAL_CONTROL
-bool config_save_gas_comparison(uint32_t elec_tm, uint32_t gas_tm, const std::string& currency) {
-    ++fixture::saves;
-    fixture::Store store;
-    fixture::last_save_outcome = daik::config_save_gas_comparison_transaction(
-        fixture::current, daik::GasComparisonBlob{elec_tm, gas_tm, currency}, store);
-    return fixture::last_save_outcome.result == ConfigSaveResult::Saved;
-}
-#endif
 bool nvs_restart_held_by_factory_reset(const char* who) {
     if (std::strcmp(who, "config") != 0) fixture::fail("restart guard has wrong caller identity");
     ++fixture::restart_guard_calls;
     fixture::restart_guard_after_delay = fixture::delays != 0;
     return fixture::reset_latched;
 }
-bool         config_diagnostics_enabled() { return fixture::current.diagnostics_enabled; }
 bool         hw_octal_spi() { return false; }
 ReservedPins net_eth_reserved_pins() { return {}; }
 bool         net_is_up() { return fixture::network; }
@@ -450,34 +414,13 @@ size_t       heap_largest_internal_block() { return fixture::largest_block; }
 size_t       heap_free_internal_bytes() { return fixture::free_internal; }
 void         diag_printf(const char*, ...) {}
 void         mqtt_request_modbus_cleanup() { ++fixture::runtime_changes; }
-void         checkup_set_diagnostics(bool, uint32_t g) { fixture::checkup_generation(g); }
-void         checkup_reset() { ++fixture::runtime_changes; }
-void         checkup_modbus_reset() {
-    ++fixture::modbus_checkup_resets;
-    ++fixture::runtime_changes;
-}
-void checkup_profile_layout(const char*, CheckupProfileLayout& out) {
-    if (fixture::verify_profile_layout_staging)
-        fixture::check(!fixture::durable_started, "profile layout must stage before persistence");
-    ++fixture::profile_layout_preparations;
-    out          = {};
-    out.model_fp = 0x48c0a231u;
-}
-void checkup_reset_on_detect(const CheckupProfileLayout& layout, uint32_t) {
-    if (fixture::verify_profile_layout_staging)
-        fixture::check(layout.model_fp == 0x48c0a231u, "commit did not receive prepared layout");
-    ++fixture::profile_layout_commits;
-    ++fixture::runtime_changes;
-}
-void     dwell_reset() { ++fixture::runtime_changes; }
-void     dwell_reset_on_detect(const char*) { ++fixture::runtime_changes; }
-void     history_reset() { ++fixture::runtime_changes; }
-void     history_reset_on_detect(uint32_t) { ++fixture::runtime_changes; }
-uint32_t history_x10a_identity(const char* profile, int32_t rx, int32_t tx, char proto) {
+void         dwell_reset() { ++fixture::runtime_changes; }
+void         dwell_reset_on_detect(const char*) { ++fixture::runtime_changes; }
+void         history_reset() { ++fixture::runtime_changes; }
+void         history_reset_on_detect(uint32_t) { ++fixture::runtime_changes; }
+uint32_t     history_x10a_identity(const char* profile, int32_t rx, int32_t tx, char proto) {
     return logic::history_x10a_target_fingerprint(profile, rx, tx, proto);
 }
-void        history_checkup_reset() { ++fixture::runtime_changes; }
-void        history_set_diagnostics(bool) { ++fixture::runtime_changes; }
 void        history_modbus_reset(uint32_t) noexcept { ++fixture::runtime_changes; }
 void        hp_poll_reconfigure() { ++fixture::runtime_changes; }
 void        mb_reconfigure(bool) noexcept { ++fixture::runtime_changes; }
@@ -755,7 +698,6 @@ const Field fields[] = {
     {"mqtt", "pass", 's'},
     {"mqtt", "base", 's'},
     {"mqtt", "clear_creds", 'b'},
-    {"diagnostics", "enabled", 'b'},
     {"hp", "profile", 's'},
     {"hp", "rx", 'i'},
     {"hp", "tx", 'i'},
@@ -946,10 +888,10 @@ void request_scratch() {
         size_t  capacity;
     };
     const RequestScope scopes[] = {
-        {daik::set_wifi, 512},  {daik::set_mqtt, 512},       {daik::set_diagnostics, 128},
-        {daik::set_hp, 2048},   {daik::set_syslog, 512},     {daik::set_ntp, 256},
-        {daik::set_board, 512}, {daik::set_env3, 256},       {daik::set_ota, 128},
-        {daik::set_lang, 128},  {daik::hp_query_probe, 192},
+        {daik::set_wifi, 512},       {daik::set_mqtt, 512}, {daik::set_hp, 2048},
+        {daik::set_syslog, 512},     {daik::set_ntp, 256},  {daik::set_board, 512},
+        {daik::set_env3, 256},       {daik::set_ota, 128},  {daik::set_lang, 128},
+        {daik::hp_query_probe, 192},
     };
     for (const auto& scope : scopes) {
         reset();
@@ -1022,7 +964,7 @@ void missing_and_disabled() {
         if (std::strcmp(name, "env3") == 0)
             check(saves == 0 && reboots == 0, "empty ENV patch keeps state");
     }
-    for (const char* name : {"wifi", "diagnostics", "ota", "lang"}) {
+    for (const char* name : {"wifi", "ota", "lang"}) {
         const auto& candidate = route(name);
         prepare(candidate);
         rejection(candidate, "{}");
@@ -1334,61 +1276,6 @@ void query_flags() {
     check(daik::ota_do(&missing) == ESP_OK && ota_calls == 1 && !ota_downgrade,
           "missing downgrade flag must not inherit previous request permission");
 }
-uint32_t persisted_generation() {
-    daik::ConfigBlob blob;
-    check(daik::config_blob_deserialize(service.data(), service.size(), blob),
-          "persisted service entry does not decode");
-    return blob.diagnostics_generation;
-}
-// One actual /set_diagnostics transition from the stated generation with the given draw. Returns
-// the generation the handler committed to RAM, the durable service entry and the live producer.
-uint32_t transition(bool enabled, uint32_t draw, unsigned expected_draws) {
-    saves = service_writes = link_writes = runtime_changes = 0;
-    random_calls = runtime_generation_calls = 0;
-    durable_started                         = false;
-    random_value                            = draw;
-    const auto response =
-        invoke(daik::set_diagnostics, enabled ? R"({"enabled":true})" : R"({"enabled":false})");
-    check(response.status == "200 OK" && saves == 1 && service_writes == 1,
-          "diagnostics transition did not save exactly once");
-    check(random_calls == expected_draws,
-          "diagnostics transition drew esp_random() an unexpected number of times");
-    check(current.diagnostics_enabled == enabled && runtime_generation_calls == 1,
-          "diagnostics transition did not publish the requested consent");
-    check(persisted_generation() == current.diagnostics_generation &&
-              runtime_generation == current.diagnostics_generation,
-          "durable, RAM and live producer generations disagree");
-    return current.diagnostics_generation;
-}
-void diagnostics_generation() {
-    // Default/migrated configuration: consent OFF at generation 0, as Config{} and pre-v19 load.
-    const auto from_default = [] {
-        reset();
-        current.diagnostics_enabled    = false;
-        current.diagnostics_generation = 0;
-        service = daik::config_blob_serialize(daik::config_blob_from(current));
-        service.reserve(16384);
-        check(persisted_generation() == 0, "fixture must start from the default generation");
-    };
-    from_default();
-    const uint32_t draw = 0x6d2b79f5U; // independent of the logic test's draw
-    check(transition(true, draw, 1U) == draw,
-          "first opt-in from generation 0 must persist the actual esp_random() draw");
-    // Pausing and resuming keep the established generation without re-drawing or clearing data.
-    check(transition(false, 0x0badf00dU, 0U) == draw,
-          "pausing diagnostics must preserve the persisted generation");
-    check(transition(true, 0U, 0U) == draw,
-          "resuming diagnostics must preserve the persisted generation");
-    saves = random_calls = runtime_generation_calls = 0;
-    durable_started                                 = false;
-    const auto unchanged = invoke(daik::set_diagnostics, R"({"enabled":true})");
-    check(unchanged.status == "200 OK" && saves == 0 && random_calls == 0 &&
-              runtime_generation_calls == 0 && persisted_generation() == draw,
-          "an unchanged consent request must keep its generation without a draw");
-    // A zero draw still leaves the default generation for a non-zero one.
-    from_default();
-    check(transition(true, 0U, 1U) == 1U, "a zero draw must still leave generation 0");
-}
 void board_draft_revision() {
     const auto& board = route("board");
     prepare(board);
@@ -1431,167 +1318,6 @@ void board_draft_revision() {
         env_probes == 1 && detection_writes == 1 && service_writes == 0 && link_writes == 0 &&
             reboots == 0 && service == before && current.rx_pin == 9 && current.tx_pin == 10,
         "detection at the save boundary must keep its link and reject a previously current draft");
-}
-void diagnostics_source() {
-    reset();
-    const auto send = [](Handler handler, const std::string& body) {
-        saves = service_writes = link_writes = runtime_changes = 0;
-        modbus_checkup_resets                                  = 0;
-        durable_started                                        = false;
-        return invoke(handler, body);
-    };
-    const auto persisted = [] {
-        daik::ConfigBlob blob;
-        check(daik::config_blob_deserialize(service.data(), service.size(), blob),
-              "diagnostics source service blob must decode");
-        check(blob.diagnostics_source == static_cast<uint8_t>(current.diagnostics_source) &&
-                  blob.diagnostics_generation == current.diagnostics_generation,
-              "diagnostics source durable and RAM state must agree");
-        return blob;
-    };
-
-    check(send(daik::set_diagnostics, R"({"enabled":true,"source":"modbus"})").status == "200 OK" &&
-              saves == 1 && service_writes == 1 &&
-              current.diagnostics_source == daik::DiagnosticsSource::Modbus &&
-              persisted().diagnostics_generation == 9 && runtime_changes == 0,
-          "enabling or selecting modbus must persist source without advancing generation or "
-          "clearing data");
-    check(send(daik::set_diagnostics, R"({"source":"x10a"})").status == "200 OK" && saves == 1 &&
-              current.diagnostics_source == daik::DiagnosticsSource::X10a &&
-              persisted().diagnostics_generation == 9 && runtime_changes == 0,
-          "source switch to x10a must omit enabled requirement and keep generation");
-    check(send(daik::set_diagnostics, R"({"source":"x10a"})").status == "200 OK" && saves == 0 &&
-              service_writes == 0 && persisted().diagnostics_generation == 9,
-          "unchanged source switch must be a no-op");
-    check(send(daik::set_diagnostics, R"({"source":"modbus"})").status == "200 OK" && saves == 1 &&
-              current.diagnostics_source == daik::DiagnosticsSource::Modbus &&
-              persisted().diagnostics_generation == 9 && runtime_changes == 0,
-          "source switch back to modbus must keep generation and dual storage");
-    check(send(daik::set_diagnostics, R"({"enabled":false})").status == "200 OK" && saves == 1 &&
-              !current.diagnostics_enabled && persisted().diagnostics_generation == 9 &&
-              runtime_changes > 0,
-          "pausing diagnostics must preserve generation and pause producers");
-    for (const char* bad :
-         {R"({})", R"({"source":"bogus"})", R"({"enabled":"yes","source":"modbus"})"}) {
-        check(send(daik::set_diagnostics, bad).status == "400 Bad Request" && saves == 0 &&
-                  service_writes == 0 && !current.diagnostics_enabled &&
-                  current.diagnostics_source == daik::DiagnosticsSource::Modbus &&
-                  persisted().diagnostics_generation == 9,
-              "invalid diagnostics payload must return 400 without mutating config");
-    }
-    check(send(daik::set_diagnostics, R"({"enabled":true,"source":"modbus"})").status == "200 OK" &&
-              persisted().diagnostics_generation == 9,
-          "re-enabling diagnostics with modbus source failed");
-    check(send(daik::set_hp, R"({"mb_host":"new-hh.invalid"})").status == "200 OK" &&
-              modbus_checkup_resets == 1,
-          "changing HomeHub host must reset only modbus checkup state");
-    check(send(daik::set_hp, R"({"mb_port":1502})").status == "200 OK" &&
-              modbus_checkup_resets == 1,
-          "changing HomeHub port must reset modbus checkup state");
-    check(send(daik::set_hp, R"({"mb_unit_id":2})").status == "200 OK" &&
-              modbus_checkup_resets == 1,
-          "changing HomeHub unit id must reset modbus checkup state");
-}
-void gas_comparison() {
-#ifdef HTTP_CONFIG_ORIGINAL_CONTROL
-    fail("gas_comparison cannot run against original control");
-#else
-    reset();
-    const auto initial_service = service;
-    const auto initial_link    = fixture::link;
-    const auto send            = [](Handler handler, const std::string& body) {
-        saves = service_writes = link_writes = gas_writes = runtime_changes = 0;
-        durable_started                                                     = false;
-        return invoke(handler, body);
-    };
-    const auto persisted = [] {
-        daik::GasComparisonBlob blob;
-        check(daik::gas_comparison_blob_deserialize(gas.data(), gas.size(), blob),
-              "gas comparison blob must decode");
-        check(blob.elec_price_tenth_mill == current.elec_price_tenth_mill &&
-                  blob.gas_price_tenth_mill == current.gas_price_tenth_mill &&
-                  blob.tariff_currency == current.tariff_currency,
-              "gas comparison durable and RAM state must agree");
-        return blob;
-    };
-
-    // Valid save normalizes currency case, ignores legacy gas_efficiency_pct, and leaves cfg/link
-    // intact.
-    const auto first =
-        send(daik::set_gas_comparison,
-             R"({"elec_price":0.32,"gas_price":0.105,"currency":"chf","gas_efficiency_pct":50})");
-    check(first.status == "200 OK" && saves == 1 && gas_writes == 1 && service_writes == 0 &&
-              link_writes == 0 && service == initial_service && fixture::link == initial_link &&
-              current.elec_price_tenth_mill == 3200 && current.gas_price_tenth_mill == 1050 &&
-              current.tariff_currency == "CHF" && persisted().tariff_currency == "CHF" &&
-              daik::GAS_EFFICIENCY_PCT == 88,
-          "valid gas comparison save must persist standalone gas blob and keep cfg at v21");
-
-    const auto same =
-        send(daik::set_gas_comparison, R"({"elec_price":0.32,"gas_price":0.105,"currency":"CHF"})");
-    check(same.status == "200 OK" && saves == 0 && gas_writes == 0 && service_writes == 0 &&
-              same.response == R"({"ok":true,"saved":false,"reboot":false})",
-          "omitted gas_efficiency_pct must compare identical and skip redundant NVS writes");
-
-    for (const char* cur :
-         {"EUR", "CHF", "GBP", "USD", "PLN", "CZK", "SEK", "NOK", "DKK", "UAH", "JPY", "CNY"}) {
-        const std::string body =
-            std::string(R"({"elec_price":0.30,"gas_price":0.10,"currency":")") + cur + "\"}";
-        const auto ok = send(daik::set_gas_comparison, body);
-        check(ok.status == "200 OK" && gas_writes == 1 && service_writes == 0 &&
-                  current.tariff_currency == cur && persisted().tariff_currency == cur,
-              "every curated currency must be accepted by /set_gas_comparison");
-    }
-
-    const auto before_gas = gas;
-    for (const char* bad :
-         {R"({"elec_price":0.32,"gas_price":0.105,"currency":"CAD"})",
-          R"({"elec_price":0.32,"gas_price":0.105,"currency":"AUD"})",
-          R"({"elec_price":0.32,"gas_price":0.105,"currency":"EU"})",
-          R"({"elec_price":0.32,"gas_price":0,"currency":"EUR"})",
-          R"({"elec_price":100.0,"gas_price":0.10,"currency":"EUR"})", R"({"currency":123})"}) {
-        const auto rej = send(daik::set_gas_comparison, bad);
-        check(rej.status == "400 Bad Request" && saves == 0 && gas_writes == 0 &&
-                  service_writes == 0 && gas == before_gas && service == initial_service &&
-                  current.tariff_currency == "CNY",
-              "unsupported 3-letter currency or invalid tariff must reject 400 without mutating");
-    }
-
-    save_fault = 3;
-    const auto fail_save =
-        send(daik::set_gas_comparison, R"({"elec_price":0.31,"gas_price":0.11,"currency":"EUR"})");
-    check(fail_save.status == "500 Internal Server Error" && gas == before_gas &&
-              service == initial_service && current.elec_price_tenth_mill == 3000 &&
-              current.tariff_currency == "CNY",
-          "failed gas comparison NVS write must return 500 and leave RAM/durable intact");
-    save_fault = 0;
-
-    const auto cleared = send(daik::set_gas_comparison, R"({"clear":true})");
-    check(cleared.status == "200 OK" && saves == 1 && gas_writes == 1 && service_writes == 0 &&
-              service == initial_service && current.elec_price_tenth_mill == 0 &&
-              current.gas_price_tenth_mill == 0 && persisted().elec_price_tenth_mill == 0 &&
-              persisted().gas_price_tenth_mill == 0,
-          "clear must zero both tariffs while keeping currency valid and cfg untouched");
-#endif
-}
-void profile_layout_staging() {
-    reset();
-    verify_profile_layout_staging = true;
-    durable_started               = false;
-    check(invoke(daik::set_hp, R"({"rx":9,"tx":10})").status == "200 OK" &&
-              profile_layout_preparations == 1 && profile_layout_commits == 1 &&
-              post_write_allocations == 0,
-          "X10A reconfiguration stages checkup profile layout before durable persistence");
-    durable_started = false;
-    save_fault      = 2;
-    check(invoke(daik::set_hp, R"({"rx":10,"tx":9})").status == "500 Internal Server Error" &&
-              profile_layout_preparations == 2 && profile_layout_commits == 1,
-          "failed durable persistence skips runtime layout commit");
-    durable_started = false;
-    save_fault      = 0;
-    check(invoke(daik::set_hp, R"({"mb_host":"staged-hh.invalid"})").status == "200 OK" &&
-              profile_layout_preparations == 2 && profile_layout_commits == 1,
-          "HomeHub reconfiguration does not touch X10A checkup layout");
 }
 void audit_regressions() {
     // 1. Empty / unknown-only POST /set_hp must return 200 OK without saving cfg/link or bumping
@@ -1812,12 +1538,6 @@ void audit_regressions() {
 
 int main(int argc, char** argv) {
     using namespace fixture;
-    if (argc == 2 && std::strcmp(argv[1], "profile_layout_staging") == 0) {
-        oracle = "profile_layout_staging";
-        test::profile_layout_staging();
-        std::printf("PASS profile_layout_staging assertions=%u\n", checks);
-        return 0;
-    }
     struct Case {
         const char* name;
         void (*run)();
@@ -1837,10 +1557,7 @@ int main(int argc, char** argv) {
                           {"factory_reset_reboot", test::factory_reset_reboot},
                           {"local_pin_reconcile", test::local_pin_reconcile},
                           {"query_flags", test::query_flags},
-                          {"diagnostics_generation", test::diagnostics_generation},
                           {"board_draft_revision", test::board_draft_revision},
-                          {"diagnostics_source", test::diagnostics_source},
-                          {"gas_comparison", test::gas_comparison},
                           {"audit_regressions", test::audit_regressions}};
     unsigned   ran     = 0;
     for (const auto& candidate : cases) {

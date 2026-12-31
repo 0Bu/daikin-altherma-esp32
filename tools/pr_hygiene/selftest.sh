@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-test for the PR-text privacy/language gate. Builds one throwaway git history and, for each
-# case, points the checker at exactly the one seeded commit or event fixture — mirroring
-# tools/user_docs/selftest.sh's run_case pattern, adapted from file patches to commit construction.
+# case, points the checker at exactly the one seeded commit or event fixture using a run_case
+# pattern adapted to throwaway commit construction.
 #
 # GITHUB_EVENT_PATH is explicitly controlled (never inherited) in every case below: this selftest
 # itself runs inside mechanical_gates under a real `pull_request` event, so an ambient

@@ -3,7 +3,6 @@
 // is host-tested; this file is the static table, one mutex, and the fold from a poll cycle.
 #include "state_dwell.hpp"
 #include "diag_log.hpp"
-#include "logic/checkup_persist.hpp" // preserved name-only profile identity for dwell
 #include "logic/crashinfo.hpp"   // crash_reason_slug — one reset vocabulary
 #include "logic/state_dwell.hpp"
 #include "safe_mode.hpp"         // safe_mode_active — nothing ages the table there
@@ -195,7 +194,7 @@ void dwell_forget() {
 void dwell_reset_on_detect(const char* profile_id) {
     // Keep dwell's historical name-only scope. Diagnosis admission additionally binds consumer
     // schema and method; changing that independent contract must not retire these state ages.
-    const uint32_t fp = logic::checkup_profile_name_fingerprint(profile_id);
+    const uint32_t fp = logic::dwell_profile_name_fingerprint(profile_id);
     if (!s_mtx) return;
     Lock lk(s_mtx);
     if (!lk.acquired()) return;

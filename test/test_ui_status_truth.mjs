@@ -113,7 +113,7 @@ assert.deepEqual(Array.from(ui.UI_LANGS), ["en", ...locales]);
 ui.S._values = []; ui.S._modbus = [];
 
 const status = () => ({
-  sys: {}, hp: {}, diagnostics: { enabled: true },
+  sys: {}, hp: {},
   mqtt: { configured: true, connected: true },
   env3: { enabled: true, connected: true, fresh: true, temperature_c: 12.4 },
   modbus: { enabled: true, connected: true },
@@ -142,10 +142,11 @@ for (const lang of ui.UI_LANGS) {
   ui.S.status.heating_curve = { armed: true, state: "recording" };
   ui.S.status.reference_temperature = { configured: true, name: "Retired MQTT room source" };
   ui.S.status.weather_forecast = { configured: true, fresh: true };
+  ui.S.status.diagnostics = { enabled: true };
+  ui.S.status.gas_comparison = { configured: true };
   const settings = ui.esp32CardHtml();
-  assert.match(settings, /data-act="gas-comparison"/, lang+" diagnostics remain reachable");
-  assert.doesNotMatch(settings, /data-desc="dynamic:|data-act="(?:ref-temp|weather|circulation)"/,
+  assert.doesNotMatch(settings, /data-desc="dynamic:|data-act="(?:ref-temp|weather|circulation|gas-comparison|diagnostics)"/,
     lang+" retired editors and card are absent");
   assert.doesNotMatch(settings, /Retired MQTT room source/);
 }
-console.log(`status truth: ${ui.UI_LANGS.length} locales; literal warnings, navigation/polls and remaining diagnostics`);
+console.log(`status truth: ${ui.UI_LANGS.length} locales; literal warnings, navigation/polls and retired fields`);

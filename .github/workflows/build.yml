@@ -546,32 +546,6 @@ jobs:
         if: steps.local_proof.outputs.accepted != 'yes'
         run: ./tools/descriptions/selftest.sh
 
-      # A tappable row can still explain a correct result only in installer language or omit what the
-      # finding does NOT prove. This binds the English/German diagnosis baseline to its evidence and
-      # English guide without inventing an unsupported recommendation. The separate localization
-      # gate binds every other shipped locale to that reviewed source. This gate also rejects German
-      # prose in maintained repository Markdown.
-      # The source stamp makes evaluator/threshold/UI changes stale that guide even when no row was
-      # added. The $diagnostic-evidence-review skill is the human half; this is the fail-closed mechanical one.
-      - name: Audit English plain-language diagnosis help
-        if: steps.local_proof.outputs.accepted != 'yes'
-        run: ./scripts/run-user-docs-audit.sh
-      - name: Verify the user-docs audit still has teeth
-        if: steps.local_proof.outputs.accepted != 'yes'
-        run: ./tools/user_docs/selftest.sh
-
-      # Source quality is a separate contract from plain language. Bind every visible diagnosis to
-      # an external basis, the exact firmware rule, the project-only part and a claim boundary. The
-      # review fingerprint changes with evaluator/sampling/fault/retry semantics, visible row ids,
-      # the cited register evidence and the ledger itself. $diagnostic-evidence-review is the human
-      # half; mutation tests prove the mechanical half cannot silently become ceremonial.
-      - name: Audit diagnostic evidence and sources
-        if: steps.local_proof.outputs.accepted != 'yes'
-        run: ./scripts/run-diagnostic-evidence-audit.sh
-      - name: Verify the diagnostic-evidence audit still has teeth
-        if: steps.local_proof.outputs.accepted != 'yes'
-        run: ./tools/diagnostic_evidence/selftest.sh
-
       # The dashboard schematic: the two audits above can BOTH be clean while the picture is false.
       # A pill can name a physically correct value, have copy for it, and still be drawn on the
       # wrong pipe — this drawing shipped a fan spinning around a point beside its own axle, the

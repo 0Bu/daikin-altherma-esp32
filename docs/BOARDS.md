@@ -130,7 +130,7 @@ indicator, button) so the button keeps working.
 Holds require three consecutive pressed samples, and a button held at boot stays inactive until
 released three times. Read reset logs in `/diag` (or serial console without LAN). If History is not
 ready, nothing is erased—let startup finish, release, and hold again, or check History logs and the
-[supported journal layout](ARCHITECTURE.md#history-and-diagnosis-persistence).
+[supported journal layout](ARCHITECTURE.md#history-persistence).
 
 An erase failure mid-reset leaves a partial wipe, keeps the current boot running, logs the failed
 step in `/diag`, and restores the indicator; reboot happens only after every erase succeeds. A reset

@@ -55,20 +55,6 @@ grep -q 'an unknown compressor state must not become standby' "$tmp/unknown-acti
 cp "$proj/main/www/js/app_state.js" "$tmp/main/www/js/app_state.js"
 echo "ui selftest: an unknown compressor reported as stopped is detected"
 
-# Removing the whole-card opt-in must fail the executed render/reconcile contract, even when a
-# nonempty passive observation could otherwise keep the diagnosis card alive.
-(cd "$tmp" && node test/test_ui_card_navigation.mjs >/dev/null 2>&1) || {
-  echo "ui selftest: card-navigation fixture fails before mutation" >&2; exit 1; }
-sed 's/^  if (S.status?.diagnostics?.enabled === true) {$/  if (true) {/' \
-  "$proj/main/www/js/dashboard.js" > "$tmp/main/www/js/dashboard.js"
-if (cd "$tmp" && node test/test_ui_card_navigation.mjs >"$tmp/diagnostics-opt-in.log" 2>&1); then
-  echo "ui selftest: removed diagnosis opt-in escaped card-navigation checks" >&2; exit 1
-fi
-grep -q 'disabled/absent opt-in removes diagnosis navigation' "$tmp/diagnostics-opt-in.log" || {
-  echo "ui selftest: diagnosis opt-in mutation failed outside its intended assertion" >&2; exit 1; }
-cp "$proj/main/www/js/dashboard.js" "$tmp/main/www/js/dashboard.js"
-echo "ui selftest: a diagnosis card surviving disabled diagnostics is detected"
-
 # These are executed render checks. Establish that the fixture is healthy before disabling each
 # production path independently, so a missing harness dependency cannot make the canaries vacuous.
 (cd "$tmp" && node test/test_ui_status_truth.mjs >/dev/null 2>&1) || {
@@ -165,7 +151,6 @@ cat > "$hook_tmp/body.md" <<EOF
 - [x] \`\$schematic-review\` clean — merge gate @ abcdef123456
 $tpl_body
 - [x] \`\$absence-review\` clean — merge gate @ abcdef123456
-- [x] \`\$diagnostic-evidence-review\` clean — merge gate @ abcdef123456
 EOF
 printf 'main/www/js/settings.js\n' > "$hook_tmp/files.txt"
 
@@ -273,7 +258,7 @@ set -e
 # a gate means adding it here in the
 # same commit, which is the point: a gate whose template line nobody checks is a gate whose stamp
 # nobody can be sure is readable.
-expected_gate_keys=(skill-audit project-review pr-hygiene-review heap-safety-review domain-review schematic-review ui-use-case-review absence-review diagnostic-evidence-review ui-gif)
+expected_gate_keys=(skill-audit project-review pr-hygiene-review heap-safety-review domain-review schematic-review ui-use-case-review absence-review ui-gif)
 tpl_content="$(cat "$proj/.github/pull_request_template.md")"
 tpl_lines="$(printf '%s\n' "$tpl_content" | agent_gate_task_lines | grep -iE 'gate')"
 tpl_n=0
@@ -444,7 +429,7 @@ cp "$static_tmp/main/www/js/dashboard.js" "$static_tmp/dashboard.orig"
 cp "$static_tmp/main/www/style.css" "$static_tmp/style.orig"
 
 # 1. Undeclared identifier inside an unexecuted branch.
-sed 's/^function checkupDefrostCheck(status) {/function checkupDefrostCheck(status) {\n  if (false) return ghostDefrostReport(status);/' \
+sed 's/^function renderCards(hold = true) {/function renderCards(hold = true) {\n  if (false) return ghostDefrostReport();/' \
   "$static_tmp/dashboard.orig" > "$static_tmp/main/www/js/dashboard.js"
 if (cd "$static_tmp" && node test/test_ui_static_analysis.mjs >"$static_tmp/static-undef.log" 2>&1); then
   echo "ui selftest: undeclared identifier in unexecuted branch escaped static audit" >&2; exit 1

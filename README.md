@@ -24,7 +24,7 @@ The [setup guide](docs/SETUP.md) covers each step and how to check that it worke
 
 ## UI
 
-View live values, operating states, local history and optional [plant diagnostics](docs/DIAGNOSTICS.md);
+View live values, operating states and 24-hour local history;
 unestablished readings appear as `—`.
 
 ![The dashboard through standby, heating, defrost, circulation, hot water and cooling](docs/media/dashboard.gif)

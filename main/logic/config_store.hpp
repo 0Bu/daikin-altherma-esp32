@@ -41,7 +41,8 @@ namespace daik {
 // concatenation, which is the whole property a caller relies on.
 inline constexpr uint32_t CONFIG_CRC32_INIT = 0xFFFFFFFFu;
 
-inline constexpr uint32_t config_crc32_update(uint32_t crc, const uint8_t* data, size_t len) {
+inline constexpr uint32_t config_crc32_update(uint32_t crc, const uint8_t* data,
+                                              size_t len) noexcept {
     for (size_t i = 0; i < len; i++) {
         crc ^= data[i];
         for (int b = 0; b < 8; b++)
@@ -50,9 +51,9 @@ inline constexpr uint32_t config_crc32_update(uint32_t crc, const uint8_t* data,
     return crc;
 }
 
-inline constexpr uint32_t config_crc32_final(uint32_t crc) { return crc ^ 0xFFFFFFFFu; }
+inline constexpr uint32_t config_crc32_final(uint32_t crc) noexcept { return crc ^ 0xFFFFFFFFu; }
 
-inline constexpr uint32_t config_crc32(const uint8_t* data, size_t len) {
+inline constexpr uint32_t config_crc32(const uint8_t* data, size_t len) noexcept {
     return config_crc32_final(config_crc32_update(CONFIG_CRC32_INIT, data, len));
 }
 
@@ -169,18 +170,9 @@ struct ConfigBlob {
     std::string ref_temp_setpoint_topic, ref_temp_time_topic;
     uint32_t    ref_temp_fixed_setpoint_tenths = 0;
     bool        has_ref_multi_source = false;
-    bool        has_diagnostics = false; // decoded presence flags share the same alignment slot
-    // ── v19: explicit master consent for optional plant diagnostics ──────────────────────
-    // First opt-in assigns the persisted generation used to identify 24 h journal evidence.
-    // Pause and resume keep it and change the runtime consent epoch. Pre-v19 blobs default off.
-    bool        diagnostics_enabled = false;
-    uint32_t    diagnostics_generation = 0;
-    // v20 retired room history generation slot.
-    uint32_t ref_temp_generation = 0;
-    // v21: preferred plant-diagnostics display source (0 = X10A, 1 = Modbus). Defaults to X10A on
-    // upgrade so existing installations keep their active card view.
-    uint8_t diagnostics_source     = 0;
-    bool    has_diagnostics_source = false;
+    // v19 (diagnostics consent + generation), v20 (room history generation) and v21 (diagnostics
+    // display source) are retired on-flash slots: written zero on save and consumed/ignored on read
+    // so existing v19-v21 NVS blobs upgrade and roll back without losing settings.
 };
 
 inline constexpr uint8_t  CONFIG_BLOB_MAGIC0  = 'D', CONFIG_BLOB_MAGIC1 = 'K',
@@ -197,11 +189,11 @@ inline constexpr uint8_t  CONFIG_BLOB_MAGIC0  = 'D', CONFIG_BLOB_MAGIC1 = 'K',
 // pump MQTT power mapping, v16 appends this installation's MQTT base topic (empty = the
 // compile-time default, so the upgrade is a no-op for every existing device), v17 appends
 // independent target/timestamp topics plus the optional fixed target, and v18 appends
-// the one-shot HomeHub discovery decision, and v19 appends the default-off diagnostics consent plus
-// a transition generation; v20 appends the independent room-history generation; v21 appends the
-// preferred plant-diagnostics display source byte (0 = X10A, 1 = Modbus). Gas-comparison tariffs
-// live in their own NVS entry ("gas", DKG1 v1) so older v21 builds still decode "cfg" on
-// downgrade or rollback without losing WiFi/MQTT/HomeHub settings. HomeHub enabled derives solely
+// the one-shot HomeHub discovery decision; v19 (retired plant-diagnostics consent + generation),
+// v20 (retired room-history generation) and v21 (retired plant-diagnostics display source byte)
+// remain zero-filled on write and consumed/ignored on read so existing v19-v21 "cfg" blobs keep
+// all WiFi, MQTT, HomeHub and hardware settings across upgrade and rollback. Legacy "gas" NVS
+// entries are ignored on boot and wiped by factory reset. HomeHub enabled derives solely
 // from whether mb_host is empty; v5-v8 actuation bits decode OFF and every pre-v14 controller mode
 // migrates OFF.
 // Bumping the version rather than reusing the previous one is what makes the trailing-garbage check
@@ -326,60 +318,6 @@ inline bool link_blob_deserialize(const uint8_t* d, size_t n, LinkBlob& out) {
     return true;
 }
 
-// Independently persisted gas-comparison tariffs under NVS key "gas". Keeping these fields out
-// of the "cfg" blob leaves "cfg" at v21 so a rollback or downgrade to a pre-gas-comparison build
-// still reads the owner's WiFi, MQTT and HomeHub configuration.
-struct GasComparisonBlob {
-    uint32_t    elec_price_tenth_mill = 0;
-    uint32_t    gas_price_tenth_mill  = 0;
-    std::string tariff_currency       = "EUR";
-};
-
-inline constexpr uint8_t GAS_BLOB_VERSION      = 1;
-inline constexpr char    GAS_BLOB_MAGIC_TEXT[] = "DKG1";
-
-inline bool gas_comparison_blob_strings_fit(const GasComparisonBlob& g) {
-    return g.tariff_currency.size() <= CONFIG_BLOB_MAX_STR;
-}
-
-inline std::vector<uint8_t> gas_comparison_blob_serialize(const GasComparisonBlob& g) {
-    std::vector<uint8_t> v;
-    v.push_back('D');
-    v.push_back('K');
-    v.push_back('G');
-    v.push_back('1');
-    v.push_back(GAS_BLOB_VERSION);
-    detail::blob_put_u32(v, g.elec_price_tenth_mill);
-    detail::blob_put_u32(v, g.gas_price_tenth_mill);
-    detail::blob_put_str(v, g.tariff_currency);
-    detail::blob_put_u32(v, config_crc32(v.data(), v.size()));
-    return v;
-}
-
-inline bool gas_comparison_blob_deserialize(const uint8_t* d, size_t n, GasComparisonBlob& out) {
-    // magic(4) + version(1) + elec_tm(4) + gas_tm(4) + cur_len(2) + crc(4) = 19 bytes minimum.
-    if (d == nullptr || n < 5 + 4 + 4 + 2 + 4) return false;
-    if (d[0] != 'D' || d[1] != 'K' || d[2] != 'G' || d[3] != '1') return false;
-    if (d[4] != GAS_BLOB_VERSION) return false;
-    const uint32_t want = static_cast<uint32_t>(d[n - 4]) | (static_cast<uint32_t>(d[n - 3]) << 8) |
-                          (static_cast<uint32_t>(d[n - 2]) << 16) |
-                          (static_cast<uint32_t>(d[n - 1]) << 24);
-    if (config_crc32(d, n - 4) != want) return false;
-    const size_t body_end = n - 4;
-    const auto   get_u32  = [&](size_t p) {
-        return static_cast<uint32_t>(d[p]) | (static_cast<uint32_t>(d[p + 1]) << 8) |
-               (static_cast<uint32_t>(d[p + 2]) << 16) | (static_cast<uint32_t>(d[p + 3]) << 24);
-    };
-    const uint16_t len = static_cast<uint16_t>(d[13]) | (static_cast<uint16_t>(d[14]) << 8);
-    if (len > CONFIG_BLOB_MAX_STR || 15 + static_cast<size_t>(len) != body_end) return false;
-    GasComparisonBlob decoded;
-    decoded.elec_price_tenth_mill = get_u32(5);
-    decoded.gas_price_tenth_mill  = get_u32(9);
-    decoded.tariff_currency.assign(reinterpret_cast<const char*>(d + 15), len);
-    out = std::move(decoded);
-    return true;
-}
-
 inline std::vector<uint8_t> config_blob_serialize(const ConfigBlob& c) {
     std::vector<uint8_t> v;
     v.push_back(CONFIG_BLOB_MAGIC0); v.push_back(CONFIG_BLOB_MAGIC1);
@@ -449,13 +387,13 @@ inline std::vector<uint8_t> config_blob_serialize(const ConfigBlob& c) {
     detail::blob_put_u32(v, c.ref_temp_fixed_setpoint_tenths);
     // v18 block: one byte is enough because the address itself remains the configured target.
     v.push_back(c.mb_discovery_done ? 1u : 0u);
-    // v19 block: explicit opt-in plus the evidence generation it opened.
-    v.push_back(c.diagnostics_enabled ? 1u : 0u);
-    detail::blob_put_u32(v, c.diagnostics_generation);
-    // v20 block: retire historical samples across mapping replacement, including A -> B -> A.
-    detail::blob_put_u32(v, c.ref_temp_generation);
-    // v21 block: preferred plant-diagnostics display source (0 = X10A, 1 = Modbus).
-    v.push_back(c.diagnostics_source);
+    // v19 retired plant-diagnostics consent + generation slot (zeroed for v21 compatibility).
+    v.push_back(0u);
+    detail::blob_put_u32(v, 0u);
+    // v20 retired room-history generation slot (zeroed for v21 compatibility).
+    detail::blob_put_u32(v, 0u);
+    // v21 retired plant-diagnostics display source byte (zeroed for v21 compatibility).
+    v.push_back(0u);
     detail::blob_put_u32(v, config_crc32(v.data(), v.size())); // CRC covers everything before it
     return v;
 }
@@ -601,16 +539,18 @@ inline bool config_blob_deserialize(const uint8_t* d, size_t n, ConfigBlob& out)
         c.has_modbus_discovery_state = true;
     }
     if (version >= 19) {
+        uint32_t retired_diag_gen = 0;
         if (p + 1 > body_end) return false;
-        c.diagnostics_enabled = d[p++] != 0;
-        if (!get_u32(c.diagnostics_generation)) return false;
-        c.has_diagnostics = true;
+        p++; // retired plant-diagnostics consent byte
+        if (!get_u32(retired_diag_gen)) return false;
     }
-    if (version >= 20 && !get_u32(c.ref_temp_generation)) return false;
+    if (version >= 20) {
+        uint32_t retired_room_gen = 0;
+        if (!get_u32(retired_room_gen)) return false;
+    }
     if (version >= 21) {
         if (p + 1 > body_end) return false;
-        c.diagnostics_source     = d[p++];
-        c.has_diagnostics_source = true;
+        p++; // retired plant-diagnostics display source byte
     }
     // Exact per version: a v1 blob must END after ntp_server, a v2 blob after the board block, a v3
     // blob after the channel byte, a v4 blob after the language byte, v5/v6 after the HomeHub block

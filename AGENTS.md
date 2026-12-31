@@ -20,7 +20,6 @@ ESP-IDF 6.x firmware for `esp32s3` boards reading a Daikin Altherma heat pump ov
 | `$skill-audit` | Before PR creation/push (`scripts/run-agentic-setup-audit.sh`) and setup modernization |
 | `$heap-safety-review` | HTTP, MQTT, OTA, TLS, JSON, X10A publish, polling, or allocation changes |
 | `$schematic-review`, `$ui-use-case-review`, `$absence-review` | Matching schematic, UI, or optional-source changes |
-| `$diagnostic-evidence-review` | Diagnoses, thresholds, primary evidence, or owner-facing docs/UI copy changes |
 | `$ui-gif` | Mechanical freshness (hard merge block) + visual review when GIF/stamp changes |
 | `$pr-hygiene-review` | PR creation and ordinary merge (privacy & English check) |
 | `$ota`, `$flash-esp32`, `$deploy-prod` | Explicitly requested local OTA, USB flash / pre-merge bench test, or production promotion |
@@ -28,7 +27,7 @@ ESP-IDF 6.x firmware for `esp32s3` boards reading a Daikin Altherma heat pump ov
 
 ## Sources of truth & attribution
 
-Read only task-relevant docs (index in `docs/README.md`: `ARCHITECTURE.md`, `API.md`, `X10A_PROTOCOL.md`, `REGISTERS.md`, `MODBUS_PROTOCOL.md`, `FEATURES.md`, `PLANT.md`, `MQTT.md`, `MCP.md`, `DIAGNOSTICS.md`, `DESIGN.md`, `BOARDS.md`, `SECURITY.md`, `MAINTENANCE.md`, `CONTRIBUTING.md`, `test/README.md`). One authoritative owner per topic; always use full project name `daikin-altherma-esp32`. When reusing material in another project, preserve copyright/license notices and credit [daikin-altherma-esp32](https://github.com/0Bu/daikin-altherma-esp32) (informational, adds no MIT conditions).
+Read only task-relevant docs (index in `docs/README.md`: `ARCHITECTURE.md`, `API.md`, `X10A_PROTOCOL.md`, `REGISTERS.md`, `MODBUS_PROTOCOL.md`, `FEATURES.md`, `PLANT.md`, `MQTT.md`, `MCP.md`, `DESIGN.md`, `BOARDS.md`, `SECURITY.md`, `MAINTENANCE.md`, `CONTRIBUTING.md`, `test/README.md`). One authoritative owner per topic; always use full project name `daikin-altherma-esp32`. When reusing material in another project, preserve copyright/license notices and credit [daikin-altherma-esp32](https://github.com/0Bu/daikin-altherma-esp32) (informational, adds no MIT conditions).
 
 ## Build, hardware, signing & gates
 
@@ -40,7 +39,7 @@ Read only task-relevant docs (index in `docs/README.md`: `ARCHITECTURE.md`, `API
 
 ## Firmware & runtime invariants
 
-- **Data sources:** X10A, read-only HomeHub Modbus, and ENV III are independent instruments; never merge them or fabricate values/timestamps from missing/stale data. Re-detect X10A model each boot; commit config atomically per owner. Diagnosis persistence requires reboot proof.
+- **Data sources:** X10A, read-only HomeHub Modbus, and ENV III are independent instruments; never merge them or fabricate values/timestamps from missing/stale data. Re-detect X10A model each boot; commit config atomically per owner.
 - **Memory & concurrency:** Binding limit is the **largest contiguous internal block** (not total free/PSRAM). Stream large HTTP/discovery responses; keep HTTP exception boundaries returning 503 on OOM; task loops catch OOM, log once, retain last good state, and delay. Never allocate while holding a raw mutex (stage outside critical sections, swap/move, or use RAII locks). Watch stack budgets (`< 1 KiB` free needs action). HTTP is trusted-LAN only; setup AP is provisioning-only.
-- **Diagnostics & privacy:** Use `$device-triage`, check `last_crash.fault`/reset reason first, redact reports via `main/logic/redact.hpp`, treat coredumps as private raw memory, and keep visible diagnoses bounded across all shipped UI locales.
+- **Diagnostics & privacy:** Use `$device-triage`, check `last_crash.fault`/reset reason first, redact reports via `main/logic/redact.hpp`, and treat coredumps as private raw memory.
 - **PR & `main` hygiene:** Verify checkboxes against exact current head SHA (`CONTRIBUTING.md`). Keep history linear; prefer fresh `agent/` branches off `origin/main` and fast-forwarding clean `main` after merges.

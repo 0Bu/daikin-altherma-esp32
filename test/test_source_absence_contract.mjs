@@ -15,8 +15,6 @@ import fs from "node:fs";
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const history = read("main/history.cpp");
-const checkup = read("main/checkup.cpp");
-const checkupPersist = read("main/logic/checkup_persist.hpp");
 const poll = read("main/hp_poll.cpp");
 const pollHeader = read("main/hp_poll.hpp");
 const modbus = read("main/hp_modbus.cpp");
@@ -76,21 +74,20 @@ assert.match(history, /if \(board_trend\(d\)\) continue;/,
   "history_record()'s row loop must SKIP board trends, leaving them to history_record_board()");
 
 // ── 1b. The .noinit restore is decided BEFORE a producer task exists ───────────────────────────
-// checkup_start() and history_start() adopt or wipe ~30 KB of prior state by reading memory nothing
-// has initialised. That is only single-threaded — and therefore lock-free, which is how both are
+// history_start() and dwell_start() adopt or wipe prior state by reading memory nothing has
+// initialised. That is only single-threaded — and therefore lock-free, which is how both are
 // written — while no task can be folding into those rings yet. Ordering is the whole safety
 // argument, and it lives in one file, so a source-text check is exactly the instrument for it:
 // moving either call after hp_poll_start()/mqtt_start() would race a producer against a wipe, and
 // nothing else here could see it.
 const mainCpp = read("main/main.cpp");
-const startAt   = mainCpp.indexOf("checkup_start(");
 const histAt    = mainCpp.indexOf("history_start()");
 const dwellAt   = mainCpp.indexOf("dwell_start()");
 const pollAt    = mainCpp.indexOf("hp_poll_start(");
-assert.ok(startAt > 0 && histAt > 0 && dwellAt > 0 && pollAt > 0,
-  "main.cpp must start the trends, the checkup, the state ages and the poll task");
-assert.ok(startAt < pollAt && histAt < pollAt && dwellAt < pollAt,
-  "history_start(), checkup_start() and dwell_start() must run BEFORE the poll task: all three " +
+assert.ok(histAt > 0 && dwellAt > 0 && pollAt > 0,
+  "main.cpp must start the trends, the state ages and the poll task");
+assert.ok(histAt < pollAt && dwellAt < pollAt,
+  "history_start() and dwell_start() must run BEFORE the poll task: both " +
   "adopt or wipe .noinit state without a lock, which is only sound while no producer exists");
 
 // ── 1c. Each poll worker must re-prove the branch from ITS OWN config snapshot ───────────────────────
@@ -128,33 +125,15 @@ assert.ok(detectSnapshotAt >= 0 && detectModeGuardAt > detectSnapshotAt &&
   "poll_detect must fail closed on its OWN concrete snapshot before the sweep and commit; this " +
   "closes auto->concrete between poll_task's branch and the worker snapshot");
 
-assert.match(checkupPersist,
-  /checkup_restore_keeps_handoff\(CheckupRestore r\) \{\s*return r == CheckupRestore::Accept \|\| r == CheckupRestore::NotCommitted;/,
-  "an integrity-valid one-shot handoff survives a not-committed completed-hour refusal");
-
-// Checkup persistence consumes any handoff cleanly and retires undated completed RAM hours.
-assert.match(checkup,
-  /void slot_start\([\s\S]*?slot\.source_confirmed\s*=\s*false;[\s\S]*?persist_wipe\(slot\);/,
-  "startup must consume any one-shot handoff before producers and retire undated completed RAM hours");
-assert.match(checkup, /esp_register_shutdown_handler\(checkup_reboot_save\)/,
-  "checkup_start must register the intentional-reboot shutdown handler");
-
 // ── 1c. Every .noinit region must be UNINITIALISED storage ─────────────────────────────────────
 // `__NOINIT_ATTR` places an object in a NOLOAD section; it does NOT stop C++ from initialising it.
 // Both ring types here carry non-static data member initialisers, several non-zero, so a PLAIN
 // definition gets an implicit default constructor that runs at startup and re-initialises exactly
 // those members — while the bare scalars around them (magic, version, crc) are left untouched.
 //
-// That is not a theoretical hazard. It shipped: the checkup's window was rejected on the reference
-// board as `bad_crc` after a real reboot, because the header survived and passed the magic, version
-// and layout checks while the rings had been quietly reset under it. It reads as corrupted DRAM and
-// is a missing four characters. history.cpp had already solved it with a union carrying a
-// user-provided empty constructor, and documented why — and the second implementation reintroduced
-// the bug anyway, which is exactly when a mechanical check earns its place.
-//
 // Asserted over source text because it is a property of a DECLARATION that no host test can reach:
 // the failure is created by the compiler, downstream of anything `logic/` can see.
-for (const f of ["main/history.cpp", "main/checkup.cpp", "main/state_dwell.cpp"]) {
+for (const f of ["main/history.cpp", "main/state_dwell.cpp"]) {
   const src = read(f);
   const decls = [...src.matchAll(/__NOINIT_ATTR\s+(\w+)\s+(\w+)\s*;/g)];
   assert.ok(decls.length > 0, `${f} must still declare its .noinit region`);
@@ -399,24 +378,22 @@ assert.doesNotMatch(status, /build_modbus_values_array|const std::string arr\s*=
 // rule. THREE paths reach it, and the two failure paths are the ones a refactor drops.
 assert.match(poll, /if \(!hp_uart_init\([\s\S]{0,900}?dwell_record\(nullptr, 0, cycle_generation\);/,
   "a cycle that could not bring up the UART must book blind time, not skip the table");
-assert.match(poll, /if \((?:config\(\)\.profile|config_profile\(\)) == "auto"\)[\s\S]{0,2200}?dwell_record\(nullptr, 0, generation\);/,
+assert.match(poll, /if \((?:config\(\)\.profile|config_profile\(\)) == "auto"\)(?:(?!poll_once\(\))[\s\S])*?dwell_record\(nullptr, 0, generation\);/,
   "a board whose X10A never resolves a profile must age its restored state ages out, or a reboot " +
   "would present the frozen pre-reboot durations as current");
 // The reduction has to read `fresh` — the rows that ANSWERED this cycle — and not the committed
 // cache, which no longer knows which rows were missing. A row absent from `fresh` IS the evidence.
-const dwellCheckupAt = poll.indexOf("checkup_record(fresh.data()");
-const dwellTokenAt = poll.indexOf("HpValuesIdentity pending_cache_identity;", dwellCheckupAt);
+const dwellTokenAt = poll.indexOf("HpValuesIdentity pending_cache_identity;");
 const dwellFoldAt = poll.indexOf("dwell_record(fresh.data()", dwellTokenAt);
 const commitAt = poll.search(/logic::commit_cached_values_in_place\(s_cache,\s*fresh\)/);
-assert.ok(dwellCheckupAt >= 0 && dwellTokenAt > dwellCheckupAt && dwellFoldAt > dwellTokenAt &&
-          commitAt > dwellFoldAt,
+assert.ok(dwellTokenAt >= 0 && dwellFoldAt > dwellTokenAt && commitAt > dwellFoldAt,
   "poll must stage the next cache identity, fold dwell from fresh rows, then commit those rows");
 assert.match(poll.slice(dwellTokenAt, dwellFoldAt),
   /\{\s*Lock lk\(s_mtx\);\s*if \(s_target_generation\.load\(std::memory_order_acquire\) != cycle_generation\) return;\s*pending_cache_identity = \{prof\.id, c\.x10a_identity_fp, cycle_generation,\s*s_cache_revision \+ 1\};\s*\}/,
   "the prospective dwell token must include the profile, source and next revision under the cache lock");
 assert.match(poll.slice(dwellFoldAt, commitAt),
-  /dwell_record\(fresh\.data\(\), fresh\.size\(\),\s*cycle_generation,\s*static_cast<uint32_t>\(\(service_max_gap_us \+ 999999\) \/ 1000000\),\s*&pending_cache_identity\);/,
-  "the normal dwell fold must preserve fresh-row absence, the service-gap bound and its cache token");
+  /dwell_record\(fresh\.data\(\), fresh\.size\(\),\s*cycle_generation,\s*static_cast<uint32_t>\(\(poll_max_gap_us \+ 999999\) \/ 1000000\),\s*&pending_cache_identity\);/,
+  "the normal dwell fold must preserve fresh-row absence, the poll-gap bound and its cache token");
 assert.match(poll.slice(commitAt),
   /logic::commit_cached_values_in_place\(s_cache,\s*fresh\);\s*s_cache_profile\s*= prof\.id;\s*s_cache_identity_fp\s*= c\.x10a_identity_fp;\s*\+\+s_cache_revision;\s*s_cache_source_generation = cycle_generation;/,
   "the committed cache must update rows in place (freeing excess storage outside s_mtx) and publish the same profile, source generation and staged next revision");
@@ -558,7 +535,7 @@ assert.ok(mainSrc.indexOf("heap_guard_begin()") < mainSrc.indexOf("safe_mode_act
 const historySource = read("main/history.cpp");
 for (const fn of ["history_reset()", "history_reset_on_detect(uint32_t identity_fp)",
   "history_modbus_reset(uint32_t target_fp) noexcept",
-  "history_checkup_reset()", "history_flash_forget()"]) {
+  "history_flash_forget()"]) {
   const at = historySource.indexOf(fn);
   const next = historySource.indexOf("\n}", at);
   assert.ok(at >= 0 && next > at && historySource.slice(at, next).includes("bump_history_epoch()"),
@@ -566,55 +543,3 @@ for (const fn of ["history_reset()", "history_reset_on_detect(uint32_t identity_
 }
 assert.match(historySource, /uint32_t history_epoch\(\) noexcept[\s\S]*?memory_order_acquire/);
 assert.match(historySource, /compare_exchange_weak[\s\S]*?memory_order_release/);
-
-// Checkup accumulation never copies Config directly via config() and enforces strict separation
-// between HomeHub Modbus and X10A electrical power without falling back from Modbus to X10A.
-{
-  const checkupCode = checkup.replace(/\/\/[^\n]*/g, "");
-  assert.doesNotMatch(checkupCode, /\bconfig\s*\(/,
-    "main/checkup.cpp must never call config() directly");
-  const workingFigure = read("main/logic/working_figure.hpp");
-  const wfStep = workingFigure.slice(workingFigure.indexOf("working_figure_step("),
-    workingFigure.indexOf("struct WorkingFigureTariffs"));
-  const wfEval = workingFigure.slice(workingFigure.indexOf("working_figure_evaluate("));
-  assert.match(wfStep,
-    /if\s*\(cov\.is_modbus\)\s*\{\s*if\s*\(!cov\.has_modbus_power\) return;\s*if\s*\(!in\.modbus_power_known[\s\S]{0,220}?acc\.pending\.unpairable_s\s*=[\s\S]{0,60}?return;\s*\}/,
-    "Modbus power meter must reject missing/invalid watts as unpairable instead of falling back to X10A");
-  assert.match(wfEval,
-    /if\s*\(cov\.is_modbus\)\s*\{\s*r\.pel_kind\s*=\s*EnergyPelKind::Modbus;\s*\}\s*else\s+if\s*\(cov\.ct_rows\s*>\s*0/,
-    "evaluation pel_kind must never fall back to X10A on Modbus profiles");
-  assert.match(checkup,
-    /uint32_t\s+effective_pel_source_fp_locked\(const CheckupSlot&\s+slot\)\s*\{\s*if\s*\(slot\.is_modbus\) return logic::checkup_modbus_pel_source_fingerprint\(slot\.modbus_profile\);/,
-    "Modbus and X10A electrical identities must dispatch per slot without cross-fallback");
-}
-
-// /status always exposes gas_comparison and emits working_figure only when diagnostics are
-// enabled on a confirmed X10A or configured Modbus source.
-{
-  const appendStatusFn = status.slice(status.indexOf("static void append_status_json("));
-  assert.match(appendStatusFn,
-    /append_status_gas_comparison_json\(j,\s*c\);/,
-    "/status must always emit gas_comparison even when diagnostics are off");
-  assert.match(appendStatusFn,
-    /if\s*\(c\.diagnostics_enabled\s*&&\s*\(\(diag_effective\s*==\s*DiagnosticsSource::X10a\s*&&\s*c\.fp_valid\)\s*\|\|\s*\(diag_effective\s*==\s*DiagnosticsSource::Modbus\s*&&\s*modbus_diag_avail\)\)\)\s*\{[\s\S]{0,180}?append_status_working_figure_json\(j,\s*wf\);\s*\}/,
-    "/status must emit working_figure only when diagnostics are enabled on a confirmed X10A or configured Modbus source");
-  assert.equal((appendStatusFn.match(/\bappend_status_working_figure_json\(/g) || []).length, 1,
-    "working_figure must have a single guarded serialization site in append_status_json");
-}
-
-// Dual-source fault timeline isolation and redaction contracts:
-// X10A and Modbus maintain separate fault traces/resets, shutdown saves respect fault_forgotten,
-// and ?redact=1 omits timeline coordinates plus wall-clock start/end timestamps.
-assert.match(checkup,
-  /checkup_fault_forget\(\)[\s\S]{0,400}?s_x10a\.fault_forgotten\.store\(true[\s\S]{0,120}?s_modbus\.fault_forgotten\.store\(true/,
-  "checkup_fault_forget must suppress both independent fault sources");
-assert.match(checkup,
-  /fault_save_handoff_locked[\s\S]{0,200}?slot\.fault_forgotten\.load\(std::memory_order_acquire\)/,
-  "shutdown fault handoff must respect factory-reset suppression");
-const faultStatusAt = status.indexOf("append_status_fault_check_json(");
-const faultStatusEnd = status.indexOf("static void append_status_json(", faultStatusAt);
-assert.ok(faultStatusAt >= 0 && faultStatusEnd > faultStatusAt);
-const faultStatusFn = status.slice(faultStatusAt, faultStatusEnd);
-assert.match(faultStatusFn,
-  /if \(!redact && latest\.start_unix_s > 0\)[\s\S]*?if \(!redact\) \{[\s\S]*?checkup_fault_timeline_snapshot\(/,
-  "/status?redact=1 must omit fault timeline segments and wall-clock timestamps while keeping X10A/Modbus isolation");

@@ -82,10 +82,6 @@ case "$phase" in
         check tools/domain/selftest.sh
         check scripts/run-description-audit.sh
         check tools/descriptions/selftest.sh
-        check scripts/run-user-docs-audit.sh
-        check tools/user_docs/selftest.sh
-        check scripts/run-diagnostic-evidence-audit.sh
-        check tools/diagnostic_evidence/selftest.sh
         check scripts/run-schematic-audit.sh
         check tools/schematic/selftest.sh
         check scripts/run-redaction-audit.sh

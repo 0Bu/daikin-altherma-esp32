@@ -66,11 +66,7 @@ std::mutex   config_mutex;
 bool         config_throws = false, net_up = true, ota_active = false;
 uint32_t     lease_generation = 0;
 int      config_reads = 0, config_saves = 0, history_calls = 0, history_gaps = 0, stack_samples = 0;
-int      checkup_calls = 0, checkup_live_calls = 0, checkup_confirm_calls = 0, checkup_resets = 0;
-uint32_t history_generation = 1, checkup_consent_epoch_val = 1;
-uint32_t     checkup_last_target_generation = 0, checkup_last_consent_epoch = 0;
-daik::ModbusProfile            checkup_last_profile = daik::ModbusProfile::Auto;
-daik::ModbusProfileBasis       checkup_last_basis   = daik::ModbusProfileBasis::Probing;
+uint32_t     history_generation = 1;
 std::function<void()>          history_hook;
 std::function<bool()>          ota_hook;
 std::vector<std::string>       logs;
@@ -112,22 +108,6 @@ bool     net_is_up() { return adapter::net_up; }
 uint32_t net_lease_generation() { return adapter::lease_generation; }
 bool ota_download_active() { return adapter::ota_hook ? adapter::ota_hook() : adapter::ota_active; }
 void stack_watch_sample(StackWatch) noexcept { ++adapter::stack_samples; }
-uint32_t checkup_consent_epoch() { return adapter::checkup_consent_epoch_val; }
-void     checkup_modbus_confirm_source(ModbusProfile profile, uint32_t) {
-    ++adapter::checkup_confirm_calls;
-    adapter::checkup_last_profile = profile;
-}
-void checkup_record_modbus(const CachedValue*, size_t, ModbusProfile profile,
-                           uint32_t source_generation, uint32_t consent_epoch,
-                           bool source_confirmed, ModbusProfileBasis basis) {
-    ++adapter::checkup_calls;
-    if (source_confirmed) ++adapter::checkup_live_calls;
-    adapter::checkup_last_profile           = profile;
-    adapter::checkup_last_basis             = basis;
-    adapter::checkup_last_target_generation = source_generation;
-    adapter::checkup_last_consent_epoch     = consent_epoch;
-}
-void     checkup_modbus_reset() { ++adapter::checkup_resets; }
 uint32_t history_modbus_generation() { return adapter::history_generation; }
 void     history_modbus_reset(uint32_t) noexcept { ++adapter::history_generation; }
 void     history_record_modbus(const CachedValue* v, size_t n, uint32_t gen) {
@@ -178,9 +158,7 @@ void reset() {
     s_plant_gate_ms        = -1;
     s_heating_mode_ms      = -1;
     s_space_route_ms       = -1;
-    s_plant_outdoor_ms     = -1;
     s_comp_starts.reset();
-    s_comp_starts_fast = false;
     s_req_host.clear();
     s_req_port   = 0;
     s_unit       = 0;
@@ -226,15 +204,6 @@ void reset() {
     adapter::history_gaps                   = 0;
     adapter::history_generation             = 1;
     adapter::stack_samples                  = 0;
-    adapter::checkup_calls                  = 0;
-    adapter::checkup_live_calls             = 0;
-    adapter::checkup_confirm_calls          = 0;
-    adapter::checkup_resets                 = 0;
-    adapter::checkup_consent_epoch_val      = 1;
-    adapter::checkup_last_target_generation = 0;
-    adapter::checkup_last_consent_epoch     = 0;
-    adapter::checkup_last_profile           = ModbusProfile::Auto;
-    adapter::checkup_last_basis             = ModbusProfileBasis::Probing;
     adapter::history_hook                   = {};
     adapter::ota_hook                       = {};
     adapter::logs.clear();
@@ -517,14 +486,12 @@ void seed_cache() {
     s_plant_gate_ms              = 1000;
     s_heating_mode_ms            = 1000;
     s_space_route_ms             = 1000;
-    s_plant_outdoor_ms           = 1000;
     s_status.plant_gate_known    = true;
     s_status.plant_gate_active   = true;
     s_status.heating_mode_known  = true;
     s_status.heating_mode_active = true;
     s_status.space_route_known   = true;
     s_status.space_route_active  = true;
-    s_status.plant_outdoor       = logic::outdoor_homehub_evidence(true, true, 12.0);
     CachedValue cv;
     cv.value = "12";
     cv.label = "Outdoor";
@@ -532,7 +499,7 @@ void seed_cache() {
     s_cache.push_back(cv);
 }
 void snapshot_generation() {
-    REQUIRE(MB_CACHE_MAX_AGE_S == 798); // Derived from the current native full/fallback read plan.
+    REQUIRE(MB_CACHE_MAX_AGE_S == 672); // Derived from the current native full/fallback read plan.
     reset();
     seed_cache();
     CachedValue out[1];
@@ -557,8 +524,7 @@ void expiry() {
     REQUIRE(!mb_values_live());
     auto status = mb_status();
     REQUIRE(status.values == 0 && !status.plant_gate_known && !status.heating_mode_known &&
-            !status.space_route_known && !status.space_route_active &&
-            !status.plant_outdoor.available);
+            !status.space_route_known && !status.space_route_active);
     reset();
     seed_cache();
     sdk::clock_us   = (1000 + MB_CACHE_MAX_AGE_S * 1000LL) * 1000;
@@ -573,9 +539,8 @@ void expiry() {
     REQUIRE(!mb_values_live());
     reset();
     seed_cache();
-    mb_record_poll_gap(s_target_generation.load(), 1);
+    mb_record_poll_gap(s_target_generation.load());
     REQUIRE(!mb_values_live());
-    REQUIRE(adapter::checkup_calls == 1 && adapter::checkup_live_calls == 0);
     status = mb_status();
     REQUIRE(status.values == 0 && !status.plant_gate_known && !status.space_route_known &&
             !status.space_route_active);
@@ -1094,14 +1059,11 @@ void probe_native_promotion() {
     REQUIRE(peer.requests > MB_PLAN.count + 1);
     for (bool split : s_batch_split) REQUIRE(!split);
     REQUIRE(s_cycle_tick == 0);
-    REQUIRE(adapter::checkup_confirm_calls == 0 && adapter::checkup_live_calls == 0);
     peer.batch_exception      = false;
     const auto first_requests = peer.requests_snapshot().size();
     mb_poll_once();
     rows = snapshot_rows();
     require_catalog_rows(rows, true);
-    REQUIRE(adapter::checkup_confirm_calls == 1 && adapter::checkup_live_calls == 1 &&
-            adapter::checkup_last_profile == ModbusProfile::Altherma4);
     const auto requests = peer.requests_snapshot();
     require_request_spans(
         std::vector<WireRequest>(requests.begin() + first_requests, requests.end()), true);
@@ -1119,8 +1081,6 @@ void probe_homehub_rows() {
         REQUIRE(mb_status().profile == ModbusProfile::HomeHub);
         REQUIRE(mb_status().profile_basis == ModbusProfileBasis::Affirmative);
         REQUIRE(peer.requests == MB_PLAN.count + 1);
-        REQUIRE(adapter::checkup_confirm_calls == 1 && adapter::checkup_live_calls == 1 &&
-                adapter::checkup_last_profile == ModbusProfile::HomeHub);
     }
     // Pending/invalid probes do not append a speculative native row or relabel the baseline.
     for (uint16_t raw : {uint16_t{0}, MB_WAIT, MB_UNAVAILABLE}) {
@@ -1133,7 +1093,6 @@ void probe_homehub_rows() {
         REQUIRE(mb_status().profile == ModbusProfile::Auto);
         REQUIRE(mb_status().profile_basis == ModbusProfileBasis::Probing);
         REQUIRE(peer.requests == MB_PLAN.count + 1);
-        REQUIRE(adapter::checkup_confirm_calls == 0 && adapter::checkup_live_calls == 0);
         REQUIRE(cached_row(snapshot_rows(), MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
     }
 }
@@ -1149,7 +1108,6 @@ void probe_0x00_and_flow_scale() {
         mb_poll_once();
         REQUIRE(mb_status().profile == ModbusProfile::Auto);
         REQUIRE(mb_status().profile_basis == ModbusProfileBasis::Probing);
-        REQUIRE(adapter::checkup_calls == 0);
         const auto rows = snapshot_rows();
         REQUIRE(cached_row(rows, MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
     }
@@ -1160,8 +1118,6 @@ void probe_0x00_and_flow_scale() {
     REQUIRE(mb_status().profile == ModbusProfile::HomeHub);
     REQUIRE(mb_status().profile_basis == ModbusProfileBasis::Fallback);
     REQUIRE(s_probe_tracker.affirmative_profile == ModbusProfile::Auto);
-    REQUIRE(adapter::checkup_live_calls == 1 &&
-            adapter::checkup_last_basis == ModbusProfileBasis::Fallback);
     const auto fallback_snap = snapshot_rows();
     REQUIRE(cached_row(fallback_snap, MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
 
@@ -1173,7 +1129,6 @@ void probe_0x00_and_flow_scale() {
     mb_poll_once();
     REQUIRE(mb_status().profile == ModbusProfile::HomeHub);
     REQUIRE(mb_status().profile_basis == ModbusProfileBasis::Affirmative);
-    REQUIRE(adapter::checkup_last_basis == ModbusProfileBasis::Affirmative);
     const auto verified_snap = snapshot_rows();
     REQUIRE(!cached_row(verified_snap, MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
     REQUIRE(cached_row(fallback_snap, MbFunc::ReadInput, 49).modbus_flow_scale_unverified);
@@ -1212,7 +1167,6 @@ void poll_full_fast_break() {
     auto st = mb_status();
     REQUIRE(st.connected && st.plant_gate_known && st.plant_gate_active && st.heating_mode_known &&
             st.heating_mode_active && st.space_route_known && st.space_route_active);
-    REQUIRE(st.plant_outdoor.available && st.plant_outdoor.temperature_c == 12.0);
     const auto requests = peer.requests.load();
     peer.outdoor        = 1800;
     peer.set_word(MbFunc::ReadInput, 37, 1);
@@ -1220,7 +1174,6 @@ void poll_full_fast_break() {
     mb_poll_once();
     st = mb_status();
     REQUIRE(mb_cache_generation() == revision && s_cache.size() == count);
-    REQUIRE(st.plant_outdoor.temperature_c == 18.0);
     REQUIRE(st.space_route_known && !st.space_route_active);
     REQUIRE(peer.requests.load() > requests && peer.requests.load() - requests < MB_PLAN.count);
     peer.break_link = true;
@@ -1228,7 +1181,7 @@ void poll_full_fast_break() {
     mb_poll_once();
     st = mb_status();
     REQUIRE(!st.connected && st.values == 0 && !st.plant_gate_known && !st.heating_mode_known &&
-            !st.space_route_known && !st.space_route_active && !st.plant_outdoor.available);
+            !st.space_route_known && !st.space_route_active);
     REQUIRE(!mb_values_live());
     REQUIRE(st.last_error_code == "connection_closed");
 }
@@ -1250,7 +1203,6 @@ void poll_batch_fallback() {
 }
 void completed_poll_error_reporting() {
     reset();
-    adapter::cfg.diagnostics_enabled = true;
     Peer peer(false, ModbusProfile::HomeHub,
               {{MbFunc::ReadInput, 35, 0}, {MbFunc::ReadInput, 36, 0}, {MbFunc::ReadInput, 37, 0}});
     mb_poll_once();
@@ -1259,11 +1211,11 @@ void completed_poll_error_reporting() {
     status_error("previous_error", "previous register error", 2, 36, false);
     peer.batch_exception        = true;
     peer.input_exception_offset = 30;
+    s_cycle_tick                = 0;
     sdk::clock_us.fetch_add(1000000);
     mb_poll_once();
     const auto state = mb_status();
-    REQUIRE(state.connected && mb_values_live() && s_cycle_tick == 2);
-    REQUIRE(adapter::checkup_live_calls == 1);
+    REQUIRE(state.connected && mb_values_live() && s_cycle_tick == 1);
     if (state.last_error_code == "previous_error") {
         REQUIRE(state.last_error == "previous register error" && state.last_error_register == 36);
     } else {
@@ -1481,16 +1433,6 @@ void poll_cutover() {
                 st.profile_basis == ModbusProfileBasis::Probing);
         REQUIRE(mb_active_profile() == ModbusProfile::Auto);
     }
-    {
-        reset();
-        Peer peer;
-        mb_poll_once();
-        const auto resets_before = adapter::checkup_resets;
-        adapter::cfg.mb_host     = "192.0.2.99";
-        mb_reconfigure(true);
-        mb_poll_once();
-        REQUIRE(adapter::checkup_resets == resets_before + 1);
-    }
 }
 void zero_cache_commit() {
     reset();
@@ -1498,8 +1440,7 @@ void zero_cache_commit() {
     Peer peer;
     mb_poll_once();
     REQUIRE(s_cache_commit_ms == 0 && s_full_cache_status_ms == 0 && s_last_reply_ms == 0);
-    REQUIRE(s_plant_gate_ms == 0 && s_heating_mode_ms == 0 && s_space_route_ms == 0 &&
-            s_plant_outdoor_ms == 0);
+    REQUIRE(s_plant_gate_ms == 0 && s_heating_mode_ms == 0 && s_space_route_ms == 0);
     CachedValue rows[64];
     bool        live = false;
     REQUIRE(mb_values_snapshot(rows, 64, live) == static_cast<size_t>(def::HOMEHUB_REG_COUNT));
@@ -1507,7 +1448,7 @@ void zero_cache_commit() {
     const auto st = mb_status();
     REQUIRE(st.connected && st.values == def::HOMEHUB_REG_COUNT);
     REQUIRE(st.plant_gate_known && st.heating_mode_known && st.space_route_known &&
-            !st.space_route_active && st.plant_outdoor.available);
+            !st.space_route_active);
 }
 
 void profile_cutover() {
@@ -1579,26 +1520,22 @@ void gate_age() {
         const auto st = mb_status();
         observed      = true;
         std::cout << "observation-age age=" << elapsed << "ms reply-age=" << mb_reply_age_locked()
-                  << "s gate-known=" << st.plant_gate_known
-                  << " outdoor-known=" << st.plant_outdoor.available << "\n";
+                  << "s gate-known=" << st.plant_gate_known << "\n";
         REQUIRE(elapsed > MB_REPLY_MAX_AGE_S * 1000LL);
-        REQUIRE(!st.plant_gate_known && !st.heating_mode_known && !st.plant_outdoor.available);
+        REQUIRE(!st.plant_gate_known && !st.heating_mode_known);
     };
     mb_poll_once();
     sdk::transport_time_model = false;
     sdk::on_send              = {};
     REQUIRE(observed);
     // These are NEW measurements from the sweep just committed. A long sweep must not
-    // rejuvenate early input38/44 merely because its cache and last reply were committed now.
+    // rejuvenate early input38 merely because its cache and last reply were committed now.
     const int64_t now_ms    = sdk::clock_us / 1000;
     const auto    completed = mb_status();
     REQUIRE(completed.connected && mb_values_live());
     REQUIRE(logic::modbus_observation_age_s(s_heating_mode_ms, now_ms) > MB_REPLY_MAX_AGE_S);
-    REQUIRE(logic::modbus_observation_age_s(s_plant_outdoor_ms, now_ms) > MB_REPLY_MAX_AGE_S);
     REQUIRE(!completed.heating_mode_known && !completed.heating_mode_active);
-    REQUIRE(!completed.plant_outdoor.available);
-    std::cout << "completed-sweep input38-age=" << now_ms - s_heating_mode_ms
-              << "ms input44-age=" << now_ms - s_plant_outdoor_ms << "ms\n";
+    std::cout << "completed-sweep input38-age=" << now_ms - s_heating_mode_ms << "ms\n";
 }
 
 void discovery_budget() {
@@ -1722,7 +1659,6 @@ void task_oom_and_quiesce() {
 }
 void comp_starts_standalone_contract() {
     reset();
-    adapter::cfg.diagnostics_enabled = false;
     mb_reconfigure(true);
     {
         Peer peer(false, ModbusProfile::HomeHub, {{MbFunc::ReadInput, 31, 0}});

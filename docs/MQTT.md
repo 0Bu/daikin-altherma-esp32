@@ -16,12 +16,7 @@ under the base with no node segment. `<node>` is the installation identity descr
 | `<base>/x10a` | Yes | Grouped JSON from readable publishable X10A rows, updated by the publisher's nominal one-second loop. |
 | `<base>/modbus` | Yes | Flat Modbus TCP register JSON (`HomeHub` / `Altherma 4`) while enabled; disconnected source yields `{}`. No HA value discovery. |
 | `<base>/env3` | Yes | Flat optional accessory readings/counters; each fresh sample, normally every 10 s. |
-| `<base>/heartbeat` | No | Flat board/link diagnostics and rolling cycling evidence, every 10 s while connected. |
-| `<base>/heater/buh` | No | Flat X10A BUH heater-context snapshot (`heater: 0`), every 10 s while diagnostics is enabled (QoS 0). |
-| `<base>/heater/bsh` | No | Flat X10A BSH heater-context snapshot (`heater: 1`), every 10 s while diagnostics is enabled (QoS 0). |
-| `<base>/retries/limits` | No | Flat X10A limiter and settled target-deficit snapshot, every 10 s while diagnostics is enabled (QoS 0). |
-| `<base>/working_figure` | No | X10A working-figure snapshot while diagnostics is enabled and `fp_valid` (every 10 s, QoS 0). |
-| `<base>/modbus/working_figure` | No | HomeHub Modbus working-figure snapshot while diagnostics is enabled and a Modbus host is configured (every 10 s, QoS 0). |
+| `<base>/heartbeat` | No | Flat board/link diagnostics, every 10 s while connected. |
 | `<base>/crash` | Yes | Pending fault/dump summary; only while a notable record exists. |
 | `<prefix>/<component>/<node>/[<group>_]<object_id>/config` | Yes | Discovery config; `<group>_` applies to X10A (`binary_sensor` for converter 300–307, `sensor` otherwise) and is omitted for board, ENV III, heartbeat, and crash configs. |
 
@@ -29,59 +24,14 @@ The publisher's nominal cadence includes time spent polling and deliberate TLS p
 promise of one new physical measurement each second. Retained data can be replayed after its
 source stops, so receipt time alone never establishes measurement freshness.
 
-Heartbeat cycling fields mirror the additive `/status.health` evidence with a `cycling_` prefix:
-`censored_transition_runs`, `censored_handover_runs`, `censored_unreadable_runs`,
-`censored_restart_runs`, `censored_start_runs`, `classified_runtime_s`, `censored_runtime_s`,
-and `runtime_saturated` (numeric 0/1). These are rolling completed-run observations, not per-boot
-cumulative counters or plant-health verdicts. Unestablished/disabled evidence is null; no new HA
-entities are created. [API.md](API.md#history-and-24-hour-checks) owns the field meanings and saturation boundary.
-
-The heartbeat additionally publishes numeric `stop_context_*` fields, with five category prefixes
-such as `stop_context_request_withdrawal_positive`. These share the HTTP
-[`cycling.stop_context` contract](API.md#history-and-24-hour-checks) and independent population,
-including its nullable counts and flags. Known flags use `0` or `1`; existing fields and HA entities
-are unchanged. The HTTP-only `denominator` string is represented by the numeric field
-`stop_context_witnessed_stops_recent_heating` on MQTT.
-Eight parallel `modbus_cycling_*` flat integer fields (`modbus_cycling_censored_transition_runs`,
-`modbus_cycling_censored_handover_runs`, `modbus_cycling_censored_unreadable_runs`,
-`modbus_cycling_censored_restart_runs`, `modbus_cycling_censored_start_runs`,
-`modbus_cycling_classified_runtime_s`, `modbus_cycling_censored_runtime_s`, and
-`modbus_cycling_runtime_saturated`) track the independent HomeHub/Altherma 4 Modbus cycling store
-with identical semantics, while `cycling_*` and `stop_context_*` remain X10A-only.
-
 Six nullable flat fields on `<base>/heartbeat`
 (`modbus_observed_comp_starts_session`, `modbus_observed_comp_starts_24h`,
 `modbus_observed_comp_starts_gaps_session`, `modbus_observed_comp_starts_gaps_24h`,
 `modbus_observed_comp_starts_observed_s_24h`, and `0`/`1`
 `modbus_observed_comp_starts_continuity_ok`) publish the counter and continuity fields from
-[`/status.modbus.comp_starts`](API.md#device-links-and-configuration) without requiring Plant
-Diagnostics. They remain `null` when Modbus is disabled or compressor state is unobserved, create no
-HA discovery entities, and stay separate from X10A `cycling_*` and Plant Diagnostics
-`modbus_cycling_*`.
-
-With diagnostics enabled, `<base>/heater/buh` (`heater: 0`) and `<base>/heater/bsh` (`heater: 1`)
-publish separate **non-retained, QoS 0** X10A heater-context snapshots every 10 s from one atomic
-two-heater snapshot. Common metadata and heater fields follow
-[`heater.context`](API.md#history-and-24-hour-checks) with numeric `0`/`1` booleans, flat category
-leaves (e.g. `emergency_positive_s`, `emergency_evaluable_on_s`, `emergency_positive_samples`,
-`emergency_supported`), and `null` where unestablished. Each message covers one heater's retained
-hourly buckets (not present plant states or metered energy) and does not renew an old reading;
-disabling diagnostics stops only this publication, leaving `<base>/heartbeat` intact.
-
-With diagnostics enabled, `<base>/retries/limits` likewise publishes a **non-retained, QoS 0**
-X10A limit-and-deficit snapshot on the ten-second heartbeat cadence using flat fields matching
-[`retries.limit_deficit`](API.md#history-and-24-hour-checks) (`confirmed`, `epoch`,
-`space_heating_s`, `settled_s`, `deficit_s`, `any_limiter_deficit_s`, `unthrottled_deficit_s`,
-`min_deviation_c`, `deficit_notice`, `limited_deficit_notice`, and flat `<channel>_*` metrics with
-numeric 0/1 booleans and preserved nulls). In Modbus-only configurations (`confirmed: 0`), metrics
-stay null. Disabling diagnostics stops publication.
-
-With diagnostics enabled, `<base>/working_figure` (X10A, when `fp_valid`) and
-`<base>/modbus/working_figure` (HomeHub Modbus, when a Modbus host is configured) publish separate
-**non-retained, QoS 0** JSON snapshots on the ten-second heartbeat cadence using the same field set
-as [`working_figure`](API.md#performance-factor-observation) (`routes`, `idle_unknown_s`,
-temperature lift, and dual Carnot indices). Each source is published independently and never
-cross-substitutes; disabling diagnostics stops both topics.
+[`/status.modbus.comp_starts`](API.md#device-links-and-configuration). They remain `null` when
+Modbus is disabled or compressor state is unobserved, create no HA discovery entities, and stay
+separate from X10A readings.
 
 An initial transport-start rejection retains the initialized client and retries with bounded
 backoff. Failed event registration prevents transport start and reports an explicit error.
@@ -183,7 +133,7 @@ Page `0x10` publishes five protection-retry counters and six drop-control flags 
 is supported. Retry values are **0–7**. Clamp versus wrap is undocumented; a decrease, including −7,
 is not established retry/reset evidence. Use strict comparable increases and retain the experimental
 claim boundary. Metric/group/object identifiers are pinned; changing display labels must not
-silently fork existing series. See [DIAGNOSTIC_EVIDENCE.md](DIAGNOSTIC_EVIDENCE.md#diagnosis-retries).
+silently fork existing series.
 
 ## Independent retained sources
 
@@ -243,7 +193,6 @@ with a boot unless stated otherwise.
 | MQTT / skipped work | `mqtt_connected`, `mqtt_count`, `mqtt_fails`, `mqtt_reconnects`, `mqtt_skipped`, `mqtt_quiesced`, `poll_skipped`. |
 | X10A | `bus_connected`, text `bus_proto`, `bus_registers`, `bus_values`, `bus_last_ok_s`, `bus_rx_received`, `bus_rx_fails`, `bus_crc_err`, `bus_timeout_err`, `bus_tx_reads`, `bus_ou_held_over`. |
 | Modbus (`HomeHub` / `Altherma 4`) | `modbus_enabled`, `modbus_connected`, `modbus_rx`, `modbus_fails`, `modbus_observed_comp_starts_session`, `modbus_observed_comp_starts_24h`, `modbus_observed_comp_starts_gaps_session`, `modbus_observed_comp_starts_gaps_24h`, `modbus_observed_comp_starts_observed_s_24h`, `modbus_observed_comp_starts_continuity_ok` (the six `modbus_observed_comp_starts_*` fields are `null` when Modbus is disabled or unobserved). |
-| Plant diagnostics | `cycling_*`, `stop_context_*`, `modbus_cycling_*` (always present; unestablished/disabled observation fields are `null`). |
 
 Stack minima are null until sampled; WiFi RSSI/BSSID are null when offline. `max_alloc` is contiguous
 heap headroom. `heap_restarts` counts watchdog resets inherited by this boot, returns to zero on a

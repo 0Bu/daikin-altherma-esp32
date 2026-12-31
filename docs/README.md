@@ -1,8 +1,8 @@
 # Documentation
 
 Choose the guide for the task you want to complete. **daikin-altherma-esp32 observes the heat pump;
-it does not control it.** X10A, HomeHub and ENV III remain separate sources. A missing measurement
-is not zero, and a quiet diagnostics card does not certify that an installation is fault-free.
+it does not control it.** X10A, HomeHub and ENV III remain separate sources, and a missing
+measurement is never zero.
 
 ## Install and use
 
@@ -16,7 +16,6 @@ WiFi, pin selection and the first working readings.
 | See readings in Home Assistant | [Home Assistant](HOME_ASSISTANT.md) |
 | Calculate heat output, energy or COP | [Recipes](RECIPES.md) |
 | Enable optional observations | [Plant features](PLANT.md) |
-| Understand a plant-diagnostics result | [Diagnostics](DIAGNOSTICS.md) |
 | Report wrong values, connection problems or a restart | [Reporting](REPORTING.md) |
 | Connect a read-only MCP client | [MCP](MCP.md) |
 
@@ -48,7 +47,6 @@ CI success and physical heat-pump acceptance are separate evidence.
 | Register map, converters and model evidence | [Registers](REGISTERS.md) |
 | Active-profile published vs. unmapped fields and diagnostic supplement | [X10A coverage](X10A_COVERAGE.md) |
 | Independent read-only HomeHub source | [Modbus protocol](MODBUS_PROTOCOL.md) |
-| Diagnosis sources, exact rules and claim boundaries | [Diagnostic evidence](DIAGNOSTIC_EVIDENCE.md) |
 | Trust boundaries, signing and report redaction | [Security](SECURITY.md) |
 
 Each contract has one authoritative reference; link to it instead of duplicating full field lists or

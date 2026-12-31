@@ -53,7 +53,6 @@ nothing else is:
 | `/status.history.*rows` entry | the source's `enabled`/`configured` gate | the board's own trends |
 | retained MQTT topic | an explicit empty retained publish | every other topic |
 | HA discovery config with established ownership | an explicit retraction before any replacement | other entities |
-| a checkup verdict's evidence | `checkup_dhw_reset()` and friends | the other checks |
 
 Unproven discovery ownership delegates that config's retirement to the
 [operator migration](../../../docs/MQTT.md#migrations). Check that raw state still withdraws and

@@ -7,7 +7,7 @@
 // that the public OTA changelog selects from (see checkTitleType below).
 // Firmware, test and doc DIFF content is deliberately out of scope; tools/pr_hygiene/personal_info.mjs
 // explains why a value-shaped heuristic cannot safely run over this codebase's diffs. Repository
-// documentation's own English-only coverage already lives in tools/user_docs/english_docs.mjs; this
+// documentation's own English-only predicate lives in tools/pr_hygiene/english_docs.mjs; this
 // reuses its isLikelyGerman predicate rather than keeping a second copy that could quietly diverge.
 //
 // Usage: node tools/pr_hygiene/check_pr_hygiene.mjs [--repo-root DIR] [--base REF --head REF]
@@ -26,7 +26,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findPersonalInfo } from "./personal_info.mjs";
-import { isLikelyGerman } from "../user_docs/english_docs.mjs";
+import { isLikelyGerman } from "./english_docs.mjs";
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 

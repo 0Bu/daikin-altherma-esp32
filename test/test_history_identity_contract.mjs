@@ -33,10 +33,8 @@ assert.match(http, /history_snapshot_epoch != history_epoch\(\)/,
 assert.match(http,
   /if \(history_snapshot_epoch == 0\) \{[\s\S]{0,160}?history unavailable[\s\S]{0,200}?if \(history_snapshot_epoch != history_epoch\(\)\) \{[\s\S]{0,160}?history changed; retry/,
   "a missing snapshot identity must not be reported as a retryable history change");
-const checkup = read("main/checkup.cpp");
 // Per-cycle paths must not copy Config; a Config copy here would be
 // permanent heap churn on every sweep.
-assert.doesNotMatch(checkup, /config\(\)/, "checkup_record must not copy Config per cycle");
 {
   const body = functionBody("void history_record(const CachedValue*", "\nvoid ");
   assert.doesNotMatch(body, /config\(\)/,
@@ -78,31 +76,18 @@ assert.match(functionBody("esp_err_t flash_append_record_at(", "void flash_note_
 // The journal cannot tell a wrong far-future boot from a wrong PAST clock now, and on a mature
 // journal there are always believable records below a wrong past clock, so a re-index or rewind
 // publishes them, the writer appends the live window under wrong buckets, and the next correctly
-// synchronised boot hides the genuine newest records. Both builders only report (to the journal
-// service, which logs outside s_mtx); the restores only log; nothing rewinds or walks the journal.
-const checkupBuilder = functionBody("bool flash_build_next_checkup_record(",
-  "esp_err_t flash_append_record_at(");
-for (const [what, body] of [["trend", builder], ["checkup", checkupBuilder]]) {
-  assert.match(body,
-    /logic::history_cursor_in_future\([^;]*logic::HISTORY_CURSOR_FUTURE_SLACK_BUCKETS\)/,
-    "the " + what + " builder tests its cursor with the anchor slack");
-  assert.match(body, /note\.future\s*=\s*true/, "the " + what + " builder reports a future cursor");
-  assert.doesNotMatch(body, /diag_printf/, "the " + what + " builder must not log from a builder");
-  assert.doesNotMatch(body, /s_flash_(?:last|newest|oldest)_bucket\[[^\]]*\]\s*=(?!=)/,
-    "the " + what + " builder must not rewind or move any cursor");
-}
+// synchronised boot hides the genuine newest records. The builder only reports (to the journal
+// service, which logs outside s_mtx); the restore only logs; nothing rewinds or walks the journal.
+assert.match(builder,
+  /logic::history_cursor_in_future\([^;]*logic::HISTORY_CURSOR_FUTURE_SLACK_BUCKETS\)/,
+  "the trend builder tests its cursor with the anchor slack");
+assert.match(builder, /note\.future\s*=\s*true/, "the trend builder reports a future cursor");
+assert.doesNotMatch(builder, /diag_printf/, "the trend builder must not log from a builder");
+assert.doesNotMatch(builder, /s_flash_(?:last|newest|oldest)_bucket\[[^\]]*\]\s*=(?!=)/,
+  "the trend builder must not rewind or move any cursor");
 // The detection is reported only for the source whose clock it was compared with.
 assert.match(builder, /note\.bound\s*=\s*anchor/, "the trend builder bounds by the live anchor");
-assert.match(checkupBuilder, /note\.bound\s*=\s*wall_bucket/,
-  "the checkup builder bounds by the wall hour bucket");
 const forService = functionBody("bool flash_build_for_service(", "} // namespace");
-assert.match(forService, /if \(src_i == kHeaterContextSource\) return flash_build_next_heater_context\(r\);/,
-  "heater context journal stream must use its own dispatcher");
-assert.match(forService, /if \(src_i == kLimitDeficitSource\) return flash_build_next_limit_deficit\(r\);/,
-  "limit deficit journal stream must use its own dispatcher");
-assert.match(forService, /flash_build_next_checkup_record\(r,\s*wait_ticks,\s*note,\s*src_i\s*==\s*kCheckupModbusSource\)/);
-assert.match(forService, /kCyclingModbusTraceSource/,
-  "independent Modbus cycling stream must use its own journal dispatcher");
 assert.match(forService,
   /flash_build_next_record\(static_cast<HistorySource>\(src_i\),\s*r,\s*wait_ticks,\s*note\)/);
 assert.match(forService, /flash_note_cursor_ahead\(src_i,\s*note\)/,
@@ -121,7 +106,6 @@ const resetOwners = [
   functionBody("void history_reset()", "void history_reset_on_detect"),
   functionBody("void history_reset_on_detect", "void history_modbus_reset"),
   functionBody("void history_modbus_reset", "uint32_t history_modbus_generation"),
-  functionBody("void history_checkup_reset", "// The BOARD's own 24-hour trends"),
   functionBody("bool flash_journal_scan()", "esp_err_t flash_region_erased("),
   functionBody("bool history_flash_forget()", "static void history_flash_start()"),
 ];
@@ -130,18 +114,11 @@ assert.equal(countResets(history), resetOwners.reduce((n, body) => n + countRese
 // The cursor fields are otherwise written from the record just appended (and by the scan).
 const appendAt = functionBody("esp_err_t flash_append_record_at(", "// One sector is abandoned");
 assert.match(appendAt, /s_flash_last_bucket\[src\]\s*=\s*r\.header\.bucket/);
-assert.match(appendAt,
-  /logic::heater_cohort::kind\(verify\.header\) != logic::heater_cohort::Kind::Unknown\s*\|\|\s*logic::heater_independent::kind\(verify\.header\) !=\s*logic::heater_cohort::Kind::Unknown[\s\S]*heater_context_flash_appended\(/,
-  "committed heater records confirm only the heater context owner");
 const trendRestore = functionBody("void history_service_flash_restore()",
   "static size_t history_flash_service_journal(");
-const checkupRestore = functionBody("static void history_restore_checkup_flash()",
-  "// Restore at most four rings");
-for (const [what, body] of [["trend", trendRestore], ["diagnostic", checkupRestore]]) {
-  assert.match(body, /flash_note_restore_ahead\(/, "the " + what + " restore reports a future window");
-  assert.doesNotMatch(body, /s_flash_(?:last|newest|oldest)_bucket\[[^\]]*\]\s*=(?!=)|s_flash_restore_slot(?:s|_count)\[[^\]]*\](?:\[[^\]]*\])?\s*=(?!=)/,
-    "the " + what + " restore must not move the cursor or rebuild the index");
-}
+assert.match(trendRestore, /flash_note_restore_ahead\(/, "the trend restore reports a future window");
+assert.doesNotMatch(trendRestore, /s_flash_(?:last|newest|oldest)_bucket\[[^\]]*\]\s*=(?!=)|s_flash_restore_slot(?:s|_count)\[[^\]]*\](?:\[[^\]]*\])?\s*=(?!=)/,
+  "the trend restore must not move the cursor or rebuild the index");
 // The report latches. The writer's latch is cleared ONLY by a successful DATA append: the anchor
 // jitters by one bucket, so releasing it on a "not ahead" observation would make the line flap.
 const noteAhead = functionBody("void flash_note_cursor_ahead(", "// The restore's counterpart");
@@ -149,24 +126,11 @@ assert.match(noteAhead, /if \(s_flash_ahead_logged\[src_i\]\) return;[\s\S]*s_fl
   "the writer's report is logged once per episode");
 const releases = history.match(/s_flash_ahead_logged\[[^\]]*\]\s*=\s*false/g) || [];
 assert.equal(releases.length, 1, "exactly one site releases the writer's latch");
-const heaterOwned = functionBody("bool flash_is_heater_owned(", "void flash_heater_append_outcome(");
-assert.match(heaterOwned,
-  /logic::heater_cohort::kind\(h\) != logic::heater_cohort::Kind::Unknown\s*\|\|\s*logic::heater_independent::kind\(h\) != logic::heater_cohort::Kind::Unknown/,
-  "both heater formats are recognized independently of the legacy source byte");
 const appendFn = functionBody("esp_err_t flash_append_record(FlashJournalRecord& r) {",
   "// Log, once per source and episode");
 assert.match(appendFn,
-  /flash_append_record_at\(r, slot\);[\s\S]*const bool\s+stop_owned\s*=\s*logic::observation_append_owned\(r\.header\);/,
-  "append dispatch captures builder ownership after the flash write transaction");
-assert.match(appendFn,
-  /flash_note_append_success\(slot\);[\s\S]*if \(!flash_is_heater_owned\(r\.header\) && !ld_owned\)\s*\{\s*if \(!flash_is_manifest\(r\.header\) && !stop_owned &&\s+!flash_cycling_owned\(r\.header\)\)\s*\{\s*if \(!flash_fault_owned\(r\.header\)\)\s+s_flash_ahead_logged\[flash_modbus_checkup_owned\(r\.header\)\s*\?\s*kCheckupModbusSource\s*:\s*r\.header\.source\]\s*=\s*false;/,
-  "only appending a source's own data releases its ahead-of-clock latch; manifests, observations and both heater/limit formats cannot");
-assert.match(appendFn, /if \(flash_is_heater_owned\(r\.header\)\) flash_heater_append_outcome\(true\);/,
-  "retention yield defers a pinned heater piece cleanly");
-assert.match(appendFn, /if \(flash_is_heater_owned\(r\.header\)\) flash_heater_append_outcome\(false\);/,
-  "a failed heater append notifies the heater store without advancing its index");
-assert.match(appendFn, /if \(stop_owned\) stop_observation_flash_failed\(\);/,
-  "a failed builder-owned observation releases its reservation without a committed read header");
+  /flash_note_append_success\(slot\);[\s\S]*if \(!flash_is_manifest\(r\.header\) && r\.header\.source < kJournalSources\)\s+s_flash_ahead_logged\[r\.header\.source\]\s*=\s*false;/,
+  "only appending a source's own data releases its ahead-of-clock latch; manifests cannot");
 const noteRestore = functionBody("void flash_note_restore_ahead(", "// The next record of source");
 assert.match(noteRestore, /s_flash_restore_ahead_logged\[src_i\]\s*\|\|\s*!logic::history_cursor_in_future\(newest,\s*wall_bucket\)/,
   "the restore's report compares the indexed newest bucket with the wall bucket, without slack");
@@ -230,9 +194,9 @@ assert.match(service, /logic::history_journal_retry_due\(/, "a paused journal re
 assert.ok(service.indexOf("history_journal_retry_due(") < service.indexOf("flash_build_for_service("),
   "the pause gate precedes every build and append attempt");
 assert.match(service, /flash_build_for_service\(src_i, r, wait_ticks\)/);
-// The shutdown drain retains its ordinary write budget and enables the final cycling checkpoint.
+// The shutdown drain retains its ordinary write budget.
 assert.match(functionBody("void history_flash_save()", "// The factory reset"),
-  /history_flash_service_journal\(\s*\/\*max_records=\*\/12,\s*pdMS_TO_TICKS\(200\),\s*\/\*shutdown=\*\/true\)/);
+  /history_flash_service_journal\(\s*\/\*max_records=\*\/12,\s*pdMS_TO_TICKS\(200\)\)/);
 
 // HIST-02/d: a source whose identity reset is pending is stepped OVER. Returning at its first ring
 // left the restore unfinished for good (a disabled HomeHub never consumes its reset), and the

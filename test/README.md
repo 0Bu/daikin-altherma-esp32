@@ -37,8 +37,6 @@ scripts/run-esp-idf-matrix-audit.sh
 tools/esp_idf_matrix/selftest.sh
 scripts/run-domain-audit.sh
 scripts/run-description-audit.sh
-scripts/run-user-docs-audit.sh
-scripts/run-diagnostic-evidence-audit.sh
 scripts/run-schematic-audit.sh
 scripts/run-ui-localization-audit.sh
 scripts/run-ui-use-case-tests.sh
@@ -141,11 +139,7 @@ The same runner also executes complete production units through SDK/service adap
 | `node test/test_network_runtime.mjs` | Complete WiFi, Ethernet and syslog units: 32 scenarios and 34 negative controls cover leases, late Ethernet fallback, boot wakes, rollback, scan errors, queue loss, reentrant logging, static status-mutex ownership, independent OOM episodes and RFC 5424 framing; no real DHCP/radio/UDP delivery or collector retention. |
 | `node test/test_src_runtime.mjs` | Complete ENV III unit and source mutations cover probe identity and CRC, partial I²C allocation and cleanup, allocation failures, sensor freshness and recovery. Physical sensor, bus and task scheduling remain outside the adapter. |
 | `python3 test/poll_runtime/run.py` | Complete polling/converter units: OOM/RAII, detection corroboration and generation, saturation freshness, late probe ownership including ticket wrap, and successful raw-capture budget. Named compiling source mutations bind each invariant; UART, clocks and RTOS are adapters. [Limits](poll_runtime/README.md). |
-| `python3 test/checkup_runtime/run.py` | Complete diagnosis adapter: independent heater clocks, fault completeness, source freshness, consent/source/circulation barriers and producerless expiry. Compiling consent mutants reject a lost or late epoch; clocks, SDK and service ports are modeled, not physical flash or scheduling. [Limits](checkup_runtime/README.md). |
-| `python3 test/stop_observation_runtime/run.py` | Complete independent Stop Store (`stop_observation_store.cpp`) and extracted History record geometry/reader: late replay, readable RPS endpoints, CRC/torn slots, fences, queue loss, 80-byte bucket / 184-byte payload compatibility and early forget controls. [Limits](stop_observation_runtime/README.md). |
-| `python3 test/heater_context_runtime/run.py --sanitizer undefined` | Complete independent heater owner: per-heater hours, revisions, bounded proof/replay, lifecycle and clock barriers, immutable receipts and contended callbacks. Source-bound host flash and mutex adapters do not establish target scheduling or physical restoration. [Limits](heater_context_runtime/README.md). |
-| `python3 test/history_journal_runtime/run.py` | Complete History owner and actual Stop store: append and reset failures, retries and fresh-process recovery of Stop corrections and Cycling checkpoints. SDK/flash ports are modeled. [Fixture and limits](history_journal_runtime/README.md). |
-| `python3 test/heater_journal_runtime/run.py --sanitizer undefined` | The same owner with actual History bodies: source exclusion, sequence pinning, sector preparation, physical CRC/readback, selective rotation and best-effort shutdown. The 4 MiB host flash model is separate from real-device reboot and power-loss acceptance. [Limits](heater_journal_runtime/README.md). |
+| `python3 test/history_journal_runtime/run.py` | Complete History owner: trend append/restore, legacy retired checkup-record skip, retries and fresh-process recovery. SDK/flash ports are modeled. [Fixture and limits](history_journal_runtime/README.md). |
 | `python3 test/startup_runtime/run.py` | Complete LED/button units and the production stack sampler: startup/loop failures, null and byte semantics, independent owner slots, boot minima across recreation, the released-at-boot gate and factory-reset completion, seed and incomplete paths; GPIO/RMT and scheduling are adapters. |
 | `python3 test/mqtt_retirement_store/run.py` | Complete retirement NVS adapter: fixed wire/CRC record, bounded reload, unchanged output on failure, checked saves and write-through commit failures, factory-reset forget and saves refused behind the reset latch. Synthetic NVS does not prove real reboot or power-loss restoration. |
 | `node test/test_uart_runtime.mjs` | Complete `hp_comm.cpp`: 22 cases and 14 named mutations distinguish local SDK errors from device silence, retain partial bytes, detection/probe mappings and legacy results, and preserve I/S framing, deadlines and single-request behavior. SDK/clock adapters do not prove electrical behavior or explain historical NoReply events. |
@@ -162,10 +156,9 @@ build. The first executes the real HTTP parser adapter's object/depth/size/trail
 its root-type mutation. The second executes complete MQTT source consumers and task recovery,
 including accepted subscription cleanup ownership, rejected retirement, shared owners and SDK
 callback sampling with semantic removal controls. HTTP routes, broker/TLS, RTOS and physical inputs remain outside these host adapters. Each runner
-binds compile inputs and uses its own temporary directory. Ten `test/*/run.py` runners
-(`checkup_runtime`, `detect_runtime`, `heater_context_runtime`, `heater_journal_runtime`,
-`history_journal_runtime`, `http_config_runtime`, `poll_runtime`, `query_http_runtime`,
-`startup_runtime` and `stop_observation_runtime`) support `--sanitizer undefined`, while `mqtt_runtime` and
+binds compile inputs and uses its own temporary directory. Six `test/*/run.py` runners
+(`detect_runtime`, `history_journal_runtime`, `http_config_runtime`, `poll_runtime`,
+`query_http_runtime` and `startup_runtime`) support `--sanitizer undefined`, while `mqtt_runtime` and
 `mqtt_retirement_store` use `--ubsan`.
 
 The same build also runs `python3 test/query_http_runtime/run.py` with resolved cJSON. It invokes
@@ -202,7 +195,6 @@ Important target boundaries covered by source contracts include:
 |---|---|
 | Config/JSON ingress | Revision refusal before copying/writing, staged blobs, link-only X10A save, reconfigure only after saved results, actual body byte counts and depth-16 single-document cJSON preflight |
 | Recovery/history | Early crash guard/static NVS lock, no automatic NVS erase, conditional WiFi-driver NVS; per-raster age guards, boot liveness/seals and adopted-tail journal safety |
-| Checkup restart | Dated compatible journal records require clock/current-source confirmation and matching consumer schema/method; RAM hours retire, scoped DHW handoff and exact slot expiry remain separate |
 | Deployment helpers | Production `{values:[...]}` envelope; malformed/held values, missing MQTT evidence, stale ages, invalid heap, non-200 and curl failures reject synthetic endpoints |
 | Signed OTA | Stable 56/24 KiB INTERNAL handshake gates and separate 24/12 KiB gates for both verifier passes; TLS cleanup before validation, static task storage, deadline and quiescence orchestration |
 
@@ -223,8 +215,6 @@ device update, rollback or cold cycle.
 | `run-domain-audit.sh` | Real converters over the real catalog: specification, unit, byte-layout, outlier and identifier checks with decode witnesses; physical meaning still needs source/device evidence |
 | `run-esp-idf-matrix-audit.sh` | Explicit components, dependencies, active defaults, application IDF headers and reviewed native/manual boundaries against `ESP_IDF_MATRIX.md`; upstream alternatives remain curated |
 | `run-description-audit.sh` | Every published base/native row resolves through the actual table or profile-qualified `descFor`/English path; D008 catches shadowed native semantics, D009 unreachable native help; meaning still needs human review |
-| `run-user-docs-audit.sh` | English maintained Markdown, bounded diagnosis prose and source-current guide contract; wording and information structure still require reading |
-| `run-diagnostic-evidence-audit.sh` | Visible diagnosis entries retain primary sources, exact rules, claim limits and current source fingerprint; relevance and interpretation need domain review |
 | `run-doc-entity-audit.sh` | Copyable Home Assistant entity IDs resolve through the real slug rule against detectable profiles; documented model alternatives remain necessary |
 | `run-redaction-audit.sh` | Wrapped status fields and identifying diagnostic lines remain covered; a newly identifying unwrapped field still needs privacy review |
 | `run-pr-hygiene-audit.sh` | Exact commit range and available PR text are scanned for personal/credential shapes and high-confidence German; names, contextual addresses and other non-English prose need human review |
@@ -241,10 +231,9 @@ of D001 missing explainers or D009 unreachable native help. The redaction ledger
 the private value it protects. PR-hygiene findings use a SHA-256 line fingerprint rather than printing the flagged text;
 false-positive entries likewise store fingerprints and reasons.
 
-Source stamps record a completed review, not an alternative to it. For a changed diagnosis guide,
-review and correct the prose before using `scripts/run-user-docs-audit.sh --update`. The diagnostic
-and localization workflows follow the same principle. Never clear a red result by changing a stamp
-without the corresponding evidence.
+Source stamps record a completed review, not an alternative to it. Review and correct changed copy
+or recordings before refreshing localization or GIF stamps. Never clear a red result by changing a
+stamp without the corresponding evidence.
 
 ## UI interaction, rendering and recording
 
@@ -260,7 +249,7 @@ as a classic script. Audits, DOM tests, the firmware and the GIF recorder use th
 Chromium and WebKit render the minified, packed page generated with the firmware asset tools.
 The delivery contract compares that input with decoded HTML from a separately generated host gzip.
 Focused UI cases cover live language changes, connection
-failure copy, source precedence, binary/enum meanings, board/pin selection, diagnosis limitations,
+failure copy, source precedence, binary/enum meanings, board/pin selection,
 OTA reload adoption and stable narrow-row interaction.
 
 | Runner | Scope |
@@ -338,7 +327,7 @@ classification or inputs change; ordinary passing fixtures alone are insufficien
 |---|---|
 | Coverage, formatting, presenter parity | `tools/coverage/selftest.sh`, `tools/format/selftest.sh`, `tools/presenter/selftest.sh` |
 | ESP-IDF matrix and catalog domain | `tools/esp_idf_matrix/selftest.sh`, `tools/domain/selftest.sh` |
-| Descriptions, user docs and diagnosis evidence | `tools/descriptions/selftest.sh`, `tools/user_docs/selftest.sh`, `tools/diagnostic_evidence/selftest.sh` |
+| Descriptions | `tools/descriptions/selftest.sh` |
 | Schematic, absence and localization | `tools/schematic/selftest.sh`, `tools/absence/selftest.sh`, `node tools/ui_localization/selftest.mjs` |
 | UI interactions and real-browser gate | `tools/ui/selftest.sh`; `tools/browser/selftest.mjs` runs inside `scripts/run-browser-render-tests.sh` with its assembled page and detected browser |
 | Redaction, doc entity IDs and PR hygiene | `tools/redact/selftest.sh`, `tools/docs/selftest.sh`, `tools/pr_hygiene/selftest.sh` |
@@ -402,7 +391,7 @@ files and each production header's comments. The main concerns are:
 |---|---|
 | Wire decoding and detection | CRC/framing, signed/scaled values, bounded extraction, register layout, page fingerprints, order-independent ties and stable IDs |
 | Configuration and hardware | Field-owned atomic commits, failed persistence, safe/reserved GPIOs, explicit presets, source deletion and consent generations |
-| Source truth | Availability/held rules, separate instruments, stale/retained input, working-point eligibility and bounded diagnosis evidence |
+| Source truth | Availability/held rules, separate instruments, stale/retained input and working-point eligibility |
 | MQTT/Home Assistant | Typed payloads, injective identities, reconnect/availability, ACK-bound retained cleanup and private-data redaction |
 | HTTP/MCP/OTA | Host/origin/media-type boundaries, bounded bodies/chunks, OOM stages, read-only tools, versions/URLs/leases and deadline/heap policies |
 | History and recovery | Gaps versus held values, instant-bound pins, compatible restore, torn-write rejection, reset classification and bounded recovery |

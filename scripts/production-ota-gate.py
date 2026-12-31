@@ -87,7 +87,7 @@ OTA_STATUS_REQUEST_TIMEOUT_S = 1.0
 OTA_STATUS_MAX_BYTES = 4096
 HTTP_HEADER_MAX_BYTES = 4096
 HTTP_CHUNK_LINE_MAX_BYTES = 64
-# Full X10A + Modbus + ENV3 + 24h checkup + limit_deficit streamed /status exceeds 32 KiB.
+# Full X10A + Modbus + ENV3 streamed /status fits comfortably under 64 KiB.
 STATUS_MAX_BYTES = 64 * 1024
 VALUES_MAX_BYTES = 128 * 1024
 DIAG_MAX_BYTES = 8 * 1024

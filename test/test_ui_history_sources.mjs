@@ -2183,17 +2183,17 @@ try {
     assert.ok((flatHtml.match(/<line class="vhist-grid"/g) || []).length >= 2,
       "a flat series still displays dotted reference lines");
 
-    // Water pressure suppresses regular Y-ticks near the 0.5 bar / 1.0 bar severity lines.
+    // Water pressure renders as a plain numeric curve with localized bar Y-ticks.
     S.hist.set("water_pressure", { at: 1, gen: 1, dt: 300, unit: "bar", t0: 1768720000, b0: 200,
       held: [], v: [14, 15, 16, 15] });
     const pressureHtml = h.histHtml("water_pressure", "bar", "Wasserdruck", "x10a");
     const pressureLabels = [...pressureHtml.matchAll(/<span class="vhist-y-label num"[^>]*>([^<]+)<\/span>/g)]
       .map((m) => m[1]);
-    assert.ok(pressureLabels.length >= 1, "water_pressure retains non-colliding Y-scale ticks");
-    assert.equal(pressureLabels.includes("1,0 bar"), false,
-      "water_pressure suppresses regular ticks colliding with the 1,0 bar threshold");
-    assert.equal(pressureLabels.includes("0,5 bar"), false,
-      "water_pressure suppresses regular ticks colliding with the 0,5 bar threshold");
+    assert.ok(pressureLabels.length >= 2, "water_pressure renders regular bar Y-scale ticks");
+    assert.ok(pressureLabels.every((label) => /bar$/.test(label)),
+      "water_pressure Y-scale ticks carry the bar unit");
+    assert.doesNotMatch(pressureHtml, /vhist-thresh|vhist-band-low|vhist-band-crit/,
+      "water_pressure renders no retired diagnostic threshold overlays");
     S.hist.delete("dhw_tank");
     S.hist.delete("leaving_water");
     S.hist.delete("water_pressure");
@@ -2352,16 +2352,7 @@ try {
   assert.equal((liveOnlyHtml.match(/class="vhist-mb-starts"/g) || []).length, 1,
     "live-cap-only compressor_state renders comp_starts exactly once");
 
-  // 4. Diagnosis `check.cycling` suppresses standalone comp_starts readout
-  S.hist.set(h.histCacheKey("compressor_state", "modbus"), {
-    at: Date.now(), gen: 1, dt: 300, unit: "", b0: 10, held: [], v: [10, 0, 10],
-  });
-  const cyclingHtml = h.histHtml("compressor_state", "", "Verdichter", "modbus", false,
-    { cycling: { scope: "modbus", source: "modbus", bursts: [], runs: [] } });
-  assert.doesNotMatch(cyclingHtml, /vhist-mb-starts/,
-    "check.cycling must not duplicate standalone Modbus comp_starts block");
-
-  // 5. X10A `comp_rps` isolation (even when Modbus comp_starts is observed)
+  // 4. X10A `comp_rps` isolation (even when Modbus comp_starts is observed)
   S.status.hp = { connected: true };
   S.status.modbus.comp_starts = {
     observed: true, continuity_ok: true, session: 3, last_24h: 7,

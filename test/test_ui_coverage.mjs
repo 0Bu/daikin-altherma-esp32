@@ -74,53 +74,6 @@ function measureFunctionCoverage(scriptCov, astByName, fnName, sourceText) {
   return { outerStart, outerEnd, totalBytes, uncoveredBytes, uncovered };
 }
 
-function summarizeCheckupFloor(scriptCov, astByName, dashboardFnNames) {
-  let fnCount = 0;
-  let coveredFns = 0;
-  let totalBytes = 0;
-  let uncoveredBytes = 0;
-  for (const name of dashboardFnNames) {
-    const spec = astByName.get(name);
-    if (!spec) continue;
-    const outer = scriptCov.functions.find((fn) =>
-      fn.functionName === name &&
-      fn.ranges[0]?.startOffset >= spec.start &&
-      fn.ranges[0]?.endOffset <= spec.limit
-    );
-    if (!outer?.ranges?.[0]) continue;
-    fnCount++;
-    const oStart = outer.ranges[0].startOffset;
-    const oEnd = outer.ranges[0].endOffset;
-    const len = oEnd - oStart;
-    totalBytes += len;
-    if (outer.ranges[0].count === 0) {
-      uncoveredBytes += len;
-      continue;
-    }
-    coveredFns++;
-    const covered = new Uint8Array(len);
-    for (const fn of scriptCov.functions) {
-      const r0 = fn.ranges[0];
-      if (!r0 || r0.startOffset < oStart || r0.endOffset > oEnd) continue;
-      for (const r of fn.ranges) {
-        const s = Math.max(0, r.startOffset - oStart);
-        const e = Math.min(len, r.endOffset - oStart);
-        covered.fill(r.count > 0 ? 1 : 0, s, e);
-      }
-    }
-    for (let i = 0; i < len; i++) {
-      if (covered[i] === 0) uncoveredBytes++;
-    }
-  }
-  return {
-    fnCount,
-    coveredFns,
-    totalBytes,
-    coveredBytes: totalBytes - uncoveredBytes,
-    blockRatio: totalBytes ? (totalBytes - uncoveredBytes) / totalBytes : 0,
-  };
-}
-
 const session = new Session();
 session.connect();
 let coverageScripts = [];
@@ -163,18 +116,8 @@ try {
     this.__cov = {
       S, setStatus: (s) => { S.status = s; },
       setLang: (l) => { LANG = l; },
-      getCheckupHook: () => checkupCardHtml,
-      setCheckupHook: (fn) => { checkupCardHtml = fn; },
       applyStaticI18n, labelSchematicHits, wire,
       renderApp, renderCards, renderHeaderMeta,
-      checkupDefrostCheck,
-      checkupMetricValue, checkupRowDisplay,
-      checkupCardHtml, refrigerantServiceRowHtml, checkupDetailHtml,
-      checkupHeaterReport, checkupHeaterBriefHtml,
-      checkupCyclingReport, cyclingHourSummary, cyclingHourDetailHtml, cyclingHourSlots, cyclingVisibleBursts,
-      cyclingRangeSlot, cyclingPlotCtx, cyclingHourIndex, setCyclingRangeOverlay,
-      cyclingDrag,
-      cyclingSelectionGroups,
     };`,
     appCtx,
     { filename: APP_URL },
@@ -183,179 +126,6 @@ try {
   ui.applyStaticI18n();
   ui.labelSchematicHits();
   ui.wire();
-
-  // Defrost is selected from the X10A report.
-  const observedDefrost = { id: "defrost", verdict: "info", count: 3, defrost_s: 151, run_s: 1000 };
-  const defrostStatus = (c = observedDefrost, health = {}, diagnostics = {}) => ({
-    diagnostics: { enabled: true, ...diagnostics },
-    health: { source: "x10a", source_fresh: true, checks: [{ id: "flow" }, c], ...health },
-  });
-  for (const status of [
-    undefined,
-    {},
-    { diagnostics: { enabled: true } },
-    defrostStatus(observedDefrost, {}, { enabled: false }),
-    defrostStatus(observedDefrost, { source: "modbus" }),
-    defrostStatus(observedDefrost, { source: undefined }, { effective_source: "modbus" }),
-    defrostStatus(observedDefrost, { persist: "unknown" }),
-    defrostStatus(observedDefrost, { checks: null }),
-    defrostStatus(observedDefrost, { checks: [{ id: "pressure" }] }),
-  ]) {
-    assert.ok(!ui.checkupDefrostCheck(status));
-  }
-  for (const status of [
-    defrostStatus(),
-    defrostStatus(observedDefrost, { source: undefined }),
-    defrostStatus(observedDefrost, { source: undefined }, { effective_source: "x10a" }),
-  ]) {
-    assert.equal(ui.checkupDefrostCheck(status), observedDefrost);
-  }
-  for (const status of [
-    defrostStatus(observedDefrost, { source_fresh: false }),
-    defrostStatus({ ...observedDefrost, reason: "source_stale" }),
-  ]) {
-    assert.ok(ui.checkupDefrostCheck(status), "stale X10A can still identify its historical source");
-  }
-  for (const [fields, expectedCount, expectedShare] of [
-    [{}, "3", "15.1 %"],
-    [{ count: 0, defrost_s: 0 }, "0", "0 %"],
-    [{ defrost_s: 1 }, "3", "<1 %"],
-    [{ defrost_s: 3, run_s: 20 }, "3", "15 %"],
-    [{ defrost_s: 12959, run_s: 86393 }, "3", "15.00005 %"],
-    [{ count: null }, "—", "15.1 %"],
-    [{ count: -1 }, "—", "15.1 %"],
-    [{ defrost_s: null }, "3", "—"],
-    [{ defrost_s: -1 }, "3", "—"],
-    [{ run_s: NaN }, "3", "—"],
-    [{ run_s: 0 }, "3", "—"],
-    [{ run_s: 1, share_pct: 15 }, "3", "15 %"],
-  ]) {
-    const html = ui.checkupDetailHtml({ ...observedDefrost, ...fields }, true, { source: "x10a", source_fresh: true });
-    assert.ok(html.includes(expectedCount) && html.includes(expectedShare.replace(/</g, "&lt;")));
-  }
-  ui.checkupDetailHtml({ id: "defrost", verdict: "collecting" }, true, { source: "x10a", source_fresh: true });
-  ui.checkupDetailHtml({ ...observedDefrost, verdict: "unavailable" }, true, { source: "x10a", source_fresh: true });
-
-  // Exercise checkupMetricValue & checkupRowDisplay across every switch branch and fallback.
-  ui.checkupRowDisplay(null);
-  ui.checkupMetricValue({ id: "heater", verdict: "ok", buh_s: 60, bsh_s: 60 }, {});
-  ui.S.status = { diagnostics: { enabled: false }, health: null };
-  ui.checkupMetricValue({ id: "heater", verdict: "ok", buh_s: 60, bsh_s: 60 }, {});
-  ui.S.status = {
-    diagnostics: { enabled: true, source: "x10a", effective_source: "x10a" },
-    health: { source: "x10a", source_fresh: true, checks: [] },
-  };
-  for (const c of [
-    { id: "cycling", verdict: "unavailable", starts: 1 },
-    { id: "cycling", verdict: "collecting", starts: null },
-    { id: "cycling", verdict: "ok", starts: 0 },
-    { id: "cycling", verdict: "warn", starts: 12 },
-    { id: "cycling", verdict: "ok", starts: -1 },
-    { id: "defrost", verdict: "collecting", count: 0 },
-    { id: "defrost", verdict: "ok", defrost_s: 10, run_s: 100 },
-    { id: "defrost", verdict: "ok", count: 2 },
-    { id: "defrost", verdict: "ok", count: -1 },
-    { id: "pressure", verdict: "warn", min_bar: 0.5 },
-    { id: "pressure", verdict: "info", min_bar: 0.8 },
-    { id: "pressure", verdict: "ok", current_bar: 1.6, min_bar: 1.5 },
-    { id: "pressure", verdict: "ok", current_bar: 0.4, min_bar: 1.5 },
-    { id: "pressure", verdict: "ok", current_bar: null, min_bar: 1.4 },
-    { id: "pressure", verdict: "ok", current_bar: null, min_bar: NaN },
-    { id: "heater", verdict: "unavailable" },
-    { id: "heater", verdict: "ok", buh_s: 120, bsh_s: 180 },
-    { id: "heater", verdict: "collecting", buh_s: null, bsh_s: null },
-    { id: "retries", verdict: "info", seen: true },
-    { id: "retries", verdict: "info", seen: true, counters: ["high_pressure", "discharge_temp"] },
-    { id: "retries", verdict: "ok", seen: false },
-    { id: "retries", verdict: "collecting", seen: null },
-    { id: "fault", verdict: "unavailable" },
-    { id: "fault", verdict: "collecting", active: 1 },
-    { id: "fault", verdict: "warn", active: 1 },
-    { id: "fault", verdict: "warn", active: 1, latest: { code: "E5", duration_s: 60 } },
-    { id: "fault", verdict: "warn", active: 1, latest: { code: "E5", ongoing: false, age_s: 0 } },
-    { id: "fault", verdict: "info", active: 1 },
-    { id: "fault", verdict: "info", active: 0 },
-    { id: "fault", verdict: "info", active: 0, latest: { code: "U4", age_s: 120 } },
-    { id: "fault", verdict: "info", active: null },
-    { id: "fault", verdict: "ok", active: null },
-    { id: "fault", verdict: "ok", active: 0 },
-    { id: "unknown_future_id", verdict: "ok" },
-  ]) {
-    ui.checkupMetricValue(c);
-    ui.checkupRowDisplay(c);
-  }
-
-  // Exercise refrigerantServiceRowHtml across every state, blocker, metric_meta, and limitation branch.
-  ui.S.transportUnavailable = "status";
-  ui.refrigerantServiceRowHtml();
-  ui.S.transportUnavailable = null;
-  ui.setStatus(null);
-  ui.refrigerantServiceRowHtml();
-  for (const bad of [null, "bad", []]) {
-    ui.setStatus({ refrigerant_service: bad });
-    ui.refrigerantServiceRowHtml();
-  }
-  for (const srv of [
-    { state: "waiting", continuous_s: null, samples: null, blocker: "compressor_not_running" },
-    { state: "waiting", continuous_s: null, samples: 0, blocker: null },
-    { state: "waiting", continuous_s: null, samples: 5, blocker: null },
-    { state: "unsupported", continuous_s: 0, samples: 0, blocker: "unsupported_profile" },
-    { state: "unsupported", continuous_s: 0, samples: 0, blocker: null },
-    { state: "future_unknown_state", continuous_s: 0, samples: 0, blocker: "unmapped_blocker_slug" },
-    {
-      state: "observing", continuous_s: null, samples: 12, mode: "heating", blocker: null,
-      special_phases_known: true, limitations: [],
-      metrics: {
-        compressor_rps: { min: 20, mean: 30, max: 40 },
-        discharge_c: null,
-        low_pressure_bar: { min: 3, mean: 4, max: 5 },
-      },
-      metric_meta: {
-        compressor_rps: { samples: 6, source: "selected" },
-        discharge_c: { samples: 0, source: null },
-        eev_command_pls: { samples: 12, source: "selected" },
-      },
-    },
-    {
-      state: "limited", continuous_s: 120, samples: 0, mode: "heating",
-      special_phases_known: false, limitations: "not-an-array",
-      metrics: { discharge_c: { min: 50, mean: 55, max: 60 } },
-      metric_meta: { compressor_rps: { samples: 0, source: null } },
-    },
-    {
-      state: "limited", continuous_s: null, samples: 20, mode: "heating",
-      special_phases_known: false,
-      limitations: ["special_phases_unavailable", "outdoor_context_incomplete"],
-    },
-    {
-      state: "interrupted", continuous_s: 45, samples: 5, blocker: "poll_gap",
-      special_phases_known: false, limitations: ["pressure_sides_incomplete"],
-    },
-  ]) {
-    ui.setStatus({ refrigerant_service: srv, diagnostics: { enabled: true }, hp: { connected: true } });
-    ui.refrigerantServiceRowHtml();
-  }
-  ui.S.descOpen.add("ref:limits");
-  ui.setStatus({
-    refrigerant_service: {
-      state: "observing", continuous_s: 60, samples: 4,
-      metrics: {
-        compressor_rps: { min: 20, mean: 30, max: 40 },
-        sat_to_water_gap_k: { min: -1.5, mean: 0.5, max: 2.0 },
-      },
-      metric_meta: {
-        compressor_rps: { samples: 4, source: "selected" },
-        sat_to_water_gap_k: {
-          samples: 4,
-          source: { kind: "x10a_pair", a: { reg: 98, offset: 15, conv: 405 }, b: { reg: 97, offset: 2, conv: 105 } },
-        },
-        sat_minus_liquid_k: { samples: 0, source: null },
-      },
-    },
-    diagnostics: { enabled: true }, hp: { connected: true },
-  });
-  assert.match(ui.refrigerantServiceRowHtml(), /data-ref-disclosure="limits" open>/);
-  ui.S.descOpen.delete("ref:limits");
 
   // Exercise renderHeaderMeta across every nullish and IP/version/otaAvail branch.
   ui.S.otaAvail = "";
@@ -376,8 +146,7 @@ try {
   ui.setStatus({ wifi: { ip: "192.0.2.10" }, net: { ip: "192.0.2.99" }, version: "1.2.3" });
   ui.renderHeaderMeta();
 
-  // Exercise renderCards across scrub/clickHold, transportUnavailable focus preservation, diagnostics,
-  // checkup failure catch isolation, and dashboardCard fallback re-render.
+  // Exercise renderCards across scrub/clickHold, card fallback re-render, empty dashboard, and inert chart slots.
   ui.S.scrub = "pin";
   ui.renderCards(true);
   ui.S.scrub = null;
@@ -385,71 +154,22 @@ try {
   ui.renderCards(true);
   ui.S.clickHold = false;
 
-  ui.S.dashboardCard = "diagnosis";
+  ui.S.dashboardCard = "model";
   ui.setStatus({
     version: "1.0.0",
     hp: { connected: true, rx: 44, tx: 43, proto: "I" },
     detect: { valid: true, model: "ERGA08EA" },
-    diagnostics: { enabled: true, source: "x10a", effective_source: "x10a", available_sources: ["x10a"] },
-    refrigerant_service: { state: "limited", continuous_s: 60, samples: 5, blocker: null },
-    health: {
-      source: "x10a", source_fresh: true, full_span: true, span_s: 86400, covered_s: 86400,
-      persist: "fresh",
-      checks: [
-        { id: "cycling", verdict: "ok", evidence: "measured", starts: 2, observed_s: 86400, required_s: 86400 },
-        { id: "defrost", verdict: "info", evidence: "measured", count: 3, paired_count: 3, share_pct: 15,
-          outdoor_source: "x10a", outdoor_min_c: -4.5, outdoor_mean_c: -2.0, outdoor_samples: 10 },
-        { id: "fault", verdict: "ok", evidence: "manufacturer", active: 0, observed_s: 86400 },
-      ],
-    },
   });
   ui.S._values = [{ label: "Leaving water temperature before BUH", value: "35.0", unit: "°C" }];
   ui.renderApp();
-  const freshDiagnosis = ui.checkupCardHtml();
-  assert.match(freshDiagnosis, /model:health_defrost/);
-  assert.doesNotMatch(freshDiagnosis, /data-defrost-inspect|section-badge/);
-  ui.S.status.health.source_fresh = false;
-  const staleDiagnosis = ui.checkupCardHtml();
-  assert.match(staleDiagnosis, /model:health_defrost/);
-  assert.doesNotMatch(staleDiagnosis, /checkup-defrost-row|section-badge/,
-    "a retained X10A report omits current defrost rows");
-  ui.S.status.health.source_fresh = true;
-  // Focus inside refrigerant item while live, then mark transportUnavailable so focus hops to active tab.
-  const refBtn = appDoc.getElementById("valueGroups").querySelector('[data-desc="service:refrigerant"]');
-  assert.ok(refBtn, "diagnostic render must mount service:refrigerant item");
-  refBtn.focus();
-  ui.S.transportUnavailable = "status";
-  ui.S.clickHold = true;
-  ui.renderCards(true); // hides item + moves focus when focused inside item
-  assert.ok(refBtn.closest(".card").hidden, "a held click must not leave a cached diagnosis on screen");
-  ui.renderCards(true); // already hidden until the next accepted frame
-  ui.S.clickHold = false;
-  ui.S.transportUnavailable = null;
-  ui.renderCards(false);
-  assert.ok(!appDoc.getElementById("valueGroups").querySelector('[data-desc="model:health_fault"]').closest(".card").hidden,
-    "a byte-identical fresh frame restores the entire card");
-  // Also cover unfocused refrigerant hide path (focused === false).
-  appDoc.getElementById("cardBrowser").focus();
-  ui.S.status.diagnostics = { enabled: true };
-  ui.renderCards(false);
-  ui.S.transportUnavailable = "status";
-  ui.S.clickHold = true;
-  ui.renderCards(true);
-  ui.S.clickHold = false;
-  ui.S.transportUnavailable = null;
+  assert.deepEqual(appErrors, [], `unexpected console.error during renderApp: ${appErrors.join("; ")}`);
 
-  // Checkup exception isolation + fallback re-render (S.dashboardCard !== card).
-  ui.S.dashboardCard = "diagnosis";
-  const origCheckup = ui.getCheckupHook();
-  ui.setCheckupHook(() => { throw new Error("coverage checkup error"); });
-  ui.S.status.diagnostics = { enabled: true };
+  // Fallback re-render (S.dashboardCard !== card): select a missing card so renderCards switches to the surviving first card.
+  ui.S.dashboardCard = "missing-card";
   ui.renderCards(false);
-  ui.setCheckupHook(origCheckup);
-  assert.ok(appErrors.some((e) => e.includes("Checkup card render failed")));
+  assert.equal(ui.S.dashboardCard, "model");
 
-  // Diagnostics disabled path + empty dashboard fallback (selected === undefined) + null _values.
-  ui.S.status.diagnostics = { enabled: false };
-  ui.renderCards(false);
+  // Empty dashboard fallback (selected === undefined) + null _values/_modbus.
   ui.S.status.hp = { connected: false };
   ui.S.status.detect = { valid: false };
   ui.S._values = null;
@@ -458,167 +178,17 @@ try {
 
   // Trigger slot.inert = false on renderCards() equal-card branch via inert chart attribute on selected card.
   ui.S.status.hp = { connected: true, rx: 44, tx: 43, proto: "I" };
-  ui.S.status.diagnostics = { enabled: true };
+  ui.S.status.detect = { valid: true, model: "ERGA08EA" };
   ui.S._values = [{ label: "Leaving water temperature before BUH", value: "35.0", unit: "°C" }];
-  ui.S.dashboardCard = "diagnosis";
+  ui.S.dashboardCard = "model";
   ui.renderCards(false);
-  const diagCard = appDoc.getElementById("valueGroups").querySelector('[data-dashboard-card="diagnosis"]');
-  if (diagCard) {
+  const modelCard = appDoc.getElementById("valueGroups").querySelector('[data-dashboard-card="model"]');
+  if (modelCard) {
     const inertSlot = appDoc.createElement("div");
     inertSlot.setAttribute("data-chart", "1");
     inertSlot.setAttribute("inert", "");
-    diagCard.appendChild(inertSlot);
+    modelCard.appendChild(inertSlot);
     ui.renderCards(false);
-  }
-
-  // Additional checkup helpers for regression floor measurement (cycling timeline/details & checkup details).
-  ui.setLang("en");
-  const timeline = {
-    unix_s: 1794582660, window_end_s: 86400, observed_end_s: 86400, run_edges: true,
-    records: [
-      [1, 1],
-      [79260, 5], [79260, 3], [79560, 1], [79560, 6],
-      [80100, 5], [80100, 3], [80400, 1], [80400, 6],
-      [82900, 5], [82900, 3], [83800, 1], [83800, 6],
-    ].map(([at, kind]) => at * 8 + kind),
-  };
-  const cyclingCheck = {
-    id: "cycling", verdict: "ok", evidence: "measured", starts: 3, observed_s: 86400, required_s: 86400,
-    timeline,
-    run_contexts: [
-      { at: 79260, mode: "space", start_kind: "normal", stop: 79560, stop_kind: "normal", start_lwt_c: 30.0 },
-      { at: 80100, mode: "space", start_kind: "cooldown_restart", stop: 80400, stop_kind: "low_rps_above_target", start_lwt_c: 31.0, lwt_c: 36.0, target_c: 33.0, flow_l_min: 14.2 },
-    ],
-  };
-  const cyclingReport = ui.checkupCyclingReport(cyclingCheck, ui.S.status.health, false);
-  if (cyclingReport?.runs?.length) {
-    ui.cyclingHourDetailHtml({ ageH: 1, secFrom: 79200, secTo: 82800, unixFrom: null, unixTo: null }, cyclingReport);
-    ui.cyclingHourDetailHtml({ ageH: 2, secFrom: 72000, secTo: 75600, unixFrom: null, unixTo: null }, cyclingReport);
-    // Cover truncated-trace hourly fallback, partial gap, and mixed summary+runs branches.
-    const covTruncCheck = {
-      ...cyclingCheck,
-      hours: [
-        { bucket: 1, end_unix_s: 1794582660 - 72000, starts: 2, run_s: 1200, observed_s: 3600 },
-        { bucket: 2, end_unix_s: 1794582660 - 68400, starts: 1, run_s: 900, observed_s: 3600, restored: true },
-        { bucket: 3, end_unix_s: null, elapsed_s: 300, starts: 0, run_s: 0, observed_s: 300 },
-      ],
-    };
-    const covTruncReport = ui.checkupCyclingReport(covTruncCheck, ui.S.status.health, false);
-    ui.cyclingHourDetailHtml({ ageH: 20, secFrom: 10800, secTo: 14400, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 72000 }, covTruncReport);
-    ui.cyclingHourDetailHtml({ ageH: 19, secFrom: 14400, secTo: 18000, unixFrom: 1794582660 - 72000, unixTo: 1794582660 - 68400 }, covTruncReport);
-    ui.cyclingHourDetailHtml({ ageH: 20, secFrom: 10800, secTo: 18000, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 68400 }, covTruncReport);
-    ui.cyclingHourDetailHtml({ ageH: 19, secFrom: 10800, secTo: 82800, unixFrom: 1794582660 - 75600, unixTo: 1794582660 - 3600 }, covTruncReport);
-    ui.cyclingHourDetailHtml({ ageH: 10, secFrom: 0, secTo: 3600, unixFrom: 1794582660 - 86400, unixTo: 1794582660 - 82800 }, covTruncReport);
-    const covSlots = [
-      { ageH: 2, secFrom: 75600, secTo: 79200, unixFrom: null, unixTo: null, x: 210, width: 10 },
-      { ageH: 1, secFrom: 79200, secTo: 82800, unixFrom: null, unixTo: null, x: 220, width: 10 },
-      { ageH: 0, secFrom: 82800, secTo: 86400, unixFrom: null, unixTo: null, x: 230, width: 10 },
-    ];
-    ui.cyclingSelectionGroups(covSlots, cyclingReport);
-    ui.cyclingSelectionGroups(covSlots, { bursts: [{ id: "cross", start: 79000, stop: 80200 }] });
-    ui.cyclingRangeSlot(covSlots, cyclingReport, false);
-    const covPlot = {
-      dataset: { hist: "comp_rps", source: "x10a", cyclingScope: "x10a" },
-      getBoundingClientRect: () => ({ left: 0, width: 320 }),
-      querySelector: () => null,
-      querySelectorAll: () => [],
-      closest: () => null,
-    };
-    ui.cyclingPlotCtx(covPlot);
-    ui.cyclingHourIndex(covPlot, covSlots, false, 315);
-    ui.setCyclingRangeOverlay(covPlot, null, false);
-    const covPtr = { x: 215, y: 10, hours: covSlots, groups: [], report: cyclingReport, isState: false, startIdx: 0, endIdx: 0 };
-    ui.cyclingDrag(covPlot, covPtr, 315, false);
-    ui.cyclingDrag(covPlot, covPtr, 315, true);
-  }
-  ui.checkupDetailHtml(cyclingCheck, true, ui.S.status.health);
-  for (const ck of [
-    { id: "fault", verdict: "warn", evidence: "manufacturer", active: 1, observed_s: 3600,
-      latest: { code: "E5", base_code: "E5", subcode: "", ongoing: true, duration_s: 60 },
-      timeline: { unix_s: 1794582660, window_end_s: 86400, observed_end_s: 86400, boot_s: 86400, live: true,
-        episodes: [{ code: "E5", unit: "outdoor", start_s: 3600, end_s: 7200, ongoing: false }],
-        segments: [[0, 3600, 1], [3600, 7200, 2]] } },
-    { id: "pressure", verdict: "info", min_bar: 0.8, current_bar: 1.2, observed_s: 3600, required_s: 3600 },
-    { id: "retries", verdict: "info", seen: true, counters: ["high_pressure"], observed_s: 3600, required_s: 3600 },
-  ]) ui.checkupDetailHtml(ck, true, { source: "x10a", span_s: 86400, source_fresh: true });
-  // Exercise checkupHeaterReport & checkupHeaterBriefHtml across all branches.
-  assert.equal(ui.checkupHeaterReport(null), null);
-  assert.equal(ui.checkupHeaterReport("invalid"), null);
-  assert.equal(ui.checkupHeaterBriefHtml(null), "");
-  ui.S.otaCached = true;
-  assert.equal(ui.checkupHeaterReport("buh"), null);
-  ui.S.otaCached = false;
-  ui.S.transportUnavailable = "status";
-  assert.equal(ui.checkupHeaterReport("buh"), null);
-  ui.S.transportUnavailable = null;
-  ui.S.status.diagnostics = { enabled: false };
-  assert.equal(ui.checkupHeaterReport("buh"), null);
-  ui.S.status.diagnostics = { enabled: true, source: "x10a", effective_source: "x10a" };
-  ui.S.status.health = { source: "x10a", persist: "unknown", checks: [{ id: "heater" }] };
-  assert.equal(ui.checkupHeaterReport("buh"), null);
-  ui.S.status.health = { source: "env3", persist: "fresh", checks: [{ id: "heater" }] };
-  assert.equal(ui.checkupHeaterReport("buh"), null);
-  const covHeaterCases = [
-    ["buh", "x10a", true, {
-      id: "heater", verdict: "ok", buh_s: 360, bsh_s: null, buh_observed_s: 3600,
-      context: {
-        confirmed: true, archive_incomplete: false, storage_loss: false, dropped: 0,
-        buh: {
-          supported: true, on_s: 360, saturated: false, quiet_mild_notice: true,
-          categories: {
-            emergency: { supported: true, positive_s: 0, positive_samples: 1 },
-            error: { supported: true, positive_s: 15, positive_samples: 1 },
-            quiet_mild_heating: { supported: true, positive_s: 90, positive_samples: 3 },
-            defrost_recovery: { supported: true, positive_s: 45, positive_samples: 2 },
-            dhw_route: { supported: true, positive_s: 45, positive_samples: 2 },
-            silent: { supported: true, positive_s: 120, positive_samples: 4 },
-            cold_outdoor: { supported: false, positive_s: 10, positive_samples: 1 },
-            mild_outdoor: { supported: true, positive_s: 0, positive_samples: 0 },
-            compressor_off: { supported: true, positive_s: null, positive_samples: 1 },
-          },
-        },
-      },
-    }],
-    ["bsh", "x10a", true, {
-      id: "heater", verdict: "ok", buh_s: null, bsh_s: 0, bsh_observed_s: 7200,
-      context: { confirmed: true, archive_incomplete: true, bsh: { supported: true, saturated: false } },
-    }],
-    ["bsh", "x10a", false, {
-      id: "heater", verdict: "ok", buh_s: null, bsh_s: 0, bsh_observed_s: null, reason: "source_stale",
-    }],
-    ["buh", "x10a", true, {
-      id: "heater", verdict: "collecting", buh_s: null, bsh_s: null,
-      context: { confirmed: true, dropped: 2, buh: { supported: true, on_s: 60, categories: {} } },
-    }],
-    ["buh", "x10a", false, {
-      id: "heater", verdict: "collecting", buh_s: null, bsh_s: null, reason: "source_stale",
-      context: { confirmed: true, storage_loss: true, buh: { supported: true, on_samples: 1, categories: {} } },
-    }],
-    ["bsh", "x10a", true, {
-      id: "heater", verdict: "ok", buh_s: null, bsh_s: null, bsh_min: 5, bsh_observed_s: 3600,
-    }],
-    ["bsh", "x10a", true, {
-      id: "heater", verdict: "ok", buh_s: null, bsh_s: null, bsh_min: 5, bsh_observed_s: null,
-    }],
-    ["buh", "x10a", true, {
-      id: "heater", verdict: "collecting", buh_s: null, bsh_s: null,
-      context: { confirmed: true, archive_incomplete: true, buh: { supported: true, saturated: true,
-        categories: { silent: { supported: true, positive_s: null, positive_samples: 2 } } } },
-    }],
-    ["buh", "x10a", false, {
-      id: "heater", verdict: "collecting", buh_s: null, bsh_s: null,
-      context: { confirmed: true, archive_incomplete: true, buh: { supported: true } },
-    }],
-    ["buh", "x10a", true, {
-      id: "heater", verdict: "unavailable", buh_s: null, bsh_s: null,
-    }],
-    ["buh", "modbus", true, { id: "heater", verdict: "ok", buh_s: 60, bsh_s: 120 }],
-    ["bsh", "modbus", true, { id: "heater", verdict: "ok", buh_s: 60, bsh_s: 120 }],
-  ];
-  for (const [which, source, fresh, ck] of covHeaterCases) {
-    ui.S.status.diagnostics = { enabled: true, source, effective_source: source, available_sources: [source] };
-    ui.S.status.health = { source, source_fresh: fresh, persist: "fresh", checks: [ck] };
-    ui.checkupHeaterBriefHtml(ui.checkupHeaterReport(which));
   }
 
   // 2. Execute main/www/mcp_dashboard.js across secure + insecure legacyCopy(true/false) paths.
@@ -658,11 +228,6 @@ try {
   assert.ok(mcpCov, "missing V8 ScriptCoverage for mcp_dashboard.js");
 
   const targets = [
-    ["checkupDefrostShare", appCov, appAst, rawAppSource],
-    ["checkupDefrostCheck", appCov, appAst, rawAppSource],
-    ["checkupMetricValue", appCov, appAst, rawAppSource],
-    ["checkupRowDisplay", appCov, appAst, rawAppSource],
-    ["refrigerantServiceRowHtml", appCov, appAst, rawAppSource],
     ["renderCards", appCov, appAst, rawAppSource],
     ["renderHeaderMeta", appCov, appAst, rawAppSource],
     ["legacyCopy", mcpCov, mcpAst, mcpJs],
@@ -676,15 +241,7 @@ try {
   assert.deepEqual(failures, [],
     `expected 100% V8 block/function coverage across all targets: ${JSON.stringify(failures, null, 2)}`);
 
-  const checkupHelpers = [...appAst.keys()].filter((name) =>
-    name.startsWith("checkup") || name === "cyclingHourDetailHtml" || name === "refrigerantServiceRowHtml");
-  const floor = summarizeCheckupFloor(appCov, appAst, checkupHelpers);
-  assert.ok(floor.coveredFns >= 28, `expected >= 28 checkup helpers executed, got ${floor.coveredFns}/${floor.fnCount}`);
-  assert.ok(floor.blockRatio >= 0.55,
-    `checkup helper V8 block coverage regression: ${(floor.blockRatio * 100).toFixed(1)}% < 55.0%`);
-
-  console.log(`UI V8 coverage passed: ${targets.length}/${targets.length} critical functions 100% block/function covered; ` +
-    `checkup floor ${floor.coveredFns}/${floor.fnCount} fns (${(floor.blockRatio * 100).toFixed(1)}% bytes)`);
+  console.log(`UI V8 coverage passed: ${targets.length}/${targets.length} critical functions 100% block/function covered`);
 } finally {
   session.disconnect();
 }

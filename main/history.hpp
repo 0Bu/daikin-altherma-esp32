@@ -63,10 +63,6 @@ namespace daik {
 // Create the one mutex before any producer task starts. X10A, HomeHub, ENV III and MQTT share it;
 // lazy creation inside one of them would be a race on first boot.
 void history_start();
-// Startup-only query, before producers: journal recovery is pending after a successful scan.
-// This does not establish that compatible diagnostic records exist.
-bool history_checkup_flash_pending();
-bool history_modbus_checkup_flash_pending();
 
 // Allocation-free browser lifetime token. Any source/consent reset advances it, including A -> B
 // -> A between status polls; ordinary samples/flushes do not. It is independent of producer
@@ -145,10 +141,6 @@ uint32_t history_x10a_identity(const char* profile, int32_t rx_pin, int32_t tx_p
 // caller supplies the already-staged target fingerprint so this remains allocation-free after a
 // durable /set_hp save.
 void history_modbus_reset(uint32_t target_fp) noexcept;
-
-// A diagnostics consent transition starts a new durable checkup generation. Forget the previous
-// journal cursor/restore index without touching the independent X10A/HomeHub/ENV III trend records.
-void history_checkup_reset();
 
 // Copy trend `t`'s samples OLDEST-FIRST into `out`. Returns the count written (0 ..
 // HISTORY_SAMPLES, and 0 when the profile carries no such row or nothing has been recorded yet).

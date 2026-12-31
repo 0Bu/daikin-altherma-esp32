@@ -36,7 +36,7 @@ const labels = {
   "probe.status_ok": "Antwort gültig", "probe.status_unexpected_reply": "Unerwartete Antwort",
   "probe.transport_ok": "Frame vollständig und gültig.",
   "probe.transport_unexpected_reply": "Andere Registerseite.",
-  "diagnostics.off": "Aus", "diagnostics.on": "Ein", "toast.unreachable": "Nicht erreichbar",
+  "toast.unreachable": "Nicht erreichbar",
 };
 const t = (key, ...args) => typeof labels[key] === "function" ? labels[key](...args) : labels[key] || key;
 const esc = (value) => String(value ?? "").replace(/[&<>\"]/g,
@@ -71,7 +71,7 @@ const context = {
   j: (...args) => { [getUrl, getOptions] = args; return nextGet(...args); },
   post: (...args) => nextPost(...args),
   descNoteHtml: () => "", hasHist: () => false, histHtml: () => "",
-  checkupDuration: String, MODEL_DESCRIPTIONS: {},
+  MODEL_DESCRIPTIONS: {},
 };
 const sandbox = vm.createContext(context);
 vm.runInContext(`${source}

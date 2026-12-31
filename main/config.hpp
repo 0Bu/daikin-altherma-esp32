@@ -31,9 +31,7 @@ ConfigLinkSnapshot config_link_snapshot();
 // 24 std::string members, avoiding continuous heap fragmentation on frequent read paths.
 bool        config_wifi_configured();
 uint32_t    config_runtime_revision();
-bool              config_diagnostics_enabled();
-DiagnosticsSource config_diagnostics_source();
-OtaChannel        config_ota_channel();
+OtaChannel  config_ota_channel();
 Protocol    config_x10a_protocol();
 std::string config_profile();
 
@@ -101,12 +99,6 @@ bool config_factory_seed_blob(std::vector<uint8_t>& out);
 // snapshot, so a snapshot older than a detection commit is refused as Stale before any NVS write,
 // and the caller derives the request again from a fresh config().
 [[nodiscard]] ConfigSaveResult config_save_link(const Config& c);
-
-// Gas comparison /set_gas_comparison save: writes ONLY the independent "gas" NVS key (DKG1 v1)
-// so "cfg" stays v21 and concurrent detection/board/link state is preserved untouched.
-[[nodiscard]] bool config_save_gas_comparison(uint32_t           elec_price_tenth_mill,
-                                              uint32_t           gas_price_tenth_mill,
-                                              const std::string& tariff_currency);
 
 // Atomically commit the link proven by one detection sweep, but only if the live config still has
 // the revision captured before that sweep. The NVS link write and RAM publication are

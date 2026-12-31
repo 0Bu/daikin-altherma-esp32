@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { INSPECTOR_TRENDS, NO_HISTORY_INSPECTORS, makeHistoryMotionFixture,
   MODBUS_HISTORY_ROWS } from "./test_browser_history_fixture.mjs";
-import { assertCyclingChart } from "./test_browser_cycling.mjs";
 
 const BUDGET_MS = 250;
 export const HISTORY_MOTION_MUTATIONS = Object.freeze([
@@ -135,7 +134,7 @@ async function installHooks(page, mutation) {
   await page.evaluate("window.__motionWatchScalarGrid = (" + createScalarGridWitness.toString() + "); true");
   await evaluate(page, ({ mutation }) => {
     window.__motionHooks = { renderApp, histHtml, env3HistHtml, descAccordion,
-      diagnosticsSettingsCardHtml, refreshValues, refreshStatus, replaceHistoryHtml };
+      refreshValues, refreshStatus, replaceHistoryHtml };
     const original = window.__motionHooks;
     window.__motionAllPolls = 0;
     let eager, detach, staleText;
@@ -1242,7 +1241,6 @@ export async function assertHistoryMotion(page, server, context) {
   const disclosureMutation = ["history-disclosure-replace", "history-detach", "history-text-stale"].includes(mutation);
   const index = process.argv.indexOf("--history-motion-case");
   const only = index >= 0 ? process.argv[index + 1] : "";
-  if (!only && !mutation) await assertCyclingChart(page, server, context + "/cycling");
   const originalStatus = await page.evaluate("JSON.parse(JSON.stringify(S.status))");
   const lang = await page.evaluate("LANG");
   const fixture = makeHistoryMotionFixture(originalStatus, lang);
@@ -1365,7 +1363,7 @@ export async function assertHistoryMotion(page, server, context) {
       document.removeEventListener("keyup", window.__motionKey, true);
       const original = window.__motionHooks;
       renderApp = original.renderApp; histHtml = original.histHtml; env3HistHtml = original.env3HistHtml;
-      descAccordion = original.descAccordion; diagnosticsSettingsCardHtml = original.diagnosticsSettingsCardHtml;
+      descAccordion = original.descAccordion;
       refreshValues = original.refreshValues; refreshStatus = original.refreshStatus;
       replaceHistoryHtml = original.replaceHistoryHtml;
       delete INSPECT.__motionUnclassified;

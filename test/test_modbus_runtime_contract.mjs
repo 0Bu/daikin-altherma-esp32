@@ -145,7 +145,7 @@ try {
       before: "esp_task_wdt_reset();\n    int err = 0;",
       after: "int err = 0;",
     },
-    ...["s_plant_gate_ms", "s_heating_mode_ms", "s_plant_outdoor_ms"].map(timestamp => ({
+    ...["s_plant_gate_ms", "s_heating_mode_ms"].map(timestamp => ({
       name: `observation-age-${timestamp}`, scenario: "gate_age",
       before: `logic::modbus_observation_age_s(${timestamp}, now_ms)`,
       after: "logic::modbus_observation_age_s(s_last_reply_ms, now_ms)",
@@ -197,8 +197,7 @@ try {
         after: "s_space_route_ms = gates.space_route_ms;",
       },
     ]),
-    ...[{ member: "s_heating_mode_ms", local: "gates\\.heating_mode_ms" },
-      { member: "s_plant_outdoor_ms", local: "gates\\.plant_outdoor_ms" }].map(({ member, local }) => ({
+    ...[{ member: "s_heating_mode_ms", local: "gates\\.heating_mode_ms" }].map(({ member, local }) => ({
       name: `completed-sweep-${member}`, scenario: "gate_age",
       before: new RegExp(`^ {8}${member}\\s*= final_current_session \\? ${local} : -1;`, "m"),
       after: `${member} = final_current_session ? cache_commit_ms : -1;`,
@@ -212,11 +211,6 @@ try {
       name: "flow-scale-always-verified", scenario: "probe_0x00_and_flow_scale",
       before: /fresh\[static_cast<size_t>\(gates\.flow_idx\)\]\.modbus_flow_scale_unverified =\s*flow_scale_unverified;/,
       after: "fresh[static_cast<size_t>(gates.flow_idx)].modbus_flow_scale_unverified = ((void)flow_scale_unverified, false);",
-    },
-    {
-      name: "checkup-omits-resolved-basis", scenario: "probe_0x00_and_flow_scale",
-      before: "cycle_target_generation, consent_epoch, true, resolved_basis);",
-      after: "cycle_target_generation, consent_epoch, true, ModbusProfileBasis::Affirmative);",
     },
     {
       name: "ota-recheck-ignores-exhausted-cap", scenario: "ota_holdoff_cap_resumes",

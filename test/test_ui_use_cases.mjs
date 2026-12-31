@@ -128,15 +128,11 @@ const context = vm.createContext({
 const dashboard = readAppFragments(["dashboard.js"]);
 const retirement = dashboard.slice(dashboard.indexOf("function retireMountedHistory()"),
   dashboard.indexOf("function selectDashboardCard("));
-const wfCurStart = dashboard.indexOf("const WF_CURRENCY_SYM =");
-const wfCurEnd = dashboard.indexOf("function wfMoney(");
-assert.ok(wfCurStart >= 0 && wfCurEnd > wfCurStart, "dashboard.js currency slice must remain non-empty");
-const wfCurrencies = dashboard.slice(wfCurStart, wfCurEnd);
 const connProbeStart = dashboard.indexOf("const CONN_PROBE_ERROR_KEYS =");
 const connProbeEnd = dashboard.indexOf("function connLinks()");
 assert.ok(connProbeStart >= 0 && connProbeEnd > connProbeStart, "dashboard.js connection probe helpers must remain non-empty");
 const connProbeHelpers = dashboard.slice(connProbeStart, connProbeEnd);
-const source = readAppFragments(["i18n.js"]) + readUiLocale("de") + retirement + wfCurrencies + connProbeHelpers +
+const source = readAppFragments(["i18n.js"]) + readUiLocale("de") + retirement + connProbeHelpers +
   readAppFragments(["app_state.js", "settings.js", "bootstrap.js"])
     .replace(/\nboot\(\);\s*$/, "\n");
 vm.runInContext(`${source}
@@ -150,7 +146,7 @@ vm.runInContext(`${source}
     S, MODALS, ROUTED_MODALS, TRANSIENT_MODALS, POPUP_ROUTES, notices, wire, initNavigation,
     applyRouteFromLocation, hydrateRoutedPopup, askOtaInstall, settleOtaDecision,
     otaFail, paintOtaAlert, dismissOtaAlert,
-    openWifi, openMqtt, openGasComparison, validMqtt,
+    openWifi, openMqtt, validMqtt,
     openSyslog, openNtp, openHomehub, openBoard, openBug,
     refreshStatus: productionRefreshStatus,
     realStatusReader: () => { refreshStatus = productionRefreshStatus; },
@@ -160,7 +156,6 @@ const ui = context.__ui;
 ui.S.status = {
   wifi: { ssid: "ExampleNet" },
   mqtt: { broker: "192.0.2.27:1883", has_creds: false, base: "daikin-altherma-esp32", base_custom: false },
-  gas_comparison: { configured: false, gas_efficiency_pct: 88, currency: "EUR" },
   syslog: {},
   ntp: { server: "pool.ntp.org" },
   modbus: { host: "", port: 502, unit_id: 1 },
@@ -188,7 +183,6 @@ ui.S.status = {
 const cases = [
   { name: "Wi-Fi", modal: "wifiModal", open: "openWifi", cancel: "wfCancel", backdrop: "wifiBackdrop", form: "wifiForm", url: "/set_wifi" },
   { name: "MQTT", modal: "mqttModal", open: "openMqtt", cancel: "mqCancel", backdrop: "mqttBackdrop", form: "mqttForm", url: "/set_mqtt" },
-  { name: "Gas comparison", modal: "gasComparisonModal", open: "openGasComparison", cancel: "gcCancel", backdrop: "gasComparisonBackdrop", form: "gasComparisonForm", url: "/set_gas_comparison", customSave: true },
   { name: "Syslog", modal: "syslogModal", open: "openSyslog", cancel: "slCancel", backdrop: "syslogBackdrop", form: "syslogForm", url: "/set_syslog" },
   { name: "NTP", modal: "ntpModal", open: "openNtp", cancel: "ntpCancel", backdrop: "ntpBackdrop", form: "ntpForm", url: "/set_ntp" },
   { name: "HomeHub", modal: "homehubModal", open: "openHomehub", cancel: "hhCancel", backdrop: "homehubBackdrop", form: "homehubForm", url: "/set_hp", customSave: true },
@@ -406,7 +400,6 @@ const delegatedTarget = (selector, key, value) => ({
 // missing action branch otherwise leaves a perfectly rendered pencil/row inert.
 for (const entry of [
   ["settingsCards", "[data-act]", "act", "board", "boardModal"],
-  ["settingsCards", "[data-act]", "act", "gas-comparison", "gasComparisonModal"],
   ["connTile", "[data-edit]", "edit", "wifi", "wifiModal"],
   ["connTile", "[data-edit]", "edit", "mqtt", "mqttModal"],
   ["connTile", "[data-edit]", "edit", "syslog", "syslogModal"],
@@ -628,20 +621,12 @@ const settle = async () => {
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
 };
-const configureValid = (item) => {
-  if (item.modal === "gasComparisonModal") {
-    document.getElementById("gcElecPrice").value = "0.3200";
-    document.getElementById("gcGasPrice").value = "0.1050";
-    document.getElementById("gcCurrency").value = "EUR";
-  }
-};
 
 for (const item of cases.filter((entry) => entry.form)) {
   fetchState.mode = "ok";
   fetchState.calls.length = 0;
   ui.S.busy = false;
   open(item);
-  configureValid(item);
   await document.getElementById(item.form).fire("submit");
   await settle();
   assert.equal(document.getElementById(item.modal).hidden, true, `${item.name}: accepted Save must close`);
@@ -649,16 +634,11 @@ for (const item of cases.filter((entry) => entry.form)) {
   assert.equal(document.body.classList.contains("modal-open"), false,
     `${item.name}: accepted Save must release background scrolling`);
   assert.ok(fetchState.calls.some((call) => call.url === item.url), `${item.name}: Save must call ${item.url}`);
-  if (item.modal === "gasComparisonModal") {
-    assert.deepEqual(fetchState.calls.map((call) => call.url), ["/set_gas_comparison"],
-      "gas comparison Save must persist directly");
-  }
 
   fetchState.mode = "reject";
   fetchState.calls.length = 0;
   ui.S.busy = false;
   open(item);
-  configureValid(item);
   await document.getElementById(item.form).fire("submit");
   await settle();
   assert.equal(document.getElementById(item.modal).hidden, false, `${item.name}: rejected Save must stay open`);
@@ -753,7 +733,6 @@ assert.equal(ui.S.busy, false, "a failed ENV III probe must release the shared S
 const invalid = [
   { modal: "wifiModal", form: "wifiForm", set() { document.getElementById("wfSSID").value = ""; } },
   { modal: "mqttModal", form: "mqttForm", set() { document.getElementById("mqBroker").value = "bad uri"; } },
-  { modal: "gasComparisonModal", form: "gasComparisonForm", set() { document.getElementById("gcElecPrice").value = "0.32"; document.getElementById("gcGasPrice").value = "0.10"; document.getElementById("gcCurrency").value = "CAD"; } },
   { modal: "syslogModal", form: "syslogForm", set() { document.getElementById("slHost").value = "host:not-a-port"; } },
   { modal: "homehubModal", form: "homehubForm", set() { document.getElementById("hhPort").value = "70000"; } },
 ];
@@ -1232,7 +1211,6 @@ for (const [modal, field, value, mode, errorId, key] of [
   ["homehubModal", "hhHost", "192.0.2.137", "conn_timeout", "hhError", "conn.err.timeout"],
   ["homehubModal", "hhHost", "192.0.2.137", "reject", "hhError", null],
   ["homehubModal", "hhUnit", "250", "ok", "hhError", "hh.err_unit"],
-  ["gasComparisonModal", "gcElecPrice", "0", "ok", "gcError", "wf.gas.err_price"],
 ]) {
   const item = cases.find(entry => entry.modal === modal);
   fetchState.mode = mode;
@@ -1248,28 +1226,6 @@ for (const [modal, field, value, mode, errorId, key] of [
     assert.equal(box.textContent, expected, `${modal}: ${mode} field error after switching to ${lang}`);
   }
   await document.getElementById(item.cancel).onclick();
-}
-for (const [mode, key] of [
-  ["throw", "toast.unreachable"],
-  ["reject", null],
-]) {
-  const gcItem = cases.find(entry => entry.modal === "gasComparisonModal");
-  ui.S.busy = false;
-  fetchState.mode = mode;
-  open(gcItem);
-  document.getElementById("gcElecPrice").value = "0.3200";
-  document.getElementById("gcGasPrice").value = "0.1050";
-  document.getElementById("gcCurrency").value = "EUR";
-  await document.getElementById(gcItem.form).fire("submit");
-  await settle();
-  const gcBox = document.getElementById("gcError");
-  for (const lang of ["de", "en", "de"]) {
-    vm.runInContext(`LANG = "${lang}"; applyStaticI18n()`, context);
-    assert.equal(gcBox.hidden, false);
-    const expected = key ? vm.runInContext(`t(${JSON.stringify(key)})`, context) : "rejected by test";
-    assert.equal(gcBox.textContent, expected, `gasComparisonModal: ${mode} error after switching to ${lang}`);
-  }
-  await document.getElementById(gcItem.cancel).onclick();
 }
 for (const [mode, key] of [
   ["env3_missing", "env.err_sht30"],

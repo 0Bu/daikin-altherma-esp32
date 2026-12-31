@@ -26,8 +26,6 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools/stack"))
-import heater_context as heater_stack
-import stop_observation as stop_stack
 from packed_config import CONFIG_PACKED_SYMBOLS, restore_packed_config, self_test as packed_config_self_test
 DEFAULT_BUDGETS = REPO / "tools/stack/budgets.json"
 FUNCTION_RE = re.compile(r"^\s*([0-9a-fA-F]+)\s+<(.+)>:\s*$")
@@ -73,7 +71,6 @@ PACKED_ENTRY_SYMBOLS = frozenset({
     'calculate_rinv',
     'calloc',
     'ccm_auth_crypt',
-    'void daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)',
     'daik::discovery_owner_block()',
     'daik::do_detect(httpd_req*)',
     'daik::dwell_forget()',
@@ -112,6 +109,7 @@ PACKED_ENTRY_SYMBOLS = frozenset({
     'esp_hmac_setup_transparent',
     'esp_log_timestamp',
     'esp_mbedtls_handshake',
+    'esp_mbedtls_mem_calloc',
     'esp_mbedtls_read',
     'esp_mbedtls_write',
     'esp_mqtt_client_publish',
@@ -322,18 +320,10 @@ INTEGER_APPEND_SYMBOL = (
     "unsigned long long, bool, bool)")
 INTEGER_LENGTH_SYMBOL = (
     "unsigned int std::__detail::__to_chars_len<unsigned long long>(unsigned long long, int)")
-INTEGER_DIGITS_SYMBOL = (
-    "void std::__detail::__to_chars_10_impl<unsigned long long>(char*, unsigned int, unsigned long long)")
-INTEGER_TO_CHARS_SYMBOL = (
-    "std::to_chars_result std::__detail::__to_chars_10<unsigned long long>(char*, char*, unsigned long long)")
-INTEGER_FUSED_FRAME = 240
+INTEGER_FUSED_FRAME = 272
 INTEGER_BUILDERS = {
-    "daik::build_heartbeat_json[abi:cxx11](daik::HeartbeatFields const&, unsigned int)": 42,
+    "daik::build_heartbeat_json[abi:cxx11](daik::HeartbeatFields const&, unsigned int)": 26,
 }
-STATUS_HEALTH_NUMBER_SYMBOL = (
-    "daik::append_status_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >"
-    "(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, bool)"
-    "::{lambda(char const*, int)\x231}::operator()(char const*, int) const")
 STATUS_UNSIGNED_NUMBER_SYMBOL = (
     "void daik::append_json_uint<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >"
     "(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, unsigned long long)")
@@ -638,47 +628,28 @@ def validate_integer_formatter(disassembly: str, frames: dict[str, int]) -> None
         return result
 
     string = "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >"
-    digits_inlined = INTEGER_DIGITS_SYMBOL not in blocks
     digit_calls = ["memcpy", "__umoddi3", "__udivdi3"]
     expected = {
         INTEGER_APPEND_SYMBOL: [
             string + "::append(char const*, unsigned int)",
             "_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEpLEPKc$isra$0",
             string + "::push_back(char)", string + "::append(char const*, unsigned int)",
-            INTEGER_TO_CHARS_SYMBOL,
+            INTEGER_LENGTH_SYMBOL,
+            *digit_calls,
         ],
-        INTEGER_TO_CHARS_SYMBOL: [INTEGER_LENGTH_SYMBOL] + (
-            digit_calls if digits_inlined else [INTEGER_DIGITS_SYMBOL]),
         INTEGER_LENGTH_SYMBOL: ["__udivdi3"],
-        INTEGER_DIGITS_SYMBOL: digit_calls,
     }
     for name, targets in expected.items():
         if name in blocks and calls(name) != targets:
             raise BudgetError(f"integer formatter: decimal/append/ROM continuation changed in {name}")
     helper = "\n".join(blocks[INTEGER_APPEND_SYMBOL])
-    wrapper = "\n".join(blocks.get(INTEGER_TO_CHARS_SYMBOL, []))
-    if digits_inlined and (frames.get(INTEGER_TO_CHARS_SYMBOL) != INTEGER_FUSED_FRAME
-            or not re.search(r"movi\s+a12,\s*201\nmov\.n\s+a10,\s*a1\nadd\.n\s+a3,\s*a2,\s*a6\n"
-                             r"l32r\s+a8,[^\n]+\(400011f4 <memcpy>\)\ncallx8\s+a8\b", wrapper)):
-        raise BudgetError("integer formatter: inlined digits need the reviewed 240-byte frame and 201-byte copy")
-    length_args = (r"or\s+a10,\s*a4,\s*a4\nor\s+a11,\s*a5,\s*a5\n"
-                   if digits_inlined else r"[^\n]+\n")
-    if (not re.search(r"movi(?:\.n)?\s+a12,\s*10\n" + length_args + r"call8\s+[0-9a-f]+\s+<"
-                      + re.escape(INTEGER_LENGTH_SYMBOL) + r">", wrapper)
-            or not re.search(r"addi\s+a11,\s*a1,\s*20\nor\s+a10,\s*a1,\s*a1\ncall8\s+[0-9a-f]+\s+<"
-                             + re.escape(INTEGER_TO_CHARS_SYMBOL) + r">", helper)):
-        raise BudgetError("integer formatter: decimal base / fixed 20-byte destination changed")
-    stop_number = exact_symbol_name(stop_stack.SYMBOLS["stop_json_mqtt_number"]["pattern"])
-    wrapper_callers = {}
-    for caller, instructions in blocks.items():
-        references = [line for line in instructions if "<" + INTEGER_TO_CHARS_SYMBOL + ">" in line]
-        if references:
-            if any(not re.fullmatch(r"call8\s+[0-9a-f]+\s+<" + re.escape(INTEGER_TO_CHARS_SYMBOL) + r">", line)
-                   for line in references):
-                raise BudgetError("integer formatter: unreviewed indirect charconv wrapper reference")
-            wrapper_callers[caller] = len(references)
-    if wrapper_callers != {INTEGER_APPEND_SYMBOL: 1, stop_number: 1}:
-        raise BudgetError("integer formatter: exact append/MQTT wrapper caller inventory changed")
+    if (frames.get(INTEGER_APPEND_SYMBOL) != INTEGER_FUSED_FRAME
+            or not re.search(r"movi\s+a12,\s*201\nmov\.n\s+a10,\s*a1\n"
+                             r"l32r\s+a8,[^\n]+\(400011f4 <memcpy>\)\ncallx8\s+a8\b", helper)):
+        raise BudgetError("integer formatter: inlined digits need the reviewed 272-byte frame and 201-byte copy")
+    if not re.search(r"movi(?:\.n)?\s+a12,\s*10\n[^\n]+\ncall8\s+[0-9a-f]+\s+<"
+                     + re.escape(INTEGER_LENGTH_SYMBOL) + r">", helper):
+        raise BudgetError("integer formatter: decimal base / length call changed")
 
 
 def validate_shutdown_inlining(disassembly: str, budgets: dict[str, Any]) -> None:
@@ -727,7 +698,7 @@ def validate_shutdown_inlining(disassembly: str, budgets: dict[str, Any]) -> Non
 
 
 def validate_poll_inlining(disassembly: str) -> None:
-    """Keep sweep and detection embedded in poll_task, and defrost in its modeled callers."""
+    """Keep sweep and detection embedded in poll_task."""
     for line in disassembly.splitlines():
         if header := FUNCTION_RE.match(line):
             name = header.group(2)
@@ -735,27 +706,6 @@ def validate_poll_inlining(disassembly: str) -> None:
             raw_clone = re.match(r"^_ZN4daik(?:12_GLOBAL__N_1)?L?(?:9poll_once|11poll_detect)E", name)
             if "{lambda" not in name and (nominal or raw_clone):
                 raise BudgetError(f"poll inlining: outlined sweep {name} needs frame accounting")
-            if re.search(r"DefrostStartTracker|defrost_start_route", name):
-                raise BudgetError(f"defrost inlining: outlined helper {name} needs frame accounting")
-
-
-def validate_status_numeric_calls(disassembly: str, budgets: dict[str, Any]) -> None:
-    """Keep the outlined nullable-number helper on its sole serializer caller."""
-    references: list[tuple[str, str]] = []
-    current = None
-    for line in disassembly.splitlines():
-        if header := FUNCTION_RE.match(line):
-            current = header.group(2)
-        elif current is not None and "<" + STATUS_HEALTH_NUMBER_SYMBOL + ">" in line:
-            references.append((current, line))
-    serializer = re.compile(budgets["symbols"]["status_serializer"]["pattern"])
-    direct = re.compile(r"^\s*[0-9a-f]+:\s+[0-9a-f]+\s+call8\s+[0-9a-f]+\s+<"
-                        + re.escape(STATUS_HEALTH_NUMBER_SYMBOL) + r">\s*$")
-    # All 28 source invocations remain distinct direct calls.
-    if (len(references) != 28
-            or any(not serializer.search(caller) or not direct.match(line)
-                   for caller, line in references)):
-        raise BudgetError("diagnosis numeric calls: 28 direct serializer calls require review")
 
 
 @lru_cache(maxsize=4)
@@ -777,8 +727,6 @@ def _frame_rule_matcher(patterns: tuple[str, ...]) -> Callable[[str], tuple[int,
 
 def parse_frames(disassembly: str, budgets: dict[str, Any] | None = None) -> dict[str, int]:
     validate_poll_inlining(disassembly)
-    stop_stack.validate_inlining(disassembly, BudgetError)
-    heater_stack.validate_inlining(disassembly, BudgetError)
     if budgets is None:
         budgets = load_budgets(DEFAULT_BUDGETS)
     required = _compiled_frame_patterns(tuple(rule["pattern"] for rule in budgets["symbols"].values()))
@@ -802,24 +750,6 @@ def parse_frames(disassembly: str, budgets: dict[str, Any] | None = None) -> dic
             current = header.group(2)
             symbol_address = int(header.group(1), 16)
             # Check symbol headers even when their first instruction is not recognized.
-            if any(helper in current for helper in ("flash_build_for_service",
-                                                    "cycling_run_journal_entry_valid",
-                                                    "flash_index_cycling_page",
-                                                    "flash_cycling_appended",
-                                                    "flash_decode_cycling_group",
-                                                    "cycling_trace_decode_part",
-                                                    "flash_index_fault_page",
-                                                    "flash_fault_appended",
-                                                    "flash_decode_fault_page",
-                                                    "fault_trace_encode_page")):
-                raise BudgetError(f"cycling journal: unmodeled outlined helper {current}")
-            for helper, key in (*CYCLING_TRACKED_HELPERS.items(), *FAULT_TRACKED_HELPERS.items()):
-                if helper not in current:
-                    continue
-                matches = (re.search(r"\b" + helper + r"\b", current) or
-                           (current.startswith("_Z") and f"{len(helper)}{helper}" in current))
-                if matches and not re.fullmatch(budgets["symbols"][key]["pattern"], current):
-                    raise BudgetError(f"cycling journal: unmodeled helper clone {current}")
             for name in INLINED_MQTT_HELPERS:
                 if (re.match(r"^daik::(?:\(anonymous namespace\)::)?" + name + r"\(", current)
                         or re.match(r"^_Z[ZN]+4daik(?:12_GLOBAL__N_1)?L?"
@@ -827,9 +757,6 @@ def parse_frames(disassembly: str, budgets: dict[str, Any] | None = None) -> dic
                     raise BudgetError(f"symbol {current}: newly outlined MQTT continuation needs budget review")
             if any(re.match(pattern, current) for pattern in INLINED_DISCOVERY_HELPERS):
                 raise BudgetError(f"symbol {current}: newly outlined discovery continuation needs budget review")
-            if "{lambda" not in current and current.startswith((
-                    "daik::logic::checkup_apply_freshness(", "_ZN4daik5logic23checkup_apply_freshness")):
-                raise BudgetError(f"symbol {current}: newly outlined diagnosis continuation needs budget review")
             if re.match(r"^parse_(?:array|object)(?:[.$]|$)", current):
                 raise BudgetError(f"symbol {current}: out-of-line cJSON container needs budget review")
             if re.match(r"^(?:parse_value|parse_string|cJSON_Delete|cJSON_ParseWithLengthOpts)[.$]", current):
@@ -900,627 +827,16 @@ def validate_http_stack(budgets: dict[str, Any], source: str) -> None:
             raise BudgetError(f"path {name}: ceiling must retain 2048 B on HTTP stack {stack_size}")
 
 
-def validate_status_diagnosis_paths(budgets: dict[str, Any], sources: dict[str, str]) -> None:
-    """Keep diagnosis frames on their actual HTTP and MQTT callers."""
-    report = ["http_send_status_json", "status_serializer", "checkup_report"]
-    # Sealing calls the layout fingerprint and stored-record CRC sequentially. Both call
-    # config_crc32_update, with a separate encoded-word frame only under the fingerprint.
-    expire = ["cycling_expire", "cycling_seal"]
-    expire_crc = [*expire, "cycling_crc", "history_config_crc"]
-    expire_fingerprint = [*expire, "cycling_layout_fingerprint", "checkup_schema_crc",
-                          "history_config_crc"]
-    # Report descendants run sequentially. The pure chart builder and clock are also siblings
-    # within the same locked snapshot, while the evaluator keeps its summarizer and evidence
-    # classifier nested. Reuse the same aggregate and fold frames that the MQTT evidence uses.
-    report_tails = {
-        "checkup": expire_crc,
-        "checkup_expire_fingerprint": expire_fingerprint,
-        "checkup_aggregate": ["cycling_aggregate", "cycling_fold"],
-        "checkup_evaluate": ["checkup_evaluate", "checkup_summarize", "checkup_evidence_name"],
-        "checkup_freshness": ["checkup_summarize", "checkup_evidence_name"],
-        "cycling_hours": ["checkup_cycling_hours_locked", "room_time_now"],
-        "cycling_hours_builder": ["checkup_cycling_hours_locked", "checkup_cycling_hours_build"],
-        "cycling_hours_anchor": ["checkup_cycling_hours_locked", "checkup_cycling_anchor"],
-        "cycling_trace": ["cycling_trace_snapshot", "cycling_trace_emit", "cycling_trace_push",
-                          "room_time_now"],
-        "cycling_trace_clock": ["cycling_trace_snapshot", "cycling_run_wall_time", "room_time_now"],
-        "defrost_start_fence": ["defrost_start_copy", "stop_stop_observation_suppressed"],
-        "defrost_start_generation": ["defrost_start_copy", "defrost_poll_generation"],
-        "checkup_fault_flags": ["fault_saved_flags", "checkup_cycling_anchor"],
-        "checkup_fault_flags_clock": ["fault_saved_flags", "room_time_now"],
-    }
-    report_paths = {
-        f"httpd_{transport}_{name}": [*prefix, *report, *tail]
-        for name, tail in report_tails.items()
-        for transport, prefix in (("direct", []), ("mcp", ["mcp_post"]))
-    }
-    # ENV III and circulation format one number at a time. Charge the nested decimal
-    # conversion once, through the multiply/shift helper and its 128-bit multiply.
-    status_decimal = ["http_send_status_json", "status_serializer", "status_fixed_double",
-                      "sdk_snprintf", "sdk_vfprintf", "sdk_dtoa", "sdk_dtoa_mul_shift",
-                      "sdk_dtoa_mul"]
-    status_decimal_tail = status_decimal[2:]
-    expected = {
-        "httpd_mcp_status": ["mcp_post", *status_decimal],
-        "httpd_direct_status": status_decimal,
-        "httpd_mcp_status_gas_comparison": [
-            "mcp_post", "http_send_status_json", "status_serializer",
-            "status_gas_comparison_json", "status_g6", *status_decimal_tail,
-        ],
-        "httpd_direct_status_gas_comparison": [
-            "http_send_status_json", "status_serializer",
-            "status_gas_comparison_json", "status_g6", *status_decimal_tail,
-        ],
-        "httpd_mcp_status_working_figure": [
-            "mcp_post", "http_send_status_json", "status_serializer",
-            "status_working_figure_json", "working_figure_object_fields",
-            "wf_emit_route", "wf_emit_g6", "status_json_output_write",
-            "status_json_chunk_callback", "status_chunk_append",
-            "sdk_http_chunk", *status_decimal[3:],
-        ],
-        "httpd_direct_status_working_figure": [
-            "http_send_status_json", "status_serializer",
-            "status_working_figure_json", "working_figure_object_fields",
-            "wf_emit_route", "wf_emit_g6", "status_json_output_write",
-            "status_json_chunk_callback", "status_chunk_append",
-            "sdk_http_chunk", *status_decimal[3:],
-        ],
-        "httpd_mcp_status_working_figure_eval": [
-            "mcp_post", "http_send_status_json", "status_serializer",
-            "checkup_working_figure_status", "working_figure_evaluate",
-            "working_figure_evaluate_fold", "working_figure_lift_source",
-            "working_figure_tariff_valid",
-        ],
-        "httpd_direct_status_working_figure_eval": [
-            "http_send_status_json", "status_serializer",
-            "checkup_working_figure_status", "working_figure_evaluate",
-            "working_figure_evaluate_fold", "working_figure_lift_source",
-            "working_figure_tariff_valid",
-        ],
-        "httpd_mcp_status_working_figure_lock": [
-            "mcp_post", "http_send_status_json", "status_serializer",
-            "checkup_working_figure_status", "mqtt_input_lock",
-            "sdk_queue_sem_take", "sdk_queue_critical",
-        ],
-        "httpd_direct_status_working_figure_lock": [
-            "http_send_status_json", "status_serializer",
-            "checkup_working_figure_status", "mqtt_input_lock",
-            "sdk_queue_sem_take", "sdk_queue_critical",
-        ],
-        "httpd_mcp_status_working_figure_expire": [
-            "mcp_post", "http_send_status_json", "status_serializer",
-            "checkup_working_figure_status", *expire_crc,
-        ],
-        "httpd_direct_status_working_figure_expire": [
-            "http_send_status_json", "status_serializer",
-            "checkup_working_figure_status", *expire_crc,
-        ],
-        "httpd_mcp_status_working_figure_expire_fingerprint": [
-            "mcp_post", "http_send_status_json", "status_serializer",
-            "checkup_working_figure_status", *expire_fingerprint,
-        ],
-        "httpd_direct_status_working_figure_expire_fingerprint": [
-            "http_send_status_json", "status_serializer",
-            "checkup_working_figure_status", *expire_fingerprint,
-        ],
-        **report_paths,
-        "httpd_mcp_health_number": ["mcp_post", "http_send_status_json", "status_serializer",
-                                    "status_health_number", "status_unsigned_number"],
-        "httpd_direct_health_number": ["http_send_status_json", "status_serializer",
-                                       "status_health_number", "status_unsigned_number"],
-        "httpd_mcp_bool_field": ["mcp_post", "http_send_status_json", "status_serializer",
-                                 "status_bool_field"],
-        "httpd_direct_bool_field": ["http_send_status_json", "status_serializer",
-                                    "status_bool_field"],
-        "httpd_mcp_uint_field": ["mcp_post", "http_send_status_json", "status_serializer",
-                                 "status_uint_field", "status_unsigned_number"],
-        "httpd_direct_uint_field": ["http_send_status_json", "status_serializer",
-                                    "status_uint_field", "status_unsigned_number"],
-        "httpd_mcp_int_field": ["mcp_post", "http_send_status_json", "status_serializer",
-                                "status_int_field", "status_unsigned_number"],
-        "httpd_direct_int_field": ["http_send_status_json", "status_serializer",
-                                   "status_int_field", "status_unsigned_number"],
-        "httpd_mcp_quoted_field": ["mcp_post", "http_send_status_json", "status_serializer",
-                                   "status_quoted_field", "status_quoted_string",
-                                   "status_escaped_string", "status_utf8_sequence_length"],
-        "httpd_direct_quoted_field": ["http_send_status_json", "status_serializer",
-                                      "status_quoted_field", "status_quoted_string",
-                                      "status_escaped_string", "status_utf8_sequence_length"],
-        "httpd_mcp_status_rfc3339": ["mcp_post", "http_send_status_json", "status_serializer",
-                                     "status_rfc3339", "rfc3339_utc", "sdk_snprintf", "sdk_vfprintf"],
-        "httpd_direct_status_rfc3339": ["http_send_status_json", "status_serializer",
-                                        "status_rfc3339", "rfc3339_utc", "sdk_snprintf", "sdk_vfprintf"],
-        "httpd_mcp_status_redacted": ["mcp_post", "http_send_status_json", "status_serializer",
-                                      "status_redacted_append", "status_quoted_string",
-                                      "status_escaped_string", "status_utf8_sequence_length"],
-        "httpd_direct_status_redacted": ["http_send_status_json", "status_serializer",
-                                         "status_redacted_append", "status_quoted_string",
-                                         "status_escaped_string", "status_utf8_sequence_length"],
-        "httpd_mcp_status_opt_quoted": ["mcp_post", "http_send_status_json", "status_serializer",
-                                        "status_opt_quoted", "status_quoted_string",
-                                        "status_escaped_string", "status_utf8_sequence_length"],
-        "httpd_direct_status_opt_quoted": ["http_send_status_json", "status_serializer",
-                                           "status_opt_quoted", "status_quoted_string",
-                                           "status_escaped_string", "status_utf8_sequence_length"],
-        "httpd_mcp_status_outdoor_context": ["mcp_post", "http_send_status_json", "status_serializer",
-                                             "status_outdoor_context", "status_signed_tenths",
-                                             "status_tenths_field", "status_tenths_value",
-                                             "status_unsigned_number"],
-        "httpd_direct_status_outdoor_context": ["http_send_status_json", "status_serializer",
-                                                "status_outdoor_context", "status_signed_tenths",
-                                                "status_tenths_field", "status_tenths_value",
-                                                "status_unsigned_number"],
-        "httpd_mcp_status_refrigerant_service": ["mcp_post", "http_send_status_json", "status_serializer",
-                                                 "status_refrigerant_service", "status_opt_quoted",
-                                                 "status_quoted_string", "status_escaped_string",
-                                                 "status_utf8_sequence_length"],
-        "httpd_direct_status_refrigerant_service": ["http_send_status_json", "status_serializer",
-                                                    "status_refrigerant_service", "status_opt_quoted",
-                                                    "status_quoted_string", "status_escaped_string",
-                                                    "status_utf8_sequence_length"],
-        "httpd_mcp_status_refrigerant_service_sources": ["mcp_post", "http_send_status_json",
-                                                         "status_serializer", "status_refrigerant_service",
-                                                         "refrigerant_service_status",
-                                                         "refrigerant_service_sources",
-                                                         "refrigerant_service_make_pair"],
-        "httpd_direct_status_refrigerant_service_sources": ["http_send_status_json", "status_serializer",
-                                                            "status_refrigerant_service",
-                                                            "refrigerant_service_status",
-                                                            "refrigerant_service_sources",
-                                                            "refrigerant_service_make_pair"],
-        "httpd_mcp_status_refrigerant_service_lock": ["mcp_post", "http_send_status_json",
-                                                      "status_serializer", "status_refrigerant_service",
-                                                      "refrigerant_service_status", "mqtt_input_lock",
-                                                      "sdk_queue_sem_take", "sdk_queue_critical"],
-        "httpd_direct_status_refrigerant_service_lock": ["http_send_status_json", "status_serializer",
-                                                         "status_refrigerant_service",
-                                                         "refrigerant_service_status", "mqtt_input_lock",
-                                                         "sdk_queue_sem_take", "sdk_queue_critical"],
-        "httpd_mcp_status_refrigerant_service_metric_snapshot": [
-            "mcp_post", "http_send_status_json", "status_serializer",
-            "status_refrigerant_service", "refrigerant_service_status",
-            "refrigerant_service_metric_snapshot",
-        ],
-        "httpd_direct_status_refrigerant_service_metric_snapshot": [
-            "http_send_status_json", "status_serializer",
-            "status_refrigerant_service", "refrigerant_service_status",
-            "refrigerant_service_metric_snapshot",
-        ],
-        "httpd_mcp_status_service_metric": ["mcp_post", "http_send_status_json", "status_serializer",
-                                            "status_refrigerant_service", "status_service_metric",
-                                            "status_tenths_value", "status_unsigned_number"],
-        "httpd_direct_status_service_metric": ["http_send_status_json", "status_serializer",
-                                               "status_refrigerant_service", "status_service_metric",
-                                               "status_tenths_value", "status_unsigned_number"],
-        "httpd_mcp_status_service_meta": ["mcp_post", "http_send_status_json", "status_serializer",
-                                          "status_refrigerant_service", "status_service_meta",
-                                          "status_unsigned_number"],
-        "httpd_direct_status_service_meta": ["http_send_status_json", "status_serializer",
-                                             "status_refrigerant_service", "status_service_meta",
-                                             "status_unsigned_number"],
-        "httpd_mcp_status_service_pair_meta": ["mcp_post", "http_send_status_json", "status_serializer",
-                                               "status_refrigerant_service", "status_service_pair_meta",
-                                               "status_unsigned_number"],
-        "httpd_direct_status_service_pair_meta": ["http_send_status_json", "status_serializer",
-                                                  "status_refrigerant_service", "status_service_pair_meta",
-                                                  "status_unsigned_number"],
-        "httpd_mcp_fault_timeline": ["mcp_post", "http_send_status_json", "status_serializer",
-                                     "fault_status_json", "fault_timeline_snapshot",
-                                     "fault_snapshot_locked", "fault_walk_pair", "fault_walk_feed",
-                                     "fault_walk_emit", "fault_snapshot_emit", "fault_trace_push"],
-        "httpd_direct_fault_timeline": ["http_send_status_json", "status_serializer",
-                                        "fault_status_json", "fault_timeline_snapshot",
-                                        "fault_snapshot_locked", "fault_walk_pair", "fault_walk_feed",
-                                        "fault_walk_emit", "fault_snapshot_emit", "fault_trace_push"],
-        "httpd_mcp_fault_snapshot_clock": ["mcp_post", "http_send_status_json", "status_serializer",
-                                           "fault_status_json", "fault_timeline_snapshot",
-                                           "fault_snapshot_locked", "room_time_now"],
-        "httpd_direct_fault_snapshot_clock": ["http_send_status_json", "status_serializer",
-                                              "fault_status_json", "fault_timeline_snapshot",
-                                              "fault_snapshot_locked", "room_time_now"],
-        "httpd_mcp_fault_fallback": ["mcp_post", "http_send_status_json", "status_serializer",
-                                     "fault_status_json", "fault_latest_status",
-                                     "fault_snapshot_locked", "fault_walk_pair", "fault_walk_feed",
-                                     "fault_walk_emit", "fault_snapshot_emit", "fault_trace_push"],
-        "httpd_direct_fault_fallback": ["http_send_status_json", "status_serializer",
-                                        "fault_status_json", "fault_latest_status",
-                                        "fault_snapshot_locked", "fault_walk_pair", "fault_walk_feed",
-                                        "fault_walk_emit", "fault_snapshot_emit", "fault_trace_push"],
-        "httpd_mcp_fault_fallback_clock": ["mcp_post", "http_send_status_json", "status_serializer",
-                                           "fault_status_json", "fault_latest_status",
-                                           "fault_snapshot_locked", "room_time_now"],
-        "httpd_direct_fault_fallback_clock": ["http_send_status_json", "status_serializer",
-                                              "fault_status_json", "fault_latest_status",
-                                              "fault_snapshot_locked", "room_time_now"],
-        "httpd_mcp_fault_format_snprintf": ["mcp_post", "http_send_status_json", "status_serializer",
-                                            "fault_status_json", "fault_emit_latest", "fault_emit_meta",
-                                            "sdk_snprintf", "sdk_vfprintf"],
-        "httpd_direct_fault_format_snprintf": ["http_send_status_json", "status_serializer",
-                                               "fault_status_json", "fault_emit_latest", "fault_emit_meta",
-                                               "sdk_snprintf", "sdk_vfprintf"],
-        "httpd_mcp_fault_format_quoted": ["mcp_post", "http_send_status_json", "status_serializer",
-                                          "fault_status_json", "fault_emit_latest", "fault_emit_meta",
-                                          "fault_json_bool", "fault_json_uint", "fault_json_quoted",
-                                          "fault_code_unpack", "fault_aux_subcode",
-                                          "status_quoted_string", "status_escaped_string",
-                                          "status_utf8_sequence_length", "status_unsigned_number"],
-        "httpd_direct_fault_format_quoted": ["http_send_status_json", "status_serializer",
-                                             "fault_status_json", "fault_emit_latest", "fault_emit_meta",
-                                             "fault_json_bool", "fault_json_uint", "fault_json_quoted",
-                                             "fault_code_unpack", "fault_aux_subcode",
-                                             "status_quoted_string", "status_escaped_string",
-                                             "status_utf8_sequence_length", "status_unsigned_number"],
-    }
-    http_paths = set(budgets["tasks"]["httpd"]["paths"])
-    for name, members in expected.items():
-        rule = budgets["paths"].get(name, {})
-        if (name not in http_paths or rule.get("symbols") != members or rule.get("multipliers") != {}
-                or rule.get("base_bytes") != 1536 or rule.get("max_bytes") != 8192):
-            raise BudgetError(f"diagnosis status path {name}: HTTP caller/report accounting changed")
-    heartbeat = ["mqtt_task", "mqtt_heartbeat", "mqtt_heartbeat_builder", "cycling_evidence"]
-    mqtt_paths = set(budgets["tasks"]["mqtt"]["paths"])
-    for name, tail in (
-        ("mqtt_cycling_evidence", ["cycling_aggregate", "cycling_fold"]),
-        ("mqtt_cycling_expire", expire_crc),
-        ("mqtt_cycling_expire_fingerprint", expire_fingerprint),
-    ):
-        rule = {"symbols": heartbeat + tail, "multipliers": {}, "base_bytes": 1536, "max_bytes": 5120}
-        if name not in mqtt_paths or budgets["paths"].get(name) != rule:
-            raise BudgetError(f"diagnosis status path {name}: MQTT heartbeat accounting changed")
-    actual_report_paths = {name for name, rule in budgets["paths"].items()
-                           if "checkup_report" in rule["symbols"]}
-    if actual_report_paths != report_paths.keys():
-        raise BudgetError("diagnosis status paths: checkup_report belongs to HTTP, not polling")
-    hour_names = {name for name, members in report_paths.items()
-                  if "checkup_cycling_hours_locked" in members}
-    hour_paths = {name for name, rule in budgets["paths"].items()
-                  if "checkup_cycling_hours_locked" in rule["symbols"]}
-    if hour_paths != hour_names:
-        raise BudgetError("diagnosis status paths: cycling hour snapshot belongs to HTTP, not polling")
-    code = {name: re.sub(r"/\*.*?\*/|//[^\n]*", "", sources[name], flags=re.S)
-            for name in ("main/http_status.cpp", "main/mcp_server.cpp", "main/hp_poll.cpp")}
-    status = code["main/http_status.cpp"]
-    formatter = stack_function_body(stack_source_code(sources["main/http_status.cpp"]),
-                                    "append_status_fmt_double")
-    if not re.search(r"char\s+buf\[48\];\s*const int n\s*=\s*"
-                     r"std::snprintf\(buf,\s*sizeof\(buf\),\s*fmt,\s*value\);", formatter):
-        raise BudgetError("diagnosis status source: fixed 48-byte floating-point buffer changed")
-    # Other printf conversions may take a different libc branch.
-    g6 = stack_function_body(status, "append_status_g6")
-    if not re.fullmatch(
-            r'append_status_fmt_double\(\s*j\s*,\s*prefix\s*,\s*"%.6g"\s*,\s*valid\s*,\s*v\s*\)\s*;',
-            g6.strip()):
-        raise BudgetError("diagnosis status source: reviewed decimal formatter call sites changed")
-    formats = re.findall(r'\bappend_status_fmt_double\s*\(\s*j\s*,\s*"(?:[^"\\]|\\.)*"\s*,\s*"([^"]+)"',
-                         status)
-    if (formats != ["%.2f", "%.2f", "%.2f"]
-            or len(re.findall(r"\bappend_status_fmt_double\s*\(", status)) != len(formats) + 2):
-        raise BudgetError("diagnosis status source: reviewed decimal formatter call sites changed")
-    if (len(re.findall(r"\bcheckup_report\s*\(", status)) != 1
-            or not re.search(r"logic::CheckupCyclingHours\s+hrs\{\};\s*"
-                             r"const bool trace_admitted\s*=\s*!redact && c\.diagnostics_enabled;\s*"
-                             r"using Trace\s*=\s*logic::CheckupCyclingTrace;\s*"
-                             r"void\* trace_storage\s*=\s*trace_admitted\s*\?\s*"
-                             r"heap_caps_malloc\(sizeof\(Trace\), MALLOC_CAP_8BIT\)\s*: nullptr;\s*"
-                             r"std::unique_ptr<Trace, decltype\(&std::free\)> trace\(\s*"
-                             r"trace_storage \? new \(trace_storage\) Trace : nullptr, std::free\);\s*"
-                             r"logic::CheckupRestore\s+persist;\s*"
-                             r"logic::DefrostStartReport\s+defrost_start;\s*"
-                             r"const logic::CheckupReport hr\s*=\s*"
-                             r"checkup_report\(&hrs, trace\.get\(\), &persist, diag_effective, &defrost_start\);",
-                             status)
-            or re.search(r"\bcheckup_cycling_hours(?:_locked)?\s*\(", status)
-            or len(re.findall(r"\bappend_status_json\(out, redact\)", status)) != 1
-            or not re.search(r"return http_send_status_json\(req, \{\}, \{\}, redact\);", status)
-            or len(re.findall(r"\bhttp_send_status_json\s*\(", code["main/mcp_server.cpp"])) != 1
-            or not re.search(r"return http_send_status_json\(req, response, suffix, false\);",
-                             code["main/mcp_server.cpp"])
-            or re.search(r"\bhttp_send_status_json\s*\(", code["main/hp_poll.cpp"])
-            or any(re.search(r"\b(?:checkup_report|checkup_cycling_hours(?:_locked)?)\s*\(",
-                             stack_source_code(text))
-                   for path, text in sources.items()
-                   if path.endswith(".cpp") and path not in {"main/checkup.cpp", "main/http_status.cpp"})):
-        raise BudgetError("diagnosis status source: direct/MCP-only serializer caller contract changed")
-    checkup = stack_source_code(sources["main/checkup.cpp"])
-    mqtt = stack_source_code(sources["main/mqtt_ha.cpp"])
-    persist = stack_source_code(sources["main/logic/checkup_persist.hpp"])
-    for caller, callee, want in (
-        (stack_function_body(mqtt, "mqtt_task"), "publish_heartbeat", 1),
-        (stack_function_body(mqtt, "publish_heartbeat"), "build_heartbeat_payload", 1),
-        (stack_function_body(mqtt, "build_heartbeat_payload"), "checkup_cycling_evidence", 2),
-        (stack_function_body(checkup, "checkup_cycling_evidence"), "expire_restored_locked", 1),
-        (stack_function_body(checkup, "checkup_cycling_evidence"), "logic::checkup_aggregate", 1),
-        (stack_function_body(checkup, "expire_restored_locked"), "checkup_persist_seal", 1),
-        (stack_function_body(checkup, "checkup_persist_seal"), "logic::checkup_layout_fingerprint", 1),
-        (stack_function_body(checkup, "checkup_persist_seal"), "checkup_persist_crc", 1),
-        (stack_function_body(persist, "checkup_fp_u32"), "config_crc32_update", 1),
-    ):
-        if len(re.findall(r"\b" + re.escape(callee) + r"\s*\(", caller)) != want:
-            raise BudgetError(f"diagnosis status source: {callee} cycling stack path changed")
-    for source, caller, callee in (
-        (checkup, "checkup_persist_crc", "config_crc32_update"),
-        (persist, "checkup_layout_fingerprint", "checkup_fp_u32"),
-    ):
-        if not re.search(r"\b" + callee + r"\s*\(", stack_function_body(source, caller)):
-            raise BudgetError(f"diagnosis status source: {caller} cycling stack path changed")
-    report_body = stack_function_body(checkup, "checkup_report")
-    hours_body = stack_function_body(checkup, "checkup_cycling_hours_locked")
-    if (len(re.findall(r"\bcheckup_report\s*\(", checkup)) != 1
-            or len(re.findall(r"\bcheckup_cycling_hours_locked\s*\(", checkup)) != 2
-            or not re.search(r"\[\[gnu::noinline\]\]\s+static logic::CheckupCyclingHours\s+"
-                             r"checkup_cycling_hours_locked\(const CheckupSlot& slot, int64_t now_us\)",
-                             checkup)
-            or not re.search(r"\bLock\s+lk\(s_mtx\);[\s\S]*?\bexpire_restored_locked\(slot\);\s*"
-                             r"const int64_t\s+now_us\s*=\s*esp_timer_get_time\(\);\s*"
-                             r"if \(hours\)\s+\*hours\s*=\s*checkup_cycling_hours_locked\(slot, now_us\);",
-                             report_body)
-            or len(re.findall(r"\bexpire_restored_locked\s*\(", report_body)) != 1
-            or not re.search(r"hours\.epoch\s*=\s*slot\.cycling_hours_epoch;\s*"
-                             r"if \(!hours\.count\) return hours;", hours_body)
-            or len(re.findall(r"\btime_now\s*\(", hours_body)) != 1
-            or re.search(r"\bexpire_restored_locked\s*\(", hours_body)):
-        raise BudgetError("diagnosis status source: nested snapshot and separate expiry path changed")
-    checkup_logic = stack_source_code(sources["main/logic/checkup.hpp"])
-    aggregate_body = stack_function_body(checkup_logic, "checkup_aggregate")
-    evaluate_body = stack_function_body(checkup_logic, "checkup_evaluate")
-    freshness_body = stack_function_body(checkup_logic, "checkup_apply_freshness")
-    summarize_body = stack_function_body(checkup_logic, "checkup_summarize")
-    for caller, callee in (
-        (report_body, "cycling_snapshot_locked"),
-        (report_body, "logic::checkup_aggregate"),
-        (report_body, "logic::checkup_evaluate"),
-        (report_body, "logic::checkup_apply_freshness"),
-        (hours_body, "logic::checkup_cycling_hours"),
-        (evaluate_body, "checkup_summarize"),
-        (freshness_body, "checkup_summarize"),
-        (summarize_body, "checkup_result_evidence_name"),
-    ):
-        if len(re.findall(r"\b" + re.escape(callee) + r"\s*\(", caller)) != 1:
-            raise BudgetError(f"diagnosis status source: {callee} stack path changed")
-    if (not re.search(r"auto fold = \[&w\]\(const CheckupBucket& b\)", aggregate_body)
-            or len(re.findall(r"\bfold\s*\(", aggregate_body)) != 2):
-        raise BudgetError("diagnosis status source: CheckupBucket aggregate fold stack path changed")
-    if (len(re.findall(r"\bnum\s*\(", status)) != 28
-            or not re.search(r"auto num = \[&j\]\(const char\* name, int v\) "
-                             r"__attribute__\(\(noinline\)\)\s*\{", status)
-            or not re.search(r"if \(v < 0\)\s*\{[^{}]*return;\s*\}\s*"
-                             r"append_json_uint\(j, static_cast<unsigned>\(v\)\);", status)
-            or not re.search(r"static void append_json_uint\(JsonOut& out, uint64_t value\)\s*\{\s*"
-                             r"char\s+digits\[20\];", status)
-            or not re.search(r"value % 10\)\);\s*value /= 10;", status)):
-        raise BudgetError("diagnosis numeric source: nullable int/fixed uint64 decimal contract changed")
-
-
 def shutdown_path_members() -> dict[str, list[str]]:
     # esp_restart invokes handlers sequentially. Keep their paths separate and retain the
     # existing 1536 B SDK/ROM continuation, including smaller reset/seal descendants.
     paths = {}
     for name, prefix in SHUTDOWN_CALLERS.items():
         paths[name + "_journal"] = prefix + ["history_shutdown", "history_journal", "history_append"]
-        paths[name + "_checkup"] = prefix + ["checkup_shutdown", "checkup_shutdown_reset"]
-        paths[name + "_checkup_fault_handoff"] = prefix + [
-            "checkup_shutdown", "fault_save_handoff", "fault_walk_pair", "fault_walk_feed",
-            "fault_walk_emit", "fault_handoff_pack_emit"]
-        paths[name + "_checkup_fault_handoff_clock"] = prefix + [
-            "checkup_shutdown", "fault_save_handoff", "room_time_now"]
-        paths[name + "_checkup_fault_handoff_crc"] = prefix + [
-            "checkup_shutdown", "fault_save_handoff", "fault_handoff_crc",
-            "fault_handoff_u32", "history_config_crc"]
-        journal = prefix + ["history_shutdown", "history_journal"]
-        for phase, tail in CYCLING_WRITE_STACK.items():
-            paths[name + "_cycling_" + ("snapshot" if phase == "checkpoint" else phase)] = (
-                journal + tail)
-        for phase, tail in CYCLING_RESTORE_STACK.items():
-            paths[name + "_cycling_" + phase] = journal + tail
-        for phase, tail in FAULT_WRITE_STACK.items():
-            paths[name + "_fault_" + phase] = journal + tail
-        for phase, tail in FAULT_RESTORE_STACK.items():
-            paths[name + "_fault_" + phase] = journal + tail
-    # A successful factory reset has already forgotten the journal; the liveness touch and
-    # independently registered checkup handler still run. Keep that exclusion source-bound.
+    # A successful factory reset has already forgotten the journal; the liveness touch still runs.
     paths["button_shutdown_history_touch"] = ["button_task", "sdk_restart", "history_shutdown"]
-    paths["button_shutdown_checkup"] = ["button_task", "sdk_restart", "checkup_shutdown",
-                                        "checkup_shutdown_reset"]
     paths["poll_board_journal"] = ["poll_task", "history_board", "history_journal", "history_append"]
-    paths.update({name: spec[1] for name, spec in stop_stack.shutdown_specs().items()})
-    paths.update({name: spec[1] for name, spec in heater_stack.shutdown_specs().items()})
     return paths
-
-
-# The checkup trace is composed without allocating under its mutex. Flash decodes the page group
-# only after the ordinary journal lock is held. Verify the separate nested flash read, header/CRC,
-# and checkup adoption branches on normal polling and on the restart drain's actual task callers.
-CYCLING_WRITE_STACK = {
-    "checkpoint": ["cycling_flash_build", "cycling_checkpoint", "cycling_trace_snapshot",
-                   "cycling_trace_emit", "cycling_trace_push", "room_time_now"],
-    "snapshot_clock": ["cycling_flash_build", "cycling_checkpoint", "cycling_trace_snapshot",
-                       "cycling_run_wall_time", "room_time_now"],
-    "reset_check": ["cycling_flash_build", "cycling_reset_pending"],
-    "build_crc": ["cycling_flash_build", "cycling_flash_crc", "history_config_crc"],
-    "build_shape": ["cycling_flash_build", "cycling_page_valid", "cycling_part_count"],
-    "append_shape": ["history_append", "cycling_part_count"],
-    "append_ack": ["history_append", "cycling_checkpoint_acked"],
-    "append_owner": ["history_append", "cycling_record_owner"],
-    "run_checkpoint": ["cycling_run_flash_build", "cycling_run_checkpoint", "cycling_run_finalize",
-                       "cycling_run_typical_flow", "cycling_run_restored_window"],
-    "run_checkpoint_clock": ["cycling_run_flash_build", "cycling_run_checkpoint",
-                             "cycling_run_wall_time", "room_time_now"],
-    "run_checkpoint_edges": ["cycling_run_flash_build", "cycling_run_checkpoint",
-                             "cycling_run_trace_match"],
-    "run_build_page": ["cycling_run_flash_build", "cycling_run_page_valid"],
-    "run_build_crc": ["cycling_run_flash_build", "cycling_flash_crc", "history_config_crc"],
-}
-CYCLING_RESTORE_STACK = {
-    "read": ["cycling_flash_restore", "cycling_flash_record_read", "sdk_partition_read"],
-    "validate": ["cycling_flash_restore", "cycling_flash_page", "cycling_flash_crc",
-                 "history_config_crc"],
-    "shape": ["cycling_flash_restore", "cycling_flash_page", "cycling_page_valid",
-              "cycling_part_count"],
-    "decode": ["cycling_flash_restore", "cycling_trace_push"],
-    "adopt": ["cycling_flash_restore", "cycling_trace_restore"],
-    "adopt_clock": ["cycling_flash_restore", "cycling_trace_restore", "cycling_run_wall_time",
-                    "room_time_now"],
-}
-CYCLING_RUN_RESTORE_STACK = {
-    "run_read": ["cycling_run_flash_restore", "cycling_flash_record_read", "sdk_partition_read"],
-    "run_validate": ["cycling_run_flash_restore", "cycling_run_page_valid"],
-    "run_crc": ["cycling_run_flash_restore", "cycling_run_physical_valid",
-                "cycling_flash_crc", "history_config_crc"],
-    "run_adopt": ["cycling_run_flash_restore", "cycling_run_restore", "cycling_run_trace_match"],
-    "run_adopt_clock": ["cycling_run_flash_restore", "cycling_run_restore", "cycling_run_wall_time",
-                        "room_time_now"],
-}
-CYCLING_TRACKED_HELPERS = {"flash_build_next_cycling": "cycling_flash_build",
-                           "flash_insert_ranked_slot": "cycling_scan_rank",
-                           "checkup_cycling_reset_pending": "cycling_reset_pending",
-                           "checkup_cycling_checkpoint_appended": "cycling_checkpoint_acked",
-                           "flash_cycling_owned": "cycling_record_owner",
-                           "flash_record_valid": "history_record_scope",
-                           "cycling_trace_page_valid": "cycling_page_valid",
-                           "cycling_trace_page_valid_schema": "cycling_page_valid",
-                           "cycling_trace_part_count": "cycling_part_count"}
-
-
-def validate_cycling_flash_paths(budgets: dict[str, Any], sources: dict[str, str]) -> None:
-    tasks = {
-        "poll": {
-            **{f"poll_cycling_{phase}": ["poll_task", "history_board", "history_journal", *tail]
-               for phase, tail in CYCLING_WRITE_STACK.items()},
-            **{f"poll_cycling_{phase}": ["poll_task", "history_board", "history_flash_restore", *tail]
-               for phase, tail in (*CYCLING_RESTORE_STACK.items(), *CYCLING_RUN_RESTORE_STACK.items())},
-            "poll_cycling_run_finalize": ["poll_task", "cycling_run_checkup_record",
-                                          "cycling_run_record_locked", "cycling_run_finalize",
-                                          "cycling_run_typical_flow", "cycling_run_restored_window"],
-            "poll_cycling_gap_finalize": ["poll_task", "stop_checkup_record_poll_gap",
-                                          "cycling_run_checkup_record", "cycling_run_record_locked",
-                                          "cycling_run_finalize", "cycling_run_typical_flow",
-                                          "cycling_run_restored_window"],
-            "poll_cycling_trend_filter": ["poll_task", "history_board", "history_flash_restore",
-                                          "history_record_scope", "cycling_record_owner"],
-        },
-        "main": {
-            "main_cycling_scan": ["main_task", "boot_sequence", "history_start", "cycling_flash_page",
-                                  "cycling_flash_crc", "history_config_crc"],
-            "main_cycling_scan_shape": ["main_task", "boot_sequence", "history_start",
-                                        "cycling_flash_page", "cycling_page_valid",
-                                        "cycling_part_count"],
-            "main_cycling_scan_owner": ["main_task", "boot_sequence", "history_start",
-                                        "history_record_scope", "cycling_record_owner"],
-            "main_cycling_run_scan_rank": ["main_task", "boot_sequence", "history_start",
-                                           "cycling_scan_rank"],
-        },
-    }
-    for owner, paths in tasks.items():
-        task = budgets["tasks"][owner]
-        maximum = task["stack_bytes"] - task["reserve_bytes"]
-        for name, members in paths.items():
-            rule = {"symbols": members, "multipliers": {}, "base_bytes": 1536, "max_bytes": maximum}
-            if name not in task["paths"] or budgets["paths"].get(name) != rule:
-                raise BudgetError(f"cycling journal path {name}: reviewed stack accounting changed")
-    history = stack_source_code(sources["main/history.cpp"])
-    checkup = stack_source_code(sources["main/checkup.cpp"])
-    for source, caller, callee in [
-        (history, "flash_journal_scan", "flash_index_cycling_page"),
-        (history, "flash_journal_scan", "flash_insert_ranked_slot"),
-        (history, "history_service_flash_restore", "history_restore_cycling_flash"),
-        (history, "history_flash_service_journal", "history_restore_cycling_flash"),
-        (history, "history_restore_cycling_flash", "flash_decode_cycling_group"),
-        (history, "history_restore_cycling_flash", "checkup_cycling_restore"),
-        (history, "flash_build_for_service", "flash_build_next_cycling"),
-        (history, "flash_build_next_cycling", "checkup_cycling_checkpoint"),
-        (history, "flash_build_next_cycling", "checkup_cycling_reset_pending"),
-        (history, "flash_build_next_cycling", "history_journal_crc_bytes"),
-        (checkup, "checkup_cycling_checkpoint", "cycling_snapshot_locked"),
-        (history, "history_service_flash_restore", "history_restore_cycling_runs_flash"),
-        (history, "history_restore_cycling_runs_flash", "checkup_cycling_runs_restore"),
-        (history, "flash_build_for_service", "flash_build_next_cycling_runs"),
-        (history, "flash_build_next_cycling_runs", "checkup_cycling_runs_checkpoint"),
-        (checkup, "cycling_snapshot_locked", "cycling_wall_time"),
-        (checkup, "checkup_cycling_restore", "cycling_wall_time"),
-        (checkup, "checkup_cycling_runs_checkpoint", "cycling_run_context_finalize"),
-        (checkup, "record_cycling_run_context_locked", "cycling_run_context_finalize"),
-    ]:
-        if len(re.findall(r"\b" + callee + r"\s*\(", stack_function_body(source, caller))) != 1:
-            raise BudgetError(f"cycling journal source: {caller}/{callee} changed")
-
-
-FAULT_WRITE_STACK = {
-    "snapshot": ["fault_flash_build", "fault_checkpoint", "fault_snapshot_locked",
-                 "fault_walk_pair", "fault_walk_feed", "fault_walk_emit",
-                 "fault_snapshot_emit", "fault_trace_push"],
-    "snapshot_clock": ["fault_flash_build", "fault_checkpoint", "fault_snapshot_locked",
-                       "room_time_now"],
-    "reset_check": ["fault_flash_build", "fault_reset_pending"],
-    "build_crc": ["fault_flash_build", "cycling_flash_crc", "history_config_crc"],
-    "build_shape": ["fault_flash_build", "fault_page_valid"],
-    "append_ack": ["history_append", "fault_checkpoint_acked"],
-    "append_owner": ["history_append", "fault_record_owner"],
-}
-FAULT_RESTORE_STACK = {
-    "read": ["fault_flash_restore", "cycling_flash_record_read", "sdk_partition_read"],
-    "validate": ["fault_flash_restore", "fault_flash_page", "cycling_flash_crc",
-                 "history_config_crc"],
-    "shape": ["fault_flash_restore", "fault_flash_page", "fault_page_valid"],
-    "decode": ["fault_flash_restore", "fault_page_decode", "fault_trace_push"],
-    "adopt": ["fault_flash_restore", "fault_trace_restore"],
-}
-FAULT_TRACKED_HELPERS = {
-    "flash_build_next_fault": "fault_flash_build",
-    "checkup_fault_reset_pending": "fault_reset_pending",
-    "checkup_fault_checkpoint_appended": "fault_checkpoint_acked",
-    "flash_fault_owned": "fault_record_owner",
-    "fault_trace_page_valid": "fault_page_valid",
-}
-
-
-def validate_fault_flash_paths(budgets: dict[str, Any], sources: dict[str, str]) -> None:
-    tasks = {
-        "poll": {
-            **{f"poll_fault_{phase}": ["poll_task", "history_board", "history_journal", *tail]
-               for phase, tail in FAULT_WRITE_STACK.items()},
-            **{f"poll_fault_{phase}": ["poll_task", "history_board", "history_flash_restore", *tail]
-               for phase, tail in FAULT_RESTORE_STACK.items()},
-            "poll_fault_trend_filter": ["poll_task", "history_board", "history_flash_restore",
-                                        "history_record_scope", "fault_record_owner"],
-        },
-        "main": {
-            "main_fault_scan": ["main_task", "boot_sequence", "history_start", "fault_flash_page",
-                                "cycling_flash_crc", "history_config_crc"],
-            "main_fault_scan_shape": ["main_task", "boot_sequence", "history_start",
-                                      "fault_flash_page", "fault_page_valid"],
-            "main_fault_scan_owner": ["main_task", "boot_sequence", "history_start",
-                                      "history_record_scope", "fault_record_owner"],
-        },
-    }
-    for owner, paths in tasks.items():
-        task = budgets["tasks"][owner]
-        maximum = task["stack_bytes"] - task["reserve_bytes"]
-        for name, members in paths.items():
-            rule = {"symbols": members, "multipliers": {}, "base_bytes": 1536, "max_bytes": maximum}
-            if name not in task["paths"] or budgets["paths"].get(name) != rule:
-                raise BudgetError(f"fault journal path {name}: reviewed stack accounting changed")
-    history = stack_source_code(sources["main/history.cpp"])
-    checkup = stack_source_code(sources["main/checkup.cpp"])
-    for source, caller, callee in [
-        (history, "flash_journal_scan", "flash_index_fault_page"),
-        (history, "history_service_flash_restore", "history_restore_fault_flash"),
-        (history, "history_flash_service_journal", "history_restore_fault_flash"),
-        (history, "history_restore_fault_flash", "flash_decode_fault_page"),
-        (history, "history_restore_fault_flash", "checkup_fault_restore"),
-        (history, "flash_build_for_service", "flash_build_next_fault"),
-        (history, "flash_build_next_fault", "checkup_fault_checkpoint"),
-        (history, "flash_build_next_fault", "checkup_fault_reset_pending"),
-        (history, "flash_build_next_fault", "history_journal_crc_bytes"),
-        (checkup, "checkup_fault_checkpoint", "fault_snapshot_locked"),
-        (checkup, "checkup_cycling_forget", "checkup_fault_forget"),
-    ]:
-        if len(re.findall(r"\b" + callee + r"\s*\(", stack_function_body(source, caller))) != 1:
-            raise BudgetError(f"fault journal source: {caller}/{callee} changed")
-    reboot = stack_function_body(checkup, "checkup_reboot_save")
-    if not re.search(r"if\s*\(!s_diagnostics_enabled\.load\(std::memory_order_acquire\)\s*\|\|\s*"
-                     r"slot->fault_forgotten\.load\(std::memory_order_acquire\)\)[\s\S]*?"
-                     r"else\s*\{\s*fault_save_handoff_locked\(\*slot,\s*stop_now\);\s*\}", reboot):
-        raise BudgetError("fault journal source: checkup_reboot_save factory-reset handoff suppression changed")
 
 
 def stack_source_code(source: str) -> str:
@@ -1655,7 +971,6 @@ def shutdown_path_owner(name: str, task_names: Any, *, presorted: bool = False) 
 
 def validate_shutdown_paths(budgets: dict[str, Any], sources: dict[str, str]) -> None:
     expected = shutdown_path_members()
-    reviewed_specs = {**heater_stack.shutdown_specs(), **stop_stack.shutdown_specs()}
     modeled = {name for name in budgets["paths"]
                if "_shutdown" in name or name == "poll_board_journal"}
     if modeled != set(expected):
@@ -1665,11 +980,9 @@ def validate_shutdown_paths(budgets: dict[str, Any], sources: dict[str, str]) ->
         rule = budgets["paths"][name]
         owner = shutdown_path_owner(name, ordered_tasks, presorted=True)
         task = budgets["tasks"][owner]
-        reviewed = reviewed_specs.get(name)
-        base = 1536 if reviewed is None else reviewed[2]
-        maximum = task["stack_bytes"] - task["reserve_bytes"] if reviewed is None else reviewed[3]
-        if (reviewed is not None and reviewed[0] != owner
-                or rule["symbols"] != members or rule["multipliers"] != {}
+        base = 1536
+        maximum = task["stack_bytes"] - task["reserve_bytes"]
+        if (rule["symbols"] != members or rule["multipliers"] != {}
                 or rule["base_bytes"] != base or rule["max_bytes"] != maximum):
             raise BudgetError(f"shutdown path {name}: caller/handler/SDK continuation changed")
     code = {name: stack_source_code(source) for name, source in sources.items()}
@@ -1683,7 +996,7 @@ def validate_shutdown_paths(budgets: dict[str, Any], sources: dict[str, str]) ->
     registrations = {name: len(re.findall(r"\besp_register_shutdown_handler\s*\(", source))
                      for name, source in code.items()
                      if re.search(r"\besp_register_shutdown_handler\s*\(", source)}
-    if registrations != {"main/history.cpp": 1, "main/checkup.cpp": 1}:
+    if registrations != {"main/history.cpp": 1}:
         raise BudgetError("shutdown source: handler registration inventory changed")
     bodies = {}
     for path, name in (("main/http_config.cpp", "reboot_soon"),
@@ -1714,25 +1027,22 @@ def validate_shutdown_paths(budgets: dict[str, Any], sources: dict[str, str]) ->
     for name, count in (("heap_guard_sample", 2), ("history_record_board", 2),
                         ("factory_reset", 2), ("run_update", 2), ("run_upload", 2),
                         ("activate_update", 3), ("wifi_start_sta", 2),
-                        ("wifi_finish_sta_rollback", 2), ("checkup_reboot_save", 1),
+                        ("wifi_finish_sta_rollback", 2),
                         ("history_flash_save", 1), ("history_flash_service_journal", 4)):
         actual = sum(len(re.findall(r"\b" + name + r"\s*\(", source))
                      for path, source in code.items() if path.endswith(".cpp"))
         if actual != count:
             raise BudgetError(f"shutdown source: unreviewed caller of {name}")
     history = code["main/history.cpp"]
-    checkup = code["main/checkup.cpp"]
     if (not re.search(r"esp_register_shutdown_handler\(history_flash_save\)",
                       stack_function_body(history, "history_start"))
-            or not re.search(r"esp_register_shutdown_handler\(checkup_reboot_save\)",
-                             stack_function_body(checkup, "checkup_start"))
-            or not re.search(r"history_flash_service_journal\(\s*12,\s*pdMS_TO_TICKS\(200\),\s*true\)",
+            or not re.search(r"history_flash_service_journal\(\s*12,\s*pdMS_TO_TICKS\(200\)\)",
                              stack_function_body(history, "history_flash_save"))
             or not re.search(r"history_flash_service_journal\(\s*3,\s*0\)",
                              stack_function_body(history, "history_record_board"))):
         raise BudgetError("shutdown source: registered handler/journal caller changed")
     boot = stack_function_body(code["main/main.cpp"], "boot_sequence")
-    positions = [boot.find(name + "(") for name in ("wifi_start_sta", "history_start", "checkup_start")]
+    positions = [boot.find(name + "(") for name in ("wifi_start_sta", "history_start")]
     if (any(position < 0 for position in positions) or positions != sorted(positions)
             or len(re.findall(r"\bwifi_start_sta\s*\(", code["main/main.cpp"])) != 1
             or len(re.findall(r"\bwifi_finish_sta_rollback\s*\(",
@@ -1779,24 +1089,7 @@ def validate_task_stacks(budgets: dict[str, Any], sources: dict[str, str]) -> No
             if path in owners:
                 raise BudgetError(f"path {path}: duplicate task owner")
             expected = {"http_deadline_watchdog": "deadline", "ota_health_gate": "ota_health",
-                        "ota_health_shutdown_journal": "ota_health",
-                        "ota_health_shutdown_checkup": "ota_health"}.get(path)
-            if path in {
-                "ota_health_shutdown_checkup_fault_handoff",
-                "ota_health_shutdown_checkup_fault_handoff_clock",
-                "ota_health_shutdown_checkup_fault_handoff_crc",
-                "ota_health_limit_deficit_restart_build",
-                "ota_health_limit_deficit_restart_erase",
-                *(f"ota_health_shutdown_cycling_{'snapshot' if phase == 'checkpoint' else phase}"
-                  for phase in (*CYCLING_WRITE_STACK, *CYCLING_RESTORE_STACK)),
-                *(f"ota_health_shutdown_fault_{phase}"
-                  for phase in (*FAULT_WRITE_STACK, *FAULT_RESTORE_STACK)),
-            }:
-                expected = "ota_health"
-            if path in stop_stack.PATHS:
-                expected = stop_stack.PATHS[path][0]
-            if path in heater_stack.rules.PATHS:
-                expected = heater_stack.rules.PATHS[path][0]
+                        "ota_health_shutdown_journal": "ota_health"}.get(path)
             if expected is None:
                 candidates = [owner for owner in tasks if path.startswith(owner + "_")]
                 if len(candidates) != 1:
@@ -1921,7 +1214,7 @@ def validate_json_recursion(budgets: dict[str, Any], json_source: str,
         r"JSON_MAX_DEPTH\s*\);\s*\}")
     if not re.search(adapter, adapter_source):
         raise BudgetError("bounded cJSON adapter must bind JSON_MAX_DEPTH as its fourth argument")
-    for owner in ("hp", "mqtt", "board", "env3", "diagnostics", "gas_comparison"):
+    for owner in ("hp", "mqtt", "board", "env3"):
         name = f"httpd_config_{owner}"
         rule = budgets["paths"].get(name)
         if rule is None or rule["multipliers"] != {"cjson_parse_value": 17, "cjson_delete": 17}:
@@ -1961,7 +1254,7 @@ json_append_integer_field(std::string& out, std::string_view prefix, Integer val
             or len(re.findall(r"\bjson_append_integer_field_impl\s*\(", source)) != 2
             or len(re.findall(r"\bjson_append_integer_field\s*\(", source)) != 1):
         raise BudgetError("integer formatter source: fixed uint64/20-byte/inline magnitude contract changed")
-    expected = {"main/logic/heartbeat.hpp": 33}
+    expected = {"main/logic/heartbeat.hpp": 25}
     if (set(callers) != set(expected)
             or any(len(re.findall(r"\bjson_append_integer_field\s*\(", callers[path])) != count
                    for path, count in expected.items())):
@@ -2200,44 +1493,22 @@ def validate_mqtt_discovery_paths(budgets: dict[str, Any], mqtt_source: str,
 
 CONFIG_DOCUMENT_OWNERS = frozenset({
     "config_hp", "config_mqtt", "config_board", "config_env3",
-    "config_diagnostics", "config_gas_comparison",
     "hp_query_probe",
     "config_wifi", "config_syslog", "config_ntp",
 })
 CONFIG_DOCUMENT_PATHS = frozenset({
     "httpd_config_hp", "httpd_config_mqtt", "httpd_config_board", "httpd_config_env3",
-    "httpd_config_diagnostics", "httpd_config_gas_comparison",
     "httpd_hp_query_probe", "httpd_config_save", "httpd_config_save_link", "httpd_config_board_save",
     "httpd_mqtt_tls",
     "httpd_i2c_read", "httpd_i2c_write", "httpd_i2c_receive",
     "httpd_board_i2c_read", "httpd_board_i2c_write", "httpd_board_i2c_receive",
-    "httpd_checkup_schema",
-    "httpd_limit_deficit_layout", "httpd_limit_deficit_detect", "httpd_limit_deficit_consent_bind",
-    "httpd_limit_deficit_restart_build", "httpd_limit_deficit_restart_erase",
-    *(f"httpd_shutdown_{name}_{phase}" for name in SHUTDOWN_HTTP_CALLERS
-      for phase in ("journal", "checkup",
-                    "checkup_fault_handoff", "checkup_fault_handoff_clock",
-                    "checkup_fault_handoff_crc",
-                    *(f"cycling_{'snapshot' if part == 'checkpoint' else part}"
-                      for part in CYCLING_WRITE_STACK),
-                    *(f"cycling_{part}" for part in CYCLING_RESTORE_STACK),
-                    *(f"fault_{part}" for part in FAULT_WRITE_STACK),
-                    *(f"fault_{part}" for part in FAULT_RESTORE_STACK))),
+    *(f"httpd_shutdown_{name}_journal" for name in SHUTDOWN_HTTP_CALLERS),
 })
-CONFIG_DOCUMENT_PATHS |= frozenset(
-    name for name, (owner, rule) in stop_stack.PATHS.items()
-    if owner == "httpd" and set(rule["symbols"]) & CONFIG_DOCUMENT_OWNERS)
-CONFIG_DOCUMENT_PATHS |= frozenset(
-    name for name, (owner, rule) in heater_stack.rules.PATHS.items()
-    if owner == "httpd" and set(rule["symbols"]) & CONFIG_DOCUMENT_OWNERS)
-STAGED_MUTATION_PATHS = frozenset(
-    sorted(path for path in CONFIG_DOCUMENT_PATHS if "_heater_" not in path)
-    + sorted(heater_stack.mutation_path_names() & CONFIG_DOCUMENT_PATHS))
+STAGED_MUTATION_PATHS = CONFIG_DOCUMENT_PATHS
 STAGED_STACK_LIMITS = {"config_document": 48, "http_values_snapshot": 208,
                        "mqtt_modbus_count": 80, "mqtt_modbus_emit": 48}
 CONFIG_DOCUMENT_CALLS = {
     "set_wifi": 512, "set_mqtt": 512,
-    "set_diagnostics": 128, "set_gas_comparison": 512,
     "set_hp": 2048, "set_syslog": 512, "set_ntp": 256, "set_board": 512,
     "set_env3": 256, "set_ota": 128, "set_lang": 128, "hp_query_probe": 192,
 }
@@ -2310,205 +1581,11 @@ def validate_staged_stack_paths(budgets: dict[str, Any], sources: dict[str, str]
         raise BudgetError("staged stack: shared Modbus count/emission encoder changed")
 
 
-CHECKUP_SCHEMA_CHAIN = [
-    "checkup_detect_schema", "checkup_schema", "checkup_schema_row", "checkup_schema_consumer",
-    "checkup_schema_adjudicated_view", "checkup_schema_adjudicated_row",
-    "checkup_schema_availability", "checkup_schema_rps", "checkup_schema_contains",
-    "checkup_schema_crc", "checkup_schema_profile_lookup", "checkup_schema_profile_view",
-    "cycling_seal", "cycling_crc",
-    "fault_handoff_decode", "fault_page_decode",
-    *list(heater_stack.rules.SCHEMA_CHAIN),
-]
-
-
-def validate_checkup_schema_paths(budgets: dict[str, Any], sources: dict[str, str]) -> None:
-    # Conservatively add every schema descendant, including mutually exclusive branches. Keep
-    # the existing SDK/ROM continuation and task reserves; a generic pass must not omit this chain.
-    for name, task, prefix, maximum in (
-        ("poll_checkup_schema", "poll", ["poll_task"], 7168),
-        ("httpd_checkup_schema", "httpd", ["config_hp", "config_document"], 8192),
-    ):
-        rule = budgets["paths"].get(name, {})
-        if (rule.get("symbols") != prefix + CHECKUP_SCHEMA_CHAIN
-                or rule.get("multipliers") != {} or rule.get("base_bytes") != 1536
-                or rule.get("max_bytes") != maximum
-                or name not in budgets["tasks"][task]["paths"]):
-            raise BudgetError(f"checkup schema path {name}: reviewed caller/continuation changed")
-    for path, caller in (("main/hp_poll.cpp", "poll_detect"),
-                         ("main/http_config.cpp", "set_hp")):
-        body = stack_function_body(sources[path], caller)
-        layout = re.search(r"\bcheckup_profile_layout\s*\(", body)
-        reset_call = re.search(r"\bcheckup_reset_on_detect\s*\(", body)
-        if not layout or not reset_call or layout.start() > reset_call.start():
-            raise BudgetError(f"checkup schema caller {caller}: reset/layout path moved")
-    layout_body = stack_function_body(sources["main/checkup.cpp"], "checkup_profile_layout")
-    if not re.search(r"\bcheckup_model_fingerprint\s*\(", layout_body):
-        raise BudgetError("checkup schema caller: fingerprint path moved")
-    for callee in ("checkup_profile_layout", "checkup_reset_on_detect"):
-        calls = sum(len(re.findall(r"\b" + callee + r"\s*\(", stack_source_code(text)))
-                    for path, text in sources.items() if path.endswith(".cpp"))
-        if calls != 3:  # definition plus the two measured callers
-            raise BudgetError(f"checkup schema caller inventory changed ({callee})")
-
-
-def validate_working_figure_and_service_paths(budgets: dict[str, Any], sources: dict[str, str]) -> None:
-    """Keep working-figure MQTT/poll/Modbus paths and refrigerant-service poll paths bound."""
-    expected = {
-        "mqtt": {
-            "mqtt_working_figure_tls": (
-                ["mqtt_task", "mqtt_working_figure", "mqtt_emit"],
-                SDK_TLS_LIMIT, 6144,
-            ),
-            "mqtt_working_figure_eval": (
-                ["mqtt_task", "mqtt_working_figure", "checkup_working_figure_status",
-                 "working_figure_evaluate", "working_figure_evaluate_fold",
-                 "working_figure_lift_source", "working_figure_tariff_valid"],
-                1536, 5120,
-            ),
-            "mqtt_working_figure_lock": (
-                ["mqtt_task", "mqtt_working_figure", "checkup_working_figure_status",
-                 "mqtt_input_lock", "sdk_queue_sem_take", "sdk_queue_critical"],
-                1536, 5120,
-            ),
-            "mqtt_working_figure_expire": (
-                ["mqtt_task", "mqtt_working_figure", "checkup_working_figure_status",
-                 "cycling_expire", "cycling_seal", "cycling_crc", "history_config_crc"],
-                1536, 5120,
-            ),
-            "mqtt_working_figure_expire_fingerprint": (
-                ["mqtt_task", "mqtt_working_figure", "checkup_working_figure_status",
-                 "cycling_expire", "cycling_seal", "cycling_layout_fingerprint",
-                 "checkup_schema_crc", "history_config_crc"],
-                1536, 5120,
-            ),
-            "mqtt_working_figure_json_g6": (
-                ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
-                 "working_figure_object_fields", "wf_emit_route", "wf_emit_g6",
-                 "status_json_output_write",
-                 "sdk_snprintf", "sdk_vfprintf", "sdk_dtoa", "sdk_dtoa_mul_shift", "sdk_dtoa_mul"],
-                1536, 5120,
-            ),
-            "mqtt_working_figure_json_u64": (
-                ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
-                 "working_figure_object_fields", "wf_emit_route", "wf_emit_u64",
-                 "status_json_output_write"],
-                1536, 5120,
-            ),
-            "mqtt_working_figure_json_quoted": (
-                ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
-                 "working_figure_object_fields", "wf_emit_quoted", "status_json_output_write"],
-                1536, 5120,
-            ),
-            "mqtt_working_figure_json_bool": (
-                ["mqtt_task", "mqtt_working_figure", "working_figure_mqtt_json",
-                 "working_figure_object_fields", "wf_emit_route", "wf_emit_bool",
-                 "status_json_output_write"],
-                1536, 5120,
-            ),
-        },
-        "poll": {
-            "poll_working_figure_step": (
-                ["poll_task", "cycling_run_checkup_record", "checkup_fold_energy_locked",
-                 "working_figure_step", "working_figure_step_fold",
-                 "working_figure_energy_commit", "working_figure_energy_reset_pending",
-                 "working_figure_lift_source"],
-                1536, 7168,
-            ),
-            "poll_working_figure_seal": (
-                ["poll_task", "cycling_run_checkup_record", "checkup_fold_energy_locked",
-                 "cycling_seal", "cycling_crc", "history_config_crc"],
-                1536, 7168,
-            ),
-            "poll_working_figure_seal_fingerprint": (
-                ["poll_task", "cycling_run_checkup_record", "checkup_fold_energy_locked",
-                 "cycling_seal", "cycling_layout_fingerprint",
-                 "checkup_schema_crc", "history_config_crc"],
-                1536, 7168,
-            ),
-            "poll_refrigerant_service_coverage": (
-                ["poll_task", "refrigerant_service_cover_row", "refrigerant_service_inc",
-                 "refrigerant_service_special_phases_known"],
-                1536, 7168,
-            ),
-            "poll_refrigerant_service_sample": (
-                ["poll_task", "refrigerant_service_mode_from_text",
-                 "refrigerant_service_text_equal", "refrigerant_service_flag",
-                 "refrigerant_service_reading", "refrigerant_service_high_pressure_row",
-                 "refrigerant_service_high_sat_row", "refrigerant_service_low_sat_row",
-                 "refrigerant_service_unique_reading"],
-                1536, 7168,
-            ),
-            "poll_refrigerant_service_record": (
-                ["poll_task", "refrigerant_service_record", "refrigerant_service_decide",
-                 "refrigerant_service_special_phases_known",
-                 "mqtt_input_lock", "sdk_queue_sem_take", "sdk_queue_critical"],
-                1536, 7168,
-            ),
-            "poll_refrigerant_service_gap": (
-                ["poll_task", "refrigerant_service_poll_gap",
-                 "refrigerant_service_record_poll_gap",
-                 "mqtt_input_lock", "sdk_queue_sem_take", "sdk_queue_critical"],
-                1536, 7168,
-            ),
-        },
-        "modbus": {
-            "modbus_working_figure_step": (
-                ["modbus_task", "modbus_poll", "modbus_checkup_record",
-                 "modbus_fold_energy_locked", "checkup_fold_energy_locked",
-                 "working_figure_step", "working_figure_step_fold",
-                 "working_figure_energy_commit", "working_figure_energy_reset_pending",
-                 "working_figure_lift_source"],
-                1536, 5120,
-            ),
-            "modbus_working_figure_seal": (
-                ["modbus_task", "modbus_poll", "modbus_checkup_record",
-                 "modbus_fold_energy_locked", "checkup_fold_energy_locked",
-                 "cycling_seal", "cycling_crc", "history_config_crc"],
-                1536, 5120,
-            ),
-        },
-    }
-    for owner, paths in expected.items():
-        owned = set(budgets["tasks"][owner]["paths"])
-        for name, (members, base, maximum) in paths.items():
-            rule = {"symbols": members, "multipliers": {}, "base_bytes": base, "max_bytes": maximum}
-            if name not in owned or budgets["paths"].get(name) != rule:
-                raise BudgetError(f"working-figure/service path {name}: reviewed stack accounting changed")
-    mqtt = stack_source_code(sources["main/mqtt_ha.cpp"])
-    status = stack_source_code(sources["main/http_status.cpp"])
-    checkup = stack_source_code(sources["main/checkup.cpp"])
-    poll = stack_source_code(sources["main/hp_poll.cpp"])
-    for caller, callee, want in (
-        (stack_function_body(mqtt, "mqtt_task"), "publish_working_figure", 1),
-        (stack_function_body(mqtt, "publish_working_figure"), "checkup_working_figure_status", 2),
-        (stack_function_body(mqtt, "publish_working_figure"), "append_working_figure_mqtt_json", 2),
-        (stack_function_body(mqtt, "publish_working_figure"), "mqtt_publish", 2),
-        (stack_function_body(status, "append_status_json"), "checkup_working_figure_status", 1),
-        (stack_function_body(status, "append_status_json"), "append_status_working_figure_json", 1),
-        (stack_function_body(checkup, "checkup_working_figure_status"), "expire_restored_locked", 1),
-        (stack_function_body(checkup, "checkup_working_figure_status"), "working_figure_evaluate", 1),
-        (stack_function_body(checkup, "fold_energy_locked"), "working_figure_step", 1),
-        (stack_function_body(checkup, "fold_energy_locked"), "checkup_persist_seal", 1),
-        (stack_function_body(checkup, "checkup_record_modbus"), "modbus_fold_energy_locked", 1),
-        (stack_function_body(checkup, "modbus_fold_energy_locked"), "fold_energy_locked", 1),
-        (stack_function_body(poll, "refrigerant_service_sample"), "refrigerant_service_high_pressure_row", 1),
-        (stack_function_body(poll, "refrigerant_service_sample"), "refrigerant_service_high_sat_row", 1),
-        (stack_function_body(poll, "refrigerant_service_sample"), "refrigerant_service_low_sat_row", 1),
-        (stack_function_body(poll, "refrigerant_service_sample"), "refrigerant_service_unique_reading", 4),
-    ):
-        if len(re.findall(r"\b" + re.escape(callee) + r"\s*\(", caller)) != want:
-            raise BudgetError(f"working-figure/service source: {callee} stack path changed")
-
-
 def validate_source_contract(budgets: dict[str, Any]) -> None:
     sources = {path: (REPO / path).read_text(encoding="utf-8")
                for path, _ in TASK_ALLOCATIONS.values()}
     sources.update({str(path.relative_to(REPO)): path.read_text(encoding="utf-8")
                     for suffix in ("*.cpp", "*.hpp") for path in (REPO / "main").rglob(suffix)})
-    sources.update({path: (REPO / path).read_text(encoding="utf-8")
-                    for path in (*stop_stack.EXTRA_SOURCES, *heater_stack.EXTRA_SOURCES)})
-    validate_stop_observation_paths(budgets, sources)
-    heater_stack.validate_sources(budgets, sources, BudgetError)
     validate_task_inventory(sources)
     validate_syslog_queue(sources["main/syslog.cpp"])
     validate_small_task_diagnostics(sources)
@@ -2522,14 +1599,9 @@ def validate_source_contract(budgets: dict[str, Any]) -> None:
         (REPO / "main/logic/mqtt_discovery_owner.hpp").read_text(encoding="utf-8"),
         (REPO / "main/logic/ota_manifest.hpp").read_text(encoding="utf-8"))
     validate_http_stack(budgets, (REPO / "main/http_server.cpp").read_text(encoding="utf-8"))
-    validate_status_diagnosis_paths(budgets, sources)
-    validate_working_figure_and_service_paths(budgets, sources)
-    validate_checkup_schema_paths(budgets, sources)
     validate_staged_stack_paths(budgets, sources,
                                 (REPO / "main/logic/mqtt_group.hpp").read_text(encoding="utf-8"))
     validate_shutdown_paths(budgets, sources)
-    validate_cycling_flash_paths(budgets, sources)
-    validate_fault_flash_paths(budgets, sources)
     validate_ota_upload_paths(budgets, sources)
     validate_json_recursion(
         budgets, (REPO / "main/logic/payload_complete.hpp").read_text(encoding="utf-8"),
@@ -2542,21 +1614,14 @@ def validate_source_contract(budgets: dict[str, Any]) -> None:
     for owner in ("heartbeat",):
         path = budgets["paths"].get(f"mqtt_{owner}_build", {})
         if (path.get("symbols") != ["mqtt_task", f"mqtt_{owner}_builder", f"mqtt_{owner}_payload",
-                                    "json_integer_append", "json_integer_to_chars", "json_integer_length", "json_integer_digits"]
+                                    "json_integer_append", "json_integer_length"]
                 or path.get("multipliers") != {} or path.get("base_bytes") != 1536
                 or path.get("max_bytes") != 5120):
             raise BudgetError(f"integer formatter path {owner}: reviewed builder/decimal/library bound changed")
-    if budgets["symbols"].get("json_integer_to_chars") != {
-            "pattern": "^" + re.escape(INTEGER_TO_CHARS_SYMBOL) + "$", "max_bytes": 48}:
-        raise BudgetError("integer formatter path: exact ENTRY48 charconv wrapper rule changed")
     mqtt_source = sources["main/mqtt_ha.cpp"]
     if (re.search(r"\bjson_payload_depth_ok\s*\(", mqtt_source)
             or re.search(r"\bcJSON_Parse(?:WithLength(?:Opts)?)?\s*\(", mqtt_source)):
         raise BudgetError("MQTT cJSON source depth checks require review")
-
-
-def validate_stop_observation_paths(budgets: dict[str, Any], sources: dict[str, str]) -> None:
-    stop_stack.validate_sources(budgets, sources, BudgetError)
 
 
 def validate_packed_config_inventory(disassembly: str) -> None:
@@ -2753,12 +1818,11 @@ def load_budgets(path: Path) -> dict[str, Any]:
     for name, value in sdk["config_macros"].items():
         if value is not None and (not is_json_int(value) or value < 0):
             raise BudgetError(f"SDK public macro {name}: expected non-negative integer or absence")
-    return heater_stack.expand_budgets(document, BudgetError)
+    return document
 
 
-def evaluate(frames: dict[str, int], budgets: dict[str, Any], *, integer_digits_inlined: bool = False) -> dict[str, int]:
-    return _evaluate_matched(frames, budgets, _matching_frame_names(frames, budgets),
-                             integer_digits_inlined=integer_digits_inlined)
+def evaluate(frames: dict[str, int], budgets: dict[str, Any]) -> dict[str, int]:
+    return _evaluate_matched(frames, budgets, _matching_frame_names(frames, budgets))
 
 
 def _matching_frame_names(
@@ -2775,23 +1839,16 @@ def _matching_frame_names(
 
 def _evaluate_matched(
     frames: dict[str, int], budgets: dict[str, Any], matching: dict[str, tuple[str, ...]],
-    *, integer_digits_inlined: bool = False,
 ) -> dict[str, int]:
     selected: dict[str, int] = {}
     errors: list[str] = []
     for key, rule in budgets["symbols"].items():
         maximum = rule["max_bytes"]
-        if integer_digits_inlined and key == "json_integer_digits":
-            # The reviewed combined frame occupies the digits budget even on paths whose
-            # original model did not include a separate wrapper frame.
-            matches = [name for name in matching["json_integer_to_chars"] if name in frames]
-        else:
-            matches = [name for name in matching[key] if name in frames]
+        matches = [name for name in matching[key] if name in frames]
         if not matches:
             errors.append(f"symbol {key}: required pattern {rule['pattern']!r} is absent")
             continue
-        selected[key] = (0 if integer_digits_inlined and key == "json_integer_to_chars"
-                         else max(frames[name] for name in matches))
+        selected[key] = max(frames[name] for name in matches)
         if selected[key] > maximum:
             names = ", ".join(matches)
             errors.append(
@@ -2949,8 +2006,7 @@ def raw_detect_body(decoded: str, address: int, code: bytes, *, allow_alignment:
             if raw_bytes != code[offset:offset + len(raw_bytes)]:
                 raise BudgetError("raw hp_detect_run: decoded instruction bytes disagree with ELF")
             if alignment:
-                # The fault-unit serializer has one in-body zero word after an unconditional
-                # jump, and stop_observation_reset can have one after retw.n.
+                # An in-body zero word can sit after an unconditional jump or retw.n.
                 # It counts towards byte coverage and must have no incoming control flow.
                 if allow_retw_alignment and not allow_alignment:
                     allowed_prev = r"retw(?:\.n)?$"
@@ -3270,11 +2326,7 @@ def disassemble(elf: Path, objdump: str) -> str:
         text = trim_elf_function_extents(text, data)
         text = resync_zero_alignment_padding(text, elf, objdump)
         text = restore_raw_detect(text, data, elf, objdump)
-        text = restore_packed_config(text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
-        text = stop_stack.restore_packed_stop_observation(
-            text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
-        heater_stack.validate_storage(data, BudgetError)
-        return heater_stack.restore_packed_output(text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
+        return restore_packed_config(text, data, elf, objdump, stack_tool_output, raw_detect_body, BudgetError)
     finally:
         try:
             after = hashlib.sha256(elf.read_bytes()).digest()
@@ -3368,9 +2420,6 @@ def raw_detect_self_test(fixture: str, budgets: dict[str, Any]) -> int:
             with (
                 patch.object(subprocess, "run", tool),
                 patch.dict(globals(), restore_packed_config=lambda text, *_args: text),
-                patch.object(stop_stack, "restore_packed_stop_observation", lambda text, *_args: text),
-                patch.object(heater_stack, "validate_storage", lambda *_args: None),
-                patch.object(heater_stack, "restore_packed_output", lambda text, *_args: text),
             ):
                 return disassemble(elf, objdump), calls
 
@@ -3614,10 +2663,6 @@ def self_test() -> None:
  384: 004136          entry a1, 112
 00000016 <daik::set_env3(httpd_req*)>:
   16: 004136          entry a1, 1792
-00000018 <daik::set_diagnostics(httpd_req*)>:
-  18: 004136          entry a1, 1536
-00000385 <daik::set_gas_comparison(httpd_req*)>:
- 385: 004136          entry a1, 1280
 0000001b <daik::hp_query_probe(httpd_req*)>:
   1b: 004136          entry a1, 2720
 0000001c <daik::mcp_parse(char const*, int)>:
@@ -3659,18 +2704,6 @@ def self_test() -> None:
         '_ZN4daikL21append_status_rfc3339INS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_PKcbx$constprop$0': 160,
         'void daik::append_status_fmt_double<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, char const*, bool, double)': 112,
         'void daik::append_status_g6<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, double)': 32,
-        'void daik::append_status_gas_comparison_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::Config const&)': 64,
-        'void daik::append_status_working_figure_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::logic::WorkingFigureReport const&)': 64,
-        'daik::logic::HeatingCurveBins::summary(daik::logic::OutdoorSource, unsigned int, long long) const': 80,
-        'daik::logic::HeatingCurveBins::observe_clock(long long)': 32,
-        'daik::logic::HeatingCurveBins::forget()': 32,
-        'daik::logic::HeatingCurveBins::add(std::array<daik::logic::HeatingCurveBins::Bin, 4u>&, daik::logic::OutdoorSource, daik::logic::OutdoorEvidence const&, short, unsigned long)': 32,
-        'daik::logic::outdoor_evidence_valid(daik::logic::OutdoorEvidence const&)': 32,
-        '_ZN4daik5logic25HeatingCurveDiagnosisImplIRNS0_16HeatingCurveBinsEE18observe_bin_targetEd$isra$0': 32,
-        'daik::logic::HeatingCurveDiagnosisImpl<daik::logic::HeatingCurveBins&>::evaluate(daik::logic::HeatingCurveInputs const&)': 112,
-        'daik::logic::HeatingCurveDiagnosisImpl<daik::logic::HeatingCurveBins&>::forget_samples()': 32,
-        'daik::logic::HeatingCurveDiagnosisImpl<daik::logic::HeatingCurveBins&>::reset_samples()': 32,
-        'daik::mb_active_profile()': 48,
         '_ZN4daikpLINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_12RedactedJsonE$isra$0': 64,
         'void daik::append_status_opt_uint<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, unsigned long long)': 48,
         'void daik::append_status_opt_int<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, long long)': 32,
@@ -3678,140 +2711,17 @@ def self_test() -> None:
         'void daik::append_status_tenths_value<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, int)': 32,
         'void daik::append_status_tenths_field<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, int)': 32,
         'void daik::append_status_signed_tenths<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, bool, int)': 32,
-        'void daik::append_status_outdoor_context<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::logic::CheckupOutdoorReport const&)': 64,
-        'void daik::append_status_refrigerant_service<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::Config const&)': 336,
-        'void daik::append_status_service_metric<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, daik::logic::RefrigerantServiceMetricSnapshot const&)': 32,
-        'void daik::append_status_service_meta<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, daik::logic::RefrigerantServiceMetricSnapshot const&, daik::logic::RefrigerantServiceSource const&)': 32,
-        'void daik::append_status_service_pair_meta<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, char const*, daik::logic::RefrigerantServiceMetricSnapshot const&, daik::logic::RefrigerantServicePairSource const&)': 32,
-        'daik::refrigerant_service_status()': 48,
-        'daik::logic::refrigerant_service_sources(daik::logic::RefrigerantServiceCoverage const&)': 80,
-        'daik::logic::refrigerant_service_make_pair(bool, daik::logic::RefrigerantServiceSource, daik::logic::RefrigerantServiceSource)': 64,
-        'daik::logic::refrigerant_service_metric_snapshot(daik::logic::RefrigerantServiceMetric const&)': 32,
-        '_ZN4daik5logic37refrigerant_service_high_pressure_rowERKNS0_26RefrigerantServiceCoverageE$isra$0': 48,
-        'daik::logic::refrigerant_service_high_sat_row(daik::logic::RefrigerantServiceCoverage const&)': 48,
-        'daik::logic::refrigerant_service_low_sat_row(daik::logic::RefrigerantServiceCoverage const&)': 48,
-        'daik::logic::refrigerant_service_cover_row(daik::logic::RefrigerantServiceCoverage&, unsigned int, unsigned int, int, char const*, bool)': 64,
-        'daik::logic::refrigerant_service_inc(unsigned char&)': 32,
-        '_ZN4daik5logic40refrigerant_service_special_phases_knownERKNS0_26RefrigerantServiceCoverageE$isra$0': 32,
-        'daik::logic::refrigerant_service_mode_from_text(char const*)': 32,
-        'daik::logic::refrigerant_service_text_equal(char const*, char const*)': 32,
-        'daik::refrigerant_service_flag(daik::CachedValue const*, unsigned int, unsigned char, unsigned char, int, bool&, bool&)': 48,
-        'daik::refrigerant_service_reading(daik::CachedValue const*, unsigned int, unsigned char, unsigned char, int, int&)': 32,
-        'daik::refrigerant_service_unique_reading(daik::CachedValue const*, unsigned int, unsigned char, unsigned char, int, int&)': 32,
-        'daik::logic::refrigerant_service_record(daik::logic::RefrigerantServiceTracker&, daik::logic::RefrigerantServiceCoverage const&, daik::logic::RefrigerantServiceSample const&, long long, unsigned long, long long)': 64,
-        'daik::logic::refrigerant_service_decide(daik::logic::RefrigerantServiceCoverage const&, daik::logic::RefrigerantServiceSample const&)': 48,
-        'daik::refrigerant_service_record_poll_gap(unsigned long)': 48,
-        'daik::logic::refrigerant_service_record_poll_gap(daik::logic::RefrigerantServiceTracker&, long long, unsigned long)': 32,
-        'daik::publish_working_figure(daik::Config const&)': 64,
-        'daik::checkup_working_figure_status(daik::Config const&, daik::DiagnosticsSource)': 96,
-        'daik::logic::working_figure_evaluate(daik::logic::EnergyRing const*, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const*, long long)': 272,
-        'daik::logic::working_figure_evaluate(daik::logic::EnergyRing const*, daik::logic::EnergyAccumulator const&, daik::logic::EnergyCoverage const&, daik::logic::WorkingFigureTariffs const&, bool, unsigned long, long long const*, long long)::{lambda(daik::logic::EnergyBucket const&, bool)\x231}::operator()(daik::logic::EnergyBucket const&, bool) const': 48,
-        'daik::logic::energy_lift_source(daik::logic::EnergyCoverage const&)': 32,
-        'daik::tariff_currency_valid(std::basic_string_view<char, std::char_traits<char> >, char const**)': 48,
-        'daik::logic::append_working_figure_mqtt_json(daik::detail::JsonOutput, daik::logic::WorkingFigureReport const&)': 64,
-        'daik::logic::append_working_figure_object_fields(daik::detail::JsonOutput&, daik::logic::WorkingFigureReport const&)': 96,
-        'daik::logic::detail::wf_emit_route(daik::detail::JsonOutput&, char const*, unsigned long, bool, double, double, bool, double, bool)': 64,
-        'daik::logic::detail::wf_emit_g6(daik::detail::JsonOutput&, char const*, bool, double)': 112,
-        'daik::logic::detail::wf_emit_u64(daik::detail::JsonOutput&, char const*, unsigned long long)': 80,
-        'daik::logic::detail::wf_emit_quoted(daik::detail::JsonOutput&, char const*, std::basic_string_view<char, std::char_traits<char> >)': 64,
-        'daik::logic::detail::wf_emit_bool(daik::detail::JsonOutput&, char const*, bool)': 48,
-        'daik::logic::detail::wf_i64_to_kwh(long long)': 32,
-        'daik::logic::detail::wf_u64_to_kwh(unsigned long long)': 32,
-        'daik::logic::wf_clamp_i32_add(long, long long)': 32,
-        'daik::(anonymous namespace)::fold_energy_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::EnergyStepInput const&, unsigned long, bool)': 48,
-        'daik::logic::working_figure_step(daik::logic::EnergyAccumulator&, daik::logic::EnergyCoverage const&, daik::logic::EnergyStepInput const&, daik::logic::EnergyRing*)': 96,
-        'daik::logic::detail::wf_add_carnot_mws(unsigned long long&, unsigned long long, long long, long long)': 48,
-        'daik::logic::EnergyRing::commit(daik::logic::EnergyBucket const&, unsigned long)': 32,
-        'daik::logic::EnergyAccumulator::reset_pending(unsigned long, long long)': 32,
-        'daik::modbus_fold_energy_locked(daik::CachedValue const*, unsigned int, daik::ModbusProfile, daik::logic::CheckupSample const&, long long, unsigned long, bool)': 128,
-        'daik::(anonymous namespace)::flash_cycling_owned(daik::logic::HistoryJournalHeader const&)': 32,
         'daik::(anonymous namespace)::flash_record_valid(daik::(anonymous namespace)::FlashJournalRecord const&)': 32,
-        'daik::checkup_cycling_checkpoint_appended(unsigned long, daik::DiagnosticsSource)': 32,
-        'daik::logic::cycling_trace_page_valid_schema(daik::logic::HistoryJournalHeader const&, daik::logic::CyclingTracePageInfo const&, unsigned long)': 48,
         'daik::logic::cycling_trace_part_count(unsigned int)': 32,
-        'daik::(anonymous namespace)::flash_build_next_cycling(daik::(anonymous namespace)::FlashJournalRecord&, unsigned long, bool, bool)': 128,
-        'daik::checkup_cycling_reset_pending(daik::DiagnosticsSource)': 32,
-        'daik::(anonymous namespace)::cycling_snapshot_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupCyclingTrace&, long long, bool)': 64,
-        'daik::logic::checkup_cycling_snapshot(daik::logic::CheckupCyclingTrace&, daik::logic::CheckupCyclingTrace const&, daik::logic::CheckupCyclingTrace const&, unsigned long, unsigned long, long long, bool)::{lambda(daik::logic::CheckupCyclingTrace const&, long long, long long)\x231}::operator()(daik::logic::CheckupCyclingTrace const&, long long, long long) const': 48,
-        'daik::logic::CheckupCyclingTrace::push(unsigned long, daik::logic::CheckupCyclingTrace::Kind)': 32,
-        'daik::checkup_cycling_checkpoint(daik::logic::CheckupCyclingTrace&, daik::logic::CyclingTraceIdentity&, unsigned long&, unsigned long, bool, daik::DiagnosticsSource)': 64,
-        'daik::history_restore_cycling_flash(unsigned long)': 176,
         'daik::(anonymous namespace)::flash_read_record(unsigned int, daik::(anonymous namespace)::FlashJournalRecord&)': 32,
-        'daik::(anonymous namespace)::flash_cycling_page_for(daik::(anonymous namespace)::FlashJournalRecord const&, daik::logic::CyclingTracePageInfo&, bool)': 112,
         'daik::logic::history_journal_crc_bytes(daik::logic::HistoryJournalHeader, void const*, unsigned int)': 32,
-        'daik::checkup_cycling_restore(daik::logic::CheckupCyclingTrace const&, daik::logic::CyclingTraceIdentity const&, long long, unsigned long, daik::DiagnosticsSource)': 64,
-        'void daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)': 160,
-        'daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)::{lambda(char const*, bool)\x231}::operator()(char const*, bool) const': 32,
-        'daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)::{lambda(char const*, unsigned long long)\x231}::operator()(char const*, unsigned long long) const': 32,
-        'daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)::{lambda(char const*, char const*)\x231}::operator()(char const*, char const*) const': 48,
-        '_ZZN4daikL30append_status_fault_check_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_NS_17DiagnosticsSourceEbbbENKUlRKNS_5logic18CheckupFaultLatestEE_clESA_$part$0': 32,
-        'daik::append_status_fault_check_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, daik::DiagnosticsSource, bool, bool, bool)::{lambda(unsigned short, unsigned short, daik::logic::FaultUnitOrigin, daik::logic::FaultTraceKind, bool)\x231}::operator()(unsigned short, unsigned short, daik::logic::FaultUnitOrigin, daik::logic::FaultTraceKind, bool) const': 48,
-        'daik::logic::fault_code_unpack(unsigned short, char*)': 32,
-        'daik::logic::fault_aux_get_subcode(unsigned short)': 32,
-        'daik::checkup_fault_timeline_snapshot(daik::logic::CheckupFaultTrace&, daik::DiagnosticsSource)': 48,
-        'daik::checkup_fault_latest_status(daik::DiagnosticsSource, bool)': 112,
-        'daik::(anonymous namespace)::fault_snapshot_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupFaultTrace&, long long, bool)': 112,
-        'daik::(anonymous namespace)::fault_saved_flags_locked(daik::(anonymous namespace)::CheckupSlot&, long long)': 128,
-        'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)': 64,
-        'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)::{lambda(daik::logic::CheckupFaultTrace const&, long long, long long)\x232}::operator()(daik::logic::CheckupFaultTrace const&, long long, long long) const': 80,
-        'daik::logic::checkup_fault_walk_pair(daik::logic::CheckupFaultTrace const&, daik::logic::CheckupFaultTrace const&, unsigned long, unsigned long, long long, long long, void (*)(void*, unsigned long, daik::logic::FaultSampleDetail const&), void*, unsigned long&, bool&)::{lambda(unsigned long, daik::logic::FaultSampleDetail const&)\x231}::operator()(unsigned long, daik::logic::FaultSampleDetail const&) const': 32,
-        'daik::logic::checkup_fault_snapshot_emit(void*, unsigned long, daik::logic::FaultSampleDetail const&)': 32,
-        'daik::logic::CheckupFaultTrace::push(unsigned long, daik::logic::FaultSampleDetail const&)': 32,
-        'daik::(anonymous namespace)::fault_save_handoff_locked(daik::(anonymous namespace)::CheckupSlot&, long long)': 176,
-        'daik::logic::checkup_fault_handoff_pack_emit(void*, unsigned long, daik::logic::FaultSampleDetail const&)': 48,
-        'daik::logic::checkup_fault_handoff_crc(unsigned long, daik::logic::FaultHandoffPayload const&)': 32,
         'daik::logic::fault_handoff_u32(unsigned long, unsigned long)': 48,
-        'daik::(anonymous namespace)::flash_build_next_fault(daik::(anonymous namespace)::FlashJournalRecord&, unsigned long, bool, bool)': 160,
-        'daik::checkup_fault_checkpoint(daik::logic::CheckupFaultTrace&, daik::logic::CyclingTraceIdentity&, unsigned long&, unsigned long, bool, bool, daik::DiagnosticsSource)': 64,
-        'daik::checkup_fault_reset_pending(daik::DiagnosticsSource)': 32,
-        'daik::logic::fault_trace_page_valid(daik::logic::HistoryJournalHeader const&, daik::logic::FaultTracePageInfo const&, bool)': 32,
-        'daik::checkup_fault_checkpoint_appended(unsigned long, daik::DiagnosticsSource)': 32,
-        'daik::(anonymous namespace)::flash_fault_owned(daik::logic::HistoryJournalHeader const&)': 32,
-        'daik::history_restore_fault_flash(unsigned long)': 96,
-        'daik::(anonymous namespace)::flash_fault_page_for(daik::(anonymous namespace)::FlashJournalRecord const&, daik::logic::FaultTracePageInfo&, bool)': 112,
-        'daik::logic::fault_trace_decode_page(daik::logic::CheckupFaultTrace&, daik::logic::FaultTracePageInfo const&, unsigned char const*)': 112,
-        'daik::checkup_fault_restore(daik::logic::CheckupFaultTrace const&, daik::logic::CyclingTraceIdentity const&, long long, unsigned long, daik::DiagnosticsSource)': 64,
-        'daik::logic::checkup_fault_handoff_decode(daik::logic::CheckupFaultTrace&, daik::logic::FaultHandoffPayload const&)': 64,
-        '_ZN4daikL32append_cycling_run_contexts_jsonINS_16BoundedChunkSinkINS_16HttpChunkEmitterELj1024EEEEEvRT_mm$constprop$0': 64,
-        'void daik::append_cycling_run_contexts_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, unsigned long, unsigned long)': 64,
-        'daik::append_cycling_run_contexts_json<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, unsigned long, unsigned long)::{lambda(char const*, short)\x231}::operator()(char const*, short) const': 32,
-        'daik::checkup_has_cycling_run_contexts(daik::DiagnosticsSource, unsigned long, unsigned long)': 48,
-        'daik::checkup_cycling_run_contexts(daik::logic::CheckupRunContextSnapshot&, unsigned long, daik::DiagnosticsSource, unsigned long)': 48,
-        'daik::logic::cycling_run_context_expire(daik::logic::CyclingRunContextTracker&, long long)': 32,
-        'daik::logic::cycling_run_context_snapshot(daik::logic::CheckupRunContextSnapshot&, daik::logic::CheckupRunContextTrace const&, unsigned long, unsigned long, unsigned long)': 80,
-        'daik::(anonymous namespace)::flash_build_next_cycling_runs(daik::(anonymous namespace)::FlashJournalRecord&, unsigned long, bool)': 64,
-        'daik::(anonymous namespace)::flash_insert_ranked_slot(unsigned long long*, unsigned short*, unsigned int, unsigned long long, unsigned short)': 32,
-        'daik::checkup_cycling_runs_checkpoint(daik::logic::CyclingRunJournalPage&, unsigned long, unsigned long&, unsigned long, unsigned long, unsigned long)': 96,
-        'daik::logic::cycling_run_context_finalize(daik::logic::CheckupRunContextTrace&, long long, unsigned long, unsigned long)': 64,
-        'daik::logic::cycling_run_context_typical_flow(daik::logic::CheckupRunContextTrace const&, unsigned long, unsigned long, unsigned long)': 144,
-        'daik::(anonymous namespace)::cycling_wall_time(long long)': 80,
-        'daik::(anonymous namespace)::cycling_trace_has_run(daik::logic::CheckupCyclingTrace const&, long long, unsigned long, unsigned long)': 48,
-        'daik::logic::cycling_run_journal_page_valid(daik::logic::HistoryJournalHeader const&, daik::logic::CyclingRunJournalPage const&)': 64,
-        'daik::logic::cycling_run_context_restored_in_window(daik::logic::CyclingRunContext const&, unsigned long, unsigned long, unsigned long)': 32,
-        'daik::history_restore_cycling_runs_flash()': 64,
         'daik::(anonymous namespace)::flash_record_physically_valid(daik::(anonymous namespace)::FlashJournalRecord const&)': 128,
-        'daik::checkup_cycling_runs_restore(daik::logic::CyclingRunJournalPage const&, unsigned long, unsigned long)': 96,
-        'daik::(anonymous namespace)::record_cycling_run_context_locked(daik::logic::StopContextSample const&, daik::CachedValue const*, unsigned int, daik::logic::CheckupSample const&, int, bool, long long, unsigned long)': 96,
-        'daik::logic::cycling_run_context_step(daik::logic::CyclingRunContextTracker&, daik::logic::CheckupRunContextTrace&, daik::logic::CyclingRunSample const&, long long, unsigned long)': 112,
-        'daik::resolve_rwt_locator(daik::logic::ProfileView const&)': 64,
-        'daik::checkup_modbus_confirm_source(daik::ModbusProfile, unsigned long)': 48,
-        'unsigned long daik::logic::checkup_modbus_model_fingerprint<daik::def::HomeHubReg>(daik::ModbusProfile, daik::def::HomeHubReg const*, int)': 96,
-        'daik::checkup_record_modbus(daik::CachedValue const*, unsigned int, daik::ModbusProfile, unsigned long, unsigned long, bool, daik::ModbusProfileBasis)': 192,
-        'daik::detail::JsonOutput::operator+=(std::basic_string_view<char, std::char_traits<char> >)': 48,
-        'daik::detail::json_output<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&)::{lambda(void*, std::basic_string_view<char, std::char_traits<char> >)\x231}::_FUN(void*, std::basic_string_view<char, std::char_traits<char> >)': 64,
         'daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>::append(std::basic_string_view<char, std::char_traits<char> >)': 48,
         'httpd_resp_send_chunk': 64,
         'httpd_send_all$isra$0': 32,
         'httpd_default_send': 32,
         'daik::mb_poll_once()::{lambda(daik::logic::MbBatch const&, bool)\x231}::operator()(daik::logic::MbBatch const&, bool) const': 80,
-        'daik::logic::checkup_modbus_coverage(daik::ModbusProfile, daik::ModbusProfileBasis)': 64,
-        'daik::(anonymous namespace)::commit_and_fold_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupSample const&, long long, unsigned long)': 48,
-        'daik::(anonymous namespace)::fold_checkup_locked(daik::(anonymous namespace)::CheckupSlot&, daik::logic::CheckupSample const&, long long)': 80,
-        'daik::logic::checkup_step(daik::logic::CheckupState&, daik::logic::CheckupBucket&, daik::logic::CheckupSample const&, long long, daik::logic::CheckupRing*, daik::logic::CheckupCyclingTrace*, daik::logic::OutdoorSource, unsigned long*)': 128,
-        'daik::logic::checkup_step(daik::logic::CheckupState&, daik::logic::CheckupBucket&, daik::logic::CheckupSample const&, long long, daik::logic::CheckupRing*, daik::logic::CheckupCyclingTrace*, daik::logic::OutdoorSource, unsigned long*)::{lambda(daik::logic::CheckupPressureCandidate&, bool, bool)\x232}::operator()(daik::logic::CheckupPressureCandidate&, bool, bool) const': 32,
-        'daik::logic::CheckupRing::retained_bucket(unsigned long, unsigned long)': 32,
-        'daik::logic::CheckupCyclingTrace::coalesce_transient_blip(daik::logic::CheckupCyclingTrace::Kind)': 48,
-        'daik::logic::CheckupCyclingTrace::at(unsigned int) const': 32,
      'daik::json_append_literal_string_member(std::string&, char const*, std::string const&, char const*)': 48,
      'daik::ha_discovery_identity(std::string&, std::string const&, char const*, char const*)': 32,
      'daik::build_client()': 64,
@@ -3828,56 +2738,28 @@ def self_test() -> None:
      'daik::hp_query_detailed(unsigned char, daik::Protocol, unsigned char*, unsigned int, daik::HpQueryLogPolicy)': 64,
      'daik::hp_format(daik::ValueDef const&, unsigned char const*, int, int, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&, daik::ValueDef const*, unsigned int, daik::SaturationWitness)': 64,
      'daik::history_record(daik::CachedValue const*, unsigned int, unsigned long)': 64,
-     'daik::checkup_report(daik::logic::CheckupCyclingHours*, daik::logic::CheckupCyclingTrace*, daik::logic::CheckupRestore*, daik::DiagnosticsSource, daik::logic::DefrostStartReport*)': 64,
-     'daik::copy_defrost_start_locked(daik::logic::DefrostStartReport&, long long)': 80,
      'daik::hp_poll_generation()': 32,
-     'daik::defrost_air_supported(daik::logic::ProfileView const&)': 64,
-     'daik::checkup_cycling_hours_locked(daik::(anonymous namespace)::CheckupSlot const&, long long)': 256,
-     'daik::logic::checkup_cycling_hours(daik::logic::CheckupRing const&, bool)': 32,
-     'daik::logic::checkup_evaluate(daik::logic::CheckupWindow const&, daik::logic::CheckupCoverage const&, daik::FaultClass, daik::logic::OutdoorSource)': 80,
-     'daik::logic::checkup_summarize(daik::logic::CheckupReport&)': 32,
-     'daik::logic::checkup_result_evidence_name(daik::logic::CheckupCheck, daik::logic::CheckupCheckResult const&)': 32,
-     'daik::checkup_reset_on_detect(daik::CheckupProfileLayout const&, unsigned long)': 64,
-     'daik::logic::checkup_model_fingerprint(char const*, daik::logic::ProfileView const&)': 64,
-     'daik::logic::checkup_schema_row_fingerprint(daik::logic::ProfileView const&, daik::ValueDef const&)': 32,
-     'daik::logic::checkup_consumes_row(daik::ValueDef const&)': 32,
      'daik::logic::adjudicated(daik::logic::ProfileView const&, unsigned int)': 64,
      'daik::logic::adjudicated(daik::ValueDef const&, char const*)': 64,
      'daik::availability_rule(daik::ValueDef const&)': 32,
      'daik::logic::ou_is_rps_witness(char const*, unsigned int)': 32,
      'daik::logic::lwt_ci_contains(char const*, char const*)': 32,
-     'daik::logic::checkup_fp_u32(unsigned long, unsigned long)': 32,
      'daik::def::lookup(char const*)': 32,
      'daik::def::resolved(daik::def::Profile const&)': 64,
-     'daik::checkup_cycling_evidence(daik::DiagnosticsSource)': 64,
-     'daik::expire_restored_locked(daik::(anonymous namespace)::CheckupSlot&)': 48,
      'daik::history_service_flash_restore()': 416,
-     'daik::checkup_flash_restore(daik::logic::CheckupJournalRecord const*, unsigned int, long long)': 224,
-     'daik::logic::checkup_journal_rebuild(daik::logic::CheckupRing&)': 176,
-     'daik::logic::checkup_journal_choose(long long)': 128,
-     'daik::logic::checkup_journal_select_slot(long long)::{lambda(daik::logic::CheckupJournalRecord const&)}::operator()(daik::logic::CheckupJournalRecord const&) const': 64,
-     'daik::logic::checkup_journal_restore_admits(daik::logic::CheckupJournalPayload const&)': 32,
-     'daik::logic::checkup_journal_in_window(long long, long long)': 32,
-     'daik::(anonymous namespace)::checkup_persist_seal(daik::(anonymous namespace)::CheckupSlot&)': 32,
-     'daik::(anonymous namespace)::checkup_persist_crc(daik::(anonymous namespace)::CheckupSlot const&)': 32,
-     'daik::logic::checkup_layout_fingerprint()': 32,
-     'daik::logic::checkup_aggregate(daik::logic::CheckupRing const&)': 32,
-     '_ZZN4daik5logic17checkup_aggregateERKNS0_11CheckupRingEENKUlRKNS0_13CheckupBucketEE_clES6_$isra$0': 64,
-     STATUS_HEALTH_NUMBER_SYMBOL: 32,
      STATUS_UNSIGNED_NUMBER_SYMBOL: 64,
      'esp_restart': 32,
      'daik::reboot_soon()': 32,
      'daik::heap_guard_sample()': 64,
      'daik::history_flash_save()': 48,
-     'daik::(anonymous namespace)::checkup_reboot_save()': 80,
-     'daik::(anonymous namespace)::apply_reset_locked()': 112,
      'daik::set_wifi(httpd_req*)': 64,
      'daik::set_syslog(httpd_req*)': 64,
      'daik::set_ntp(httpd_req*)': 64,
-     'daik::history_flash_service_journal(unsigned int, unsigned long, bool)': 64,
+     'daik::history_flash_service_journal(unsigned int, unsigned long)': 64,
      'daik::(anonymous namespace)::flash_append_record(daik::(anonymous namespace)::FlashJournalRecord&)': 64,
      'daik::mb_task(void*)': 64,
      'daik::mb_poll_once()': 64,
+     'daik::mb_poll_once()::{lambda(daik::logic::MbBatch const&)\x231}::operator()(daik::logic::MbBatch const&) const': 64,
      'daik::history_record_modbus(daik::CachedValue const*, unsigned int, unsigned long)': 64,
      'daik::mb_read(daik::MbFunc, unsigned short, unsigned short, daik::MbRead&, daik::logic::MbFailure&, bool)': 64,
      'daik::(anonymous namespace)::task(void*)': 64,
@@ -4189,10 +3071,8 @@ def self_test() -> None:
      'netconn_write_vectors_partly': 80,
      'tcpip_send_msg_wait_sem': 128,
      'sys_mbox_post': 48,
-     INTEGER_APPEND_SYMBOL: 80,
-     INTEGER_LENGTH_SYMBOL: 48,
-     INTEGER_DIGITS_SYMBOL: 240,
-     INTEGER_TO_CHARS_SYMBOL: 48}
+     INTEGER_APPEND_SYMBOL: INTEGER_FUSED_FRAME,
+     INTEGER_LENGTH_SYMBOL: 48}
     # Keep generated anchors outside the hand-written decimal/I2C fixtures below. Otherwise
     # a packed-prologue mutation can also replace an unrelated first instruction at 0x220.
     # Exact current MQTT/journal continuation fixture; omission and growth are rejected below.
@@ -4340,14 +3220,8 @@ def self_test() -> None:
         'daik::diag_crash_forget()': 32,
         'esp_core_dump_image_erase': 48,
         'daik::wifi_forget_persisted_config()': 192,
+        'daik::do_detect(httpd_req*)': 32,
     })
-    # Minimal positive ENTRY fixtures exercise the new exact inventory without combining the
-    # old artificial maximum-size HTTP fixture with a different ELF's stop-body frames. Actual
-    # stop frames and the complete caller sums are checked against the real ELF, not these bytes.
-    for key, rule in stop_stack.SYMBOLS.items():
-        name = exact_symbol_name(rule["pattern"])
-        # The five index helpers use their measured ENTRY fixtures.
-        extra_frames[name] = rule["max_bytes"] if key.startswith("stop_index_") else 32
 
     # Exact final-ELF anchors for the shared verifier and asynchronous HTTP upload.
     extra_frames.update({
@@ -4389,17 +3263,6 @@ def self_test() -> None:
         'void daik::json_append_escaped<daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u> >(daik::BoundedChunkSink<daik::HttpChunkEmitter, 1024u>&, std::basic_string_view<char, std::char_traits<char> >)': 64,
         'daik::utf8_sequence_length(std::basic_string_view<char, std::char_traits<char> >)': 48,
     })
-    for rule in heater_stack.rules.SYMBOLS.values():
-        extra_frames.setdefault(exact_symbol_name(rule["pattern"]), 32)
-    for key, rule in load_budgets(DEFAULT_BUDGETS)["symbols"].items():
-        if key.startswith("limit_deficit_"):
-            extra_frames.setdefault(exact_symbol_name(rule["pattern"]), rule["max_bytes"])
-    for target, callers in heater_stack.rules.CALLBACK_REFERENCES.items():
-        if f"<{target}>:" not in fixture:
-            extra_frames.setdefault(target, 32)
-        for caller in callers:
-            if f"<{caller}>:" not in fixture:
-                extra_frames.setdefault(caller, 32)
     for index, (name, frame) in enumerate(extra_frames.items(), 0x1000):
         fixture += f"\n{index:08x} <{name}>:\n{index:x}: 004136 entry a1, {frame}\n"
         if name == 'daik::(anonymous namespace)::activate_update(daik::(anonymous namespace)::OtaUpdateResources&, esp_partition_t const*, char const*, daik::(anonymous namespace)::OtaUploadRequest*)':
@@ -4419,22 +3282,20 @@ def self_test() -> None:
 80d: 0008e0 callx8 a8
 810: 000081 l32r a8, 1 <literal> (1 <{string}::append(char const*, unsigned int)>)
 813: 0008e0 callx8 a8
-816: 00000c addi a11, a1, 20
-819: 00000c or a10, a1, a1
-81c: fff7a5 call8 b00 <{INTEGER_TO_CHARS_SYMBOL}>
+816: 00000c movi a12, 10
+819: 20a770 or a10, a7, a7
+81c: fff7a5 call8 900 <{INTEGER_LENGTH_SYMBOL}>
+81f: c9a0c2 movi a12, 201
+822: 01ad mov.n a10, a1
+824: b44f81 l32r a8, 1 <literal> (400011f4 <memcpy>)
+827: 0008e0 callx8 a8
+82a: b44381 l32r a8, 2 <literal> (40002574 <__umoddi3>)
+82d: 0008e0 callx8 a8
+830: b43e81 l32r a8, 3 <literal> (40002544 <__udivdi3>)
+833: 0008e0 callx8 a8
 """
-        if name == INTEGER_TO_CHARS_SYMBOL:
-            fixture += (f"b01: 00000c movi.n a12, 10\nb04: 00000c mov.n a10, a3\n"
-                        f"b07: fff7a5 call8 900 <{INTEGER_LENGTH_SYMBOL}>\n"
-                        f"b0a: fff7a5 call8 a00 <{INTEGER_DIGITS_SYMBOL}>\n")
-        if name == exact_symbol_name(stop_stack.SYMBOLS["stop_json_mqtt_number"]["pattern"]):
-            fixture += f"{index + 3:x}: fff7a5 call8 b00 <{INTEGER_TO_CHARS_SYMBOL}>\n"
         if name == INTEGER_LENGTH_SYMBOL:
             fixture += "901: 000081 l32r a8, 1 <literal> (40002544 <__udivdi3>)\n904: 0008e0 callx8 a8\n"
-        if name == INTEGER_DIGITS_SYMBOL:
-            for offset, target in enumerate(("memcpy", "__umoddi3", "__udivdi3")):
-                fixture += (f"{0xa01 + offset * 6:x}: 000081 l32r a8, 1 <literal> (1 <{target}>)\n"
-                            f"{0xa04 + offset * 6:x}: 0008e0 callx8 a8\n")
     fixture += """
 00000700 <s_i2c_start_end_command>:
 700: 008136 entry a1, 64
@@ -4466,11 +3327,6 @@ def self_test() -> None:
 226: 20a220 or a10, a2, a2
 229: fff7a5 call8 200 <{double_body}>
 """
-    number_calls = "".join(f"{0x3003 + offset:x}: fff7a5 call8 3000 <{STATUS_HEALTH_NUMBER_SYMBOL}>\n"
-                           for offset in range(28))
-    fixture = fixture.replace("   3: 004136          entry a1, 2976\n",
-                              "   3: 004136          entry a1, 2976\n" + number_calls)
-    fixture = heater_stack.fixture_dispatch(fixture)
     budgets = load_budgets(DEFAULT_BUDGETS)
     validate_packed_config_inventory(fixture)
     packed_inventory_controls = 0
@@ -4495,75 +3351,15 @@ def self_test() -> None:
             raise AssertionError("accepted config packed word without complete ELF/body " + name)
     raw_detect_controls = raw_detect_self_test(fixture, budgets)
     packed_config_controls = packed_config_self_test(BudgetError, raw_detect_body)
-    heater_packed_controls = heater_stack.packed_self_test(BudgetError, raw_detect_body)
-    stop_sources = {str(path.relative_to(REPO)): path.read_text(encoding="utf-8")
-                    for suffix in ("*.cpp", "*.hpp") for path in (REPO / "main").rglob(suffix)}
-    stop_sources.update({path: (REPO / path).read_text(encoding="utf-8")
-                         for path in (*stop_stack.EXTRA_SOURCES, *heater_stack.EXTRA_SOURCES)})
-    stop_controls = stop_stack.self_test(budgets, stop_sources, BudgetError)
-    stop_controls += stop_stack.packed_self_test(BudgetError, raw_detect_body)
-    heater_controls = heater_stack.self_test(budgets, stop_sources, BudgetError)
-    heater_mechanical_controls = heater_stack.mechanical_self_test(budgets, fixture, BudgetError)
     staged_stack_controls = staged_stack_self_test(budgets)
     validate_source_contract(budgets)
-    schema_sources = {path: (REPO / path).read_text(encoding="utf-8")
-                      for path in ("main/hp_poll.cpp", "main/http_config.cpp", "main/checkup.cpp")}
-    for mutation in ("omit_member", "omit_heater_schema", "omit_continuation", "omit_task",
-                     "move_caller", "reorder_layout", "new_caller", "new_layout_caller"):
-        changed_budget = json.loads(json.dumps(budgets))
-        changed_source = dict(schema_sources)
-        if mutation == "omit_member":
-            changed_budget["paths"]["poll_checkup_schema"]["symbols"].remove("checkup_schema")
-        elif mutation == "omit_heater_schema":
-            changed_budget["paths"]["poll_checkup_schema"]["symbols"].remove(
-                heater_stack.rules.SCHEMA_CHAIN[0])
-        elif mutation == "omit_continuation":
-            changed_budget["paths"]["httpd_checkup_schema"]["base_bytes"] = 0
-        elif mutation == "omit_task":
-            changed_budget["tasks"]["poll"]["paths"].remove("poll_checkup_schema")
-        elif mutation == "move_caller":
-            changed_source["main/hp_poll.cpp"] = changed_source["main/hp_poll.cpp"].replace(
-                "checkup_reset_on_detect(", "untracked_schema_reset(")
-        elif mutation == "reorder_layout":
-            changed_source["main/hp_poll.cpp"] = changed_source["main/hp_poll.cpp"].replace(
-                "checkup_profile_layout(", "untracked_schema_layout(")
-        elif mutation == "new_layout_caller":
-            changed_source["main/new_task.cpp"] = "void run() { checkup_profile_layout(); }"
-        else:
-            changed_source["main/new_task.cpp"] = "void run() { checkup_reset_on_detect(); }"
-        try:
-            validate_checkup_schema_paths(changed_budget, changed_source)
-        except BudgetError as exc:
-            assert "checkup schema" in str(exc)
-        else:
-            raise AssertionError(f"self-test accepted changed schema stack path: {mutation}")
     frames = parse_frames(fixture)
 
     selected = evaluate(frames, budgets)
     validate_shutdown_inlining(fixture, budgets)
-    validate_status_numeric_calls(fixture, budgets)
     assert selected["status_serializer"] == 2976
-    assert selected["path:httpd_mcp_status"] == 6496
-    assert selected["path:httpd_direct_status"] == 5264
-    assert selected["path:httpd_mcp_checkup"] == 6080
-    assert selected["path:httpd_direct_checkup"] == 4848
-    assert selected["path:httpd_mcp_checkup_expire_fingerprint"] == 6112
-    assert selected["path:httpd_direct_checkup_expire_fingerprint"] == 4880
-    assert selected["path:mqtt_cycling_evidence"] == 2944
-    assert selected["path:mqtt_cycling_expire"] == 2992
-    assert selected["path:mqtt_cycling_expire_fingerprint"] == 3024
-    assert selected["path:httpd_mcp_cycling_hours"] == 6240
-    assert selected["path:httpd_direct_cycling_hours"] == 5008
-    assert selected["path:httpd_mcp_checkup_aggregate"] == 6032
-    assert selected["path:httpd_direct_checkup_aggregate"] == 4800
-    assert selected["path:httpd_mcp_checkup_evaluate"] == 6080
-    assert selected["path:httpd_direct_checkup_evaluate"] == 4848
-    assert selected["path:httpd_mcp_checkup_freshness"] == 6000
-    assert selected["path:httpd_direct_checkup_freshness"] == 4768
-    assert selected["path:httpd_mcp_cycling_hours_builder"] == 6224
-    assert selected["path:httpd_direct_cycling_hours_builder"] == 4992
-    assert selected["path:httpd_mcp_health_number"] == 5968
-    assert selected["path:httpd_direct_health_number"] == 4736
+    assert selected["path:httpd_mcp_status"] == 6384
+    assert selected["path:httpd_direct_status"] == 5152
     assert selected["path:httpd_mcp_bool_field"] == 5904
     assert selected["path:httpd_direct_bool_field"] == 4672
     assert selected["path:httpd_mcp_uint_field"] == 5968
@@ -4700,251 +3496,6 @@ def self_test() -> None:
             raise AssertionError(f"retirement model accepted grown anchor {key}")
         retirement_controls += 1
 
-    status_sources = {path: (REPO / path).read_text(encoding="utf-8")
-                      for path in ("main/http_status.cpp", "main/mcp_server.cpp", "main/hp_poll.cpp",
-                                   "main/checkup.cpp", "main/logic/checkup.hpp", "main/mqtt_ha.cpp",
-                                   "main/logic/checkup_persist.hpp")}
-    validate_status_diagnosis_paths(budgets, status_sources)
-    diagnosis_controls = 0
-    for name, member in (("httpd_direct_checkup", "checkup_report"),
-                         ("httpd_mcp_checkup", "checkup_report"),
-                         ("httpd_mcp_checkup", "cycling_expire"),
-                         ("httpd_direct_checkup", "cycling_crc"),
-                         ("httpd_direct_checkup_expire_fingerprint", "cycling_layout_fingerprint"),
-                         ("httpd_mcp_checkup_expire_fingerprint", "checkup_schema_crc"),
-                         ("mqtt_cycling_evidence", "mqtt_heartbeat"),
-                         ("mqtt_cycling_expire", "mqtt_heartbeat"),
-                         ("mqtt_cycling_expire_fingerprint", "history_config_crc"),
-                         ("httpd_direct_cycling_hours", "checkup_report"),
-                         ("httpd_mcp_cycling_hours", "checkup_report"),
-                         ("httpd_direct_cycling_hours", "checkup_cycling_hours_locked"),
-                         ("httpd_mcp_cycling_hours", "room_time_now"),
-                         ("httpd_direct_checkup_aggregate", "cycling_aggregate"),
-                         ("httpd_mcp_checkup_aggregate", "cycling_fold"),
-                         ("httpd_direct_checkup_evaluate", "checkup_evaluate"),
-                         ("httpd_mcp_checkup_evaluate", "checkup_summarize"),
-                         ("httpd_mcp_checkup_evaluate", "checkup_evidence_name"),
-                         ("httpd_direct_checkup_freshness", "checkup_summarize"),
-                         ("httpd_direct_cycling_hours_builder", "checkup_cycling_hours_build"),
-                         ("httpd_mcp_cycling_hours_builder", "checkup_cycling_hours_locked"),
-                         ("httpd_mcp_checkup", "http_send_status_json"),
-                         ("httpd_mcp_status", "http_send_status_json"),
-                         ("httpd_direct_status", "status_fixed_double"),
-                         ("httpd_mcp_status", "sdk_snprintf"),
-                         ("httpd_mcp_status", "sdk_vfprintf"),
-                         ("httpd_mcp_status", "sdk_dtoa"),
-                         ("httpd_mcp_status", "sdk_dtoa_mul_shift"),
-                         ("httpd_mcp_status", "sdk_dtoa_mul"),
-                         ("httpd_direct_status", "sdk_dtoa"),
-                         ("httpd_direct_status", "sdk_dtoa_mul_shift"),
-                         ("httpd_direct_status", "sdk_dtoa_mul"),
-                         ("httpd_mcp_status_gas_comparison", "status_gas_comparison_json"),
-                         ("httpd_direct_status_gas_comparison", "status_g6"),
-                         ("httpd_mcp_status_working_figure", "status_working_figure_json"),
-                         ("httpd_direct_status_working_figure", "wf_emit_g6"),
-                         ("httpd_mcp_status_working_figure_eval", "checkup_working_figure_status"),
-                         ("httpd_direct_status_working_figure_eval", "working_figure_evaluate"),
-                         ("httpd_mcp_status_working_figure_eval", "working_figure_evaluate_fold"),
-                         ("httpd_direct_status_working_figure_lock", "mqtt_input_lock"),
-                         ("httpd_mcp_status_working_figure_expire", "cycling_expire"),
-                         ("httpd_direct_status_working_figure_expire_fingerprint", "cycling_layout_fingerprint"),
-                         ("httpd_mcp_health_number", "status_health_number"),
-                         ("httpd_mcp_health_number", "status_unsigned_number"),
-                         ("httpd_direct_health_number", "status_health_number"),
-                         ("httpd_direct_health_number", "status_unsigned_number"),
-                         ("httpd_mcp_bool_field", "status_bool_field"),
-                         ("httpd_direct_bool_field", "status_bool_field"),
-                         ("httpd_mcp_uint_field", "status_uint_field"),
-                         ("httpd_direct_uint_field", "status_uint_field"),
-                         ("httpd_mcp_int_field", "status_int_field"),
-                         ("httpd_direct_int_field", "status_int_field"),
-                         ("httpd_mcp_quoted_field", "status_quoted_field"),
-                         ("httpd_mcp_quoted_field", "status_quoted_string"),
-                         ("httpd_mcp_quoted_field", "status_escaped_string"),
-                         ("httpd_mcp_quoted_field", "status_utf8_sequence_length"),
-                         ("httpd_direct_quoted_field", "status_quoted_field"),
-                         ("httpd_direct_quoted_field", "status_quoted_string"),
-                         ("httpd_direct_quoted_field", "status_escaped_string"),
-                         ("httpd_direct_quoted_field", "status_utf8_sequence_length"),
-                         ("httpd_direct_status_refrigerant_service", "status_refrigerant_service"),
-                         ("httpd_mcp_status_refrigerant_service", "status_refrigerant_service"),
-                         ("httpd_direct_status_refrigerant_service", "status_opt_quoted"),
-                         ("httpd_mcp_status_refrigerant_service", "status_opt_quoted"),
-                         ("httpd_direct_status_refrigerant_service_sources", "refrigerant_service_status"),
-                         ("httpd_mcp_status_refrigerant_service_sources", "refrigerant_service_status"),
-                         ("httpd_direct_status_refrigerant_service_sources", "refrigerant_service_sources"),
-                         ("httpd_mcp_status_refrigerant_service_sources", "refrigerant_service_sources"),
-                         ("httpd_direct_status_refrigerant_service_sources", "refrigerant_service_make_pair"),
-                         ("httpd_mcp_status_refrigerant_service_sources", "refrigerant_service_make_pair"),
-                         ("httpd_direct_status_service_metric", "status_refrigerant_service"),
-                         ("httpd_mcp_status_service_metric", "status_refrigerant_service"),
-                         ("httpd_direct_status_service_meta", "status_refrigerant_service"),
-                         ("httpd_mcp_status_service_meta", "status_refrigerant_service"),
-                         ("httpd_direct_status_service_meta", "status_service_meta"),
-                         ("httpd_mcp_status_service_meta", "status_service_meta"),
-                         ("httpd_direct_status_service_pair_meta", "status_refrigerant_service"),
-                         ("httpd_mcp_status_service_pair_meta", "status_refrigerant_service"),
-                         ("httpd_direct_status_service_pair_meta", "status_service_pair_meta"),
-                         ("httpd_mcp_status_service_pair_meta", "status_service_pair_meta")):
-        changed = json.loads(json.dumps(budgets))
-        changed["paths"][name]["symbols"].remove(member)
-        try:
-            validate_status_diagnosis_paths(changed, status_sources)
-        except BudgetError as exc:
-            assert "diagnosis status path" in str(exc)
-        else:
-            raise AssertionError(f"self-test accepted omitted {member} from {name}")
-        diagnosis_controls += 1
-    changed = json.loads(json.dumps(budgets))
-    changed["tasks"]["httpd"]["paths"].remove("httpd_mcp_checkup_evaluate")
-    try:
-        validate_status_diagnosis_paths(changed, status_sources)
-    except BudgetError as exc:
-        assert "diagnosis status path" in str(exc)
-    else:
-        raise AssertionError("self-test accepted an evaluator path detached from the HTTP task")
-    diagnosis_controls += 1
-    for member in ("cycling_aggregate", "cycling_fold", "checkup_evaluate", "checkup_summarize",
-                   "checkup_evidence_name", "checkup_cycling_hours_build", "cycling_layout_fingerprint",
-                   "status_bool_field", "status_uint_field", "status_int_field",
-                   "status_quoted_field", "status_quoted_string", "status_escaped_string",
-                   "status_utf8_sequence_length", "status_refrigerant_service",
-                   "status_service_meta", "status_service_pair_meta",
-                   "refrigerant_service_status", "refrigerant_service_sources",
-                   "refrigerant_service_make_pair", "refrigerant_service_metric_snapshot",
-                   "refrigerant_service_high_pressure_row", "refrigerant_service_high_sat_row",
-                   "refrigerant_service_low_sat_row", "refrigerant_service_unique_reading",
-                   "mqtt_working_figure", "checkup_working_figure_status",
-                   "working_figure_evaluate", "working_figure_evaluate_fold",
-                   "working_figure_mqtt_json", "working_figure_object_fields", "wf_emit_route",
-                   "wf_emit_g6", "wf_emit_u64", "wf_emit_quoted", "wf_emit_bool",
-                   "working_figure_step", "working_figure_step_fold"):
-        rule = budgets["symbols"][member]
-        pattern = re.compile(rule["pattern"])
-        for grown in (False, True):
-            changed_frames = {name: (rule["max_bytes"] + 16 if pattern.search(name) else value)
-                              for name, value in frames.items() if grown or not pattern.search(name)}
-            assert changed_frames != frames
-            try:
-                evaluate(changed_frames, budgets)
-            except BudgetError as exc:
-                assert f"symbol {member}:" in str(exc)
-            else:
-                raise AssertionError(f"self-test accepted a missing or grown diagnosis frame {member}")
-            diagnosis_controls += 1
-    changed = json.loads(json.dumps(budgets))
-    changed["paths"]["poll_history"]["symbols"].append("checkup_report")
-    try:
-        validate_status_diagnosis_paths(changed, status_sources)
-    except BudgetError as exc:
-        assert "belongs to HTTP, not polling" in str(exc)
-    else:
-        raise AssertionError("self-test accepted charging the report frame to polling")
-    diagnosis_controls += 1
-    for name, before, after in (
-        ("main/http_status.cpp", "return http_send_status_json(req, {}, {}, redact);", "return ESP_FAIL;"),
-        ("main/http_status.cpp", '"%.2f", env_fresh, env.temperature_c', '"%a", env_fresh, env.temperature_c'),
-        ("main/http_status.cpp", 'append_status_fmt_double(j, prefix, "%.6g", valid, v);',
-         'append_status_fmt_double(j, prefix, "%a", valid, v);'),
-        ("main/http_status.cpp", "checkup_report(&hrs, trace.get(), &persist, diag_effective,",
-         "other_report(&hrs, trace.get(), &persist, diag_effective,"),
-        ("main/mcp_server.cpp", "return http_send_status_json(req, response, suffix, false);", "return ESP_FAIL;"),
-        ("main/mqtt_ha.cpp", "publish_heartbeat();", "other_heartbeat();"),
-        ("main/checkup.cpp", "p.layout_fp              = logic::checkup_layout_fingerprint();",
-         "p.layout_fp              = 0;"),
-        ("main/checkup.cpp", "p.crc                    = checkup_persist_crc(slot);",
-         "p.crc                    = 0;"),
-        ("main/logic/checkup_persist.hpp", "return config_crc32_update(crc, b, sizeof(b));",
-         "return crc;"),
-        ("main/hp_poll.cpp", "static void poll_task(void*) {",
-         "static void poll_task(void*) { checkup_report();"),
-        ("main/checkup.cpp", "[[gnu::noinline]] static logic::CheckupCyclingHours",
-         "static logic::CheckupCyclingHours"),
-        ("main/checkup.cpp", "if (hours) *hours = checkup_cycling_hours_locked(slot, now_us);",
-         "if (hours) *hours = {};"),
-        ("main/checkup.cpp", "logic::checkup_aggregate(slot.P().ring)", "other_aggregate(slot.P().ring)"),
-        ("main/checkup.cpp", "logic::checkup_evaluate(", "other_evaluate("),
-        ("main/checkup.cpp", "logic::checkup_apply_freshness(", "other_freshness("),
-        ("main/checkup.cpp", "logic::checkup_cycling_hours(slot.P().ring, slot.cov.rps)", "other_hours()"),
-        ("main/logic/checkup.hpp", "fold(r.pending);", "other_fold(r.pending);"),
-        ("main/logic/checkup.hpp", "checkup_summarize(r);", "other_summarize(r);"),
-        ("main/logic/checkup.hpp", "checkup_result_evidence_name(id, c)", "other_evidence_name(id, c)"),
-    ):
-        changed = dict(status_sources)
-        changed[name] = changed[name].replace(before, after)
-        assert changed[name] != status_sources[name]
-        try:
-            validate_status_diagnosis_paths(budgets, changed)
-        except BudgetError as exc:
-            assert "diagnosis status source" in str(exc)
-        else:
-            raise AssertionError(f"self-test accepted a changed report caller in {name}")
-        diagnosis_controls += 1
-
-    for before, after in (
-        ('__attribute__((noinline))', '__attribute__((always_inline))'),
-        ('num("mean_run_s", ck.b);', 'other_number("mean_run_s", ck.b);'),
-        ('digits[20];', 'digits[19];'),
-        ('JsonOut& out, uint64_t value', 'JsonOut& out, uint32_t value'),
-        ('value /= 10;', 'value /= 16;'),
-    ):
-        changed = dict(status_sources)
-        changed["main/http_status.cpp"] = changed["main/http_status.cpp"].replace(before, after)
-        assert changed["main/http_status.cpp"] != status_sources["main/http_status.cpp"]
-        try:
-            validate_status_diagnosis_paths(budgets, changed)
-        except BudgetError as exc:
-            assert "diagnosis numeric source" in str(exc)
-        else:
-            raise AssertionError(f"self-test accepted changed numeric serializer source: {before}")
-        diagnosis_controls += 1
-
-    validate_working_figure_and_service_paths(budgets, status_sources)
-    for owner, name, member in (
-        ("mqtt", "mqtt_working_figure_tls", "mqtt_emit"),
-        ("mqtt", "mqtt_working_figure_eval", "working_figure_evaluate_fold"),
-        ("mqtt", "mqtt_working_figure_json_g6", "wf_emit_g6"),
-        ("mqtt", "mqtt_working_figure_json_g6", "wf_emit_route"),
-        ("mqtt", "mqtt_working_figure_json_u64", "wf_emit_u64"),
-        ("mqtt", "mqtt_working_figure_json_quoted", "wf_emit_quoted"),
-        ("mqtt", "mqtt_working_figure_json_bool", "wf_emit_bool"),
-        ("poll", "poll_working_figure_step", "working_figure_step_fold"),
-        ("poll", "poll_refrigerant_service_sample", "refrigerant_service_high_sat_row"),
-        ("poll", "poll_refrigerant_service_sample", "refrigerant_service_low_sat_row"),
-        ("poll", "poll_refrigerant_service_sample", "refrigerant_service_unique_reading"),
-        ("modbus", "modbus_working_figure_step", "modbus_fold_energy_locked"),
-    ):
-        for remove_owner in (False, True):
-            changed = json.loads(json.dumps(budgets))
-            if remove_owner:
-                changed["tasks"][owner]["paths"].remove(name)
-            else:
-                changed["paths"][name]["symbols"].remove(member)
-            try:
-                validate_working_figure_and_service_paths(changed, status_sources)
-            except BudgetError as exc:
-                assert "working-figure/service path" in str(exc)
-            else:
-                raise AssertionError(f"self-test accepted omitted {name}/{member}")
-            diagnosis_controls += 1
-    for path, before, after in (
-        ("main/mqtt_ha.cpp", "publish_working_figure(cycle_config);", ""),
-        ("main/http_status.cpp", "checkup_working_figure_status(c, diag_effective);", ""),
-        ("main/checkup.cpp", "logic::working_figure_step(", "other_step("),
-        ("main/hp_poll.cpp", "logic::refrigerant_service_high_sat_row(coverage)", "other_sat(coverage)"),
-        ("main/hp_poll.cpp", "logic::refrigerant_service_low_sat_row(coverage)", "other_sat(coverage)"),
-    ):
-        changed = dict(status_sources)
-        assert before in changed[path]
-        changed[path] = changed[path].replace(before, after, 1)
-        try:
-            validate_working_figure_and_service_paths(budgets, changed)
-        except BudgetError as exc:
-            assert "working-figure/service source" in str(exc)
-        else:
-            raise AssertionError(f"self-test accepted changed working-figure/service source {path}: {before}")
-        diagnosis_controls += 1
-
     upload_sources = {name: (REPO / name).read_text(encoding="utf-8")
                       for name in ("main/ota_update.cpp", "main/http_ota.cpp", "main/http_common.cpp")}
     validate_ota_upload_paths(budgets, upload_sources)
@@ -5039,10 +3590,8 @@ def self_test() -> None:
     for path, before, after in (
         ("main/history.cpp", "esp_register_shutdown_handler(history_flash_save)",
          "esp_register_shutdown_handler(other_handler)"),
-        ("main/checkup.cpp", "esp_register_shutdown_handler(checkup_reboot_save)",
-         "esp_register_shutdown_handler(other_handler)"),
-        ("main/history.cpp", "history_flash_service_journal(/*max_records=*/12, pdMS_TO_TICKS(200),",
-         "history_flash_service_journal(/*max_records=*/13, pdMS_TO_TICKS(200),"),
+        ("main/history.cpp", "history_flash_service_journal(/*max_records=*/12, pdMS_TO_TICKS(200))",
+         "history_flash_service_journal(/*max_records=*/13, pdMS_TO_TICKS(200))"),
         ("main/history.cpp", "history_flash_service_journal(/*max_records=*/3, /*wait_ticks=*/0)",
          "history_flash_service_journal(/*max_records=*/4, /*wait_ticks=*/0)"),
         ("main/history.cpp", "s_flash_forgotten.store(true);", "s_flash_forgotten.store(false);"),
@@ -5063,8 +3612,6 @@ def self_test() -> None:
          "void net_eth_fallback_start() { esp_restart();"),
         ("main/net.cpp", "void net_eth_fallback_start() {",
          "void net_eth_fallback_start() { wifi_start_sta();"),
-        ("main/checkup.cpp", "void checkup_reboot_save() {",
-         "void checkup_reboot_save() { history_flash_save();"),
     ):
         changed = dict(shutdown_sources)
         changed[path] = changed[path].replace(before, after, 1)
@@ -5125,51 +3672,10 @@ def self_test() -> None:
         try:
             evaluate(parse_frames(text), budgets)
             validate_shutdown_inlining(text, budgets)
-            validate_status_numeric_calls(text, budgets)
         except BudgetError as exc:
             assert expected in str(exc), f"{name}: unexpected failure {exc}"
         else:
             raise AssertionError(f"self-test accepted {name}")
-
-    for helper, expected in (
-        ("daik::(anonymous namespace)::flash_decode_cycling_group()", "unmodeled outlined helper"),
-        ("daik::(anonymous namespace)::flash_build_for_service()", "unmodeled outlined helper"),
-        ("daik::(anonymous namespace)::flash_index_cycling_page()", "unmodeled outlined helper"),
-        ("daik::(anonymous namespace)::flash_cycling_appended()", "unmodeled outlined helper"),
-        ("daik::logic::cycling_trace_decode_part()", "unmodeled outlined helper"),
-        ("daik::(anonymous namespace)::flash_build_next_cycling() [clone .isra.1]",
-         "unmodeled helper clone"),
-        ("daik::(anonymous namespace)::flash_insert_ranked_slot(unsigned long long*, "
-         "unsigned short*, unsigned int, unsigned long long, unsigned short) [clone .isra.1]",
-         "unmodeled helper clone"),
-        ("daik::logic::cycling_trace_page_valid_schema(daik::logic::HistoryJournalHeader const&, "
-         "daik::logic::CyclingTracePageInfo const&, unsigned long) [clone .isra.1]",
-         "unmodeled helper clone"),
-    ):
-        for first in ("004136 entry a1, 32", "000000 .word 0x000000"):
-            reject_disassembly(helper, fixture + f"\n00004000 <{helper}>:\n"
-                               f" 4000: {first}\n", expected)
-
-    numeric_call = f"3003: fff7a5 call8 3000 <{STATUS_HEALTH_NUMBER_SYMBOL}>\n"
-    numeric_disassembly_controls = 0
-    for altered in (
-        fixture.replace(numeric_call, ""),
-        fixture.replace(numeric_call, numeric_call.replace("call8", "l32r a8,")),
-        fixture.replace(numeric_call, "") + "\n00004000 <unreviewed_number_caller()>:\n"
-        "4000: 004136 entry a1, 32\n" + numeric_call,
-    ):
-        assert altered != fixture
-        reject_disassembly("changed nullable-number caller", altered, "diagnosis numeric calls")
-        numeric_disassembly_controls += 1
-
-    for name in (
-        'daik::logic::checkup_apply_freshness(daik::logic::CheckupReport&, bool, unsigned long, unsigned long)',
-        '_ZN4daik5logic23checkup_apply_freshnessERNS0_13CheckupReportEbmm$constprop$0',
-    ):
-        reject_disassembly("outlined diagnosis continuation " + name, fixture +
-                           f"\n00003000 <{name}>:\n3000: 004136 entry a1, 32\n",
-                           "newly outlined diagnosis continuation")
-        diagnosis_controls += 1
 
     poll_inlining_controls = 0
     for name in (
@@ -5186,18 +3692,6 @@ def self_test() -> None:
                            f"\n00003000 <{name}>:\n3000: 004136 entry a1, 1568\n",
                            "poll inlining")
         poll_inlining_controls += 1
-
-    for name in (
-        'daik::logic::DefrostStartTracker::observe(daik::logic::StopContextSample const&, int, long long, unsigned long, unsigned long)',
-        'daik::logic::DefrostStartTracker::snapshot(long long, unsigned long) const [clone .isra.0]',
-        '_ZNK4daik5logic19DefrostStartTracker8snapshotExm$isra$0',
-        'daik::logic::defrost_start_route(daik::logic::StopContextSample const&)',
-        '_ZN4daik5logic19defrost_start_routeERKNS0_17StopContextSampleE$constprop$0',
-    ):
-        reject_disassembly("outlined defrost helper " + name, fixture +
-                           f"\n00003000 <{name}>:\n3000: 004136 entry a1, 32\n",
-                           "defrost inlining")
-        diagnosis_controls += 1
 
     shutdown_optimizer_controls = 0
     for name in (
@@ -5330,13 +3824,18 @@ def self_test() -> None:
         diagnostic_controls += 1
     integer_disassembly_controls = 0
     for name, altered, expected in (
-        ("decimal base", fixture.replace("b01: 00000c movi.n a12, 10", "b01: 00000c movi.n a12, 16"),
+        ("decimal base", fixture.replace("816: 00000c movi a12, 10", "816: 00000c movi a12, 16"),
          "decimal base"),
-        ("destination bound", fixture.replace("816: 00000c addi a11, a1, 20", "816: 00000c addi a11, a1, 32"),
-         "20-byte destination"),
-        ("ROM division dispatch", fixture.replace("40002544 <__udivdi3>", "40002544 <unreviewed_division>"),
+        ("fused frame growth", fixture.replace(f"004136 entry a1, {INTEGER_FUSED_FRAME}", "004136 entry a1, 288"),
+         "inlined digits need the reviewed"),
+        ("fused copy growth", fixture.replace("movi a12, 201", "movi a12, 257"),
+         "inlined digits need the reviewed"),
+        ("fused copy destination", fixture.replace("822: 01ad mov.n a10, a1", "822: 02ad mov.n a10, a2"),
+         "inlined digits need the reviewed"),
+        ("ROM division dispatch", fixture.replace("901: 000081 l32r a8, 1 <literal> (40002544 <__udivdi3>)",
+         "901: 000081 l32r a8, 1 <literal> (40002544 <unreviewed_division>)"),
          "ROM continuation"),
-        ("new conversion continuation", fixture.replace("1 <memcpy>)", "1 <unreviewed_copy>)"),
+        ("new conversion continuation", fixture.replace("400011f4 <memcpy>)", "400011f4 <unreviewed_copy>)"),
          "ROM continuation"),
         ("new helper caller", fixture + f"\n00000880 <unreviewed_payload()>:\n"
          f"880: 004136 entry a1, 32\n883: fff7a5 call8 800 <{INTEGER_APPEND_SYMBOL}>\n",
@@ -5350,48 +3849,9 @@ def self_test() -> None:
          "880: 004136 entry a1, 32\n", "newly outlined"),
         ("dynamic integer helper", fixture.replace("801: 000081 l32r a8,", "800: 001810 movsp a1, a8\n801: 000081 l32r a8,"),
          "unreviewed dynamic stack"),
-        ("new charconv caller", fixture + f"\n00000880 <unreviewed_payload()>:\n"
-         f"880: 004136 entry a1, 32\n883: fff7a5 call8 b00 <{INTEGER_TO_CHARS_SYMBOL}>\n",
-         "wrapper caller inventory"),
-        ("indirect charconv reference", fixture + f"\n00000880 <unreviewed_payload()>:\n"
-         f"880: 004136 entry a1, 32\n883: 000081 l32r a8, b00 <{INTEGER_TO_CHARS_SYMBOL}>\n",
-         "indirect charconv wrapper reference"),
-        ("missing charconv child", fixture.replace(f"b07: fff7a5 call8 900 <{INTEGER_LENGTH_SYMBOL}>", "b07: 000000 nop"),
-         "ROM continuation"),
-        ("dynamic charconv wrapper", fixture.replace("b01: 00000c movi.n a12, 10",
-         "b00: 001810 movsp a1, a8\nb01: 00000c movi.n a12, 10"), "unreviewed dynamic stack"),
     ):
-        assert altered != fixture
+        assert altered != fixture, name
         reject_disassembly(f"integer formatter {name}", altered, expected)
-        integer_disassembly_controls += 1
-    fused = re.sub(r"\n[0-9a-f]+ <" + re.escape(INTEGER_DIGITS_SYMBOL)
-                   + r">:\n(?:[0-9a-f]+: [^\n]+\n)*", "\n", fixture, count=1)
-    fused = re.sub(r"(<" + re.escape(INTEGER_TO_CHARS_SYMBOL)
-                   + r">:\n[0-9a-f]+:) 004136 entry a1, 48\n", r"\1 01e136 entry a1, 240\n", fused, count=1)
-    fused = fused.replace("b04: 00000c mov.n a10, a3\n",
-                          "b04: 20a440 or a10, a4, a4\nb06: 20b550 or a11, a5, a5\n")
-    fused = fused.replace(f"b0a: fff7a5 call8 a00 <{INTEGER_DIGITS_SYMBOL}>\n",
-                          "b0b: c9a0c2 movi a12, 201\nb0e: 01ad mov.n a10, a1\n"
-                          "b10: 326a add.n a3, a2, a6\n"
-                          "b12: b44f81 l32r a8, 1 <literal> (400011f4 <memcpy>)\n"
-                          "b15: 0008e0 callx8 a8\n"
-                          "b18: b44381 l32r a8, 2 <literal> (40002574 <__umoddi3>)\n"
-                          "b1b: 0008e0 callx8 a8\n"
-                          "b1e: b43e81 l32r a8, 3 <literal> (40002544 <__udivdi3>)\n"
-                          "b21: 0008e0 callx8 a8\n")
-    fused_frames = parse_frames(fused, budgets)
-    assert INTEGER_DIGITS_SYMBOL not in fused_frames
-    assert fused_frames[INTEGER_TO_CHARS_SYMBOL] == INTEGER_FUSED_FRAME
-    fused_selected = evaluate(fused_frames, budgets, integer_digits_inlined=True)
-    for path in ("httpd_stop_json_http", "httpd_stop_json_mcp", "mqtt_stop_json_mqtt", "mqtt_heartbeat_build"):
-        assert fused_selected["path:" + path] <= selected["path:" + path]
-    for name, altered in (
-        ("fused frame growth", fused.replace("01e136 entry a1, 240", "020136 entry a1, 256")),
-        ("fused copy growth", fused.replace("movi a12, 201", "movi a12, 257")),
-        ("fused copy destination", fused.replace("b0e: 01ad mov.n a10, a1", "b0e: 02ad mov.n a10, a2")),
-    ):
-        assert altered != fused
-        reject_disassembly(f"integer formatter {name}", altered, "inlined digits need the reviewed")
         integer_disassembly_controls += 1
     integer_source = (REPO / "main/logic/json_integer.hpp").read_text(encoding="utf-8")
     integer_callers = {path: (REPO / path).read_text(encoding="utf-8")
@@ -5426,7 +3886,7 @@ def self_test() -> None:
         raise AssertionError("self-test accepted an additional integer builder source caller")
     integer_source_controls += 1
     for owner in ("heartbeat",):
-        for member in ("json_integer_append", "json_integer_to_chars", "json_integer_length", "json_integer_digits"):
+        for member in ("json_integer_append", "json_integer_length"):
             altered_budget = json.loads(json.dumps(budgets))
             altered_budget["paths"][f"mqtt_{owner}_build"]["symbols"].remove(member)
             try:
@@ -6018,10 +4478,6 @@ def self_test() -> None:
             reject_document("changed bounded DMA recursion", mutated, "one-level/sibling recursion contract")
     resync_controls = self_test_zero_alignment_resync()
     print(f"stack budget self-test: PASS ({negative_checks} malformed schemas rejected, "
-          f"{stop_controls} stop-source/path/callback/shortcut, "
-          f"{heater_controls} heater-source/scratch/callback/receipts, "
-          f"{heater_packed_controls} heater-storage/output controls, "
-          f"{heater_mechanical_controls} heater-path/dispatch controls, "
           f"{packed_config_controls} complete packed-config controls, "
           f"{packed_inventory_controls} exact-config/ELF-only controls, "
           f"{inventory_controls} inventory/growth/allocation/reserve controls, "
@@ -6033,8 +4489,6 @@ def self_test() -> None:
           f"{retirement_controls} MQTT-retirement/SDK/codec path, "
           f"{discovery_controls} MQTT-discovery/source/depth path, "
           f"{staged_stack_controls} staged-source/path, "
-          f"{diagnosis_controls} diagnosis-source/path, "
-          f"{numeric_disassembly_controls} diagnosis-numeric-calls, "
           f"{upload_stack_controls} OTA-upload-source/path, "
           f"{shutdown_controls} shutdown-source/path, "
           f"{shutdown_optimizer_controls} shutdown-inlining, "
@@ -6076,16 +4530,13 @@ def main(argv: list[str]) -> int:
         text = disassemble(args.elf, args.objdump)
     else:
         try:
-            listing = args.disassembly.read_text(encoding="utf-8")
-            text = heater_stack.bind_string_literals(listing, None, BudgetError)
+            text = args.disassembly.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as exc:
             raise BudgetError(f"cannot read {args.disassembly}: {exc}") from exc
     validate_packed_config_inventory(text)
     validate_shutdown_inlining(text, budgets)
-    validate_status_numeric_calls(text, budgets)
     frames = parse_frames(text, budgets)
-    result = evaluate(frames, budgets, integer_digits_inlined=(
-        INTEGER_DIGITS_SYMBOL not in frames and frames.get(INTEGER_TO_CHARS_SYMBOL) == INTEGER_FUSED_FRAME))
+    result = evaluate(frames, budgets)
     reserves = {task: rule["stack_bytes"] - max(result[f"path:{path}"] for path in rule["paths"])
                 for task, rule in budgets["tasks"].items()}
     tightest = min(reserves, key=reserves.get)
