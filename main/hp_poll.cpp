@@ -124,6 +124,8 @@ static std::string           s_incomplete_profile;
 // the next converter/layout mismatch.
 static logic::RawCaptureState s_raw_capture;
 static uint32_t               s_raw_capture_generation = 0;
+static FaultCodeLogState      s_fault_code_log;
+static uint32_t               s_fault_code_log_generation = 0;
 
 // The CROSS-PAGE saturation witness, carried from the PREVIOUS cycle (logic/availability.hpp).
 // Poll-task-owned, RAM only, no mutex: poll_once() runs on poll_task alone and nothing else reads
@@ -441,6 +443,30 @@ using Lock = SemGuard;
             const int capped = pg.len < 32 ? pg.len : 32;
             hex_render(pg.buf, capped, hex, static_cast<int>(sizeof(hex)));
             diag_printf("poll: raw 0x%02X len=%d [%s] (running)\n", pg.reg, pg.len, hex);
+        }
+    }
+
+    // Log X10A textual error-code transitions (conv 204, e.g. "U4"/"7H") to diag/syslog so durable
+    // log history captures alphanumeric codes that numeric-only metrics pipelines drop.
+    if (hp_poll_generation_matches(cycle_generation)) {
+        if (s_fault_code_log_generation != cycle_generation) {
+            s_fault_code_log            = FaultCodeLogState{};
+            s_fault_code_log_generation = cycle_generation;
+        }
+        for (const auto& cv : fresh) {
+            if (cv.conv != 204 || cv.held || cv.held_unknown || cv.value.empty()) continue;
+            char                      prev[8];
+            const FaultCodeTransition tr =
+                fault_code_observe(s_fault_code_log, cv.reg, cv.off, cv.value.c_str(), prev);
+            if (tr == FaultCodeTransition::Active) {
+                diag_printf("hp: fault code 0x%02X/%u active (%s)\n", cv.reg, cv.off,
+                            cv.value.c_str());
+            } else if (tr == FaultCodeTransition::Changed) {
+                diag_printf("hp: fault code 0x%02X/%u changed (%s -> %s)\n", cv.reg, cv.off, prev,
+                            cv.value.c_str());
+            } else if (tr == FaultCodeTransition::Cleared) {
+                diag_printf("hp: fault code 0x%02X/%u cleared (was %s)\n", cv.reg, cv.off, prev);
+            }
         }
     }
 
