@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Assemble the GitHub Pages site (the browser installer) into _site/ from the built dist/:
 #   _site/index.html      the installer page (docs/index.html)
-#   _site/*.mjs           local installer behavior modules
-#   _site/esptool-js-*    the vendored, unmodified esptool-js bundle and its license (docs/vendor/);
-#                         flat like every other site file, which the readback requires
+#   _site/*.mjs           local installer behavior modules (incl. esp-serial-flasher.mjs)
+#   _site/esp-flasher-stub-*  the vendored, unmodified esp-flasher-stub binary and dual licenses
+#                         (docs/vendor/); flat like every other site file, which the readback requires
 #   _site/heat-pump-icon.png  the same canonical brand mark embedded in the firmware UI
-#   _site/manifest.json   esptool-js installer + OTA manifest
+#   _site/manifest.json   Web Serial installer + OTA manifest
 #   _site/artifacts.json  exact manifest-bound inventory for public-byte readback
 #   _site/changelog.json  version-bound notes shown by the firmware OTA confirmation
 #   _site/LICENSE.txt + THIRD_PARTY_NOTICES.md + Apache-2.0.txt  redistribution notices
@@ -44,8 +44,8 @@ esac
 [ -f dist/changelog.json ] || { echo "build-pages: dist/changelog.json is missing" >&2; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT"
 
-cp docs/index.html docs/serial-port-release.mjs docs/web-installer.mjs "$OUT/"
-cp docs/vendor/esptool-js-0.8.1.bundle.js docs/vendor/esptool-js-0.8.1.LICENSE "$OUT/"
+cp docs/index.html docs/serial-port-release.mjs docs/esp-serial-flasher.mjs docs/web-installer.mjs "$OUT/"
+cp docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json docs/vendor/esp-flasher-stub-1.5.0.LICENSE-APACHE docs/vendor/esp-flasher-stub-1.5.0.LICENSE-MIT "$OUT/"
 cp main/www/heat_pump_icon.png "$OUT/heat-pump-icon.png"
 cp LICENSE "$OUT/LICENSE.txt"
 cp THIRD_PARTY_NOTICES.md "$OUT/THIRD_PARTY_NOTICES.md"

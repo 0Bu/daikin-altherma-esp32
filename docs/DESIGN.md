@@ -537,7 +537,7 @@ the probe, the installed firmware, refusals, failures and the 115200-baud boot a
 and an install. The log has a fixed, window-dependent height, shows no horizontal scrollbar and
 follows new lines only while scrolled to its end. Version and flashed parts come from the same verified manifest; failure cannot
 enable a stale version. Release versus Development comes from the page path. `?trace` adds the
-esptool-js packet trace. The After flashing steps separate first/erased setup from ordinary updates
+serial flasher packet trace. The After flashing steps separate first/erased setup from ordinary updates
 and preserve breaker-off wiring instructions. See [SETUP.md](SETUP.md) for the owner task sequence.
 
 ### 5.6 Settings — the screen behind the gear

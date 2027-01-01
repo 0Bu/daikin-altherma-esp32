@@ -539,8 +539,16 @@ relevant = (workflow_dir.parents[1] / "tools/release/build-inputs.ere").read_tex
 require(text.count('relevant="$(cat tools/release/build-inputs.ere)"') == 1
         and "web-installer[.]mjs" in relevant,
         "docs/web-installer.mjs is missing from change trigger")
-require(re.search(relevant, "docs/vendor/esptool-js-0.8.1.bundle.js") is not None,
-        "the vendored esptool-js bundle is missing from change trigger")
+require(re.search(relevant, "docs/esp-serial-flasher.mjs") is not None,
+        "the standalone Web Serial flasher is missing from change trigger")
+for stub_input in (
+    "docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json",
+    "docs/vendor/esp-flasher-stub-1.5.0.LICENSE-APACHE",
+    "docs/vendor/esp-flasher-stub-1.5.0.LICENSE-MIT",
+    "scripts/verify-vendored-stub.sh",
+):
+    require(re.search(relevant, stub_input) is not None,
+            f"vendored stub input {stub_input} is missing from change trigger")
 require(re.search(relevant, "scripts/production-ota-gate.py") is not None,
         "production OTA gate changes do not publish an exact-source dev artifact")
 for release_input in (
