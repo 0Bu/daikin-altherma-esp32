@@ -198,7 +198,9 @@ class CIEventMatrixTests(unittest.TestCase):
                      '.github/workflows/mirror-idf-image.yml',
                      'test/test_logic.cpp', 'tools/domain/fixture.py', 'mainly/unrelated.cpp',
                      'docs/web-installer.mjs.backup', 'scripts/ci-build-all.sh.backup',
-                     'docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json.backup', 'docs/vendor/README.md']
+                     'docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json.backup', 'docs/vendor/README.md',
+                     'docs/vendor/esp-flasher-stub-1.-esp32s3.json',
+                     'docs/vendor/esp-flasher-stub-1..5-esp32s3.json']
         for name, expected in [(p, 'yes') for p in positives] + [(p, 'no') for p in negatives]:
             with self.subTest(path=name):
                 self.write(name)

@@ -23,6 +23,8 @@ const MAX_MONITOR_CHARS = 100000;
 const LOG_END_SLACK_PX = 8;
 const DEVICE_PROBE_TIMEOUT_MS = 10000;
 const TRANSPORT_CLEANUP_TIMEOUT_MS = 2000;
+const TRANSPORT_KEEP_OPEN_RELEASE_MS = 400;
+const TRANSPORT_DISCONNECT_TIMEOUT_MS = 1100;
 const DEVICE_FLASH_TIMEOUT_MS = 180000;
 // Each installed-firmware read has a foreground deadline. AbortSignal cancels the flasher read,
 // and the port owner still retains the lease until the transaction and cleanup have settled.
@@ -124,9 +126,10 @@ async function settleTransport(port, transport, flasher, { reset, keepOpen = fal
       await flasher.after(reset);
     } catch (failure) { error = serialFailure(failure); }
   }
-  if (keepOpen && serialPortIsOpen(port) && typeof transport?.release === "function") {
+  const hasStalledWrites = Number(transport?.activeWrites || 0) > 0;
+  if (keepOpen && !hasStalledWrites && serialPortIsOpen(port) && typeof transport?.release === "function") {
     try {
-      await transport.release({ timeoutMs: TRANSPORT_CLEANUP_TIMEOUT_MS });
+      await transport.release({ timeoutMs: TRANSPORT_KEEP_OPEN_RELEASE_MS });
       return { released: true };
     } catch (failure) { error = serialFailure(failure); }
   }
@@ -134,7 +137,7 @@ async function settleTransport(port, transport, flasher, { reset, keepOpen = fal
   if (transport && typeof transport.disconnect === "function") {
     const wasOpen = serialPortIsOpen(port);
     try {
-      await transport.disconnect({ timeoutMs: TRANSPORT_CLEANUP_TIMEOUT_MS });
+      await transport.disconnect({ timeoutMs: TRANSPORT_DISCONNECT_TIMEOUT_MS });
     } catch (failure) {
       // Ignore an already-closed port. A rejected close on an open port remains a cleanup error
       // even when the streams disappeared before the rejection arrived.
@@ -249,10 +252,16 @@ export async function resetToUserFirmware(port, delay = sleep, guard = () => {})
   // flasher stub after the compatibility probe.
   guard();
   await port.setSignals({ dataTerminalReady: false, requestToSend: true });
-  guard();
-  await delay(100);
-  guard();
-  await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+  try {
+    guard();
+    await delay(100);
+  } finally {
+    // Once asserted, EN is always released: a cancelled pulse must not hold the chip in reset,
+    // and an unplug racing cancellation must not replace the primary cancellation error.
+    try {
+      await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    } catch (_error) {}
+  }
   guard();
   await delay(250);
   guard();
@@ -297,54 +306,54 @@ function integrityError(message) {
 
 function parseMetadata(bytes, name) {
   // JSON.parse silently accepts repeated object keys. Reject them before interpreting metadata.
-  const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  let cursor = 0;
-  const whitespace = () => { while (/\s/.test(source[cursor] || "") && cursor < source.length) cursor++; };
-  const string = () => {
-    const start = cursor++;
-    while (cursor < source.length) {
-      const character = source[cursor++];
-      if (character === "\\") cursor++;
-      else if (character === '"') return JSON.parse(source.slice(start, cursor));
-    }
-    throw new Error("unterminated string");
-  };
-  const value = (depth = 0) => {
-    if (depth > 16) throw new Error("metadata is too deeply nested");
-    whitespace();
-    const opener = source[cursor];
-    if (opener === "{" || opener === "[") {
-      cursor++;
-      whitespace();
-      const closer = opener === "{" ? "}" : "]";
-      const keys = new Set();
-      if (source[cursor] !== closer) {
-        while (true) {
-          if (opener === "{") {
-            if (source[cursor] !== '"') throw new Error("invalid object key");
-            const key = string();
-            if (keys.has(key)) throw new Error(`duplicate metadata key ${key}`);
-            keys.add(key);
-            whitespace();
-            if (source[cursor++] !== ":") throw new Error("missing object colon");
-          }
-          value(depth + 1);
-          whitespace();
-          if (source[cursor] !== ",") break;
-          cursor++;
-          whitespace();
-        }
-      }
-      if (source[cursor++] !== closer) throw new Error("invalid container");
-    } else if (opener === '"') {
-      string();
-    } else {
-      const primitive = /^(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/.exec(source.slice(cursor));
-      if (!primitive) throw new Error("invalid value");
-      cursor += primitive[0].length;
-    }
-  };
   try {
+    const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    let cursor = 0;
+    const whitespace = () => { while (/\s/.test(source[cursor] || "") && cursor < source.length) cursor++; };
+    const string = () => {
+      const start = cursor++;
+      while (cursor < source.length) {
+        const character = source[cursor++];
+        if (character === "\\") cursor++;
+        else if (character === '"') return JSON.parse(source.slice(start, cursor));
+      }
+      throw new Error("unterminated string");
+    };
+    const value = (depth = 0) => {
+      if (depth > 16) throw new Error("metadata is too deeply nested");
+      whitespace();
+      const opener = source[cursor];
+      if (opener === "{" || opener === "[") {
+        cursor++;
+        whitespace();
+        const closer = opener === "{" ? "}" : "]";
+        const keys = new Set();
+        if (source[cursor] !== closer) {
+          while (true) {
+            if (opener === "{") {
+              if (source[cursor] !== '"') throw new Error("invalid object key");
+              const key = string();
+              if (keys.has(key)) throw new Error(`duplicate metadata key ${key}`);
+              keys.add(key);
+              whitespace();
+              if (source[cursor++] !== ":") throw new Error("missing object colon");
+            }
+            value(depth + 1);
+            whitespace();
+            if (source[cursor] !== ",") break;
+            cursor++;
+            whitespace();
+          }
+        }
+        if (source[cursor++] !== closer) throw new Error("invalid container");
+      } else if (opener === '"') {
+        string();
+      } else {
+        const primitive = /^(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/.exec(source.slice(cursor));
+        if (!primitive) throw new Error("invalid value");
+        cursor += primitive[0].length;
+      }
+    };
     value();
     whitespace();
     if (cursor !== source.length) throw new Error("trailing metadata");
@@ -673,7 +682,7 @@ export function selectBootPartition(partitions, otadataEntries = []) {
     const view = littleEndian(entry);
     const candidate = view.getUint32(0, true);
     const state = view.getUint32(24, true);
-    if (candidate === 0xffffffff || state === OTA_IMG_PENDING_VERIFY ||
+    if (candidate === 0 || candidate === 0xffffffff || state === OTA_IMG_PENDING_VERIFY ||
         state === OTA_IMG_INVALID || state === OTA_IMG_ABORTED ||
         view.getUint32(28, true) !== otaSequenceCrc(candidate)) continue;
     if (sequence === undefined || candidate > sequence) sequence = candidate;
@@ -776,7 +785,7 @@ export async function inspectInstalledFirmware(flasher, expectedTable, flashSize
     const firmware = app ? parseAppDescription(await read(app.offset, APP_HEAD_BYTES)) : null;
     return { layoutMatches, nvsMatches, firmware, slot: app?.label || "" };
   } catch (error) {
-    if (error?.name === "SerialOperationCancelledError" || error?.name === "FlashReadTimeoutError" || error?.name === "AbortError") throw error;
+    if (signal?.aborted || error?.name === "SerialOperationCancelledError" || error?.name === "FlashReadTimeoutError" || error?.name === "AbortError") throw error;
     return { layoutMatches, nvsMatches, firmware: null, slot: "", error: errorMessage(error) };
   }
 }
@@ -821,7 +830,7 @@ export async function probeDevice({
       loadStub,
       onLog: (text) => { if (!operation.cancelled && operation.foreground) onLog(text); }
     });
-    const connected = await flasher.connect({ signal: operation.signal });
+    const connected = await flasher.connect({ signal: operation.signal, skipFlashId: true });
     operation.guard();
     const chipFamily = connected?.chipName || flasher.chip?.chipName;
     if (!chipFamily) throw errorWithName("ChipDetectionError", "The connected ESP chip could not be identified.");
@@ -829,9 +838,11 @@ export async function probeDevice({
     if (!build) throw errorWithName("UnsupportedChipError", `${chipFamily} is not supported by this firmware.`);
     const mac = await readDeviceMac(flasher, "", operation.signal);
     operation.guard();
-    const flashId = connected?.flashId !== undefined
-      ? connected.flashId
-      : (typeof flasher.readFlashId === "function" ? await flasher.readFlashId({ signal: operation.signal }) : undefined);
+    // Always read the flash ID fresh between the two MAC reads rather than trusting any
+    // pre-MAC value returned by connect().
+    const flashId = typeof flasher.readFlashId === "function"
+      ? await flasher.readFlashId({ signal: operation.signal })
+      : undefined;
     operation.guard();
     const flashSize = await requireOfficialFlashCapacity(flasher, flashId, operation.signal);
     operation.guard();
@@ -891,7 +902,7 @@ export async function flashDevice({
     });
     const report = (value) => { operation.guard(); onState(value); };
     report({ stage: "connecting", percentage: 0, message: "Checking device" });
-    const connected = await flasher.connect({ signal: operation.signal });
+    const connected = await flasher.connect({ signal: operation.signal, skipFlashId: true });
     operation.guard();
     const chipFamily = connected?.chipName || flasher.chip?.chipName;
     const build = selectManifestBuild(manifest, chipFamily, port.getInfo());
@@ -899,9 +910,10 @@ export async function flashDevice({
       chipFamily ? `${chipFamily} is not supported by this firmware.` : "The ESP chip could not be identified.");
     const initialMac = await readDeviceMac(flasher, expectedMac, operation.signal);
     operation.guard();
-    const flashId = connected?.flashId !== undefined
-      ? connected.flashId
-      : (typeof flasher.readFlashId === "function" ? await flasher.readFlashId({ signal: operation.signal }) : undefined);
+    // Always read the flash ID fresh after binding initialMac rather than reusing connect().flashId.
+    const flashId = typeof flasher.readFlashId === "function"
+      ? await flasher.readFlashId({ signal: operation.signal })
+      : undefined;
     operation.guard();
     const flashSize = await requireOfficialFlashCapacity(flasher, flashId, operation.signal);
     operation.guard();
@@ -962,7 +974,7 @@ export async function flashDevice({
     });
     operation.guard();
     report({ stage: "restarting", percentage: 100, message: "Starting firmware" });
-    if (!keepOpen) await flasher.after("hard_reset");
+    if (!keepOpen) await flasher.after("hard_reset", { signal: operation.signal });
     operation.guard();
     completed = true;
     return { chipFamily, flashSize, build, mac };
@@ -1022,7 +1034,7 @@ export function attachWebInstaller({
     stubPath
       ? createFetchStubLoader(new URL(stubPath, location.href).toString(), {
         fetchImpl,
-        expectedSha256: stubSha256 || null,
+        expectedSha256: stubSha256,
         cryptoImpl
       })
       : null
@@ -1573,36 +1585,45 @@ export function attachWebInstaller({
   const disconnectAndUnpair = async () => {
     const port = current?.port;
     await disconnect();
+    const disconnectGeneration = generation;
     if (!port || !canForget) return;
     await portReleased(port);
+    if (current?.port === port) return;
     try {
       await forgetSerialPort(serial, port, { controller: { isReleaseBlocked: () => Boolean(foreground) } });
-      appendStatusLine("Port unpaired");
+      if (!current && generation === disconnectGeneration) appendStatusLine("Port unpaired");
     } catch (error) {
-      const feedback = releaseFeedback(error);
-      appendStatusLine(feedback.kind === "error" ? `Unpair failed: ${feedback.message}` : `Unpair skipped: ${feedback.message}`,
-        feedback.kind === "error" ? "error" : "status");
+      if (!current && generation === disconnectGeneration) {
+        const feedback = releaseFeedback(error);
+        appendStatusLine(feedback.kind === "error" ? `Unpair failed: ${feedback.message}` : `Unpair skipped: ${feedback.message}`,
+          feedback.kind === "error" ? "error" : "status");
+      }
     }
   };
   // Paired means connected: after a reload or a replug, the one port the browser still lists as
   // paired is reconnected, so the button shows the browser's state. Several paired ports stay for
   // the chooser.
   // connect() ignores this while connected or busy; after a failed check, a replug tries again.
-  const reconnectPaired = async () => {
-    let ports = [];
-    try {
-      ports = typeof serial.getPorts === "function" ? Array.from(await serial.getPorts()) : [];
-    } catch (_error) {
-      return;
-    }
-    if (ports.length !== 1) return;
-    const [port] = ports;
-    // The check itself is the only open; a busy port is retried quietly and gets one log line.
-    for (let attempt = 1; attempt <= PAIRED_OPEN_ATTEMPTS; attempt++) {
-      if (current?.compatible || foreground || serialPortLease(port)) return;
-      if (await connect({ paired: port, quietBusy: attempt < PAIRED_OPEN_ATTEMPTS }) !== PORT_BUSY) return;
-      if (attempt < PAIRED_OPEN_ATTEMPTS) await sleep(PAIRED_OPEN_RETRY_MS);
-    }
+  let reconnectingPaired = null;
+  const reconnectPaired = () => {
+    if (reconnectingPaired) return reconnectingPaired;
+    reconnectingPaired = (async () => {
+      let ports = [];
+      try {
+        ports = typeof serial.getPorts === "function" ? Array.from(await serial.getPorts()) : [];
+      } catch (_error) {
+        return;
+      }
+      if (ports.length !== 1) return;
+      const [port] = ports;
+      // The check itself is the only open; a busy port is retried quietly and gets one log line.
+      for (let attempt = 1; attempt <= PAIRED_OPEN_ATTEMPTS; attempt++) {
+        if (current?.compatible || foreground || serialPortLease(port)) return;
+        if (await connect({ paired: port, quietBusy: attempt < PAIRED_OPEN_ATTEMPTS }) !== PORT_BUSY) return;
+        if (attempt < PAIRED_OPEN_ATTEMPTS) await sleep(PAIRED_OPEN_RETRY_MS);
+      }
+    })().finally(() => { reconnectingPaired = null; });
+    return reconnectingPaired;
   };
   connectButton.addEventListener("click", () => connect());
   disconnectButton.addEventListener("click", disconnectAndUnpair);

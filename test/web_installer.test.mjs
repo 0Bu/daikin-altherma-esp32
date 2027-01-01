@@ -31,7 +31,16 @@ import {
   splitSerialChunk,
   stripSerialAnsi
 } from "../docs/web-installer.mjs";
-import { WebSerialTransport } from "../docs/esp-serial-flasher.mjs";
+import {
+  ESP_GET_SECURITY_INFO,
+  ESP_READ_REG,
+  ESP_SYNC,
+  ESP_WRITE_REG,
+  EspSerialFlasher,
+  SlipDecoder,
+  WebSerialTransport,
+  slipEncode
+} from "../docs/esp-serial-flasher.mjs";
 
 const APP_NAME = "daikin-altherma-esp32.bin";
 const OFFICIAL_PARTS = [
@@ -1626,7 +1635,10 @@ test("attached delayed reset of A cannot signal B or publish a stale success", a
   const before = lifecycleUi(dom);
   a.signalWait.resolve();
   await drainNativeTasks();
-  assert.equal(a.signals.length, 1, "cancellation must prevent the next reset signal");
+  assert.deepEqual(a.signals, [
+    { dataTerminalReady: false, requestToSend: true },
+    { dataTerminalReady: false, requestToSend: false }
+  ], "cancellation releases asserted EN on A without further reset steps");
   assert.equal(b.signals.length, 0);
   assert.equal(a.readable, null);
   assert.equal(lifecycleUi(dom), before);
@@ -2898,4 +2910,238 @@ test("an erase or write failure requires a fresh probe before either flash actio
       assert.equal(dom.element("flash-button").disabled, stage !== "keep-data write");
     });
   }
+});
+
+test("real EspSerialFlasher integration catches post-connect board swap and stubPath without SHA-256 fails closed", async (t) => {
+  // Build a real SLIP-speaking fake serial port simulating a USB-UART adapter where Board A (8 MB)
+  // is swapped for Board B (4 MB) immediately after EspSerialFlasher.connect() finishes syncing.
+  const u32le = (v) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+  const makeResp = (op, value = 0, data = new Uint8Array([0, 0])) => {
+    const out = new Uint8Array(8 + data.length);
+    out[0] = 0x01;
+    out[1] = op;
+    out[2] = data.length & 0xff;
+    out[3] = (data.length >>> 8) & 0xff;
+    out.set(u32le(value), 4);
+    out.set(data, 8);
+    return out;
+  };
+  let macReads = 0;
+  let boardSwapped = false;
+  let isOpen = false;
+  let rxController = null;
+  let readableStream = null;
+  let writableLocked = false;
+  const decoder = new SlipDecoder();
+  const makeReadable = () => new ReadableStream({
+    start(ctrl) { rxController = ctrl; },
+    cancel() { readableStream = null; }
+  });
+  const push = (frame) => queueMicrotask(() => {
+    if (!isOpen) return;
+    if (!readableStream) readableStream = makeReadable();
+    rxController.enqueue(slipEncode(frame));
+  });
+  const uartPort = {
+    getInfo() { return { usbVendorId: 0x10c4, usbProductId: 0xea60 }; },
+    get readable() { return isOpen ? readableStream : null; },
+    get writable() {
+      return isOpen ? {
+        get locked() { return writableLocked; },
+        getWriter() {
+          writableLocked = true;
+          return {
+            async write(bytes) {
+              for (const frame of decoder.push(bytes, { allowNoise: false })) {
+                if (frame.length < 8 || frame[0] !== 0x00) continue;
+                const op = frame[1];
+                const data = frame.subarray(8, 8 + (frame[2] | (frame[3] << 8)));
+                if (op === ESP_SYNC) {
+                  for (let i = 0; i < 8; i++) push(makeResp(ESP_SYNC, 0)); // stub already running
+                } else if (op === ESP_GET_SECURITY_INFO) {
+                  const sec = new Uint8Array(22);
+                  sec.set(u32le(9), 12);
+                  sec.set(u32le(1), 16);
+                  push(makeResp(op, 0, sec));
+                } else if (op === ESP_READ_REG) {
+                  const addr = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0, true);
+                  if (addr === 0x60007044) {
+                    macReads++;
+                    // Swap from Board A (8 MB) to Board B (4 MB) right after connect()'s initial MAC read.
+                    if (macReads === 2) boardSwapped = true;
+                    push(makeResp(op, boardSwapped ? 0xccddee02 : 0xccddee01));
+                  } else if (addr === 0x60007048) {
+                    push(makeResp(op, 0x0000aabb));
+                  } else if (addr === 0x60002058) {
+                    push(makeResp(op, boardSwapped ? 0x001640ef : 0x001740ef)); // 4 MB after swap
+                  } else {
+                    push(makeResp(op, 0));
+                  }
+                } else if (op === ESP_WRITE_REG) {
+                  push(makeResp(op, 0));
+                }
+              }
+            },
+            releaseLock() { writableLocked = false; },
+            async abort() { writableLocked = false; }
+          };
+        }
+      } : null;
+    },
+    async open() { isOpen = true; readableStream = makeReadable(); },
+    async close() { isOpen = false; readableStream = null; },
+    async setSignals() {}
+  };
+
+  class FastFlasher extends EspSerialFlasher {
+    constructor(opts) { super({ ...opts, delay: async () => {} }); }
+  }
+  const fixture = firmwareFixture();
+  const offer = await fixture.load();
+  await assert.rejects(
+    probeDevice({ port: uartPort, manifest: offer.manifest, TransportCtor: WebSerialTransport, FlasherCtor: FastFlasher }),
+    { name: "UnsupportedFlashSizeError" },
+    "probeDevice must read flashId fresh after binding MAC rather than trusting connect().flashId"
+  );
+  assert.equal(isOpen, false);
+
+  // attachWebInstaller with stubPath but empty stubSha256 must fail closed on stub load.
+  const dom = installerDom();
+  const serial = {
+    async requestPort() { return uartPort; },
+    async getPorts() { return [uartPort]; }
+  };
+  const prevLocation = globalThis.location;
+  const prevSecure = globalThis.isSecureContext;
+  globalThis.location = { href: "https://0bu.github.io/daikin-altherma-esp32/index.html" };
+  globalThis.isSecureContext = true;
+  t.after(() => { globalThis.location = prevLocation; globalThis.isSecureContext = prevSecure; });
+  let capturedLoader = null;
+  class CapturingFlasher {
+    constructor(opts) { capturedLoader = opts.loadStub; }
+    async connect() { await capturedLoader("ESP32-S3"); }
+  }
+  const controller = attachWebInstaller({
+    root: dom.root,
+    serial,
+    TransportCtor: WebSerialTransport,
+    FlasherCtor: CapturingFlasher,
+    stubPath: "./esp-flasher-stub-1.5.0-esp32s3.json",
+    fetchImpl: fixture.fetch,
+    cryptoImpl: webcrypto,
+    followLog: false
+  });
+  await controller.ready;
+  await controller.connect();
+  assert.match(logLines(dom, "error").at(-1), /Invalid expected SHA-256/);
+});
+
+test("inspectInstalledFirmware rethrows TimeoutError aborts, selectBootPartition ignores seq 0, and parseMetadata catches bad UTF-8", async () => {
+  const partitions = parsePartitionTable(PARTITION_TABLE);
+  const zeroSeq = otadataEntry(0);
+  assert.equal(selectBootPartition(partitions, [zeroSeq]).label, "ota_0");
+  assert.equal(selectBootPartition(partitions, [otadataEntry(2), zeroSeq]).label, "ota_1");
+
+  const controller = new AbortController();
+  const timeoutErr = new Error("timed out");
+  timeoutErr.name = "TimeoutError";
+  const flash = flashImage({ 0x8000: PARTITION_TABLE, 0xf000: otadataEntry(1), 0x10000: otadataEntry(2) });
+  const loader = {
+    async readFlash(offset, length) {
+      if (offset === 0x210000) {
+        controller.abort(timeoutErr);
+        throw timeoutErr;
+      }
+      return flash(offset, length);
+    }
+  };
+  await assert.rejects(
+    inspectInstalledFirmware(loader, PARTITION_TABLE, "8MB", () => {}, () => {}, controller.signal),
+    { name: "TimeoutError" }
+  );
+
+  // Invalid UTF-8 in manifest metadata must be wrapped as FirmwareIntegrityError.
+  await assert.rejects(
+    loadFirmwareOffer({
+      manifestUrl: "https://0bu.github.io/daikin-altherma-esp32/manifest.json",
+      fetchImpl: async () => new Response(new Uint8Array([0xff, 0xfe]), { status: 200 }),
+      cryptoImpl: webcrypto
+    }),
+    { name: "FirmwareIntegrityError" }
+  );
+});
+
+test("delayed disconnectAndUnpair does not pollute a newly connected port and concurrent reconnectPaired coalesces", async (t) => {
+  const a = lifecyclePort("A");
+  const b = lifecyclePort("B");
+  a.mainWait = pendingNative();
+  a.mainEntered = pendingNative();
+  const { controller, dom, serial } = await attachedLifecycle(t, [a, b], { followLog: false, forget: true });
+  const probingA = controller.connect();
+  await a.mainEntered.promise;
+  const unpairingA = controller.disconnectAndUnpair();
+  // Connect Port B while Port A is still waiting to release/unpair.
+  serial.choice = b;
+  await controller.connect();
+  assert.equal(controller.getSelectedPort(), b);
+  const logBefore = logLines(dom, "status").length;
+  a.mainWait.resolve();
+  await probingA;
+  await unpairingA;
+  assert.equal(controller.getSelectedPort(), b);
+  assert.equal(a.forgets, 1, "old Port A was unpaired in the background once released");
+  assert.equal(
+    logLines(dom, "status").slice(logBefore).some((line) => /Port unpaired/.test(line)),
+    false,
+    "delayed Port A unpair must not append Port unpaired to Port B's active log"
+  );
+
+  // Concurrent reconnectPaired calls coalesce into a single attempt sequence.
+  await controller.disconnect();
+  const busy = lifecyclePort("BUSY");
+  busy.openFailures = 1;
+  serial.grants = [busy];
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const first = controller.reconnectPaired();
+  const second = controller.reconnectPaired();
+  assert.equal(first, second, "concurrent reconnectPaired shares one in-flight promise");
+  await drainNativeTasks();
+  t.mock.timers.tick(2000);
+  await first;
+  assert.equal(busy.opens, 2);
+});
+
+test("resetToUserFirmware always releases EN in finally when cancelled after asserting RTS", async () => {
+  const signals = [];
+  let failRelease = false;
+  const port = {
+    async setSignals(sig) {
+      signals.push(sig);
+      if (failRelease && !sig.requestToSend) throw new Error("device unplugged");
+    }
+  };
+  let calls = 0;
+  await assert.rejects(
+    resetToUserFirmware(port, async () => {}, () => {
+      calls++;
+      if (calls === 2) throw new Error("cancelled mid-reset");
+    }),
+    /cancelled mid-reset/
+  );
+  assert.deepEqual(signals, [
+    { dataTerminalReady: false, requestToSend: true },
+    { dataTerminalReady: false, requestToSend: false }
+  ]);
+
+  signals.length = 0;
+  calls = 0;
+  failRelease = true;
+  await assert.rejects(
+    resetToUserFirmware(port, async () => {}, () => {
+      calls++;
+      if (calls === 2) throw new Error("cancelled during unplug");
+    }),
+    /cancelled during unplug/
+  );
+  assert.equal(signals.length, 2);
 });
