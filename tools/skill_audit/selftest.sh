@@ -136,10 +136,10 @@ run_case "broken relative markdown link" \
     "echo '[broken link](../../../nonexistent_file.md)' >> .agents/skills/absence-review/SKILL.md" \
     "broken relative link"
 
-# 3. Wrong XIAO board pin assignment
+# 3. Wrong AtomS3 Lite board pin assignment
 run_case "wrong board pin assignment" \
-    "sed -i.bak 's|RX=44|RX=99|g' .agents/skills/skill-audit/SKILL.md" \
-    "XIAO ESP32-S3 pin assignment must cite RX=44/TX=43"
+    "sed -i.bak 's|RX=1|RX=99|g' .agents/skills/skill-audit/SKILL.md" \
+    "AtomS3 Lite pin assignment must cite RX=1/TX=2"
 
 # 4. Missing baseline pinning contract in a review skill
 run_case "missing baseline pinning contract in review skill" \
@@ -227,16 +227,16 @@ run_optimize_case "partition phrase fixes preserve other offsets and numeric lit
     "echo 'NVS at 0x12000; preserve coredump@0x12000 and mask 0x12000; history offset 0xf000; preserve otadata@0xf000.' >> .agents/skills/absence-review/SKILL.md" \
     "NVS at 0x9000; preserve coredump@0x12000 and mask 0x12000; history offset 0x400000; preserve otadata@0xf000."
 
-run_case "swapped board pins cannot satisfy each other" \
-    "sed -i.bak 's|XIAO ESP32-S3 RX=44/TX=43, M5Stack AtomS3 Lite RX=1/TX=2|XIAO ESP32-S3 RX=1/TX=2, M5Stack AtomS3 Lite RX=44/TX=43|' .agents/skills/skill-audit/SKILL.md" \
-    "XIAO ESP32-S3 pin assignment must cite RX=44/TX=43"
+run_case "retired XIAO board mention is rejected" \
+    "echo 'Seeed XIAO ESP32-S3 RX=44/TX=43.' >> .agents/skills/skill-audit/SKILL.md" \
+    "retired board 'XIAO ESP32-S3' is no longer a supported preset"
 
 run_case "a correct board claim does not hide a conflicting claim" \
-    "echo 'XIAO ESP32-S3 RX=1/TX=2.' >> .agents/skills/skill-audit/SKILL.md" \
-    "XIAO ESP32-S3 pin assignment must cite RX=44/TX=43"
+    "echo 'AtomS3 Lite RX=44/TX=43.' >> .agents/skills/skill-audit/SKILL.md" \
+    "AtomS3 Lite pin assignment must cite RX=1/TX=2"
 
 run_case "wrapped and reversed board pin pairs remain valid" \
-    "printf '\nXIAO ESP32-S3:\nTX=43/RX=44.\nAtomS3 Lite: TX=2/RX=1.\n' >> .agents/skills/absence-review/SKILL.md" \
+    "printf '\nAtomS3 Lite:\nTX=2/RX=1.\n' >> .agents/skills/absence-review/SKILL.md" \
     "14 skills and 3 reviewer agents clean" 0
 
 run_case "nested reviewer file references are checked" \

@@ -14,7 +14,7 @@ Read-only by default (see [AGENTS.md](../../../AGENTS.md#authorization-boundary)
 
 ## Target identity
 
-- Chip is always `esp32s3` (XIAO ESP32-S3 RX=44/TX=43, M5Stack AtomS3 Lite RX=1/TX=2; Docker has no macOS USB passthrough, so Docker builds and host `esptool` flashes).
+- Chip is always `esp32s3` (M5Stack AtomS3 Lite RX=1/TX=2; Docker has no macOS USB passthrough, so Docker builds and host `esptool` flashes).
 - For `bench`, read host and MAC from the private inventory (`~/.config/daikin-altherma-esp32/production-ota.json`). Verify `/status` reports that MAC before touching USB (unless recovering an image from this same run on the already-verified port).
 - List candidates (`ls /dev/cu.usbmodem* /dev/cu.usbserial*`), probe only candidate ports (every `esptool` probe resets the chip), and require exactly one port whose `esptool --port <port> chip-id` MAC matches case-insensitively. Stop and ask if ambiguous or running another project's firmware.
 

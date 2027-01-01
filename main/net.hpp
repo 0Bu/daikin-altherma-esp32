@@ -31,8 +31,8 @@ EthPins net_eth_pins();
 
 // The pads to withhold from the X10A / ENV III / indicator / button pickers — the four SPI pins
 // once a controller has ACTUALLY been found on them, and nothing otherwise. Empty is the important
-// half: a board with no W5500 must keep every one of those GPIOs offerable, since on the XIAO they
-// are ordinary pads people wire X10A to.
+// half: a board with no W5500 must keep every one of those GPIOs offerable, since without the PoE
+// base they are ordinary header pads usable for X10A or ENV III.
 ReservedPins net_eth_reserved_pins();
 
 // Is a W5500 wired to those pads? Probes the SPI bus ONCE and caches the answer; cheap by design

@@ -161,9 +161,12 @@ inline void env3_decode_qmp6988(const Env3QmpCalibration& c, const uint8_t raw[6
     pressure_hpa = static_cast<float>(env3_qmp_pressure_raw(c, dp, tx)) / 1600.0f;
 }
 
-inline bool env3_board_supported(const Config& c) {
-    const BoardPreset* board = board_selected_preset(c);
+inline bool env3_board_supported(const BoardPreset* board) {
     return board && board->vendor == BoardVendor::M5Stack && board->i2c_pin_count >= 2;
+}
+
+inline bool env3_board_supported(const Config& c) {
+    return env3_board_supported(board_selected_preset(c));
 }
 
 // Saving an enabled sensor is proof-gated: selecting a pair of pins is only a wiring claim, not

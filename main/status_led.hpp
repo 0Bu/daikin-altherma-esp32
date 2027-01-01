@@ -3,8 +3,8 @@
 // make the recovery button's destructive factory reset visible while it happens.
 //
 // The hardware is a RUNTIME choice (config_model.hpp led_gpio/led_type/led_inverted): one published
-// image serves both a plain GPIO LED (Seeed XIAO ESP32-S3, GPIO21 active-low) and an addressable
-// WS2812 (M5Stack AtomS3 Lite, GPIO35). The state -> pattern rule both back-ends render is
+// image serves both an addressable WS2812 (M5Stack AtomS3 Lite, GPIO35) and a plain GPIO LED
+// (custom ESP32-S3 boards). The state -> pattern rule both back-ends render is
 // logic/led_pattern.hpp.
 #include "logic/led_pattern.hpp"
 

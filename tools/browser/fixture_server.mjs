@@ -19,7 +19,7 @@ const STATUS = Object.freeze({
   ota: { channel: "dev", busy: false, state: "idle" },
   ntp: { server: "pool.ntp.org", synced: true },
   net: { eth: { present: false } },
-  hp: { connected: true, last_poll_ms: 50, rx: 44, tx: 43 },
+  hp: { connected: true, last_poll_ms: 50, rx: 1, tx: 2 },
   profile: { id: "browser-fixture", name: "Browser fixture" },
   detect: { valid: true, model: "Daikin Altherma browser fixture", capacity_kw: 8,
     families: ["Altherma 3 R"], ou_eeprom: "012345" },
@@ -28,18 +28,18 @@ const STATUS = Object.freeze({
 
   modbus: { host: "", port: 502, unit_id: 1, enabled: false, connected: false },
   board: {
-    preset_id: "seeed_xiao_esp32s3", preset_name: "Seeed XIAO ESP32-S3", user_set: true,
+    preset_id: "m5stack_atoms3_lite", preset_name: "M5Stack AtomS3 Lite", user_set: true,
+    vendor: "m5stack",
     presets: [
-      { id: "seeed_xiao_esp32s3", name: "Seeed XIAO ESP32-S3", vendor: "seeed",
-        led_gpio: 21, led_type: 0, led_inverted: true, btn_gpio: -1, btn_active_low: true },
       { id: "m5stack_atoms3_lite", name: "M5Stack AtomS3 Lite", vendor: "m5stack",
-        led_gpio: 35, led_type: 1, led_inverted: false, btn_gpio: 41, btn_active_low: true },
+        led_gpio: 35, led_type: 1, led_inverted: false, btn_gpio: 41, btn_active_low: true,
+        i2c_pins: [1, 2, 5, 6, 7, 8, 38] },
     ],
     pins_local: [1, 2, 5, 6, 21, 35, 41, 43, 44],
-    rx: 44, tx: 43, channel: 0, led_gpio: 21, led_type: 0, led_inverted: true,
-    btn_gpio: -1, btn_active_low: true,
+    rx: 1, tx: 2, channel: 0, led_gpio: 35, led_type: 1, led_inverted: false,
+    btn_gpio: 41, btn_active_low: true,
   },
-  env3: { supported: true, enabled: false, sda: -1, scl: -1, pins_avail: [1, 2, 5, 6] },
+  env3: { supported: true, enabled: false, sda: -1, scl: -1, pins_avail: [5, 6, 7, 8, 38] },
 });
 
 const VALUES = Object.freeze({ values: [

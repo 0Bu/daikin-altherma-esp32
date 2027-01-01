@@ -18,10 +18,11 @@ namespace daik {
 // Stable identity of a board preset explicitly selected by the user. `Custom` is also the default
 // numeric value; board_user_set distinguishes untouched build defaults from a deliberately saved
 // Custom selection. The preset table maps these ids to names, vendors and hardware values.
+// Numeric value 2 is reserved (retired preset) so legacy NVS blobs migrate cleanly to Custom and
+// never alias a future preset.
 enum class BoardPresetId : uint8_t {
     Custom = 0,
     M5StackAtomS3Lite = 1,
-    SeeedXiaoEsp32S3 = 2,
 };
 
 // Runtime Modbus profile. Auto starts with Altherma 4 extended registers and gracefully falls back
@@ -114,8 +115,8 @@ struct Config {
     // X10A link cache — PERSISTED (config.cpp): the wiring/protocol is boot-invariant, cached and
     // tried first by the detection sweep, re-persisted on change (hp_poll.cpp poll_detect).
     Protocol    proto    = Protocol::I;  // last detected framing (I/S); tried first, then the other
-    int         rx_pin   = 44;
-    int         tx_pin   = 43;
+    int         rx_pin   = 1;
+    int         tx_pin   = 2;
     // Hash of the last proven physical identity (profile/link/fingerprint), persisted beside the
     // link solely to scope trend restoration. Zero means detection has not proven this identity.
     uint32_t    x10a_identity_fp = 0;
@@ -154,14 +155,14 @@ struct Config {
     // ── Board-local hardware: the status indicator + the recovery button — PERSISTED ─────────────
     // RUNTIME, not Kconfig, and that is the whole point. CI publishes ONE esp32s3 image
     // (scripts/ci-build-all.sh), but the boards it runs on disagree about their own onboard parts:
-    // a Seeed XIAO ESP32-S3 has a plain active-low LED on GPIO21 and no button; an M5Stack AtomS3
-    // Lite has a WS2812 on GPIO35 and a button on GPIO41. Compiling either in would fork the
-    // published artifact (and with it the manifest, the web installer and the OTA feed) per board.
-    // So the image carries BOTH drivers and picks from NVS at boot — exactly the way the X10A
-    // rx/tx pins already work. Kconfig supplies only the first-boot defaults.
-    // -1 = absent/disabled, and it is the default for the button on purpose: an unconfigured input
-    // pin FLOATS, and a floating pin that reads low for five seconds would factory-reset a board
-    // nobody touched. Opt-in, never inherited from a default.
+    // an M5Stack AtomS3 Lite has a WS2812 on GPIO35 and a button on GPIO41, while custom ESP32-S3
+    // boards may use a plain GPIO LED (active-low or active-high), no LED, or a different button
+    // pin. Compiling one variant in would fork the published artifact (and with it the manifest,
+    // the web installer and the OTA feed) per board. So the image carries BOTH drivers and picks
+    // from NVS at boot — exactly the way the X10A rx/tx pins already work. Kconfig supplies only
+    // the first-boot defaults (M5Stack AtomS3 Lite).
+    // -1 = absent/disabled: on custom boards without a wired button, leave btn_gpio at -1 so no
+    // external signal can accidentally trigger a 5-second factory reset.
     int         led_gpio       = -1;
     int         led_type       = static_cast<int>(LedType::Gpio);   // stored as int: it is on-flash
     bool        led_inverted   = false;   // true = active-low (drive LOW to light); GPIO type only
@@ -169,12 +170,12 @@ struct Config {
     bool        btn_active_low = true;    // the usual wiring: pin to GND through the switch
     // Did the USER state this hardware, or are these merely the build's defaults? The five values
     // above cannot answer it: a fresh device is seeded from Kconfig, and those happen to EQUAL the
-    // XIAO preset — so "GPIO21, plain, active-low" is both what a XIAO owner deliberately saved and
-    // what nobody has said anything about. `board_preset_id` is the concrete statement — never
-    // inferred from LED/button values at runtime — while this flag distinguishes untouched defaults
-    // from an explicitly saved Custom board. Both ride atomically with the five hardware fields in
-    // blob v12, while remaining semantically independent: a user may disable Atom's onboard LED or
-    // reset button without changing which physical board this is.
+    // AtomS3 Lite preset — so "GPIO35, WS2812, button GPIO41" is both what an AtomS3 Lite owner
+    // deliberately saved and what nobody has said anything about. `board_preset_id` is the concrete
+    // statement — never inferred from LED/button values at runtime — while this flag distinguishes
+    // untouched defaults from an explicitly saved Custom board. Both ride atomically with the five
+    // hardware fields in blob v12, while remaining semantically independent: a user may disable
+    // Atom's onboard LED or reset button without changing which physical board this is.
     bool        board_user_set = false;
     BoardPresetId board_preset_id = BoardPresetId::Custom;
 
@@ -522,10 +523,11 @@ inline bool config_reconcile_breaks_local_pins(const Config& requested, const Co
 // changing identity without changing hardware needs a SAVE but no reboot. Pure so the combinations
 // are asserted here.
 //
-// The case that matters is `values same, not yet stated`: a XIAO owner picking "Seeed XIAO" on a
-// device still carrying the Kconfig defaults changes no value, so the old route answered
-// {"reboot":false} and saved NOTHING — the statement was dropped, the modal re-opened on "Custom",
-// and the user re-picked their board forever. It is a SAVE (persist the statement) with NO reboot.
+// The case that matters is `values same, not yet stated`: an AtomS3 Lite owner picking "M5Stack
+// AtomS3 Lite" on a device still carrying the Kconfig defaults changes no value, so the old route
+// answered {"reboot":false} and saved NOTHING — the statement was dropped, the modal re-opened on
+// "Custom", and the user re-picked their board forever. It is a SAVE (persist the statement) with
+// NO reboot.
 inline bool board_hw_same(const Config& a, const Config& b) {
     return a.led_gpio == b.led_gpio && a.led_type == b.led_type && a.led_inverted == b.led_inverted &&
            a.btn_gpio == b.btn_gpio && a.btn_active_low == b.btn_active_low;
@@ -544,11 +546,10 @@ inline bool board_save_needed(const Config& want, const Config& cur) {
 // ── What a factory reset keeps ──────────────────────────────────────────────────────────────────
 // The board hardware statement: the five board-local hardware values plus the explicit identity
 // that rides with them. A factory reset erases everything else, but these describe the PCB rather
-// than the installation. Erasing them would turn an AtomS3 Lite's recovery button off (the build
-// default leaves the button absent) on exactly the boot after its owner used it, and would drive
-// the build's default indicator (a plain LED on the XIAO's GPIO21) on a board whose LED sits
-// elsewhere. POD, so config.cpp can copy it out of the live config under the config mutex without
-// allocating.
+// than the installation. Erasing them would overwrite a custom board's LED/button pins with the
+// build's AtomS3 Lite defaults (WS2812 on GPIO35, button on GPIO41) or drop an explicit board
+// identity on exactly the boot after its owner triggered a reset. POD, so config.cpp can copy it
+// out of the live config under the config mutex without allocating.
 struct BoardHardwareStatement {
     bool          user_set       = false;
     BoardPresetId preset_id      = BoardPresetId::Custom;

@@ -11,7 +11,7 @@ description: Audit canonical skills and reviewers against daikin-altherma-esp32 
 ## What counts as drift
 
 `SKILL-DRIFT` exists only where `.agents/skills/*/SKILL.md` (plus `references/`) or `.agents/agents/*.md` contradicts ground-truth code, config, scripts, or docs:
-- a **wrong number** — partition offset (`nvs@0x9000`, `otadata@0xf000`, `phy_init@0x11000`, `coredump@0x12000`, `ota_0@0x20000`, `ota_1@0x210000`, `history@0x400000`), 8 MB flash, slot size `0x1f0000`, `sys.max_alloc >= 10000`, pins (Seeed XIAO ESP32-S3 RX=44/TX=43, M5Stack AtomS3 Lite RX=1/TX=2).
+- a **wrong number** — partition offset (`nvs@0x9000`, `otadata@0xf000`, `phy_init@0x11000`, `coredump@0x12000`, `ota_0@0x20000`, `ota_1@0x210000`, `history@0x400000`), 8 MB flash, slot size `0x1f0000`, `sys.max_alloc >= 10000`, pins (M5Stack AtomS3 Lite RX=1/TX=2).
 - a **removed/renamed symbol** — endpoints (`/status`, `/values`, `/diag`, `/coredump`, `/crash/dismiss`, `/ota/update`, `/detect`), MCP tools, NVS keys, Kconfig options, paths, scripts, functions.
 - a **stale set or broken pointer** — target `esp32s3`, supported boards, script/hook mismatches, or 404 links.
 

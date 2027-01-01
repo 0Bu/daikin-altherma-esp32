@@ -945,8 +945,8 @@ static esp_err_t set_board(httpd_req_t* req) {
     std::string reason;
     if (!board_identity_valid(c, reason)) return send_bad_req(req, reason.c_str());
 
-    // ENV III is an M5Stack-board feature. Switching to a Seeed or Custom board retires the optional
-    // sensor in this same atomic save; its controls disappear as soon as the pending selection is no
+    // ENV III is an M5Stack-board feature. Switching to a Custom board retires the optional sensor
+    // in this same atomic save; its controls disappear as soon as the pending selection is no
     // longer M5Stack, so the server must make the hidden state explicit rather than retain it.
     if (c.env3_enabled && !env3_board_supported(c)) c.env3_enabled = false;
 
@@ -960,9 +960,9 @@ static esp_err_t set_board(httpd_req_t* req) {
     const esp_err_t env_result = env3_save_preflight(req, cur, c, env_allowed);
     if (!env_allowed) return env_result;
 
-    // Two independent questions, and answering them with ONE comparison is what made a XIAO owner's
-    // save vanish (legacy-257): picking the preset your device already carries moves no VALUE, but
-    // it is still the first time anyone stated what this board is.
+    // Two independent questions, and answering them with ONE comparison is what made a default-pin
+    // board owner's save vanish (legacy-257): picking the preset your device already carries moves
+    // no VALUE, but it is still the first time anyone stated what this board is.
     // board_save_needed/board_reboot_needed (logic/config_model.hpp, host-tested) keep them apart —
     // persist the statement, but claim no reboot for it, since no driver's pin changed.
     if (!board_env_save_needed(c, cur)) {

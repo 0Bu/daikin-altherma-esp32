@@ -1,4 +1,4 @@
-// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
+// translation-source: a750d0907ecefb8df03edcfc418ee0b13a0ceb886895eb0ea5fc96f49346a7db
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -560,7 +560,6 @@ I18N.fi = localeValues([
   /* card.hw_led */ (pin, kind) => `GPIO${pin} · ${kind}`,
   /* card.hw_btn */ (pin) => `GPIO${pin}`,
   /* card.hw_board_m5stack */ "M5Stack AtomS3 Lite on pieni ESP32-S3-kortti, jossa on WS2812 RGB -tila-LED.",
-  /* card.hw_board_seeed */ "Seeed XIAO ESP32-S3 on Seeed Studion pieni ESP32-S3-kortti.",
   /* card.hw_board_other */ (name) => `Valittu kortti: ${name}.`,
   /* card.hw_active_low */ "aktiivinen LOW",
   /* card.hw_active_high */ "aktiivinen HIGH",

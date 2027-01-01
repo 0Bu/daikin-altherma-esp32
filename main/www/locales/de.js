@@ -1,4 +1,4 @@
-// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
+// translation-source: a750d0907ecefb8df03edcfc418ee0b13a0ceb886895eb0ea5fc96f49346a7db
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -560,7 +560,6 @@ I18N.de = localeValues([
   /* card.hw_led */ (pin, kind) => `GPIO${pin} · ${kind}`,
   /* card.hw_btn */ (pin) => `GPIO${pin}`,
   /* card.hw_board_m5stack */ "Das M5Stack AtomS3 Lite ist ein kompaktes ESP32-S3-Board mit integrierter WS2812-RGB-Status-LED.",
-  /* card.hw_board_seeed */ "Das Seeed XIAO ESP32-S3 ist ein kompaktes ESP32-S3-Board von Seeed Studio.",
   /* card.hw_board_other */ (name) => `Ausgewähltes Board: ${name}.`,
   /* card.hw_active_low */ "aktiv bei LOW",
   /* card.hw_active_high */ "aktiv bei HIGH",

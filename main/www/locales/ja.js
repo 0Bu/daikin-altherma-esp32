@@ -1,4 +1,4 @@
-// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
+// translation-source: a750d0907ecefb8df03edcfc418ee0b13a0ceb886895eb0ea5fc96f49346a7db
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -560,7 +560,6 @@ I18N.ja = localeValues([
   /* card.hw_led */ (pin, kind) => `GPIO${pin} · ${kind}`,
   /* card.hw_btn */ (pin) => `GPIO${pin}`,
   /* card.hw_board_m5stack */ "M5Stack AtomS3 LiteはWS2812 RGB状態LEDを内蔵した小型ESP32-S3基板です。",
-  /* card.hw_board_seeed */ "Seeed XIAO ESP32-S3はSeeed Studio製の小型ESP32-S3基板です。",
   /* card.hw_board_other */ (name) => `選択中の基板：${name}。`,
   /* card.hw_active_low */ "アクティブLOW",
   /* card.hw_active_high */ "アクティブHIGH",

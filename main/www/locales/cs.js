@@ -1,4 +1,4 @@
-// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
+// translation-source: a750d0907ecefb8df03edcfc418ee0b13a0ceb886895eb0ea5fc96f49346a7db
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -560,7 +560,6 @@ I18N.cs = localeValues([
   /* card.hw_led */ (pin, kind) => `GPIO${pin} · ${kind}`,
   /* card.hw_btn */ (pin) => `GPIO${pin}`,
   /* card.hw_board_m5stack */ "M5Stack AtomS3 Lite je kompaktní deska ESP32-S3 s integrovanou stavovou RGB LED WS2812.",
-  /* card.hw_board_seeed */ "Seeed XIAO ESP32-S3 je kompaktní deska ESP32-S3 od Seeed Studio.",
   /* card.hw_board_other */ (name) => `Vybraná deska: ${name}.`,
   /* card.hw_active_low */ "aktivní v LOW",
   /* card.hw_active_high */ "aktivní v HIGH",

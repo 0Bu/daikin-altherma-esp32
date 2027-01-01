@@ -1,4 +1,4 @@
-// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
+// translation-source: a750d0907ecefb8df03edcfc418ee0b13a0ceb886895eb0ea5fc96f49346a7db
 const ukNoun = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a
   : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c;
 const ukAria = (x) => (l, d) => `${l} — часова шкала ${x}. ${d}. Клавіші зі стрілками озвучують окремі зразки.`;
@@ -564,7 +564,6 @@ I18N.uk = localeValues([
   /* card.hw_led */ (pin, kind) => `GPIO${pin} · ${kind}`,
   /* card.hw_btn */ (pin) => `GPIO${pin}`,
   /* card.hw_board_m5stack */ "M5Stack AtomS3 Lite — компактна плата ESP32-S3 із вбудованим RGB-індикатором стану WS2812.",
-  /* card.hw_board_seeed */ "Seeed XIAO ESP32-S3 — компактна плата ESP32-S3 від Seeed Studio.",
   /* card.hw_board_other */ (name) => `Вибрана плата: ${name}.`,
   /* card.hw_active_low */ "активний LOW",
   /* card.hw_active_high */ "активний HIGH",

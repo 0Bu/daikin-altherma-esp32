@@ -345,7 +345,7 @@ function pinSelRow(label, id, val, pins, key, help, keepOffList = true) {
 }
 
 // Resolve a distinct editable pair when a newly selected concrete board still carries an old
-// board's cached link (XIAO 44/43 on Atom is the common transition). The dropdown may contain only
+// board's cached link (for example Custom 44/43 on Atom). The dropdown may contain only
 // offerable pins, yet changing either select must submit two usable values. Keep either current pin
 // that is valid; fill only the absent side(s) from the ordered server list.
 function boardLinkPickerValues(rx, tx, pins, restricted) {
@@ -747,7 +747,6 @@ function boardRow() {
   const env = S.status?.env3 || {};
   const board = b.preset_name || (b.user_set ? t("board.preset_custom") : t("board.not_selected"));
   const boardDetail = b.preset_id === "m5stack_atoms3_lite" ? t("card.hw_board_m5stack")
-    : b.preset_id === "seeed_xiao_esp32s3" ? t("card.hw_board_seeed")
     : t("card.hw_board_other", board);
   const active = b.led_inverted ? t("card.hw_active_low") : t("card.hw_active_high");
   const ledDetail = b.led_gpio == null || b.led_gpio < 0 ? t("card.hw_led_disabled")

@@ -37,17 +37,17 @@ menu "Daikin Altherma Configuration"
 
     config DAIKIN_RX_PIN
         int "X10A RX GPIO (heat pump TX -> ESP RX)"
-        default 44
+        default 1
         help
-            GPIO wired to X10A pin 2 (the heat pump's TX). Default 44 (XIAO ESP32-S3 pad D7).
+            GPIO wired to X10A pin 2 (the heat pump's TX). Default 1 (M5Stack AtomS3 Lite Grove G1).
             This is only the first-boot default: a runtime override (web UI) is persisted
             and tried first, so custom wiring survives reboot.
 
     config DAIKIN_TX_PIN
         int "X10A TX GPIO (ESP TX -> heat pump RX)"
-        default 43
+        default 2
         help
-            GPIO wired to X10A pin 3 (the heat pump's RX). Default 43 (XIAO ESP32-S3 pad D6).
+            GPIO wired to X10A pin 3 (the heat pump's RX). Default 2 (M5Stack AtomS3 Lite Grove G2).
 
     # ── MQTT / Home Assistant ─────────────────────────────────────────────────
     config DAIKIN_MQTT_BROKER_URI
@@ -108,10 +108,10 @@ menu "Daikin Altherma Configuration"
 
     # ── Status LED ────────────────────────────────────────────────────────────
     # DEFAULTS ONLY. The indicator's pin, driver and polarity are runtime settings (NVS, POST
-    # /set_board) so ONE published image can serve boards with different onboard parts — a Seeed
-    # XIAO ESP32-S3 (plain LED, GPIO21, active-low) and an M5Stack AtomS3 Lite (WS2812, GPIO35).
-    # These values only seed a device that has never been configured. Same relationship Kconfig
-    # already has with DAIKIN_RX_PIN / DAIKIN_TX_PIN.
+    # /set_board) so ONE published image can serve M5Stack AtomS3 Lite (WS2812, GPIO35) as well as
+    # custom ESP32-S3 boards (plain GPIO LED, WS2812, or disabled). These values only seed a device
+    # that has never been configured. Same relationship Kconfig already has with DAIKIN_RX_PIN /
+    # DAIKIN_TX_PIN.
     config DAIKIN_STATUS_LED_ENABLE
         bool "Status LED indicator: enabled by default"
         default y
@@ -135,35 +135,34 @@ menu "Daikin Altherma Configuration"
     config DAIKIN_STATUS_LED_GPIO
         int "Status LED GPIO pin (first-boot default)"
         depends on DAIKIN_STATUS_LED_ENABLE
-        default 21
+        default 35
         help
             GPIO pin of the status LED. Set to -1 to disable, or match your board's onboard LED.
-            On Seeed XIAO ESP32-S3 it is 21; on M5Stack AtomS3 Lite it is 35 (a WS2812 — also
-            set DAIKIN_STATUS_LED_WS2812). Runtime-changeable in the web UI, so this only
-            matters for a device that has never been configured.
+            Default 35 is the M5Stack AtomS3 Lite WS2812 RGB LED. Runtime-changeable in the web UI,
+            so this only matters for a device that has never been configured.
 
     config DAIKIN_STATUS_LED_WS2812
         bool "Status LED is an addressable WS2812 (first-boot default)"
         depends on DAIKIN_STATUS_LED_ENABLE
-        default n
+        default y
         help
             The indicator is a WS2812/WS2812C addressable pixel driven over RMT, not a plain
             level-driven LED. Both drivers are compiled in and the choice is runtime — this is
-            only the first-boot default. Set for M5Stack AtomS3 Lite (GPIO35). The display-equipped
-            AtomS3 and M5StickS3 boards are not supported.
+            only the first-boot default. Enabled by default for M5Stack AtomS3 Lite (GPIO35). The
+            display-equipped AtomS3 and M5StickS3 boards are not supported.
 
     config DAIKIN_STATUS_LED_INVERTED
         bool "Invert LED state (Active Low, first-boot default)"
         depends on DAIKIN_STATUS_LED_ENABLE
-        default y
+        default n
         help
-            Invert the LED logic. On Seeed XIAO boards, the built-in LED is Active Low
-            (GPIO Low = LED ON). Ignored for a WS2812, which encodes "off" as the zero colour.
+            Invert the LED logic for a plain GPIO LED (GPIO Low = LED ON). Ignored for a WS2812,
+            which encodes "off" as the zero colour.
 
     # ── Recovery button ───────────────────────────────────────────────────────
     config DAIKIN_BUTTON_GPIO
         int "Recovery button GPIO pin (first-boot default)"
-        default -1
+        default 41
         help
             GPIO of a momentary button that FACTORY-RESETS the device when held for 5 seconds:
             stored config and WiFi credentials, trend/dwell history, the history journal and any
@@ -172,10 +171,10 @@ menu "Daikin Altherma Configuration"
             privacy erase succeeds. It is the only config reset that does not need network access
             to the device — the cure for "it joined a network I can't reach".
 
-            DEFAULT -1 (disabled) ON PURPOSE. An unconfigured input pin floats, and a floating
-            pin that happens to read "pressed" for five seconds would erase the config of a board
-            nobody touched. Enable it deliberately, per board, in the web UI (or here).
-            On M5Stack AtomS3 Lite the onboard button is GPIO41, active-low.
+            Default 41 matches the M5Stack AtomS3 Lite front button (active-low with internal
+            pull-up). On custom boards without a button on GPIO41, set this to -1 (or your wired
+            button pin) in the web UI so external circuitry cannot pull GPIO41 low for 5 seconds
+            and trigger an unintended factory reset.
 
     config DAIKIN_BUTTON_ACTIVE_LOW
         bool "Recovery button is active-low (first-boot default)"
@@ -221,8 +220,8 @@ menu "Daikin Altherma Configuration"
     #
     # The pin defaults are the M5Stack ATOMIC PoE Base's, which is the only Ethernet hardware this
     # firmware is written for; the AtomS3 Lite's side header carries exactly GPIO5/6/7/8 and the
-    # base occupies all of it. The same four pads are broken out on the Seeed XIAO ESP32-S3, so a
-    # hand-wired W5500 module works there too.
+    # base occupies all of it. Custom ESP32-S3 boards with a hand-wired W5500 on GPIO5/6/7/8 work
+    # the same way.
     #
     # Consequence worth stating where the pins are set: on the AtomS3 Lite the base leaves ONLY the
     # Grove port (GPIO1/2) free, which X10A needs — so an Ethernet install has no pins left for the

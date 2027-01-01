@@ -125,7 +125,6 @@ body:
       label: ESP32 board
       description: The little board running this firmware — not the heat pump.
       options:
-        - Seeed XIAO ESP32-S3
         - M5Stack AtomS3 Lite
         - Another ESP32-S3 board
         - I do not know

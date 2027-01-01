@@ -30,8 +30,8 @@ An ESP32 exceeds this rating; powering it from X10A is outside that specificatio
 
 ## Visual wiring diagram — M5Stack AtomS3 Lite (Grove)
 
-Select **RX1 / TX2** under **Settings → Protocol**. The shipped defaults are 44/43, which this
-board does not expose. A Grove cable needs three connected wires when USB powers the board:
+**RX1 / TX2** are the shipped firmware defaults, so a fresh AtomS3 Lite wired to the Grove port
+needs no RX/TX change. A Grove cable needs three connected wires when USB powers the board:
 
 ```text
 Daikin X10A                     Grove breakout           AtomS3 Lite
@@ -61,17 +61,6 @@ Make the joints **wire by wire**: X10A order is `5V, HP-TX, HP-RX, NC, GND`, whe
 verify pin 1 and continuity unpowered with a multimeter, insulate unused 5 V and NC ends, and place
 the input divider in the **HP-TX → ESP32-RX** path.
 
-### Same wiring on a Seeed XIAO ESP32-S3
-
-| X10A | XIAO |
-|---|---|
-| Pin 2 HP-TX, through input protection | **D7 / GPIO44 (RX)** |
-| Pin 3 HP-RX | **D6 / GPIO43 (TX)** |
-| Pin 5 GND | **GND** |
-
-These are the firmware defaults, so a fresh XIAO wired this way needs no RX/TX change. Leave pin 1
-disconnected with USB power.
-
 ## Bi-Zone modules and the X12A port
 
 With an EKMIK/EKMIKC Bi-Zone or secondary mixing PCB, an internal harness may already occupy the
@@ -93,15 +82,15 @@ detected Ethernet remove occupied pins.
 With **Custom**, the firmware knows chip reservations but cannot know your PCB routing. Compare
 the list with that board's schematic. On a Waveshare ESP32-S3-DevKitC-1, the typical eligible set is
 GPIO1/2/4–18/35–38/43/44/47/48, subject to the actual flash/PSRAM build and occupied pins.
-GPIO0/3/45/46 are straps, 19/20 are the USB console, 39–42 are dedicated JTAG, and the default
-indicator uses GPIO21.
+GPIO0/3/45/46 are straps, 19/20 are the USB console, 39–42 are dedicated JTAG, and the shipped
+AtomS3 Lite defaults use GPIO35 (WS2812 LED) and GPIO41 (recovery button).
 
 Detection tries the saved pair, the default pair, and both swapped orders—**it never scans all
 GPIOs**. Software role swapping only recovers a swapped GPIO assignment on the 3.3 V side while the
 input-level divider remains on **HP-TX**. If the two signal wires are swapped on the heat-pump (5 V)
 side of a one-sided voltage divider, 5 V **HP-TX** lands directly on an unprotected ESP32 GPIO and
 cannot be made safe in software. Mixing a signal with +5 V or GND is also unsafe.
-GPIO16/17 from classic ESP32 guides are absent on the two presets.
+GPIO16/17 from classic ESP32 guides are absent on AtomS3 Lite.
 
 ## Check the link
 

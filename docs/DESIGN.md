@@ -568,7 +568,7 @@ Settings fault count excludes the X10A and ENV III tasks that the firmware skipp
 
 The Hardware modal records board identity independently of pins. Choosing a preset fills recommended
 peripherals; disabling LED/reset does not change the preset. ENV III is editable only for a pending
-M5Stack selection and hidden/disabled for Custom/Seeed. Safe distinct SDA/SCL options reflect exposed
+M5Stack selection and hidden/disabled for Custom. Safe distinct SDA/SCL options reflect exposed
 pins. Enabling the sensor requires a live SHT30/QMP6988 probe. Keeping an active pin pair requires
 a fresh connected sample. The board and sensor settings save together. A preflight refusal preserves
 the draft. On Save, if the current status shows a different boot or

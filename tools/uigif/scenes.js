@@ -284,8 +284,6 @@ const DEMO = (() => {
              presets: [
                { id: "m5stack_atoms3_lite", name: "M5Stack AtomS3 Lite", vendor: "m5stack",
                  led_gpio: 35, led_type: 1, led_inverted: false, btn_gpio: 41, btn_active_low: true },
-               { id: "seeed_xiao_esp32s3", name: "Seeed XIAO ESP32-S3", vendor: "seeed",
-                 led_gpio: 21, led_type: 0, led_inverted: true, btn_gpio: -1, btn_active_low: true },
              ] },
     env3: { supported: true, enabled: true, connected: true, fresh: true, error: "",
             sda: 2, scl: 1, temperature_c: 20.25, humidity_pct: 45.5, pressure_hpa: 1008.75,

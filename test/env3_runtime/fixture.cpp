@@ -81,7 +81,7 @@ void board_start() {
     env3_start();
     REQUIRE(!env3_status().started && !sdk::task_fn);
     adapter::cfg.env3_enabled    = true;
-    adapter::cfg.board_preset_id = BoardPresetId::SeeedXiaoEsp32S3;
+    adapter::cfg.board_preset_id = BoardPresetId::Custom;
     env3_start();
     REQUIRE(!env3_status().started && !sdk::task_fn);
     adapter::cfg.board_preset_id = BoardPresetId::M5StackAtomS3Lite;

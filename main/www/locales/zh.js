@@ -1,4 +1,4 @@
-// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
+// translation-source: a750d0907ecefb8df03edcfc418ee0b13a0ceb886895eb0ea5fc96f49346a7db
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -560,7 +560,6 @@ I18N.zh = localeValues([
   /* card.hw_led */ (pin, kind) => `GPIO${pin} · ${kind}`,
   /* card.hw_btn */ (pin) => `GPIO${pin}`,
   /* card.hw_board_m5stack */ "M5Stack AtomS3 Lite 是一款紧凑型 ESP32-S3 开发板，内置 WS2812 RGB 状态 LED。",
-  /* card.hw_board_seeed */ "Seeed XIAO ESP32-S3 是 Seeed Studio 的紧凑型 ESP32-S3 开发板。",
   /* card.hw_board_other */ (name) => `已选开发板：${name}。`,
   /* card.hw_active_low */ "低电平有效",
   /* card.hw_active_high */ "高电平有效",

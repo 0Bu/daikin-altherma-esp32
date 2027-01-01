@@ -3240,6 +3240,29 @@
       },
       "test_source_sha256": "de35d2f531e6158dcf673908de5bef88df55e2311dabc435f9c2297e75cf5f81",
       "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17, macOS host",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3, pinned ESP-IDF v6.1.1 Docker, aarch64",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15.2, release-coverage Docker, x86-64"
+      },
+      "date": "2027-01-01",
+      "hosted_confirmation": "The x86-64 release-coverage Docker result is the hosted candidate. Authoritative GitHub CI confirmation remains separate.",
+      "measurement_limits": [
+        "gcc-15-linux-ubuntu26-aarch64 receives the measured GCC 15 x86-64 counts pending an arm64 Ubuntu 26.04 GCC 15 container run."
+      ],
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker (--with-host-tests), and daikin-altherma-esp32-release-coverage x86-64 Docker",
+      "scope": "Retire the Seeed XIAO ESP32-S3 preset (keep M5Stack AtomS3 Lite + Custom only, reserve legacy NVS preset id 2 for Custom migration, switch first-boot Kconfig and Config defaults to AtomS3 Lite), add direct BoardPreset* overload env3_board_supported(const BoardPreset*) in main/logic/env3.hpp, and add retired-preset/non-M5Stack/no-I2C branch tests in test/test_logic.cpp: board_presets.hpp 76/102 -> 79/102 (Clang 17 Darwin) and 85/112 -> 88/112 (GCC 13/15); env3.hpp 92/120 unchanged (Clang 17 Darwin) and 112/144 -> 113/144 (GCC 13/15).",
+      "sources": {
+        "main/logic/board_presets.hpp": "72912241671e363859d6037ab6da2b35c8480b5e3217aca112efffca0ac9cf53",
+        "main/logic/config_model.hpp": "347c2b08c56ff1062a162afe787a1e1d07ea50c2da3a4e519e02454bbedf0410",
+        "main/logic/config_store.hpp": "44639cc2f3d1028fea20fb7a95433c088d6c0888ca2a74aeefed0f5829aadac9",
+        "main/logic/env3.hpp": "881049669783b32c97d027cfa08d7e2f944a5d7849d950f57f710befdeecbbb1",
+        "main/logic/led_pattern.hpp": "8b29bb39ca8fe149f4ae8157bb5ae92832531f3b0c302e43d45cdf349bf14190"
+      },
+      "test_source_sha256": "a6d9410958c8722e0e20f2c5ad972af9c9337ceba65c7df7c4c11b81ae0a2f57",
+      "validation_boundary": "Host Clang 17 and container GCC 13/15 measured on exact source and test revision; hosted CI confirmation and physical device behavior remain separate."
     }
   ],
   "method": "Exact taken/outcome inventories are measured by scripts/run-mock-tests.sh --coverage and bound to compiler family, major version, platform and (for local Linux) CPU architecture (aarch64 vs x86_64); hosted profiles bind the runner OS and image. The gate rejects inventory mismatches and any historical ratio decrease. Updated hosted inventories require authoritative CI confirmation. Historical measurement notes remain in Git; profiles contain the enforced counts. Measurements below identify changed sources and local compiler provenance without changing checker rules or the 95-percent executable-line floor.",
@@ -3259,7 +3282,7 @@
       },
       "main/logic/board_presets.hpp": {
         "outcomes": 102,
-        "taken": 76
+        "taken": 79
       },
       "main/logic/boot_guard.hpp": {
         "outcomes": 22,
@@ -3657,7 +3680,7 @@
       },
       "main/logic/board_presets.hpp": {
         "outcomes": 112,
-        "taken": 85
+        "taken": 88
       },
       "main/logic/boot_guard.hpp": {
         "outcomes": 22,
@@ -3737,7 +3760,7 @@
       },
       "main/logic/env3.hpp": {
         "outcomes": 144,
-        "taken": 112
+        "taken": 113
       },
       "main/logic/error_codes.hpp": {
         "outcomes": 14,
@@ -4055,7 +4078,7 @@
       },
       "main/logic/board_presets.hpp": {
         "outcomes": 112,
-        "taken": 85
+        "taken": 88
       },
       "main/logic/boot_guard.hpp": {
         "outcomes": 22,
@@ -4135,7 +4158,7 @@
       },
       "main/logic/env3.hpp": {
         "outcomes": 144,
-        "taken": 112
+        "taken": 113
       },
       "main/logic/error_codes.hpp": {
         "outcomes": 14,
@@ -4453,7 +4476,7 @@
       },
       "main/logic/board_presets.hpp": {
         "outcomes": 112,
-        "taken": 85
+        "taken": 88
       },
       "main/logic/boot_guard.hpp": {
         "outcomes": 22,
@@ -4533,7 +4556,7 @@
       },
       "main/logic/env3.hpp": {
         "outcomes": 144,
-        "taken": 112
+        "taken": 113
       },
       "main/logic/error_codes.hpp": {
         "outcomes": 14,

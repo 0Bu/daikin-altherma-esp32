@@ -283,23 +283,23 @@ for (const pattern of patterns) assert.ok(rendered.includes(pattern[3]),
 
 S.status = {
   board: {
-    preset_id: "seeed_xiao_esp32s3", preset_name: "Seeed XIAO ESP32-S3", user_set: true,
+    preset_id: "custom", preset_name: "", user_set: true,
     led_gpio: 21, led_type: 0, led_inverted: true, btn_gpio: -1, btn_active_low: true,
   },
   env3: { supported: false, enabled: false },
 };
 rendered = renderSandbox.__renderBoard("de");
 boardButton = rendered.match(/<button class="hardware-config-open[^>]*>[\s\S]*?<\/button>/)?.[0] || "";
-assert.match(boardButton, /<span>Seeed XIAO ESP32-S3<\/span>/,
-  "the right action must display only the selected XIAO board name");
+assert.match(boardButton, /<span>Benutzerdefiniert<\/span>/,
+  "the right action must display only the selected Custom board label");
 assert.doesNotMatch(boardButton, /GPIO|LED|ENV III|Keine/,
-  "XIAO pin and peripheral details must stay in the explanation tongue");
+  "custom plain-LED pin and peripheral details must stay in the explanation tongue");
 assert.ok(rendered.includes("LED auf GPIO21, aktiv bei LOW."));
 assert.ok(rendered.includes("Nicht konfiguriert."));
 assert.ok(rendered.includes(I18N.de["board.ledlegend_gpio"]));
 assert.ok(rendered.includes(I18N.de["board.hint"]));
 for (const pattern of patterns) assert.ok(rendered.includes(pattern[6]),
-  `German XIAO hardware tongue must include GPIO phase: ${pattern[6]}`);
+  `German custom plain-LED hardware tongue must include GPIO phase: ${pattern[6]}`);
 assert.doesNotMatch(rendered, /Außensensor:/,
   "a board without ENV support must not claim an outdoor-sensor assignment");
 assert.ok(!rendered.includes(I18N.de["env.pins_hint"]),

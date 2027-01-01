@@ -6,13 +6,14 @@ authentication or API TLS.
 
 ## 1. Choose and wire the hardware
 
-Use an **ESP32-S3 with at least 8 MB flash**. [BOARDS.md](BOARDS.md) lists the supported presets and
-accessory limits. The common signal pairs are:
+Use an **ESP32-S3 with at least 8 MB flash**. [BOARDS.md](BOARDS.md) lists the supported
+**M5Stack AtomS3 Lite** preset, **Custom** board rules, and accessory limits. The shipped X10A
+defaults match AtomS3 Lite's Grove port:
 
 | Board | ESP32 RX | ESP32 TX |
 |---|---:|---:|
-| Seeed XIAO ESP32-S3 | GPIO44 / D7 | GPIO43 / D6 |
-| M5Stack AtomS3 Lite, Grove port | GPIO1 / G1 | GPIO2 / G2 |
+| M5Stack AtomS3 Lite, Grove port (default) | GPIO1 / G1 | GPIO2 / G2 |
+| Custom ESP32-S3 | Any free chip-safe GPIO | Any free chip-safe GPIO |
 
 Switch off the heat pump at the breaker before connecting its service port. Follow
 [WIRING.md](WIRING.md) for connector orientation, signal direction and voltage protection. Use USB
@@ -73,8 +74,9 @@ Open the header gear (**Settings**):
    defaults and limits X10A and ENV III pin selectors to its exposed pads. Peripheral changes reboot
    the board. Use **Custom** (with your board's schematic) for other hardware, and **None** for
    absent peripherals.
-2. Under **Protocol**, select the wired **RX/TX** GPIOs. XIAO (`44/43`) is the firmware default;
-   AtomS3 Lite Grove wiring requires selecting `GPIO1/2` once. The working pair is saved.
+2. Under **Protocol**, verify or select the wired **RX/TX** GPIOs. AtomS3 Lite Grove (`GPIO1/2`) is
+   the firmware default; other wiring requires selecting the wired pair once. The working pair is
+   saved.
 
 Detection tries the saved pair, the default pair, and each pair exchanged—it does not scan all
 GPIOs. Once answered, the working pins show read-only. Protocol and model are detected on every boot

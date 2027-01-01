@@ -3,21 +3,21 @@
 // reference boards, plus the GPIOs each board actually exposes for external I2C accessories, as ONE
 // table the web UI's "Board" dropdown fills from.
 //
-// WHY THIS EXISTS. One published esp32s3 image serves every board, so the indicator and the button
-// are runtime settings (config_model.hpp, POST /set_board) seeded from Kconfig — and the shipped
-// Kconfig seed is the XIAO's plain LED on GPIO21. Flash or OTA that image onto an M5Stack AtomS3
-// Lite, whose only light is a WS2812 on GPIO35, and the firmware drives a pin with nothing on it:
-// the board looks dead while being perfectly healthy, and nothing on /diag says otherwise. The five
-// numbers that fix it — and the header-pin inventory that keeps accessory selectors honest — are
-// documented per-board facts (docs/BOARDS.md) that the user should not have to transcribe from a
-// datasheet into form fields.
+// WHY THIS EXISTS. One published esp32s3 image serves M5Stack AtomS3 Lite as well as custom
+// ESP32-S3 boards, so the indicator and the button are runtime settings (config_model.hpp, POST
+// /set_board) seeded from Kconfig (M5Stack AtomS3 Lite: WS2812 on GPIO35, button on GPIO41).
+// Custom boards with different onboard LEDs or no recovery button can change or disable them at
+// runtime, while AtomS3 Lite owners can pick the preset to restore its documented facts and narrow
+// external pin selectors to the board's real connectors (docs/BOARDS.md) without transcribing
+// datasheets.
 //
-// WHY IT IS FIRMWARE DATA rather than a table in www/js/settings.js: a browser-side copy would be a SECOND
-// statement of the same board facts, free to drift from docs/BOARDS.md and from the validator with
-// nothing to catch it — and a preset that fills pins the device then REJECTS is worse than no preset
-// at all. Living here, it is served through /status.board.presets (so the modal's presets and its
-// pin dropdowns arrive in one payload, no second fetch to fail) and the CI logic test asserts every
-// offered preset passes the very validator POST /set_board applies (board_hw_valid).
+// WHY IT IS FIRMWARE DATA rather than a table in www/js/settings.js: a browser-side copy would be a
+// SECOND statement of the same board facts, free to drift from docs/BOARDS.md and from the
+// validator with nothing to catch it — and a preset that fills pins the device then REJECTS is
+// worse than no preset at all. Living here, it is served through /status.board.presets (so the
+// modal's presets and its pin dropdowns arrive in one payload, no second fetch to fail) and the CI
+// logic test asserts every offered preset passes the very validator POST /set_board applies
+// (board_hw_valid).
 //
 // WHAT IT IS NOT: a claim about which board this is. The firmware cannot learn what it is soldered
 // to — there is no board-ID EEPROM and nothing the ESP32-S3 can report (board_pins.hpp says this at
@@ -34,12 +34,11 @@ namespace daik {
 // display name. Features tied to an accessory ecosystem (currently M5Stack ENV III) use it together
 // with explicit connector metadata, without hard-coding one model name or accidentally enabling on
 // a different vendor whose LED/button pins happen to match.
-enum class BoardVendor : uint8_t { Unknown = 0, M5Stack, Seeed };
+enum class BoardVendor : uint8_t { Unknown = 0, M5Stack };
 
 inline const char* board_vendor_name(BoardVendor vendor) {
     switch (vendor) {
         case BoardVendor::M5Stack: return "m5stack";
-        case BoardVendor::Seeed:   return "seeed";
         default:                   return "unknown";
     }
 }
@@ -57,11 +56,11 @@ struct BoardPreset {
     const char* name;
     BoardVendor vendor;
     int         led_gpio;        // -1 = no indicator on this board
-    int         led_type;        // LedType as int (0 = plain GPIO, 1 = WS2812), like Config::led_type
-    bool        led_inverted;    // GPIO type only; a WS2812 encodes "off" as the zero colour
-    int         btn_gpio;        // -1 = no button broken out (the XIAO) — NOT "user must wire one"
-    bool        btn_active_low;
-    const int*  x10a_pins;       // physically exposed GPIOs allowed for the X10A UART
+    int           led_type; // LedType as int (0 = plain GPIO, 1 = WS2812), like Config::led_type
+    bool          led_inverted; // GPIO type only; a WS2812 encodes "off" as the zero colour
+    int           btn_gpio;     // -1 = no button broken out — NOT "user must wire one"
+    bool          btn_active_low;
+    const int*    x10a_pins; // physically exposed GPIOs allowed for the X10A UART
     int         x10a_pin_count;
     const int*  i2c_pins;        // physically exposed GPIOs allowed for an external I2C accessory
     int         i2c_pin_count;
@@ -69,15 +68,14 @@ struct BoardPreset {
 
 // Upper bound on a returned list, for sizing a caller's buffer. Asserted against the real table
 // host-side so it cannot silently drift.
-inline constexpr int BOARD_PRESETS_MAX = 2;
-inline constexpr int BOARD_X10A_PINS_MAX = 10;
-inline constexpr int BOARD_I2C_PINS_MAX = 8;
+inline constexpr int BOARD_PRESETS_MAX   = 1;
+inline constexpr int BOARD_X10A_PINS_MAX = 7;
+inline constexpr int BOARD_I2C_PINS_MAX  = 8;
 
 // Board-physical X10A inventories from docs/BOARDS.md. Every entry must additionally pass the
 // generic chip/build safety rule below; the table answers only the fact that rule cannot know:
 // whether the PCB actually routes the pad to a usable connector/header.
 inline constexpr int ATOMS3_LITE_X10A_PINS[] = {1, 2, 5, 6, 7, 8, 38};
-inline constexpr int XIAO_ESP32S3_X10A_PINS[] = {1, 2, 4, 5, 6, 7, 8, 9, 43, 44};
 
 // AtomS3 Lite pin map C124: Grove G1/G2 and side-header G5-G8/G38 are usable for ENV III. Although
 // GPIO39 is physically exposed beside GPIO38, repeated ENV III tests on separate AtomS3 Lite boards
@@ -100,14 +98,6 @@ inline const BoardPreset* board_presets_all(int& count) {
          "M5Stack AtomS3 Lite", BoardVendor::M5Stack, 35, 1, false, 41, true,
          ATOMS3_LITE_X10A_PINS, static_cast<int>(sizeof(ATOMS3_LITE_X10A_PINS) / sizeof(int)),
          ATOMS3_LITE_I2C_PINS, static_cast<int>(sizeof(ATOMS3_LITE_I2C_PINS) / sizeof(int))},
-        // Plain single-colour LED, ACTIVE LOW (pin driven LOW = lit). No button broken out, so the
-        // preset leaves the recovery button off rather than guessing a free pin for the user to
-        // solder to: an unconfigured input floats, and a floating pin that reads "pressed" for five
-        // seconds factory-resets a board nobody touched (recovery_button.cpp).
-        {BoardPresetId::SeeedXiaoEsp32S3, "seeed_xiao_esp32s3",
-         "Seeed XIAO ESP32-S3", BoardVendor::Seeed, 21, 0, true, -1, true,
-         XIAO_ESP32S3_X10A_PINS, static_cast<int>(sizeof(XIAO_ESP32S3_X10A_PINS) / sizeof(int)),
-         nullptr, 0},
     };
     count = (int)(sizeof(presets) / sizeof(presets[0]));
     return presets;

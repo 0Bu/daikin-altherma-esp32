@@ -173,7 +173,7 @@ for (const explanation of ["Verbindungs-Erklärung", "Protokoll-Erklärung", "RX
                            "Firmware-Erklärung", "Kanal-Erklärung", "Sprach-Erklärung"])
   assert.ok(html.includes(explanation), `Protocol/Firmware explanation must include: ${explanation}`);
 
-// A concrete board is authoritative for the editable X10A inventory. Old XIAO defaults may still
+// A concrete board is authoritative for the editable X10A inventory. Old Custom pins may still
 // be cached immediately after Atom was selected, but they must neither reappear as options nor make
 // both selects fall onto the same first GPIO. The first interaction submits the distinct suggested
 // board pair. Custom keeps the legacy off-list value because its physical headers are unknowable.
@@ -184,9 +184,9 @@ html = sandbox.__renderEsp32();
 let rxSelect = html.match(/<select[^>]*id="e32Rx"[\s\S]*?<\/select>/)?.[0] || "";
 let txSelect = html.match(/<select[^>]*id="e32Tx"[\s\S]*?<\/select>/)?.[0] || "";
 assert.doesNotMatch(rxSelect, /value="44"|value="43"/,
-  "Atom RX options must not resurrect XIAO-only cached pins");
+  "Atom RX options must not resurrect off-board cached pins");
 assert.doesNotMatch(txSelect, /value="44"|value="43"/,
-  "Atom TX options must not resurrect XIAO-only cached pins");
+  "Atom TX options must not resurrect off-board cached pins");
 assert.match(rxSelect, /value="1" selected/, "an invalid cached pair must start at Atom GPIO1 for RX");
 assert.match(txSelect, /value="2" selected/, "the suggested Atom TX must stay distinct from RX");
 
