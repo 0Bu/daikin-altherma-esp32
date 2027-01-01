@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -695,6 +695,7 @@ I18N.de = localeValues([
   /* lang.saved */ "Sprache gespeichert",
   /* mb.flow_scale_help */ "Unbestätigte /100-Skalierung (Prüfung/Fallback); L/min am Gerät prüfen. Aus Bewegung, ΔT, Leistung und 24h-Check ausgeschlossen.",
   /* mb.comp_starts.title */ "Beobachtete Modbus-Verdichterstarts",
+  /* mb.comp_starts.compact_title */ "Verdichterstarts (24 h)",
   /* mb.comp_starts.counts */ (s, d) => `${s} Sitzung · ${d} (24 h)`,
   /* mb.comp_starts.coverage */ (o, g, c) => `${o} beobachtet · ${g} Lücke${g === 1 ? "" : "n"} · ${c} s Abfrage (kürzere Läufe können fehlen; kein Gerätezähler)`,
   /* mb.comp_starts.paused */ "Kontinuität pausiert",

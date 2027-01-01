@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -695,6 +695,7 @@ I18N.ja = localeValues([
   /* lang.saved */ "言語を保存しました",
   /* mb.flow_scale_help */ "未確認の /100 換算（判別中/フォールバック）。L/min を機器表示と比較してください。動画・ΔT・熱出力・24h診断から除外。",
   /* mb.comp_starts.title */ "Modbus で観測した圧縮機起動回数",
+  /* mb.comp_starts.compact_title */ "圧縮機起動回数 (24 h)",
   /* mb.comp_starts.counts */ (s, d) => `${s} セッション · ${d} (24 h)`,
   /* mb.comp_starts.coverage */ (o, g, c) => `観測 ${o} · 欠損 ${g} · ${c} s 周期（短い運転は見落とす場合あり；機器積算値ではありません）`,
   /* mb.comp_starts.paused */ "連続性一時停止",

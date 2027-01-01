@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
 const csAria = (x) => (l, d) => `${l} — časová osa ${x}. ${d}. Jednotlivé vzorky lze přečíst klávesami se šipkami.`;
 const csMb = (a, p = "u registru") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.cs = localeValues([
@@ -695,6 +695,7 @@ I18N.cs = localeValues([
   /* lang.saved */ "Jazyk uložen",
   /* mb.flow_scale_help */ "Neověřené škálování /100 (čeká sonda/náhradní profil); porovnejte L/min s displejem. Bez animace, ΔT, výkonu a 24h kontroly.",
   /* mb.comp_starts.title */ "Pozorované starty kompresoru přes Modbus",
+  /* mb.comp_starts.compact_title */ "Starty kompresoru (24 h)",
   /* mb.comp_starts.counts */ (s, d) => `${s} relace · ${d} (24 h)`,
   /* mb.comp_starts.coverage */ (o, g, c) => `${o} sledováno · ${g} ${g === 1 ? "mezera" : g >= 2 && g <= 4 ? "mezery" : "mezer"} · dotaz ${c} s (kratší běhy mohou uniknout; nejde o součet jednotky)`,
   /* mb.comp_starts.paused */ "návaznost pozastavena",

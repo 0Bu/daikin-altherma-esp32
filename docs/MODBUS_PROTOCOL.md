@@ -286,9 +286,10 @@ counts observed `0 -> 1` rising edges on FC04 Input `31` (*Compressor running*):
   [ARCHITECTURE.md](ARCHITECTURE.md#history-persistence)). Disabling Modbus or changing
   `mb_host`/`mb_port`/`mb_unit_id` resets live and `.noinit` state; factory reset additionally
   erases the flash journal. Exposed at [`/status.modbus.comp_starts`](API.md#device-links-and-configuration),
-  on [`<base>/heartbeat`](MQTT.md#heartbeat), in the standalone `compressor_state` (`31`) UI view,
-  and beneath the Modbus *Compressor running* row in the Compressor schematic inspector
-  ([DESIGN.md](DESIGN.md)).
+  on [`<base>/heartbeat`](MQTT.md#heartbeat), in the standalone Modbus Input `31` (`compressor_state`)
+  value expander with full coverage/continuity details, and as a compact single-line 24-hour
+  lower-bound row (`≥ <last_24h>` with `Modbus` badge, hidden while unobserved) in the Compressor
+  schematic inspector ([DESIGN.md](DESIGN.md)).
 * **Sub-sweep cadence limit.** Input `31` is sampled on the full-cycle sweep (`cadence_s = 5` s
   nominal), so compressor starts or off-gaps shorter than `5` s between sweeps can be missed.
 * **Separate from X10A.** This counter stays distinct from X10A `comp_rps` observation.

@@ -210,7 +210,9 @@ const context = {
     if (key === "hist.pump_active") return "Läuft";
     if (key === "hist.pump_inactive") return "Steht";
     if (key === "hist.pump_aria") return `${arg} — Umwälzpumpenverlauf. ${arg2}`;
+    if (key === "src.modbus_tag") return "modbus";
     if (key === "mb.comp_starts.title") return "Beobachtete Modbus-Verdichterstarts";
+    if (key === "mb.comp_starts.compact_title") return "Verdichterstarts (24 h)";
     if (key === "mb.comp_starts.counts") return `${arg} Sitzung · ${arg2} (24 h)`;
     if (key === "mb.comp_starts.coverage") return `${arg} beobachtet · ${arg2} Lücke${arg2 === 1 ? "" : "n"} · ${args[2]} s Abfrage (kürzere Läufe können fehlen; kein Gerätezähler)`;
     if (key === "mb.comp_starts.paused") return "Kontinuität pausiert";
@@ -2371,6 +2373,40 @@ try {
   assert.match(x10aHtml, /data-hist="comp_rps"/);
   assert.doesNotMatch(x10aHtml, /vhist-mb-starts|Beobachtete Modbus-Verdichterstarts/,
     "X10A comp_rps must never display Modbus compressor starts");
+
+  // 5. Compact inspector mode (used by Compressor schematic inspector, both X10A-active and Modbus-only fallback)
+  S.status.hp = { connected: false };
+  S.status.modbus.comp_starts = {
+    observed: true, continuity_ok: true, session: 3, last_24h: 10,
+    gaps_session: 0, gaps_24h: 0, observed_s_24h: 7200, cadence_s: 5,
+  };
+  const compactHtml = h.histHtml("compressor_state", "", "Verdichter", "", false, true);
+  assert.match(compactHtml, /class="inspect-row mb-row vhist-mb-starts-compact"/);
+  assert.match(compactHtml, /Verdichterstarts \(24 h\)/);
+  assert.match(compactHtml, /class="mb-tag">modbus<\/span>/);
+  assert.match(compactHtml, /≥ 10/);
+  assert.doesNotMatch(compactHtml, /Sitzung|beobachtet|Lücke|Abfrage|Gerätezähler|Kontinuität pausiert/);
+
+  S.status.modbus.comp_starts = {
+    observed: true, continuity_ok: false, session: 3, last_24h: 10,
+    gaps_session: 1, gaps_24h: 1, observed_s_24h: 7200, cadence_s: 5,
+  };
+  const compactPausedHtml = h.histHtml("compressor_state", "", "Verdichter", "", false, true);
+  assert.match(compactPausedHtml, /≥ 10/);
+  assert.doesNotMatch(compactPausedHtml, /Kontinuität pausiert|beobachtet|Lücke/);
+
+  S.status.modbus.comp_starts = {
+    observed: false, continuity_ok: false, session: 0, last_24h: 0,
+    gaps_session: 0, gaps_24h: 0, observed_s_24h: 0, cadence_s: 5,
+  };
+  const compactWaitingHtml = h.histHtml("compressor_state", "", "Verdichter", "", false, true);
+  assert.doesNotMatch(compactWaitingHtml, /vhist-mb-starts|Verdichterstarts \(24 h\)|Warte auf/);
+  S.hist.delete(h.histCacheKey("compressor_state", "modbus"));
+  S._modbus = [];
+  const compactEmptyWaitingHtml = h.histHtml("compressor_state", "", "Verdichter", "", false, true);
+  assert.doesNotMatch(compactEmptyWaitingHtml, /vhist-mb-starts|Verdichterstarts \(24 h\)|Warte auf/);
+  assert.match(compactEmptyWaitingHtml, /vhist-flat/,
+    "compact waiting empty history omits hidden comp_starts so flat layout stays intact");
 
   // 6. Disabled Modbus / omitted comp_starts renders nothing
   S.status.modbus = { enabled: false, connected: false, host: "" };

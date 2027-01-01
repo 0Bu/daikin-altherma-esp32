@@ -723,6 +723,7 @@ const I18N = {
     "lang.saved": "Language saved",
     "mb.flow_scale_help": "Unverified /100 flow scaling (probe pending/fallback); compare L/min with unit display. Excluded from pipe motion, ΔT, heat output and 24-hour check.",
     "mb.comp_starts.title": "Observed Modbus compressor starts",
+    "mb.comp_starts.compact_title": "Compressor starts (24 h)",
     "mb.comp_starts.counts": (s, d) => `${s} session · ${d} (24 h)`,
     "mb.comp_starts.coverage": (o, g, c) => `${o} observed · ${g} gap${g === 1 ? "" : "s"} · ${c} s poll (shorter runs may be missed; not a unit total)`,
     "mb.comp_starts.paused": "continuity paused",

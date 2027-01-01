@@ -336,12 +336,13 @@ compressor witness omits heat-output curves and stopped-compressor pump overrun 
 current-transformer phases and inverter current retain their own histories, while HomeHub keeps
 independent 24-hour rings across its 35 buffered registers — including `modbus_power` (`51`),
 `compressor_state` (`31`, including contiguous active-phase count across the 24-hour five-minute
-raster; standalone `compressor_state` views — the Modbus Input `31` value expander and Compressor schematic
-fallback inspector, including empty history — as well as the Compressor schematic inspector directly
-beneath the live Modbus *Compressor running* row when X10A is active, show the standalone observed
-Modbus compressor-start counter readout with `session` / `last_24h` counts, observed duration, gaps,
-poll cadence, continuity status, and the explicit sub-sweep/not-a-unit-total limit as an independent
-counter persisted across reboots and OTA updates), `modbus_defrost_state` (`35`), setpoints/offsets/power limits, and mode, abnormality and
+raster; the standalone Modbus Input `31` value expander, including empty history, shows the full
+observed Modbus compressor-start counter readout with `session` / `last_24h` counts, observed
+duration, gaps, poll cadence, continuity status, and the explicit sub-sweep/not-a-unit-total limit
+as an independent counter persisted across reboots and OTA updates, while the Compressor schematic
+inspector — both directly beneath the live Modbus *Compressor running* row when X10A is active and
+in its Modbus-only fallback chart — renders a compact single-line petrol row with a `Modbus` badge
+and `≥ <last_24h>` once observed and hides the row while unobserved), `modbus_defrost_state` (`35`), setpoints/offsets/power limits, and mode, abnormality and
 binary timelines ([MODBUS_PROTOCOL.md](MODBUS_PROTOCOL.md)) — without splicing into X10A series;
 `pump_state` (`30`) and `modbus_space_state` (`53`) serve as standalone Modbus fallback timelines
 for X10A `x10a_pump_state` and `x10a_space_state` when X10A is unavailable. Because a five-minute

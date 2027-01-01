@@ -421,9 +421,10 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
   assert.match(x10aComp, /data-hist="comp_rps"/);
   assert.doesNotMatch(x10aComp, /vhist-mb-starts/);
 
-  // Compressor schematic inspector shows observed Modbus starts directly beneath the Modbus
-  // Compressor running row when X10A is online, avoids duplication in Modbus-only fallback, and
-  // hides it when Modbus is disabled.
+  // Compressor schematic inspector shows a compact single-line 24h lower-bound Modbus starts row
+  // directly beneath the Modbus Compressor running row when X10A is online, keeps the same compact
+  // row without duplication in Modbus-only fallback, hides it while unobserved, and hides it when
+  // Modbus is disabled.
   ui.S.status = {
     ...base,
     modbus: {
@@ -443,22 +444,85 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
   ui.renderInspect("open");
   const compRowsHtml = ui.el("inspRows").innerHTML;
   const mbRowIdx = compRowsHtml.indexOf("inspect-row mb-row");
-  const startsIdx = compRowsHtml.indexOf("vhist-mb-starts");
+  const startsIdx = compRowsHtml.indexOf("vhist-mb-starts-compact");
   assert.ok(mbRowIdx >= 0 && startsIdx > mbRowIdx && /Verdichter aktiv|Compressor running/.test(compRowsHtml),
-    "Compressor inspector places observed Modbus starts directly under Compressor running [Modbus]");
-  assert.match(compRowsHtml, /5 session · 3 \(24 h\)/);
+    "Compressor inspector places compact Modbus starts directly under Compressor running [Modbus]");
+  assert.match(compRowsHtml, /Compressor starts \(24 h\) <span class="mb-tag">modbus<\/span>/);
+  assert.match(compRowsHtml, /≥ 3/);
+  assert.doesNotMatch(compRowsHtml, /session|observed|gap|poll|unit total|continuity paused/);
 
-  // Modbus-only fallback (X10A down): compressor_state chart owns comp_starts; inspRows must not duplicate it.
-  ui.S.status = { ...ui.S.status, hp: { ...ui.S.status.hp, connected: false } };
+  // Signature stays stable when only hidden detail fields change while observed + last_24h hold.
+  const sigBeforeTick = ui.S.inspSig;
+  ui.S.status = {
+    ...ui.S.status,
+    modbus: {
+      ...ui.S.status.modbus,
+      comp_starts: {
+        ...ui.S.status.modbus.comp_starts,
+        session: 6, gaps_24h: 2, observed_s_24h: 14400, continuity_ok: false,
+      },
+    },
+  };
+  ui.renderInspect("refresh");
+  assert.equal(ui.S.inspSig, sigBeforeTick,
+    "Compressor inspector signature ignores hidden detail-field ticks");
+  assert.match(ui.el("inspRows").innerHTML, /≥ 3/);
+  assert.doesNotMatch(ui.el("inspRows").innerHTML, /continuity paused/);
+
+  // Unobserved comp_starts stays hidden in Compressor inspector (X10A active)
+  ui.S.status = {
+    ...ui.S.status,
+    modbus: {
+      ...ui.S.status.modbus,
+      comp_starts: {
+        observed: false, continuity_ok: false, session: 0, last_24h: 0,
+        gaps_session: 0, gaps_24h: 0, observed_s_24h: 0, cadence_s: 5,
+      },
+    },
+  };
+  ui.renderInspect("refresh");
+  assert.doesNotMatch(ui.el("inspRows").innerHTML, /vhist-mb-starts|Compressor starts \(24 h\)|Waiting for/,
+    "unobserved comp_starts stays hidden in Compressor inspector");
+
+  // Modbus-only fallback (X10A down): compressor_state chart owns the same compact row; inspRows must not duplicate it.
+  ui.S.status = {
+    ...base,
+    hp: { ...base.hp, connected: false },
+    modbus: {
+      ...base.modbus,
+      comp_starts: {
+        observed: true, continuity_ok: true, session: 5, last_24h: 3,
+        gaps_session: 1, gaps_24h: 1, observed_s_24h: 10800, cadence_s: 5,
+      },
+    },
+  };
   ui.S._values = [];
   ui.S.live = ui.liveData();
   ui.S.inspSig = "";
   ui.S.inspHistSig = "";
   ui.renderInspect("open");
-  assert.match(ui.el("inspHist").innerHTML, /vhist-mb-starts/,
-    "Modbus-only Compressor inspector renders comp_starts in compressor_state chart");
+  assert.match(ui.el("inspHist").innerHTML, /vhist-mb-starts-compact/,
+    "Modbus-only Compressor inspector renders compact comp_starts in compressor_state chart");
+  assert.match(ui.el("inspHist").innerHTML, /Compressor starts \(24 h\) <span class="mb-tag">modbus<\/span>/);
+  assert.match(ui.el("inspHist").innerHTML, /≥ 3/);
+  assert.doesNotMatch(ui.el("inspHist").innerHTML, /session|observed|gap|poll|unit total|continuity paused/);
   assert.doesNotMatch(ui.el("inspRows").innerHTML, /vhist-mb-starts/,
     "Modbus-only Compressor inspector must not duplicate comp_starts in inspRows");
+
+  // Unobserved comp_starts stays hidden in Modbus-only Compressor inspector too
+  ui.S.status = {
+    ...ui.S.status,
+    modbus: {
+      ...ui.S.status.modbus,
+      comp_starts: {
+        observed: false, continuity_ok: false, session: 0, last_24h: 0,
+        gaps_session: 0, gaps_24h: 0, observed_s_24h: 0, cadence_s: 5,
+      },
+    },
+  };
+  ui.renderInspect("refresh");
+  assert.doesNotMatch(ui.el("inspHist").innerHTML, /vhist-mb-starts|Compressor starts \(24 h\)|Waiting for/,
+    "unobserved comp_starts stays hidden in Modbus-only Compressor inspector");
 
   // Disabled Modbus (comp_starts omitted) renders nothing in either chart or inspector rows
   const mbDisabled = REMOVE.homehub(JSON.parse(JSON.stringify(base)));
@@ -473,7 +537,7 @@ assert.notEqual(ui.t("conn.eth_no_cable"), ui.t("conn.eth_no_lease"),
     "disabled Modbus must not show comp_starts in Compressor inspector");
   assert.equal(ui.histHtml("compressor_state", "", "Compressor running", "modbus"), "",
     "disabled Modbus must render nothing for compressor_state");
-  checks += 8;
+  checks += 18;
 }
 
 console.log(`UI absence matrix: ${SCENARIOS.length} source combinations, ${checks} rules held`);

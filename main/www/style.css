@@ -1104,7 +1104,7 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-line.vhist-ov-r4t { stroke: var(--flow-cold); stroke-width: 1.5px; }
 .vhist-pt.vhist-ov-r1t, .vhist-mark.vhist-ov-r1t { fill: var(--flow-hot); background: var(--flow-hot); }
 .vhist-pt.vhist-ov-r4t, .vhist-mark.vhist-ov-r4t { fill: var(--flow-cold); background: var(--flow-cold); }
-.inspect-rows .vhist-mb-starts { margin-top: 6px; padding-top: 6px; }
+.vhist .vhist-mb-starts-compact { margin-top: 7px; padding: 7px 0 0; }
 .vhist-phase.vhist-phase-outline {
   background: transparent; opacity: .72; border: 1px dotted var(--fg);
 }
