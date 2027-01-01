@@ -20,13 +20,13 @@
     },
     {
       "customType": "regex",
-      "description": "Bump the esptool-js version the browser installer imports from its vendored bundle. Renovate only renames the import; the bundle itself must be vendored by hand (see the esptool-js prBodyNotes), and the installer tests fail until it is.",
+      "description": "Bump the esp-flasher-stub version the browser installer loads from its vendored flat JSON stub. Renovate only renames the stubPath pin; the stub and dual license files must be vendored by hand (see the esp-flasher-stub prBodyNotes), and the stub verification script and installer tests fail until they are.",
       "managerFilePatterns": ["/^docs/index\\.html$/"],
       "matchStrings": [
-        "esptool-js-(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)\\.bundle\\.js"
+        "esp-flasher-stub-(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)-esp32s3\\.json"
       ],
       "datasourceTemplate": "npm",
-      "depNameTemplate": "esptool-js"
+      "depNameTemplate": "esp-flasher-stub"
     }
   ],
   "packageRules": [
@@ -37,15 +37,15 @@
       "automerge": true
     },
     {
-      "description": "Never auto-merge a tracked firmware dependency. A green build proves the firmware compiles — it does NOT prove the X10A decode path still matches a real heat pump, that WiFi/MQTT behaviour survives an ESP-IDF bump, or that the browser installer still flashes (esptool-js, which the build never exercises). A human reviews and merges these manually. The separately named Renovate runner Action remains the sole automerge class.",
-      "matchDepNames": ["espressif/idf", "esptool-js"],
+      "description": "Never auto-merge a tracked firmware dependency. A green build proves the firmware compiles — it does NOT prove the X10A decode path still matches a real heat pump, that WiFi/MQTT behaviour survives an ESP-IDF bump, or that the browser installer still flashes (esp-flasher-stub, which the firmware build never exercises). A human reviews and merges these manually. The separately named Renovate runner Action remains the sole automerge class.",
+      "matchDepNames": ["espressif/idf", "esp-flasher-stub"],
       "automerge": false
     },
     {
-      "description": "Say what an esptool-js bump still needs: Renovate cannot vendor the bundle.",
-      "matchDepNames": ["esptool-js"],
+      "description": "Say what an esp-flasher-stub bump still needs: Renovate cannot vendor the stub binary and licenses.",
+      "matchDepNames": ["esp-flasher-stub"],
       "prBodyNotes": [
-        "Renovate renamed only the import. Vendor the matching bundle as `$renovate-review` §2 describes (npm tarball checked against `dist.integrity`, unmodified `bundle.js`, license with integrity header, reviewed SHA-256 in the test); `node --test test/web_installer.test.mjs` fails until that is complete."
+        "Renovate renamed only `stubPath` in `docs/index.html`. Vendor the matching `esp32s3.json` and dual licenses (`LICENSE-APACHE`, `LICENSE-MIT`) as `$renovate-review` §2 describes, update the pinned version/hashes in `docs/index.html` (`stubSha256` and footer links), `scripts/verify-vendored-stub.sh`, `THIRD_PARTY_NOTICES.md`, `scripts/build-pages.sh`, `scripts/verify-published-artifacts.py`, `scripts/run-ci-release-contract-tests.sh`, `tools/release/` tests, and installer tests (`test/esp_serial_flasher.test.mjs`, `test/web_installer.test.mjs`), then verify with `scripts/verify-vendored-stub.sh --source` and `node --test test/esp_serial_flasher.test.mjs test/web_installer.test.mjs`."
       ]
     },
     {

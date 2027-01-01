@@ -179,13 +179,16 @@ class CIEventMatrixTests(unittest.TestCase):
         positives = ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'main/hp_poll.cpp', 'main/www/index.html',
                      'CMakeLists.txt', 'sdkconfig.defaults', 'dependencies.lock', 'partitions.csv',
                      'version.txt', 'esp-idf-toolchain.txt', 'docs/index.html', 'docs/serial-port-release.mjs',
-                     'docs/web-installer.mjs', 'docs/vendor/esptool-js-0.8.1.bundle.js',
-                     'docs/vendor/esptool-js-0.8.1.LICENSE', '.github/workflows/build.yml',
+                     'docs/esp-serial-flasher.mjs', 'docs/web-installer.mjs',
+                     'docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json',
+                     'docs/vendor/esp-flasher-stub-1.5.0.LICENSE-APACHE',
+                     'docs/vendor/esp-flasher-stub-1.5.0.LICENSE-MIT', '.github/workflows/build.yml',
                      'scripts/pages-commit-payload.mjs', 'tools/version/fixture.py',
                      'tools/web_asset/fixture.py', 'tools/release/fixture.py', 'tools/stack/fixture.py']
         positives += [f'scripts/{name}.sh' for name in (
             'ci-build-all', 'build-pages', 'next-version', 'publish-pages-branch', 'require-signed',
-            'check-publish-version', 'idf-version', 'check-nonflashable-artifacts', 'check-dev-manifest-source')]
+            'check-publish-version', 'idf-version', 'check-nonflashable-artifacts', 'check-dev-manifest-source',
+            'verify-vendored-stub')]
         positives += [f'scripts/{name}.py' for name in (
             'generate-ota-changelog', 'check-sdkconfig-defaults', 'report-firmware-size',
             'check-web-installer-plan', 'check-manifest-provenance', 'check-signing-key-continuity',
@@ -195,7 +198,7 @@ class CIEventMatrixTests(unittest.TestCase):
                      '.github/workflows/mirror-idf-image.yml',
                      'test/test_logic.cpp', 'tools/domain/fixture.py', 'mainly/unrelated.cpp',
                      'docs/web-installer.mjs.backup', 'scripts/ci-build-all.sh.backup',
-                     'docs/vendor/esptool-js-0.8.1.bundle.js.backup', 'docs/vendor/README.md']
+                     'docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json.backup', 'docs/vendor/README.md']
         for name, expected in [(p, 'yes') for p in positives] + [(p, 'no') for p in negatives]:
             with self.subTest(path=name):
                 self.write(name)

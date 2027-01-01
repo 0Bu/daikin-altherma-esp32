@@ -1,6 +1,6 @@
 ---
 name: renovate-review
-description: Review a Renovate dependency PR and merge only when the user explicitly requests it after validation. The two tracked firmware dependencies (esptool-js and espressif/idf) are never auto-merged because a green build cannot prove hardware behavior. Use when a Renovate PR needs review or an explicitly authorized merge.
+description: Review a Renovate dependency PR and merge only when the user explicitly requests it after validation. The two tracked firmware dependencies (esp-flasher-stub and espressif/idf) are never auto-merged because a green build cannot prove hardware behavior. Use when a Renovate PR needs review or an explicitly authorized merge.
 ---
 
 # renovate-review
@@ -22,35 +22,36 @@ scripts/gh-with-git-credentials.sh --repo github.com/0Bu/daikin-altherma-esp32 p
 
 | Changed | Dependency | Requirement |
 |---|---|---|
-| `docs/index.html` (`docs/vendor/esptool-js-*.bundle.js`) | `esptool-js` | §2 — vendor bundle + real Web Serial flash |
+| `docs/index.html` (`stubPath: "./esp-flasher-stub-*-esp32s3.json"`) | `esp-flasher-stub` | §2 — vendor stub + dual licenses + real Web Serial flash |
 | `esp-idf-toolchain.txt` | `espressif/idf` | §3 — mirror to GHCR + clean lock/build + running board |
 | Runner pin in `.github/workflows/renovate.yaml` | `renovatebot/github-action` | Protected-base CI attests exact pin-line patch -> GitHub-native automerge without human records |
 | Other GitHub Actions | Other actions | Ordinary human review records and manual CAS merge |
 
 Authority lives in `.github/renovate.json` (`matchManagers: ["github-actions"]` + `matchDepNames: ["renovatebot/github-action"]`, including semantic runner bumps). Protected-base `pr-policy.yml` rejects missing/partial context, tags, renamed actions, mixed edits, forks, extra commits, or identity mismatches.
 
-## 2. `esptool-js` — browser installer
+## 2. `esp-flasher-stub` — browser installer
 
-Renovate updates only `docs/index.html`; vendor the new bundle first: download the npm tarball, verify `dist.integrity` SHA-512, copy `package/bundle.js` -> `docs/vendor/esptool-js-<new>.bundle.js` and `package/LICENSE` (keeping the two-line integrity header) -> `docs/vendor/esptool-js-<new>.LICENSE`, delete the old pair, update `VENDORED_ESPTOOL_SHA256` in `test/web_installer.test.mjs`, and update references reported by `node --test test/web_installer.test.mjs` (footer link, `scripts/build-pages.sh`, `scripts/verify-published-artifacts.py`, `THIRD_PARTY_NOTICES.md`).
+Renovate updates only `stubPath` in `docs/index.html`; vendor the new stub and dual licenses first: download the npm tarball, verify `dist.integrity` SHA-512, copy `package/stubs/esp32s3.json` -> `docs/vendor/esp-flasher-stub-<new>-esp32s3.json`, `package/LICENSE-APACHE` -> `docs/vendor/esp-flasher-stub-<new>.LICENSE-APACHE`, and `package/LICENSE-MIT` -> `docs/vendor/esp-flasher-stub-<new>.LICENSE-MIT`, delete the old triple, and update pinned version/hashes/filenames in `scripts/verify-vendored-stub.sh`, `docs/index.html` (`stubSha256` and footer links), `scripts/build-pages.sh`, `scripts/verify-published-artifacts.py`, `THIRD_PARTY_NOTICES.md`, `scripts/run-ci-release-contract-tests.sh`, `test/esp_serial_flasher.test.mjs`, `test/web_installer.test.mjs`, and `tools/release/` tests.
 
-Nothing automated tests the electrical flash path (`Transport` open/read/reset/close and stream-unlocked reuse via `device`/`reader`/`baudrate`, `ESPLoader.readFlash()`, sparse `writeFlash()`, `after("hard_reset")` over native USB-Serial/JTAG).
+Nothing automated tests the electrical flash path (`WebSerialTransport` open/read/reset/release/disconnect, `EspSerialFlasher.readFlash()` 256-byte reads with `maxInFlight: 1`, sparse compressed `writeFlash()`, and `after("hard_reset")` over native USB-Serial/JTAG and USB-UART).
 
-### 2.1 Diff the npm source outside the repo
+### 2.1 Verify the npm tarball and protocol contract outside the repo
 
 ```bash
+scripts/verify-vendored-stub.sh --source
 review_tmp="$(mktemp -d "${TMPDIR:-/tmp}/daikin-renovate-review.XXXXXX")"
 for v in <old> <new>; do
   mkdir -p "$review_tmp/$v"
-  curl -sSL "https://registry.npmjs.org/esptool-js/-/esptool-js-$v.tgz" | tar xz -C "$review_tmp/$v"
+  curl -sSL "https://registry.npmjs.org/esp-flasher-stub/-/esp-flasher-stub-$v.tgz" | tar xz -C "$review_tmp/$v"
 done
-diff -ru "$review_tmp/<old>/package/lib" "$review_tmp/<new>/package/lib"
+diff -u "$review_tmp/<old>/package/stubs/esp32s3.json" "$review_tmp/<new>/package/stubs/esp32s3.json"
 ```
 
-Verify `Transport` (`connect()`, `reader`, `device`), `ESPLoader.readFlash()` (256-byte steps), `ESPLoader.writeFlash()` (`Uint8Array`, `flashSize`/`flashMode`/`flashFreq: "keep"`, `compress: true`, 3-arg progress), and `ESPLoader.after("hard_reset")`, then run `node --test test/web_installer.test.mjs`.
+Verify the `esp32s3.json` payload shape (`entry`, `text_start`, `data_start`, `text`, `data`), `OHAI` greeting, sync/command responses, `ESP_READ_FLASH` ACK framing and trailing MD5, `ESP_ERASE_FLASH`, and `ESP_FLASH_DEFL_*` behavior, then run `node --test test/esp_serial_flasher.test.mjs test/web_installer.test.mjs`.
 
 ### 2.2 Pre-merge flash boundary
 
-PR CI is **compile-only** (no signing key, no PR preview installer, no flashable artifact). Pre-merge USB flashing requires an explicit `$flash-esp32` request (`bench` or named board), built locally and signed via unchained `espsecure sign-data` (`AGENTS.md`). Never fabricate a one-part `ota_0` browser shortcut (`otadata` may select `ota_1`, and bootloader/partition parts interact with `esptool-js`). Report pre-merge browser hardware evidence as unavailable (post-merge dev flashing cannot be backdated).
+PR CI is **compile-only** (no signing key, no PR preview installer, no flashable artifact). Pre-merge USB flashing requires an explicit `$flash-esp32` request (`bench` or named board), built locally and signed via unchained `espsecure sign-data` (`AGENTS.md`). Never fabricate a one-part `ota_0` browser shortcut (`otadata` may select `ota_1`, and bootloader/partition parts interact with the stub flasher). Report pre-merge browser hardware evidence as unavailable (post-merge dev flashing cannot be backdated).
 
 ## 3. `espressif/idf` — toolchain
 

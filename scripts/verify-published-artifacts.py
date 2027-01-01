@@ -32,8 +32,9 @@ MAX_SITE_TOTAL = 32 * 1024 * 1024
 ARTIFACT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.bin$")
 SITE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 REQUIRED_SITE_FILES = {
-    "index.html", "serial-port-release.mjs", "web-installer.mjs", "heat-pump-icon.png",
-    "esptool-js-0.8.1.bundle.js", "esptool-js-0.8.1.LICENSE", "LICENSE.txt", "THIRD_PARTY_NOTICES.md", "Apache-2.0.txt", "manifest.json",
+    "index.html", "serial-port-release.mjs", "esp-serial-flasher.mjs", "web-installer.mjs", "heat-pump-icon.png",
+    "esp-flasher-stub-1.5.0-esp32s3.json", "esp-flasher-stub-1.5.0.LICENSE-APACHE", "esp-flasher-stub-1.5.0.LICENSE-MIT",
+    "LICENSE.txt", "THIRD_PARTY_NOTICES.md", "Apache-2.0.txt", "manifest.json",
     "artifacts.json", "changelog.json", "daikin-altherma-esp32.bin",
 }
 

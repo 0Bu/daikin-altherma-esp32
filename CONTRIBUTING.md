@@ -180,7 +180,7 @@ A checked box supplies evidence; it does not authorize a merge.
 The sole review exception is GitHub-native automerge of an authoritative-CI-attested,
 same-repository, one-commit Renovate PR that changes only the fully pinned runner line in
 `.github/workflows/renovate.yaml`. Protected-base policy verifies the immutable head and complete
-patches. It never applies to local/manual merges, ESP-IDF, esptool-js or mixed changes.
+patches. It never applies to local/manual merges, ESP-IDF, esp-flasher-stub or mixed changes.
 
 CI runs PR-controlled code under ordinary `pull_request` in `build.yml`. Forks receive no
 repository secrets and a reduced token; same-repository workflow authors are trusted CI actors.

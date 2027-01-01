@@ -191,21 +191,20 @@ h1 { margin:0; font:600 15px/1.3 var(--font-mono); letter-spacing:.1px; overflow
   </section>
 
   <p class="installer-footer"><a href="./LICENSE.txt">MIT</a> · <a href="./THIRD_PARTY_NOTICES.md">third-party notices</a> ·
-    <a href="./esptool-js-0.8.1.LICENSE">esptool-js</a> (Apache-2.0) · not affiliated with Daikin</p>
+    <a href="./esp-flasher-stub-1.5.0.LICENSE-APACHE">esp-flasher-stub</a> (<a href="./esp-flasher-stub-1.5.0.LICENSE-APACHE">Apache-2.0</a> OR <a href="./esp-flasher-stub-1.5.0.LICENSE-MIT">MIT</a>) · not affiliated with Daikin</p>
 </main>
 
 <script type="module">
   // Pages publishes docs/vendor/ flat next to this page (scripts/build-pages.sh).
-  import { ESPLoader, Transport } from "./esptool-js-0.8.1.bundle.js";
   import { attachWebInstaller } from "./web-installer.mjs";
 
   const controller = attachWebInstaller({
     root: document.getElementById("web-installer"),
     serial: navigator.serial,
     SerialPortCtor: window.SerialPort,
-    ESPLoaderCtor: ESPLoader,
-    TransportCtor: Transport,
-    // .../?trace adds esptool-js's packet trace to the log.
+    stubPath: "./esp-flasher-stub-1.5.0-esp32s3.json",
+    stubSha256: "7b414c1efb473c724e5b62e8fa0785370111c407a7b1f70b3afe747a47390403",
+    // .../?trace adds serial flasher packet trace lines to the log.
     trace: new URLSearchParams(location.search).has("trace"),
     channel: /\/dev\/(index\.html)?$/.test(location.pathname) ? "development" : "release"
   });

@@ -160,7 +160,8 @@ fi
 # because a rule change and its parity failure belong in the same command.
 "$(dirname "$0")/check-presenter-parity.sh"
 
-# Browser-side Web Serial permission lifecycle and the real sparse-flash plan. Both modules are
-# published next to the installer, but their decisions are deterministic enough to gate without a
-# browser or board; a hardware flash remains the separate integration boundary.
-node --test test/serial_port_release.test.mjs test/web_installer.test.mjs
+# Browser-side Web Serial permission lifecycle, standalone flasher, vendored stub contract and the
+# real sparse-flash plan. These decisions are deterministic enough to gate without a browser or
+# board; a hardware flash remains the separate integration boundary.
+"$(dirname "$0")/verify-vendored-stub.sh"
+node --test test/serial_port_release.test.mjs test/esp_serial_flasher.test.mjs test/web_installer.test.mjs
