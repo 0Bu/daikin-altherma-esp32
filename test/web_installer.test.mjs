@@ -1043,7 +1043,7 @@ test("the published page checks the device first and keeps one log below the car
 
 // Reviewed bundles by version: a bump vendors new bytes after checking the npm tarball integrity and
 // adds their digest here.
-const VENDORED_ESPTOOL_SHA256 = { "0.8.0": "63ad69922748e250fda9b1949609a96179c5bf6ede150988cfd5e6c3230bb852" };
+const VENDORED_ESPTOOL_SHA256 = { "0.8.1": "a19b9baeb7a29aeb497f60aa547c207a975d60d0f6360a3f1d5644d9beec14df" };
 
 test("the vendored esptool-js bundle is the reviewed npm file, self-contained and published flat", () => {
   const html = fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
