@@ -1,4 +1,4 @@
-// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
+// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
 const jaAria = (x) => (l, d) => `${l} — ${x}。${d}。矢印キーで各試料を確認。`;
 const jaMb = (a) => (r) => `${a}${r ? `（レジスタ ${r}）` : ""}。`;
 I18N.ja = localeValues([
@@ -342,7 +342,6 @@ I18N.ja = localeValues([
   /* hist.valve_none */ "記録期間に給湯位置なし。",
   /* hist.valve_dhw */ "給湯",
   /* hist.valve_space */ "室内回路",
-  /* hist.valve_dhw_phase */ "3方弁: 給湯",
   /* hist.valve_aria */ jaAria("3方弁推移"),
   /* hist.valve2_on_total */ (d) => `2WV出力 入 · ${d}`,
   /* hist.valve2_off_total */ (d) => `2WV出力 切 · ${d}`,

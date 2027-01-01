@@ -369,14 +369,23 @@ Disinfection retain any observed activation in their open five-minute bucket, an
 four states. Disinfection and X10A Tank preheat remain different facts. Totals reflect sampled
 blocks. Observed defrost starts are counted separately from the activity blocks. Events between
 sweeps may be missed.
-The tank-temperature chart distinguishes the Smart Grid “Recommended on” request from observed
-booster-heater operation. Phase bands, sampled-duration legend swatches, and readouts appear only
+The tank-temperature (`R5T`) chart distinguishes the Smart Grid “Recommended on” request, observed
+booster-heater operation, and 3-way-valve DHW phases using one unified quiet visual language of
+borderless full-height translucent bands (Smart Grid green, booster heater red, 3-way-valve DHW
+Daikin blue).
+Smart Grid and booster-heater phase bars, sampled-duration legend swatches, and readouts appear only
 for active intervals, identify X10A and Modbus separately, and follow visible source selection when
-paired. The leaving-water (`R1T`, `R2T`), return-water (`R4T`), and `ΔT` charts similarly overlay
-3-way-valve DHW phases as full-height amber background bands (following the single visible source,
-or preferring X10A with Modbus fallback when both are shown, never merging instruments) with a
-per-chart toggleable legend button (`DHW (duration)`, shown when non-zero, on by default) and
-matching scrub/pin tooltip note while enabled.
+paired. The tank (`R5T`), leaving-water (`R1T`, `R2T`), return-water (`R4T`), `ΔT`, and flow
+(`flow`) charts all overlay 3-way-valve DHW phases (following the single visible source, or
+preferring X10A with Modbus fallback when both are shown, never merging instruments) with a
+centrally synchronized, browser-persisted (`localStorage`) legend toggle (`DHW (duration)`, shown
+when non-zero, on by default); the DHW phase is indicated visually by the bars and legend without
+adding a text note to the scrub/pin tooltip. On the `R5T` tank and `flow` charts, optional `R1T`
+and `R4T` legend buttons (off by default, centrally synchronized and browser-persisted in
+`localStorage`) lazily fetch and draw line-only comparison curves in distinct colours (`--flow-hot`,
+`--flow-cold`) following the active source without merging instruments — sharing the `°C` Y scale on
+`R5T`, adding a right-hand `°C` Y axis alongside `L/min` on `flow`, and appending temperature rows
+to scrub/pin tooltips when enabled.
 
 Rings use five-minute slots on an elapsed or rolling-day axis showing the domain bounds without gap or
 idle counters. A newly resolved row or changed source
@@ -393,7 +402,8 @@ A failed refresh keeps compatible readings within the most recent day. A distinc
 each retained series' last received sample. Categorical timelines keep their separate live cap.
 ENV III charts show the accessory's measured temperature, humidity and pressure.
 
-Hover previews a sample. Tap pins it, and another tap on the same sample or Escape clears it.
+Hover previews a sample. Tap pins it; tapping outside the chart (outside its plot and legend),
+tapping the same sample again, or pressing Escape clears it.
 A boot-relative pin can appear in both views of a row when both show the selected instrument.
 A peer's reading cannot keep a pinned measurement visible after its original source rolls out.
 A pin tracks the original boot-relative bucket when available, including before clock sync.
@@ -401,8 +411,8 @@ Live-state pins require the same visible instruments and current states. Refresh
 history alone leaves a live-state pin in place.
 The two views freeze while either is scrubbed. A recorded pin without a boot-relative bucket
 expires when the plotted series or its alignment changes.
-Closing the inspector preserves a pin for an open
-value row. Collapsing the value panel clears it. Bubbles normally float directly above the plot without
+Closing the inspector via keyboard preserves a pin for an open
+value row; tapping outside the chart or collapsing the value panel clears it. Bubbles normally float directly above the plot without
 reserving vertical space when idle — overlaying header/legend content above — with one measurement
 per line, omitting series without a sample at the selected instant and hiding the bubble when no
 visible series was measured there. The moving bubble paints opaque over the frosted near-opaque
@@ -411,9 +421,10 @@ plot, gliding over domain bounds with a surface-matched backdrop so uncovered bo
 and moving over the pinned time. Comparisons do not add height or move the plot or pinned time.
 Phase intervals remain in categorical readouts.
 Source legends toggle numeric series by source and retain at least one visible series. X10A/Modbus
-legend choices apply centrally across all multi-source charts within the page session (while
-single-source charts keep their sole available source visible) and apply to both views of each chart;
-auxiliary 3-way-valve DHW phase toggles remain per chart.
+legend choices, 3-way-valve DHW phase visibility, and optional `R1T`/`R4T` comparison lines on
+`R5T` and `flow` apply centrally across matching charts and both views of each chart, and persist
+across browser reloads in `localStorage` (while single-source charts keep their sole available
+source visible).
 Pointer-loss and a watchdog always release suspended rendering.
 
 **Model and values**

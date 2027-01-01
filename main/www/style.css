@@ -967,6 +967,7 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
      vertical gesture remains ordinary page scrolling. */
   touch-action: pan-y; }
 .vhist-graph.vhist-has-y { grid-template-columns: max-content minmax(0, 1fr); column-gap: 8px; }
+.vhist-graph.vhist-has-y.vhist-has-y2 { grid-template-columns: max-content minmax(0, 1fr) max-content; }
 .vhist-graph.vhist-has-y .vhist-plot,
 .vhist-graph.vhist-has-y .vhist-tips,
 .vhist-graph.vhist-has-y .vhist-axis,
@@ -1067,40 +1068,52 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
 .vhist-y { grid-area: 1 / 1; position: relative; height: 88px;
   display: grid; grid-template-rows: 100%; align-items: start; justify-items: end;
   pointer-events: none; }
-.vhist-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
-/* Phase highlight bands for DHW tank (R5T) and 3-way valve DHW overlays (R1T/R2T/R4T/ΔT) */
-.vhist-phase { stroke: none; pointer-events: none; }
-.vhist-phase.vhist-phase-boost { fill: var(--src-mb); opacity: .14; }
-.vhist-phase.vhist-phase-bsh { fill: var(--warn); opacity: .22; }
-.vhist-phase.vhist-phase-valve-dhw { fill: var(--warn); opacity: .20; }
-.vhist-source.vhist-legend-boost { --vhist-colour: var(--src-mb); }
-.vhist-source.vhist-legend-bsh { --vhist-colour: var(--warn); }
-.vhist-source.vhist-legend-valve-dhw { --vhist-colour: var(--warn); }
+.vhist-y.vhist-y2 { grid-area: 1 / 3; justify-items: start; padding-left: 2px; }
+.vhist-plot svg { position: relative; z-index: 1; display: block; width: 100%; height: 100%; overflow: visible; }
+/* Unified quiet full-height borderless translucent phase bands for DHW (3-way valve, blue),
+   Smart-Grid (green) and booster heater (red) — rendered as HTML spans behind the SVG curves. */
+.vhist-phase {
+  position: absolute; top: 0; bottom: 0; z-index: 0; border-radius: 3px 3px 0 0;
+  pointer-events: none;
+}
+.vhist-phase.vhist-phase-valve-dhw { background: color-mix(in srgb, var(--brand) 16%, transparent); }
+.vhist-phase.vhist-phase-boost { background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.vhist-phase.vhist-phase-bsh { background: color-mix(in srgb, var(--err) 17%, transparent); }
+@media (prefers-color-scheme: dark) {
+  .vhist-phase.vhist-phase-valve-dhw { background: color-mix(in srgb, var(--brand) 22%, transparent); }
+  .vhist-phase.vhist-phase-boost { background: color-mix(in srgb, var(--ok) 20%, transparent); }
+  .vhist-phase.vhist-phase-bsh { background: color-mix(in srgb, var(--err) 22%, transparent); }
+}
+.vhist-source.vhist-legend-valve-dhw { --vhist-colour: var(--brand-strong); }
+.vhist-source.vhist-legend-boost { --vhist-colour: var(--muted); }
+.vhist-source.vhist-legend-bsh { --vhist-colour: var(--muted); }
 .vhist-source.vhist-legend-boost i,
 .vhist-source.vhist-legend-bsh i,
 .vhist-source.vhist-legend-valve-dhw i {
-  border: none;
-  border-radius: 2px;
+  width: 13px; height: 9px; border: none; border-radius: 3px;
 }
-.vhist-source.vhist-legend-boost i {
-  background: color-mix(in srgb, var(--src-mb) 40%, transparent);
-}
-.vhist-source.vhist-legend-bsh i {
-  background: color-mix(in srgb, var(--warn) 50%, transparent);
-}
-.vhist-source.vhist-legend-valve-dhw i {
-  background: color-mix(in srgb, var(--warn) 45%, transparent);
-}
+.vhist-source.vhist-legend-valve-dhw i { background: color-mix(in srgb, var(--brand) 32%, transparent); }
+.vhist-source.vhist-legend-boost i { background: color-mix(in srgb, var(--ok) 32%, transparent); }
+.vhist-source.vhist-legend-bsh i { background: color-mix(in srgb, var(--err) 34%, transparent); }
+/* Optional R1T / R4T comparison lines on the DHW tank (R5T) and flow charts (line only, no area fill). */
+.vhist-source.vhist-ov-r1t, .vhist-tip-label.vhist-ov-r1t { --vhist-colour: var(--flow-hot); color: var(--flow-hot); }
+.vhist-source.vhist-ov-r4t, .vhist-tip-label.vhist-ov-r4t { --vhist-colour: var(--flow-cold); color: var(--flow-cold); }
+.vhist-source.vhist-ov-line i { border: none; height: 2px; border-radius: 2px; background: var(--vhist-colour); }
+.vhist-source.vhist-ov-line[aria-pressed="false"] { opacity: .55; text-decoration: none; }
+.vhist-line.vhist-ov-r1t { stroke: var(--flow-hot); stroke-width: 1.5px; }
+.vhist-line.vhist-ov-r4t { stroke: var(--flow-cold); stroke-width: 1.5px; }
+.vhist-pt.vhist-ov-r1t, .vhist-mark.vhist-ov-r1t { fill: var(--flow-hot); background: var(--flow-hot); }
+.vhist-pt.vhist-ov-r4t, .vhist-mark.vhist-ov-r4t { fill: var(--flow-cold); background: var(--flow-cold); }
 .inspect-rows .vhist-mb-starts { margin-top: 6px; padding-top: 6px; }
 .vhist-phase.vhist-phase-outline {
-  fill: none; opacity: .55; stroke: var(--fg); stroke-dasharray: 2 2; vector-effect: non-scaling-stroke;
+  background: transparent; opacity: .72; border: 1px dotted var(--fg);
 }
-.vhist-source.vhist-phase-outline i { border: 1px dashed var(--vhist-colour); }
-.vhist-source.vhist-phase-outline i { background: transparent; }
+.vhist-source.vhist-phase-outline i { border: 1px dotted var(--fg); background: transparent; }
 /* The live end of the series. An HTML dot, not an SVG circle: the plot is scaled non-uniformly, so
    a circle inside it would render as an ellipse (app.js maps its % position onto the same scale). */
-.vhist-now { position: absolute; right: 0; width: 7px; height: 7px; border-radius: 50%;
+.vhist-now { position: absolute; right: 0; z-index: 2; width: 7px; height: 7px; border-radius: 50%;
   background: var(--brand); box-shadow: 0 0 0 2.5px var(--card); transform: translate(50%, -50%); }
+.vhist-cross, .vhist-mark { z-index: 2; }
 .vhist-now.mb { background: var(--src-mb); }
 /* The same plot inside the schematic inspector — one chart, one vocabulary; only what it sits on
    differs. The card is --brand-tint rather than --card, and the "now" dot separates itself from the

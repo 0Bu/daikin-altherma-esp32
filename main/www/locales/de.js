@@ -1,4 +1,4 @@
-// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
+// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
 const deAria = (x) => (l, d) => `${l} — ${x}. ${d}. Mit den Pfeiltasten einzelne Zeitpunkte ablesen.`;
 const deMb = (a, b = "", p = "an") => (r) => `${a}${r ? ` ${p} Register ${r}` : ""}${b}.`;
 I18N.de = localeValues([
@@ -342,7 +342,6 @@ I18N.de = localeValues([
   /* hist.valve_none */ "Keine Warmwasserstellung im aufgezeichneten Zeitraum.",
   /* hist.valve_dhw */ "Warmwasser",
   /* hist.valve_space */ "Raumkreis",
-  /* hist.valve_dhw_phase */ "3-Wege-Ventil: Warmwasser",
   /* hist.valve_aria */ deAria("3-Wege-Ventil-Verlauf"),
   /* hist.valve2_on_total */ (d) => `2WV-Ausgang An · ${d}`,
   /* hist.valve2_off_total */ (d) => `2WV-Ausgang Aus · ${d}`,

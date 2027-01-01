@@ -288,9 +288,11 @@ async function expireOpeningHistory(page, id, inspector = "") {
         ? entry.trendSource(S.live) : entry?.trendSource) || "";
       for (const instrument of source ? [source] : ["x10a", "modbus", "env3"])
         add(id, instrument);
-      // Tank overlays are fetched by ensureHistPair/renderInspectHist independently of the curve.
+      // Tank and valve overlays are fetched by ensureHistPair/renderInspectHist independently of the curve.
       if (id === "dhw_tank") for (const auxiliary of ["smart_grid_mode", "bsh_state"])
         for (const instrument of ["x10a", "modbus"]) add(auxiliary, instrument);
+      if (typeof hasValvePhaseOverlay === "function" && hasValvePhaseOverlay(id))
+        for (const instrument of ["x10a", "modbus"]) add("valve_dhw", instrument);
     }
     const expiredAt = Date.now() - 60001;
     for (const key of keys) {
@@ -841,7 +843,12 @@ async function assertFlowTtlTransition(page, server, context) {
     };
     state.request = requestAnimationFrame(sample);
     // Cross the real one-minute boundary on the unchanged two-second production poll loop.
-    // Keep Modbus fresh and do not call ensureHist, renderApp or pollNow for this transition.
+    // Keep Modbus and auxiliary valve overlays fresh and do not call ensureHist, renderApp or
+    // pollNow for this transition.
+    for (const auxKey of ["valve_dhw", histCacheKey("valve_dhw", "modbus")]) {
+      const aux = S.hist.get(auxKey);
+      if (aux) aux.at = Date.now();
+    }
     flow.at = Date.now() - 59000;
     return { gen: state.gen, modbusGen: state.modbusGen, revision };
   }, { selector });
@@ -1024,7 +1031,7 @@ async function assertCachedDisclosureOpening(page, selector, context) {
 async function tankCacheState(page) {
   return evaluate(page, () => {
     const result = {};
-    for (const id of ["dhw_tank", "smart_grid_mode", "bsh_state"])
+    for (const id of ["dhw_tank", "smart_grid_mode", "bsh_state", "valve_dhw"])
       for (const source of ["x10a", "modbus"]) {
         const value = S.hist.get(histCacheKey(id, source));
         if (!value || value.err || Date.now() - value.at >= 60000)

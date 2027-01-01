@@ -1,4 +1,4 @@
-// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
+// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -342,7 +342,6 @@ I18N.es = localeValues([
   /* hist.valve_none */ "Ninguna posición de ACS en el periodo registrado.",
   /* hist.valve_dhw */ "ACS",
   /* hist.valve_space */ "Climatización",
-  /* hist.valve_dhw_phase */ "Válvula de 3 vías: ACS",
   /* hist.valve_aria */ esAria("de la válvula de 3 vías"),
   /* hist.valve2_on_total */ (d) => `2WV activa · ${d}`,
   /* hist.valve2_off_total */ (d) => `2WV inactiva · ${d}`,

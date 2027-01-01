@@ -13,6 +13,7 @@ function wire() {
   };
   document.addEventListener("input", keepRouteDraft);
   document.addEventListener("pointerdown", keepRouteDraft);
+  document.addEventListener("pointerdown", (e) => dismissTrendTooltips(e.target));
   document.addEventListener("keydown", keepRouteDraft);
 
   // Navigation: the gear opens Settings, the back chevron returns to the dashboard.
@@ -124,12 +125,40 @@ function trendPlotFromTarget(target) {
     target.closest(".vhist-graph")?.querySelector("[data-hist]") || null;
 }
 
+// Tapping anywhere outside a chart plot or its legend dismisses pinned (and any stray live)
+// tooltips immediately without replacing DOM nodes between pointerdown and click, so a tap on a
+// button, link, or row outside the chart still activates on the very first touch.
+function dismissTrendTooltips(target) {
+  if (S.scrub) return;
+  if (target?.closest?.(".vhist-graph, .vhist-legend")) return;
+  let cleared = false;
+  if (S.histPin?.size) {
+    S.histPin.clear();
+    S.inspHistSig = null;
+    cleared = true;
+  }
+  if (typeof document !== "undefined") {
+    document.querySelectorAll?.(".vhist-pinned").forEach((el) => { el.hidden = true; });
+    document.querySelectorAll?.(".vhist-live:not([hidden])").forEach((el) => { el.hidden = true; });
+  }
+  if (cleared && typeof _html === "object" && _html) {
+    delete _html.valueGroups;
+    delete _html.settingsCards;
+  }
+}
+
 function wireTrendScrub(gv) {
   gv.addEventListener("click", (e) => {
     const phaseButton = e.target.closest("[data-hist-phase]");
     if (phaseButton) {
       e.stopPropagation();
       histPhaseToggle(phaseButton.dataset.histId, phaseButton.dataset.histPhase);
+      return;
+    }
+    const overlayButton = e.target.closest("[data-hist-overlay]");
+    if (overlayButton) {
+      e.stopPropagation();
+      histTankOverlayToggle(overlayButton.dataset.histOverlay);
       return;
     }
     const button = e.target.closest("[data-hist-series]");
