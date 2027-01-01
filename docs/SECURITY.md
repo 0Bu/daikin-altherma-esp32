@@ -70,8 +70,10 @@ and is not official artifact promotion ([MAINTENANCE.md](MAINTENANCE.md#local-de
 ### Heap and transport bounds
 
 - The delivery worker's 11,776-byte stack and `StaticTask_t` control block are boot-static. OTA
-  quiesces MQTT transport and allocation-rich X10A/HomeHub/Syslog work before network allocation,
-  waiting 1.1 seconds for any running publish cycle to finish.
+  quiesces allocation-rich MQTT publishing and X10A/HomeHub/Syslog work before network allocation,
+  waiting 1.1 seconds for any running publish cycle to finish; installs, MQTTS/WSS checks, and
+  low-heap checks also stop the complete MQTT transport and withdraw retained `online`, while
+  healthy plaintext-MQTT checks keep the plaintext TCP connection open.
 - Each manifest/image TLS handshake requires four samples of **56 KiB free internal heap and a
   24 KiB largest internal block** (15-second limit). Client and 1 KiB transfer buffer are freed
   before RSA/PSA validation, which requires two **24/12 KiB** samples (5-second limit); end-image

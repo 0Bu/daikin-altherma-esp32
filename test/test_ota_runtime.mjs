@@ -45,7 +45,7 @@ function replaceOnce(text, before, after, name) {
 try {
   const baseline = execute(compile(sourcePath, "production"), []);
   assert.equal(baseline.status, 0, `production OTA cases\n${baseline.stdout}${baseline.stderr}`);
-  assert.match(baseline.stdout, /PASS total=92\b/);
+  assert.match(baseline.stdout, /PASS total=98\b/);
   console.log(baseline.stdout.trim());
 
   const mutations = [
@@ -266,11 +266,39 @@ try {
       before: "if (!http_deadline_ready() || !s_ota_lwip_ready.load(std::memory_order_acquire)) return false;",
       after: "if (!s_ota_lwip_ready.load(std::memory_order_acquire)) return false;",
     },
-    ...["poll", "mqtt", "mqtt_transport", "modbus", "syslog"].map((owner, index) => ({
-      name: `owner-ack-${owner}`, scenario: `quiesce_${index + 1}`,
-      before: `if (!wait_for_${owner}_quiesce()) {`,
-      after: `if ((wait_for_${owner}_quiesce(), false)) {`,
-    })),
+    ...["poll", "mqtt", "modbus", "syslog"].map((owner) => {
+      const idx = { poll: 1, mqtt: 2, modbus: 4, syslog: 5 }[owner];
+      return {
+        name: `owner-ack-${owner}`, scenario: `quiesce_${idx}`,
+        before: `if (!wait_for_${owner}_quiesce()) {`,
+        after: `if ((wait_for_${owner}_quiesce(), false)) {`,
+      };
+    }),
+    {
+      name: "owner-ack-mqtt_transport", scenario: "quiesce_3",
+      before: "if (active.mqtt_transport_paused() && !wait_for_mqtt_transport_quiesce()) {",
+      after: "if (active.mqtt_transport_paused() && (wait_for_mqtt_transport_quiesce(), false)) {",
+    },
+    {
+      name: "check-plaintext-always-pauses", scenario: "check_plaintext_keeps_mqtt",
+      before: "OtaNetworkFlag active(update);",
+      after: "OtaNetworkFlag active((static_cast<void>(update), true));",
+    },
+    {
+      name: "check-tls-skips-pause", scenario: "check_tls_pauses_mqtt",
+      before: "ota_check_requires_mqtt_transport_pause(install_or_reboot_, mqtt_transport_uses_tls(),",
+      after: "ota_check_requires_mqtt_transport_pause(install_or_reboot_, (static_cast<void>(mqtt_transport_uses_tls()), false),",
+    },
+    {
+      name: "check-low-heap-skips-pause", scenario: "check_plaintext_low_free_pauses_mqtt",
+      before: "headroom_ok)) {",
+      after: "(static_cast<void>(headroom_ok), true))) {",
+    },
+    {
+      name: "check-boot-race-no-recheck", scenario: "check_tls_boot_race_pauses_mqtt",
+      before: "active.apply_mqtt_transport_policy();\n                    if (active.mqtt_transport_paused()",
+      after: "/* mutation: omit post-quiesce TLS policy recheck */\n                    if (active.mqtt_transport_paused()",
+    },
     {
       name: "manifest-root-close", scenario: "manifest_bounds", header: "ota_manifest.hpp",
       before: /(Only the closing-brace path above may publish an accepted identity\.\n\s*)return false;/,

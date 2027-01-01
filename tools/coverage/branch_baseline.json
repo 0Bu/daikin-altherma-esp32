@@ -8,6 +8,22 @@
         "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying measured GCC 13 aarch64 and GCC 15 linux/amd64 updates for changed headers while retaining existing aarch64 inventories for untouched headers; native aarch64 confirmation pending."
       },
       "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and GCC 15 x86-64 Docker.",
+      "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and tools/release/Coverage.Dockerfile on branch agent/keep-plaintext-mqtt-on-ota-check.",
+      "scope": "Add ota_check_requires_mqtt_transport_pause() pure decision helper in main/logic/mqtt_publish_gate.hpp (22/22 -> 26/26 Clang 17 Darwin; 39/40 -> 45/46 GCC 13/15; 100% branch coverage of added outcomes) with exhaustive 8-case CHECKs in test/test_logic.cpp.",
+      "sources": {
+        "main/logic/mqtt_publish_gate.hpp": "fd4029230cf193055565a00f63d55205d515c3a86e5fccaf48234c531832d154"
+      },
+      "test_source_sha256": "d9e0157e7004de7de42cbfbab5153dd04332b3a022a7c0deb592f9286ff88f10",
+      "validation_boundary": "Host Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and GCC 15 x86-64 Docker measured on the exact modified source and test revision."
+    },
+    {
+      "compilers": {
+        "clang-17-darwin": "Apple Clang 17.0.0, arm64 (confirmed natively with llvm-cov gcov; all inventories matched).",
+        "gcc-13-linux-ubuntu24-aarch64": "Ubuntu GCC 13.3 via pinned espressif/idf:v6.1.1 Docker, aarch64 (all inventories matched).",
+        "gcc-15-github-linux-ubuntu26": "Ubuntu GCC 15 via pinned tools/release/Coverage.Dockerfile linux/amd64 Docker (all inventories matched).",
+        "gcc-15-linux-ubuntu26-aarch64": "Candidate carrying measured GCC 13 aarch64 and GCC 15 linux/amd64 updates for changed headers while retaining existing aarch64 inventories for untouched headers; native aarch64 confirmation pending."
+      },
+      "hosted_confirmation": "Measured locally on Clang 17 Darwin arm64, GCC 13 aarch64 Docker, and GCC 15 x86-64 Docker.",
       "runner": "scripts/run-mock-tests.sh --coverage on clang-17-darwin, espressif/idf:v6.1.1 Docker, and tools/release/Coverage.Dockerfile on branch agent/heartbeat-reserve-and-fault-syslog.",
       "scope": "Tighten heartbeat_reserve fixed_wire_bytes (3820 -> 1600) in main/logic/heartbeat.hpp and add bounded X10A conv-204 fault-code transition tracking (fault_code_is_clear, fault_code_observe) in main/logic/fault_state.hpp (18/18 -> 46/46 Clang 17 Darwin; 20/20 -> 54/54 GCC 13/15; 100% branch coverage) with CHECKs in test/test_logic.cpp.",
       "sources": {
@@ -3482,8 +3498,8 @@
         "taken": 264
       },
       "main/logic/mqtt_publish_gate.hpp": {
-        "outcomes": 22,
-        "taken": 22
+        "outcomes": 26,
+        "taken": 26
       },
       "main/logic/mqtt_retirement.hpp": {
         "outcomes": 40,
@@ -3880,8 +3896,8 @@
         "taken": 381
       },
       "main/logic/mqtt_publish_gate.hpp": {
-        "outcomes": 40,
-        "taken": 39
+        "outcomes": 46,
+        "taken": 45
       },
       "main/logic/mqtt_retirement.hpp": {
         "outcomes": 46,
@@ -4278,8 +4294,8 @@
         "taken": 381
       },
       "main/logic/mqtt_publish_gate.hpp": {
-        "outcomes": 40,
-        "taken": 39
+        "outcomes": 46,
+        "taken": 45
       },
       "main/logic/mqtt_retirement.hpp": {
         "outcomes": 46,
@@ -4676,8 +4692,8 @@
         "taken": 381
       },
       "main/logic/mqtt_publish_gate.hpp": {
-        "outcomes": 40,
-        "taken": 39
+        "outcomes": 46,
+        "taken": 45
       },
       "main/logic/mqtt_retirement.hpp": {
         "outcomes": 46,

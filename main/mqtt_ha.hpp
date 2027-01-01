@@ -54,6 +54,10 @@ bool mqtt_publish_network_quiesced();
 void mqtt_transport_pause_for_network_heap();
 void mqtt_transport_resume_after_network_heap();
 bool mqtt_transport_network_quiesced();
+// Lock-free and allocation-free: true once this boot configured an MQTTS/WSS broker transport.
+// OTA feed checks read this to keep a healthy plaintext broker connected while still stopping TLS
+// transports before opening a competing HTTPS session.
+bool mqtt_transport_uses_tls();
 // Immediately before a pause that may reboot without reconnecting (OTA install or /set_mqtt
 // broker switch): a connected publisher retains `offline` ahead of the clean stop so the old
 // broker is not left stuck `online` when the clean DISCONNECT discards the LWT

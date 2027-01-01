@@ -18,6 +18,7 @@
 #include "ota_update.hpp"
 #include "logic/health_gate.hpp"
 #include "logic/http_deadline.hpp"
+#include "logic/mqtt_publish_gate.hpp"
 #include "logic/ota_channel.hpp"
 #include "logic/ota_changelog_range.hpp"
 #include "logic/ota_headroom.hpp"
@@ -204,25 +205,6 @@ const char* ota_runtime_image_state_name(OtaRuntimeImageState state) {
     }
 }
 
-// Scope guard for that flag. It deliberately covers the manifest TLS handshake too: live evidence
-// proved that the small response is irrelevant to the binding allocation — TLS setup itself failed
-// while the MQTT publisher still competed for the largest contiguous block. The guard lives around
-// the whole task operation so every manifest/download exit and exception clears it in one place.
-// The lease also withdraws a connected publisher's retained `online` before the
-// clean MQTT stop: an install restarts the board while that client is stopped. Both feed checks
-// and direct uploads acquire this lease (logic/mqtt_publish_gate.hpp).
-struct OtaNetworkFlag {
-    OtaNetworkFlag() {
-        s_network_active.store(true, std::memory_order_release);
-        mqtt_transport_withdraw_online_on_pause();
-        mqtt_transport_pause_for_network_heap();
-    }
-    ~OtaNetworkFlag() {
-        mqtt_transport_resume_after_network_heap();
-        s_network_active.store(false, std::memory_order_release);
-    }
-};
-
 // A TLS handshake alone wants ~6 KB of stack, and fetch_manifest_identity_once() puts another
 // kManifestMax (2 KB) frame on top of it — 8192 (what the IDF OTA examples use, with no such local)
 // would leave almost nothing spare.  The fixed release-HIL feed pair grows OtaTaskArgs from roughly
@@ -235,7 +217,7 @@ constexpr int         kTaskStack = 11776;
 constexpr UBaseType_t kTaskPrio  = TASK_PRIO_OTA; // see main/task_config.hpp for the tiers
 StaticTask_t          s_ota_task_storage{};
 StackType_t           s_ota_task_stack[kTaskStack]{};
-TaskHandle_t          s_ota_task     = nullptr;
+TaskHandle_t          s_ota_task = nullptr;
 std::atomic<bool>     s_ota_lwip_ready{false};
 constexpr int         kHttpTimeoutMs = 15000;
 // A peer which sends one byte inside every socket timeout is still not allowed to hold MQTT,
@@ -335,6 +317,49 @@ void ota_heap_operation_reset() {
     s_operation_min_largest.store(static_cast<uint32_t>(sample.largest_internal_block),
                                   std::memory_order_relaxed);
 }
+
+// Scope guard for `s_network_active`. It deliberately covers the manifest TLS handshake too: live
+// evidence proved that the small response is irrelevant to the binding allocation — TLS setup
+// itself failed while the MQTT publisher still competed for the largest contiguous block. The guard
+// lives around the whole task operation so every manifest/download exit and exception clears it in
+// one place. Installs (updates, downgrades, direct dev uploads), MQTTS checks, and low-heap checks
+// also withdraw a connected publisher's retained `online` and stop esp-mqtt; healthy plaintext-MQTT
+// checks keep the small TCP transport open while the publish loop still stands aside
+// (logic/mqtt_publish_gate.hpp).
+struct OtaNetworkFlag {
+    bool install_or_reboot_ = true;
+    bool transport_paused_  = false;
+
+    void pause_mqtt_transport_once() {
+        if (transport_paused_) return;
+        mqtt_transport_withdraw_online_on_pause();
+        mqtt_transport_pause_for_network_heap();
+        transport_paused_ = true;
+    }
+
+    void apply_mqtt_transport_policy() {
+        if (transport_paused_) return;
+        const OtaHeapSample sample      = ota_heap_sample();
+        const bool          headroom_ok = ota_headroom_ok(OTA_TRANSFER_HEADROOM, sample.free_bytes,
+                                                          sample.largest_internal_block);
+        if (ota_check_requires_mqtt_transport_pause(install_or_reboot_, mqtt_transport_uses_tls(),
+                                                    headroom_ok)) {
+            pause_mqtt_transport_once();
+        }
+    }
+
+    explicit OtaNetworkFlag(bool install_or_reboot) : install_or_reboot_(install_or_reboot) {
+        s_network_active.store(true, std::memory_order_release);
+        apply_mqtt_transport_policy();
+    }
+
+    ~OtaNetworkFlag() {
+        if (transport_paused_) mqtt_transport_resume_after_network_heap();
+        s_network_active.store(false, std::memory_order_release);
+    }
+
+    bool mqtt_transport_paused() const noexcept { return transport_paused_; }
+};
 
 // Wait a bounded interval for an allocation-rich task which was already in flight when the
 // lock-free OTA flag rose to unwind. This protects every fresh manifest/image TLS client and, with
@@ -1812,29 +1837,32 @@ void ota_task(void*) {
             if (!s_busy) continue;
             request = s_task_args;
         }
-        const bool update = request.mode != OtaTaskMode::Check;
+        const bool       update = request.mode != OtaTaskMode::Check;
         OtaUploadRequest upload{request.upload, request.generation};
         ota_heap_operation_reset();
         {
-            OtaNetworkFlag active;
+            OtaNetworkFlag active(update);
             vTaskDelay(kNetworkQuiesceLead);
             try {
                 if (!wait_for_poll_quiesce()) {
                     set_state("error", "Heat-pump polling is still using memory — retry shortly");
                 } else if (!wait_for_mqtt_quiesce()) {
                     set_state("error", "MQTT publishing is still using memory — retry shortly");
-                } else if (!wait_for_mqtt_transport_quiesce()) {
-                    set_state("error", "MQTT transport is still using memory — retry shortly");
-                } else if (!wait_for_modbus_quiesce()) {
-                    set_state("error", "HomeHub polling is still using memory — retry shortly");
-                } else if (!wait_for_syslog_quiesce()) {
-                    set_state("error", "Syslog is still using memory — retry shortly");
-                } else if (request.mode == OtaTaskMode::Upload) {
-                    run_upload(request, upload);
-                } else if (update) {
-                    run_update(request);
                 } else {
-                    run_check(request);
+                    active.apply_mqtt_transport_policy();
+                    if (active.mqtt_transport_paused() && !wait_for_mqtt_transport_quiesce()) {
+                        set_state("error", "MQTT transport is still using memory — retry shortly");
+                    } else if (!wait_for_modbus_quiesce()) {
+                        set_state("error", "HomeHub polling is still using memory — retry shortly");
+                    } else if (!wait_for_syslog_quiesce()) {
+                        set_state("error", "Syslog is still using memory — retry shortly");
+                    } else if (request.mode == OtaTaskMode::Upload) {
+                        run_upload(request, upload);
+                    } else if (update) {
+                        run_update(request);
+                    } else {
+                        run_check(request);
+                    }
                 }
             } catch (const std::exception& ex) {
                 diag_printf("ota: aborted (%s)\n", ex.what());

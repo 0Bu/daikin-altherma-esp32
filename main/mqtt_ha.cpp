@@ -476,6 +476,7 @@ inline constexpr uint32_t    TRANSPORT_PAUSE_WITHDRAW_ARMED  = 0x80000000u;
 static std::atomic<uint32_t> s_transport_pause_state{0};
 static std::atomic<bool>     s_transport_paused{false};
 static std::atomic<bool>     s_client_running{false};
+static std::atomic<bool>     s_transport_tls{false};
 static_assert(std::atomic<bool>::is_always_lock_free && std::atomic<uint32_t>::is_always_lock_free,
               "MQTT network quiesce acknowledgement must remain allocation- and lock-free");
 
@@ -2369,6 +2370,7 @@ static bool build_client(const Config& c) {
         client_epoch = 1;
         s_mqtt_client_epoch.store(client_epoch, std::memory_order_release);
     }
+    s_transport_tls.store(is_tls, std::memory_order_release);
     {
         Lock lk(s_mtx);
         s_status.tls = is_tls;
@@ -2404,6 +2406,7 @@ static bool start_current_client() {
 
 void mqtt_ha_start() {
     MqttStartupActivity startup_activity;
+    s_transport_tls.store(false, std::memory_order_release);
     const Config& c = config();
     s_x10a_publish_required.store(!c.mqtt_uri.empty(), std::memory_order_release);
     s_mtx = xSemaphoreCreateMutex();
@@ -2557,6 +2560,8 @@ bool mqtt_transport_network_quiesced() {
     return !s_client_running.load(std::memory_order_acquire) ||
            s_transport_paused.load(std::memory_order_acquire);
 }
+
+bool mqtt_transport_uses_tls() { return s_transport_tls.load(std::memory_order_acquire); }
 
 std::string mqtt_board_client_id() { return board_id(); }
 

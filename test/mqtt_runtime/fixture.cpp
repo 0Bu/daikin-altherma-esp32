@@ -679,6 +679,7 @@ void transport_pause_ownership() {
     adapter::cfg.mqtt_uri = "mqtt://host-witness";
     adapter::ota_active   = false;
     daik::mqtt_ha_start();
+    require(!daik::mqtt_transport_uses_tls(), "PLAINTEXT_BROKER_REPORTS_NON_TLS_TRANSPORT");
     require(sdk::task_fn != nullptr, "NON_OTA_PAUSE_TASK_CREATED");
     sdk::on_delay = [](TickType_t delay) {
         require(delay == 1000 && sdk::locks == 0 && !sdk::mutex.held && sdk::takes == sdk::gives &&
@@ -688,8 +689,26 @@ void transport_pause_ownership() {
             require(sdk::start_calls == 1 && daik::s_client_running.load() &&
                         !daik::mqtt_transport_network_quiesced(),
                     "NON_OTA_PAUSE_CLIENT_RUNNING_BEFORE_PAUSE");
-            daik::mqtt_transport_pause_for_network_heap();
+            // A healthy plaintext OTA check sets ota_active without requesting a transport pause:
+            // mqtt_task must stand aside and acknowledge publisher quiescence while leaving the
+            // plaintext esp-mqtt client running and online.
+            adapter::ota_active = true;
         } else if (sdk::delays == 2) {
+            require(sdk::stop_calls == 0 && daik::s_client_running.load() &&
+                        !daik::s_transport_paused.load() && daik::mqtt_publish_network_quiesced() &&
+                        daik::mqtt_skip_stats().quiesced >= 1,
+                    "PLAINTEXT_OTA_CHECK_HOLDS_PUBLISHER_WITHOUT_STOPPING_TRANSPORT");
+            bool withdrew_offline = false;
+            for (int i = 0; i < sdk::publish_calls; ++i) {
+                const auto& row = sdk::published[i];
+                if (row.accepted && daik::s_avail == row.topic.data() &&
+                    std::strcmp(row.payload.data(), "offline") == 0)
+                    withdrew_offline = true;
+            }
+            require(!withdrew_offline, "PLAINTEXT_OTA_CHECK_DOES_NOT_WITHDRAW_ONLINE");
+            adapter::ota_active = false;
+            daik::mqtt_transport_pause_for_network_heap();
+        } else if (sdk::delays == 3) {
             require(sdk::stop_calls == 1 && !daik::s_client_running.load() &&
                         daik::s_transport_paused.load() && daik::mqtt_transport_network_quiesced(),
                     "NON_OTA_PAUSE_STOPS_LIVE_TRANSPORT_WITHOUT_OTA_FLAG");
@@ -702,7 +721,7 @@ void transport_pause_ownership() {
             }
             require(!withdrew_offline, "NON_OTA_PAUSE_DOES_NOT_WITHDRAW_ONLINE_AVAILABILITY");
             daik::mqtt_transport_resume_after_network_heap();
-        } else if (sdk::delays == 3) {
+        } else if (sdk::delays == 4) {
             require(sdk::start_calls == 2 && daik::s_client_running.load() &&
                         !daik::s_transport_paused.load(),
                     "NON_OTA_PAUSE_RESUMES_LIVE_TRANSPORT_AFTER_RELEASE");
@@ -712,6 +731,13 @@ void transport_pause_ownership() {
     try {
         sdk::task_fn(nullptr);
     } catch (const StopTask&) {}
+
+    // TLS broker URIs must publish mqtt_transport_uses_tls() == true before task handoff so OTA
+    // feed checks always stop the competing MQTTS transport.
+    adapter::cfg.mqtt_uri = "mqtts://tls-broker.example:8883";
+    adapter::ota_active   = false;
+    daik::mqtt_ha_start();
+    require(daik::mqtt_transport_uses_tls(), "MQTTS_BROKER_REPORTS_TLS_TRANSPORT");
 }
 using daik::MqttCleanupDeliveryOutcome;
 using daik::MqttRetirementOwner;

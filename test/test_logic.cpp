@@ -22303,6 +22303,17 @@ static void test_mqtt_publish_gate() {
     CHECK(mqtt_initial_start_deferred(yes, no));
     CHECK(mqtt_initial_start_deferred(no, yes));
     CHECK(mqtt_initial_start_deferred(yes, yes));
+
+    // Only a healthy feed check with a plaintext MQTT broker keeps esp-mqtt connected; installs,
+    // TLS brokers, and low-heap checks all stop esp-mqtt and withdraw retained online first.
+    CHECK(!ota_check_requires_mqtt_transport_pause(no, no, yes));
+    CHECK(ota_check_requires_mqtt_transport_pause(no, no, no));
+    CHECK(ota_check_requires_mqtt_transport_pause(no, yes, yes));
+    CHECK(ota_check_requires_mqtt_transport_pause(no, yes, no));
+    CHECK(ota_check_requires_mqtt_transport_pause(yes, no, yes));
+    CHECK(ota_check_requires_mqtt_transport_pause(yes, no, no));
+    CHECK(ota_check_requires_mqtt_transport_pause(yes, yes, yes));
+    CHECK(ota_check_requires_mqtt_transport_pause(yes, yes, no));
 }
 
 static void test_http_deadline() {
