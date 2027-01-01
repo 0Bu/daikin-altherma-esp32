@@ -1,4 +1,4 @@
-// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
+// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -342,7 +342,6 @@ I18N.fr = localeValues([
   /* hist.valve_none */ "Aucune position ECS pendant la période enregistrée.",
   /* hist.valve_dhw */ "ECS",
   /* hist.valve_space */ "Locaux",
-  /* hist.valve_dhw_phase */ "Vanne 3 voies : ECS",
   /* hist.valve_aria */ frAria("de la vanne 3 voies"),
   /* hist.valve2_on_total */ (d) => `2WV active · ${d}`,
   /* hist.valve2_off_total */ (d) => `2WV inactive · ${d}`,

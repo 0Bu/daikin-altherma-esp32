@@ -75,7 +75,7 @@ const context = vm.createContext({
   scrubCount: () => 20, renderTrendHosts: () => {},
 });
 const bootstrap = readAppFragments(["bootstrap.js"]).replace(/\nboot\(\);\s*$/, "\n");
-vm.runInContext(`${bootstrap}\nthis.__touch = { trendPlotFromTarget, wireTrendScrub };`, context,
+vm.runInContext(`${bootstrap}\nthis.__touch = { trendPlotFromTarget, wireTrendScrub, dismissTrendTooltips };`, context,
   { filename: "main/www/js/bootstrap.js" });
 
 assert.equal(context.__touch.trendPlotFromTarget(graph), plot,
@@ -93,6 +93,42 @@ assert.deepEqual(calls, [
 calls.length = 0;
 host.fire("pointerup", graph, 13);
 assert.deepEqual(calls, [], "a late release without a matching active pointer cannot pin");
+
+// Tapping anywhere outside a chart plot or its legend dismisses pinned and stray live tooltips
+// immediately without swallowing clicks; tapping the legend or plot preserves the pin.
+{
+  const pinnedTip = { hidden: false };
+  const liveTip = { hidden: false };
+  const htmlCache = { valueGroups: "cached", settingsCards: "cached" };
+  const dismissState = { scrub: null, inspHistSig: "sig", histPin: new Map([["flow", { i: 5 }]]) };
+  const dismissCtx = vm.createContext({
+    S: dismissState,
+    _html: htmlCache,
+    document: {
+      querySelectorAll(sel) {
+        if (sel === ".vhist-pinned") return [pinnedTip];
+        if (sel === ".vhist-live:not([hidden])") return [liveTip];
+        return [];
+      },
+    },
+  });
+  vm.runInContext(`${bootstrap}\nthis.__dismiss = dismissTrendTooltips;`, dismissCtx,
+    { filename: "main/www/js/bootstrap.js" });
+  const legendBtn = { closest: (sel) => sel.includes(".vhist-legend") ? {} : null };
+  const plotEl = { closest: (sel) => sel.includes(".vhist-graph") ? {} : null };
+  const outsideEl = { closest: () => null };
+  dismissCtx.__dismiss(legendBtn);
+  assert.equal(dismissState.histPin.has("flow"), true, "tapping chart legend keeps pinned tooltip");
+  assert.equal(pinnedTip.hidden, false);
+  dismissCtx.__dismiss(plotEl);
+  assert.equal(dismissState.histPin.has("flow"), true, "tapping chart plot lets plot handler own pin");
+  dismissCtx.__dismiss(outsideEl);
+  assert.equal(dismissState.histPin.size, 0, "tapping outside chart clears pinned tooltip state");
+  assert.equal(dismissState.inspHistSig, null, "tapping outside invalidates inspector chart signature");
+  assert.equal(pinnedTip.hidden, true, "tapping outside hides pinned tooltip immediately");
+  assert.equal(liveTip.hidden, true, "tapping outside hides stray live tooltip immediately");
+  assert.equal("valueGroups" in htmlCache, false, "tapping outside invalidates cached valueGroups HTML");
+}
 
 // Exercise the real pin/rebuild functions: a keyboard user keeps both the focused replacement plot
 // and its chosen cursor after pinning/unpinning. Escape belongs to this plot, not its inspector.

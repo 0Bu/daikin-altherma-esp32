@@ -1724,6 +1724,14 @@ function renderInspectHist(e, row, mode = "") {
       request("bsh_state");
       request("bsh_state", "modbus");
     }
+    if (trendSource && typeof hasTankOverlays === "function" && hasTankOverlays(id) &&
+        typeof TANK_OVERLAY_SERIES !== "undefined" && S.histTankOverlays?.size) {
+      for (const ov of TANK_OVERLAY_SERIES) {
+        if (!S.histTankOverlays.has(ov.id)) continue;
+        if (trendSource === "x10a") request(ov.id);
+        else if (trendSource === "modbus" && ov.modbus) request(ov.id, "modbus");
+      }
+    }
     if (trendSource && typeof hasValvePhaseOverlay === "function" && hasValvePhaseOverlay(id)) {
       if (trendSource === "x10a") request("valve_dhw");
       else if (trendSource === "modbus") request("valve_dhw", "modbus");
@@ -1738,10 +1746,19 @@ function renderInspectHist(e, row, mode = "") {
   const state = id && typeof STATE_HIST !== "undefined" && STATE_HIST[id]
     ? historyView(id, trendSource) : null;
   const liveGen = state?.gen || "";
-  const auxGen = id === "dhw_tank" ? tankAuxRevision(tankAuxHistories())
-    : (typeof hasValvePhaseOverlay === "function" && hasValvePhaseOverlay(id))
-      ? `${tankAuxRevision(valveAuxHistories())}:${histPhaseHidden(id, "valve_dhw") ? "voff" : "von"}`
-      : "";
+  const auxParts = [];
+  if (id === "dhw_tank") {
+    auxParts.push(tankAuxRevision(tankAuxHistories()));
+  }
+  if (typeof hasTankOverlays === "function" && hasTankOverlays(id) &&
+      typeof tankOverlayHistories === "function") {
+    auxParts.push(tankAuxRevision(tankOverlayHistories()));
+    auxParts.push(S.histTankOverlays?.size ? [...S.histTankOverlays].sort().join(",") : "");
+  }
+  if (typeof hasValvePhaseOverlay === "function" && hasValvePhaseOverlay(id)) {
+    auxParts.push(`${tankAuxRevision(valveAuxHistories())}:${histPhaseHidden(id, "valve_dhw") ? "voff" : "von"}`);
+  }
+  const auxGen = auxParts.join(";");
   const globalHidden = S.histHidden?.has("*") ? [...S.histHidden.get("*")].sort().join(",") : "";
   const hasExplicitHidden = !!S.histHidden?.has("*") || !!S.histHidden?.has(id);
   const sourceDefault = h && mh && !hasExplicitHidden ? histX10aDown() : "";

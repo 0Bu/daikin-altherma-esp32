@@ -1,4 +1,4 @@
-// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
+// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -342,7 +342,6 @@ I18N.sv = localeValues([
   /* hist.valve_none */ "Inget varmvattenläge under perioden.",
   /* hist.valve_dhw */ "Varmvatten",
   /* hist.valve_space */ "Rumskrets",
-  /* hist.valve_dhw_phase */ "3-vägsventil: Varmvatten",
   /* hist.valve_aria */ svAria("historik för 3-vägsventil"),
   /* hist.valve2_on_total */ (d) => `2WV-utgång PÅ · ${d}`,
   /* hist.valve2_off_total */ (d) => `2WV-utgång AV · ${d}`,

@@ -227,7 +227,8 @@ and `boot_id` scope browser generations (`/history` returns 503 on stale snapsho
 and ENV III keep separate rasters; board memory shares the X10A raster
 independently of heat-pump identity. X10A journal append/restore require resolved identity and no
 pending reset; `b0`/`boot_b0` align monotonic buckets before SNTP ([API.md](API.md#get-history)).
-Browser storage holds only a transient OTA render frame, never measurement history.
+Browser storage holds only local UI preferences (language cache and chart legend toggles) and a
+transient OTA render frame, never measurement history.
 
 <a id="push-vs-poll-why-the-engine-polls"></a>
 <a id="the-browser-polls-too-and-that-is-a-decision-not-an-omission"></a>

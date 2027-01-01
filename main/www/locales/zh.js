@@ -1,4 +1,4 @@
-// translation-source: 926e02ffcf844128b72e7125a586d264b87e44343008d91b0135f916b6b77d62
+// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
 const zhAria = (x) => (l, d) => `${l} — ${x}。${d}。用方向键逐点读取。`;
 const zhMb = (a) => (r) => `${a}${r ? `（寄存器 ${r}）` : ""}。`;
 I18N.zh = localeValues([
@@ -342,7 +342,6 @@ I18N.zh = localeValues([
   /* hist.valve_none */ "记录期内没有热水位置。",
   /* hist.valve_dhw */ "热水",
   /* hist.valve_space */ "房间",
-  /* hist.valve_dhw_phase */ "三通阀：热水",
   /* hist.valve_aria */ zhAria("3WV 历史"),
   /* hist.valve2_on_total */ (d) => `2WV 开 · ${d}`,
   /* hist.valve2_off_total */ (d) => `2WV 关 · ${d}`,

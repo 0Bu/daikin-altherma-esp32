@@ -470,7 +470,6 @@ const I18N = {
     "hist.valve_dhw_total": (d) => `DHW · ${d}`, "hist.valve_space_total": (d) => `Space circuit · ${d}`,
     "hist.valve_none": "No DHW position in the recorded period.",
     "hist.valve_dhw": "DHW", "hist.valve_space": "Space circuit",
-    "hist.valve_dhw_phase": "3-way valve: DHW",
     "hist.valve_aria": (l, d) => `${l} — 3-way-valve timeline. ${d}. Arrow keys read individual samples.`,
     "hist.valve2_on_total": (d) => `2WV output ON · ${d}`,
     "hist.valve2_off_total": (d) => `2WV output OFF · ${d}`,
