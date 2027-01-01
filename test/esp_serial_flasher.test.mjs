@@ -26,6 +26,8 @@ import {
   ESP_WRITE_REG,
   EspSerialFlasher,
   MAX_SLIP_FRAME_BYTES,
+  MAX_SLIP_QUEUED_BYTES,
+  MAX_SLIP_QUEUED_FRAMES,
   MAX_STUB_BYTES,
   ROM_INVALID_RECV_MSG,
   SlipDecoder,
@@ -438,9 +440,9 @@ test("connect detects already-running stub and skips stub upload; bad OHAI greet
   await flasherBad.transport.disconnect();
 });
 
-test("chip detection supports 12-byte security info fallback, short error status, and magic fallback", async () => {
+test("chip detection supports 12-byte security info fallback with SDM, skips fallback on status error, and handles magic fallback", async () => {
   const shortSec = new Uint8Array(14);
-  shortSec.set(u32le(0), 0);
+  shortSec.set(u32le(1 << 2), 0); // SECURITY_FLAG_SECURE_DOWNLOAD
   const responder = makeStandardResponder({ securityInfo: shortSec });
   const fake = createFakeSerialPort(responder);
   const flasher = new EspSerialFlasher({
@@ -450,14 +452,18 @@ test("chip detection supports 12-byte security info fallback, short error status
   });
   const info = await flasher.connect();
   assert.equal(info.chipName, "ESP32-S3");
+  assert.equal(info.secureDownloadMode, true, "12-byte fallback preserves secureDownloadMode");
+  assert.equal(info.isStub, false, "stub upload is skipped in Secure Download Mode");
   await flasher.transport.disconnect();
 
+  // Non-short CommandStatusError ([0x01, 0x07]) must NOT trigger a redundant 12-byte retry;
+  // identifyChip falls straight through to CHIP_DETECT_MAGIC_REG_ADDR.
   let calls = 0;
   const fallback = makeStandardResponder({
     onExtra: async (cmd, pushFrame) => {
       if (cmd.op !== ESP_GET_SECURITY_INFO) return false;
       calls++;
-      if (calls === 1) pushFrame(makeResponse(cmd.op, 0, new Uint8Array([0x01, 0x07])));
+      if (calls <= 2) pushFrame(makeResponse(cmd.op, 0, new Uint8Array([0x01, 0x07])));
       else pushFrame(makeResponse(cmd.op, 0, new Uint8Array([0x01, ROM_INVALID_RECV_MSG])));
       return true;
     }
@@ -469,10 +475,14 @@ test("chip detection supports 12-byte security info fallback, short error status
     delay: async () => {}
   });
   await flasherFallback.connect();
-  assert.equal(calls, 2);
+  assert.equal(calls, 1, "getSecurityInfo only retries 12-byte fallback on shortResponse");
   await assert.rejects(
-    flasherFallback.checkCommand("test", ESP_GET_SECURITY_INFO, new Uint8Array(0), { respLen: 8 }),
-    (err) => err.name === "CommandStatusError" && err.status === 1 && err.code === ROM_INVALID_RECV_MSG
+    flasherFallback.checkCommand("test status", ESP_GET_SECURITY_INFO, new Uint8Array(0), { respLen: 8 }),
+    (err) => err.name === "CommandStatusError" && err.status === 1 && err.code === 0x07
+  );
+  await assert.rejects(
+    flasherFallback.checkCommand("test rom invalid", ESP_GET_SECURITY_INFO, new Uint8Array(0), { respLen: 8 }),
+    { name: "RomInvalidCommandError" }
   );
   await flasherFallback.transport.disconnect();
 });
@@ -564,14 +574,14 @@ test("eraseFlash and compressed writeFlash preserve headers, retry transient err
   assert.ok(progress.length >= 2);
   assert.equal(progress.at(-1)[1], progress.at(-1)[2]);
 
-  // RomInvalidCommandError must not retry.
+  // RomInvalidCommandError must not retry, even when the reply echoes the matching opcode.
   let attempts = 0;
   const noRetry = makeStandardResponder({
     stubAlreadyRunning: true,
     onExtra: async (cmd, pushFrame) => {
       if (cmd.op !== ESP_FLASH_DEFL_DATA) return false;
       attempts++;
-      pushFrame(makeResponse(ESP_READ_REG, 0, new Uint8Array([0x01, ROM_INVALID_RECV_MSG])));
+      pushFrame(makeResponse(ESP_FLASH_DEFL_DATA, 0, new Uint8Array([0x01, ROM_INVALID_RECV_MSG])));
       return true;
     }
   });
@@ -583,6 +593,12 @@ test("eraseFlash and compressed writeFlash preserve headers, retry transient err
   await flasherNoRetry.connect();
   await assert.rejects(flasherNoRetry.flashDeflBlock(new Uint8Array([1, 2, 3]), 0), { name: "RomInvalidCommandError" });
   assert.equal(attempts, 1);
+  // 32-bit address overflow and oversized command payloads are rejected before wire I/O.
+  await assert.rejects(
+    flasherNoRetry.writeFlash({ fileArray: [{ address: 0xffffffff, data: new Uint8Array([1]) }] }),
+    RangeError
+  );
+  await assert.rejects(flasherNoRetry.command(ESP_READ_REG, new Uint8Array(0x10000)), RangeError);
   await flasher.transport.disconnect();
   await flasherNoRetry.transport.disconnect();
 });
@@ -596,6 +612,10 @@ test("computeBlockInflatedBudgets and measureDeflatedBlockSizes cover sparse buf
   assert.ok(budgets.every((b) => b >= sparse.length / measured.length));
   const lagged = computeBlockInflatedBudgets([0, 0, 0, 0x30000, 0], 5 * 0x4000, 0x30000, 0x4000);
   assert.equal(lagged[0], 0x30000);
+  await assert.rejects(
+    measureDeflatedBlockSizes(new Uint8Array(0), ESP_FLASH_WRITE_SIZE, 16),
+    { name: "CompressionError" }
+  );
 });
 
 test("fetchStubJson and createFetchStubLoader load the pinned flat stub safely and fail closed", async () => {
@@ -615,7 +635,8 @@ test("fetchStubJson and createFetchStubLoader load the pinned flat stub safely a
   assert.equal((await loader("ESP32-S3")).entry, stub.entry);
   await assert.rejects(loader("ESP32-C3"), { name: "StubLoadError" });
 
-  // Wrong SHA-256, invalid SHA-256 pin, missing Web Crypto, oversized, redirected, HTTP error, and invalid JSON fail closed.
+  // Wrong SHA-256, invalid SHA-256 pin, missing Web Crypto, oversized (declared or streamed),
+  // redirected, URL mismatch, HTTP error, relative URL, invalid maxBytes, and invalid JSON/base64.
   await assert.rejects(fetchStubJson(url, {
     fetchImpl: okFetch,
     expectedSha256: "0".repeat(64),
@@ -631,6 +652,67 @@ test("fetchStubJson and createFetchStubLoader load the pinned flat stub safely a
     expectedSha256: pinnedSha256,
     cryptoImpl: {}
   }), /Stub integrity verification is unavailable/);
+  await assert.rejects(fetchStubJson(url, { maxBytes: 0, fetchImpl: okFetch }), /Invalid stub maxBytes/);
+  await assert.rejects(fetchStubJson(url, { maxBytes: 10 * 1024 * 1024, fetchImpl: okFetch }), /Invalid stub maxBytes/);
+  let rejectedBodyCancelled = false;
+  await assert.rejects(fetchStubJson(url, {
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      redirected: false,
+      url: "https://evil.example/stub.json",
+      body: { cancel: async () => { rejectedBodyCancelled = true; } }
+    })
+  }), { name: "StubLoadError" });
+  assert.equal(rejectedBodyCancelled, true);
+  // Streaming overflow without content-length cancels the reader.
+  let streamCancelled = false;
+  await assert.rejects(fetchStubJson(url, {
+    maxBytes: 16,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      redirected: false,
+      url,
+      headers: new Headers(),
+      body: new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array(32)); },
+        cancel() { streamCancelled = true; }
+      })
+    })
+  }), /exceeded its size limit/);
+  assert.equal(streamCancelled, true);
+  // Relative URL resolves against globalThis.location.href when available.
+  const prevLocation = globalThis.location;
+  globalThis.location = { href: "https://0bu.github.io/daikin-altherma-esp32/index.html" };
+  try {
+    const relStub = await fetchStubJson("./esp-flasher-stub-1.5.0-esp32s3.json", {
+      fetchImpl: okFetch,
+      expectedSha256: pinnedSha256,
+      cryptoImpl: webcrypto
+    });
+    assert.equal(relStub.entry, stub.entry);
+  } finally {
+    globalThis.location = prevLocation;
+  }
+  // Whitespace-only base64 and createFetchStubLoader missing SHA-256 pins fail closed.
+  assert.throws(
+    () => validateStubPayload({ entry: 1, text_start: 1, data_start: 2, text: "   ", data: "AQID" }, "ESP32-S3"),
+    /must not be empty/
+  );
+  const mapLoader = createFetchStubLoader(
+    { "ESP32-S3": url, "ESP32-C3": url },
+    { fetchImpl: okFetch, expectedSha256: { "ESP32-S3": pinnedSha256 }, cryptoImpl: webcrypto }
+  );
+  await assert.rejects(mapLoader("ESP32-C3"), /No expected SHA-256 pin/);
+  await assert.rejects(mapLoader("toString"), /No flasher stub URL/);
+  const stringPinLoader = createFetchStubLoader(
+    { "ESP32-S3": url, "ESP32-C3": url },
+    { fetchImpl: okFetch, expectedSha256: pinnedSha256, cryptoImpl: webcrypto }
+  );
+  await assert.rejects(stringPinLoader("ESP32-C3"), /No expected SHA-256 pin/);
+  const emptyPinLoader = createFetchStubLoader(url, { fetchImpl: okFetch, expectedSha256: "", cryptoImpl: webcrypto });
+  await assert.rejects(emptyPinLoader("ESP32-S3"), /Invalid expected SHA-256/);
   await assert.rejects(fetchStubJson(url, {
     maxBytes: 100,
     fetchImpl: async () => new Response(raw, { status: 200, headers: { "content-length": String(raw.length) } })
@@ -659,7 +741,7 @@ test("fetchStubJson and createFetchStubLoader load the pinned flat stub safely a
   await flasher.transport.disconnect();
 });
 
-test("AbortSignal cancels connect, readFlash, and writeFlash, and after(hard_reset) skips register I/O", async () => {
+test("AbortSignal cancels connect, mid-flight readFlash/writeFlash, resets safely, and after(hard_reset) skips register I/O", async () => {
   const responder = makeStandardResponder({ stubAlreadyRunning: true });
   const fake = createFakeSerialPort(responder);
   const controller = new AbortController();
@@ -670,28 +752,67 @@ test("AbortSignal cancels connect, readFlash, and writeFlash, and after(hard_res
   });
   await assert.rejects(flasher.connect({ signal: controller.signal }), /cancelled/);
 
-  // hardReset always releases EN (RTS low) in finally if aborted mid-pulse.
-  const resetSignals = [];
-  const resetAbort = new AbortController();
-  const resetTransport = {
-    async setSignals(signals) { resetSignals.push(signals); }
-  };
+  // Mid-flight readFlash abort (between chunk 1 and chunk 2) and length=0 pre-aborted.
+  const midReadMem = new Map();
+  for (let i = 0; i < 0x200; i++) midReadMem.set(0x8000 + i, i & 0xff);
+  const midReadFake = createFakeSerialPort(makeStandardResponder({ stubAlreadyRunning: true, flashMemory: midReadMem }));
+  const midReadFlasher = new EspSerialFlasher({ transport: new WebSerialTransport(midReadFake.port), delay: async () => {} });
+  await midReadFlasher.connect();
+  await assert.rejects(midReadFlasher.readFlash(0x8000, 0, { signal: controller.signal }), /cancelled/);
+  const readAbort = new AbortController();
   await assert.rejects(
-    hardReset(resetTransport, {
-      signal: resetAbort.signal,
-      delay: async () => {
-        resetAbort.abort(new Error("pulse aborted"));
-        throw resetAbort.signal.reason;
+    midReadFlasher.readFlash(0x8000, 0x200, {
+      blockSize: 0x100,
+      signal: readAbort.signal,
+      onProgress: () => readAbort.abort(new Error("mid-read abort"))
+    }),
+    /mid-read abort/
+  );
+  // Mid-flight writeFlash abort during compressed block upload.
+  const writeAbort = new AbortController();
+  await assert.rejects(
+    midReadFlasher.writeFlash({
+      fileArray: [{ address: 0x20000, data: new Uint8Array(ESP_FLASH_WRITE_SIZE * 2).fill(0x55) }],
+      signal: writeAbort.signal,
+      reportProgress: (_idx, written) => {
+        if (written === 0) writeAbort.abort(new Error("mid-write abort"));
       }
     }),
-    /pulse aborted/
+    /mid-write abort/
   );
-  assert.deepEqual(resetSignals, [
-    { dataTerminalReady: false, requestToSend: true },
-    { dataTerminalReady: false, requestToSend: false }
-  ]);
+  await midReadFlasher.transport.disconnect();
 
-  // SlipDecoder caps frame growth at MAX_SLIP_FRAME_BYTES (rejecting strictly or recovering in allowNoise).
+  // hardReset, usbJtagSerialReset, and classicReset always release EN/RTS low in finally if aborted mid-pulse.
+  for (const [label, fn] of [
+    ["hardReset", (t, opts) => hardReset(t, opts)],
+    ["usbJtagSerialReset", (t, opts) => usbJtagSerialReset(t, opts)],
+    ["classicReset", (t, opts) => classicReset(t, 50, opts)]
+  ]) {
+    const resetSignals = [];
+    const resetAbort = new AbortController();
+    const resetTransport = { async setSignals(signals) { resetSignals.push(signals); } };
+    let delayCalls = 0;
+    await assert.rejects(
+      fn(resetTransport, {
+        signal: resetAbort.signal,
+        delay: async () => {
+          delayCalls++;
+          if (label !== "usbJtagSerialReset" || delayCalls === 2) {
+            resetAbort.abort(new Error(`${label} aborted`));
+            throw resetAbort.signal.reason;
+          }
+        }
+      }),
+      new RegExp(`${label} aborted`)
+    );
+    assert.deepEqual(
+      resetSignals.at(-1),
+      { dataTerminalReady: false, requestToSend: false },
+      `${label} must release signals in finally on mid-pulse abort`
+    );
+  }
+
+  // SlipDecoder caps frame growth at MAX_SLIP_FRAME_BYTES and caps queued frames/bytes.
   assert.equal(MAX_SLIP_FRAME_BYTES, 256 * 1024);
   const runaway = new Uint8Array(MAX_SLIP_FRAME_BYTES + 2);
   runaway[0] = 0xc0;
@@ -704,6 +825,32 @@ test("AbortSignal cancels connect, readFlash, and writeFlash, and after(hard_res
     { allowNoise: true }
   );
   assert.deepEqual(recovered, [new Uint8Array([0x05, 0x06])]);
+  const strictQueue = new SlipDecoder();
+  for (let i = 0; i < MAX_SLIP_QUEUED_FRAMES; i++) strictQueue.push(slipEncode(new Uint8Array([i & 0xff])));
+  assert.throws(() => strictQueue.push(slipEncode(new Uint8Array([0xaa]))), { name: "SlipFramingError" });
+  const noisyQueue = new SlipDecoder();
+  for (let i = 0; i < MAX_SLIP_QUEUED_FRAMES + 5; i++) {
+    noisyQueue.push(slipEncode(new Uint8Array([i & 0xff])), { allowNoise: true });
+  }
+  assert.equal(noisyQueue.frames.length, MAX_SLIP_QUEUED_FRAMES);
+  assert.equal(noisyQueue.shiftFrame()[0], 5);
+  assert.ok(noisyQueue.queuedBytes <= MAX_SLIP_QUEUED_BYTES);
+
+  // Oversized 256 KiB malformed stub greeting must raise StubLoadError, not RangeError.
+  const hugeGreeting = makeStandardResponder({ greeting: null, onExtra: async (cmd, pushFrame) => {
+    if (cmd.op !== ESP_MEM_END) return false;
+    pushFrame(makeResponse(cmd.op, 0));
+    pushFrame(new Uint8Array(MAX_SLIP_FRAME_BYTES).fill(0x42));
+    return true;
+  } });
+  const fakeHuge = createFakeSerialPort(hugeGreeting);
+  const flasherHuge = new EspSerialFlasher({
+    transport: new WebSerialTransport(fakeHuge.port),
+    loadStub: async () => makeStubPayload(),
+    delay: async () => {}
+  });
+  await assert.rejects(flasherHuge.connect(), { name: "StubLoadError" });
+  await flasherHuge.transport.disconnect();
 
   // after("hard_reset") must not issue readReg when usingUsbOtg was never queried.
   const bareTransport = new WebSerialTransport(fake.port);
@@ -793,7 +940,7 @@ test("WebSerialTransport.release handles hanging cancel, aborts stuck writes on 
   assert.equal(aborted, true);
   assert.equal(closed, true);
 
-  // release() runs abortWrites even when readLoopPromise rejects.
+  // release() runs abortWrites even when readLoopPromise rejects, and bounds hanging port.close().
   let writeAbortedAfterReadFail = false;
   let readLoopReject;
   const failedReadPort = {
@@ -807,9 +954,105 @@ test("WebSerialTransport.release handles hanging cancel, aborts stuck writes on 
   readLoopReject(new Error("loop exploded"));
   await assert.rejects(failedReadTransport.release({ timeoutMs: 200, abortWrites: true }), /loop exploded/);
   assert.equal(writeAbortedAfterReadFail, true);
+
+  // Recoverable FramingError rotates reader and receives the next frame; persistent FramingError caps and sets readDone.
+  let readerIndex = 0;
+  const rotatingPort = {
+    getInfo() { return {}; },
+    writable: { locked: false },
+    readable: {
+      locked: false,
+      getReader() {
+        this.locked = true;
+        const idx = readerIndex++;
+        return {
+          async read() {
+            if (idx === 0) {
+              const err = new Error("framing glitch");
+              err.name = "FramingError";
+              throw err;
+            }
+            if (idx === 1) return { value: slipEncode(new Uint8Array([0xde, 0xad])), done: false };
+            return new Promise(() => {});
+          },
+          async cancel() { this.locked = false; },
+          releaseLock: () => { this.locked = false; }
+        };
+      }
+    }
+  };
+  const rotatingTransport = new WebSerialTransport(rotatingPort);
+  await rotatingTransport.connect(115200);
+  const pkt = await rotatingTransport.readPacket({ timeoutMs: 300 });
+  assert.deepEqual(pkt, new Uint8Array([0xde, 0xad]));
+  await rotatingTransport.release({ timeoutMs: 200 });
+
+  let persistentCalls = 0;
+  const persistentErrPort = {
+    getInfo() { return {}; },
+    writable: { locked: false },
+    readable: {
+      locked: false,
+      getReader() {
+        this.locked = true;
+        return {
+          async read() {
+            persistentCalls++;
+            const err = new Error("stuck framing error");
+            err.name = "FramingError";
+            throw err;
+          },
+          async cancel() {},
+          releaseLock: () => { this.locked = false; }
+        };
+      }
+    }
+  };
+  const persistentTransport = new WebSerialTransport(persistentErrPort);
+  await persistentTransport.connect(115200);
+  await assert.rejects(persistentTransport.readPacket({ timeoutMs: 500 }), /stuck framing error/);
+  assert.equal(persistentTransport.readDone, true);
+  assert.equal(persistentCalls, 10, "recoverable errors stop at cap instead of spinning forever");
+  await persistentTransport.release({ timeoutMs: 200 });
+
+  // disconnect() bounds a hanging port.close() by timeoutMs, and real reader.cancel() rejection is not swallowed.
+  const hangingClosePort = {
+    getInfo() { return {}; },
+    readable: { locked: false, getReader() { return { read: () => new Promise(() => {}), cancel: async () => {}, releaseLock() {} }; } },
+    writable: { locked: false },
+    close: () => new Promise(() => {})
+  };
+  const hangingCloseTransport = new WebSerialTransport(hangingClosePort);
+  await assert.rejects(hangingCloseTransport.disconnect({ timeoutMs: 40 }), { name: "SerialCleanupError" });
+
+  let resolveCancelRead;
+  const cancelFailPort = {
+    getInfo() { return {}; },
+    writable: { locked: false },
+    readable: {
+      locked: false,
+      getReader() {
+        this.locked = true;
+        return {
+          read: () => new Promise((resolve) => { resolveCancelRead = resolve; }),
+          cancel: async () => {
+            resolveCancelRead?.({ value: undefined, done: true });
+            await Promise.resolve();
+            const err = new Error("USB cancel failed");
+            err.name = "NetworkError";
+            throw err;
+          },
+          releaseLock: () => { this.locked = false; }
+        };
+      }
+    }
+  };
+  const cancelFailTransport = new WebSerialTransport(cancelFailPort);
+  await cancelFailTransport.connect(115200);
+  await assert.rejects(cancelFailTransport.release({ timeoutMs: 200 }), /USB cancel failed/);
 });
 
-test("readFlash enforces overall deadline timeout and rejects digest mismatch and short chunks", async () => {
+test("readFlash enforces overall deadline timeout, rejects digest mismatch, short chunks, and invalid options", async () => {
   const slowResponder = makeStandardResponder({
     stubAlreadyRunning: true,
     onExtra: async (cmd, pushFrame) => {
@@ -826,6 +1069,8 @@ test("readFlash enforces overall deadline timeout and rejects digest mismatch an
   await slowFlasher.connect();
   await assert.rejects(slowFlasher.readFlash(0x8000, 0x100, { blockSize: 0x100, timeoutMs: 40 }),
     { name: "SerialTimeoutError" });
+  await assert.rejects(slowFlasher.readFlash(0x8000, 0x100, { blockSize: MAX_SLIP_FRAME_BYTES + 1 }), RangeError);
+  await assert.rejects(slowFlasher.readFlash(0x8000, 0x100, { timeoutMs: Number.NaN }), TypeError);
   await slowFlasher.transport.disconnect();
 
   const shortResponder = makeStandardResponder({
@@ -846,6 +1091,65 @@ test("readFlash enforces overall deadline timeout and rejects digest mismatch an
   await assert.rejects(shortFlasher.readFlash(0x8000, 0x200, { blockSize: 0x100 }),
     /Corrupt flash read/);
   await shortFlasher.transport.disconnect();
+
+  // Bad readFlash MD5 digest raises FlashVerificationError.
+  const badDigestResponder = makeStandardResponder({
+    stubAlreadyRunning: true,
+    onExtra: async (cmd, pushFrame) => {
+      if (cmd.op !== ESP_READ_FLASH) return false;
+      pushFrame(makeResponse(cmd.op, 0));
+      pushFrame(new Uint8Array(0x100).fill(0x5a));
+      return true;
+    }
+  });
+  const fakeBadDigest = createFakeSerialPort({
+    onCommand: badDigestResponder.onCommand,
+    onRawPacket: (frame, pushFrame) => {
+      if (frame.length !== 4) return false;
+      pushFrame(new Uint8Array(16).fill(0x99));
+      return true;
+    }
+  });
+  const badDigestFlasher = new EspSerialFlasher({
+    transport: new WebSerialTransport(fakeBadDigest.port),
+    delay: async () => {}
+  });
+  await badDigestFlasher.connect();
+  await assert.rejects(badDigestFlasher.readFlash(0x8000, 0x100, { blockSize: 0x100 }),
+    { name: "FlashVerificationError" });
+  await badDigestFlasher.transport.disconnect();
+});
+
+test("connect defers Connecting log until port opens and supports skipFlashId", async () => {
+  const logs = [];
+  const busyPort = {
+    getInfo() { return {}; },
+    readable: null,
+    writable: null,
+    async open() {
+      const err = new Error("port busy");
+      err.name = "InvalidStateError";
+      throw err;
+    }
+  };
+  const busyFlasher = new EspSerialFlasher({
+    transport: new WebSerialTransport(busyPort),
+    onLog: (line) => logs.push(line),
+    delay: async () => {}
+  });
+  await assert.rejects(busyFlasher.connect(), /port busy/);
+  assert.deepEqual(logs, [], "failed port.open must not emit Connecting... log");
+
+  const responder = makeStandardResponder({ stubAlreadyRunning: true });
+  const fake = createFakeSerialPort(responder);
+  const flasher = new EspSerialFlasher({
+    transport: new WebSerialTransport(fake.port),
+    delay: async () => {}
+  });
+  const connected = await flasher.connect({ skipFlashId: true });
+  assert.equal(connected.flashId, undefined);
+  assert.equal(responder.writtenRegs.length, 0, "skipFlashId avoids touching SPI registers before MAC binding");
+  await flasher.transport.disconnect();
 });
 
 test("writeFlash rejects MD5 mismatch after upload", async () => {
@@ -870,4 +1174,15 @@ test("writeFlash rejects MD5 mismatch after upload", async () => {
     { name: "FlashVerificationError" }
   );
   await flasher.transport.disconnect();
+});
+
+test("runStub wraps invalid base64 segment data as StubLoadError", async () => {
+  const flasher = new EspSerialFlasher({
+    transport: { getVid: () => undefined, getPid: () => undefined, trace() {} },
+    loadStub: async () => ({ entry: 1, text_start: 0x40000000, data_start: 0x3fc00000, text: "!!!", data: "AAAA" }),
+    delay: async () => {}
+  });
+  flasher.chip = { chipName: "ESP32-S3", usbOtgSupported: true, imageChipId: 9 };
+  flasher.usingUsbOtg = false;
+  await assert.rejects(flasher.runStub(), { name: "StubLoadError" });
 });

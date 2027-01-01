@@ -42,7 +42,7 @@ skill/reviewer asserts:
 - **`$ota`** — quick signed local `/ota/upload` via `scripts/dev-ota-upload.py` on saved `dev` without requiring a source receipt ([Local dev OTA tests](../../../docs/MAINTENANCE.md#local-dev-ota-tests)); one upload per signed image plus reboot/probation verification.
 - **`$pr-hygiene-review`** — checks commits/PR prose for privacy and non-English text via `scripts/run-pr-hygiene-audit.sh` and `tools/pr_hygiene/audit_exceptions.txt`.
 - **`$project-review`** — whole-firmware coherence: doc drift (`AGENTS.md`, `docs/README.md`, `docs/ARCHITECTURE.md`), `docs/FEATURES.md` and `docs/ESP_IDF_MATRIX.md` sync (`scripts/run-esp-idf-matrix-audit.sh`), HTTP 503 on OOM/no giant strings, host tests, `esp32s3` target constraints.
-- **`$renovate-review`** — separates CI-attested Renovate runner pin-line automerge from manual firmware bumps (`esp-flasher-stub`, `espressif/esp-idf`) requiring hardware validation.
+- **`$renovate-review`** — separates CI-attested Renovate runner pin-line automerge from manual firmware bumps (`esp-flasher-stub`, `espressif/idf`) requiring hardware validation.
 - **`$schematic-review`** — SVG schematic review via `scripts/run-schematic-audit.sh`, `main/www/index.html`, `main/www/style.css`, `main/www/js/schematic.js`, `docs/DESIGN.md`.
 - **`$skill-audit`** — this skill: keeps all skills and reviewer prompts honest against repository facts.
 - **`$ui-gif`** — dashboard recording audit via `scripts/run-ui-gif-audit.sh`, `scripts/record-dashboard-gif.sh`, `tools/uigif/scenes.js`, `docs/media/dashboard.gif`.
