@@ -57,7 +57,9 @@ const WRITE_BLOCK_ATTEMPTS = 3;
 const WRITE_BLOCK_RETRY_DELAY_MS = 150;
 const DEFAULT_RELEASE_TIMEOUT_MS = 2000;
 const MAX_BANNER_BYTES = 4096;
-const MAX_STUB_BYTES = 65536;
+export const MAX_STUB_BYTES = 256 * 1024;
+export const MAX_SLIP_FRAME_BYTES = 256 * 1024;
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/i;
 const COMPRESSION_CHUNK_BYTES = 0x10000;
 const RECOVERABLE_SERIAL_ERRORS = new Set([
   "BufferOverrunError",
@@ -283,15 +285,31 @@ export function validateStubPayload(stub, chipName = "ESP32-S3") {
   return stub;
 }
 
+async function sha256Hex(bytes, cryptoImpl = globalThis.crypto) {
+  if (!cryptoImpl?.subtle || typeof cryptoImpl.subtle.digest !== "function") {
+    throw namedError("StubLoadError", "Stub integrity verification is unavailable in this browser.");
+  }
+  const digest = new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", bytes));
+  return bytesToHex(digest);
+}
+
 // Fetches and validates a flat or relative stub JSON without JSON import attributes (works on
-// Chromium 89+ with Web Serial, supports AbortSignal, and rejects redirects and oversized bodies).
+// Chromium 89+ with Web Serial, supports AbortSignal, rejects redirects/oversized bodies, and
+// optionally verifies a pinned SHA-256 digest via Web Crypto before parsing).
 export async function fetchStubJson(url, {
   fetchImpl = fetch,
   signal,
   maxBytes = MAX_STUB_BYTES,
-  chipName = "ESP32-S3"
+  chipName = "ESP32-S3",
+  expectedSha256 = null,
+  cryptoImpl = globalThis.crypto
 } = {}) {
   throwIfAborted(signal);
+  if (expectedSha256 !== null && expectedSha256 !== undefined) {
+    if (typeof expectedSha256 !== "string" || !SHA256_HEX_PATTERN.test(expectedSha256)) {
+      throw namedError("StubLoadError", `Invalid expected SHA-256 pin for ${chipName}.`);
+    }
+  }
   let resolvedUrl;
   try {
     resolvedUrl = new URL(url).href;
@@ -349,6 +367,13 @@ export async function fetchStubJson(url, {
     throw namedError("StubLoadError", "Flasher stub response cannot be read safely.");
   }
   if (!bytes.length) throw namedError("StubLoadError", "Flasher stub response is empty.");
+  if (expectedSha256 !== null && expectedSha256 !== undefined) {
+    const actualSha256 = await sha256Hex(bytes, cryptoImpl);
+    throwIfAborted(signal);
+    if (actualSha256 !== expectedSha256.toLowerCase()) {
+      throw namedError("StubLoadError", `Flasher stub SHA-256 mismatch for ${chipName}.`);
+    }
+  }
   let stub;
   try {
     stub = JSON.parse(fatalUtf8Decoder.decode(bytes));
@@ -358,7 +383,12 @@ export async function fetchStubJson(url, {
   return validateStubPayload(stub, chipName);
 }
 
-export function createFetchStubLoader(stubUrls, { fetchImpl = fetch, maxBytes = MAX_STUB_BYTES } = {}) {
+export function createFetchStubLoader(stubUrls, {
+  fetchImpl = fetch,
+  maxBytes = MAX_STUB_BYTES,
+  expectedSha256 = null,
+  cryptoImpl = globalThis.crypto
+} = {}) {
   return async (chipName, { signal } = {}) => {
     const url = typeof stubUrls === "string"
       ? (chipName === "ESP32-S3" ? stubUrls : null)
@@ -366,7 +396,10 @@ export function createFetchStubLoader(stubUrls, { fetchImpl = fetch, maxBytes = 
     if (!url) {
       throw namedError("StubLoadError", `No flasher stub URL configured for ${chipName}.`);
     }
-    return fetchStubJson(url, { fetchImpl, signal, maxBytes, chipName });
+    const sha256 = typeof expectedSha256 === "string"
+      ? (chipName === "ESP32-S3" ? expectedSha256 : null)
+      : expectedSha256?.[chipName] ?? null;
+    return fetchStubJson(url, { fetchImpl, signal, maxBytes, chipName, expectedSha256: sha256, cryptoImpl });
   };
 }
 
@@ -442,6 +475,21 @@ export class SlipDecoder {
     }
   }
 
+  pushCurrentByte(byte, allowNoise) {
+    if (this.current.length >= MAX_SLIP_FRAME_BYTES) {
+      this.current = null;
+      this.escaped = false;
+      if (allowNoise) return;
+      const error = namedError(
+        "SlipFramingError",
+        `SLIP frame exceeded ${MAX_SLIP_FRAME_BYTES} bytes.`
+      );
+      this.error = error;
+      throw error;
+    }
+    this.current.push(byte);
+  }
+
   // Returns newly decoded complete frames. Non-SLIP bytes outside a frame are recorded in the
   // banner buffer so callers can either skip boot text during sync or reject framing noise.
   push(chunk, { allowNoise = false } = {}) {
@@ -472,8 +520,8 @@ export class SlipDecoder {
 
       if (this.escaped) {
         this.escaped = false;
-        if (byte === SLIP_ESC_END) this.current.push(SLIP_END);
-        else if (byte === SLIP_ESC_ESC) this.current.push(SLIP_ESC);
+        if (byte === SLIP_ESC_END) this.pushCurrentByte(SLIP_END, allowNoise);
+        else if (byte === SLIP_ESC_ESC) this.pushCurrentByte(SLIP_ESC, allowNoise);
         else if (allowNoise) {
           this.current = byte === SLIP_END ? [] : null;
         } else {
@@ -499,7 +547,7 @@ export class SlipDecoder {
         }
         // Keep current = [] on empty delimiters (0xC0 0xC0) so an immediately following frame decodes.
       } else {
-        this.current.push(byte);
+        this.pushCurrentByte(byte, allowNoise);
       }
     }
     return produced;
@@ -967,12 +1015,23 @@ export async function classicReset(transport, resetDelayMs = 50, { signal, delay
   await transport.setSignals({ dataTerminalReady: false, requestToSend: false }, { signal });
 }
 
-// Hardware EN reset pulse into user firmware.
+// Hardware EN reset pulse into user firmware. Always release EN (RTS low) in finally so
+// aborting mid-pulse cannot leave the chip held in reset.
 export async function hardReset(transport, { signal, delay = abortableDelay, usingUsbOtg = false } = {}) {
   await transport.setSignals({ dataTerminalReady: false, requestToSend: true }, { signal });
-  await delay(usingUsbOtg ? 200 : 100, signal);
-  await transport.setSignals({ dataTerminalReady: false, requestToSend: false }, { signal });
-  if (usingUsbOtg) await delay(200, signal);
+  let released = false;
+  try {
+    await delay(usingUsbOtg ? 200 : 100, signal);
+    await transport.setSignals({ dataTerminalReady: false, requestToSend: false }, { signal });
+    released = true;
+    if (usingUsbOtg) await delay(200, signal);
+  } finally {
+    if (!released) {
+      try {
+        await transport.setSignals({ dataTerminalReady: false, requestToSend: false });
+      } catch (_error) {}
+    }
+  }
 }
 
 // Compresses bytes into a standard RFC 1950 zlib stream using browser-native CompressionStream.

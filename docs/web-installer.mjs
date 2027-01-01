@@ -979,6 +979,7 @@ export function attachWebInstaller({
   FlasherCtor = EspSerialFlasher,
   loadStub = null,
   stubPath = "",
+  stubSha256 = "",
   fetchImpl = fetch,
   cryptoImpl = globalThis.crypto,
   manifestPath = "manifest.json",
@@ -1018,7 +1019,13 @@ export function attachWebInstaller({
   // With tracing, the transport reports every packet; the trace goes to the log, not the console.
   const traceStarted = Date.now();
   const stubLoader = loadStub || (
-    stubPath ? createFetchStubLoader(new URL(stubPath, location.href).toString(), { fetchImpl }) : null
+    stubPath
+      ? createFetchStubLoader(new URL(stubPath, location.href).toString(), {
+        fetchImpl,
+        expectedSha256: stubSha256 || null,
+        cryptoImpl
+      })
+      : null
   );
   const reportTrace = trace
     ? (message) => appendWholeLines(`TRACE +${Date.now() - traceStarted} ms ${message}`, "info")

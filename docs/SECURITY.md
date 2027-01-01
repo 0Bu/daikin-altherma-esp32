@@ -133,8 +133,9 @@ RSA-3072/exponent and the pinned public-key digest; run it immediately before ev
 The browser installer binds raw manifest to `artifacts.json` by SHA-256, verifies each part's
 indexed size/hash via WebCrypto before erase/write, and fetches only from the selected HTTPS directory
 without redirects or substituted plans. It flashes with a standalone Web Serial client
-(`docs/esp-serial-flasher.mjs`) and the pinned official `esp-flasher-stub` `1.5.0` binary verified by
-`scripts/verify-vendored-stub.sh` (offline SHA-256 and optional `--source` npm tarball SHA-512 SRI).
+(`docs/esp-serial-flasher.mjs`) and the pinned official `esp-flasher-stub` `1.5.0` binary verified
+at build/CI time by `scripts/verify-vendored-stub.sh` (offline SHA-256 and optional `--source` npm
+tarball SHA-512 SRI) and in the browser by WebCrypto SHA-256 before parsing.
 Browser hashes prove byte identity while the producer verifies
 the signature. The sparse plan binds bootloader `0x0`, table `0x8000`, OTA data `0xf000` and app
 `0x20000`, skipping NVS (`nvs@0x9000`), coredump and history unless Erase is selected (the separate

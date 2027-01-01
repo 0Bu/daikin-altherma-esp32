@@ -1079,6 +1079,7 @@ test("the vendored esp-flasher-stub triple is pinned, dual-licensed, and publish
   assert.equal(digest(fs.readFileSync(new URL(`esp-flasher-stub-${version}-esp32s3.json`, vendor))), expected.stub);
   assert.equal(digest(fs.readFileSync(new URL(`esp-flasher-stub-${version}.LICENSE-APACHE`, vendor))), expected.apache);
   assert.equal(digest(fs.readFileSync(new URL(`esp-flasher-stub-${version}.LICENSE-MIT`, vendor))), expected.mit);
+  assert.ok(html.includes(`stubSha256: "${expected.stub}"`), "the page pins the reviewed stub SHA-256");
   const flasherSource = fs.readFileSync(new URL("../docs/esp-serial-flasher.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(flasherSource, /\.\/vendor\/|esptool-js/, "flasher stays layout-agnostic");
   assert.ok(html.includes(`href="./esp-flasher-stub-${version}.LICENSE-APACHE"`));

@@ -45,7 +45,7 @@
       "description": "Say what an esp-flasher-stub bump still needs: Renovate cannot vendor the stub binary and licenses.",
       "matchDepNames": ["esp-flasher-stub"],
       "prBodyNotes": [
-        "Renovate renamed only `stubPath` in `docs/index.html`. Vendor the matching `esp32s3.json` and dual licenses (`LICENSE-APACHE`, `LICENSE-MIT`) as `$renovate-review` §2 describes, update the pinned hashes in `scripts/verify-vendored-stub.sh`, `THIRD_PARTY_NOTICES.md`, `scripts/build-pages.sh`, `scripts/verify-published-artifacts.py`, and installer tests, then verify with `scripts/verify-vendored-stub.sh --source` and `node --test test/esp_serial_flasher.test.mjs test/web_installer.test.mjs`."
+        "Renovate renamed only `stubPath` in `docs/index.html`. Vendor the matching `esp32s3.json` and dual licenses (`LICENSE-APACHE`, `LICENSE-MIT`) as `$renovate-review` §2 describes, update the pinned version/hashes in `docs/index.html` (`stubSha256` and footer links), `scripts/verify-vendored-stub.sh`, `THIRD_PARTY_NOTICES.md`, `scripts/build-pages.sh`, `scripts/verify-published-artifacts.py`, `scripts/run-ci-release-contract-tests.sh`, `tools/release/` tests, and installer tests (`test/esp_serial_flasher.test.mjs`, `test/web_installer.test.mjs`), then verify with `scripts/verify-vendored-stub.sh --source` and `node --test test/esp_serial_flasher.test.mjs test/web_installer.test.mjs`."
       ]
     },
     {

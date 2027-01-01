@@ -54,6 +54,9 @@ actual_vendor_files="$(find "$vendor_dir" -mindepth 1 -maxdepth 1 -exec basename
 grep -Fq "stubPath: \"./esp-flasher-stub-${version}-esp32s3.json\"" "$index_html" || {
   echo "docs/index.html does not pin stubPath ./esp-flasher-stub-${version}-esp32s3.json" >&2; exit 1;
 }
+grep -Fq "stubSha256: \"${expected_stub_sha256}\"" "$index_html" || {
+  echo "docs/index.html does not pin stubSha256 ${expected_stub_sha256}" >&2; exit 1;
+}
 grep -Fq "href=\"./esp-flasher-stub-${version}.LICENSE-APACHE\"" "$index_html" || {
   echo "docs/index.html does not link esp-flasher-stub-${version}.LICENSE-APACHE" >&2; exit 1;
 }

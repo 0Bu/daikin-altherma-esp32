@@ -1,6 +1,6 @@
 // Unit and protocol tests for the standalone Web Serial ROM/stub flasher.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
 import fs from "node:fs";
 import test from "node:test";
 import { inflateSync } from "node:zlib";
@@ -25,6 +25,8 @@ import {
   ESP_USB_OTG_RAM_BLOCK,
   ESP_WRITE_REG,
   EspSerialFlasher,
+  MAX_SLIP_FRAME_BYTES,
+  MAX_STUB_BYTES,
   ROM_INVALID_RECV_MSG,
   SlipDecoder,
   USB_PID_JTAG_SERIAL,
@@ -598,20 +600,37 @@ test("computeBlockInflatedBudgets and measureDeflatedBlockSizes cover sparse buf
 
 test("fetchStubJson and createFetchStubLoader load the pinned flat stub safely and fail closed", async () => {
   const raw = fs.readFileSync(VENDORED_STUB_PATH);
+  const pinnedSha256 = createHash("sha256").update(raw).digest("hex");
   const url = "https://0bu.github.io/daikin-altherma-esp32/esp-flasher-stub-1.5.0-esp32s3.json";
+  assert.equal(MAX_STUB_BYTES, 256 * 1024);
   const okFetch = async (target, init) => {
     assert.equal(target, url);
     assert.equal(init.redirect, "error");
     assert.equal(init.cache, "no-store");
     return new Response(raw, { status: 200, headers: { "content-length": String(raw.length) } });
   };
-  const stub = await fetchStubJson(url, { fetchImpl: okFetch });
+  const stub = await fetchStubJson(url, { fetchImpl: okFetch, expectedSha256: pinnedSha256, cryptoImpl: webcrypto });
   assert.equal(validateStubPayload(stub, "ESP32-S3"), stub);
-  const loader = createFetchStubLoader(url, { fetchImpl: okFetch });
+  const loader = createFetchStubLoader(url, { fetchImpl: okFetch, expectedSha256: pinnedSha256, cryptoImpl: webcrypto });
   assert.equal((await loader("ESP32-S3")).entry, stub.entry);
   await assert.rejects(loader("ESP32-C3"), { name: "StubLoadError" });
 
-  // Oversized, redirected, HTTP error, and invalid JSON fail closed.
+  // Wrong SHA-256, invalid SHA-256 pin, missing Web Crypto, oversized, redirected, HTTP error, and invalid JSON fail closed.
+  await assert.rejects(fetchStubJson(url, {
+    fetchImpl: okFetch,
+    expectedSha256: "0".repeat(64),
+    cryptoImpl: webcrypto
+  }), /SHA-256 mismatch/);
+  await assert.rejects(fetchStubJson(url, {
+    fetchImpl: okFetch,
+    expectedSha256: "not-a-sha256",
+    cryptoImpl: webcrypto
+  }), /Invalid expected SHA-256/);
+  await assert.rejects(fetchStubJson(url, {
+    fetchImpl: okFetch,
+    expectedSha256: pinnedSha256,
+    cryptoImpl: {}
+  }), /Stub integrity verification is unavailable/);
   await assert.rejects(fetchStubJson(url, {
     maxBytes: 100,
     fetchImpl: async () => new Response(raw, { status: 200, headers: { "content-length": String(raw.length) } })
@@ -650,6 +669,41 @@ test("AbortSignal cancels connect, readFlash, and writeFlash, and after(hard_res
     delay: async () => {}
   });
   await assert.rejects(flasher.connect({ signal: controller.signal }), /cancelled/);
+
+  // hardReset always releases EN (RTS low) in finally if aborted mid-pulse.
+  const resetSignals = [];
+  const resetAbort = new AbortController();
+  const resetTransport = {
+    async setSignals(signals) { resetSignals.push(signals); }
+  };
+  await assert.rejects(
+    hardReset(resetTransport, {
+      signal: resetAbort.signal,
+      delay: async () => {
+        resetAbort.abort(new Error("pulse aborted"));
+        throw resetAbort.signal.reason;
+      }
+    }),
+    /pulse aborted/
+  );
+  assert.deepEqual(resetSignals, [
+    { dataTerminalReady: false, requestToSend: true },
+    { dataTerminalReady: false, requestToSend: false }
+  ]);
+
+  // SlipDecoder caps frame growth at MAX_SLIP_FRAME_BYTES (rejecting strictly or recovering in allowNoise).
+  assert.equal(MAX_SLIP_FRAME_BYTES, 256 * 1024);
+  const runaway = new Uint8Array(MAX_SLIP_FRAME_BYTES + 2);
+  runaway[0] = 0xc0;
+  runaway.fill(0x41, 1);
+  const strictDecoder = new SlipDecoder();
+  assert.throws(() => strictDecoder.push(runaway, { allowNoise: false }), { name: "SlipFramingError" });
+  const noisyDecoder = new SlipDecoder();
+  const recovered = noisyDecoder.push(
+    new Uint8Array([...runaway, 0xc0, 0x05, 0x06, 0xc0]),
+    { allowNoise: true }
+  );
+  assert.deepEqual(recovered, [new Uint8Array([0x05, 0x06])]);
 
   // after("hard_reset") must not issue readReg when usingUsbOtg was never queried.
   const bareTransport = new WebSerialTransport(fake.port);
