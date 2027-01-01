@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
 const esAria = (x) => (l, d) => `${l} — cronología ${x}. ${d}. Las flechas permiten leer muestras individuales.`;
 const esMb = (a, p = "en") => (r) => `${a}${r ? ` ${p} el registro ${r}` : ""}.`;
 I18N.es = localeValues([
@@ -695,6 +695,7 @@ I18N.es = localeValues([
   /* lang.saved */ "Idioma guardado",
   /* mb.flow_scale_help */ "Escala /100 sin verificar (sondeo/reserva); compare L/min con la pantalla. Excluido de animación, ΔT, potencia y 24 h.",
   /* mb.comp_starts.title */ "Arranques del compresor observados por Modbus",
+  /* mb.comp_starts.compact_title */ "Arranques del compresor (24 h)",
   /* mb.comp_starts.counts */ (s, d) => `${s} sesión · ${d} (24 h)`,
   /* mb.comp_starts.coverage */ (o, g, c) => `${o} observados · ${g} ${g === 1 ? "hueco" : "huecos"} · sondeo ${c} s (ciclos más cortos pueden omitirse; no es un total del equipo)`,
   /* mb.comp_starts.paused */ "continuidad en pausa",

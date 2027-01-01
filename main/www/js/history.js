@@ -1418,10 +1418,17 @@ function sampleRunAt(values, i, key = (v) => v) {
   while (to + 1 < values.length && key(values[to + 1]) === wanted) to++;
   return [from, to - from + 1];
 }
-function modbusCompStartsHtml() {
+function modbusCompStartsHtml(compact = false) {
   const mb = S.status?.modbus;
   const cs = mb?.enabled ? mb.comp_starts : null;
   if (!cs) return "";
+  if (compact) {
+    if (!cs.observed) return "";
+    return `<div class="inspect-row mb-row vhist-mb-starts-compact">` +
+      `<span>${esc(t("mb.comp_starts.compact_title"))} ` +
+        `<span class="mb-tag">${esc(t("src.modbus_tag"))}</span></span>` +
+      `<span>\u2265 ${esc(cs.last_24h ?? 0)}</span></div>`;
+  }
   const head = `<div class="vhist-mb-starts-head"><span>${esc(t("mb.comp_starts.title"))}</span>`;
   if (!cs.observed) {
     return `<div class="vhist-mb-starts">${head}<span class="mono num">—</span></div>` +
@@ -1433,7 +1440,7 @@ function modbusCompStartsHtml() {
   return `<div class="vhist-mb-starts">${head}<span class="mono num">${esc(counts)}</span></div>` +
     `<div>${esc(cov)}</div></div>`;
 }
-function stateHistHtml(id, name, view, wrap, cfg) {
+function stateHistHtml(id, name, view, wrap, cfg, compactCompStarts = false) {
   const n = view.v.length;
   const recordedN = view.recordedN ?? n;
   const spanH = Math.max(1, Math.round((recordedN * view.dt) / 3600));
@@ -1520,7 +1527,7 @@ function stateHistHtml(id, name, view, wrap, cfg) {
         `<span class="vhist-cross vhist-live" hidden></span>` +
       `</div>` + axis + histTimesHtml(view, pi, pi >= 0 ? stateSampleFraction(pi, n) : 0) +
     `</div>` +
-    (id === "compressor_state" ? modbusCompStartsHtml() : "") +
+    (id === "compressor_state" ? modbusCompStartsHtml(compactCompStarts) : "") +
     histUnavailableHtml(view)
   , "vhist-state");
 }
@@ -1723,7 +1730,7 @@ function histRuns(pts, n, X, Y, cls, r) {
   return [line, area, dots];
 }
 
-function histHtml(id, unit, name, source = "", identifySource = false) {
+function histHtml(id, unit, name, source = "", identifySource = false, compactCompStarts = false) {
   const offeredX = (!source || source === "x10a") && hasHist(id);
   const offeredM = (!source || source === "modbus") && hasModbusHist(id);
   const offeredE = (!source || source === "env3") && hasEnv3Hist(id);
@@ -1732,7 +1739,7 @@ function histHtml(id, unit, name, source = "", identifySource = false) {
     offeredE && histCacheKey(id, "env3")].filter(Boolean);
   const wrap = (body, cls) => `<div class="vhist${cls ? " " + cls : ""}">${body}</div>`;
   const view = historyView(id, source);
-  const mbStarts = id === "compressor_state" ? modbusCompStartsHtml() : "";
+  const mbStarts = id === "compressor_state" ? modbusCompStartsHtml(compactCompStarts) : "";
   if (!view?.v.some(v => v != null)) return histEmptyHtml(offered.map(key => S.hist.get(key)), wrap, mbStarts);
   const visible = histVisibleSeries(view);
   const chartName = identifySource ? `${name || id} · ${visible.map(s => s.name).join(" / ")}` : name;
@@ -1744,7 +1751,7 @@ function histHtml(id, unit, name, source = "", identifySource = false) {
   const ovPts = activeOverlays.flatMap((o) => o.v.map((x) => x == null ? null : x / 10));
   const allPts = ovSeparateScale ? seriesPts : [...seriesPts, ...ovPts];
 
-  if (STATE_HIST[id]) return stateHistHtml(id, chartName, view, wrap, STATE_HIST[id]) +
+  if (STATE_HIST[id]) return stateHistHtml(id, chartName, view, wrap, STATE_HIST[id], compactCompStarts) +
     (view.recordedN === 0 && !view.unavailable.length
       ? histEmptyHtml(offered.map(key => S.hist.get(key)), wrap) : "");
 

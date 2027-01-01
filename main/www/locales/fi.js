@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
 const fiAria = (x) => (l, d) => `${l} — ${x}. ${d}. Nuolinäppäimet lukevat näytteet.`;
 const fiMb = (a, p = "rekisterissä") => (r) => `${a}${r ? ` ${p} ${r}` : ""}.`;
 I18N.fi = localeValues([
@@ -695,6 +695,7 @@ I18N.fi = localeValues([
   /* lang.saved */ "Kieli tallennettu",
   /* mb.flow_scale_help */ "Vahvistamaton /100-skaalaus (kesken/vara); vertaa L/min näyttöön. Ei animaatioon, ΔT:hen, tehoon tai 24 h testiin.",
   /* mb.comp_starts.title */ "Havaitut Modbus-kompressorikäynnistykset",
+  /* mb.comp_starts.compact_title */ "Kompressorikäynnistykset (24 h)",
   /* mb.comp_starts.counts */ (s, d) => `${s} istunto · ${d} (24 h)`,
   /* mb.comp_starts.coverage */ (o, g, c) => `${o} havaittu · ${g} katko${g === 1 ? "" : "a"} · ${c} s kysely (lyhyet käynnit voivat jäädä pois; ei laitteen kokonaismäärä)`,
   /* mb.comp_starts.paused */ "jatkuvuus keskeytynyt",

@@ -1633,8 +1633,9 @@ function inspectSig(e, modbusDefrost = false) {
     return inspVal(m.x10a, d) + (m.mb ? "/" + inspectModbusSignature(m.mb) : "")
       + (m.compare ? "/" + m.compare.value : "");
   }) : []).join(",");
-  const compStartsSig = S.insp === "comp" && S.inspHistId !== "compressor_state" &&
-    S.status?.modbus?.enabled ? JSON.stringify(S.status.modbus.comp_starts ?? null) : "";
+  const csRow = S.status?.modbus?.enabled ? S.status.modbus.comp_starts : null;
+  const compStartsSig = S.insp === "comp" && S.inspHistId !== "compressor_state" && csRow?.observed
+    ? String(csRow.last_24h ?? 0) : "";
   // LANG guarantees the full body is redrawn even when this particular entry's title/live sentence
   // happens to be spelled identically in both dictionaries.
   return [LANG, S.insp, inspTitleText(e, d), inspVal(row, d), inspectModbusSignature(fb),
@@ -1766,8 +1767,9 @@ function renderInspectHist(e, row, mode = "") {
     ? [typeof modbusFlowScaleUnverified === "function" && modbusFlowScaleUnverified(),
        hasExplicitHidden, globalHidden].join(":")
     : "";
-  const compStartsHistSig = id === "compressor_state" && S.status?.modbus?.enabled
-    ? JSON.stringify(S.status.modbus.comp_starts ?? null) : "";
+  const csHist = id === "compressor_state" && S.status?.modbus?.enabled
+    ? S.status.modbus.comp_starts : null;
+  const compStartsHistSig = csHist?.observed ? String(csHist.last_24h ?? 0) : "";
   // histHtml carries localised axis/readout copy. A language switch must therefore invalidate the
   // inspector chart even when the series generation and pinned sample are unchanged.
   const sig = [LANG, id, trendSource, historyRingRevision(h), historyRingRevision(mh),
@@ -1782,7 +1784,7 @@ function renderInspectHist(e, row, mode = "") {
   const mb = pairedId ? mbByConcept(pairedId) : null;
   const mbHist = useMbFallback ? (S._modbus || []).find((m) => m && m.history === id) : null;
   const chartName = DERIVED[id] && e && e.aria ? inspFieldText(e, "aria", null) : null;
-  const history = (unit, name) => histHtml(id, unit, name, trendSource, false);
+  const history = (unit, name) => histHtml(id, unit, name, trendSource, false, true);
   replaceHistoryHtml(el, !id ? ""
     : mbHist ? history(typeof displayUnit === "function" ? displayUnit(mbHist) : (mbHist.unit || ""),
                        typeof displayHomeHubLabel === "function" ? displayHomeHubLabel(mbHist) : (mbHist.label || id))
@@ -1937,7 +1939,7 @@ function renderInspect(mode = "") {
       const mbUnit = displayUnit(m.mb);
       let afterMb = inspComparisonHtml(m, d);
       if (showCompStartsInRows && m.mb.off === 31 && (m.mb.space || "input") === "input") {
-        afterMb += modbusCompStartsHtml();
+        afterMb += modbusCompStartsHtml(true);
         compStartsPlaced = true;
       }
       // The gateway's OWN label, like the explainer line — it names the register the number came
@@ -1950,7 +1952,7 @@ function renderInspect(mode = "") {
         afterMb;
     })
     .join("");
-  if (showCompStartsInRows && !compStartsPlaced) rows += modbusCompStartsHtml();
+  if (showCompStartsInRows && !compStartsPlaced) rows += modbusCompStartsHtml(true);
   setHtml("inspRows", rows, false);
 }
 

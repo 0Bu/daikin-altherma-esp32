@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -695,6 +695,7 @@ I18N.nb = localeValues([
   /* lang.saved */ "Språk lagret",
   /* mb.flow_scale_help */ "Ubekreftet /100-skalering (sondering/reserve); sammenlign L/min med enheten. Utelatt fra bevegelse, ΔT, varmeeffekt og 24h-sjekk.",
   /* mb.comp_starts.title */ "Observerte Modbus-kompressorstarter",
+  /* mb.comp_starts.compact_title */ "Kompressorstarter (24 t)",
   /* mb.comp_starts.counts */ (s, d) => `${s} økt · ${d} (24 t)`,
   /* mb.comp_starts.coverage */ (o, g, c) => `${o} observert · ${g} målehull · ${c} s avlesning (kortere kjøringer kan gå tapt; ikke enhetstotal)`,
   /* mb.comp_starts.paused */ "kontinuitet pauset",

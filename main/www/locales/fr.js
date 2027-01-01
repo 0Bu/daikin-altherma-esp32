@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
 const frAria = (x) => (l, d) => `${l} — chronologie ${x}. ${d}. Les touches fléchées lisent les échantillons individuels.`;
 const frMb = (a, b = "", p = "au") => (r) => `${a}${r ? ` ${p} registre ${r}` : ""}${b}.`;
 I18N.fr = localeValues([
@@ -695,6 +695,7 @@ I18N.fr = localeValues([
   /* lang.saved */ "Langue enregistrée",
   /* mb.flow_scale_help */ "Échelle /100 non confirmée (sonde/repli) ; comparez L/min à l’afficheur. Exclu du flux, ΔT, puissance et bilan 24 h.",
   /* mb.comp_starts.title */ "Démarrages du compresseur observés via Modbus",
+  /* mb.comp_starts.compact_title */ "Démarrages du compresseur (24 h)",
   /* mb.comp_starts.counts */ (s, d) => `${s} session · ${d} (24 h)`,
   /* mb.comp_starts.coverage */ (o, g, c) => `${o} observés · ${g} ${g === 1 ? "lacune" : "lacunes"} · sondage ${c} s (les cycles plus courts peuvent manquer ; pas un total machine)`,
   /* mb.comp_starts.paused */ "continuité en pause",

@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -700,6 +700,7 @@ I18N.pl = localeValues([
   /* lang.saved */ "Zapisano język",
   /* mb.flow_scale_help */ "Niezweryfikowana skala /100 (sonda/profil zastępczy); porównaj L/min z wyświetlaczem. Poza animacją, ΔT, mocą i testem 24 h.",
   /* mb.comp_starts.title */ "Zaobserwowane uruchomienia sprężarki z Modbus",
+  /* mb.comp_starts.compact_title */ "Uruchomienia sprężarki (24 h)",
   /* mb.comp_starts.counts */ (s, d) => `${s} sesja · ${d} (24 h)`,
   /* mb.comp_starts.coverage */ (o, g, c) => `${o} obserwacji · ${g} ${plNoun(g, "przerwa", "przerwy", "przerw")} · odczyt co ${c} s (krótsze cykle mogą umknąć; to nie licznik urządzenia)`,
   /* mb.comp_starts.paused */ "ciągłość wstrzymana",

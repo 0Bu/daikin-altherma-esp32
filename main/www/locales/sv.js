@@ -1,4 +1,4 @@
-// translation-source: 7bb131d7b8af822b693e4cdf4a2a89971dd771e6df143a1d0cdb95f2b8900645
+// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
 const svAria = (x) => (l, d) => `${l} — ${x}. ${d}. Använd piltangenterna.`;
 const svMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.sv = localeValues([
@@ -695,6 +695,7 @@ I18N.sv = localeValues([
   /* lang.saved */ "Språk sparat",
   /* mb.flow_scale_help */ "Obekräftad /100-skalning (sökning/reserv); jämför L/min med enheten. Undantagen från flödesanimation, ΔT, effekt och 24h-test.",
   /* mb.comp_starts.title */ "Observerade Modbus-kompressorstarter",
+  /* mb.comp_starts.compact_title */ "Kompressorstarter (24 h)",
   /* mb.comp_starts.counts */ (s, d) => `${s} session · ${d} (24 h)`,
   /* mb.comp_starts.coverage */ (o, g, c) => `${o} observerat · ${g} ${g === 1 ? "mätlucka" : "mätluckor"} · ${c} s poll (kortare körningar kan missas; ej enhetstotal)`,
   /* mb.comp_starts.paused */ "kontinuitet pausad",
