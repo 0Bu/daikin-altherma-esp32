@@ -338,11 +338,14 @@ selection; saved `dev` uploads instead pin the signed binary's digest via async 
 (`ota_update.cpp` closes the socket before releasing the request). See [API.md](API.md#ota-operation-contract)
 and [SECURITY.md](SECURITY.md).
 
-OTA announces network ownership before TLS. MQTT stops its complete transport and acknowledges.
-X10A, HomeHub and Syslog stand aside before allocation-rich work. A 1.1-second lead lets an existing
-publisher cycle finish. Stale quiesce flags have a bounded ten-minute cap, longer than valid OTA
-transfer and host observation budgets. MQTT restarts after stable headroom with exponential backoff
-on client-start failure. No model-sized HTTP/MQTT buffer remains allocated for the boot.
+OTA announces network ownership before TLS. Installs (updates, downgrades, uploads), MQTTS/WSS
+checks, and low-heap checks stop the complete MQTT transport and withdraw retained `online`; healthy
+plaintext-MQTT checks keep the TCP transport connected while the MQTT publish task still stands
+aside. X10A, HomeHub and Syslog stand aside before allocation-rich work. A 1.1-second lead lets an
+existing publisher cycle finish. Stale quiesce flags have a bounded ten-minute cap, longer than
+valid OTA transfer and host observation budgets. A stopped TLS MQTT transport restarts after stable
+headroom (plaintext restarts immediately once OTA finishes), with exponential backoff on
+client-start failure. No model-sized HTTP/MQTT buffer remains allocated for the boot.
 
 OTA TLS requires four stable internal-heap samples of 56 KiB free and a 24 KiB largest block.
 Validation after transport and buffer cleanup requires two 24/12 KiB samples.

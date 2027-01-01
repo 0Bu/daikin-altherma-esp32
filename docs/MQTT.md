@@ -51,17 +51,19 @@ new discovery pause. A shorter empty sweep changes neither the retained payload 
 Recovery seeds current state before source online. This clock comes from the poller, independently
 of the allocating configuration snapshot. Offline and cleanup requests survive allocation failures.
 
-Before an OTA or broker-verification pause, a connected client sends retained QoS-1 `offline`
-on the same stream as the clean disconnect. If esp-mqtt refuses the publish locally, the worker
-keeps the session open and retries each second. Broker verification returns HTTP 503 after its
-three-second pause deadline and keeps the saved broker settings. OTA also waits for the transport
-to stop before opening its TLS connection. The firmware relies on MQTT packet ordering for an
-accepted publish and does not wait for PUBACK. Normal publication restores `online` after a
-cancelled operation or reconnect. If the MQTT worker must stop to reset its cleanup outbox,
-it first sends retained `offline` at QoS 0 so a full outbox can still be recovered. The old
-broker also receives this marker when a settings change falls in the ensuing reconnect gap.
-Retained markers alone do not establish current source availability. Older single-marker discovery needs
-the migration below before it can rely on this split.
+Before a transport-stopping OTA pause (installs, MQTTS/WSS checks, or low-heap checks) or
+broker-verification pause, a connected client sends retained QoS-1 `offline` on the same stream as
+the clean disconnect. Healthy plaintext-MQTT feed checks keep the TCP transport connected and leave
+`<base>/status` online while the publisher loop stands aside. If esp-mqtt refuses the publish
+locally, the worker keeps the session open and retries each second. Broker verification returns HTTP
+503 after its three-second pause deadline and keeps the saved broker settings. OTA also waits for
+the transport to stop whenever it paused it before opening its TLS connection. The firmware relies
+on MQTT packet ordering for an accepted publish and does not wait for PUBACK. Normal publication
+restores `online` after a cancelled operation or reconnect. If the MQTT worker must stop to reset
+its cleanup outbox, it first sends retained `offline` at QoS 0 so a full outbox can still be
+recovered. The old broker also receives this marker when a settings change falls in the ensuing
+reconnect gap. Retained markers alone do not establish current source availability. Older
+single-marker discovery needs the migration below before it can rely on this split.
 
 ## Identity and discovery
 

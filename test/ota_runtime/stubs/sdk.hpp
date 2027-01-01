@@ -166,6 +166,9 @@ struct State {
     esp_ota_img_states_t image_state = ESP_OTA_IMG_VALID;
     int                  marked = 0, created = 0;
     int                  stalled_service = 0;
+    bool                 mqtt_tls = false, mqtt_tls_after_quiesce = false;
+    bool                 recover_heap_on_pause         = false;
+    int                  mqtt_transport_quiesce_checks = 0;
     TickType_t           marked_at = 0, restarted_at = 0;
     TickType_t           heal_at = 0, release_hold_at = 0; // 0 = never (health_timeout_held)
     TickType_t           ticks         = 1000;

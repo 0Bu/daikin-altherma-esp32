@@ -19,8 +19,9 @@ command topics or writable heat-pump entities.
    readable water temperature and operating flag against the device dashboard.
 
 Board diagnostics and accessories can appear once connected; X10A entities appear after the first
-valid reply and go unavailable after a 15-second X10A outage. On OTA pause, the firmware attempts to
-withdraw availability, though retained broker markers can linger until reconnect; see
+valid reply and go unavailable after a 15-second X10A outage. On a transport-stopping OTA pause
+(installs, MQTTS/WSS checks, or low-heap checks), the firmware attempts to withdraw availability,
+though retained broker markers can linger until reconnect; see
 [outbound availability](MQTT.md#outbound-availability) and [migrations](MQTT.md#migrations).
 
 Empty credential fields keep stored credentials; select **Remove stored credentials — connect

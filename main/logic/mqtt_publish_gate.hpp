@@ -35,9 +35,9 @@ inline constexpr RetainedSourceAction retained_source_action(bool target_enabled
 }
 
 // The poll loop runs nominally once per second, but each sweep also spends time on the wire. Use
-// elapsed source age rather than a cycle counter so MQTT/TLS hold-offs cannot stretch or shorten the
-// outage decision. This matches the existing plant-observation boundary: a gap of 15 seconds is no
-// longer continuous evidence (logic/checkup.hpp).
+// elapsed source age rather than a cycle counter so MQTT/TLS hold-offs cannot stretch or shorten
+// the outage decision. This matches the existing plant-observation boundary: a gap of 15 seconds is
+// no longer continuous evidence (logic/checkup.hpp).
 inline constexpr int32_t MQTT_X10A_OFFLINE_GRACE_S = 15;
 
 inline constexpr bool x10a_source_is_recent(int32_t last_ok_s) {
@@ -69,7 +69,7 @@ struct MqttPublishGateDecision {
     MqttPublishGateState next          = MqttPublishGateState::Unavailable;
     bool                 publish_cycle = false; // X10A discovery/state publication is allowed
     bool publish_offline = false; // source withdrawal; runtime retries until SDK acceptance
-    bool resumed = false;          // bus recovered without requiring a broker reconnect
+    bool resumed         = false; // bus recovered without requiring a broker reconnect
 };
 
 inline MqttPublishGateDecision mqtt_publish_gate_step(MqttPublishGateState state, bool x10a_recent,
@@ -79,7 +79,7 @@ inline MqttPublishGateDecision mqtt_publish_gate_step(MqttPublishGateState state
     switch (state) {
     case MqttPublishGateState::Unavailable:
         if (x10a_recent) {
-            d.next = MqttPublishGateState::Active;
+            d.next          = MqttPublishGateState::Active;
             d.publish_cycle = mqtt_connected;
             d.resumed       = true;
         }
@@ -88,15 +88,15 @@ inline MqttPublishGateDecision mqtt_publish_gate_step(MqttPublishGateState state
         if (x10a_recent) {
             d.publish_cycle = mqtt_connected;
         } else {
-            d.next = MqttPublishGateState::Paused;
+            d.next            = MqttPublishGateState::Paused;
             d.publish_offline = mqtt_connected;
         }
         break;
     case MqttPublishGateState::Paused:
         if (x10a_recent) {
-            d.next = MqttPublishGateState::Active;
+            d.next          = MqttPublishGateState::Active;
             d.publish_cycle = mqtt_connected;
-            d.resumed = true;
+            d.resumed       = true;
         }
         break;
     }
@@ -107,17 +107,36 @@ inline MqttPublishGateDecision mqtt_publish_gate_step(MqttPublishGateState state
 // broker LWT while the retained availability still reads `online`. An OTA install ends in
 // esp_restart() with that transport still stopped, so the retained transport status must be
 // withdrawn before a clean stop even when no X10A reply has arrived.
-// Every OTA pause therefore withdraws it first, the check too: an install always consumes a
-// completed check, and when the install follows before an MQTTS client has passed its resume gate,
-// the install's own pause finds the client already stopped. Otherwise the resumed publisher's
-// ordinary reconnect announce restores transport `online` and the install withdraws it
-// again; a check or failed install resumes the same way. A pause that finds the client stopped or
-// reconnecting after an earlier stop cannot withdraw anything (docs/ARCHITECTURE.md).
+// Every OTA pause that stops esp-mqtt therefore withdraws it first, including TLS-broker checks: an
+// install always consumes a completed check, and when the install follows before an MQTTS client
+// has passed its resume gate, the install's own pause finds the client already stopped. A healthy
+// plaintext-MQTT check keeps the transport connected (so HA sees no offline dropout) while the
+// publish loop still stands aside; any following install then finds the client connected and
+// withdraws `online` before stopping. Otherwise the resumed publisher's ordinary reconnect announce
+// restores transport `online` and the install withdraws it again; a check or failed install resumes
+// the same way. A pause that finds the client stopped or reconnecting after an earlier stop cannot
+// withdraw anything (docs/ARCHITECTURE.md).
 // Every client carries this transport LWT, and only a connected client
 // can still put the marker on the stream ahead of the DISCONNECT.
 inline constexpr bool mqtt_pause_withdraws_online(bool ota_pause, bool publisher_client,
                                                   bool mqtt_connected) {
     return ota_pause && publisher_client && mqtt_connected;
+}
+
+// Should an OTA operation stop esp-mqtt and withdraw retained `online`, or keep a plaintext broker
+// connected while the publish task still stands aside via ota_quiesce_step()?
+//
+// Installs (feed updates, downgrades, local dev uploads) always stop the transport and withdraw
+// availability because they erase flash sectors and reboot with the client stopped.
+// Feed checks neither write flash nor reboot:
+//   • MQTTS/WSS must still stop so two mbedTLS sessions never share the contiguous internal heap.
+//   • Plaintext MQTT stays connected when internal heap headroom already satisfies the OTA TLS
+//     admission gate (OTA_TRANSFER_HEADROOM), avoiding an unnecessary HA `offline` dropout.
+//   • When internal heap is already below the transfer floor, even a plaintext check falls back to
+//     stopping esp-mqtt so its task stack and buffers can be reclaimed before TLS admission.
+inline constexpr bool ota_check_requires_mqtt_transport_pause(bool install_or_reboot, bool mqtt_tls,
+                                                              bool transfer_headroom_ok) {
+    return install_or_reboot || mqtt_tls || !transfer_headroom_ok;
 }
 
 // If OTA already claimed the network heap while mqtt_ha_start() was initializing,

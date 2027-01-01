@@ -1178,6 +1178,9 @@ assert.match(mqtt,
   /bool\s+mqtt_transport_network_quiesced\(\)[\s\S]{0,180}?!s_client_running\.load\(std::memory_order_acquire\)[\s\S]{0,120}?s_transport_paused\.load\(std::memory_order_acquire\)/,
   "a stopped or explicitly paused esp-mqtt transport must have a lock-free acknowledgement");
 assert.match(mqtt,
+  /bool\s+mqtt_transport_uses_tls\(\)\s*\{\s*return\s+s_transport_tls\.load\(std::memory_order_acquire\);\s*\}/,
+  "OTA must read whether MQTT uses TLS lock-free and without allocating");
+assert.match(mqtt,
   /case MQTT_EVENT_BEFORE_CONNECT:[\s\S]{0,120}?mqtt_transport_before_connect\(\)/,
   "every asynchronous esp-mqtt connection attempt must enter the shared heap handshake");
 const beforeConnectStart = mqtt.indexOf("static void mqtt_transport_before_connect(");
@@ -1449,21 +1452,21 @@ assert.match(pollBarrier,
   "OTA must wait on the acknowledgement only within the bounded window");
 const pollBarrierCall = task.indexOf("wait_for_poll_quiesce()");
 const mqttBarrierCall = task.indexOf("wait_for_mqtt_quiesce()", pollBarrierCall);
-const mqttTransportBarrierCall = task.indexOf("wait_for_mqtt_transport_quiesce()", mqttBarrierCall);
+const transportPolicyRecheck = task.indexOf("active.apply_mqtt_transport_policy()", mqttBarrierCall);
+const mqttTransportBarrierCall = task.indexOf("wait_for_mqtt_transport_quiesce()", transportPolicyRecheck);
 const modbusBarrierCall = task.indexOf("wait_for_modbus_quiesce()", mqttTransportBarrierCall);
 const syslogBarrierCall = task.indexOf("wait_for_syslog_quiesce()", modbusBarrierCall);
 const updateCall = task.indexOf("run_update(");
 assert.ok(pollBarrierCall >= 0 && mqttBarrierCall > pollBarrierCall &&
-          mqttTransportBarrierCall > mqttBarrierCall && modbusBarrierCall > mqttTransportBarrierCall &&
+          transportPolicyRecheck > mqttBarrierCall &&
+          mqttTransportBarrierCall > transportPolicyRecheck &&
+          modbusBarrierCall > mqttTransportBarrierCall &&
           syslogBarrierCall > modbusBarrierCall &&
           updateCall > syslogBarrierCall,
-  "OTA must receive poll, MQTT publisher/transport, HomeHub and Syslog acknowledgements before entering the install path");
+  "OTA must receive poll, MQTT publisher/transport (with post-quiesce TLS recheck), HomeHub and Syslog acknowledgements before entering the install path");
 assert.match(ota,
-  /struct\s+OtaNetworkFlag[\s\S]{0,260}?mqtt_transport_pause_for_network_heap\(\)[\s\S]{0,260}?mqtt_transport_resume_after_network_heap\(\)[\s\S]{0,120}?s_network_active\.store\(false/,
-  "the OTA network lease must pause esp-mqtt and request resume before releasing its own flag");
-assert.match(ota,
-  /struct\s+OtaNetworkFlag\s*\{\s*OtaNetworkFlag\(\)\s*\{\s*s_network_active\.store\(true,\s*std::memory_order_release\);\s*mqtt_transport_withdraw_online_on_pause\(\);\s*mqtt_transport_pause_for_network_heap\(\);/,
-  "the OTA lease must raise the availability withdrawal immediately before its MQTT pause request");
+  /struct\s+OtaNetworkFlag[\s\S]{0,900}?mqtt_transport_withdraw_online_on_pause\(\);\s*mqtt_transport_pause_for_network_heap\(\);[\s\S]{0,600}?ota_check_requires_mqtt_transport_pause\(install_or_reboot_,\s*mqtt_transport_uses_tls\(\),\s*headroom_ok\)[\s\S]{0,500}?s_network_active\.store\(true,\s*std::memory_order_release\);\s*apply_mqtt_transport_policy\(\);[\s\S]{0,200}?if\s*\(transport_paused_\)\s*mqtt_transport_resume_after_network_heap\(\);\s*s_network_active\.store\(false/,
+  "the OTA network lease must enforce the host-tested MQTT transport pause policy, raise withdrawal immediately before pausing, and resume only when it paused");
 assert.equal(occurrences(ota, "mqtt_transport_withdraw_online_on_pause()"), 1,
   "the OTA lease is the only OTA owner of the availability withdrawal");
 // The model-sized /values snapshot and the allocation-rich /status snapshot collided with the

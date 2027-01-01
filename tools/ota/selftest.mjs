@@ -546,8 +546,13 @@ try {
       replaceOnce("main/ota_update.cpp", "else if (!wait_for_mqtt_quiesce())",
         "else if (false)")],
     ["OTA starts without waiting for the stopped MQTT transport", () =>
-      replaceOnce("main/ota_update.cpp", "else if (!wait_for_mqtt_transport_quiesce())",
-        "else if (false)")],
+      replaceOnce("main/ota_update.cpp",
+        "if (active.mqtt_transport_paused() && !wait_for_mqtt_transport_quiesce())",
+        "if (false)")],
+    ["OTA skips the post-quiesce MQTT TLS policy recheck", () =>
+      replaceOnce("main/ota_update.cpp",
+        "active.apply_mqtt_transport_policy();\n                    if (active.mqtt_transport_paused()",
+        "if (active.mqtt_transport_paused()")],
     ["OTA no longer requests the MQTT transport pause", () =>
       replaceOnce("main/ota_update.cpp", "mqtt_transport_pause_for_network_heap();",
         "mqtt_transport_pause_bypassed();")],

@@ -104,7 +104,7 @@ void network_use() noexcept {
         state.invalid_network_use = true;
 }
 
-void  inject(Fault fault) {
+void inject(Fault fault) {
     if (state.fault == fault && !state.injected) {
         state.injected = true;
         throw std::bad_alloc();
@@ -368,16 +368,30 @@ namespace daik {
 OtaChannel config_ota_channel() {
     return sdk::state.dev_channel ? OtaChannel::Dev : OtaChannel::Release;
 }
-bool          hp_poll_ota_quiesced() { return sdk::state.stalled_service != 1; }
-bool          mqtt_publish_network_quiesced() { return sdk::state.stalled_service != 2; }
-bool          mqtt_transport_network_quiesced() { return sdk::state.stalled_service != 3; }
-bool          mb_network_quiesced() { return sdk::state.stalled_service != 4; }
-bool          hp_modbus_ota_quiesced() { return true; }
-bool          syslog_network_quiesced() { return sdk::state.stalled_service != 5; }
-void          mqtt_transport_withdraw_online_on_pause() { ++sdk::state.withdraw; }
-void          mqtt_transport_pause_for_network_heap() { ++sdk::state.pause; }
-void          mqtt_transport_resume_after_network_heap() { ++sdk::state.resume; }
-void          stack_watch_sample(StackWatch slot) noexcept {
+bool hp_poll_ota_quiesced() { return sdk::state.stalled_service != 1; }
+bool mqtt_publish_network_quiesced() {
+    if (sdk::state.stalled_service == 2) return false;
+    if (sdk::state.mqtt_tls_after_quiesce) sdk::state.mqtt_tls = true;
+    return true;
+}
+bool mqtt_transport_network_quiesced() {
+    ++sdk::state.mqtt_transport_quiesce_checks;
+    return sdk::state.stalled_service != 3;
+}
+bool mqtt_transport_uses_tls() { return sdk::state.mqtt_tls; }
+bool mb_network_quiesced() { return sdk::state.stalled_service != 4; }
+bool hp_modbus_ota_quiesced() { return true; }
+bool syslog_network_quiesced() { return sdk::state.stalled_service != 5; }
+void mqtt_transport_withdraw_online_on_pause() { ++sdk::state.withdraw; }
+void mqtt_transport_pause_for_network_heap() {
+    ++sdk::state.pause;
+    if (sdk::state.recover_heap_on_pause) {
+        sdk::state.free_bytes    = 128 * 1024;
+        sdk::state.largest_block = 64 * 1024;
+    }
+}
+void mqtt_transport_resume_after_network_heap() { ++sdk::state.resume; }
+void stack_watch_sample(StackWatch slot) noexcept {
     if (slot == StackWatch::OtaHealth) {
         if (!sdk::state.health_task_running) {
             std::fprintf(stderr, "FAIL stack_sampler_exact_health_owner\n");
@@ -406,12 +420,12 @@ bool     provisioning_ap_active() { return sdk::state.recovery_ap; }
 bool     http_recovery_ready(HttpSurface expected_surface) noexcept {
     return sdk::state.http_ready && expected_surface == http_surface_for(sdk::state.recovery_ap);
 }
-void     diag_printf(const char*, ...) {}
+void diag_printf(const char*, ...) {}
 // Only the reset_hold/reset_latched cases model a factory reset; the others take the ordinary path.
-bool     nvs_factory_reset_latched() { return sdk::state.reset_latched; }
-bool     nvs_restart_held_by_factory_reset(const char*) { return sdk::state.reset_hold; }
-bool     http_deadline_init() noexcept { return sdk::state.deadline_ready; }
-bool     http_deadline_ready() noexcept { return sdk::state.deadline_ready; }
+bool nvs_factory_reset_latched() { return sdk::state.reset_latched; }
+bool nvs_restart_held_by_factory_reset(const char*) { return sdk::state.reset_hold; }
+bool http_deadline_init() noexcept { return sdk::state.deadline_ready; }
+bool http_deadline_ready() noexcept { return sdk::state.deadline_ready; }
 HttpSocketDeadline::~HttpSocketDeadline() { disarm(); }
 esp_err_t HttpSocketDeadline::arm(esp_http_client_handle_t, TickType_t started,
                                   TickType_t duration) noexcept {
@@ -876,6 +890,60 @@ void upload_worker(const char* name) {
     }
 }
 
+void check_mqtt_policy(const char* name) {
+    reset(sdk::Fault::None);
+    using namespace daik;
+    auto&             s = sdk::state;
+    const std::string scenario(name);
+    if (scenario == "check_plaintext_keeps_mqtt") {
+        // Stalling the transport barrier proves healthy plaintext checks never wait for it.
+        s.stalled_service = 3;
+    } else if (scenario == "check_plaintext_low_free_pauses_mqtt") {
+        s.free_bytes            = OTA_TRANSFER_HEADROOM.min_free_bytes - 1;
+        s.recover_heap_on_pause = true;
+    } else if (scenario == "check_plaintext_low_block_pauses_mqtt") {
+        s.largest_block         = OTA_TRANSFER_HEADROOM.min_largest_block_bytes - 1;
+        s.recover_heap_on_pause = true;
+    } else if (scenario == "check_tls_pauses_mqtt") {
+        s.mqtt_tls = true;
+    } else if (scenario == "check_tls_boot_race_pauses_mqtt") {
+        s.mqtt_tls_after_quiesce = true;
+    } else if (scenario == "check_tls_quiesce_stalled") {
+        s.mqtt_tls        = true;
+        s.stalled_service = 3;
+    } else {
+        REQUIRE(false);
+    }
+
+    ota_update_init();
+    const uint32_t gen = ota_check_async(0);
+    REQUIRE(gen != 0 && ota_busy());
+    try {
+        s_ota_task->fn(s_ota_task->arg);
+    } catch (const sdk::Stop&) {}
+
+    REQUIRE(!ota_busy() && !ota_download_active());
+    REQUIRE(!s.invalid_release && s.active_clients == 0 && s.active_buffers == 0);
+    REQUIRE(s.client_acquired == s.client_cleaned && s.client_cleaned == s.client_closed);
+    REQUIRE(s.deadline_arms == s.deadline_disarms);
+
+    if (scenario == "check_plaintext_keeps_mqtt") {
+        REQUIRE(s.withdraw == 0 && s.pause == 0 && s.resume == 0);
+        REQUIRE(s.mqtt_transport_quiesce_checks == 0);
+        REQUIRE(s_status.state == "idle" && s_status.update_available);
+        REQUIRE(s.client_acquired >= 1);
+    } else if (scenario == "check_tls_quiesce_stalled") {
+        REQUIRE(s.withdraw == 1 && s.pause == 1 && s.resume == 1);
+        REQUIRE(s.mqtt_transport_quiesce_checks >= 1);
+        REQUIRE(s_status.state == "error" && s.client_acquired == 0);
+    } else {
+        REQUIRE(s.withdraw == 1 && s.pause == 1 && s.resume == 1);
+        REQUIRE(s.mqtt_transport_quiesce_checks >= 1);
+        REQUIRE(s_status.state == "idle" && s_status.update_available);
+        REQUIRE(s.client_acquired >= 1);
+    }
+}
+
 void helpers_no_allocation() {
     reset(sdk::Fault::None);
     bool match = false, allowed = false, threw = false;
@@ -916,7 +984,7 @@ void manifest_bounds() {
 
 void health(const char* name) {
     reset(sdk::Fault::None);
-    auto& s       = sdk::state;
+    auto& s = sdk::state;
     struct WorkerGuard {
         bool started = false;
         ~WorkerGuard() {
@@ -1228,6 +1296,24 @@ int main(int argc, char** argv) {
         } catch (const std::exception& e) {
             std::cerr << (dynamic_cast<const test::AssertionFailure*>(&e) ? "ASSERT " : "ERROR ")
                       << "" << name << ": " << e.what() << '\n';
+            return dynamic_cast<const test::AssertionFailure*>(&e) ? 1 : 2;
+        }
+        std::cout << "PASS " << name << '\n';
+        ++count;
+    }
+    const char* check_policy_cases[] = {"check_plaintext_keeps_mqtt",
+                                        "check_plaintext_low_free_pauses_mqtt",
+                                        "check_plaintext_low_block_pauses_mqtt",
+                                        "check_tls_pauses_mqtt",
+                                        "check_tls_boot_race_pauses_mqtt",
+                                        "check_tls_quiesce_stalled"};
+    for (const auto* name : check_policy_cases) {
+        if (argc > 1 && std::strcmp(argv[1], name) != 0) continue;
+        try {
+            test::check_mqtt_policy(name);
+        } catch (const std::exception& e) {
+            std::cerr << (dynamic_cast<const test::AssertionFailure*>(&e) ? "ASSERT " : "ERROR ")
+                      << name << ": " << e.what() << '\n';
             return dynamic_cast<const test::AssertionFailure*>(&e) ? 1 : 2;
         }
         std::cout << "PASS " << name << '\n';
