@@ -45,7 +45,7 @@ esac
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 cp docs/index.html docs/serial-port-release.mjs docs/esp-serial-flasher.mjs docs/web-installer.mjs "$OUT/"
-cp docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json docs/vendor/esp-flasher-stub-1.5.0.LICENSE-APACHE docs/vendor/esp-flasher-stub-1.5.0.LICENSE-MIT "$OUT/"
+cp docs/vendor/esp-flasher-stub-2.2.0-esp32s3.json docs/vendor/esp-flasher-stub-2.2.0.LICENSE-APACHE docs/vendor/esp-flasher-stub-2.2.0.LICENSE-MIT "$OUT/"
 cp main/www/heat_pump_icon.png "$OUT/heat-pump-icon.png"
 cp LICENSE "$OUT/LICENSE.txt"
 cp THIRD_PARTY_NOTICES.md "$OUT/THIRD_PARTY_NOTICES.md"

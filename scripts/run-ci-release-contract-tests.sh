@@ -542,9 +542,9 @@ require(text.count('relevant="$(cat tools/release/build-inputs.ere)"') == 1
 require(re.search(relevant, "docs/esp-serial-flasher.mjs") is not None,
         "the standalone Web Serial flasher is missing from change trigger")
 for stub_input in (
-    "docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json",
-    "docs/vendor/esp-flasher-stub-1.5.0.LICENSE-APACHE",
-    "docs/vendor/esp-flasher-stub-1.5.0.LICENSE-MIT",
+    "docs/vendor/esp-flasher-stub-2.2.0-esp32s3.json",
+    "docs/vendor/esp-flasher-stub-2.2.0.LICENSE-APACHE",
+    "docs/vendor/esp-flasher-stub-2.2.0.LICENSE-MIT",
     "scripts/verify-vendored-stub.sh",
 ):
     require(re.search(relevant, stub_input) is not None,

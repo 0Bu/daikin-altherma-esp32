@@ -50,7 +50,7 @@ import {
   validateStubPayload
 } from "../docs/esp-serial-flasher.mjs";
 
-const VENDORED_STUB_PATH = new URL("../docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json", import.meta.url);
+const VENDORED_STUB_PATH = new URL("../docs/vendor/esp-flasher-stub-2.2.0-esp32s3.json", import.meta.url);
 
 function u16le(value) {
   return [value & 0xff, (value >>> 8) & 0xff];
@@ -621,7 +621,7 @@ test("computeBlockInflatedBudgets and measureDeflatedBlockSizes cover sparse buf
 test("fetchStubJson and createFetchStubLoader load the pinned flat stub safely and fail closed", async () => {
   const raw = fs.readFileSync(VENDORED_STUB_PATH);
   const pinnedSha256 = createHash("sha256").update(raw).digest("hex");
-  const url = "https://0bu.github.io/daikin-altherma-esp32/esp-flasher-stub-1.5.0-esp32s3.json";
+  const url = "https://0bu.github.io/daikin-altherma-esp32/esp-flasher-stub-2.2.0-esp32s3.json";
   assert.equal(MAX_STUB_BYTES, 256 * 1024);
   const okFetch = async (target, init) => {
     assert.equal(target, url);
@@ -686,7 +686,7 @@ test("fetchStubJson and createFetchStubLoader load the pinned flat stub safely a
   const prevLocation = globalThis.location;
   globalThis.location = { href: "https://0bu.github.io/daikin-altherma-esp32/index.html" };
   try {
-    const relStub = await fetchStubJson("./esp-flasher-stub-1.5.0-esp32s3.json", {
+    const relStub = await fetchStubJson("./esp-flasher-stub-2.2.0-esp32s3.json", {
       fetchImpl: okFetch,
       expectedSha256: pinnedSha256,
       cryptoImpl: webcrypto
