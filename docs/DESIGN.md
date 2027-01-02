@@ -403,8 +403,9 @@ A failed refresh keeps compatible readings within the most recent day. A distinc
 each retained series' last received sample. Categorical timelines keep their separate live cap.
 ENV III charts show the accessory's measured temperature, humidity and pressure.
 
-Hover previews a sample. Tap pins it; tapping outside the chart (outside its plot and legend),
-tapping the same sample again, or pressing Escape clears it.
+Hover previews a sample. Tap pins it; tapping or clicking outside the chart (outside its plot and
+legend), tapping the same sample again, or pressing Escape clears it, while pinch-zooming and
+scroll/pan gestures preserve it.
 A boot-relative pin can appear in both views of a row when both show the selected instrument.
 A peer's reading cannot keep a pinned measurement visible after its original source rolls out.
 A pin tracks the original boot-relative bucket when available, including before clock sync.

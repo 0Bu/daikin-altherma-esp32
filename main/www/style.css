@@ -963,9 +963,11 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto;
   margin-top: 6px; isolation: isolate;
-  /* iOS must be able to start the same horizontal scrub on the bubble/graph as on the plot while a
-     vertical gesture remains ordinary page scrolling. */
-  touch-action: pan-y; }
+  /* iOS must be able to start the same horizontal scrub on the bubble/graph as on the plot while
+     vertical page scrolling and two-finger pinch-zoom remain native. Keep pan-y fallback before
+     pan-y pinch-zoom for browsers that do not parse the pinch-zoom keyword. */
+  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom; }
 .vhist-graph.vhist-has-y { grid-template-columns: max-content minmax(0, 1fr); column-gap: 8px; }
 .vhist-graph.vhist-has-y.vhist-has-y2 { grid-template-columns: max-content minmax(0, 1fr) max-content; }
 .vhist-graph.vhist-has-y .vhist-plot,
@@ -978,9 +980,9 @@ button.vhist-source:focus-visible { outline: 2px solid var(--brand); outline-off
   min-width: 0; pointer-events: none; z-index: 3; }
 .vhist-tip.vhist-live { z-index: 4; background: var(--card); }
 /* pan-y hands VERTICAL gestures back to the page (the user must still be able to scroll past the
-   chart) while horizontal movement becomes a scrub. Claiming both axes would trap page scrolling
-   inside an 88 px box. */
-.vhist-plot { touch-action: pan-y; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+   chart) and pinch-zoom keeps two-finger zooming native, while single-finger horizontal movement
+   becomes a scrub. Claiming both axes would trap page scrolling inside an 88 px box. */
+.vhist-plot { touch-action: pan-y; touch-action: pan-y pinch-zoom; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
 .vhist-plot:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 3px; }
 /* Crosshair + marker. The vertical line is deliberately quieter than the series (a --muted hairline,
    not a brand colour): it points at the data, it is not data. */

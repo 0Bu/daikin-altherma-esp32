@@ -9,8 +9,11 @@ import { createScalarGridWitness } from "./test_browser_history_motion.mjs";
 
 const style = fs.readFileSync(new URL("../main/www/style.css", import.meta.url), "utf8");
 assert.match(style,
-  /\.vhist-graph\s*\{[^}]*touch-action:\s*pan-y;/,
-  "the tooltip strip must accept horizontal touch scrubbing while preserving vertical page scroll");
+  /\.vhist-graph\s*\{[^}]*touch-action:\s*pan-y;\s*touch-action:\s*pan-y pinch-zoom;/,
+  "the tooltip strip must accept horizontal touch scrubbing while preserving vertical scroll and pinch-zoom");
+assert.match(style,
+  /\.vhist-plot\s*\{[^}]*touch-action:\s*pan-y;\s*touch-action:\s*pan-y pinch-zoom;/,
+  "the plot must preserve vertical scroll and native pinch-zoom alongside horizontal scrubbing");
 assert.match(style,
   /\.vhist-tip\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--card\)\s+92%,\s*transparent\);/,
   "pinned tooltip surfaces must use a frosted near-opaque backing without fading their text");
@@ -94,40 +97,180 @@ calls.length = 0;
 host.fire("pointerup", graph, 13);
 assert.deepEqual(calls, [], "a late release without a matching active pointer cannot pin");
 
-// Tapping anywhere outside a chart plot or its legend dismisses pinned and stray live tooltips
-// immediately without swallowing clicks; tapping the legend or plot preserves the pin.
+// Tapping outside a chart plot or its legend dismisses pinned and stray live tooltips on release
+// without swallowing clicks; pinch-zooming (whether starting inside or outside the plot), scroll/pan
+// drags, and legend taps preserve the pinned tooltip.
 {
   const pinnedTip = { hidden: false };
   const liveTip = { hidden: false };
   const htmlCache = { valueGroups: "cached", settingsCards: "cached" };
-  const dismissState = { scrub: null, inspHistSig: "sig", histPin: new Map([["flow", { i: 5 }]]) };
+  const dismissState = { scrub: null, trendPointer: null, trendMultiTouch: false, inspHistSig: "sig",
+    histPin: new Map([["flow", { i: 5 }]]) };
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const vvListeners = new Map();
+  const add = (map) => (type, fn) => {
+    const list = map.get(type) || [];
+    list.push(fn);
+    map.set(type, list);
+  };
+  const fire = (map, type, event = {}) => {
+    for (const fn of map.get(type) || []) fn({ type, ...event });
+  };
+  const visualViewport = { scale: 1, offsetLeft: 0, offsetTop: 0, addEventListener: add(vvListeners) };
+  const win = { visualViewport, addEventListener: add(winListeners) };
+  const doc = {
+    visibilityState: "visible",
+    addEventListener: add(docListeners),
+    querySelectorAll(sel) {
+      if (sel === ".vhist-pinned") return [pinnedTip];
+      if (sel === ".vhist-live:not([hidden])") return [liveTip];
+      return [];
+    },
+  };
+  const scrubCalls = [];
   const dismissCtx = vm.createContext({
     S: dismissState,
     _html: htmlCache,
-    document: {
-      querySelectorAll(sel) {
-        if (sel === ".vhist-pinned") return [pinnedTip];
-        if (sel === ".vhist-live:not([hidden])") return [liveTip];
-        return [];
-      },
-    },
+    document: doc,
+    window: win,
+    setTimeout, clearTimeout,
+    scrubArm: () => scrubCalls.push(["arm"]),
+    scrubMove: (_plot, i) => scrubCalls.push(["move", i]),
+    scrubView: () => ({}),
+    scrubIndex: (_plot, x) => x,
+    scrubEnd: () => { scrubCalls.push(["end"]); dismissState.scrub = dismissState.trendPointer = null; },
+    histPinToggle: (id, i, source) => scrubCalls.push(["pin", id, i, source]),
+    scrubCount: () => 20, renderTrendHosts: () => {},
   });
-  vm.runInContext(`${bootstrap}\nthis.__dismiss = dismissTrendTooltips;`, dismissCtx,
-    { filename: "main/www/js/bootstrap.js" });
+  vm.runInContext(`${bootstrap}\nthis.__d = { dismissTrendTooltips, wireTrendTooltipDismiss, wireTrendScrub };`,
+    dismissCtx, { filename: "main/www/js/bootstrap.js" });
+
   const legendBtn = { closest: (sel) => sel.includes(".vhist-legend") ? {} : null };
-  const plotEl = { closest: (sel) => sel.includes(".vhist-graph") ? {} : null };
+  const plotEl = {
+    dataset: { hist: "flow", source: "", n: "20" }, parentElement: null,
+    closest: (sel) => sel === "[data-hist]" ? plotEl : sel.includes(".vhist-graph") ? plotGraph : null,
+    setPointerCapture: () => {},
+    querySelector: () => ({ hidden: false }), querySelectorAll: () => [],
+  };
+  const plotGraph = {
+    querySelector: (sel) => sel === "[data-hist]" ? plotEl : { hidden: false },
+    querySelectorAll: () => [], contains: () => true,
+    closest: (sel) => sel.includes(".vhist-graph") ? plotGraph : null,
+  };
+  plotEl.parentElement = plotGraph;
   const outsideEl = { closest: () => null };
-  dismissCtx.__dismiss(legendBtn);
+  const outsideText = { parentElement: outsideEl };
+  const legendText = { parentElement: legendBtn };
+
+  // Direct helper checks
+  dismissCtx.__d.dismissTrendTooltips(legendBtn);
+  dismissCtx.__d.dismissTrendTooltips(legendText);
   assert.equal(dismissState.histPin.has("flow"), true, "tapping chart legend keeps pinned tooltip");
   assert.equal(pinnedTip.hidden, false);
-  dismissCtx.__dismiss(plotEl);
+  dismissCtx.__d.dismissTrendTooltips(plotEl);
   assert.equal(dismissState.histPin.has("flow"), true, "tapping chart plot lets plot handler own pin");
-  dismissCtx.__dismiss(outsideEl);
+  dismissCtx.__d.dismissTrendTooltips(outsideEl);
   assert.equal(dismissState.histPin.size, 0, "tapping outside chart clears pinned tooltip state");
   assert.equal(dismissState.inspHistSig, null, "tapping outside invalidates inspector chart signature");
   assert.equal(pinnedTip.hidden, true, "tapping outside hides pinned tooltip immediately");
   assert.equal(liveTip.hidden, true, "tapping outside hides stray live tooltip immediately");
   assert.equal("valueGroups" in htmlCache, false, "tapping outside invalidates cached valueGroups HTML");
+
+  // Wire full document + plot gesture tracking
+  const scrubHost = new Host();
+  dismissCtx.__d.wireTrendTooltipDismiss(doc, win);
+  dismissCtx.__d.wireTrendScrub(scrubHost);
+  const resetPin = () => {
+    dismissState.histPin.set("flow", { i: 5 });
+    dismissState.inspHistSig = "sig";
+    pinnedTip.hidden = false;
+    liveTip.hidden = true;
+    htmlCache.valueGroups = "cached";
+    scrubCalls.length = 0;
+  };
+
+  // 1) pointerdown outside alone must NOT dismiss (a second finger for pinch-zoom may follow)
+  resetPin();
+  fire(docListeners, "pointerdown", { pointerId: 1, pointerType: "touch", isPrimary: true, button: 0, clientX: 20, clientY: 20, target: outsideEl });
+  assert.equal(dismissState.histPin.has("flow"), true, "pointerdown outside must wait for release before dismissing");
+  assert.equal(pinnedTip.hidden, false);
+  // Second finger lands for two-finger pinch-zoom -> tooltip stays visible even if both lift via pointerup
+  fire(docListeners, "touchstart", { touches: [{}, {}] });
+  fire(docListeners, "pointerdown", { pointerId: 2, pointerType: "touch", isPrimary: false, button: 0, clientX: 120, clientY: 90, target: plotEl });
+  visualViewport.scale = 1.8;
+  fire(vvListeners, "resize");
+  fire(docListeners, "pointerup", { pointerId: 1, pointerType: "touch", isPrimary: true, button: 0, clientX: 10, clientY: 10, target: outsideEl });
+  fire(docListeners, "pointerup", { pointerId: 2, pointerType: "touch", isPrimary: false, button: 0, clientX: 140, clientY: 100, target: plotEl });
+  fire(docListeners, "touchend", { touches: [] });
+  assert.equal(dismissState.histPin.has("flow"), true, "two-finger pinch-zoom starting outside must keep pinned tooltip");
+  assert.equal(pinnedTip.hidden, false, "pinned tooltip must stay visible after pinch-zoom");
+  assert.equal(dismissState.trendMultiTouch, false, "multi-touch state resets cleanly when all fingers lift");
+
+  // 2) Two-finger pinch starting INSIDE the chart aborts live scrub without toggling pin and keeps tooltip
+  resetPin();
+  fire(docListeners, "touchstart", { touches: [{}] });
+  fire(docListeners, "pointerdown", { pointerId: 3, pointerType: "touch", isPrimary: true, button: 0, clientX: 50, clientY: 60, target: plotEl });
+  scrubHost.fire("pointerdown", plotEl, 5);
+  assert.equal(dismissState.scrub, "flow", "first finger inside chart starts scrub");
+  fire(docListeners, "touchstart", { touches: [{}, {}] });
+  fire(docListeners, "pointerdown", { pointerId: 4, pointerType: "touch", isPrimary: false, button: 0, clientX: 150, clientY: 160, target: outsideEl });
+  assert.equal(dismissState.scrub, null, "second finger immediately aborts active scrub");
+  assert.equal(dismissState.trendPointer, null, "aborted scrub clears active trendPointer so release cannot unpin");
+  // Touch pointermove after abort must not paint a stray live hover
+  scrubHost.fire("pointermove", plotEl, 8);
+  assert.deepEqual(scrubCalls, [["arm"], ["move", 5], ["end"]], "pinch-zoom aborts scrub without pinning or painting stray hover");
+  fire(docListeners, "pointerup", { pointerId: 3, pointerType: "touch", isPrimary: true, button: 0, clientX: 50, clientY: 60, target: plotEl });
+  scrubHost.fire("pointerup", plotEl, 5);
+  fire(docListeners, "pointerup", { pointerId: 4, pointerType: "touch", isPrimary: false, button: 0, clientX: 150, clientY: 160, target: outsideEl });
+  fire(docListeners, "touchend", { touches: [] });
+  assert.equal(dismissState.histPin.has("flow"), true, "pinch starting on plot must preserve existing pinned tooltip");
+  assert.equal(pinnedTip.hidden, false);
+
+  // 3) iOS Safari gesturestart/gesturechange/gestureend preserves tooltip; subsequent outside tap while zoomed dismisses it
+  resetPin();
+  fire(docListeners, "touchstart", { touches: [{}] });
+  fire(docListeners, "pointerdown", { pointerId: 5, pointerType: "touch", isPrimary: true, button: 0, clientX: 25, clientY: 25, target: outsideEl });
+  fire(docListeners, "gesturestart");
+  visualViewport.scale = 2.4;
+  fire(docListeners, "gesturechange");
+  fire(docListeners, "pointercancel", { pointerId: 5, pointerType: "touch" });
+  fire(docListeners, "gestureend");
+  fire(docListeners, "touchend", { touches: [] });
+  assert.equal(dismissState.histPin.has("flow"), true, "iOS Safari gesture zoom keeps pinned tooltip");
+  assert.equal(pinnedTip.hidden, false);
+  // Now user intentionally taps outside while still zoomed in at 2.4x -> must dismiss!
+  fire(docListeners, "touchstart", { touches: [{}] });
+  fire(docListeners, "pointerdown", { pointerId: 6, pointerType: "touch", isPrimary: true, button: 0, clientX: 30, clientY: 30, target: outsideText });
+  fire(docListeners, "pointerup", { pointerId: 6, pointerType: "touch", isPrimary: true, button: 0, clientX: 32, clientY: 31, target: outsideText });
+  fire(docListeners, "touchend", { touches: [] });
+  assert.equal(dismissState.histPin.size, 0, "outside tap while zoomed in dismisses pinned tooltip");
+  assert.equal(pinnedTip.hidden, true);
+
+  // 4) Single-finger pan/scroll drag outside chart (movement > slop OR visualViewport offset pan) preserves tooltip
+  resetPin();
+  fire(docListeners, "pointerdown", { pointerId: 7, pointerType: "touch", isPrimary: true, button: 0, clientX: 40, clientY: 40, target: outsideEl });
+  fire(docListeners, "pointermove", { pointerId: 7, pointerType: "touch", clientX: 40, clientY: 65, target: outsideEl });
+  fire(docListeners, "pointerup", { pointerId: 7, pointerType: "touch", isPrimary: true, button: 0, clientX: 40, clientY: 42, target: outsideEl });
+  assert.equal(dismissState.histPin.has("flow"), true, "drag exceeding tap slop keeps pinned tooltip");
+  fire(docListeners, "pointerdown", { pointerId: 8, pointerType: "touch", isPrimary: true, button: 0, clientX: 40, clientY: 40, target: outsideEl });
+  visualViewport.offsetTop = 24;
+  fire(docListeners, "pointerup", { pointerId: 8, pointerType: "touch", isPrimary: true, button: 0, clientX: 40, clientY: 40, target: outsideEl });
+  assert.equal(dismissState.histPin.has("flow"), true, "visualViewport pan during touch keeps pinned tooltip");
+
+  // 5) Scrub starting inside plot and releasing outside (plus trailing browser click) preserves pin
+  resetPin();
+  fire(docListeners, "pointerdown", { pointerId: 9, pointerType: "touch", isPrimary: true, button: 0, clientX: 50, clientY: 60, target: plotEl });
+  fire(docListeners, "pointerup", { pointerId: 9, pointerType: "touch", isPrimary: true, button: 0, clientX: 200, clientY: 200, target: outsideEl });
+  fire(docListeners, "click", { detail: 0, target: outsideEl });
+  assert.equal(dismissState.histPin.has("flow"), true, "scrub release outside plot must not dismiss pin");
+
+  // 6) Keyboard activation (click with detail === 0) outside chart dismisses tooltip
+  resetPin();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  fire(docListeners, "click", { detail: 0, target: outsideEl });
+  assert.equal(dismissState.histPin.size, 0, "keyboard click outside chart dismisses pinned tooltip");
+  assert.equal(pinnedTip.hidden, true);
 }
 
 // Exercise the real pin/rebuild functions: a keyboard user keeps both the focused replacement plot
