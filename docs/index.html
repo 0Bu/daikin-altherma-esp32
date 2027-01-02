@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-j8w/grkG4ZS/Itoi++N5IC4c69TsqkdZbIOP1HExVQs='; style-src 'sha256-6kZjxmWvj3LLq3d38TR/w56ve5N8FP9lepRlQ+BnvuQ='; connect-src 'self'; img-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'; worker-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-j8w/grkG4ZS/Itoi++N5IC4c69TsqkdZbIOP1HExVQs='; style-src 'sha256-o2zeJS3lyJU2IArWsUAVhji0NiI4G7EF+OCZOIv+Sqo='; connect-src 'self'; img-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'; worker-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install daikin-altherma-esp32</title>
 <style>
@@ -161,15 +161,6 @@ html.modal-open, body.modal-open { overflow:hidden; overscroll-behavior:none; }
 .wifi-brand { display:flex; align-items:center; gap:11px; min-width:0; }
 .wifi-logo { width:38px; height:38px; flex:none; display:block; object-fit:contain; border-radius:11px; box-shadow:var(--shadow-logo); }
 .wifi-title { margin:0; font-size:18px; font-weight:650; letter-spacing:-.2px; line-height:1.25; }
-.wifi-badge {
-  flex:none; padding:4px 9px; border:1px solid var(--line); border-radius:999px;
-  font-size:11px; font-weight:750; letter-spacing:.45px; text-transform:uppercase;
-  color:var(--muted); background:var(--soft);
-}
-.wifi-badge[data-state="busy"] { border-color:var(--brand); color:var(--brand-strong); background:var(--brand-tint); }
-.wifi-badge[data-state="error"] { border-color:var(--err); color:var(--err); background:var(--err-tint); }
-.wifi-sub { margin:0; font-size:13.5px; color:var(--muted); line-height:1.5; }
-.wifi-sub strong { color:var(--fg); font-weight:650; }
 .wifi-form { display:flex; flex-direction:column; gap:14px; }
 .wifi-field { display:flex; flex-direction:column; gap:6px; }
 .wifi-field-top {
@@ -294,12 +285,9 @@ html.modal-open, body.modal-open { overflow:hidden; overscroll-behavior:none; }
           <img class="wifi-logo" src="./heat-pump-icon.png" alt="" aria-hidden="true">
           <h2 class="wifi-title" id="wifi-setup-title">Wi-Fi setup</h2>
         </div>
-        <span class="wifi-badge" id="wifi-status-pill" data-state="ready">USB · Improv</span>
       </div>
 
       <form class="wifi-form" id="wifi-setup-form" novalidate>
-        <p class="wifi-sub">Connect <strong>daikin-altherma-esp32</strong> to your 2.4 GHz Wi-Fi over USB. Once connected, <code>daikin-altherma-esp32.local</code> opens automatically.</p>
-
         <div class="wifi-field">
           <div class="wifi-field-top">
             <label for="wifi-ssid-select">Wi-Fi network (SSID)</label>
@@ -310,7 +298,7 @@ html.modal-open, body.modal-open { overflow:hidden; overscroll-behavior:none; }
                  placeholder="Network name (SSID)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" hidden>
         </div>
 
-        <div class="wifi-field">
+        <div class="wifi-field" id="wifi-password-field">
           <div class="wifi-field-top">
             <label for="wifi-password-input">Wi-Fi password</label>
           </div>
@@ -319,8 +307,9 @@ html.modal-open, body.modal-open { overflow:hidden; overscroll-behavior:none; }
                    placeholder="••••••••" autocomplete="off" spellcheck="false">
             <button class="wifi-eye" type="button" id="wifi-password-toggle" aria-label="Show password">Show</button>
           </div>
-          <p class="wifi-help" id="wifi-feedback" role="status" aria-live="polite">Leave empty for an open network; otherwise use 8–63 UTF-8 bytes or a 64-hex PSK.</p>
         </div>
+
+        <p class="wifi-help" id="wifi-feedback" role="status" aria-live="polite" hidden></p>
 
         <div class="wifi-actions">
           <button class="wifi-btn" type="button" id="wifi-skip-button">Skip</button>

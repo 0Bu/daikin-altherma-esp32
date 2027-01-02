@@ -3196,7 +3196,11 @@ test("installer page enforces strict CSP without unsafe-inline or CDN and ships 
   assert.ok(csp.includes(`script-src 'self' 'sha256-${scriptHash}'`),
     `CSP script-src hash must match <script type="module"> block (expected sha256-${scriptHash})`);
   assert.match(html, /id="wifi-setup-modal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*hidden/);
-  assert.match(html, /id="wifi-ssid-select"[\s\S]*id="wifi-password-input"[\s\S]*id="wifi-skip-button"[\s\S]*id="wifi-connect-button"/);
+  assert.match(html, /id="wifi-ssid-select"[\s\S]*id="wifi-password-field"[\s\S]*id="wifi-password-input"[\s\S]*id="wifi-feedback"[^>]*hidden[\s\S]*id="wifi-skip-button"[\s\S]*id="wifi-connect-button"/);
+  assert.doesNotMatch(html, /Connect .*2\.4 GHz Wi-Fi over USB/i);
+  assert.doesNotMatch(html, /Leave empty for an open network/i);
+  assert.doesNotMatch(html, /Once connected, <code>daikin-altherma-esp32\.local<\/code> opens automatically\./i);
+  assert.doesNotMatch(html, /wifi-status-pill|USB · Improv/i);
   assert.doesNotMatch(html, /Change Wi-Fi|wifi-toolbar-button/i,
     "no separate Change Wi-Fi toolbar button should exist");
 });
@@ -3291,12 +3295,27 @@ test("Improv Wi-Fi setup triggers ONLY after Clean flash, never on Connect, norm
   assert.equal(dom.root.dataset.wifiModal, "true");
   assert.equal(dom.doc.body.classList.contains("modal-open"), true);
   assert.equal(dom.element("wifi-ssid-select").value, "Home-WiFi", "strongest network selected first");
+  assert.equal(dom.element("wifi-password-field").hidden, false, "secured network shows password field");
+  assert.equal(dom.element("wifi-feedback").hidden, true, "no default helper sentence shown");
+
+  // Switching to an unsecured scanned network hides the password field and clears any typed password.
+  dom.element("wifi-password-input").value = "temp-pass";
+  dom.element("wifi-ssid-select").value = "Guest-Open";
+  dom.element("wifi-ssid-select").listeners.get("change")();
+  assert.equal(dom.element("wifi-password-field").hidden, true, "open network hides password field");
+  assert.equal(dom.element("wifi-password-input").value, "", "switching to open network clears password");
+  assert.equal(dom.element("wifi-password-input").disabled, true);
+  dom.element("wifi-ssid-select").value = "Home-WiFi";
+  dom.element("wifi-ssid-select").listeners.get("change")();
+  assert.equal(dom.element("wifi-password-field").hidden, false, "secured network restores password field");
+  assert.equal(dom.element("wifi-password-input").disabled, false);
 
   // 5. Wrong password reports inline error and keeps modal open for retry.
   dom.element("wifi-password-input").value = "wrong-pass";
   const failed = await controller.connectWifi();
   assert.equal(failed, null);
   assert.equal(dom.element("wifi-setup-modal").hidden, false);
+  assert.equal(dom.element("wifi-feedback").hidden, false);
   assert.equal(dom.element("wifi-feedback").dataset.level, "error");
   assert.match(dom.element("wifi-feedback").textContent, /Unable to connect/);
   assert.equal(openedUrls.length, 0);
@@ -3332,6 +3351,11 @@ test("Improv Wi-Fi modal Skip closes cleanly and unsafe redirect URLs fall back 
   await completeLogStart(t, port, () => controller.install({ eraseFirst: true }));
   t.mock.timers.tick(30);
   await drainNativeTasks();
+  assert.equal(dom.element("wifi-setup-modal").hidden, false);
+
+  // Backdrop clicks and Escape must NOT close the modal; only Skip or successful Connect closes it.
+  assert.equal(dom.element("wifi-modal-backdrop").listeners.has("click"), false);
+  dom.doc.listeners.get("keydown")?.({ key: "Escape" });
   assert.equal(dom.element("wifi-setup-modal").hidden, false);
 
   // Skip closes modal and clears any typed password, falling back to the SoftAP portal.
