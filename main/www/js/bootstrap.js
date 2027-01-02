@@ -13,7 +13,7 @@ function wire() {
   };
   document.addEventListener("input", keepRouteDraft);
   document.addEventListener("pointerdown", keepRouteDraft);
-  document.addEventListener("pointerdown", (e) => dismissTrendTooltips(e.target));
+  wireTrendTooltipDismiss(document, window);
   document.addEventListener("keydown", keepRouteDraft);
 
   // Navigation: the gear opens Settings, the back chevron returns to the dashboard.
@@ -125,12 +125,36 @@ function trendPlotFromTarget(target) {
     target.closest(".vhist-graph")?.querySelector("[data-hist]") || null;
 }
 
-// Tapping anywhere outside a chart plot or its legend dismisses pinned (and any stray live)
-// tooltips immediately without replacing DOM nodes between pointerdown and click, so a tap on a
-// button, link, or row outside the chart still activates on the very first touch.
+// Tapping or clicking anywhere outside a chart plot or its legend dismisses pinned (and any stray
+// live) tooltips without replacing DOM nodes before click, so a tap on a button, link, or row
+// outside the chart still activates on the very first touch. Multi-touch pinch-zoom, scroll/pan
+// drags, and viewport scale changes preserve the tooltip.
+const TOOLTIP_TAP_SLOP_PX = 10;
+
+function viewportMetrics(win) {
+  const vv = win?.visualViewport;
+  return {
+    scale: Number.isFinite(vv?.scale) ? vv.scale : 1,
+    offsetLeft: Number.isFinite(vv?.offsetLeft) ? vv.offsetLeft : 0,
+    offsetTop: Number.isFinite(vv?.offsetTop) ? vv.offsetTop : 0,
+  };
+}
+
+function viewportZoomedOrPanned(start, end) {
+  if (!start || !end) return false;
+  return Math.abs(end.scale - start.scale) > 0.01 ||
+    Math.abs(end.offsetLeft - start.offsetLeft) > 8 ||
+    Math.abs(end.offsetTop - start.offsetTop) > 8;
+}
+
+function isTrendSurface(target) {
+  const el = target && typeof target.closest === "function" ? target : target?.parentElement;
+  return Boolean(el?.closest?.(".vhist-graph, .vhist-legend"));
+}
+
 function dismissTrendTooltips(target) {
   if (S.scrub) return;
-  if (target?.closest?.(".vhist-graph, .vhist-legend")) return;
+  if (isTrendSurface(target)) return;
   let cleared = false;
   if (S.histPin?.size) {
     S.histPin.clear();
@@ -145,6 +169,171 @@ function dismissTrendTooltips(target) {
     delete _html.valueGroups;
     delete _html.settingsCards;
   }
+}
+
+// Track document-level pointer and zoom gestures so pinch-to-zoom (whether fingers start inside
+// or outside the plot) and pan/scroll drags keep pinned tooltips visible while an intentional
+// outside tap or click dismisses them on release.
+function wireTrendTooltipDismiss(doc = document, win = typeof window !== "undefined" ? window : null) {
+  const active = new Map();
+  let gestureTainted = false;
+  let safariGesture = false;
+  let lastScale = viewportMetrics(win).scale;
+  let suppressClick = false;
+  let suppressTimer = 0;
+
+  const armSuppressClick = () => {
+    suppressClick = true;
+    clearTimeout(suppressTimer);
+    suppressTimer = setTimeout(() => { suppressClick = false; }, 0);
+  };
+
+  const abortActiveScrub = () => {
+    if (S.trendPointer) scrubEnd(S.trendPointer.plot);
+  };
+
+  const markMultiTouchOrZoom = () => {
+    gestureTainted = true;
+    S.trendMultiTouch = true;
+    armSuppressClick();
+    abortActiveScrub();
+  };
+
+  const resetIfIdle = () => {
+    if (active.size === 0 && !safariGesture) {
+      gestureTainted = false;
+      S.trendMultiTouch = false;
+    }
+  };
+
+  doc.addEventListener("pointerdown", (e) => {
+    if (e.button != null && e.button !== 0) return;
+    const type = e.pointerType || "mouse";
+    const primary = e.isPrimary !== false;
+    // Prune any orphaned primary pointer of the same type (e.g. after a detached capture).
+    if (primary) {
+      for (const [id, info] of active) {
+        if (id !== e.pointerId && info.type === type && info.primary) active.delete(id);
+      }
+    }
+    const x = Number.isFinite(e.clientX) ? e.clientX : 0;
+    const y = Number.isFinite(e.clientY) ? e.clientY : 0;
+    const sx = Number.isFinite(e.screenX) ? e.screenX : x;
+    const sy = Number.isFinite(e.screenY) ? e.screenY : y;
+    active.set(e.pointerId, {
+      x, y, sx, sy, type, primary,
+      moved: false,
+      outside: !isTrendSurface(e.target),
+      vp: viewportMetrics(win),
+    });
+    if (!primary || active.size > 1 || safariGesture) markMultiTouchOrZoom();
+  }, { capture: true });
+
+  doc.addEventListener("pointermove", (e) => {
+    const info = active.get(e.pointerId);
+    if (!info || info.moved) return;
+    const x = Number.isFinite(e.clientX) ? e.clientX : info.x;
+    const y = Number.isFinite(e.clientY) ? e.clientY : info.y;
+    const sx = Number.isFinite(e.screenX) ? e.screenX : x;
+    const sy = Number.isFinite(e.screenY) ? e.screenY : y;
+    if (Math.hypot(x - info.x, y - info.y) > TOOLTIP_TAP_SLOP_PX ||
+        Math.hypot(sx - info.sx, sy - info.sy) > TOOLTIP_TAP_SLOP_PX) {
+      info.moved = true;
+    }
+  }, { capture: true });
+
+  doc.addEventListener("pointerup", (e) => {
+    const info = active.get(e.pointerId);
+    active.delete(e.pointerId);
+    const tainted = gestureTainted || safariGesture;
+    let shouldDismiss = false;
+    if (info) {
+      const x = Number.isFinite(e.clientX) ? e.clientX : info.x;
+      const y = Number.isFinite(e.clientY) ? e.clientY : info.y;
+      const sx = Number.isFinite(e.screenX) ? e.screenX : x;
+      const sy = Number.isFinite(e.screenY) ? e.screenY : y;
+      const moved = info.moved ||
+        Math.hypot(x - info.x, y - info.y) > TOOLTIP_TAP_SLOP_PX ||
+        Math.hypot(sx - info.sx, sy - info.sy) > TOOLTIP_TAP_SLOP_PX;
+      const nowVp = viewportMetrics(win);
+      const vpChanged = viewportZoomedOrPanned(info.vp, nowVp);
+      if (Math.abs(nowVp.scale - info.vp.scale) > 0.01) abortActiveScrub();
+      if (!tainted && !moved && !vpChanged && info.outside && !isTrendSurface(e.target)) {
+        shouldDismiss = true;
+      } else {
+        armSuppressClick();
+      }
+    }
+    resetIfIdle();
+    if (shouldDismiss) dismissTrendTooltips(e.target);
+  }, { capture: true });
+
+  doc.addEventListener("pointercancel", (e) => {
+    active.delete(e.pointerId);
+    gestureTainted = true;
+    armSuppressClick();
+    resetIfIdle();
+  }, { capture: true });
+
+  // Keyboard or assistive-technology activation fires click without pointerdown/pointerup
+  // (detail === 0). Ignore pointer-generated clicks (handled on pointerup) and suppressed ones.
+  doc.addEventListener("click", (e) => {
+    if (suppressClick || e.detail !== 0) return;
+    dismissTrendTooltips(e.target);
+  });
+
+  // WebKit fires touchstart before pointerdown and may claim a two-finger pinch before dispatching
+  // a second pointerdown; cancel any active chart scrub and taint the gesture immediately.
+  doc.addEventListener("touchstart", (e) => {
+    const count = e.touches?.length || 0;
+    if (count > 1) markMultiTouchOrZoom();
+    else if (count === 1 && active.size === 0) {
+      safariGesture = false;
+      gestureTainted = false;
+      S.trendMultiTouch = false;
+    }
+  }, { capture: true, passive: true });
+
+  for (const ev of ["touchend", "touchcancel"]) {
+    doc.addEventListener(ev, (e) => {
+      if ((e.touches?.length || 0) === 0 && !safariGesture) resetIfIdle();
+    }, { capture: true, passive: true });
+  }
+
+  // Safari pinch-zoom lifecycle events (iOS & iPadOS WebKit).
+  for (const ev of ["gesturestart", "gesturechange"]) {
+    doc.addEventListener(ev, () => {
+      safariGesture = true;
+      markMultiTouchOrZoom();
+    }, { capture: true });
+  }
+  doc.addEventListener("gestureend", () => {
+    safariGesture = false;
+    armSuppressClick();
+    resetIfIdle();
+  }, { capture: true });
+
+  // Pinch-zooming changes visualViewport.scale even when the browser withholds pointer events.
+  win?.visualViewport?.addEventListener?.("resize", () => {
+    const scale = viewportMetrics(win).scale;
+    if (Math.abs(scale - lastScale) > 0.005) {
+      lastScale = scale;
+      markMultiTouchOrZoom();
+      resetIfIdle();
+    }
+  });
+
+  // Clear transient gesture state if the tab loses focus or visibility so it cannot wedge.
+  const clearTransient = () => {
+    active.clear();
+    safariGesture = false;
+    gestureTainted = false;
+    S.trendMultiTouch = false;
+  };
+  win?.addEventListener?.("blur", clearTransient);
+  doc.addEventListener("visibilitychange", () => {
+    if (doc.visibilityState === "hidden") clearTransient();
+  });
 }
 
 function wireTrendScrub(gv) {
@@ -168,7 +357,8 @@ function wireTrendScrub(gv) {
   });
   gv.addEventListener("pointermove", (e) => {
     const plot = trendPlotFromTarget(e.target);
-    if (!plot || plot.closest("[hidden], [inert]")) return;
+    if (!plot || plot.closest("[hidden], [inert]") || S.trendMultiTouch) return;
+    if (e.pointerType === "touch" && !S.scrub) return;
     const pointer = S.trendPointer;
     if (S.scrub && (!pointer || pointer.plot !== plot || pointer.id !== e.pointerId)) return;
     if (pointer) scrubArm(plot);              // a live drag keeps re-arming the watchdog
@@ -176,7 +366,8 @@ function wireTrendScrub(gv) {
   });
   gv.addEventListener("pointerdown", (e) => {
     const plot = trendPlotFromTarget(e.target);
-    if (!plot || plot.closest("[hidden], [inert]") || S.scrub) return;
+    if (!plot || plot.closest("[hidden], [inert]") || S.scrub || S.trendMultiTouch || e.isPrimary === false) return;
+    if (e.button != null && e.button !== 0) return;
     const view = scrubView(plot);
     const i = scrubIndex(plot, e.clientX, view);
     if (i < 0 || plot.closest(".vitem:not(.open)")) return;
