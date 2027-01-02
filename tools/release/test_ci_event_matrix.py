@@ -179,7 +179,7 @@ class CIEventMatrixTests(unittest.TestCase):
         positives = ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'main/hp_poll.cpp', 'main/www/index.html',
                      'CMakeLists.txt', 'sdkconfig.defaults', 'dependencies.lock', 'partitions.csv',
                      'version.txt', 'esp-idf-toolchain.txt', 'docs/index.html', 'docs/serial-port-release.mjs',
-                     'docs/esp-serial-flasher.mjs', 'docs/web-installer.mjs',
+                     'docs/esp-serial-flasher.mjs', 'docs/improv-serial.mjs', 'docs/web-installer.mjs',
                      'docs/vendor/esp-flasher-stub-2.2.0-esp32s3.json',
                      'docs/vendor/esp-flasher-stub-2.2.0.LICENSE-APACHE',
                      'docs/vendor/esp-flasher-stub-2.2.0.LICENSE-MIT', '.github/workflows/build.yml',

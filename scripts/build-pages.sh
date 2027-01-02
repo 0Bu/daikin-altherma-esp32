@@ -44,7 +44,7 @@ esac
 [ -f dist/changelog.json ] || { echo "build-pages: dist/changelog.json is missing" >&2; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT"
 
-cp docs/index.html docs/serial-port-release.mjs docs/esp-serial-flasher.mjs docs/web-installer.mjs "$OUT/"
+cp docs/index.html docs/serial-port-release.mjs docs/esp-serial-flasher.mjs docs/improv-serial.mjs docs/web-installer.mjs "$OUT/"
 cp docs/vendor/esp-flasher-stub-2.2.0-esp32s3.json docs/vendor/esp-flasher-stub-2.2.0.LICENSE-APACHE docs/vendor/esp-flasher-stub-2.2.0.LICENSE-MIT "$OUT/"
 cp main/www/heat_pump_icon.png "$OUT/heat-pump-icon.png"
 cp LICENSE "$OUT/LICENSE.txt"

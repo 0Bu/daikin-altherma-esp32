@@ -21,10 +21,35 @@ namespace daik {
 // Set once the SoftAP is actually up; read by http_start() and request guards to pick the trust
 // surface. Cleared ONLY after esp_wifi_stop() confirms the open SoftAP radio is off.
 static std::atomic<bool> s_ap_active{false};
-static esp_netif_t*      s_ap_netif      = nullptr;
-static esp_err_t         s_last_stop_err = ESP_OK;
+// Bit 0: provisioning_stop_ap() teardown in progress. Bits 1..31: active Improv Wi-Fi ops (step 2).
+static std::atomic<uint32_t> s_ap_guard{0};
+static esp_netif_t*          s_ap_netif      = nullptr;
+static esp_err_t             s_last_stop_err = ESP_OK;
 
 bool provisioning_ap_active() { return s_ap_active.load(std::memory_order_acquire); }
+
+bool provisioning_improv_wifi_enter() noexcept {
+    uint32_t cur = s_ap_guard.load(std::memory_order_acquire);
+    while (true) {
+        if ((cur & 1u) != 0 || !s_ap_active.load(std::memory_order_acquire)) return false;
+        if (s_ap_guard.compare_exchange_weak(cur, cur + 2u, std::memory_order_acq_rel,
+                                             std::memory_order_acquire)) {
+            if (!s_ap_active.load(std::memory_order_acquire)) {
+                s_ap_guard.fetch_sub(2u, std::memory_order_release);
+                return false;
+            }
+            return true;
+        }
+    }
+}
+
+void provisioning_improv_wifi_leave() noexcept {
+    s_ap_guard.fetch_sub(2u, std::memory_order_release);
+}
+
+bool provisioning_improv_wifi_busy() noexcept {
+    return (s_ap_guard.load(std::memory_order_acquire) & ~1u) != 0;
+}
 
 static const char* TAG = "prov";
 
@@ -109,6 +134,14 @@ void provisioning_start_ap() {
 
 bool provisioning_stop_ap() {
     if (!s_ap_active.load(std::memory_order_acquire)) return true;
+    uint32_t expected = 0;
+    if (!s_ap_guard.compare_exchange_strong(expected, 1u, std::memory_order_acq_rel,
+                                            std::memory_order_acquire)) {
+        return false;
+    }
+    struct StopGuard {
+        ~StopGuard() noexcept { s_ap_guard.fetch_and(~1u, std::memory_order_release); }
+    } stop_guard{};
     // Stop the open radio FIRST. If esp_wifi_stop() fails, fail closed: keep s_ap_active true and
     // leave captive DNS intact so HTTP never exposes TrustedLan routes over an open SoftAP.
     const esp_err_t stop_err = esp_wifi_stop();
@@ -131,6 +164,9 @@ bool provisioning_stop_ap() {
     const esp_err_t deinit_err = esp_wifi_deinit();
     if (deinit_err != ESP_OK && deinit_err != ESP_ERR_WIFI_NOT_INIT)
         diag_printf("prov: WiFi deinit failed (%s)\n", esp_err_to_name(deinit_err));
+    if (esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF")) {
+        esp_netif_destroy_default_wifi(sta);
+    }
     if (s_ap_netif) {
         esp_netif_destroy_default_wifi(s_ap_netif);
         s_ap_netif = nullptr;

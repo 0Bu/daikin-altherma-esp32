@@ -29,6 +29,7 @@ idf_component_register(
         # safe_mode/provisioning/http_config cross the 0x42040000 island boundary.
         "safe_mode.cpp"
         "provisioning.cpp"
+        "improv_serial.cpp"
         "captive_dns.cpp"
         "stack_watch.cpp"
         "http_server.cpp"
@@ -74,6 +75,7 @@ idf_component_register(
         mbedtls
         lwip
         esp_driver_uart
+        esp_driver_usb_serial_jtag
         esp_driver_i2c
         esp_driver_gpio
         esp_driver_rmt
@@ -207,6 +209,7 @@ set_source_files_properties(
     mqtt_retirement_store.cpp
     net_probe.cpp
     provisioning.cpp
+    improv_serial.cpp
     safe_mode.cpp
     stack_watch.cpp
     state_dwell.cpp

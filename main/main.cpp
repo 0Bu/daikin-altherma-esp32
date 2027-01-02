@@ -31,6 +31,7 @@
 #include "hp_modbus.hpp"
 #include "http_server.hpp"
 #include "http_deadline.hpp"
+#include "improv_serial.hpp"
 #include "mqtt_ha.hpp"
 #include "net.hpp"
 #include "nvs_storage.hpp"
@@ -224,5 +225,8 @@ extern "C" void app_main() {
     } catch (...) {
         boot_failed("unknown exception");
     }
+    // Run after boot_sequence() returns so its ~800 B stack frame (including its Config snapshot)
+    // is reclaimed before Improv Serial uses the 6 KiB main task for first-time USB Wi-Fi setup.
+    if (daik::provisioning_ap_active() && !daik::wifi_configured()) daik::improv_serial_run();
     daik::stack_watch_sample(daik::StackWatch::Main);
 }

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-j8w/grkG4ZS/Itoi++N5IC4c69TsqkdZbIOP1HExVQs='; style-src 'sha256-6kZjxmWvj3LLq3d38TR/w56ve5N8FP9lepRlQ+BnvuQ='; connect-src 'self'; img-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'; worker-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install daikin-altherma-esp32</title>
 <style>
@@ -9,7 +10,8 @@
   color-scheme: light dark;
   --brand:#0097E0; --brand-strong:#0079BD; --brand-tint:#E9F6FD;
   --bg:#F4F5F7; --card:#FFFFFF; --fg:#1C2530; --muted:#6B7480; --line:#E2E5EA; --soft:#F1F3F5;
-  --success:#18794E; --warn:#C9740A; --err:#D23B3B;
+  --success:#18794E; --warn:#C9740A; --err:#D23B3B; --err-tint:rgba(210,59,59,.10);
+  --scrim:rgba(16,20,28,.5);
   --terminal:#111820; --terminal-head:#18212A; --terminal-line:#29333E; --terminal-fg:#C8D4DF; --terminal-muted:#95A1AF;
   --terminal-status:#63BDE7; --terminal-ok:#70D5A0; --terminal-warn:#F2A444; --terminal-err:#FF6B6B;
   --focus-ring:rgba(0,151,224,.22);
@@ -23,7 +25,8 @@
   :root {
     --brand:#33ABE8; --brand-strong:#0097E0; --brand-tint:#13242F;
     --bg:#12151A; --card:#1B1F27; --fg:#E6E9EE; --muted:#93A0AF; --line:#2A2F39; --soft:#222730;
-    --success:#70D5A0; --warn:#E08A2B; --err:#EA5A5A;
+    --success:#70D5A0; --warn:#E08A2B; --err:#EA5A5A; --err-tint:rgba(234,90,90,.16);
+    --scrim:rgba(0,0,0,.65);
     --terminal:#0D1217; --terminal-head:#141B22;
     --shadow-card:0 1px 2px rgba(0,0,0,.5),0 10px 28px rgba(0,0,0,.45);
     --shadow-tongue:0 12px 22px rgba(0,0,0,.45);
@@ -120,6 +123,7 @@ h1 { margin:0; font:600 15px/1.3 var(--font-mono); letter-spacing:.1px; overflow
 .installer-monitor-output::-webkit-scrollbar-thumb { background:var(--terminal-line); border-radius:4px; }
 .installer-monitor-output::-webkit-scrollbar-track, .installer-monitor-output::-webkit-scrollbar-corner { background:transparent; }
 .installer-monitor-line-status { color:var(--terminal-status); }
+.installer-monitor-line-ok { color:var(--terminal-ok); }
 .installer-monitor-line-warning { color:var(--terminal-warn); }
 .installer-monitor-line-error { color:var(--terminal-err); }
 
@@ -135,6 +139,95 @@ h1 { margin:0; font:600 15px/1.3 var(--font-mono); letter-spacing:.1px; overflow
 }
 .installer-footer { margin:22px 4px 0; color:var(--muted); font-size:12px; text-align:center; }
 .installer-footer a { color:inherit; font-weight:inherit; }
+
+/* Initial Wi-Fi setup modal styled to match the Daikin firmware UI (main/www/style.css). */
+html.modal-open, body.modal-open { overflow:hidden; overscroll-behavior:none; }
+.wifi-modal {
+  position:fixed; inset:0; z-index:50; display:grid; place-items:center;
+  grid-template-rows:minmax(0, 1fr); overflow:hidden;
+  height:100vh; height:100dvh;
+  padding:max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+          max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+}
+.wifi-backdrop { position:absolute; inset:0; background:var(--scrim); animation:wifi-fade .18s ease; }
+.wifi-sheet {
+  position:relative; width:100%; max-width:420px; min-height:0; max-height:100%;
+  overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+  background:var(--card); border:1px solid var(--line); border-radius:18px;
+  box-shadow:var(--shadow-card); padding:20px;
+  display:flex; flex-direction:column; gap:14px; animation:wifi-sheet .22s cubic-bezier(.2,.7,.3,1);
+}
+.wifi-top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.wifi-brand { display:flex; align-items:center; gap:11px; min-width:0; }
+.wifi-logo { width:38px; height:38px; flex:none; display:block; object-fit:contain; border-radius:11px; box-shadow:var(--shadow-logo); }
+.wifi-title { margin:0; font-size:18px; font-weight:650; letter-spacing:-.2px; line-height:1.25; }
+.wifi-badge {
+  flex:none; padding:4px 9px; border:1px solid var(--line); border-radius:999px;
+  font-size:11px; font-weight:750; letter-spacing:.45px; text-transform:uppercase;
+  color:var(--muted); background:var(--soft);
+}
+.wifi-badge[data-state="busy"] { border-color:var(--brand); color:var(--brand-strong); background:var(--brand-tint); }
+.wifi-badge[data-state="error"] { border-color:var(--err); color:var(--err); background:var(--err-tint); }
+.wifi-sub { margin:0; font-size:13.5px; color:var(--muted); line-height:1.5; }
+.wifi-sub strong { color:var(--fg); font-weight:650; }
+.wifi-form { display:flex; flex-direction:column; gap:14px; }
+.wifi-field { display:flex; flex-direction:column; gap:6px; }
+.wifi-field-top {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 2px;
+  font-size:12px; font-weight:600; letter-spacing:.5px; text-transform:uppercase; color:var(--muted);
+}
+.wifi-scan-btn {
+  padding:3px 8px; border:0; border-radius:8px; background:none; color:var(--brand-strong);
+  font-size:12.5px; font-weight:600; text-transform:none; letter-spacing:0; cursor:pointer;
+}
+.wifi-scan-btn:hover:not(:disabled) { background:var(--brand-tint); }
+.wifi-scan-btn:focus-visible { outline:none; box-shadow:0 0 0 3px var(--focus-ring); }
+.wifi-scan-btn:disabled { opacity:.6; cursor:default; }
+.wifi-input, .wifi-select {
+  width:100%; font:inherit; font-size:15px; font-family:var(--font-sans);
+  padding:11px 13px; border-radius:12px; border:1px solid var(--line);
+  background:var(--soft); color:var(--fg); appearance:none;
+}
+.wifi-input::placeholder { color:var(--muted); opacity:.8; }
+.wifi-input:focus, .wifi-select:focus {
+  outline:none; border-color:var(--brand); box-shadow:0 0 0 3px var(--focus-ring);
+}
+.wifi-input:disabled, .wifi-select:disabled { opacity:.6; }
+.wifi-pwrap { position:relative; }
+.wifi-pwrap .wifi-input { padding-right:76px; }
+.wifi-pwrap:focus-within .wifi-input { border-color:var(--brand); box-shadow:0 0 0 3px var(--focus-ring); }
+.wifi-eye {
+  position:absolute; top:1px; right:1px; bottom:1px; width:66px;
+  border:0; border-left:1px solid var(--line); border-radius:0 11px 11px 0;
+  background:transparent; color:var(--brand-strong); cursor:pointer;
+  font-size:12.5px; font-weight:600; display:inline-flex; align-items:center; justify-content:center;
+}
+.wifi-eye:hover:not(:disabled), .wifi-eye:focus-visible { background:var(--brand-tint); }
+.wifi-eye:focus-visible { outline:none; }
+.wifi-eye:disabled { opacity:.6; cursor:default; }
+.wifi-help { margin:0 2px; font-size:12.5px; color:var(--muted); line-height:1.45; }
+.wifi-help[data-level="error"] { color:var(--err); }
+.wifi-actions { display:flex; gap:10px; margin-top:4px; }
+.wifi-btn {
+  flex:1; font:inherit; font-family:var(--font-sans); font-weight:600; font-size:15px;
+  padding:12px 18px; border-radius:12px; border:1px solid var(--line);
+  background:var(--card); color:var(--fg); white-space:nowrap; cursor:pointer;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+}
+.wifi-btn:hover:not(:disabled) { border-color:var(--brand); color:var(--brand-strong); }
+.wifi-btn:focus-visible { outline:none; box-shadow:0 0 0 3px var(--focus-ring); }
+.wifi-btn:disabled { opacity:.6; cursor:default; box-shadow:none; }
+.wifi-btn-primary { background:var(--brand); color:#fff; border-color:transparent; box-shadow:var(--shadow-cta); }
+.wifi-btn-primary:hover:not(:disabled) { background:var(--brand-strong); color:#fff; border-color:transparent; }
+@keyframes wifi-fade { from { opacity:0; } to { opacity:1; } }
+@keyframes wifi-sheet { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion: reduce) {
+  .wifi-backdrop, .wifi-sheet { animation:none !important; }
+}
+@media (max-width:480px) {
+  .wifi-actions { flex-direction:column-reverse; }
+  .wifi-actions .wifi-btn { flex:none; width:100%; }
+}
 
 @media (max-width:520px) {
   body { padding:12px 12px 32px; }
@@ -184,14 +277,58 @@ h1 { margin:0; font:600 15px/1.3 var(--font-mono); letter-spacing:.1px; overflow
   <section class="installer-card installer-after" aria-labelledby="after-title">
     <strong class="installer-after-title" id="after-title">After flashing</strong>
     <ol class="installer-after-list">
-      <li><span>First install or Clean flash: join <code>daikin-altherma-esp32-setup</code>; the captive portal opens by itself, or visit <code>192.168.4.1</code>. Flash keeps the saved WiFi.</span></li>
-      <li><span>Open <code>http://daikin-altherma-esp32.local</code>. The heat-pump model is detected automatically; MQTT, syslog and NTP are under the gear → Connections.</span></li>
+      <li><span>First install or Clean flash: USB Wi-Fi setup opens automatically after flashing (or skip it and join <code>daikin-altherma-esp32-setup</code>; the captive portal opens by itself, or visit <code>192.168.4.1</code>). Flash keeps the saved WiFi.</span></li>
+      <li><span>Open <code>http://daikin-altherma-esp32.local</code> (opened automatically after USB Wi-Fi setup). The heat-pump model is detected automatically; MQTT, syslog and NTP are under the gear → Connections.</span></li>
       <li><span>Wire the board to the X10A service port with the <b>breaker off</b> — <a href="https://github.com/0Bu/daikin-altherma-esp32/blob/main/docs/WIRING.md">wiring</a> · <a href="https://github.com/0Bu/daikin-altherma-esp32/blob/main/docs/README.md">docs</a>.</span></li>
     </ol>
   </section>
 
   <p class="installer-footer"><a href="./LICENSE.txt">MIT</a> · <a href="./THIRD_PARTY_NOTICES.md">third-party notices</a> ·
     <a href="./esp-flasher-stub-2.2.0.LICENSE-APACHE">esp-flasher-stub</a> (<a href="./esp-flasher-stub-2.2.0.LICENSE-APACHE">Apache-2.0</a> OR <a href="./esp-flasher-stub-2.2.0.LICENSE-MIT">MIT</a>) · not affiliated with Daikin</p>
+
+  <div class="wifi-modal" id="wifi-setup-modal" role="dialog" aria-modal="true" aria-labelledby="wifi-setup-title" hidden>
+    <div class="wifi-backdrop" id="wifi-modal-backdrop"></div>
+    <div class="wifi-sheet">
+      <div class="wifi-top">
+        <div class="wifi-brand">
+          <img class="wifi-logo" src="./heat-pump-icon.png" alt="" aria-hidden="true">
+          <h2 class="wifi-title" id="wifi-setup-title">Wi-Fi setup</h2>
+        </div>
+        <span class="wifi-badge" id="wifi-status-pill" data-state="ready">USB · Improv</span>
+      </div>
+
+      <form class="wifi-form" id="wifi-setup-form" novalidate>
+        <p class="wifi-sub">Connect <strong>daikin-altherma-esp32</strong> to your 2.4 GHz Wi-Fi over USB. Once connected, <code>daikin-altherma-esp32.local</code> opens automatically.</p>
+
+        <div class="wifi-field">
+          <div class="wifi-field-top">
+            <label for="wifi-ssid-select">Wi-Fi network (SSID)</label>
+            <button class="wifi-scan-btn" type="button" id="wifi-scan-button">Rescan</button>
+          </div>
+          <select class="wifi-select" id="wifi-ssid-select"></select>
+          <input class="wifi-input" id="wifi-ssid-input" type="text" maxlength="32"
+                 placeholder="Network name (SSID)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" hidden>
+        </div>
+
+        <div class="wifi-field">
+          <div class="wifi-field-top">
+            <label for="wifi-password-input">Wi-Fi password</label>
+          </div>
+          <div class="wifi-pwrap">
+            <input class="wifi-input" id="wifi-password-input" type="password" maxlength="64"
+                   placeholder="••••••••" autocomplete="off" spellcheck="false">
+            <button class="wifi-eye" type="button" id="wifi-password-toggle" aria-label="Show password">Show</button>
+          </div>
+          <p class="wifi-help" id="wifi-feedback" role="status" aria-live="polite">Leave empty for an open network; otherwise use 8–63 UTF-8 bytes or a 64-hex PSK.</p>
+        </div>
+
+        <div class="wifi-actions">
+          <button class="wifi-btn" type="button" id="wifi-skip-button">Skip</button>
+          <button class="wifi-btn wifi-btn-primary" type="submit" id="wifi-connect-button">Save &amp; connect</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </main>
 
 <script type="module">

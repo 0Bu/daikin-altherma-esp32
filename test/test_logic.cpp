@@ -34,6 +34,7 @@
 #include "logic/raw_capture.hpp"
 #include "logic/state_dwell.hpp"
 #include "logic/captive.hpp"
+#include "logic/improv_serial.hpp"
 #include "logic/boot_guard.hpp"
 #include "logic/heap_watchdog.hpp"
 #include "logic/button.hpp"
@@ -24583,6 +24584,226 @@ static void test_history_edge_guards() {
     }
 }
 
+static void test_improv_serial() {
+    uint8_t frame[kImprovMaxPacketBytes];
+
+    // 1. Wi-Fi credential validation (empty / 8..63 UTF-8 B / 64-hex PSK / no NUL).
+    CHECK(improv_wifi_credentials_valid("HomeNet", ""));
+    CHECK(improv_wifi_credentials_valid("HomeNet", "12345678"));
+    CHECK(improv_wifi_credentials_valid(std::string(32, 'S'), std::string(63, 'P')));
+    const std::string hex_psk = "0123456789abcdefABCDEF01234567890123456789abcdefABCDEF0123456789";
+    CHECK(improv_wifi_credentials_valid("HomeNet", hex_psk));
+    CHECK(!improv_wifi_credentials_valid("", "12345678"));
+    CHECK(!improv_wifi_credentials_valid(std::string(33, 'S'), "12345678"));
+    CHECK(!improv_wifi_credentials_valid(std::string_view("A\0B", 3), "12345678"));
+    CHECK(!improv_wifi_credentials_valid("HomeNet", std::string_view("1234\0678", 8)));
+    CHECK(!improv_wifi_credentials_valid("HomeNet", "short7!"));
+    CHECK(!improv_wifi_credentials_valid("HomeNet", std::string(64, 'g')));
+    CHECK(!improv_wifi_credentials_valid("HomeNet", std::string(64, 'G')));
+    CHECK(!improv_wifi_credentials_valid("HomeNet", std::string(64, '/')));
+    CHECK(!improv_wifi_credentials_valid("HomeNet", std::string(64, ':')));
+    CHECK(!improv_wifi_credentials_valid("HomeNet", std::string(64, '@')));
+    CHECK(!improv_wifi_credentials_valid("HomeNet", std::string(64, '`')));
+    CHECK(!improv_wifi_credentials_valid("HomeNet", std::string(65, 'a')));
+
+    // 2. State and error packet encoding + checksum + trailing LF + boundary rejections.
+    const size_t st_len = improv_encode_state(ImprovState::Ready, frame, sizeof(frame));
+    CHECK(st_len == 12);
+    CHECK(std::memcmp(frame, "IMPROV", 6) == 0);
+    CHECK(frame[6] == kImprovVersion);
+    CHECK(frame[7] == static_cast<uint8_t>(ImprovPacketType::CurrentState));
+    CHECK(frame[8] == 1);
+    CHECK(frame[9] == static_cast<uint8_t>(ImprovState::Ready));
+    CHECK(frame[10] == improv_checksum(frame, 10));
+    CHECK(frame[11] == 0x0A);
+    CHECK(improv_encode_state(ImprovState::Ready, frame, 11) == 0);
+    CHECK(improv_encode_packet(ImprovPacketType::CurrentState, nullptr, 0, frame, sizeof(frame)) ==
+          11);
+    CHECK(improv_encode_packet(ImprovPacketType::CurrentState, nullptr, 1, frame, sizeof(frame)) ==
+          0);
+    CHECK(improv_encode_packet(ImprovPacketType::CurrentState, frame, 256, frame, sizeof(frame)) ==
+          0);
+    CHECK(improv_encode_packet(ImprovPacketType::CurrentState, frame, 1, nullptr, sizeof(frame)) ==
+          0);
+
+    const size_t err_len = improv_encode_error(ImprovError::UnableToConnect, frame, sizeof(frame));
+    CHECK(err_len == 12);
+    CHECK(frame[7] == static_cast<uint8_t>(ImprovPacketType::ErrorState));
+    CHECK(frame[9] == static_cast<uint8_t>(ImprovError::UnableToConnect));
+    CHECK(frame[10] == improv_checksum(frame, 10));
+
+    // 3. RPC result encoding (device info + empty string + empty scan terminator + rejections).
+    const std::string_view info[] = {"daikin-altherma-esp32", "1.0.29", "ESP32-S3", ""};
+    const size_t           info_len =
+        improv_encode_rpc_result(ImprovRpc::GetDeviceInfo, info, 4, frame, sizeof(frame));
+    CHECK(info_len > 13);
+    CHECK(frame[7] == static_cast<uint8_t>(ImprovPacketType::RpcResult));
+    CHECK(frame[9] == static_cast<uint8_t>(ImprovRpc::GetDeviceInfo));
+    CHECK(frame[info_len - 2] == improv_checksum(frame, info_len - 2));
+    CHECK(frame[info_len - 1] == 0x0A);
+    CHECK(improv_encode_rpc_result(ImprovRpc::GetDeviceInfo, info, 4, frame, info_len - 1) == 0);
+    CHECK(improv_encode_rpc_result(ImprovRpc::GetDeviceInfo, nullptr, 1, frame, sizeof(frame)) ==
+          0);
+    CHECK(improv_encode_rpc_result(ImprovRpc::GetDeviceInfo, info, 4, nullptr, sizeof(frame)) == 0);
+
+    const std::string      too_long_str(256, 'x');
+    const std::string_view too_long_arr[1] = {too_long_str};
+    CHECK(improv_encode_rpc_result(ImprovRpc::GetDeviceInfo, too_long_arr, 1, frame,
+                                   sizeof(frame)) == 0);
+    const std::string      overflow_str(254, 'z');
+    const std::string_view overflow_arr[1] = {overflow_str};
+    CHECK(improv_encode_rpc_result(ImprovRpc::GetDeviceInfo, overflow_arr, 1, frame,
+                                   sizeof(frame)) == 0);
+
+    const size_t end_len =
+        improv_encode_rpc_result(ImprovRpc::GetWifiNetworks, nullptr, 0, frame, sizeof(frame));
+    CHECK(end_len == 13);
+    CHECK(frame[8] == 2 && frame[9] == static_cast<uint8_t>(ImprovRpc::GetWifiNetworks) &&
+          frame[10] == 0);
+
+    // 4. RSSI formatting bounds.
+    char rssi_buf[8];
+    CHECK(improv_format_rssi(-47, rssi_buf, sizeof(rssi_buf)) == "-47");
+    CHECK(improv_format_rssi(0, rssi_buf, sizeof(rssi_buf)) == "0");
+    CHECK(improv_format_rssi(-150, rssi_buf, sizeof(rssi_buf)) == "-127");
+    CHECK(improv_format_rssi(12, rssi_buf, sizeof(rssi_buf)) == "0");
+    CHECK(improv_format_rssi(-50, nullptr, sizeof(rssi_buf)).empty());
+    CHECK(improv_format_rssi(-50, rssi_buf, 5).empty());
+
+    // 5. Streaming parser: noise + overlapping "IIMPROV" prefix + all RPC commands + resync.
+    ImprovParser  parser;
+    ImprovCommand cmd{};
+    std::string   captured_ssid;
+    std::string   captured_pass;
+    auto          build_rpc = [&](uint8_t cmd_id, const uint8_t* body, size_t body_len,
+                         uint8_t* dst) -> size_t {
+        uint8_t payload[255];
+        payload[0] = cmd_id;
+        payload[1] = static_cast<uint8_t>(body_len);
+        if (body_len > 0) std::memcpy(payload + 2, body, body_len);
+        return improv_encode_packet(ImprovPacketType::RpcCommand, payload, 2 + body_len, dst,
+                                             kImprovMaxPacketBytes);
+    };
+    auto feed_all = [&](const uint8_t* bytes, size_t len) -> ImprovFeedStatus {
+        ImprovFeedStatus last = ImprovFeedStatus::NeedMore;
+        for (size_t i = 0; i < len; ++i) {
+            const auto st = parser.feed(bytes[i], cmd);
+            if (st == ImprovFeedStatus::ValidCommand) {
+                captured_ssid.assign(cmd.ssid.data(), cmd.ssid.size());
+                captured_pass.assign(cmd.password.data(), cmd.password.size());
+            }
+            if (st != ImprovFeedStatus::NeedMore) last = st;
+        }
+        return last;
+    };
+
+    const uint8_t noise[] = {'x', 'I', 'M', 'I'};
+    CHECK(feed_all(noise, sizeof(noise)) == ImprovFeedStatus::NeedMore);
+    const size_t q_len =
+        build_rpc(static_cast<uint8_t>(ImprovRpc::GetCurrentState), nullptr, 0, frame);
+    CHECK(feed_all(frame, q_len - 1) == ImprovFeedStatus::ValidCommand);
+    CHECK(cmd.command == ImprovRpc::GetCurrentState);
+
+    const size_t di_len =
+        build_rpc(static_cast<uint8_t>(ImprovRpc::GetDeviceInfo), nullptr, 0, frame);
+    CHECK(feed_all(frame, di_len) == ImprovFeedStatus::ValidCommand);
+    CHECK(cmd.command == ImprovRpc::GetDeviceInfo);
+
+    const uint8_t wifi_body[] = {4, 'H', 'o', 'm', 'e', 8, 's', '3', 'c', 'r', '3', 't', '!', '!'};
+    const size_t  w_len = build_rpc(static_cast<uint8_t>(ImprovRpc::SendWifiSettings), wifi_body,
+                                    sizeof(wifi_body), frame);
+    CHECK(feed_all(frame, w_len) == ImprovFeedStatus::ValidCommand);
+    CHECK(cmd.command == ImprovRpc::SendWifiSettings);
+    CHECK(captured_ssid == "Home" && captured_pass == "s3cr3t!!");
+    CHECK(cmd.password.empty() || cmd.password[0] == '\0'); // deferred wipe ran on trailing LF
+
+    const uint8_t open_body[] = {5, 'G', 'u', 'e', 's', 't', 0};
+    const size_t  o_len = build_rpc(static_cast<uint8_t>(ImprovRpc::SendWifiSettings), open_body,
+                                    sizeof(open_body), frame);
+    CHECK(feed_all(frame, o_len) == ImprovFeedStatus::ValidCommand);
+    CHECK(captured_ssid == "Guest" && captured_pass.empty());
+
+    // Bad checksum fails closed and recovers on next valid packet.
+    frame[o_len - 2] ^= 0x55;
+    CHECK(feed_all(frame, o_len) == ImprovFeedStatus::ChecksumError);
+    const size_t s_len =
+        build_rpc(static_cast<uint8_t>(ImprovRpc::GetWifiNetworks), nullptr, 0, frame);
+    CHECK(feed_all(frame, s_len) == ImprovFeedStatus::ValidCommand);
+    CHECK(cmd.command == ImprovRpc::GetWifiNetworks);
+
+    // Unknown RPC command and malformed payload lengths.
+    const size_t u_len = build_rpc(0x7F, nullptr, 0, frame);
+    CHECK(feed_all(frame, u_len) == ImprovFeedStatus::UnknownCommand);
+
+    const uint8_t extra[] = {1};
+    const size_t  bad_state_len =
+        build_rpc(static_cast<uint8_t>(ImprovRpc::GetCurrentState), extra, sizeof(extra), frame);
+    CHECK(feed_all(frame, bad_state_len) == ImprovFeedStatus::InvalidPacket);
+
+    const uint8_t trunc_wifi[] = {4, 'H', 'o', 'm', 'e'};
+    const size_t  bad_wifi_len = build_rpc(static_cast<uint8_t>(ImprovRpc::SendWifiSettings),
+                                           trunc_wifi, sizeof(trunc_wifi), frame);
+    CHECK(feed_all(frame, bad_wifi_len) == ImprovFeedStatus::InvalidPacket);
+
+    const size_t empty_wifi =
+        build_rpc(static_cast<uint8_t>(ImprovRpc::SendWifiSettings), nullptr, 0, frame);
+    CHECK(feed_all(frame, empty_wifi) == ImprovFeedStatus::InvalidPacket);
+
+    const uint8_t over_ssid[]   = {10, 'H', 'o', 'm', 'e', 0};
+    const size_t  over_ssid_len = build_rpc(static_cast<uint8_t>(ImprovRpc::SendWifiSettings),
+                                            over_ssid, sizeof(over_ssid), frame);
+    CHECK(feed_all(frame, over_ssid_len) == ImprovFeedStatus::InvalidPacket);
+
+    const uint8_t trail_wifi[] = {2, 'O', 'K', 1, 'x', 99};
+    const size_t  trail_len    = build_rpc(static_cast<uint8_t>(ImprovRpc::SendWifiSettings),
+                                           trail_wifi, sizeof(trail_wifi), frame);
+    CHECK(feed_all(frame, trail_len) == ImprovFeedStatus::InvalidPacket);
+
+    const uint8_t tiny_p[1] = {0x02};
+    const size_t  tiny_len =
+        improv_encode_packet(ImprovPacketType::RpcCommand, tiny_p, 1, frame, sizeof(frame));
+    CHECK(feed_all(frame, tiny_len) == ImprovFeedStatus::InvalidPacket);
+
+    const uint8_t mismatch_p[3] = {0x02, 0x05, 0x00};
+    const size_t  mis_len =
+        improv_encode_packet(ImprovPacketType::RpcCommand, mismatch_p, 3, frame, sizeof(frame));
+    CHECK(feed_all(frame, mis_len) == ImprovFeedStatus::InvalidPacket);
+
+    // Max-length packet (payload_len = 255).
+    uint8_t max_body[253] = {};
+    max_body[0]           = 32;
+    std::memset(max_body + 1, 'A', 32);
+    max_body[33] = 219;
+    std::memset(max_body + 34, 'B', 219);
+    const size_t max_len = build_rpc(static_cast<uint8_t>(ImprovRpc::SendWifiSettings), max_body,
+                                     sizeof(max_body), frame);
+    CHECK(max_len == kImprovMaxPacketBytes);
+    CHECK(feed_all(frame, max_len) == ImprovFeedStatus::ValidCommand);
+    CHECK(captured_ssid == std::string(32, 'A') && captured_pass == std::string(219, 'B'));
+
+    // Wrong version (non-'I' and 'I' resync) and wrong type (non-'I' and 'I' resync).
+    const uint8_t hdr[] = {'I', 'M', 'P', 'R', 'O', 'V'};
+    for (uint8_t b : hdr) CHECK(parser.feed(b, cmd) == ImprovFeedStatus::NeedMore);
+    CHECK(parser.feed(0x02, cmd) == ImprovFeedStatus::InvalidPacket);
+    for (uint8_t b : hdr) CHECK(parser.feed(b, cmd) == ImprovFeedStatus::NeedMore);
+    CHECK(parser.feed(frame[0], cmd) == ImprovFeedStatus::InvalidPacket); // 'I' re-arms pos_=1
+    const size_t st_q =
+        build_rpc(static_cast<uint8_t>(ImprovRpc::GetCurrentState), nullptr, 0, frame);
+    CHECK(feed_all(frame + 1, st_q - 1) == ImprovFeedStatus::ValidCommand);
+    CHECK(cmd.command == ImprovRpc::GetCurrentState);
+
+    for (uint8_t b : hdr) CHECK(parser.feed(b, cmd) == ImprovFeedStatus::NeedMore);
+    CHECK(parser.feed(kImprovVersion, cmd) == ImprovFeedStatus::NeedMore);
+    CHECK(parser.feed(0x04, cmd) == ImprovFeedStatus::InvalidPacket);
+    for (uint8_t b : hdr) CHECK(parser.feed(b, cmd) == ImprovFeedStatus::NeedMore);
+    CHECK(parser.feed(kImprovVersion, cmd) == ImprovFeedStatus::NeedMore);
+    CHECK(parser.feed(frame[0], cmd) == ImprovFeedStatus::InvalidPacket);
+    CHECK(feed_all(frame + 1, st_q - 1) == ImprovFeedStatus::ValidCommand);
+    CHECK(cmd.command == ImprovRpc::GetCurrentState);
+
+    parser.reset();
+}
+
 int main() {
     test_value_def_layout();
     test_diag_tail();
@@ -24681,6 +24902,7 @@ int main() {
     test_boot_recovery_ladders();
     test_health_gate();
     test_captive();
+    test_improv_serial();
     test_http139_boundaries();
     test_http_body();
     test_http_body_discard();

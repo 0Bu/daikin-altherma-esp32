@@ -14,6 +14,7 @@
 #include "logic/history_persist.hpp"
 #include "logic/http_body.hpp"
 #include "logic/http_request.hpp"
+#include "logic/improv_serial.hpp"
 #include "logic/modbus.hpp"
 #include "logic/modbus_comp_starts.hpp"
 #include "logic/mqtt_uri.hpp"
@@ -830,6 +831,82 @@ void test_history_liveness_properties() {
                 }
 }
 
+void test_improv_serial_properties() {
+    g_target       = "improv";
+    auto build_rpc = [](uint8_t cmd_id, const std::vector<uint8_t>& body) {
+        std::vector<uint8_t> payload(2 + body.size());
+        payload[0] = cmd_id;
+        payload[1] = static_cast<uint8_t>(body.size());
+        if (!body.empty()) std::memcpy(payload.data() + 2, body.data(), body.size());
+        std::array<uint8_t, kImprovMaxPacketBytes> out{};
+        const size_t n = improv_encode_packet(ImprovPacketType::RpcCommand, payload.data(),
+                                              payload.size(), out.data(), out.size());
+        REQUIRE(n > 0);
+        return std::vector<uint8_t>(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(n));
+    };
+
+    const std::vector<std::vector<uint8_t>> seeds = {
+        build_rpc(static_cast<uint8_t>(ImprovRpc::GetCurrentState), {}),
+        build_rpc(static_cast<uint8_t>(ImprovRpc::GetDeviceInfo), {}),
+        build_rpc(static_cast<uint8_t>(ImprovRpc::GetWifiNetworks), {}),
+        build_rpc(static_cast<uint8_t>(ImprovRpc::SendWifiSettings),
+                  {4, 'H', 'o', 'm', 'e', 8, '1', '2', '3', '4', '5', '6', '7', '8'}),
+        build_rpc(static_cast<uint8_t>(ImprovRpc::SendWifiSettings), {3, 'A', 'B', 'C', 0}),
+    };
+    const std::vector<uint8_t> recovery =
+        build_rpc(static_cast<uint8_t>(ImprovRpc::GetCurrentState), {});
+
+    constexpr std::array<uint8_t, 8> replacements = {0x00, 0x01, 0x03, 0x0a, 'I', 'M', 0x7f, 0xff};
+    for (const auto& seed : seeds) {
+        // Every prefix + single-byte mutation must stay within bounds and recover cleanly.
+        for (size_t pos = 0; pos < seed.size(); ++pos) {
+            for (const uint8_t rep : replacements) {
+                std::vector<uint8_t> mutated = seed;
+                mutated[pos]                 = rep;
+                ImprovParser  parser;
+                ImprovCommand cmd{};
+                for (uint8_t b : mutated) {
+                    const auto st = parser.feed(b, cmd);
+                    if (st == ImprovFeedStatus::ValidCommand &&
+                        cmd.command == ImprovRpc::SendWifiSettings) {
+                        REQUIRE(cmd.ssid.size() <= 253 && cmd.password.size() <= 253);
+                        (void)improv_wifi_credentials_valid(cmd.ssid, cmd.password);
+                    }
+                }
+                // After resetting or feeding trailing noise, a valid frame must parse cleanly.
+                parser.reset();
+                ImprovFeedStatus rec = ImprovFeedStatus::NeedMore;
+                for (uint8_t b : recovery) {
+                    const auto st = parser.feed(b, cmd);
+                    if (st != ImprovFeedStatus::NeedMore) rec = st;
+                }
+                REQUIRE(rec == ImprovFeedStatus::ValidCommand &&
+                        cmd.command == ImprovRpc::GetCurrentState);
+            }
+        }
+    }
+
+    // Deterministic pseudo-random fuzz stream of 2048 hostile bytes.
+    ImprovParser  fuzz_parser;
+    ImprovCommand fuzz_cmd{};
+    uint32_t      rng = 0xC0FFEE17u;
+    for (int i = 0; i < 2048; ++i) {
+        rng           = rng * 1664525u + 1013904223u;
+        const auto st = fuzz_parser.feed(static_cast<uint8_t>(rng >> 24), fuzz_cmd);
+        REQUIRE(st == ImprovFeedStatus::NeedMore || st == ImprovFeedStatus::ValidCommand ||
+                st == ImprovFeedStatus::ChecksumError || st == ImprovFeedStatus::InvalidPacket ||
+                st == ImprovFeedStatus::UnknownCommand);
+    }
+    fuzz_parser.reset();
+
+    // RSSI formatting invariants across full int8/int16 range.
+    char rssi_buf[8];
+    for (int rssi = -200; rssi <= 50; ++rssi) {
+        const auto sv = improv_format_rssi(rssi, rssi_buf, sizeof(rssi_buf));
+        REQUIRE(!sv.empty() && sv.size() <= 4);
+    }
+}
+
 bool requested(int argc, char** argv, std::string_view target) {
     if (argc == 1) return true;
     for (int i = 1; i < argc; ++i)
@@ -839,7 +916,7 @@ bool requested(int argc, char** argv, std::string_view target) {
 
 bool known_target(std::string_view target) {
     return target == "manifest" || target == "changelog" || target == "modbus" ||
-           target == "mqtt" || target == "http" || target == "liveness";
+           target == "mqtt" || target == "http" || target == "liveness" || target == "improv";
 }
 
 void require_target_checks(const char* target, std::size_t before, std::size_t minimum) {
@@ -898,9 +975,15 @@ int main(int argc, char** argv) {
         require_target_checks("liveness", before, 25000);
         ran = true;
     }
+    if (requested(argc, argv, "improv")) {
+        const std::size_t before = g_checks;
+        test_improv_serial_properties();
+        require_target_checks("improv", before, 2500);
+        ran = true;
+    }
     if (!ran) {
         std::fprintf(stderr, "usage: logic_property_tests [manifest] [changelog] [modbus] [mqtt] "
-                             "[http] [liveness]\n");
+                             "[http] [liveness] [improv]\n");
         return 2;
     }
     std::printf("sanitizer/property tests passed: %zu invariant checks\n", g_checks);

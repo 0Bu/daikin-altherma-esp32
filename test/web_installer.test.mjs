@@ -41,6 +41,10 @@ import {
   WebSerialTransport,
   slipEncode
 } from "../docs/esp-serial-flasher.mjs";
+import {
+  IMPROV_ERROR, IMPROV_PACKET_TYPE, IMPROV_RPC, IMPROV_STATE,
+  decodeImprovRpcResult, encodeImprovPacket, encodeImprovRpcResult
+} from "../docs/improv-serial.mjs";
 
 const APP_NAME = "daikin-altherma-esp32.bin";
 const OFFICIAL_PARTS = [
@@ -673,17 +677,41 @@ test("probe and install require known flash capacity of at least 8 MB before dow
 
 function installerDom() {
   const elements = new Map();
+  const docListeners = new Map();
+  const makeClassList = () => {
+    const set = new Set();
+    return {
+      add(name) { set.add(name); },
+      remove(name) { set.delete(name); },
+      contains(name) { return set.has(name); },
+      toggle(name, force) {
+        if (force === undefined) { if (set.has(name)) { set.delete(name); return false; } set.add(name); return true; }
+        if (force) set.add(name); else set.delete(name);
+        return Boolean(force);
+      }
+    };
+  };
+  const ownerDocument = {
+    activeElement: null,
+    documentElement: { classList: makeClassList() },
+    body: { classList: makeClassList() },
+    listeners: docListeners,
+    addEventListener(name, callback) { docListeners.set(name, callback); },
+    createElement: () => makeElement()
+  };
   const makeElement = () => ({
     dataset: {}, textContent: "", className: "", hidden: true, disabled: false,
+    value: "", type: "text", placeholder: "",
     // Scrolling stands in for layout: one pixel per character of text.
     scrollTop: 0, clientHeight: 0, get scrollHeight() { return this.textContent.length; },
     style: { setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; } },
     attributes: new Map(), listeners: new Map(), children: [],
     addEventListener(name, callback) { this.listeners.set(name, callback); },
     setAttribute(name, value) { this.attributes.set(name, value); },
+    focus() { ownerDocument.activeElement = this; },
     append(child) { this.children.push(child); this.textContent += child.textContent; },
     replaceChildren() { this.children = []; this.textContent = ""; },
-    ownerDocument: { createElement: () => makeElement() }
+    ownerDocument
   });
   const root = {
     dataset: {}, attributes: new Map(),
@@ -694,7 +722,7 @@ function installerDom() {
     },
     querySelectorAll() { return []; }
   };
-  return { root, element: (id) => root.querySelector(`#${id}`) };
+  return { root, doc: ownerDocument, element: (id) => root.querySelector(`#${id}`) };
 }
 
 // The log's rendered lines with the level from their class (status, info, warning, error).
@@ -1095,11 +1123,12 @@ test("the vendored esp-flasher-stub triple is pinned, dual-licensed, and publish
   assert.ok(html.includes(`href="./esp-flasher-stub-${version}.LICENSE-MIT"`));
   // Pages publishes all modules and vendored stub files flat next to the page, and readback requires them.
   const pages = fs.readFileSync(new URL("../scripts/build-pages.sh", import.meta.url), "utf8");
-  assert.ok(pages.includes('cp docs/index.html docs/serial-port-release.mjs docs/esp-serial-flasher.mjs docs/web-installer.mjs "$OUT/"'));
+  assert.ok(pages.includes('cp docs/index.html docs/serial-port-release.mjs docs/esp-serial-flasher.mjs docs/improv-serial.mjs docs/web-installer.mjs "$OUT/"'));
   assert.ok(pages.includes(`cp docs/vendor/esp-flasher-stub-${version}-esp32s3.json docs/vendor/esp-flasher-stub-${version}.LICENSE-APACHE docs/vendor/esp-flasher-stub-${version}.LICENSE-MIT "$OUT/"`));
   const readback = fs.readFileSync(new URL("../scripts/verify-published-artifacts.py", import.meta.url), "utf8");
   for (const name of [
     "esp-serial-flasher.mjs",
+    "improv-serial.mjs",
     `esp-flasher-stub-${version}-esp32s3.json`,
     `esp-flasher-stub-${version}.LICENSE-APACHE`,
     `esp-flasher-stub-${version}.LICENSE-MIT`
@@ -1270,7 +1299,10 @@ function lifecycleEsptool() {
 
 // The ownership tests drive the live log themselves; followLog is exercised separately. `forget`
 // stands in for a browser whose SerialPort can forget its permission.
-async function attachedLifecycle(t, ports, { followLog = false, forget = false, trace = false, channel } = {}) {
+async function attachedLifecycle(t, ports, {
+  followLog = false, forget = false, trace = false, channel,
+  openUrlImpl = () => {}, improvProbeDelayMs = 0, improvProbeTimeoutMs = 200, improvProbeRetryDelayMs = 0
+} = {}) {
   const priorLocation = globalThis.location;
   const priorSecureContext = globalThis.isSecureContext;
   globalThis.location = { href: "https://example.test/dev/index.html" };
@@ -1292,6 +1324,7 @@ async function attachedLifecycle(t, ports, { followLog = false, forget = false, 
   const controller = attachWebInstaller({
     root: dom.root, serial, TransportCtor: fake.Transport, FlasherCtor: fake.Loader,
     fetchImpl: fixture.fetch, cryptoImpl: webcrypto, followLog, trace, channel,
+    openUrlImpl, improvProbeDelayMs, improvProbeTimeoutMs, improvProbeRetryDelayMs,
     SerialPortCtor: forget ? { prototype: { forget() {} } } : undefined
   });
   await controller.ready;
@@ -3144,4 +3177,179 @@ test("resetToUserFirmware always releases EN in finally when cancelled after ass
     /cancelled during unplug/
   );
   assert.equal(signals.length, 2);
+});
+
+test("installer page enforces strict CSP without unsafe-inline or CDN and ships Daikin-styled single-step Wi-Fi modal", () => {
+  const html = fs.readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
+  const cspMatch = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
+  assert.ok(cspMatch, "docs/index.html must declare a Content-Security-Policy meta tag");
+  const csp = cspMatch[1];
+  assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|https?:\/\//i,
+    "CSP must forbid unsafe-inline, unsafe-eval, and external origins");
+  const styleMatch = html.match(/<style>([\s\S]*?)<\/style>/);
+  const scriptMatch = html.match(/<script type="module">([\s\S]*?)<\/script>/);
+  assert.ok(styleMatch && scriptMatch);
+  const styleHash = createHash("sha256").update(styleMatch[1], "utf8").digest("base64");
+  const scriptHash = createHash("sha256").update(scriptMatch[1], "utf8").digest("base64");
+  assert.ok(csp.includes(`style-src 'sha256-${styleHash}'`),
+    `CSP style-src hash must match <style> block (expected sha256-${styleHash})`);
+  assert.ok(csp.includes(`script-src 'self' 'sha256-${scriptHash}'`),
+    `CSP script-src hash must match <script type="module"> block (expected sha256-${scriptHash})`);
+  assert.match(html, /id="wifi-setup-modal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*hidden/);
+  assert.match(html, /id="wifi-ssid-select"[\s\S]*id="wifi-password-input"[\s\S]*id="wifi-skip-button"[\s\S]*id="wifi-connect-button"/);
+  assert.doesNotMatch(html, /Change Wi-Fi|wifi-toolbar-button/i,
+    "no separate Change Wi-Fi toolbar button should exist");
+});
+
+function attachImprovResponder(port, {
+  networks = [
+    ["BoilerRoom-2.4", "-66", "YES"],
+    ["Home-WiFi", "-48", "YES"],
+    ["Guest-Open", "-72", "NO"]
+  ],
+  acceptPass = "correct-pass",
+  redirectUrl = "http://daikin-altherma-esp32.local"
+} = {}) {
+  const txFrames = [];
+  port.heldWriter = {
+    locked: false,
+    getWriter() {
+      this.locked = true;
+      return {
+        write: async (bytes) => {
+          txFrames.push(new Uint8Array(bytes));
+          const rpc = decodeImprovRpcResult(bytes.subarray(9, 9 + bytes[8]));
+          if (!rpc || !port.readController) return;
+          const send = (frame) => queueMicrotask(() => port.readController?.enqueue(frame));
+          if (rpc.command === IMPROV_RPC.GET_CURRENT_STATE) {
+            send(encodeImprovPacket(IMPROV_PACKET_TYPE.CURRENT_STATE, [IMPROV_STATE.READY]));
+          } else if (rpc.command === IMPROV_RPC.GET_DEVICE_INFO) {
+            send(encodeImprovRpcResult(IMPROV_RPC.GET_DEVICE_INFO, [
+              "daikin-altherma-esp32", "1.0.29", "ESP32-S3", "daikin-altherma-esp32"
+            ]));
+          } else if (rpc.command === IMPROV_RPC.GET_WIFI_NETWORKS) {
+            for (const entry of networks) send(encodeImprovRpcResult(IMPROV_RPC.GET_WIFI_NETWORKS, entry));
+            send(encodeImprovRpcResult(IMPROV_RPC.GET_WIFI_NETWORKS, []));
+          } else if (rpc.command === IMPROV_RPC.SEND_WIFI_SETTINGS) {
+            const [, pass] = rpc.strings;
+            send(encodeImprovPacket(IMPROV_PACKET_TYPE.CURRENT_STATE, [IMPROV_STATE.PROVISIONING]));
+            if (pass !== acceptPass) {
+              send(encodeImprovPacket(IMPROV_PACKET_TYPE.ERROR_STATE, [IMPROV_ERROR.UNABLE_TO_CONNECT]));
+              send(encodeImprovPacket(IMPROV_PACKET_TYPE.CURRENT_STATE, [IMPROV_STATE.READY]));
+            } else {
+              send(encodeImprovPacket(IMPROV_PACKET_TYPE.CURRENT_STATE, [IMPROV_STATE.PROVISIONED]));
+              send(encodeImprovRpcResult(IMPROV_RPC.SEND_WIFI_SETTINGS, [redirectUrl]));
+            }
+          }
+        },
+        releaseLock: () => { this.locked = false; }
+      };
+    }
+  };
+  return { txFrames };
+}
+
+test("Improv Wi-Fi setup triggers ONLY after Clean flash, never on Connect, normal Flash, or Reset", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const port = lifecyclePort("IMPROV");
+  const { txFrames } = attachImprovResponder(port);
+  const openedUrls = [];
+  const { controller, dom } = await attachedLifecycle(t, [port], {
+    followLog: true,
+    openUrlImpl: (url) => openedUrls.push(url),
+    improvProbeDelayMs: 50,
+    improvProbeTimeoutMs: 200
+  });
+
+  // 1. Connect must NOT probe Improv or open the Wi-Fi modal.
+  await completeLogStart(t, port, controller.connect());
+  t.mock.timers.tick(500);
+  await drainNativeTasks();
+  assert.equal(txFrames.length, 0, "Connect must not send Improv probes");
+  assert.equal(dom.element("wifi-setup-modal").hidden, true);
+
+  // 2. Reset must NOT probe Improv or open the Wi-Fi modal.
+  await completeLogStart(t, port, () => controller.reset());
+  t.mock.timers.tick(500);
+  await drainNativeTasks();
+  assert.equal(txFrames.length, 0, "Reset must not send Improv probes");
+  assert.equal(dom.element("wifi-setup-modal").hidden, true);
+
+  // 3. Normal NVS-preserving Flash must NOT probe Improv or open the Wi-Fi modal.
+  await completeLogStart(t, port, () => controller.install({ eraseFirst: false }));
+  t.mock.timers.tick(500);
+  await drainNativeTasks();
+  assert.equal(txFrames.length, 0, "Normal Flash must not send Improv probes");
+  assert.equal(dom.element("wifi-setup-modal").hidden, true);
+
+  // 4. Clean flash (eraseFirst: true) MUST probe Improv, open modal on READY, and auto-scan networks.
+  await completeLogStart(t, port, () => controller.install({ eraseFirst: true }));
+  t.mock.timers.tick(60);
+  await drainNativeTasks();
+  assert.ok(txFrames.length >= 2, "Clean flash probes Improv and scans networks");
+  assert.equal(dom.element("wifi-setup-modal").hidden, false);
+  assert.equal(dom.root.dataset.wifiModal, "true");
+  assert.equal(dom.doc.body.classList.contains("modal-open"), true);
+  assert.equal(dom.element("wifi-ssid-select").value, "Home-WiFi", "strongest network selected first");
+
+  // 5. Wrong password reports inline error and keeps modal open for retry.
+  dom.element("wifi-password-input").value = "wrong-pass";
+  const failed = await controller.connectWifi();
+  assert.equal(failed, null);
+  assert.equal(dom.element("wifi-setup-modal").hidden, false);
+  assert.equal(dom.element("wifi-feedback").dataset.level, "error");
+  assert.match(dom.element("wifi-feedback").textContent, /Unable to connect/);
+  assert.equal(openedUrls.length, 0);
+
+  // 6. Correct password provisions, clears inputs, closes modal, opens device URL, and logs reload hint.
+  dom.element("wifi-password-input").value = "correct-pass";
+  const succeeded = await controller.connectWifi();
+  assert.equal(succeeded.redirectUrl, "http://daikin-altherma-esp32.local/");
+  assert.equal(dom.element("wifi-setup-modal").hidden, true);
+  assert.equal(dom.root.dataset.wifiModal, "false");
+  assert.equal(dom.doc.body.classList.contains("modal-open"), false);
+  assert.equal(dom.element("wifi-password-input").value, "");
+  assert.equal(dom.element("wifi-ssid-input").value, "");
+  assert.deepEqual(openedUrls, ["http://daikin-altherma-esp32.local/"]);
+  assert.match(logLines(dom, "ok").at(-1), /Wi-Fi connected to "Home-WiFi".*http:\/\/daikin-altherma-esp32\.local\/.*reload/i);
+
+  await controller.disconnect();
+});
+
+test("Improv Wi-Fi modal Skip closes cleanly and unsafe redirect URLs fall back to default Daikin URL", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const port = lifecyclePort("IMPROV-SKIP");
+  attachImprovResponder(port, { redirectUrl: "http://user:pass@192.0.2.10/" });
+  const openedUrls = [];
+  const { controller, dom } = await attachedLifecycle(t, [port], {
+    followLog: true,
+    openUrlImpl: (url) => openedUrls.push(url),
+    improvProbeDelayMs: 20,
+    improvProbeTimeoutMs: 200
+  });
+
+  await completeLogStart(t, port, controller.connect());
+  await completeLogStart(t, port, () => controller.install({ eraseFirst: true }));
+  t.mock.timers.tick(30);
+  await drainNativeTasks();
+  assert.equal(dom.element("wifi-setup-modal").hidden, false);
+
+  // Skip closes modal and clears any typed password, falling back to the SoftAP portal.
+  dom.element("wifi-password-input").value = "secret123";
+  dom.element("wifi-skip-button").listeners.get("click")();
+  assert.equal(dom.element("wifi-setup-modal").hidden, true);
+  assert.equal(dom.element("wifi-password-input").value, "");
+  assert.equal(openedUrls.length, 0);
+
+  // Another Clean flash with an unsafe credentialed URL falls back to http://daikin-altherma-esp32.local/.
+  await completeLogStart(t, port, () => controller.install({ eraseFirst: true }));
+  t.mock.timers.tick(30);
+  await drainNativeTasks();
+  assert.equal(dom.element("wifi-setup-modal").hidden, false);
+  dom.element("wifi-password-input").value = "correct-pass";
+  const outcome = await controller.connectWifi();
+  assert.equal(outcome.redirectUrl, "http://daikin-altherma-esp32.local/");
+  assert.deepEqual(openedUrls, ["http://daikin-altherma-esp32.local/"]);
+
+  await controller.disconnect();
 });
