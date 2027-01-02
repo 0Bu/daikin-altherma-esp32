@@ -49,6 +49,7 @@ const S = {
   // replace the captured plot and interrupt the gesture. scrubEnd resumes the affected hosts.
   scrub: null,
   trendPointer: null,
+  trendMultiTouch: false,
   // Schematic inspector: which hit target (INSPECT key) is selected, and the last liveData() the
   // poll produced. The panel re-renders from S.live on every poll, so an open explainer keeps
   // showing the CURRENT reading rather than the one that was on screen when it was tapped.

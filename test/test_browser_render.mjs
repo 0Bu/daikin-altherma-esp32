@@ -2374,6 +2374,51 @@ async function assertHistoryReadouts(page, context) {
           singleModbusTrack:true,modbusBadge:true,modbusTipVisible:true,ringsUnchanged:true,
         },`${context}/${id}: state timeline renders X10A alone while available, falls back to Modbus when X10A is down, and shares the lower time scale`);
       }
+      if (id === "dhw_tank") {
+        // Two-finger pinch-zoom (starting outside or inside the plot) must keep the pinned tooltip
+        // visible; an intentional single-finger tap outside the chart dismisses it.
+        const outsidePt = await page.evaluate(`(() => {
+          const r = document.getElementById("browserHistoryFixture").getBoundingClientRect();
+          return { x: Math.max(8, r.left + 12), y: Math.max(8, r.top - 12) };
+        })()`);
+        const plotPt = await point(0.5);
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ ...outsidePt, id: 10, radiusX: 1, radiusY: 1, force: 1 }],
+        });
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [
+            { ...outsidePt, id: 10, radiusX: 1, radiusY: 1, force: 1 },
+            { ...plotPt, id: 11, radiusX: 1, radiusY: 1, force: 1 },
+          ],
+        });
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [
+            { x: outsidePt.x - 10, y: outsidePt.y, id: 10, radiusX: 1, radiusY: 1, force: 1 },
+            { x: plotPt.x + 20, y: plotPt.y, id: 11, radiusX: 1, radiusY: 1, force: 1 },
+          ],
+        });
+        await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await page.evaluate("new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+        assert.equal(await page.evaluate(`(() => {
+          const host = document.getElementById("browserHistoryFixture");
+          return S.histPin.has("dhw_tank") && !host.querySelector(".vhist-tip.vhist-pinned").hidden &&
+            host.querySelector(".vhist-tip.vhist-live").hidden;
+        })()`), true, `${context}/${id}: two-finger pinch gesture keeps pinned tooltip visible`);
+        // Single-finger tap outside chart dismisses the pinned tooltip cleanly.
+        await page.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ ...outsidePt, id: 12, radiusX: 1, radiusY: 1, force: 1 }],
+        });
+        await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await page.evaluate("new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+        assert.equal(await page.evaluate(`(() => {
+          const host = document.getElementById("browserHistoryFixture");
+          return !S.histPin.has("dhw_tank") && host.querySelector(".vhist-tip.vhist-pinned").hidden;
+        })()`), true, `${context}/${id}: single-finger outside tap dismisses pinned tooltip`);
+      }
     }
     assert.deepEqual(page.diagnostics,[],`${context}: history interactions must emit no browser errors`);
   } finally {
