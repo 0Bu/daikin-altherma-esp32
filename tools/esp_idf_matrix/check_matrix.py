@@ -83,6 +83,7 @@ HEADER_ROWS = (
     ("esp_partition.h", "U06"),
     ("esp_core_dump.h", "U07"),
     ("esp_wifi.h", "U08"),
+    ("esp_wifi_default.h", "U08"),
     ("esp_event.h", "U09"),
     ("esp_netif_sntp.h", "U10"),
     ("esp_sntp.h", "U10"),
@@ -103,10 +104,13 @@ HEADER_ROWS = (
     ("esp_ota_ops.h", "U17"),
     ("psa/*", "U18"),
     ("driver/uart.h", "U19"),
+    ("driver/uart_vfs.h", "U19"),
     ("driver/i2c_master.h", "U20"),
     ("driver/gpio.h", "U21"),
     ("driver/rmt*.h", "U22"),
     ("led_strip.h", "U22"),
+    ("driver/usb_serial_jtag_vfs.h", "U23"),
+    ("hal/usb_serial_jtag_ll.h", "U23"),
 )
 
 
@@ -289,7 +293,7 @@ def parse_sdkconfig(path: pathlib.Path) -> dict[str, str]:
 
 def idf_shaped_header(header: str) -> bool:
     return (
-        header.startswith(("driver/", "esp_", "freertos/", "lwip/", "nvs", "ping/", "psa/", "soc/"))
+        header.startswith(("driver/", "esp_", "freertos/", "hal/", "lwip/", "nvs", "ping/", "psa/", "soc/"))
         or header in {"cJSON.h", "led_strip.h", "mdns.h", "mqtt_client.h", "sdkconfig.h"}
     )
 

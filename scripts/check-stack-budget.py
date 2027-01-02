@@ -355,6 +355,7 @@ SHUTDOWN_CALLERS = {
        for name, symbol in SHUTDOWN_HTTP_CALLERS.items()},
     "poll_shutdown": ["poll_task", "heap_guard", "sdk_restart"],
     "eth_shutdown": ["eth_task", "sdk_restart"],
+    "main_improv_shutdown": ["main_task", "improv_serial_run", "sdk_restart"],
     "ota_shutdown": ["ota_task", "ota_activate", "sdk_restart"],
     "ota_health_shutdown": ["ota_health_task", "sdk_restart"],
 }
@@ -987,7 +988,7 @@ def validate_shutdown_paths(budgets: dict[str, Any], sources: dict[str, str]) ->
                 or rule["base_bytes"] != base or rule["max_bytes"] != maximum):
             raise BudgetError(f"shutdown path {name}: caller/handler/SDK continuation changed")
     code = {name: stack_source_code(source) for name, source in sources.items()}
-    counts = {"main/http_config.cpp": 1, "main/heap_guard.cpp": 1,
+    counts = {"main/http_config.cpp": 1, "main/heap_guard.cpp": 1, "main/improv_serial.cpp": 1,
               "main/net.cpp": 1, "main/recovery_button.cpp": 1, "main/wifi.cpp": 1,
               "main/ota_update.cpp": 2}
     actual = {name: len(re.findall(r"\besp_restart\s*\(", source))
@@ -1002,6 +1003,7 @@ def validate_shutdown_paths(budgets: dict[str, Any], sources: dict[str, str]) ->
     bodies = {}
     for path, name in (("main/http_config.cpp", "reboot_soon"),
                        ("main/heap_guard.cpp", "heap_guard_sample"),
+                       ("main/improv_serial.cpp", "improv_serial_run"),
                        ("main/net.cpp", "eth_fallback_task"),
                        ("main/recovery_button.cpp", "factory_reset"),
                        ("main/wifi.cpp", "wifi_finish_sta_rollback"),
@@ -2773,6 +2775,8 @@ def self_test() -> None:
      'daik::(anonymous namespace)::button_task(void*)': 64,
      'daik::wifi_watchdog_task(void*)': 64,
      'daik::wifi_start_sta()': 64,
+     'daik::improv_serial_run()': 176,
+     'daik::config_save_wifi_nothrow(std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >)': 128,
      'daik::eth_fallback_task(void*)': 64,
      'daik::eth_promote_from_setup_ap()': 32,
      'daik::eth_retry_http_restart(bool&, bool, daik::TaskFailureEpisode&)': 32,

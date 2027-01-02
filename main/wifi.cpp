@@ -567,7 +567,35 @@ bool wifi_start_sta() {
     return true;
 }
 
+// Bit 0: wifi_forget_persisted_config() flash-storage window active. Bits 1..31: active RAM-only
+// esp_wifi_set_config() callers (step 2).
+static std::atomic<uint32_t> s_wifi_ram_storage_guard{0};
+
+bool wifi_ram_config_enter() noexcept {
+    uint32_t cur = s_wifi_ram_storage_guard.load(std::memory_order_acquire);
+    while (true) {
+        if ((cur & 1u) != 0) return false;
+        if (s_wifi_ram_storage_guard.compare_exchange_weak(cur, cur + 2u, std::memory_order_acq_rel,
+                                                           std::memory_order_acquire))
+            return true;
+    }
+}
+
+void wifi_ram_config_leave() noexcept {
+    s_wifi_ram_storage_guard.fetch_sub(2u, std::memory_order_release);
+}
+
 esp_err_t wifi_forget_persisted_config() {
+    s_wifi_ram_storage_guard.fetch_or(1u, std::memory_order_acq_rel);
+    struct ResetStorageGuard {
+        ~ResetStorageGuard() noexcept {
+            s_wifi_ram_storage_guard.fetch_and(~1u, std::memory_order_release);
+        }
+    } reset_guard{};
+    for (int i = 0;
+         i < 200 && (s_wifi_ram_storage_guard.load(std::memory_order_acquire) & ~1u) != 0; ++i) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
     bool temporary_init = false;
     esp_err_t e = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
     if (e == ESP_ERR_WIFI_NOT_INIT) {

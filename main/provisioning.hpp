@@ -18,4 +18,10 @@ bool provisioning_stop_ap();
 // not the absence of a WiFi station, which a board carried by an Ethernet cable also has.
 bool provisioning_ap_active();
 
+// Lock-free guard serializing Improv Serial Wi-Fi operations (scan/trial connect) against late
+// Ethernet AP teardown (provisioning_stop_ap). Returns false if the AP is inactive or stopping.
+bool provisioning_improv_wifi_enter() noexcept;
+void provisioning_improv_wifi_leave() noexcept;
+bool provisioning_improv_wifi_busy() noexcept;
+
 } // namespace daik

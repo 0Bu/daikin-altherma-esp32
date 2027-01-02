@@ -706,8 +706,9 @@ inline void apply_wifi_credentials_update(Config& c, const std::string& ssid,
 
 // Copy SSID / password strings into fixed-size ESP-IDF buffers (wc.sta.ssid has capacity 32,
 // wc.sta.password has capacity 64). An 802.11 SSID can be exactly 32 bytes without a null
-// terminator. WPA2 passphrases are validated to 8..63 chars; raw 64-hex PSKs are intentionally not
-// accepted by policy.
+// terminator. POST /set_wifi validates WPA2 passphrases to 8..63 bytes; first-time Improv Wi-Fi
+// Serial additionally accepts 64-hex raw WPA PSKs (logic/improv_serial.hpp), which fill all 64
+// bytes without a NUL terminator as ESP-IDF expects.
 inline void wifi_config_field_copy(uint8_t* dst, size_t cap, const char* src) {
     if (!dst || cap == 0) return;
     if (!src) {

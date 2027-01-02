@@ -25,6 +25,11 @@ bool wifi_start_sta();
 // default FLASH storage and therefore duplicated SSID/password outside `daik_cfg`.
 [[nodiscard]] esp_err_t wifi_forget_persisted_config();
 
+// Lock-free guard serializing RAM-only esp_wifi_set_config() calls (Improv Serial) against
+// wifi_forget_persisted_config()'s temporary WIFI_STORAGE_FLASH window during factory reset.
+bool wifi_ram_config_enter() noexcept;
+void wifi_ram_config_leave() noexcept;
+
 // Scan result for the web-UI/captive-portal SSID list.
 struct WifiScanEntry { char ssid[33]; int8_t rssi; };
 int  wifi_scan(WifiScanEntry* out, int max);   // returns count

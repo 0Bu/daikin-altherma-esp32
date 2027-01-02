@@ -89,6 +89,10 @@ bool config_factory_seed_blob(std::vector<uint8_t>& out);
 // poll task must NOT use this — see the compare-and-commit detection helpers below.
 [[nodiscard]] bool config_save(const Config& c);
 
+// Heap-allocated, non-throwing atomic Wi-Fi credential commit for first-time Improv Serial setup.
+// Keeps the caller's stack frame small and contains any std::bad_alloc inside this throwing TU.
+[[nodiscard]] bool config_save_wifi_nothrow(std::string_view ssid, std::string_view pass) noexcept;
+
 // A Board draft belongs to one configuration revision. Compare it inside the save mutex.
 [[nodiscard]] ConfigSaveResult config_save_if_current(const Config& c);
 

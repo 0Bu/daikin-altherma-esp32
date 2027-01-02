@@ -47,19 +47,27 @@ disconnects. It is unavailable during a flash.
 
 ## 3. Join the network
 
-On a WiFi boot with no usable credentials:
+On a fresh install or after **Clean flash** in the web installer:
 
-1. Join the open **`daikin-altherma-esp32-setup`** network and open **`http://192.168.4.1`** if the
-   captive portal does not appear automatically.
-2. Enter the exact WiFi network name (case and spaces; the portal does not scan) and password, then
-   select **Save & reboot**.
-3. Rejoin your home network and open **`http://daikin-altherma-esp32.local`** (or the router's DHCP
-   address if mDNS does not resolve).
+- **USB Wi-Fi setup (Improv Serial v1):** once the freshly flashed firmware boots without saved
+  credentials, the installer opens a single-step Wi-Fi setup dialog automatically, scans nearby
+  2.4 GHz networks, connects the board over USB, saves credentials to NVS, and opens
+  **`http://daikin-altherma-esp32.local`** in a new tab while the board restarts (reload after a few
+  seconds if the device is still restarting). Normal NVS-preserving **Flash**, **Connect**, and **Reset** never
+  open this dialog.
+- **Captive setup AP fallback** (click **Skip**, or on any WiFi boot with no usable credentials):
+  1. Join the open **`daikin-altherma-esp32-setup`** network and open **`http://192.168.4.1`** if
+     the captive portal does not appear automatically.
+  2. Enter the exact WiFi network name (case and spaces; the portal does not scan) and password,
+     then select **Save & reboot**.
+  3. Rejoin your home network and open **`http://daikin-altherma-esp32.local`** (or the router's
+     DHCP address if mDNS does not resolve).
 
-The SSID must be 1–32 UTF-8 bytes; the password must be empty (open network) or 8–63 UTF-8 bytes
-(multi-byte characters count toward these byte limits). A rejected save stays on the portal and
-shows the error; changing an existing WiFi configuration retains previous credentials for automatic
-rollback if the new connection fails.
+The SSID must be 1–32 UTF-8 bytes without NUL; the captive portal accepts an empty password (open
+network) or 8–63 UTF-8 bytes, and Improv Wi-Fi Serial additionally accepts a 64-digit hexadecimal
+raw WPA PSK (multi-byte characters count toward these byte limits). A rejected save stays on the
+setup flow and shows the error; changing an existing WiFi configuration retains previous
+credentials for automatic rollback if the new connection fails.
 
 An optional detected W5500 Ethernet controller takes priority at boot. If it gets an address, WiFi
 and the setup portal stay off: open **`http://daikin-altherma-esp32.local`** (or the DHCP address).

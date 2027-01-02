@@ -144,6 +144,17 @@ def main() -> int:
             "unclassified ESP-IDF header esp_matrix_canary.h",
         )
 
+        def add_unknown_hal_header(root: pathlib.Path) -> None:
+            path = root / "main/main.cpp"
+            path.write_text('#include "hal/matrix_canary_ll.h"\n' + path.read_text(encoding="utf-8"), encoding="utf-8")
+
+        run_case(
+            "new HAL header is unclassified",
+            add_unknown_hal_header,
+            1,
+            "unclassified ESP-IDF header hal/matrix_canary_ll.h",
+        )
+
         def duplicate_row(root: pathlib.Path) -> None:
             path = root / "docs/ESP_IDF_MATRIX.md"
             text = path.read_text(encoding="utf-8")

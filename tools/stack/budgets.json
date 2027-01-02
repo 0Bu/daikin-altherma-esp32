@@ -349,6 +349,14 @@
       "pattern": "^boot_sequence\\(\\)$",
       "max_bytes": 800
     },
+    "improv_serial_run": {
+      "pattern": "^daik::improv_serial_run\\(\\)$",
+      "max_bytes": 256
+    },
+    "improv_config_save": {
+      "pattern": "^daik::config_save_wifi_nothrow\\(",
+      "max_bytes": 192
+    },
     "http_coredump_body": {
       "pattern": "^_ZN4daikL10h_coredumpEP9httpd_req\\$part\\$[0-9]+$",
       "max_bytes": 560
@@ -3489,6 +3497,33 @@
       "base_bytes": 1536,
       "max_bytes": 5120
     },
+    "main_improv_wifi_save": {
+      "symbols": [
+        "main_task",
+        "improv_serial_run",
+        "improv_config_save",
+        "config_save_if_current",
+        "config_save_whole",
+        "config_transaction",
+        "config_nvs_blob"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
+    "main_improv_shutdown_journal": {
+      "symbols": [
+        "main_task",
+        "improv_serial_run",
+        "sdk_restart",
+        "history_shutdown",
+        "history_journal",
+        "history_append"
+      ],
+      "multipliers": {},
+      "base_bytes": 1536,
+      "max_bytes": 5120
+    },
     "ota_shutdown_journal": {
       "symbols": [
         "ota_task",
@@ -6098,7 +6133,9 @@
         "main_wifi_config_success",
         "main_wifi_driver",
         "main_wifi_wait",
-        "main_initial_mqtt_client"
+        "main_initial_mqtt_client",
+        "main_improv_wifi_save",
+        "main_improv_shutdown_journal"
       ]
     },
     "mqtt": {

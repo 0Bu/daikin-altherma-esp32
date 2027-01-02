@@ -593,7 +593,7 @@ static __attribute__((noinline)) bool eth_fallback_ota_updating() {
 // provisioning_ap_active() or starting TrustedLan HTTP. If stopping the open AP fails, restore
 // only the SetupAp HTTP surface.
 static __attribute__((noinline)) bool eth_promote_from_setup_ap() {
-    if (nvs_restart_held_by_factory_reset("net")) return false;
+    if (nvs_restart_held_by_factory_reset("net") || provisioning_improv_wifi_busy()) return false;
     if (!http_stop()) return false;
     if (!s_lease.load()) {
         http_start();

@@ -521,6 +521,27 @@ bool config_save(const Config& c) {
     return save_whole(c, /*owns_link=*/false) == ConfigSaveResult::Saved;
 }
 
+bool config_save_wifi_nothrow(std::string_view ssid, std::string_view pass) noexcept {
+    std::unique_ptr<Config> c;
+    try {
+        c.reset(new (std::nothrow) Config(config()));
+        if (!c || !c->wifi_ssid.empty()) return false;
+        apply_wifi_credentials_update(*c, std::string(ssid), std::string(pass));
+        const bool ok = (config_save_if_current(*c) == ConfigSaveResult::Saved);
+        if (!c->wifi_pass.empty()) {
+            volatile char* p = &c->wifi_pass[0];
+            for (size_t i = 0; i < c->wifi_pass.size(); ++i) p[i] = 0;
+        }
+        return ok;
+    } catch (...) {
+        if (c && !c->wifi_pass.empty()) {
+            volatile char* p = &c->wifi_pass[0];
+            for (size_t i = 0; i < c->wifi_pass.size(); ++i) p[i] = 0;
+        }
+        return false;
+    }
+}
+
 ConfigSaveResult config_save_if_current(const Config& c) {
     return save_whole(c, /*owns_link=*/false, /*require_current=*/true);
 }

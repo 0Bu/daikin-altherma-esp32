@@ -24,6 +24,7 @@ stub_json="$vendor_dir/esp-flasher-stub-${version}-esp32s3.json"
 license_apache="$vendor_dir/esp-flasher-stub-${version}.LICENSE-APACHE"
 license_mit="$vendor_dir/esp-flasher-stub-${version}.LICENSE-MIT"
 flasher_mjs="$repo_root/docs/esp-serial-flasher.mjs"
+improv_serial_mjs="$repo_root/docs/improv-serial.mjs"
 web_installer_mjs="$repo_root/docs/web-installer.mjs"
 port_release_mjs="$repo_root/docs/serial-port-release.mjs"
 index_html="$repo_root/docs/index.html"
@@ -40,7 +41,7 @@ sha256() {
 
 for path in \
   "$stub_json" "$license_apache" "$license_mit" \
-  "$flasher_mjs" "$web_installer_mjs" "$port_release_mjs" \
+  "$flasher_mjs" "$improv_serial_mjs" "$web_installer_mjs" "$port_release_mjs" \
   "$index_html" "$build_pages" "$verify_published" "$notices"; do
   [[ -f "$path" && ! -L "$path" ]] || { echo "missing/unsafe vendored file: $path" >&2; exit 1; }
 done
@@ -80,17 +81,17 @@ grep -Fq "href=\"./esp-flasher-stub-${version}.LICENSE-APACHE\"" "$index_html" |
 grep -Fq "href=\"./esp-flasher-stub-${version}.LICENSE-MIT\"" "$index_html" || {
   echo "docs/index.html does not link esp-flasher-stub-${version}.LICENSE-MIT" >&2; exit 1;
 }
-for browser_file in "$index_html" "$flasher_mjs" "$web_installer_mjs" "$port_release_mjs"; do
+for browser_file in "$index_html" "$flasher_mjs" "$improv_serial_mjs" "$web_installer_mjs" "$port_release_mjs"; do
   if grep -Fq "esptool-js" "$browser_file"; then
     echo "$browser_file must not reference esptool-js" >&2; exit 1;
   fi
 done
-for module_file in "$flasher_mjs" "$web_installer_mjs" "$port_release_mjs"; do
+for module_file in "$flasher_mjs" "$improv_serial_mjs" "$web_installer_mjs" "$port_release_mjs"; do
   if grep -Fq "./vendor/" "$module_file"; then
     echo "$module_file must not hardcode ./vendor/ paths" >&2; exit 1;
   fi
 done
-grep -Eq "^[[:space:]]*cp docs/index\\.html docs/serial-port-release\\.mjs docs/esp-serial-flasher\\.mjs docs/web-installer\\.mjs \"\\\$OUT/\"[[:space:]]*$" "$build_pages" || {
+grep -Eq "^[[:space:]]*cp docs/index\\.html docs/serial-port-release\\.mjs docs/esp-serial-flasher\\.mjs docs/improv-serial\\.mjs docs/web-installer\\.mjs \"\\\$OUT/\"[[:space:]]*$" "$build_pages" || {
   echo "scripts/build-pages.sh does not copy docs/esp-serial-flasher.mjs flat" >&2; exit 1;
 }
 grep -Eq "^[[:space:]]*cp docs/vendor/esp-flasher-stub-${version_re}-esp32s3\\.json docs/vendor/esp-flasher-stub-${version_re}\\.LICENSE-APACHE docs/vendor/esp-flasher-stub-${version_re}\\.LICENSE-MIT \"\\\$OUT/\"[[:space:]]*$" "$build_pages" || {

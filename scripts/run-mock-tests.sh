@@ -164,4 +164,4 @@ fi
 # real sparse-flash plan. These decisions are deterministic enough to gate without a browser or
 # board; a hardware flash remains the separate integration boundary.
 "$(dirname "$0")/verify-vendored-stub.sh"
-node --test test/serial_port_release.test.mjs test/esp_serial_flasher.test.mjs test/web_installer.test.mjs
+node --test test/serial_port_release.test.mjs test/esp_serial_flasher.test.mjs test/improv_serial.test.mjs test/web_installer.test.mjs

@@ -20,7 +20,7 @@ class PublicationEfficiencyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             for name in ('scripts/build-pages.sh', 'docs/index.html', 'docs/serial-port-release.mjs',
-                         'docs/esp-serial-flasher.mjs', 'docs/web-installer.mjs',
+                         'docs/esp-serial-flasher.mjs', 'docs/improv-serial.mjs', 'docs/web-installer.mjs',
                          'docs/vendor/esp-flasher-stub-2.2.0-esp32s3.json',
                          'docs/vendor/esp-flasher-stub-2.2.0.LICENSE-APACHE',
                          'docs/vendor/esp-flasher-stub-2.2.0.LICENSE-MIT', 'main/www/heat_pump_icon.png',

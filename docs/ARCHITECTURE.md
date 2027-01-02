@@ -32,7 +32,7 @@ tasks and transport.
 
 | Responsibility | Production owner | Pure contracts |
 |---|---|---|
-| Boot, network and task lifecycle | `main.cpp`, `net.cpp`, `wifi.cpp`, `provisioning.cpp`, `captive_dns.cpp`, `task_config.hpp` | `net_link.hpp`, `link_watch.hpp`, `wifi_rollback.hpp`, `captive.hpp` |
+| Boot, network and task lifecycle | `main.cpp`, `net.cpp`, `wifi.cpp`, `provisioning.cpp`, `improv_serial.cpp`, `captive_dns.cpp`, `task_config.hpp` | `net_link.hpp`, `link_watch.hpp`, `wifi_rollback.hpp`, `captive.hpp`, `improv_serial.hpp` |
 | Configuration and atomic persistence | `config.cpp`, `nvs_storage.cpp`, `http_config.cpp` | `config_model.hpp`, `config_store.hpp`, `config_transaction.hpp`, `board_pins.hpp`, `board_presets.hpp` |
 | X10A framing and detection | `hp_comm.cpp`, `hp_detect.cpp` | `crc.hpp`, `detect.hpp`, `detect_backoff.hpp`, `registers.hpp`, `uart_plan.hpp` |
 | Conversion and polling | `hp_convert.cpp`, `hp_poll.cpp` | converters, `ou_stale.hpp`, `raw_capture.hpp` |
@@ -404,7 +404,7 @@ by factory reset).
 HTTP `/set_hp` owns `"link"` updates via `config_save_link()`, detection owns narrow
 revision-checked `"link"`/model updates via `config_commit_detected_link()`, and committed `"cfg"`
 service-blob saves trigger a best-effort `"link"` maintenance rewrite (see
-[API.md](API.md#configuration-and-persistence)); HTTP writers also own `"cfg"`. Changes are staged, validated and durably
+[API.md](API.md#configuration-and-persistence)); HTTP writers and first-time USB Improv Serial (`improv_serial.cpp` -> `config_save_wifi_nothrow()` while unconfigured on the open setup AP) own `"cfg"`. Changes are staged, validated and durably
 committed before live apply or reboot; route-owned write failures keep prior valid state and return
 an explicit error. X10A and HomeHub are separate durability domains: **update X10A and HomeHub in separate requests**.
 Unusable stored `"cfg"` blobs (newer layout, corruption, read error) stay untouched by automatic writers until an explicit save replaces them; a service save whose reconciled
