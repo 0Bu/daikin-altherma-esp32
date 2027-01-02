@@ -286,9 +286,9 @@ function syncBoardFields() {
 // the browser never carries a second copy of the board facts that could drift from it).
 //
 // A pick fills the five fields and supplies the stable board identity persisted on Save. Untouched
-// build defaults carry no id, so they remain unselected even when their pins equal XIAO. The five
-// values are configurable peripherals, not an identity proof: disabling Atom's LED or reset button
-// deliberately keeps Atom selected. Only choosing Custom changes the identity to Custom.
+// build defaults carry no id, so they remain unselected even when their pins equal AtomS3 Lite. The
+// five values are configurable peripherals, not an identity proof: disabling Atom's LED or reset
+// button deliberately keeps Atom selected. Only choosing Custom changes the identity to Custom.
 function boardPresets() {
   return Array.isArray(S.status?.board?.presets) ? S.status.board.presets : [];
 }
@@ -328,9 +328,10 @@ function fillBoard() {
   $("bdBtnInv").checked = b.btn_active_low !== false;
   syncBoardFields();
   // Use the persisted id directly. Pins are deliberately not allowed to name a board on open: a
-  // freshly flashed Atom may carry XIAO build defaults, and a manually wired Custom board may happen
-  // to use the same values as a preset. Current-format identity deliberately remains independent of
-  // later LED/button customization; the request path validates those GPIOs separately.
+  // freshly flashed custom board may carry AtomS3 Lite build defaults, and a manually wired Custom
+  // board may happen to use the same values as a preset. Current-format identity deliberately
+  // remains independent of later LED/button customization; the request path validates those GPIOs
+  // separately.
   $("bdPreset").value = presets.some((p) => p.id === b.preset_id) ? b.preset_id : "custom";
 }
 function boardSettingsAvailable() {

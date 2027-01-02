@@ -1,4 +1,4 @@
-// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
+// translation-source: a750d0907ecefb8df03edcfc418ee0b13a0ceb886895eb0ea5fc96f49346a7db
 const nbAria = (x) => (l, d) => `${l} — ${x}. ${d}. Bruk piltastene.`;
 const nbMb = (a, p = "på") => (r) => `${a}${r ? ` ${p} register ${r}` : ""}.`;
 I18N.nb = localeValues([
@@ -560,7 +560,6 @@ I18N.nb = localeValues([
   /* card.hw_led */ (pin, kind) => `GPIO${pin} · ${kind}`,
   /* card.hw_btn */ (pin) => `GPIO${pin}`,
   /* card.hw_board_m5stack */ "M5Stack AtomS3 Lite er et kompakt ESP32-S3-kort med innebygd WS2812 RGB-status-LED.",
-  /* card.hw_board_seeed */ "Seeed XIAO ESP32-S3 er et kompakt ESP32-S3-kort fra Seeed Studio.",
   /* card.hw_board_other */ (name) => `Valgt kort: ${name}.`,
   /* card.hw_active_low */ "aktiv ved LOW",
   /* card.hw_active_high */ "aktiv ved HIGH",

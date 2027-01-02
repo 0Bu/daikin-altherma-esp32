@@ -8,7 +8,7 @@
 // - Dynamically discovered partition offsets from partitions.csv match
 // - Dynamically discovered HTTP endpoints from main/ match registered routes
 // - Target architecture esp32s3 (sdkconfig.defaults)
-// - Board RX/TX pins (XIAO RX=44/TX=43, AtomS3 Lite RX=1/TX=2)
+// - Board RX/TX pins (M5Stack AtomS3 Lite RX=1/TX=2; retired XIAO preset rejected)
 // - Baseline pinning contracts for review skills
 // - Stamp format contracts (bare short SHA: git rev-parse --short=12 HEAD)
 // - Self-analysis and self-optimization section present
@@ -448,8 +448,11 @@ for (const skillName of discoveredSkills) {
     return claim;
   });
 
-  // E. Associate RX/TX claims with their board; another board's pins cannot satisfy them.
-  const boardMentions = [...content.matchAll(/\b(?:XIAO(?: ESP32-S3)?|AtomS3(?: Lite)?)\b/gi)];
+  // E. Associate RX/TX claims with AtomS3 Lite and reject retired XIAO preset mentions.
+  if (/\bXIAO\b/i.test(content)) {
+    finding(skillName, "retired board 'XIAO ESP32-S3' is no longer a supported preset");
+  }
+  const boardMentions = [...content.matchAll(/\bAtomS3(?: Lite)?\b/gi)];
   for (let i = 0; i < boardMentions.length; i++) {
     const mention = boardMentions[i];
     const nextBoard = boardMentions[i + 1]?.index ?? content.length;
@@ -457,12 +460,11 @@ for (const skillName of discoveredSkills) {
       .split(/\n\s*\n|[.;](?:\s|$)/, 1)[0];
     const pins = [...claim.matchAll(/\b(RX|TX)\s*=\s*(\d+)\b/gi)];
     if (pins.length === 0) continue;
-    const xiao = /^XIAO/i.test(mention[0]);
-    const expected = xiao ? { RX: 44, TX: 43 } : { RX: 1, TX: 2 };
+    const expected = { RX: 1, TX: 2 };
     if (!pins.some((pin) => pin[1].toUpperCase() === "RX") ||
         !pins.some((pin) => pin[1].toUpperCase() === "TX") ||
         pins.some((pin) => Number(pin[2]) !== expected[pin[1].toUpperCase()])) {
-      finding(skillName, `${xiao ? "XIAO ESP32-S3" : "AtomS3 Lite"} pin assignment must cite RX=${expected.RX}/TX=${expected.TX}`);
+      finding(skillName, `AtomS3 Lite pin assignment must cite RX=${expected.RX}/TX=${expected.TX}`);
     }
   }
 

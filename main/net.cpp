@@ -148,9 +148,9 @@ uint32_t net_lease_generation() { return s_eth_lease_generation.load() + wifi_re
 
 ReservedPins net_eth_reserved_pins() {
     // Only once a controller has actually been FOUND. The empty answer is the load-bearing one:
-    // GPIO5-8 are ordinary, offerable pads on every board without a PoE base — the XIAO breaks all
-    // four out and docs/BOARDS.md offers 5/6 for X10A — so reserving them unconditionally would
-    // take four pins away from every existing install to describe hardware it does not have.
+    // GPIO5-8 are ordinary, offerable pads on every board without a PoE base — AtomS3 Lite breaks
+    // all four out on its side header and docs/BOARDS.md offers 5/6 for X10A or ENV III — so
+    // reserving them unconditionally would take four pins away from every install without Ethernet.
     return s_present.load() ? net_eth_pins().reserved() : ReservedPins{};
 }
 

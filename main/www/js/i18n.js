@@ -631,7 +631,6 @@ const I18N = {
     "card.hardware": "Hardware",
     "card.hw_led": (pin, kind) => `GPIO${pin} · ${kind}`, "card.hw_btn": (pin) => `GPIO${pin}`,
     "card.hw_board_m5stack": "M5Stack AtomS3 Lite is a compact ESP32-S3 board with an onboard WS2812 RGB status LED.",
-    "card.hw_board_seeed": "Seeed XIAO ESP32-S3 is a compact ESP32-S3 board from Seeed Studio.",
     "card.hw_board_other": (name) => `Selected board: ${name}.`,
     "card.hw_active_low": "active LOW", "card.hw_active_high": "active HIGH",
     "card.hw_led_detail": (kind, pin, active) => `${kind} on GPIO${pin}${active ? `, ${active}` : ""}.`,

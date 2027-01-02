@@ -1126,7 +1126,7 @@ export class WebSerialTransport {
   }
 }
 
-// Native USB-Serial/JTAG download-mode reset sequence (e.g. AtomS3 Lite and XIAO ESP32-S3,
+// Native USB-Serial/JTAG download-mode reset sequence (e.g. M5Stack AtomS3 Lite,
 // VID 0x303a PID 0x1001). Keeps the exact (0,0) -> (1,0) -> (1,1) -> (0,1) -> (0,0) edge
 // sequence required by the chip's auto-download state machine.
 export async function usbJtagSerialReset(transport, { signal, delay = abortableDelay } = {}) {

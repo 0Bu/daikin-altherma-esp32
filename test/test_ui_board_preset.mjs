@@ -49,23 +49,13 @@ const presets = [
     // the firmware must not offer an ENV III combination that fails on the physical board.
     i2c_pins: [5, 6, 7, 8, 38],
   },
-  {
-    id: "seeed_xiao_esp32s3",
-    name: "Seeed XIAO ESP32-S3",
-    vendor: "seeed",
-    led_gpio: 21,
-    led_type: 0,
-    led_inverted: true,
-    btn_gpio: -1,
-    btn_active_low: true,
-  },
 ];
 
 const context = {
   S: {
     status: {
       board: {
-        ...presets[1], // the shipped first-boot values, not an asserted board identity
+        ...presets[0], // the shipped first-boot values, not an asserted board identity
         preset_id: "",
         preset_name: "",
         user_set: false,
@@ -100,11 +90,11 @@ vm.runInContext(
 
 sandbox.__fillBoard();
 assert.equal(elements.bdPreset.value, "custom",
-  "first-boot values must open as Custom, not inferred Seeed XIAO");
-assert.equal(elements.bdLedType.value, "0");
-assert.equal(elements.bdLedPin.value, "21");
-assert.equal(elements.bdLedInv.checked, true);
-assert.equal(elements.bdBtnPin.value, "-1");
+  "first-boot values must open as Custom, not inferred M5Stack AtomS3 Lite");
+assert.equal(elements.bdLedType.value, "1");
+assert.equal(elements.bdLedPin.value, "35");
+assert.equal(elements.bdLedInv.checked, false);
+assert.equal(elements.bdBtnPin.value, "41");
 
 // The preset remains a working fill shortcut and its explicit identity remains selected while the
 // configurable onboard peripherals are disabled.

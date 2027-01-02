@@ -3,9 +3,9 @@
 //
 // Two reasons it is its own pure header rather than an if-chain inside the blink loop:
 //
-//   1. TWO BACK-ENDS, ONE RULE. The indicator is now runtime-selectable — a plain GPIO LED (Seeed
-//      XIAO ESP32-S3, GPIO21 active-low) or an addressable WS2812 (M5Stack AtomS3 Lite, GPIO35).
-//      One published image serves both boards (scripts/ci-build-all.sh builds a single esp32s3
+//   1. TWO BACK-ENDS, ONE RULE. The indicator is runtime-selectable — an addressable WS2812
+//      (M5Stack AtomS3 Lite, GPIO35) or a plain GPIO LED (custom ESP32-S3 boards).
+//      One published image serves both (scripts/ci-build-all.sh builds a single esp32s3
 //      artifact), so the driver is picked from NVS at boot, not from Kconfig at compile time. Both
 //      render the SAME pattern table; only the emit step differs. Duplicating the state->pattern
 //      if-chain per back-end is how the two silently drift apart.

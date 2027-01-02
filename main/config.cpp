@@ -241,7 +241,7 @@ void config_load() {
         c.ntp_server  = std::move(b.ntp_server);
         // has_board is false for a blob written before the board block existed (v1). Those fields
         // were compile-time then, so "absent" must read as the Kconfig default, NOT as disabled —
-        // otherwise the OTA that introduces this feature turns a XIAO user's working LED off.
+        // otherwise an OTA upgrade from a pre-board build turns the indicator off.
         if (b.has_board) {
             c.led_gpio       = b.led_gpio;
             c.led_type       = b.led_type;
@@ -409,8 +409,8 @@ void config_load() {
         c.tx_pin = CONFIG_DAIKIN_TX_PIN;
     }
     // The final pair, stored or fallback, can land on the indicator or the button: a Custom LED on
-    // GPIO44 is legal while the link sits on 1/2, and collides once a missing or damaged link entry
-    // falls back to the 44/43 default. The board check above ran with the link excluded, so nothing
+    // GPIO1 is legal while the link sits on 5/6, and collides once a missing or damaged link entry
+    // falls back to the 1/2 default. The board check above ran with the link excluded, so nothing
     // else catches it, and the snapshot would then fail board_hw_valid() and validate() and leave
     // detection with no permitted candidate. The optional parts yield to the primary link for this
     // boot, as ENV III does below; saves keep their stored pins (s_load_yield); ENV III saves off.
@@ -425,7 +425,7 @@ void config_load() {
                         "recovery button", c.rx_pin, c.tx_pin);
     }
     // The fallback pair above can itself collide with ENV III (for example a damaged link cache is
-    // replaced by the XIAO 44/43 defaults while an ENV mapping already uses them). Optional ENV
+    // replaced by the 1/2 defaults while an ENV mapping already uses them). Optional ENV
     // yields to the primary X10A link; re-check the final pair before either driver starts.
     if (c.env3_enabled) {
         why.clear();

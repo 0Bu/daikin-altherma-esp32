@@ -1921,8 +1921,8 @@ static void test_config_model() {
     CHECK(b.led_type == static_cast<int>(LedType::Gpio) && b.btn_active_low);
     CHECK(board_hw_valid(b, why, 48, /*octal*/ false));
 
-    // The reference boards must both configure cleanly: XIAO (plain LED on 21, no button) and
-    // AtomS3 Lite (WS2812 on 35, button on the JTAG pad 41).
+    // Both a Custom plain GPIO LED (e.g. GPIO21, no button) and the M5Stack AtomS3 Lite preset
+    // (WS2812 on 35, button on the JTAG pad 41) must configure cleanly.
     b.led_gpio     = 21;
     b.led_type     = static_cast<int>(LedType::Gpio);
     b.led_inverted = true;
@@ -1993,16 +1993,16 @@ static void test_config_model() {
     // a SAVE with NO reboot, and collapsing it into "nothing changed" dropped the statement — the
     // modal then re-opened on "Custom" and the user re-picked their own board forever, each time
     // getting no reboot and one grey toast.
-    Config stored; // a device still carrying the build defaults
-    stored.led_gpio       = 21;
-    stored.led_type       = static_cast<int>(LedType::Gpio);
-    stored.led_inverted   = true;
-    stored.btn_gpio       = -1;
+    Config stored; // a device still carrying the shipped AtomS3 Lite build defaults
+    stored.led_gpio       = 35;
+    stored.led_type       = static_cast<int>(LedType::Ws2812);
+    stored.led_inverted   = false;
+    stored.btn_gpio       = 41;
     stored.btn_active_low = true;
     stored.board_user_set = false;
     Config want           = stored; // the user picks the preset the device already carries
     want.board_user_set   = true;   // ...which the submit itself states
-    want.board_preset_id  = BoardPresetId::SeeedXiaoEsp32S3;
+    want.board_preset_id  = BoardPresetId::M5StackAtomS3Lite;
     CHECK(board_hw_same(want, stored));
     CHECK(board_save_needed(want, stored));    // the statement is new -> persist it
     CHECK(!board_reboot_needed(want, stored)); // ...but no driver's pin moved -> no reboot
@@ -2011,33 +2011,34 @@ static void test_config_model() {
     CHECK(!board_save_needed(want, recorded));
     CHECK(!board_reboot_needed(want, recorded));
     // A hardware change is both, whether or not the statement was already on record.
-    Config atom          = want;
-    atom.board_preset_id = BoardPresetId::M5StackAtomS3Lite;
-    atom.led_gpio        = 35;
-    atom.led_type        = static_cast<int>(LedType::Ws2812);
-    atom.led_inverted    = false;
-    atom.btn_gpio        = 41;
-    CHECK(!board_hw_same(atom, recorded));
-    CHECK(board_save_needed(atom, recorded) && board_reboot_needed(atom, recorded));
-    CHECK(board_save_needed(atom, stored) && board_reboot_needed(atom, stored));
+    Config custom_hw          = want;
+    custom_hw.board_preset_id = BoardPresetId::Custom;
+    custom_hw.led_gpio        = 21;
+    custom_hw.led_type        = static_cast<int>(LedType::Gpio);
+    custom_hw.led_inverted    = true;
+    custom_hw.btn_gpio        = -1;
+    CHECK(!board_hw_same(custom_hw, recorded));
+    CHECK(board_save_needed(custom_hw, recorded) && board_reboot_needed(custom_hw, recorded));
+    CHECK(board_save_needed(custom_hw, stored) && board_reboot_needed(custom_hw, stored));
     // Each of the five values on its own counts as a hardware change — a polarity flip is a real
     // rewiring of the drive level, not cosmetics, and an unnoticed one leaves a dark board.
     for (int f = 0; f < 5; f++) {
         Config one = recorded;
         if (f == 0) one.led_gpio = 33;
-        if (f == 1) one.led_type = static_cast<int>(LedType::Ws2812);
+        if (f == 1) one.led_type = static_cast<int>(LedType::Gpio);
         if (f == 2) one.led_inverted = !one.led_inverted;
-        if (f == 3) one.btn_gpio = 41;
+        if (f == 3) one.btn_gpio = -1;
         if (f == 4) one.btn_active_low = !one.btn_active_low;
         CHECK(!board_hw_same(one, recorded));
         CHECK(board_reboot_needed(one, recorded) && board_save_needed(one, recorded));
     }
     // Identity moves independently from hardware: explicit Custom is saved without a reboot, and
-    // untouched defaults remain unnamed even when their hardware happens to match XIAO.
+    // untouched defaults remain unnamed even when their hardware happens to match AtomS3 Lite.
     Config custom          = recorded;
     custom.board_preset_id = BoardPresetId::Custom;
     CHECK(board_save_needed(custom, recorded) && !board_reboot_needed(custom, recorded));
     CHECK(!Config{}.board_user_set && Config{}.board_preset_id == BoardPresetId::Custom);
+    CHECK(Config{}.rx_pin == 1 && Config{}.tx_pin == 2);
 
     CHECK(parse_protocol("S") == Protocol::S);
     CHECK(parse_protocol("s") == Protocol::S);
@@ -2916,7 +2917,7 @@ static void test_config_factory_seed() {
 
     int                count = 0;
     const BoardPreset* all   = board_presets_all(count);
-    CHECK(count >= 2);
+    CHECK(count == 1);
     for (int i = 0; i < count; ++i) {
         const BoardPreset& p    = all[i];
         current.board_user_set  = true;
@@ -3325,18 +3326,17 @@ static void test_config_board_pin_canonical_absent() {
     s.btn_gpio = 41;
     CHECK(board_hw_valid(s, why, 48, false));
     // The preset rows honour that extra reservation. No shipped preset puts its indicator or
-    // button on a W5500 pad, so today the pads withhold nothing; a pad under the XIAO's GPIO21
+    // button on a W5500 pad, so today the pads withhold nothing; a pad under AtomS3 Lite's GPIO35
     // proves the extra set reaches the filter.
     const BoardPreset* buf[BOARD_PRESETS_MAX];
     const int          all_n = board_presets_offerable(buf, BOARD_PRESETS_MAX, false,
                                                        config_board_reserved_pins(s, ReservedPins{}));
-    CHECK(all_n >= 2);
+    CHECK(all_n == 1);
     CHECK(board_presets_offerable(buf, BOARD_PRESETS_MAX, false,
                                   config_board_reserved_pins(s, eth)) == all_n);
     const int n = board_presets_offerable(buf, BOARD_PRESETS_MAX, false,
-                                          config_board_reserved_pins(s, ReservedPins{21}));
-    CHECK(n == all_n - 1);
-    for (int i = 0; i < n; ++i) CHECK(buf[i]->id != BoardPresetId::SeeedXiaoEsp32S3);
+                                          config_board_reserved_pins(s, ReservedPins{35}));
+    CHECK(n == 0);
 }
 
 // The HA installation DEVICE identity (logic/ha_device.hpp). The one property that matters: it is a
@@ -7076,7 +7076,7 @@ static void test_board_pins_local() {
           board_pin_local_io(42, false));
     CHECK(board_pin_local_io(35, false));               // AtomS3 Lite WS2812, Quad-flash build
     CHECK(!board_pin_local_io(35, /*octal_spi=*/true)); // ...but a real Octal build reserves it
-    CHECK(board_pin_local_io(21, false));               // XIAO onboard LED
+    CHECK(board_pin_local_io(21, false));               // custom plain GPIO LED
     CHECK(!board_pin_local_io(27, false));              // SPI flash — a hard conflict, still out
     CHECK(!board_pin_local_io(0, false) && !board_pin_local_io(45, false)); // strapping
     CHECK(!board_pin_local_io(19, false) &&
@@ -7111,9 +7111,8 @@ static void test_board_pins_local() {
     // own rx/tx, which board_hw_valid() then refuses ("… is in use by the X10A link") — a pick
     // whose only possible outcome is a 400. Pin both halves here, so neither can regress into a
     // one-way rule.
-    Config link; // the shipped XIAO default pair
-    link.rx_pin  = 44;
-    link.tx_pin  = 43;
+    Config link; // the shipped AtomS3 Lite default pair (1/2)
+    CHECK(link.rx_pin == 1 && link.tx_pin == 2);
     const int nl = board_pins_local(buf, BOARD_LOCAL_PINS_MAX, false, config_link_pins(link));
     CHECK(nl == n - 2); // exactly the two link pins dropped
     auto in_local = [&](int p) {
@@ -7121,8 +7120,8 @@ static void test_board_pins_local() {
             if (buf[i] == p) return true;
         return false;
     };
-    CHECK(!in_local(44) && !in_local(43));
-    CHECK(in_local(21) && in_local(35) && in_local(41)); // the onboard parts both boards use
+    CHECK(!in_local(1) && !in_local(2));
+    CHECK(in_local(21) && in_local(35) && in_local(41)); // onboard and custom indicator/button pads
     for (int i = 1; i < nl; i++)
         CHECK(buf[i] > buf[i - 1]); // still strictly ascending after filtering
     // Nothing the filtered list offers can collide with the link — the property the UI depends on.
@@ -7180,8 +7179,9 @@ static void test_board_presets() {
             CHECK(std::string(all[i].name) != all[k].name);
         }
 
-    // The two documented boards, by their docs/BOARDS.md facts. Pinned as VALUES: this table is the
+    // The documented preset, by its docs/BOARDS.md facts. Pinned as VALUES: this table is the
     // executed half of that doc, and a silent edit here is a user flashing the wrong pin.
+    CHECK(all_n == 1);
     CHECK(std::string(all[0].name) == "M5Stack AtomS3 Lite");
     CHECK(all[0].id == BoardPresetId::M5StackAtomS3Lite);
     CHECK(std::string(all[0].key) == "m5stack_atoms3_lite");
@@ -7196,19 +7196,9 @@ static void test_board_presets() {
     CHECK(all[0].i2c_pin_count == static_cast<int>(sizeof(atom_i2c) / sizeof(atom_i2c[0])));
     CHECK(all[0].i2c_pin_count <= BOARD_I2C_PINS_MAX);
     for (int i = 0; i < all[0].i2c_pin_count; ++i) CHECK(all[0].i2c_pins[i] == atom_i2c[i]);
-    CHECK(std::string(all[1].name) == "Seeed XIAO ESP32-S3");
-    CHECK(all[1].id == BoardPresetId::SeeedXiaoEsp32S3);
-    CHECK(std::string(all[1].key) == "seeed_xiao_esp32s3");
-    CHECK(all[1].vendor == BoardVendor::Seeed);
-    CHECK(all[1].led_gpio == 21 && all[1].led_type == 0 && all[1].led_inverted);
-    CHECK(all[1].btn_gpio == -1); // no button broken out — never guess a pin for one
-    const int xiao_x10a[] = {1, 2, 4, 5, 6, 7, 8, 9, 43, 44};
-    CHECK(all[1].x10a_pin_count == static_cast<int>(sizeof(xiao_x10a) / sizeof(xiao_x10a[0])));
-    CHECK(all[1].x10a_pin_count <= BOARD_X10A_PINS_MAX);
-    for (int i = 0; i < all[1].x10a_pin_count; ++i) CHECK(all[1].x10a_pins[i] == xiao_x10a[i]);
-    CHECK(all[1].i2c_pins == nullptr && all[1].i2c_pin_count == 0);
     CHECK(board_preset_by_key("m5stack_atoms3_lite") == &all[0]);
-    CHECK(board_preset_by_id(BoardPresetId::SeeedXiaoEsp32S3) == &all[1]);
+    CHECK(board_preset_by_key("seeed_xiao_esp32s3") == nullptr); // retired preset rejected on API
+    CHECK(board_preset_by_id(static_cast<BoardPresetId>(2)) == nullptr); // reserved legacy NVS id
     CHECK(board_preset_by_key("atoms3_lite") == nullptr); // no fuzzy/model-name identity
 
     // Vendor-gated features depend on an explicitly selected preset, never on boot defaults or a
@@ -7233,6 +7223,12 @@ static void test_board_presets() {
     CHECK(board_selected_vendor(identified) == BoardVendor::M5Stack);
     std::string identity_why;
     CHECK(board_identity_valid(identified, identity_why));
+    // A legacy NVS blob carrying the retired numeric preset id 2 fails identity validation so
+    // config_load migrates it cleanly to Custom while preserving its saved pins.
+    Config retired_nvs          = identified;
+    retired_nvs.board_preset_id = static_cast<BoardPresetId>(2);
+    CHECK(!board_identity_valid(retired_nvs, identity_why));
+    CHECK(board_selected_preset(retired_nvs) == nullptr);
     identified.board_preset_id = BoardPresetId::Custom;
     CHECK(board_identity_valid(identified, identity_why));
     Config legacy_identity         = identified;
@@ -7252,12 +7248,11 @@ static void test_board_presets() {
 
     // X10A uses the selected board's physical header inventory in addition to the generic chip
     // safety policy. ENV III reservations remove its active pair from Atom, while a chip-safe but
-    // unexposed pin (XIAO GPIO10 / Atom GPIO44) never appears and never validates.
+    // unexposed pin (Atom GPIO44 / GPIO10) never appears and never validates.
     CHECK(board_preset_x10a_pin_offerable(&all[0], 1, false));
     CHECK(board_preset_x10a_pin_offerable(&all[0], 38, false));
     CHECK(!board_preset_x10a_pin_offerable(&all[0], 44, false));
-    CHECK(board_preset_x10a_pin_offerable(&all[1], 44, false));
-    CHECK(!board_preset_x10a_pin_offerable(&all[1], 10, false));
+    CHECK(!board_preset_x10a_pin_offerable(&all[0], 10, false));
     int       x10a_buf[BOARD_X10A_PINS_MAX];
     const int atom_without_env = board_preset_x10a_pins_offerable(
         &all[0], x10a_buf, BOARD_X10A_PINS_MAX, false, ReservedPins{2, 1});
@@ -7266,7 +7261,7 @@ static void test_board_presets() {
           x10a_buf[4] == 38);
     for (int i = 0; i < atom_without_env; ++i)
         CHECK(board_preset_x10a_pin_offerable(&all[0], x10a_buf[i], false, ReservedPins{2, 1}));
-    CHECK(board_preset_x10a_pins_offerable(&all[1], x10a_buf, 3, false) == 3);
+    CHECK(board_preset_x10a_pins_offerable(&all[0], x10a_buf, 3, false) == 3);
     CHECK(board_preset_x10a_pins_offerable(nullptr, x10a_buf, BOARD_X10A_PINS_MAX, false) == 0);
 
     // ENV III uses the selected board's TESTED connector inventory, not every safe chip pad.
@@ -7275,7 +7270,6 @@ static void test_board_presets() {
     CHECK(board_preset_i2c_pin_offerable(&all[0], 38, false));
     CHECK(!board_preset_i2c_pin_offerable(&all[0], 39, false));
     CHECK(!board_preset_i2c_pin_offerable(&all[0], 10, false));
-    CHECK(!board_preset_i2c_pin_offerable(&all[1], 38, false));
     int i2c_buf[BOARD_I2C_PINS_MAX];
     int ni2c = board_preset_i2c_pins_offerable(&all[0], i2c_buf, BOARD_I2C_PINS_MAX, false,
                                                ReservedPins{1, 35});
@@ -7298,8 +7292,7 @@ static void test_board_presets() {
     // above is the only thing that can explain it, which is why it must not promise Grove.
     const Env3Preset* epre[ENV3_PRESETS_MAX];
     CHECK(env3_presets_offerable(epre, ENV3_PRESETS_MAX, &all[0], false, ReservedPins{1, 2}) == 0);
-    CHECK(env3_presets_offerable(epre, ENV3_PRESETS_MAX, &all[0], false, ReservedPins{44, 43}) ==
-          1);
+    CHECK(env3_presets_offerable(epre, ENV3_PRESETS_MAX, &all[0], false, ReservedPins{5, 6}) == 1);
     CHECK(board_preset_i2c_pins_offerable(&all[0], i2c_buf, 2, false) == 2);
     CHECK(board_preset_i2c_pins_offerable(nullptr, i2c_buf, BOARD_I2C_PINS_MAX, false) == 0);
 
@@ -7310,7 +7303,7 @@ static void test_board_presets() {
     int                n = board_presets_offerable(buf, BOARD_PRESETS_MAX, /*octal_spi=*/false);
     CHECK(n == all_n);
     n = board_presets_offerable(buf, BOARD_PRESETS_MAX, /*octal_spi=*/true);
-    CHECK(n == 1 && std::string(buf[0]->name) == "Seeed XIAO ESP32-S3");
+    CHECK(n == 0);
     // Whatever survives the filter must still validate under the SAME build flag it was filtered
     // by.
     for (int oct = 0; oct <= 1; oct++) {
@@ -7339,17 +7332,16 @@ static void test_board_presets() {
     on35.tx_pin = 44;
     n           = board_presets_offerable(buf, BOARD_PRESETS_MAX, /*octal_spi=*/false,
                                           config_link_pins(on35));
-    CHECK(n == 1 && std::string(buf[0]->name) == "Seeed XIAO ESP32-S3");
+    CHECK(n == 0);
     // ...and its BUTTON pin counts too, not just the indicator.
     Config on41;
     on41.rx_pin = 41;
     on41.tx_pin = 44;
     n           = board_presets_offerable(buf, BOARD_PRESETS_MAX, false, config_link_pins(on41));
-    CHECK(n == 1 && std::string(buf[0]->name) == "Seeed XIAO ESP32-S3");
-    // The shipped default link (44/43) collides with neither board, so both stay on offer.
+    CHECK(n == 0);
+    // The shipped default link (1/2) collides with neither indicator nor button, so AtomS3 Lite
+    // stays on offer.
     Config def;
-    def.rx_pin = 44;
-    def.tx_pin = 43;
     CHECK(board_presets_offerable(buf, BOARD_PRESETS_MAX, false, config_link_pins(def)) == all_n);
     // Whatever survives BOTH filters validates against that same link — the property the modal
     // needs.
@@ -12749,7 +12741,7 @@ static void test_config_store() {
     // has a v1 blob on flash and NOTHING in the legacy per-key layout. Rejecting v1 would drop that
     // user's WiFi and MQTT credentials on the upgrade. It must decode, and it must report
     // has_board == false so the caller seeds the Kconfig defaults instead of reading "absent" as
-    // "indicator disabled" (which would silently darken every XIAO's LED).
+    // "indicator disabled" (which would silently darken the board's LED).
     std::vector<uint8_t> v1 = buf; // `buf` is serialized as v12 by this build,
     // so build a genuine v1 body: header + the v1 fields only, by dropping every trailing block
     // that precedes the CRC — the 13-byte v2 board block (3x u32 + 1 flag byte), the 1-byte v3
@@ -13492,17 +13484,26 @@ static void test_env3() {
     c.led_type        = 0;
     c.led_inverted    = true;
     c.btn_gpio        = -1;
-    c.board_preset_id = BoardPresetId::SeeedXiaoEsp32S3;
-    CHECK(!env3_config_valid(c, why, 48, false)); // selected Seeed board is unsupported
+    c.board_preset_id = BoardPresetId::Custom;
+    CHECK(!env3_config_valid(c, why, 48, false)); // Custom board is unsupported
     CHECK(why.find("M5Stack") != std::string::npos);
 
     const Env3Preset*  presets[ENV3_PRESETS_MAX] = {};
-    const BoardPreset* atom  = board_preset_by_id(BoardPresetId::M5StackAtomS3Lite);
-    const BoardPreset* seeed = board_preset_by_id(BoardPresetId::SeeedXiaoEsp32S3);
+    const BoardPreset* atom = board_preset_by_id(BoardPresetId::M5StackAtomS3Lite);
+    CHECK(env3_board_supported(atom));
+    CHECK(!env3_board_supported(static_cast<const BoardPreset*>(nullptr)));
+    BoardPreset non_m5 = *atom;
+    non_m5.vendor      = BoardVendor::Unknown;
+    CHECK(!env3_board_supported(&non_m5));
+    BoardPreset no_i2c   = *atom;
+    no_i2c.i2c_pins      = nullptr;
+    no_i2c.i2c_pin_count = 0;
+    CHECK(!env3_board_supported(&no_i2c));
     CHECK(env3_presets_offerable(presets, ENV3_PRESETS_MAX, atom, false) == 1);
     CHECK(presets[0]->sda == 2 && presets[0]->scl == 1);
     CHECK(env3_presets_offerable(presets, 1, atom, false, ReservedPins{2}) == 0);
-    CHECK(env3_presets_offerable(presets, ENV3_PRESETS_MAX, seeed, false) == 0);
+    CHECK(env3_presets_offerable(presets, ENV3_PRESETS_MAX, &no_i2c, false) == 0);
+    CHECK(env3_presets_offerable(presets, ENV3_PRESETS_MAX, nullptr, false) == 0);
 }
 
 static void test_mqtt_source() {
@@ -20159,8 +20160,8 @@ static void test_history_identity() {
             const uint32_t out = config_crc32_final(crc);
             return out ? out : 1u;
         };
-        // ... and the production value equals it for every shipped profile on both documented
-        // wirings (Seeed XIAO RX=44/TX=43, M5Stack AtomS3 Lite RX=1/TX=2) and both protocols.
+        // ... and the production value equals it for every shipped profile across both default and
+        // custom wirings (M5Stack AtomS3 Lite RX=1/TX=2, custom RX=44/TX=43) and both protocols.
         for (const auto& p : def::profiles) {
             CHECK(history_x10a_target_fingerprint(p.id, 44, 43, 'I') ==
                   scope_of(p.id, 44, 43, 'I'));

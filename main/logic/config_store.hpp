@@ -141,8 +141,9 @@ struct ConfigBlob {
     int32_t     env3_scl = 1;
     bool        has_env3 = false;
     // ── v12: explicit board-preset identity ─────────────────────────────────────────────────────
-    // Stored atomically beside the v2 hardware block. 0 = Custom, 1 = AtomS3 Lite, 2 = XIAO;
-    // board_user_set distinguishes deliberate Custom from untouched Kconfig defaults.
+    // Stored atomically beside the v2 hardware block. 0 = Custom, 1 = AtomS3 Lite (2 is reserved /
+    // retired and migrates to Custom on load); board_user_set distinguishes deliberate Custom from
+    // untouched Kconfig defaults.
     int32_t     board_preset_id = 0;
     bool        board_user_set = false;
     bool        has_board_identity = false;
@@ -151,8 +152,8 @@ struct ConfigBlob {
     bool        has_modbus = false;
     // FALSE when the decoded blob predates v2, i.e. carries no board block at all. The caller must
     // then seed the board fields from the Kconfig defaults rather than from the members above:
-    // a device OTA-upgraded from a pre-board build had its LED compiled in (XIAO: GPIO21,
-    // active-low), and silently decoding "absent" would turn that user's working indicator off.
+    // a device OTA-upgraded from a pre-board build had its LED compiled in, and silently decoding
+    // "absent" would turn that user's working indicator off.
     // Absent is not the same as configured-off, and only the caller knows the compile-time default.
     bool        has_board = false;
     // ── v16: this installation's MQTT base topic ────────────────────────────────────────────────

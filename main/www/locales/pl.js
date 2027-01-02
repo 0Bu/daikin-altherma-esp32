@@ -1,4 +1,4 @@
-// translation-source: 9e3c71e14ba6cc577a284733f04f352dc7e477bea2cd992336df9b3a4bf837b7
+// translation-source: a750d0907ecefb8df03edcfc418ee0b13a0ceb886895eb0ea5fc96f49346a7db
 const plNoun = (n, one, few, many) => {
   const value = Math.abs(Number(n)), mod10 = value % 10, mod100 = value % 100;
   return value === 1 ? one
@@ -565,7 +565,6 @@ I18N.pl = localeValues([
   /* card.hw_led */ (pin, kind) => `GPIO${pin} · ${kind}`,
   /* card.hw_btn */ (pin) => `GPIO${pin}`,
   /* card.hw_board_m5stack */ "M5Stack AtomS3 Lite to kompaktowa płytka ESP32-S3 z wbudowaną diodą stanu RGB WS2812.",
-  /* card.hw_board_seeed */ "Seeed XIAO ESP32-S3 to kompaktowa płytka ESP32-S3 firmy Seeed Studio.",
   /* card.hw_board_other */ (name) => `Wybrana płytka: ${name}.`,
   /* card.hw_active_low */ "aktywny LOW",
   /* card.hw_active_high */ "aktywny HIGH",
