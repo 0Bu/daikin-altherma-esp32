@@ -1,7 +1,3 @@
-esptool-js 0.7.1 (npm), bundle.js, unmodified.
-Tarball integrity: sha512-vw1isT5ROHgpRmMG3y6B81dceeZ7O1WhF1x05qFbAlH8N0N/pOQqODzJLA+36lCbOXCw06iA4CWctyrQQ7VeSA==
-
-
                                  Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -190,7 +186,7 @@ Tarball integrity: sha512-vw1isT5ROHgpRmMG3y6B81dceeZ7O1WhF1x05qFbAlH8N0N/pOQqOD
       same "printed page" as the copyright notice for easier
       identification within third-party archives.
 
-   Copyright 2019 Espressif Systems (Shanghai) CO LTD
+   Copyright 2025 Espressif Systems (Shanghai) CO LTD
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
