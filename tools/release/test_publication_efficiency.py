@@ -21,9 +21,9 @@ class PublicationEfficiencyTests(unittest.TestCase):
             root = Path(raw)
             for name in ('scripts/build-pages.sh', 'docs/index.html', 'docs/serial-port-release.mjs',
                          'docs/esp-serial-flasher.mjs', 'docs/web-installer.mjs',
-                         'docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json',
-                         'docs/vendor/esp-flasher-stub-1.5.0.LICENSE-APACHE',
-                         'docs/vendor/esp-flasher-stub-1.5.0.LICENSE-MIT', 'main/www/heat_pump_icon.png',
+                         'docs/vendor/esp-flasher-stub-2.2.0-esp32s3.json',
+                         'docs/vendor/esp-flasher-stub-2.2.0.LICENSE-APACHE',
+                         'docs/vendor/esp-flasher-stub-2.2.0.LICENSE-MIT', 'main/www/heat_pump_icon.png',
                          'LICENSE', 'THIRD_PARTY_NOTICES.md', 'tools/web_asset/vendor/LICENSE',
                          'dist/manifest.json', 'dist/artifacts.json', 'dist/changelog.json', 'dist/app.bin'):
                 target = root / name

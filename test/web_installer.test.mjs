@@ -1062,8 +1062,8 @@ test("the published page checks the device first and keeps one log below the car
 
 // Reviewed ESP32-S3 stubs by version: a bump vendors new bytes after verifying the npm tarball SRI.
 const VENDORED_STUB_SHA256 = {
-  "1.5.0": {
-    stub: "7b414c1efb473c724e5b62e8fa0785370111c407a7b1f70b3afe747a47390403",
+  "2.2.0": {
+    stub: "02363c2674ee9d8df3d2087ae3e68a3090b6cba14fa85c7c75c78c5d11e97ede",
     apache: "3caf7db4e38f3b3a5e6eb3d7004473188e03f2e18129a0da6289a02c012d7277",
     mit: "de9c9e7b2f939f909b27eea39630893885604c8cde7de4a822b53cb37d0036a0"
   }
@@ -3026,7 +3026,7 @@ test("real EspSerialFlasher integration catches post-connect board swap and stub
     serial,
     TransportCtor: WebSerialTransport,
     FlasherCtor: CapturingFlasher,
-    stubPath: "./esp-flasher-stub-1.5.0-esp32s3.json",
+    stubPath: "./esp-flasher-stub-2.2.0-esp32s3.json",
     fetchImpl: fixture.fetch,
     cryptoImpl: webcrypto,
     followLog: false

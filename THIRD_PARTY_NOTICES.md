@@ -59,18 +59,18 @@ License:
 - Dashboard navigation embeds [Lucide](https://lucide.dev/) icon geometry under the ISC License;
   its power icon derives from Feather under the MIT License. The complete notices
   are retained in the license comment in `main/www/js/dashboard.js`, including in the embedded UI.
-- [`esp-flasher-stub`](https://github.com/espressif/esp-flasher-stub) 1.5.0 (`stubs/esp32s3.json`)
+- [`esp-flasher-stub`](https://github.com/espressif/esp-flasher-stub) 2.2.0 (`stubs/esp32s3.json`)
   is vendored unmodified as
-  [`docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json`](docs/vendor/esp-flasher-stub-1.5.0-esp32s3.json)
+  [`docs/vendor/esp-flasher-stub-2.2.0-esp32s3.json`](docs/vendor/esp-flasher-stub-2.2.0-esp32s3.json)
   for the standalone Web Serial installer (`docs/esp-serial-flasher.mjs`, project-owned MIT code
   with no third-party runtime dependencies). It is dual-licensed under Apache-2.0 OR MIT; the
   unmodified upstream licenses are vendored at
-  [`docs/vendor/esp-flasher-stub-1.5.0.LICENSE-APACHE`](docs/vendor/esp-flasher-stub-1.5.0.LICENSE-APACHE)
+  [`docs/vendor/esp-flasher-stub-2.2.0.LICENSE-APACHE`](docs/vendor/esp-flasher-stub-2.2.0.LICENSE-APACHE)
   and
-  [`docs/vendor/esp-flasher-stub-1.5.0.LICENSE-MIT`](docs/vendor/esp-flasher-stub-1.5.0.LICENSE-MIT).
-  Source: `https://registry.npmjs.org/esp-flasher-stub/-/esp-flasher-stub-1.5.0.tgz`
-  Tarball integrity: sha512-EzT5sZXggqUB+yHeSPhKXKfmpzSaTtND7xbBEO19JTDnIfOhT6LA/yKYDmD12IDd6ZCGBpCb7pp15i3VXgqmNw==
-  Stub esp32s3.json SHA-256: 7b414c1efb473c724e5b62e8fa0785370111c407a7b1f70b3afe747a47390403
+  [`docs/vendor/esp-flasher-stub-2.2.0.LICENSE-MIT`](docs/vendor/esp-flasher-stub-2.2.0.LICENSE-MIT).
+  Source: `https://registry.npmjs.org/esp-flasher-stub/-/esp-flasher-stub-2.2.0.tgz`
+  Tarball integrity: sha512-bkoFZf/BJV9cYqZdP4T+ktzGlMr6Y0OpMWEHkhL7BCLqrzjA7pve4PXASIRyYWQlMm7RHkKdrULyrEBJB+llaw==
+  Stub esp32s3.json SHA-256: 02363c2674ee9d8df3d2087ae3e68a3090b6cba14fa85c7c75c78c5d11e97ede
 - `rjsmin.py` 1.2.4 and `rcssmin.py` 1.2.1 are vendored build-only minifiers, Copyright 2011-2025
   André Malo or his licensors, licensed under Apache-2.0. Their license and detailed notice are in
   [`tools/web_asset/vendor/`](tools/web_asset/vendor/README.md).
